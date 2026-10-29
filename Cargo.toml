@@ -7,13 +7,17 @@ default-members = ["crates/core", "crates/docx", "crates/pdf", "crates/cli"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-pdf = { path = "crates/pdf" }
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "2"
+thiserror = "2"
 
 [profile.release]
 codegen-units = 1
