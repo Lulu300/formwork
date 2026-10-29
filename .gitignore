@@ -1,0 +1,9 @@
+/target/
+node_modules/
+.DS_Store
+
+# Private real-world files (company templates, documents)
+samples/
+
+# Local agent tooling state
+.omc/

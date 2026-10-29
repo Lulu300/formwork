@@ -1,0 +1,10 @@
+[package]
+name = "formwork-core"
+description = "Format-neutral core of Formwork: profiles, front matter, embedded metadata, images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+

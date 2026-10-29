@@ -1,0 +1,103 @@
+# Development plan
+
+Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
+
+## Roles
+
+| Role | Who | Does |
+|---|---|---|
+| Coordinator | Main Claude Code session | Writes briefs, dispatches WPs, runs verifiers, merges, updates `STATUS.md` |
+| Implementer | One agent per WP | Builds its brief. May spawn subagents for searches, or for sub-parts that touch separate files |
+| Verifier | A fresh agent per WP, without the implementer's conversation | Checks the WP against its brief |
+| User | — | Approves each phase gate |
+
+## Phases
+
+| Phase | WP | Content | Needs | Model |
+|---|---|---|---|---|
+| 0 | WP-00 | Contracts, module layout, test harness, CI | — | Opus |
+| 1 | WP-01 | Front matter: YAML 1.2, value resolution, date and version formats, `version bump` | 00 | Sonnet |
+| 1 | WP-02 | Profile model, `.formwork-profile` import and export | 00 | Sonnet |
+| 1 | WP-03 | Markdown → document model (comrak) | 00 | Sonnet |
+| 1 | WP-04 | Document model → canonical Markdown (escaping, re-parse check) | 00 | Opus |
+| 1 | WP-05 | DOCX package layer: zip parts, relationships, embedded metadata part, styles by built-in name, numbering | 00 | Sonnet |
+| 1 | WP-06 | Fixture corpus: one fixture per feature and per pitfall ID | 00 | Haiku |
+| 2 | WP-07 | Document model → DOCX body | 03, 05 | Sonnet |
+| 2 | WP-08 | Template inspection and filling: placeholders, choices, version table, TOC, properties | 01, 02, 05 | Opus |
+| 2 | WP-09 | DOCX → document model: styles, runs, tracked changes, images | 05 | Sonnet |
+| 3 | WP-10 | CLI | 07, 08, 09 | Sonnet |
+| 3 | WP-11 | MCP server and `formwork://guide` | 07, 08, 09 | Sonnet |
+| 3 | WP-12 | Minimal app: Convert screen | 07, 08, 09 | Sonnet |
+| 3 | WP-13 | Generated default template and profile | 08 | Sonnet |
+| 4 | WP-14 | End-to-end round trip on `samples/`, LibreOffice validation, performance targets | all | Opus |
+
+WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Markdown). That settles the inline formatting pitfalls in phase 1.
+
+**Phase gate:** at the end of each phase, Opus reviews the integration and the contracts, then the user approves. The next phase starts only after that approval.
+
+## Flow for one WP
+
+1. The coordinator writes `docs/work/WP-xx.md` from the template below. Briefs for phase 1 and later are written after WP-00, because they depend on its contracts.
+2. The implementer works on branch `wp/xx-<slug>` in its own worktree.
+3. The implementer runs the "Done means" checks (AGENTS.md) and reports.
+4. The verifier receives the brief, `git diff main...wp/xx-<slug>` and the test output. It returns PASS or FIX.
+5. FIX: the implementer fixes, then back to step 4. After two FIX rounds, the coordinator asks the user.
+6. PASS: the coordinator merges into `main` and updates `STATUS.md`.
+
+## Running a phase
+
+The coordinator runs one phase per session with `/goal`. The goal evaluator cannot read files, so after each turn the coordinator prints the `STATUS.md` table and the latest `cargo test` summary. Example:
+
+```
+/goal Every phase 1 WP is `done` in docs/work/STATUS.md with a verifier PASS,
+and `cargo test` passes on main. Print the STATUS table and the test summary
+at the end of each turn. Do not start phase 2. Stop after 60 turns.
+```
+
+## Brief template
+
+```markdown
+# WP-xx — <title>
+
+Goal: <one sentence>
+Read: SPEC §… · PITFALLS <IDs> · contracts in <paths>
+Owns: <paths this WP may change>
+
+Deliver:
+- …
+
+Acceptance:
+- …
+
+Out of scope:
+- …
+```
+
+## Verifier checklist
+
+1. Each acceptance criterion is met, with evidence: a test name or command output.
+2. Behavior matches the SPEC sections and pitfall rules listed in the brief.
+3. Tests assert real behavior. None are ignored, and none test trivial code.
+4. Only owned paths changed. Contracts are unchanged, unless a change was approved.
+5. AGENTS.md principles hold: no dead code, no duplicated logic, comments match the code.
+
+Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At most 20 lines.
+
+## Models
+
+| Model | Used for |
+|---|---|
+| Opus | WP-00, WP-04, WP-08, WP-14, their verifiers, phase gate reviews |
+| Sonnet | All other WPs and their verifiers |
+| Haiku | Fixtures, boilerplate, first drafts of docs |
+
+## CI
+
+Forgejo Actions, `.forgejo/workflows/ci.yml` (set up in WP-00).
+
+| Job | Runner | Runs |
+|---|---|---|
+| linux | Always-on Linux runner | fmt, clippy, test |
+| macos | The user's Mac, started on demand | test |
+
+Windows is deferred until the repo is public on GitHub (GitHub Actions has Windows runners).

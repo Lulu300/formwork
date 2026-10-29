@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/docx", "crates/pdf", "crates/cli", "app/src-tauri"]
+# Plain `cargo build` / `cargo test` skip the desktop app; build it with `npm run tauri` in app/.
+default-members = ["crates/core", "crates/docx", "crates/pdf", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+formwork-core = { path = "crates/core" }
+formwork-docx = { path = "crates/docx" }
+formwork-pdf = { path = "crates/pdf" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

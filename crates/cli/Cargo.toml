@@ -1,0 +1,16 @@
+[package]
+name = "formwork"
+description = "Formwork CLI and MCP server: Markdown to Office documents, following your templates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "formwork"
+path = "src/main.rs"
+
+[dependencies]
+formwork-core.workspace = true
+formwork-docx.workspace = true
+formwork-pdf.workspace = true

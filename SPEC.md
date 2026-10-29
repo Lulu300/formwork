@@ -1,0 +1,392 @@
+# Formwork — Specification
+
+Status: draft 0.2 · 2026-10-29 · License: MIT OR Apache-2.0
+Related: [docs/PITFALLS.md](docs/PITFALLS.md) (Markdown ⇄ Word traps and the rule for each)
+
+---
+
+## 1. Purpose
+
+AI agents write good Markdown. Companies need `.docx` files that follow their Word template.
+
+Formwork:
+- converts Markdown to DOCX using a company template, and to PDF;
+- converts a DOCX edited in Word back to Markdown;
+- fills cover page, version table and document fields from the Markdown front matter.
+
+## 2. Users and entry points
+
+| User | Entry point |
+|---|---|
+| Non-technical user | Desktop app |
+| Technical user, scripts | CLI |
+| AI agent | MCP server |
+
+All three call the same core library and offer the same features, unless noted otherwise.
+
+## 3. Principles
+
+1. **Local and offline.** No network calls, no telemetry.
+2. **Markdown is the source of truth.** The DOCX is an output that can come back.
+3. **The template wins.** DOCX → MD keeps what Markdown can express and drops the rest (custom colors, fonts, sizes, layout).
+4. **The round trip preserves meaning, not bytes.** MD → DOCX → MD gives an equivalent document. Unchanged blocks keep their original source (V2).
+5. **No silent loss.** Every drop, fallback or guess produces a warning.
+6. **Cross-platform.** macOS, Windows, Linux from one codebase. OS-specific code only where needed (PDF via Word).
+7. **Light.** Fast startup, low memory, low battery use.
+
+## 4. Releases
+
+| | Content |
+|---|---|
+| **V1** | CommonMark + GFM ⇄ DOCX · one profile · template injection (cover page, fields, version table) · TOC · syntax highlighting · embedded metadata · images · CLI + MCP · minimal app |
+| **V2** | Multiple profiles · template inspection + field mapping screen · profile import/export · PDF (Word, LibreOffice) · review file (comments, tracked changes) · GitHub alerts (callouts) · source reuse |
+| **V3** | Math (LaTeX → native Word equations) · Mermaid diagrams · built-in PDF engine (Typst) |
+
+## 5. Architecture
+
+```
+             ┌──────────────────────────────┐
+             │  core (Rust library)         │
+             │  parse · write · read · emit │
+             │  profiles · metadata         │
+             └───────┬──────────┬───────────┘
+                     │          │          │
+               Desktop app     CLI      MCP server
+              (Tauri+Svelte) (formwork) (formwork mcp)
+```
+
+| Layer | Choice | Why |
+|---|---|---|
+| Core | Rust | Native speed, single binary per OS |
+| Markdown parser | `comrak` | CommonMark + GFM, front matter, footnotes, alerts, math |
+| DOCX read/write | Own layer on `zip` + `quick-xml` | Full control over template injection and reading |
+| YAML | A YAML 1.2 parser (e.g. `saphyr`) | Avoid YAML 1.1 coercions; `serde_yaml` is unmaintained |
+| Syntax highlighting | `syntect` | Bundled grammars, emits colors per token |
+| SVG → PNG | `resvg` | Fallback images for SVG |
+| MCP | `rmcp` (official Rust SDK), stdio transport | |
+| Desktop app | Tauri 2 + Svelte | Small install, low RAM, modern UI |
+| PDF fallback (V3) | Typst | Embeddable, offline, fast |
+
+Pandoc is used only in tests, as a reference. It is not shipped.
+
+**Repository layout**
+
+```
+crates/core/         format-neutral: profiles, metadata, front matter, images
+crates/docx/         Markdown ⇄ DOCX
+crates/pdf/          PDF engines
+crates/cli/          `formwork` binary (CLI + `mcp` subcommand)
+app/                 Tauri + Svelte desktop app
+profiles/default/    blank template + default profile
+tests/fixtures/      Markdown, DOCX and round-trip corpus
+docs/PITFALLS.md     conversion traps and rules
+samples/             private real-world files (git-ignored)
+```
+
+## 6. Core concepts
+
+### 6.1 Profile
+
+A profile = one Word template + its settings. Shared as a single file:
+
+```
+corp-fr.formwork-profile       (zip)
+├── profile.yaml
+└── template.docx             (.docx or .dotx)
+```
+
+```yaml
+id: corp-fr
+name: Corporate document (FR)
+template: template.docx
+output_name: "{title}-FR-V{version}"     # output file name pattern
+
+body:
+  start: after-toc           # marker | after-toc | replace-all  (proposed by inspect)
+
+fields:                      # front matter key → place in the template
+  title:      { target: "text:TITRE", required: true }
+  version:    { target: "text:x.yz", format: "x.yz" }
+  scope:      { target: "text:Groupe XXX" }
+  applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" }
+  issued:     { source: date, target: "text:XX juin 2026", format: "dd MMMM yyyy" }
+  owner:      { target: "text:Prénom NOM et rôle#1" }
+  approvers:  { target: "text:Prénom NOM et rôle#2" }
+  access:     { target: "choice:Accessibilité", options: [Libre, Groupe, Limitée, Confidentielle], default: Limitée }
+  status:     { disabled: true }
+
+version_table:
+  header: [Version, Date, Suivi des versions]   # header row; may sit inside a larger table
+  columns: [version, date, changes]             # history keys, same order
+  date_format: "MM/yy"
+  order: oldest-first
+
+styles:                      # overrides only; defaults otherwise (see §7)
+  code_block: "Code Block"
+  table: "Table Grid Light"
+  table_text: "Texte tableau"
+
+options:
+  first_h1: title            # title | heading | keep   (see PITFALLS HDG-05)
+  strip_heading_numbers: true
+  date_format: "dd/MM/yyyy"
+  code_theme: "InspiredGitHub"
+  pdf_engine: auto           # auto | word | libreoffice | typst
+```
+
+Target syntax:
+
+| Target | Meaning |
+|---|---|
+| `cc:<tag>` | Word content control with this tag or title |
+| `prop:<name>` | Core or custom document property (also shows in SharePoint columns) |
+| `text:<placeholder>` | Literal text, searched in body, headers and footers. `#n` picks the n-th occurrence. Only the placeholder is replaced (`Version : x.yz` keeps its label) |
+| `choice:<label>` | Group of checkboxes next to a label. The option matching the value is checked, the others unchecked |
+
+Field keys: `source` reads another front matter key (default: the field key). `format` sets the date or version format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`, `x.yz` → `1.00`).
+
+**Body location** (`body.start`):
+
+| Value | Generated body goes… |
+|---|---|
+| `marker` | At a content control tagged `formwork:body`, or a paragraph `{{body}}` |
+| `after-toc` | After the template TOC. Sample content from there to the end is removed |
+| `replace-all` | Replaces the whole template body. Only styles, headers and footers are kept |
+
+Everything outside the body (cover page, info tables, signatures, version table, TOC) is kept.
+
+**Other template content:** custom XML parts from other tools (SharePoint content types) are kept untouched. Document properties that hold the template author's identity are reset from the front matter.
+
+**Default profile.** Formwork ships a blank template built with content controls for every standard field. Users open it in Word, apply their colors and fonts, and save it as a new profile.
+
+### 6.2 Front matter
+
+```yaml
+---
+title: Spécifications fonctionnelles
+subtitle: Module facturation
+author: Jean Dupont            # string or list
+date: 2026-10-20
+version: "1.2"                 # always a string
+status: Validé
+lang: fr-FR                    # Word proofing language
+profile: acme-report
+toc: true
+history:
+  - { version: "1.0", date: 2026-09-01, author: Jean Dupont, changes: Création }
+  - { version: "1.2", date: 2026-10-20, author: Marie Martin, changes: Ajout sécurité }
+client: ACME                   # any custom key can be mapped by a profile
+formwork:                       # per-document tool options (override profile options)
+  first_h1: keep
+---
+```
+
+Reserved keys: `title subtitle author date version status lang profile toc history formwork`. All other keys are custom and can be mapped. Unknown keys survive the round trip.
+
+**Value resolution order:** explicit value (app form, `--set`, MCP argument) → front matter → profile default → empty.
+
+**Missing required field:** the app asks for it. CLI and MCP return an error listing the missing keys, unless `--allow-missing` is set.
+
+**Values entered in the app** are written back to the Markdown front matter (toggle, on by default).
+
+### 6.3 Embedded metadata
+
+Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1`). Word keeps it on save.
+
+| Content | Used for |
+|---|---|
+| Schema and tool version | Compatibility |
+| Profile id + hash | Pick the right profile on return |
+| Full front matter | Restore keys not visible in the document |
+| Source Markdown + per-block hash | Source reuse, change detection |
+| Image manifest (hash → original path, alt) | Restore image files (§9) |
+| Code block languages, Mermaid/LaTeX sources | Restore what Word cannot show |
+
+If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse.
+
+### 6.4 Review file (V2)
+
+DOCX → MD writes `<name>.review.md` next to the Markdown when the DOCX contains comments or tracked changes. Tracked changes are accepted in the Markdown, and the review file keeps a record of them. Agents can read this file and act on it.
+
+```markdown
+---
+source: rapport.docx
+extracted: 2026-10-29T14:03:00
+---
+## Comments
+### C1 · Marie Martin · 2026-10-20
+> quoted anchor text
+Please add the SLA figures here.
+- Reply · Jean Dupont: Done in v1.3.
+
+## Tracked changes (accepted)
+| # | Type | Author | Date | Text |
+|---|---|---|---|---|
+| 1 | insert | Marie Martin | 2026-10-20 | "within 4 hours" |
+```
+
+## 7. MD → DOCX
+
+**Steps:** parse Markdown → resolve metadata → open the template → fill fields and version table → write the body at the marker → embed metadata → set document properties → save.
+
+| Markdown | Word | Default style |
+|---|---|---|
+| `#` … `######` | Headings 1–6 | `Heading 1`…`6` |
+| Paragraph | Paragraph | `Normal` / `Body Text` |
+| `**` `*` `~~` | Bold, italic, strike | direct run formatting |
+| `` `code` `` | Inline code | `Code Char` |
+| Fenced code | One paragraph per line, colored tokens | `Code Block` |
+| Bullet / ordered / nested lists | Template numbering, one instance per list | `List Bullet`, `List Number` |
+| Task list | ☐ / ☑ at item start | list styles |
+| Blockquote | Quote | `Quote` |
+| Alert `> [!NOTE]` (V2) | Paragraphs with border and shading, first line is the type label | `Callout Note`… |
+| Table | Table, repeated header row, alignment | template table style |
+| Link / `#anchor` | Hyperlink / internal bookmark | `Hyperlink` |
+| Image | Inline picture | — |
+| Footnote | Word footnote | `Footnote Text` |
+| `---` | Bordered empty paragraph | `Horizontal Rule` |
+| `<!-- pagebreak -->` | Page break | — |
+| `<!-- toc -->` or `toc: true` | TOC field (template TOC used if present) | `TOC 1`… |
+| Other HTML comment | Hidden text, restored on return | — |
+| `<u>` `<sub>` `<sup>` `<br>` | Underline, subscript, superscript, line break | — |
+| Math `$…$` `$$…$$` (V3) | Native Word equation | — |
+| Mermaid block (V3) | Image | — |
+
+Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
+
+**Mermaid rendering (V3):** mermaid.js runs in the OS web view (WKWebView, WebView2, WebKitGTK). CLI and MCP open it as a hidden window. Without a display (headless Linux server), the code block is kept + warning.
+
+## 8. DOCX → MD
+
+**Steps:** read the embedded metadata (if any) → accept tracked changes, extract comments → normalize runs → map styles to Markdown → extract images → emit Markdown → write the review file.
+
+Rules:
+- Styles are matched by built-in name or profile mapping, never by localized style ID (French Word: `Titre1`).
+- Kept: everything in §7 plus underline, sub and superscript (as HTML tags).
+- Dropped with a warning: custom colors, fonts, sizes, highlight, section breaks, floating layout, text box styling.
+- Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below.
+
+**Canonical Markdown output:** ATX headings · `-` bullets · `1.` ordered · `*italic*` · `**bold**` · `~~strike~~` · fenced ` ``` ` code · pipe tables · one line per paragraph · `\` for hard breaks · one blank line between blocks · UTF-8 without BOM · LF line endings.
+
+## 9. Images
+
+**MD → DOCX**
+- Relative paths resolve from the Markdown file's folder. Absolute paths and `data:` URIs are accepted.
+- Remote URLs are not fetched (offline). The alt text is inserted with a warning.
+- Missing file: placeholder with alt text + warning.
+- SVG is embedded with a PNG fallback. WebP, AVIF and TIFF are converted to PNG.
+- Each image's original path is recorded in the image manifest.
+
+**DOCX → MD** (output folder = folder of the output `.md`)
+
+| Case | Image written to |
+|---|---|
+| In the manifest, original path inside the Markdown folder | Same relative path as before |
+| In the manifest, original path outside (absolute or `../`) | `<name>_assets/<original file name>` |
+| Not in the manifest (new image, replaced image, plain mode) | `<name>_assets/image-001.png`… |
+
+- A file that already exists with the same content is reused. A different file with the same name is never overwritten: the new image gets a `-2` suffix.
+- Images are never written as base64.
+- Images from the template (logo, cover page, headers) are never extracted.
+
+## 10. Template fields and version table
+
+**Detection** (`formwork inspect template.docx`), most reliable first:
+1. Content controls (tag, title, placeholder text)
+2. Document properties, and the fields that display them
+3. Placeholder text: `{{key}}`, `[Text in brackets]`, `XXX`, `TITRE`/`TITLE`, `x.yz`, `JJ/MM/AAAA`, `MM/AA`, `Prénom NOM`, in body, headers and footers
+4. Checkbox groups: `[ ]` / `[X]` or checkbox content controls next to a label
+5. Version table: a header row that looks like version / date / author / changes, in English or French, alone or inside a larger table. Sample rows below it give the row formatting and are removed
+6. Body start: a body marker, else the TOC, else the first heading
+
+Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
+
+**Version history** lives in front matter `history`. The `version bump` command (app button, CLI, MCP):
+- increments `version` in the field's format (`x.yz`: `1.00` → `1.01`, `--major` → `2.00`);
+- appends an entry with date, author and the change note;
+- updates `date`.
+
+The version table is filled from `history` in the order set by the profile.
+
+## 11. PDF (V2)
+
+Engine chain with `pdf_engine: auto`. The first available engine is used:
+
+| Engine | Platforms | Result |
+|---|---|---|
+| Microsoft Word | Windows (COM), macOS (JXA) | Identical to "Save as PDF" in Word |
+| LibreOffice (if installed, not bundled) | All | Very close |
+| Typst, built in (V3) | All | Clean, not identical |
+
+The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports, then closes without saving. The output always states which engine was used.
+
+## 12. CLI
+
+```
+formwork convert <file> [-o <out>] [--to docx|pdf|md] [--profile <id>]
+                       [--set key=value]... [--allow-missing] [--force] [--json]
+formwork check <file.md>                      # lint against PITFALLS, no output file
+formwork inspect <template.docx>              # detected fields, as proposed mapping
+formwork version bump <file.md> -m "<changes>" [--major]
+formwork profile list | show <id> | new --from <template> | import <file> | export <id>
+formwork mcp                                  # start MCP server on stdio
+```
+
+- `--to` defaults from the input type: `.md` → docx, `.docx` → md.
+- Existing output files require `--force`.
+- `--json` prints the result and warnings as JSON.
+- Exit codes: `0` ok · `1` error · `2` ok with warnings.
+
+## 13. MCP server
+
+| Tool | Does |
+|---|---|
+| `convert_markdown` | MD → DOCX and/or PDF with a profile; returns paths + warnings |
+| `convert_docx` | DOCX → MD; returns paths, review file path, warnings |
+| `check_markdown` | Lint a file or string, returns warnings |
+| `list_profiles` / `get_profile` | Profiles and their fields (required, disabled…) |
+| `inspect_template` | Detected fields of a template |
+| `save_profile` | Create or update a profile from a template + mapping |
+| `bump_version` | Same as CLI `version bump` |
+
+Resource `formwork://guide`: a short guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid.
+
+All paths are local. Tools never read outside the paths they are given.
+
+## 14. Desktop app
+
+| Screen | Content |
+|---|---|
+| **Convert** | Drop a `.md` or `.docx` → pick profile → metadata form (prefilled, missing required fields highlighted) → pick outputs (DOCX, PDF, MD) → convert → warnings panel |
+| **Profiles** | List · new from blank template · new from company template (inspect → mapping screen) · open template in Word · import / export |
+| **Settings** | Default profile · PDF engine · default output folder · UI language (EN, FR) |
+
+Light and dark themes follow the OS.
+
+## 15. Quality
+
+- **Fixture corpus:** one Markdown file per feature, plus one per pitfall ID in PITFALLS.md.
+- **Round-trip test:** MD → DOCX → MD, compare normalized ASTs. Must pass for every fixture.
+- **DOCX validity:** OOXML schema check and opening in LibreOffice headless in CI. Manual check in Word before each release.
+- **Real-world DOCX:** anonymized files in `samples/` (local only) for DOCX → MD.
+- **Reference:** Pandoc output compared on the same fixtures (dev only).
+- **Targets:** a 100-page document converts in under 2 s (PDF excluded). App idle memory under 100 MB.
+
+## 16. Non-goals
+
+- Cloud features, accounts, telemetry
+- SharePoint upload (later; document properties already map to SharePoint columns)
+- A Markdown or Word editor inside the app
+- Other formats (ODT, HTML export…)
+- Byte-identical round trip
+- Preserving formatting that the template does not define
+
+## 17. Future: presentations (after V3, not committed)
+
+An agent builds a PowerPoint deck from a user's `.pptx` template, through MCP tools:
+- list the template's layouts and their placeholders (title, text, image, table…);
+- build slides from a structured deck description (layout + content per placeholder), not from Markdown;
+- render slide previews as images, so the agent can check text overflow;
+- export PPTX and PDF.
+
+Shared with the Word side: profiles, template inspection, PDF engine chain, MCP server, app. This is why `crates/core` stays format-neutral. A `crates/pptx` would sit next to `crates/docx`.

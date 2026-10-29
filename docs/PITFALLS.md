@@ -1,0 +1,224 @@
+# Markdown ⇄ Word pitfalls
+
+Each pitfall has an ID. Tests in `tests/fixtures/` use the same ID, and `formwork check` reports it.
+Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
+
+## INL · Inline formatting
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| INL-01 | ⇄ | Word has no nesting. `**a *b* c**` becomes three flat runs. | → flatten. ← merge adjacent runs with the same properties, then rebuild nesting from the longest spans. |
+| INL-02 | ← | Spaces at run edges give `** bold**`, which is not bold. | Move leading and trailing spaces outside the delimiters. |
+| INL-03 | ← | `_` does not work inside a word (`foo_bar_baz`). | Always emit `*` and `**`. |
+| INL-04 | ← | Flanking rules: `a**"b"**c` does not parse as bold. | Re-parse each emitted inline. If the result differs, fall back to `<strong>` / `<em>`. |
+| INL-05 | ← | Bold and italic on the same span. | Emit `***text***`. |
+| INL-06 | ← | Word splits one word into several identical runs (spell check, revision IDs). | Normalize runs before emitting. |
+| INL-07 | ⇄ | Inline code that contains backticks. | Use a longer backtick fence. Pad with a space if the content starts or ends with a backtick. |
+| INL-08 | ← | Word has no "inline code". | Only `Code Char` becomes code. Fallback heuristic: a run fully in a monospace font. |
+| INL-09 | ← | Bold or italic inside inline code. | Drop the formatting, keep the text. |
+| INL-10 | ⇄ | Formatting inside link text. | Keep it: `[**x**](url)`. |
+| INL-11 | ← | Underline, sub and superscript have no Markdown syntax. | Emit `<u>`, `<sub>`, `<sup>`. Drop colors, highlight, font and size (warning). |
+| INL-12 | → | GFM accepts `~x~` and `~~x~~`. | Read both. Emit `~~`. |
+
+## TXT · Text and escaping
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| TXT-01 | ← | Word text contains Markdown characters: `` * _ ` [ ] < \ ~ ``. | Escape with `\`, only where they would parse. |
+| TXT-02 | ← | Line-start triggers: `#`, `>`, `-`, `+`, `*`, `1.`, `1)`, `===`, `---`, 4-space indent. | Escape the trigger, or strip the leading indent. |
+| TXT-03 | ← | `<tag>` or `&amp;` in text would parse as HTML or an entity. | Escape `<` and `&` when needed. |
+| TXT-04 | ⇄ | A newline inside a Markdown paragraph is a space. A hard break is not. | Hard break ↔ `w:br`. Emit `\` + newline, never trailing spaces (editors strip them). |
+| TXT-05 | ← | Hard-wrapped paragraphs come back as one long line. | One line per paragraph. Source reuse (V2) keeps the original wrapping of unchanged blocks. |
+| TXT-06 | ⇄ | Non-breaking spaces (U+00A0, U+202F) in French typography: `« »`, `:`, `?`. | Keep the characters. Never turn them into plain spaces or `&nbsp;`. |
+| TXT-07 | ⇄ | Word autocorrect: curly quotes, dashes, ellipsis. | Keep the Unicode as is. No "smart typography" in either direction. |
+| TXT-08 | ← | Tab characters in normal paragraphs. | Convert to a space. In code blocks, keep them. |
+| TXT-09 | ← | Special Word characters: soft hyphen, non-breaking hyphen, `w:sym` symbols. | Soft hyphen: drop. Non-breaking hyphen: `-`. Symbol: Unicode if known, else warning. |
+| TXT-10 | ⇄ | Emoji and `:shortcodes:`. | Keep emoji characters. Shortcodes stay as text (not GFM). |
+| TXT-11 | ← | Empty paragraphs used for spacing in Word. | Drop them. Several blank lines in Markdown collapse to one. |
+
+## HDG · Headings
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| HDG-01 | ← | Word has 9 heading levels, Markdown has 6. | Heading 7–9 → `######` + warning. |
+| HDG-02 | ← | Style IDs are localized (French Word: `Titre1`). | Match styles by built-in `w:name` (`heading 1`) or profile mapping, never by style ID alone. |
+| HDG-03 | ← | "Fake" headings: bold, bigger Normal text. | Stays a paragraph (bold kept). Not guessed. |
+| HDG-04 | → | Manual numbers ("1.2 Scope") plus template auto-numbering give "1.2 1.2 Scope". | Profile option `strip_heading_numbers`. |
+| HDG-05 | → | Agents start with `# Title` while front matter also has `title`. | Profile option `first_h1`: `title` (remove from body, use as title if missing), `heading`, `keep`. |
+| HDG-06 | ⇄ | Setext headings. A paragraph followed by `---` is an H2, not a rule. | Read setext. Emit ATX only. Always put a blank line before `---`. |
+| HDG-07 | ← | A heading that ends with `#`. | Escape the trailing `#`. |
+
+## LST · Lists
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| LST-01 | → | Without a new numbering instance, the second list continues counting from the first. | One `w:num` per Markdown list, with a start override. |
+| LST-02 | ⇄ | Ordered list starting at `3.`. | Set the start value. Read it back. |
+| LST-03 | ⇄ | Nesting depth. | Indentation ↔ `ilvl`. Word max 9 levels. |
+| LST-04 | ⇄ | Items with several paragraphs or a code block. | → continuation paragraphs indented, no number. ← detect by indentation and re-indent. |
+| LST-05 | ← | Loose or tight list. | Tight, unless an item holds several blocks. |
+| LST-06 | ⇄ | Task lists `- [ ]` / `- [x]`. | ☐ / ☑ glyph at item start, read back as task markers. |
+| LST-07 | ← | Fake lists typed by hand ("- ", "• ", "1) " without numbering). | Convert to list items (heuristic, warning). |
+| LST-08 | ← | Bullet and number mixed at the same level. | Split into separate lists. |
+| LST-09 | ← | An ordered list only interrupts a paragraph if it starts at 1. | Always put a blank line before a list. |
+| LST-10 | ← | Two adjacent lists of the same type merge into one. | Put `<!-- -->` between them. |
+
+## COD · Code blocks
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| COD-01 | → | Leading spaces, tabs and blank lines get lost. | `xml:space="preserve"`, `w:tab`, keep empty lines. |
+| COD-02 | ⇄ | Word users press Enter inside code. | One paragraph per line. ← merge consecutive `Code Block` paragraphs. Block boundaries come from metadata. |
+| COD-03 | ← | Content contains ` ``` `. | Use a longer fence or `~~~`. |
+| COD-04 | ⇄ | The language tag is invisible in Word. | Stored in embedded metadata. Without metadata: no language. |
+| COD-05 | ← | Syntax colors are direct formatting. | Ignore them silently inside code blocks. |
+| COD-06 | → | Unknown language. | Monospace without colors, no error. |
+| COD-07 | → | Long lines. | Wrap in Word. Never add breaks to the source. |
+| COD-08 | → | Indented code blocks (4 spaces). | Read them. Emit fenced. |
+| COD-09 | → | A short block split across two pages. | "Keep with next" under N lines (option). |
+| COD-10 | → | The monospace font is missing on the reader's machine. | Profile font with fallback: Consolas, Menlo, DejaVu Sans Mono. |
+
+## TBL · Tables
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| TBL-01 | ← | Merged cells, nested tables, lists in cells: not possible in GFM. | HTML `<table>` fallback + warning. |
+| TBL-02 | ← | Several paragraphs or a line break in one cell. | Join with `<br>`. |
+| TBL-03 | ⇄ | `\|` in a cell, including inside inline code. | Escape as `\|` (GFM requires it even in code spans). |
+| TBL-04 | ← | Word table without a header row. | First row becomes the header + warning. |
+| TBL-05 | ⇄ | Column alignment. | ↔ paragraph alignment (majority of body cells). |
+| TBL-06 | ← | Manual column widths. | Dropped. Autofit to text width. |
+| TBL-07 | → | Header lost after a page break. | Mark the header row as repeating. |
+
+## QUO · Quotes and callouts
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. Restored from metadata, else flattened + warning. |
+| QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. |
+| QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
+| QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
+
+## BRK · Breaks and structure
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| BRK-01 | ⇄ | `---` is a separator, not a page break. | Bordered empty paragraph, `Horizontal Rule` style. |
+| BRK-02 | ⇄ | Page breaks have no Markdown syntax. | `<!-- pagebreak -->` ↔ page break. `\newpage` also accepted on input. |
+| BRK-03 | ← | Section breaks, orientation changes, columns. | Dropped (the template defines sections) + warning. |
+
+## LNK · Links and anchors
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| LNK-01 | ⇄ | `[x](#section)` needs a Word bookmark. Bookmark names: max 40 characters, letters, digits and `_`, starting with a letter. | GitHub slug → sanitized bookmark name, mapping stored in metadata. |
+| LNK-02 | → | Accented headings: GitHub keeps Unicode letters (`#sécurité`). | Use the exact GitHub slug algorithm. |
+| LNK-03 | → | Duplicate headings. | Slugs `-1`, `-2`, as on GitHub. |
+| LNK-04 | ⇄ | Reference links, `<url>` autolinks, bare URLs. | Read all of them. Emit inline links; bare URL when the text equals the URL. |
+| LNK-05 | ← | URLs with spaces or parentheses. | Emit `<…>` form. |
+| LNK-06 | ← | Word cross-references (`REF` fields). | Internal link if the target is a heading, else plain text. |
+| LNK-07 | ← | Old documents use `HYPERLINK` fields instead of `w:hyperlink`. | Read both. |
+| LNK-08 | → | Relative links to other `.md` files. | Keep as a relative hyperlink + warning. |
+
+## IMG · Images
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| IMG-01 | → | Paths with spaces, accents, `%20`, Windows `\`. | Percent-decode, normalize separators, Unicode NFC. Emit `<path with spaces.png>`. |
+| IMG-02 | ⇄ | Markdown has no image size. | Native size, capped to text width. Size changes made in Word are dropped. |
+| IMG-03 | ← | Floating or wrapped images. | Become inline images. |
+| IMG-04 | → | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. Others → PNG. |
+| IMG-05 | ⇄ | Alt text and title. | ↔ `docPr` `descr` and `title`. |
+| IMG-06 | ← | Template images (logo, cover, headers). | Never extracted. |
+| IMG-07 | → | Same image used twice. | Embed once (by hash). |
+| IMG-08 | → | Remote URLs. | Not fetched (offline). Alt text + warning. |
+| IMG-09 | ← | Charts, SmartArt, shapes. | Fallback image if the file has one, else dropped + warning. |
+| IMG-10 | → | Path case differs from the file on disk (`Logo.png` vs `logo.png`). | Works on macOS/Windows, fails on Linux: resolve case-insensitively + warning. |
+
+## FMT · Front matter
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| FMT-01 | ⇄ | YAML 1.1 coercions: `version: 1.10` → `1.1`, `no` → `false`. | YAML 1.2 parser. Text keys stay strings. Always emit `version` quoted. |
+| FMT-02 | ← | Values with `:`, `#`, leading `@`, `*` or quotes. | Quote when needed. |
+| FMT-03 | → | A BOM or blank line before the opening `---`. | Strip the BOM. Tolerate leading blank lines + warning. |
+| FMT-04 | → | A `---` later in the body. | Only the first block at the top is front matter. |
+| FMT-05 | ⇄ | Unknown keys. | Kept through the round trip (metadata). |
+| FMT-06 | → | `author` as a string or a list. | Accept both. A list is joined with `, ` (profile separator). |
+| FMT-07 | → | Dates in ISO format. | Displayed with the profile `date_format` and `lang`. |
+| FMT-08 | → | TOML front matter (`+++`). | Not supported + warning. |
+
+## WRD · Content created in Word
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| WRD-01 | ← | Tracked changes. | Insertions accepted, deletions removed, moves resolved. Logged in the review file. |
+| WRD-02 | ← | Comments. | Removed from the body. Logged with their anchor text in the review file. |
+| WRD-03 | ← | Text boxes and shapes with text. | Text becomes paragraphs at the anchor position + warning. |
+| WRD-04 | ← | Content controls in the body. | Unwrapped, content kept. |
+| WRD-05 | ← | Fields (date, page ref, `SEQ`). | Replaced by their displayed result. |
+| WRD-06 | ← | Hidden text. | Formwork markers (HTML comments) restored. Other hidden text dropped + warning. |
+| WRD-07 | ← | Pasted content with foreign styles ("Normal (Web)", styles from other documents). | Treated as a normal paragraph. |
+| WRD-08 | ← | Embedded objects (Excel, OLE). | Fallback image, else dropped + warning. |
+| WRD-09 | ← | Files saved by LibreOffice or Google Docs lose the custom XML part. | Plain mode (SPEC §6.3). |
+| WRD-10 | ← | `.doc`, `.docm`, `.dotx`. | `.doc`: not supported. `.docm`: read, macros ignored. `.dotx`: accepted as a template. |
+
+## FLD · Fields and TOC
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| FLD-01 | → | A new TOC field stays empty until Word updates it. `w:updateFields` triggers a Word prompt. | Pre-fill TOC entries from the headings. Page numbers are refreshed by the PDF engine or the user (F9). |
+| FLD-02 | → | Agents write their own TOC (a list of links) and the template also has one. | `check` warns. Profile option to drop a leading link list titled "Table of contents" / "Sommaire". |
+| FLD-03 | → | Page numbers and dates in headers and footers. | Template fields, never touched. |
+
+## TPL · Templates
+
+Found in a real company template (`samples/`).
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| TPL-01 | → | Fields are plain placeholder text, not content controls (`TITRE`, `x.yz`, `JJ/MM/AAAA`). | `text:` targets. Match across runs, since Word may split a placeholder into several runs. |
+| TPL-02 | → | The same placeholder appears twice (`Prénom NOM et rôle` for owner and approver). | Occurrence index: `text:…#1`, `#2`. |
+| TPL-03 | → | Placeholder inside a label (`Version : x.yz`). | Replace only the placeholder, keep the label and its formatting. |
+| TPL-04 | → | Placeholders in headers and footers (`XX juin 2026`). | Search headers and footers too. |
+| TPL-05 | → | Each placeholder uses its own date format (`JJ/MM/AAAA`, `MM/AA`, `XX juin 2026`). | Date format per field, guessed from the placeholder. Month names follow `lang`. |
+| TPL-06 | → | Legacy checkboxes: `AUTOTEXTLIST` fields showing `[ ]` / `[X]`. | `choice:` target. Change the displayed text, keep the field. |
+| TPL-07 | → | The version history is a section of a larger table (signatures + history). | Find the header row anywhere in any table. Rows below it, up to the table end, are history rows. |
+| TPL-08 | → | Sample rows in the version table (`1.00`, `1.01`). | Clone the first sample row's formatting, then remove all sample rows. |
+| TPL-09 | → | Sample body content after the TOC (`Titre 1`, `Texte normal`). | `body.start: after-toc` removes it. |
+| TPL-10 | → | TOC with sample entries, inside a TOC content control. | Keep the control and field code, regenerate the entries. Keep the TOC depth (`\o "1-3"`). |
+| TPL-11 | → | Headings are auto-numbered by the template. | See HDG-04. |
+| TPL-12 | → | Core properties keep the template author's name, revision count and dates. | Reset `creator`, `lastModifiedBy`, `revision`, dates from front matter and current time. |
+| TPL-13 | ⇄ | Custom XML parts from SharePoint (content type schema). | Keep them untouched. Add ours next to them. |
+| TPL-14 | → | Template proofing language differs from the content (`en-US` vs French text). | Set the language from `lang` in the document defaults. |
+| TPL-15 | → | Template tables use direct formatting, no table style. Lists have no `List Bullet` / `List Number` styles. | Profile `styles` picks the table style and list numbering. Missing styles come from Formwork defaults. |
+
+## HTM · Raw HTML
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| HTM-01 | → | HTML blocks (`<details>`, `<div>`…). | Text content kept + warning. Supported subset: `br u sub sup kbd`. `kbd` → `Code Char`. |
+| HTM-02 | ⇄ | HTML comments. | Hidden text in Word, restored on return (`<!-- pagebreak -->` and `<!-- toc -->` excepted). |
+
+## ENC · Encoding and platform
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| ENC-01 | ⇄ | BOM, encodings. | UTF-8 only. Strip the BOM on input. |
+| ENC-02 | ← | Line endings. | Keep the original line endings when the source is known, else LF. |
+| ENC-03 | → | Tabs in list indentation. | A tab counts as 4 columns (CommonMark). |
+| ENC-04 | ⇄ | macOS stores file names in Unicode NFD (`é` = `e` + accent). | Compare paths in NFC. |
+| ENC-05 | → | Word for Mac is sandboxed and can only write in its own container. | PDF export goes through a temp folder inside Word's container, then the file is moved. |
+
+## MTH · Math (V3)
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| MTH-01 | → | `$5 and $10` is not math. | Strict rules: no space after the opening `$`, no digit after the closing `$`. Opt-in per profile. |
+| MTH-02 | ⇄ | LaTeX → Word equations covers only part of LaTeX. | Unsupported → LaTeX kept as code + warning. Original LaTeX stored in metadata for the return. |
+
+## MER · Mermaid (V3)
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| MER-01 | ⇄ | Word only shows the rendered image. | Source stored in metadata. ← image unchanged → code block restored; changed → image. |
