@@ -21,7 +21,7 @@ Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktre
 | 1 | WP-03 | Markdown → document model (comrak) | 00 | Sonnet |
 | 1 | WP-04 | Document model → canonical Markdown (escaping, re-parse check) | 00 | Opus |
 | 1 | WP-05 | DOCX package layer: zip parts, relationships, embedded metadata part, styles by built-in name, numbering | 00 | Sonnet |
-| 1 | WP-06 | Fixture corpus: one fixture per feature and per pitfall ID | 00 | Haiku |
+| 1 | WP-06 | Fixture corpus: one fixture per feature and per pitfall ID | 00 | Sonnet |
 | 2 | WP-07 | Document model → DOCX body | 03, 05 | Sonnet |
 | 2 | WP-08 | Template inspection and filling: placeholders, choices, version table, TOC, properties | 01, 02, 05 | Opus |
 | 2 | WP-09 | DOCX → document model: styles, runs, tracked changes, images | 05 | Sonnet |
@@ -64,8 +64,8 @@ WP-00 owns the contracts: public types and signatures. Later WPs implement the b
 
 1. The coordinator writes `docs/work/WP-xx.md` from the template below. Briefs for phase 1 and later are written after WP-00, because they depend on its contracts.
 2. The implementer works on branch `wp/xx-<slug>` in its own worktree.
-3. The implementer runs the "Done means" checks (AGENTS.md) and reports.
-4. The verifier receives the brief, `git diff main...wp/xx-<slug>` and the test output. It returns PASS or FIX.
+3. The implementer runs the "Done means" checks (AGENTS.md) and writes its report to a file the coordinator names (final chat replies can arrive truncated).
+4. The verifier receives the brief, `git diff main...wp/xx-<slug>` and the test output. It writes PASS or FIX to a file the coordinator names.
 5. FIX: the implementer fixes, then back to step 4. After two FIX rounds, the coordinator asks the user.
 6. PASS: the coordinator merges into `main` and updates `STATUS.md`.
 
@@ -86,7 +86,7 @@ at the end of each turn. Do not start phase 2. Stop after 60 turns.
 
 Goal: <one sentence>
 Read: SPEC §… · PITFALLS <IDs> · contracts in <paths>
-Owns: <paths this WP may change>
+Owns: <paths this WP may change; owning a Cargo.toml includes Cargo.lock>
 
 Deliver:
 - …
@@ -114,7 +114,7 @@ Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At m
 |---|---|
 | Opus | WP-00, WP-04, WP-08, WP-14, their verifiers, phase gate reviews |
 | Sonnet | All other WPs and their verifiers |
-| Haiku | Fixtures, boilerplate, first drafts of docs |
+| Haiku | Boilerplate, first drafts of docs |
 
 ## CI
 

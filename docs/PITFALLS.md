@@ -94,7 +94,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. Restored from metadata, else flattened + warning. |
+| QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning (V2 source reuse restores unchanged quotes). |
 | QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
