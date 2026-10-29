@@ -35,6 +35,31 @@ WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Ma
 
 **Phase gate:** at the end of each phase, Opus reviews the integration and the contracts, then the user approves. The next phase starts only after that approval.
 
+## Module owners
+
+WP-00 owns the contracts: public types and signatures. Later WPs implement the bodies and may add private items, but change a contract only with the coordinator's approval.
+
+| Module | Content | WP |
+|---|---|---|
+| `core::warning`, `core::error` | `Warning`, `Location`, `Output`, `Error` | WP-00 |
+| `core::front_matter` | `FrontMatter`, `parse`, `render`, `resolve_fields` | WP-01 |
+| `core::version` | `bump` | WP-01 |
+| `core::profile` | `Profile`, `Target` syntax, `ProfilePackage`, `ProfileStore` | WP-02 |
+| `core::metadata` | `EmbeddedMetadata` types | WP-00 (XML form: WP-05) |
+| `docx::model` | Document model | WP-00 |
+| `docx::markdown`, `docx::parse_markdown`, `docx::check` | Markdown → model, lint | WP-03 |
+| `docx::emit`, `docx::emit_markdown` | Model → canonical Markdown | WP-04 |
+| `docx::package`, `docx::read_metadata` | Zip parts, relationships, metadata part, styles, numbering | WP-05 |
+| `docx::write` | Model → DOCX body | WP-07 |
+| `docx::template`, `docx::inspect`, `docx::markdown_to_docx` | Template inspection and filling, MD → DOCX pipeline | WP-08 |
+| `docx::read`, `docx::docx_to_markdown` | DOCX → model, DOCX → MD pipeline | WP-09 |
+| `crates/docx/tests/common` | Fixture harness | WP-00 |
+| `tests/fixtures/` | Fixture corpus | WP-06 |
+| `crates/cli` (commands) | CLI | WP-10 |
+| `crates/cli` (`mcp` subcommand) | MCP server | WP-11 |
+| `app/` | Desktop app | WP-12 |
+| `profiles/default/` | Default template and profile | WP-13 |
+
 ## Flow for one WP
 
 1. The coordinator writes `docs/work/WP-xx.md` from the template below. Briefs for phase 1 and later are written after WP-00, because they depend on its contracts.
