@@ -1,17 +1,7 @@
-//! Document model shared by both directions: Markdown and DOCX are each converted
-//! to and from it (SPEC §7, §8). It holds meaning only, never Markdown syntax
-//! choices, so equal models mean equivalent documents.
-
-use formwork_core::FrontMatter;
-
-/// A whole document: front matter plus body.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Document {
-    /// The front matter, empty when the source has none.
-    pub front_matter: FrontMatter,
-    /// Top-level blocks, in order.
-    pub blocks: Vec<Block>,
-}
+//! Document body model shared by both directions: a body is a `Vec<Block>`.
+//! Markdown and DOCX are each converted to and from it (SPEC §7, §8). Front matter
+//! is handled separately by `formwork_core::front_matter`. The model holds meaning
+//! only, never Markdown syntax choices, so equal models mean equivalent bodies.
 
 /// A block-level element.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,8 +64,11 @@ pub struct List {
 pub enum ListKind {
     /// `-` ↔ `List Bullet`.
     Bullet,
-    /// `1.` ↔ `List Number`, starting at `start` (LST-02).
-    Ordered { start: u32 },
+    /// `1.` ↔ `List Number` (LST-02).
+    Ordered {
+        /// Number of the first item.
+        start: u32,
+    },
 }
 
 /// One list item.

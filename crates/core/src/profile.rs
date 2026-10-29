@@ -5,6 +5,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -23,9 +24,9 @@ pub struct Profile {
     pub output_name: Option<String>,
     /// Where the generated body goes in the template.
     pub body: Body,
-    /// Front matter key → place in the template.
+    /// Front matter key → place in the template, in `profile.yaml` order.
     #[serde(default)]
-    pub fields: BTreeMap<String, Field>,
+    pub fields: IndexMap<String, Field>,
     /// The template's version table, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_table: Option<VersionTable>,
@@ -209,6 +210,9 @@ pub struct Options {
     /// PDF engine (V2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_engine: Option<PdfEngine>,
+    /// Joins a list of authors into one field value; `, ` when unset (FMT-06).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_separator: Option<String>,
 }
 
 /// Handling of a first `# Heading` when the front matter also has a title (HDG-05).

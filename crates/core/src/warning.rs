@@ -19,8 +19,13 @@ pub struct Warning {
 pub enum Location {
     /// 1-based line in the Markdown source.
     Line(usize),
-    /// 1-based paragraph index inside a DOCX part, e.g. `word/document.xml`.
-    Paragraph { part: String, index: usize },
+    /// A paragraph inside a DOCX part.
+    Paragraph {
+        /// Part path inside the DOCX zip.
+        part: String,
+        /// 1-based paragraph index in that part.
+        index: usize,
+    },
 }
 
 /// A value together with the warnings raised while producing it.

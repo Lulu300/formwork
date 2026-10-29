@@ -51,18 +51,15 @@ pub fn check_fixtures(check: impl Fn(&Fixture) -> Result<(), String>) {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Markdown → model → Markdown → model: both models must be equal, and the
-/// emitted Markdown must match `expected.md` when the fixture has one.
+/// Markdown body → model → Markdown body → model: both models must be equal, and
+/// the emitted Markdown must match `expected.md` when the fixture has one.
+/// Bodies only: fixtures checked here have no front matter.
 #[expect(dead_code, reason = "runs once WP-03 and WP-04 land")]
 pub fn markdown_round_trip(fixture: &Fixture) -> Result<(), String> {
     let source = fs::read_to_string(fixture.input()).map_err(|error| error.to_string())?;
-    let first = parse_markdown(&source)
-        .map_err(|error| error.to_string())?
-        .value;
+    let first = parse_markdown(&source).value;
     let emitted = emit_markdown(&first).value;
-    let second = parse_markdown(&emitted)
-        .map_err(|error| error.to_string())?
-        .value;
+    let second = parse_markdown(&emitted).value;
     if first != second {
         return Err(format!(
             "model changed after the round trip\nemitted:\n{emitted}\nbefore: {first:#?}\nafter: {second:#?}"

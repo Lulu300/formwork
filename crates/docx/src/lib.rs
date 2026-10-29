@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Warning};
 
-use crate::model::Document;
+use crate::model::Block;
 
 pub mod emit;
 pub mod markdown;
@@ -85,14 +85,14 @@ pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
     todo!()
 }
 
-/// Parses Markdown, front matter included, into the document model.
+/// Parses a Markdown body, without front matter, into the document model.
 #[expect(unused_variables, reason = "stub until WP-03")]
-pub fn parse_markdown(markdown: &str) -> Result<Output<Document>, Error> {
+pub fn parse_markdown(body: &str) -> Output<Vec<Block>> {
     todo!()
 }
 
-/// Emits canonical Markdown, front matter included, from the document model (SPEC §8).
+/// Emits a canonical Markdown body, without front matter, from the document model (SPEC §8).
 #[expect(unused_variables, reason = "stub until WP-04")]
-pub fn emit_markdown(document: &Document) -> Output<String> {
+pub fn emit_markdown(blocks: &[Block]) -> Output<String> {
     todo!()
 }

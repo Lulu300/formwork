@@ -1093,6 +1093,7 @@ dependencies = [
 name = "formwork-core"
 version = "0.1.0"
 dependencies = [
+ "indexmap 2.14.2",
  "serde",
  "serde-saphyr",
  "thiserror 2.0.21",
