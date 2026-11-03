@@ -551,6 +551,27 @@ fn cod_02_bookmarks_keep_adjacent_code_blocks_apart() {
         ]
     );
 
+    // A block added in Word to a document with code bookmarks gets no language,
+    // never the one of the block at its position.
+    let metadata = EmbeddedMetadata {
+        code_languages: vec![Some("python".into()), Some("rust".into())],
+        ..EmbeddedMetadata::default()
+    };
+    let body = [
+        ps("CodeBlock", &first),
+        p(&r("between")),
+        ps("CodeBlock", &r("typed in Word")),
+    ]
+    .concat();
+    let (out, _) = read_with(&body, Some(&metadata));
+    assert_eq!(
+        out.value[2],
+        Block::CodeBlock {
+            language: None,
+            code: "typed in Word".into()
+        }
+    );
+
     // The same split happens for code under a list item (LST-04).
     let body = [
         li(4, 0, "item"),

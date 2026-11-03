@@ -11,9 +11,9 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
-use crate::write::QUOTE_BOOKMARK;
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
+use crate::write::{CODE_BOOKMARK, QUOTE_BOOKMARK};
 
 mod images;
 mod inline;
@@ -48,6 +48,8 @@ pub fn read_body(
     let nodes = xml::parse(body_xml)?;
     let mut reader = Reader::new(package, profile, metadata, images)?;
     reader.collect_heading_targets(&nodes);
+    reader.code_bookmarks =
+        has_code_bookmark(&Node::wrapping(&nodes)) || reader.notes.values().any(has_code_bookmark);
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
     let blocks = reader.group(items);
@@ -108,6 +110,8 @@ struct Reader<'a> {
     location: Option<Location>,
     paragraphs_seen: usize,
     code_blocks_seen: usize,
+    /// True when the body or notes hold Formwork code bookmarks (COD-02).
+    code_bookmarks: bool,
     note_depth: usize,
     fields: Vec<Field>,
     link_depth: usize,
@@ -160,6 +164,7 @@ impl<'a> Reader<'a> {
             location: None,
             paragraphs_seen: 0,
             code_blocks_seen: 0,
+            code_bookmarks: false,
             note_depth: 0,
             fields: Vec::new(),
             link_depth: 0,
@@ -315,7 +320,8 @@ impl<'a> Reader<'a> {
     }
 
     /// A code block from its lines. Its language comes from the metadata, by the
-    /// index of its bookmark, or in document order without one (COD-04).
+    /// index of its bookmark, or in document order when the document has no code
+    /// bookmarks at all (COD-04).
     fn code_block(&mut self, index: Option<usize>, lines: &[Vec<Inline>]) -> Block {
         let code = lines
             .iter()
@@ -325,13 +331,16 @@ impl<'a> Reader<'a> {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let index = index.unwrap_or(self.code_blocks_seen);
-        let language = self
-            .metadata
-            .and_then(|m| m.code_languages.get(index))
-            .cloned()
+        // With bookmarks in the document, a block without one was added in Word:
+        // it has no language rather than a neighbour's.
+        let index = match index {
+            None if !self.code_bookmarks => Some(self.code_blocks_seen),
+            index => index,
+        };
+        let language = index
+            .and_then(|i| self.metadata?.code_languages.get(i).cloned())
             .flatten();
-        self.code_blocks_seen = index + 1;
+        self.code_blocks_seen += 1;
         Block::CodeBlock { language, code }
     }
 
@@ -500,6 +509,14 @@ fn continues(first: &Para, next: &Para) -> bool {
     } else {
         next.list.is_none() && next.role == first.role && next.code.is_none()
     }
+}
+
+/// True when `node` holds the bookmark of a Formwork code block (COD-02).
+fn has_code_bookmark(node: &Node) -> bool {
+    node.descendants("w:bookmarkStart", &[]).iter().any(|b| {
+        b.attr("w:name")
+            .is_some_and(|n| n.starts_with(CODE_BOOKMARK))
+    })
 }
 
 /// Folds the items between the bounds of each Formwork quote into one quote item

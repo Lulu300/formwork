@@ -68,7 +68,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
 | COD-01 | → | Leading spaces, tabs and blank lines get lost. | `xml:space="preserve"`, `w:tab`, keep empty lines. |
-| COD-02 | ⇄ | Word users press Enter inside code. | One paragraph per line, wrapped in a hidden `_FormworkCode<n>` bookmark (`n` = index in the metadata languages). ← a bookmark start begins a new block; consecutive `Code Block` paragraphs without one are merged. |
+| COD-02 | ⇄ | Word users press Enter inside code. | One paragraph per line, wrapped in a hidden `_FormworkCode<n>` bookmark (`n` = index in the metadata languages). ← a bookmark start begins a new block; consecutive `Code Block` paragraphs without one are merged. A block without a bookmark in a document that has them was added in Word: no language. |
 | COD-03 | ← | Content contains ` ``` `. | Use a longer fence or `~~~`. |
 | COD-04 | ⇄ | The language tag is invisible in Word. | Stored in embedded metadata. Without metadata: no language. |
 | COD-05 | ← | Syntax colors are direct formatting. | Ignore them silently inside code blocks. |
