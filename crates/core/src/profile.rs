@@ -14,6 +14,7 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use crate::Error;
+use crate::warning::{Output, Warning};
 
 /// The settings of a profile, as stored in `profile.yaml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -386,21 +387,44 @@ impl ProfileStore {
     }
 
     /// Lists the installed profiles, sorted by id.
-    pub fn list(&self) -> Result<Vec<Profile>, Error> {
+    ///
+    /// A package that cannot be read or parsed is skipped with a `PRF-01` warning naming the
+    /// file; the other profiles stay available. A missing folder lists as empty; only an
+    /// existing folder that cannot be read is an error.
+    pub fn list(&self) -> Result<Output<Vec<Profile>>, Error> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Ok(Output {
+                    value: Vec::new(),
+                    warnings: Vec::new(),
+                });
+            }
             Err(e) => return Err(e.into()),
         };
         let mut profiles = Vec::new();
+        let mut warnings = Vec::new();
         for entry in entries {
             let path = entry?.path();
-            if path.extension().is_some_and(|ext| ext == PACKAGE_EXTENSION) {
-                profiles.push(ProfilePackage::from_bytes(&fs::read(&path)?)?.profile);
+            if path.extension().is_none_or(|ext| ext != PACKAGE_EXTENSION) {
+                continue;
+            }
+            let loaded = fs::read(&path)
+                .map_err(Error::from)
+                .and_then(|bytes| ProfilePackage::from_bytes(&bytes));
+            match loaded {
+                Ok(package) => profiles.push(package.profile),
+                Err(e) => warnings.push(Warning::new(
+                    "PRF-01",
+                    format!("skipped profile file {}: {e}", path.display()),
+                )),
             }
         }
         profiles.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(profiles)
+        Ok(Output {
+            value: profiles,
+            warnings,
+        })
     }
 
     /// Loads one profile with its template; [`Error::ProfileNotFound`] if absent.
@@ -748,11 +772,17 @@ options:
     fn store_saves_lists_loads_and_replaces() {
         let dir = tempfile::tempdir().unwrap();
         let store = ProfileStore::new(dir.path().join("profiles"));
-        assert!(store.list().unwrap().is_empty());
+        assert!(store.list().unwrap().value.is_empty());
 
         store.save(&package("b-profile")).unwrap();
         store.save(&package("a-profile")).unwrap();
-        let ids: Vec<_> = store.list().unwrap().into_iter().map(|p| p.id).collect();
+        let ids: Vec<_> = store
+            .list()
+            .unwrap()
+            .value
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
         assert_eq!(ids, ["a-profile", "b-profile"]);
         assert!(
             dir.path()
@@ -764,7 +794,25 @@ options:
         changed.profile.name = "Renamed".into();
         store.save(&changed).unwrap();
         assert_eq!(store.load("a-profile").unwrap(), changed);
-        assert_eq!(store.list().unwrap().len(), 2);
+        assert_eq!(store.list().unwrap().value.len(), 2);
+    }
+
+    #[test]
+    fn store_skips_corrupt_package_with_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        store.save(&package("good")).unwrap();
+        fs::write(dir.path().join("broken.formwork-profile"), b"not a zip").unwrap();
+        let listed = store.list().unwrap();
+        let ids: Vec<_> = listed.value.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["good"]);
+        assert_eq!(listed.warnings.len(), 1);
+        assert_eq!(listed.warnings[0].id, "PRF-01");
+        assert!(
+            listed.warnings[0]
+                .message
+                .contains("broken.formwork-profile")
+        );
     }
 
     #[test]
