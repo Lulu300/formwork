@@ -899,7 +899,7 @@ impl Reader<'_> {
         );
         let mut items = Vec::new();
         self.blocks_of(note.elements(), &mut items);
-        let blocks = self.group(items);
+        let blocks = self.group(items, false);
         (
             self.fields,
             self.location,
@@ -946,10 +946,11 @@ fn symbol(sym: &Node) -> Option<char> {
 /// The state of a checkbox content control; `None` when `sdt` is another control.
 fn checkbox_state(sdt: &Node) -> Option<bool> {
     let checkbox = sdt.child("w:sdtPr")?.child("w14:checkbox")?;
-    let checked = checkbox
-        .child("w14:checked")
-        .and_then(|c| c.attr("w14:val"));
-    Some(matches!(checked, Some("1" | "true")))
+    Some(
+        checkbox
+            .child("w14:checked")
+            .is_some_and(|c| on_off(c.attr("w14:val"))),
+    )
 }
 
 /// A ☐ / ☑ at the start of a list item becomes a task marker, whether it comes from a

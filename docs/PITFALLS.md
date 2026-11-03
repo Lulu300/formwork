@@ -96,7 +96,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
 | QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning (V2 source reuse restores unchanged quotes). |
-| QUO-02 | ⇄ | Lists or code inside a quote. | Code keeps its style and gets the quote indentation. List paragraphs use the `Quote` style with the list numbering and the quote indentation. ← inside a quote range, a `Quote` paragraph with `w:numPr` is a list item. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item gets a `_FormworkListQuote<n>` bookmark instead. ← it is not restored yet: read by its styles + warning. |
+| QUO-02 | ⇄ | Lists or code inside a quote. | Code keeps its style and gets the quote indentation. List paragraphs use the `Quote` style with the list numbering and the quote indentation. ← inside a quote range, a `Quote` paragraph with `w:numPr` is a list item. Nested quotes (depth > 1) are written half an indent step deeper, so they never share a list continuation's indent. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item gets a `_FormworkListQuote<n>` bookmark instead. ← it is not restored yet: read by its styles + warning. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
 

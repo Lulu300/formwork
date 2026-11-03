@@ -445,15 +445,26 @@ fn lst_06_task_glyphs_become_task_markers() {
 
 #[test]
 fn lst_06_check_box_controls_give_the_task_state() {
-    // The state comes from `w14:checked`, whatever glyph the control shows.
-    let item = |checked: &str, glyph: &str, text: &str| {
+    // The state comes from `w14:checked`, an `ST_OnOff` value, whatever glyph the control shows.
+    let item = |checked: &str, text: &str| {
         format!(
-            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="4"/></w:numPr></w:pPr><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="{checked}"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>{glyph}</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#,
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="4"/></w:numPr></w:pPr><w:sdt><w:sdtPr><w14:checkbox>{checked}</w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>x</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#,
             r(&format!(" {text}"))
         )
     };
-    let body = [item("1", "x", "done"), item("0", "x", "todo")].concat();
-    assert_eq!(md(&body), "- [x] done\n- [ ] todo\n");
+    let body = [
+        item(r#"<w14:checked w14:val="1"/>"#, "one"),
+        item(r#"<w14:checked w14:val="on"/>"#, "on"),
+        item("<w14:checked/>", "bare"),
+        item(r#"<w14:checked w14:val="0"/>"#, "zero"),
+        item(r#"<w14:checked w14:val="off"/>"#, "off"),
+        item("", "none"),
+    ]
+    .concat();
+    assert_eq!(
+        md(&body),
+        "- [x] one\n- [x] on\n- [x] bare\n- [ ] zero\n- [ ] off\n- [ ] none\n"
+    );
 }
 
 #[test]
@@ -476,6 +487,21 @@ fn quo_02_quote_paragraphs_with_numbering_are_list_items_of_the_quote() {
     assert_eq!(md(&body), "> text\n>\n> - a\n> - b\n");
     // Outside a quote range, the paragraph stays a quote paragraph.
     assert_eq!(md(&item("a", "")), "> a\n");
+}
+
+#[test]
+fn quo_02_indented_quote_after_a_list_outside_a_quote_range_stays_a_quote() {
+    // A quote indented by hand in Word after a plain list is not a list continuation.
+    for left in ["720", "1440"] {
+        let quote = format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="{left}"/></w:pPr>{}</w:p>"#,
+            r("quoted")
+        );
+        assert_eq!(
+            md(&[li(1, 0, "item"), quote].concat()),
+            "- item\n\n> quoted\n"
+        );
+    }
 }
 
 #[test]
