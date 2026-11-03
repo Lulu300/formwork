@@ -16,7 +16,9 @@ use super::learn::{Learned, learn_styles};
 use super::xml::{
     Element, Paragraph, collapse, control_name, fields, is_checkbox, paragraphs, parse,
 };
-use super::{BODY_TAG, BODY_TEXT, body_range, checkbox, marker, props, toc, version_table};
+use super::{
+    BODY_TAG, BODY_TEXT, body_range, checkbox, headings, marker, props, toc, version_table,
+};
 use crate::package::Package;
 
 /// Placeholder text, most specific first (SPEC §10, step 3).
@@ -81,6 +83,9 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         &main_xml,
         &body_part,
     )?));
+    if let Some(chain) = headings::chain(&package)? {
+        warnings.extend(headings::extend(&mut package, &chain, 1..=6)?);
+    }
     if let Some((table, samples)) = detect_version_table(&main, &main_xml, &body_part) {
         profile.version_table = Some(table);
         skipped.push(samples);

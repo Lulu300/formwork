@@ -13,12 +13,12 @@ use formwork_core::{
 use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
-use super::{BODY_BOOKMARK, body_range, locate_body, toc, xml};
+use super::{BODY_BOOKMARK, body_range, headings, locate_body, toc, xml};
 use crate::markdown::has_manual_number;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
 use crate::write::plain_text;
-use crate::write::{BOOKMARK_ID, max_bookmark_id, write_body};
+use crate::write::{BOOKMARK_ID, max_bookmark_id, visit_blocks, write_body};
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -50,9 +50,6 @@ pub(crate) fn markdown_to_docx(
     } = crate::parse_markdown(source);
     warnings.extend(parse_warnings);
     first_h1(&mut blocks, &mut fm, options.first_h1, &mut warnings);
-    if options.strip_heading_numbers == Some(true) {
-        strip_heading_numbers(&mut blocks);
-    }
     let resolved = front_matter::resolve_fields(profile, &fm, values, allow_missing)?;
     warnings.extend(resolved.warnings);
 
@@ -65,6 +62,20 @@ pub(crate) fn markdown_to_docx(
     if options.styles_from_samples != Some(false) {
         // Conversion stays silent: `inspect` reports what learning changes (TPL-16).
         learn_styles(&mut docx, &template, &range)?;
+    }
+    // The template numbers its headings when they form a chain (HDG-04, HDG-08).
+    let chain = headings::chain(&docx)?;
+    if options.strip_heading_numbers.unwrap_or(chain.is_some()) {
+        strip_heading_numbers(&mut blocks);
+    }
+    if let Some(chain) = &chain {
+        let mut levels = Vec::new();
+        visit_blocks(&blocks, &mut |block| {
+            if let Block::Heading { level, .. } = block {
+                levels.push(*level);
+            }
+        });
+        warnings.extend(headings::extend(&mut docx, chain, levels)?);
     }
     let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));

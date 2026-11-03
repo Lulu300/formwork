@@ -1137,7 +1137,7 @@ impl<'a> Writer<'a> {
 }
 
 /// Calls `f` on every block, nested ones and footnote content included, in document order.
-fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
+pub(crate) fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
     for block in blocks {
         f(block);
         match block {

@@ -43,10 +43,11 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | HDG-01 | ← | Word has 9 heading levels, Markdown has 6. | Heading 7–9 → `######` + warning. |
 | HDG-02 | ← | Style IDs are localized (French Word: `Titre1`). | Match styles by built-in `w:name` (`heading 1`) or profile mapping, never by style ID alone. |
 | HDG-03 | ← | "Fake" headings: bold, bigger Normal text. | Stays a paragraph (bold kept). Not guessed. |
-| HDG-04 | → | Manual numbers ("1.2 Scope") plus template auto-numbering give "1.2 1.2 Scope". | Profile option `strip_heading_numbers`. |
+| HDG-04 | → | Manual numbers ("1.2 Scope") plus template auto-numbering give "1.2 1.2 Scope". | Profile option `strip_heading_numbers`. Unset, it is on when the output has a numbered heading chain (HDG-08), off otherwise. |
 | HDG-05 | → | Agents start with `# Title` while front matter also has `title`. | Profile option `first_h1`: `title` (remove from body, use as title if missing), `heading`, `keep`. |
 | HDG-06 | ⇄ | Setext headings. A paragraph followed by `---` is an H2, not a rule. | Read setext. Emit ATX only. Always put a blank line before `---`. |
 | HDG-07 | ← | A heading that ends with `#`. | Escape the trailing `#`. |
+| HDG-08 | → | The template numbers `Heading 1`…`k` only. Deeper headings keep Word's leftover look, unnumbered. | Numbered heading chain: `Heading 1`…`k` numbered from one `numId` at levels 0…k−1, after style learning. A body heading N > k gets in the output the base style, paragraph and run properties of `Heading k`, `outlineLvl` N−1, level N−1 of the list when it exists and is not `none` (else `numId` 0), and the left indent of `Heading k` plus its step from `Heading k−1` per extra level. Missing styles are added. One warning per level, at conversion and in `inspect`. |
 
 ## LST · Lists
 
@@ -206,7 +207,7 @@ Found in a real company template (`samples/`).
 | TPL-12 | → | Core properties keep the template author's name, revision count and dates. | Reset `creator`, `lastModifiedBy`, `revision`, dates from front matter and current time. |
 | TPL-13 | ⇄ | Custom XML parts from SharePoint (content type schema). | Keep them untouched. Add ours next to them. |
 | TPL-14 | → | Template proofing language differs from the content (`en-US` vs French text). | Set the language from `lang` in the document defaults. |
-| TPL-15 | → | Template tables use direct formatting, no table style. Lists have no `List Bullet` / `List Number` styles. | Profile `styles` picks the table style and list numbering. Missing styles come from Formwork defaults. |
+| TPL-15 | → | Template tables use direct formatting, no table style. Lists have no `List Bullet` / `List Number` styles. | Profile `styles` picks the table style and list numbering. Missing styles come from Formwork defaults. Default code styles: `Code Char` has no shading (run shading fills the whole line height), `Code Block` lines share one box padded by borders in its fill color. |
 | TPL-16 | → | The template's look comes from direct formatting on its sample paragraphs (fonts, colors, heading numbers), not from its styles. Generated headings come out unnumbered, in the wrong font. | Option `styles_from_samples` (default on): in the output, the first sample paragraph with text of each style, in the replaced body or the TOC entries, gives its direct paragraph and run properties to that style. A numbering is kept only if its `numId` exists, and never goes to the default paragraph style. TOC entries show the heading numbers when their counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names the styles it changes. |
 | TPL-17 | → | Field and version rows have an `exact` height: a value on two lines touches the border. | Rows where Formwork writes a field value or a version row change from `exact` to `atLeast`, same value. Other rows keep their height. |
 

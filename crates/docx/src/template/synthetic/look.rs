@@ -7,7 +7,7 @@ use std::path::Path;
 
 use formwork_core::{Profile, ProfilePackage};
 
-use super::{NAMESPACES, build, cell, p, part, table};
+use super::{NAMESPACES, build, cell, p, part, style_xml, table};
 use crate::package::Package;
 use crate::{inspect, markdown_to_docx};
 
@@ -165,16 +165,6 @@ fn convert(package: &ProfilePackage, options: &str) -> Package {
     Package::open(&output.value).unwrap()
 }
 
-/// The raw `w:style` element with this id.
-fn style_xml(styles: &str, id: &str) -> String {
-    let start = styles
-        .find(&format!(r#"w:styleId="{id}""#))
-        .and_then(|at| styles[..at].rfind("<w:style "))
-        .unwrap();
-    let end = start + styles[start..].find("</w:style>").unwrap() + "</w:style>".len();
-    styles[start..end].to_owned()
-}
-
 #[test]
 fn tpl_16_styles_learn_the_sample_formatting_and_numbering() {
     let package = profile_package(template("1"));
@@ -198,7 +188,8 @@ fn tpl_16_styles_learn_the_sample_formatting_and_numbering() {
 fn tpl_16_inspect_names_the_styles_it_would_change() {
     let warnings = inspect(&template("1")).unwrap().warnings;
     let ids: Vec<&str> = warnings.iter().map(|w| w.id).collect();
-    assert_eq!(ids, ["TPL-16"]);
+    // Headings 3 to 6 extend the two numbered sample headings (HDG-08).
+    assert_eq!(ids, ["TPL-16", "HDG-08", "HDG-08", "HDG-08", "HDG-08"]);
     assert!(
         warnings[0]
             .message

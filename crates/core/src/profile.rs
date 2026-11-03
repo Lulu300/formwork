@@ -204,7 +204,8 @@ pub struct Options {
     /// What to do with a leading `# Title` (HDG-05).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_h1: Option<FirstH1>,
-    /// Remove manual numbers like `1.2` from headings (HDG-04).
+    /// Remove manual numbers like `1.2` from headings (HDG-04). Unset, they are removed
+    /// when the template numbers its headings (a numbered heading chain, HDG-08).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strip_heading_numbers: Option<bool>,
     /// Default date format, e.g. `dd/MM/yyyy` (FMT-07).

@@ -13,7 +13,7 @@ use super::xml::{Element, numbering_instance, paragraphs, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
 
 /// Children of `w:style`, in schema order.
-const STYLE_ORDER: &[&str] = &[
+pub(super) const STYLE_ORDER: &[&str] = &[
     "w:name",
     "w:aliases",
     "w:basedOn",
@@ -39,7 +39,7 @@ const STYLE_ORDER: &[&str] = &[
 ];
 
 /// Children of `w:pPr`, in schema order.
-const PPR_ORDER: &[&str] = &[
+pub(super) const PPR_ORDER: &[&str] = &[
     "w:pStyle",
     "w:keepNext",
     "w:keepLines",
@@ -136,7 +136,7 @@ pub(crate) struct Learned {
 }
 
 /// Element name and raw XML of one property.
-type Property = (String, String);
+pub(super) type Property = (String, String);
 
 /// The direct formatting of the first sample paragraph of a style.
 struct Sample {
@@ -279,7 +279,7 @@ fn samples(document: &str, body: &Range<usize>, default: &str) -> Result<Vec<Sam
 }
 
 /// The child elements of `element`, as properties.
-fn children(element: &Element, xml: &str) -> Vec<Property> {
+pub(super) fn children(element: &Element, xml: &str) -> Vec<Property> {
     element
         .children
         .iter()
@@ -289,7 +289,7 @@ fn children(element: &Element, xml: &str) -> Vec<Property> {
 
 /// `current` with each `direct` property replacing the one with the same name, or
 /// inserted at its place in the schema `order`. Unknown names sort last.
-fn merge(mut current: Vec<Property>, direct: &[Property], order: &[&str]) -> String {
+pub(super) fn merge(mut current: Vec<Property>, direct: &[Property], order: &[&str]) -> String {
     let rank = |name: &str| order.iter().position(|o| *o == name).unwrap_or(order.len());
     for (name, raw) in direct {
         if let Some(existing) = current.iter_mut().find(|(n, _)| n == name) {
