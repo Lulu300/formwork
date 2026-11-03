@@ -149,6 +149,7 @@ fn nested_quotes_around_lists_warn_with_quo_01() {
         "> - a\n>   > q\n",
         "> - a\n>\n>   > q\n>\n> c\n",
         "> > - a\n",
+        "> - a\n>\n> > q\n",
     ] {
         let docx =
             markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");

@@ -524,7 +524,8 @@ fn has_nested_quote(items: &[Item]) -> bool {
             return quote && p.indent > own;
         }
         match item_indent {
-            Some(indent) if p.indent > 0 => quote && p.indent > indent,
+            // A nested quote sits deeper than the item, or off the step grid (see `Ctx::indent`).
+            Some(indent) if p.indent > 0 => quote && (p.indent > indent || p.indent % step != 0),
             _ => {
                 item_indent = None;
                 quote && p.indent > 0

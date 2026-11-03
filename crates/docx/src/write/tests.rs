@@ -707,7 +707,7 @@ fn quo_01_nested_quotes_add_indentation() {
     ])]);
     assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:bookmarkStart"#));
     assert!(xml.contains(r#"w:name="_FormworkQuote1"/><w:r><w:t xml:space="preserve">outer"#));
-    assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="1440"/></w:pPr><w:r><w:t xml:space="preserve">inner"#));
+    assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="1800"/></w:pPr><w:r><w:t xml:space="preserve">inner"#));
     // Only the top-level quote is bookmarked: nested ones are flattened on the way back.
     assert_eq!(count(&xml, "_FormworkQuote"), 1);
 }

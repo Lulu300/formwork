@@ -135,7 +135,12 @@ fn split_instruction(instr: &str) -> Vec<String> {
 
 /// True unless a toggle property such as `<w:b w:val="0"/>` turns it off.
 fn is_on(node: &Node) -> bool {
-    !matches!(node.attr("w:val"), Some("0" | "false" | "off"))
+    on_off(node.attr("w:val"))
+}
+
+/// An `ST_OnOff` value; no value means on.
+fn on_off(value: Option<&str>) -> bool {
+    !matches!(value, Some("0" | "false" | "off"))
 }
 
 fn is_monospace(rpr: &Node) -> bool {

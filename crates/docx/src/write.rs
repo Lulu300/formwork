@@ -260,9 +260,17 @@ impl Ctx {
     };
 
     /// Left indent from quotes and enclosing list items (QUO-02, LST-04).
+    ///
+    /// A nested quote is shifted by half a step, so that it never sits where the
+    /// continuation of a list item in the quote does: the reader tells them apart (QUO-01).
     fn indent(self) -> u32 {
         let levels = u32::from(self.quote) + self.list.map_or(0, |l| u32::from(l) + 1);
-        xml::INDENT_STEP * levels
+        let shift = if self.quote > 1 {
+            xml::INDENT_STEP / 2
+        } else {
+            0
+        };
+        xml::INDENT_STEP * levels + shift
     }
 
     /// Direct indent for a paragraph in style `style`; a first-level quote keeps
@@ -420,8 +428,21 @@ impl<'a> Writer<'a> {
         ctx: Ctx,
         runs: &str,
     ) -> Result<(), Error> {
+        self.paragraph_in_style(out, role, ctx, false, runs)
+    }
+
+    /// Like [`Self::styled_paragraph`], with the paragraph mark hidden when `hidden`.
+    fn paragraph_in_style(
+        &mut self,
+        out: &mut String,
+        role: StyleRole,
+        ctx: Ctx,
+        hidden: bool,
+        runs: &str,
+    ) -> Result<(), Error> {
         let props = ParaProps {
             indent: ctx.indent_for(role),
+            hidden,
             ..ParaProps::styled(&self.role(role)?)
         };
         self.paragraph(out, &props, runs);
@@ -469,13 +490,8 @@ impl<'a> Writer<'a> {
             Block::Alert { kind, content } => self.alert(out, *kind, content, ctx),
             Block::Table(table) => self.table(out, table, ctx),
             Block::ThematicBreak => {
-                let props = ParaProps {
-                    indent: ctx.indent_for(StyleRole::HorizontalRule),
-                    hidden: self.profile.options.thematic_break == Some(ThematicBreak::Hidden),
-                    ..ParaProps::styled(&self.role(StyleRole::HorizontalRule)?)
-                };
-                self.paragraph(out, &props, "");
-                Ok(())
+                let hidden = self.profile.options.thematic_break == Some(ThematicBreak::Hidden);
+                self.paragraph_in_style(out, StyleRole::HorizontalRule, ctx, hidden, "")
             }
             Block::PageBreak => {
                 self.paragraph(
@@ -487,14 +503,8 @@ impl<'a> Writer<'a> {
             }
             Block::Toc => self.toc(out),
             Block::Comment(text) => {
-                let props = ParaProps {
-                    hidden: true,
-                    indent: ctx.indent_for(ctx.role),
-                    ..ParaProps::styled(&self.role(ctx.role)?)
-                };
                 let runs = comment_run(&RunProps::default(), text);
-                self.paragraph(out, &props, &runs);
-                Ok(())
+                self.paragraph_in_style(out, ctx.role, ctx, true, &runs)
             }
             Block::Html(html) => {
                 self.warn("HTM-01", "An HTML block is written as plain text");
