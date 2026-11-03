@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **2** (in progress; briefs approved by the user)
+Current phase: **2** (complete: Linux run 1364 and macOS run 1366 green; awaiting user approval at the phase gate)
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
