@@ -2,11 +2,16 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::fs;
+use std::io::{Cursor, ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::str::FromStr;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use zip::ZipArchive;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 use crate::Error;
 
@@ -253,37 +258,125 @@ pub struct ProfilePackage {
 /// The folder where installed profiles live, one `<id>.formwork-profile` file each.
 #[derive(Debug, Clone)]
 pub struct ProfileStore {
-    #[expect(dead_code, reason = "stub until WP-02")]
     dir: PathBuf,
 }
 
+/// Name of the settings file inside a package.
+const PROFILE_YAML: &str = "profile.yaml";
+/// File extension of a profile package.
+const PACKAGE_EXTENSION: &str = "formwork-profile";
+
 impl Profile {
     /// Name of the style to use for `role`: the override, else the default name.
-    #[expect(unused_variables, reason = "stub until WP-02")]
     pub fn style(&self, role: StyleRole) -> &str {
-        todo!()
+        self.styles
+            .get(&role)
+            .map(String::as_str)
+            .unwrap_or_else(|| role.default_name())
+    }
+}
+
+impl StyleRole {
+    /// The Formwork default style name of this role (SPEC §7).
+    fn default_name(self) -> &'static str {
+        match self {
+            Self::Heading1 => "Heading 1",
+            Self::Heading2 => "Heading 2",
+            Self::Heading3 => "Heading 3",
+            Self::Heading4 => "Heading 4",
+            Self::Heading5 => "Heading 5",
+            Self::Heading6 => "Heading 6",
+            Self::Body | Self::TableText => "Normal",
+            Self::CodeChar => "Code Char",
+            Self::CodeBlock => "Code Block",
+            Self::ListBullet => "List Bullet",
+            Self::ListNumber => "List Number",
+            Self::Quote => "Quote",
+            Self::CalloutNote => "Callout Note",
+            Self::CalloutTip => "Callout Tip",
+            Self::CalloutImportant => "Callout Important",
+            Self::CalloutWarning => "Callout Warning",
+            Self::CalloutCaution => "Callout Caution",
+            Self::Table => "Table Grid",
+            Self::Hyperlink => "Hyperlink",
+            Self::FootnoteText => "Footnote Text",
+            Self::HorizontalRule => "Horizontal Rule",
+        }
     }
 }
 
 impl Options {
     /// Returns these options with every option set in `overrides` replaced.
-    #[expect(unused_variables, reason = "stub until WP-02")]
     pub fn with_overrides(&self, overrides: &Options) -> Options {
-        todo!()
+        Options {
+            first_h1: overrides.first_h1.or(self.first_h1),
+            strip_heading_numbers: overrides
+                .strip_heading_numbers
+                .or(self.strip_heading_numbers),
+            date_format: overrides
+                .date_format
+                .clone()
+                .or_else(|| self.date_format.clone()),
+            code_theme: overrides
+                .code_theme
+                .clone()
+                .or_else(|| self.code_theme.clone()),
+            pdf_engine: overrides.pdf_engine.or(self.pdf_engine),
+            author_separator: overrides
+                .author_separator
+                .clone()
+                .or_else(|| self.author_separator.clone()),
+        }
     }
 }
 
 impl ProfilePackage {
     /// Reads a `.formwork-profile` zip.
-    #[expect(unused_variables, reason = "stub until WP-02")]
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        todo!()
+        let mut archive = ZipArchive::new(Cursor::new(bytes))
+            .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
+        let yaml = read_entry(&mut archive, PROFILE_YAML)?;
+        let profile: Profile = serde_saphyr::from_slice(&yaml)
+            .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
+        let template = read_entry(&mut archive, &profile.template)?;
+        if ZipArchive::new(Cursor::new(&template)).is_err() {
+            return Err(Error::Profile(format!(
+                "template {} is not a .docx or .dotx file",
+                profile.template
+            )));
+        }
+        Ok(Self { profile, template })
     }
 
     /// Writes a `.formwork-profile` zip.
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
-        todo!()
+        let yaml = serde_saphyr::to_string(&self.profile)
+            .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default();
+        let mut add = |name: &str, data: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
+            writer.start_file(name, options)?;
+            writer.write_all(data)?;
+            Ok(())
+        };
+        add(PROFILE_YAML, yaml.as_bytes())
+            .and_then(|()| add(&self.profile.template, &self.template))
+            .map_err(|e| Error::Profile(format!("cannot write package: {e}")))?;
+        let cursor = writer
+            .finish()
+            .map_err(|e| Error::Profile(format!("cannot write package: {e}")))?;
+        Ok(cursor.into_inner())
     }
+}
+
+/// Reads one named entry of a package, or fails with a message naming it.
+fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, Error> {
+    let mut entry = archive
+        .by_name(name)
+        .map_err(|_| Error::Profile(format!("package has no {name}")))?;
+    let mut data = Vec::new();
+    entry.read_to_end(&mut data)?;
+    Ok(data)
 }
 
 impl ProfileStore {
@@ -294,19 +387,50 @@ impl ProfileStore {
 
     /// Lists the installed profiles, sorted by id.
     pub fn list(&self) -> Result<Vec<Profile>, Error> {
-        todo!()
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut profiles = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == PACKAGE_EXTENSION) {
+                profiles.push(ProfilePackage::from_bytes(&fs::read(&path)?)?.profile);
+            }
+        }
+        profiles.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(profiles)
     }
 
     /// Loads one profile with its template; [`Error::ProfileNotFound`] if absent.
-    #[expect(unused_variables, reason = "stub until WP-02")]
     pub fn load(&self, id: &str) -> Result<ProfilePackage, Error> {
-        todo!()
+        let bytes = match fs::read(self.path_of(id)?) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(Error::ProfileNotFound(id.to_owned()));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        ProfilePackage::from_bytes(&bytes)
     }
 
     /// Installs or replaces a profile.
-    #[expect(unused_variables, reason = "stub until WP-02")]
     pub fn save(&self, package: &ProfilePackage) -> Result<(), Error> {
-        todo!()
+        let path = self.path_of(&package.profile.id)?;
+        let bytes = package.to_bytes()?;
+        fs::create_dir_all(&self.dir)?;
+        fs::write(path, bytes)?;
+        Ok(())
+    }
+
+    /// File of the profile `id`; an id that is not a plain file name is rejected.
+    fn path_of(&self, id: &str) -> Result<PathBuf, Error> {
+        let plain = !id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..";
+        if !plain {
+            return Err(Error::Profile(format!("invalid profile id {id:?}")));
+        }
+        Ok(self.dir.join(format!("{id}.{PACKAGE_EXTENSION}")))
     }
 }
 
@@ -314,17 +438,61 @@ impl FromStr for Target {
     type Err = Error;
 
     /// Parses `cc:<tag>`, `prop:<name>`, `text:<placeholder>[#n]` or `choice:<label>`.
-    #[expect(unused_variables, reason = "stub until WP-02")]
     fn from_str(s: &str) -> Result<Self, Error> {
-        todo!()
+        let (kind, value) = s
+            .split_once(':')
+            .ok_or_else(|| Error::Profile(format!("target {s:?} has no `<kind>:` prefix")))?;
+        if value.is_empty() {
+            return Err(Error::Profile(format!("target {s:?} has an empty value")));
+        }
+        match kind {
+            "cc" => Ok(Self::ContentControl(value.to_owned())),
+            "prop" => Ok(Self::Property(value.to_owned())),
+            "choice" => Ok(Self::Choice(value.to_owned())),
+            "text" => {
+                let (placeholder, occurrence) = match value.rsplit_once('#') {
+                    Some((placeholder, n)) => (placeholder, Some(parse_occurrence(s, n)?)),
+                    None => (value, None),
+                };
+                if placeholder.is_empty() {
+                    return Err(Error::Profile(format!("target {s:?} has an empty value")));
+                }
+                Ok(Self::Text {
+                    placeholder: placeholder.to_owned(),
+                    occurrence,
+                })
+            }
+            _ => Err(Error::Profile(format!(
+                "target {s:?} has an unknown kind {kind:?}"
+            ))),
+        }
     }
+}
+
+/// Parses the 1-based `#n` occurrence of a `text:` target.
+fn parse_occurrence(target: &str, n: &str) -> Result<usize, Error> {
+    n.parse::<usize>()
+        .ok()
+        .filter(|&n| n >= 1)
+        .ok_or_else(|| Error::Profile(format!("target {target:?} has a bad occurrence #{n}")))
 }
 
 impl fmt::Display for Target {
     /// Writes the `<kind>:<name>` form read by [`Target::from_str`].
-    #[expect(unused_variables, reason = "stub until WP-02")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+        match self {
+            Self::ContentControl(tag) => write!(f, "cc:{tag}"),
+            Self::Property(name) => write!(f, "prop:{name}"),
+            Self::Choice(label) => write!(f, "choice:{label}"),
+            Self::Text {
+                placeholder,
+                occurrence: None,
+            } => write!(f, "text:{placeholder}"),
+            Self::Text {
+                placeholder,
+                occurrence: Some(n),
+            } => write!(f, "text:{placeholder}#{n}"),
+        }
     }
 }
 
@@ -345,4 +513,265 @@ impl From<Target> for String {
 /// Lets serde skip `false` flags when writing `profile.yaml`.
 fn is_false(flag: &bool) -> bool {
     !flag
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The SPEC §6.1 example, verbatim apart from comments.
+    const SPEC_YAML: &str = r#"
+id: corp-fr
+name: Corporate document (FR)
+template: template.docx
+output_name: "{title}-FR-V{version}"
+body:
+  start: after-toc
+fields:
+  title:      { target: "text:TITRE", required: true }
+  version:    { target: "text:x.yz", format: "x.yz" }
+  scope:      { target: "text:Groupe XXX" }
+  applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" }
+  issued:     { source: date, target: "text:XX juin 2026", format: "dd MMMM yyyy" }
+  owner:      { target: "text:Prénom NOM et rôle#1" }
+  approvers:  { target: "text:Prénom NOM et rôle#2" }
+  access:     { target: "choice:Accessibilité", options: [Libre, Groupe, Limitée, Confidentielle], default: Limitée }
+  status:     { disabled: true }
+version_table:
+  header: [Version, Date, Suivi des versions]
+  columns: [version, date, changes]
+  date_format: "MM/yy"
+  order: oldest-first
+styles:
+  code_block: "Code Block"
+  table: "Table Grid Light"
+  table_text: "Texte tableau"
+options:
+  first_h1: title
+  strip_heading_numbers: true
+  date_format: "dd/MM/yyyy"
+  code_theme: "InspiredGitHub"
+  pdf_engine: auto
+"#;
+
+    fn spec_profile() -> Profile {
+        serde_saphyr::from_str(SPEC_YAML).unwrap()
+    }
+
+    /// A tiny zip standing in for a `.docx`.
+    fn fake_docx() -> Vec<u8> {
+        zip_of(&[("word/document.xml", b"<w:document/>")])
+    }
+
+    fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            writer
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    fn package(id: &str) -> ProfilePackage {
+        let mut profile = spec_profile();
+        profile.id = id.to_owned();
+        ProfilePackage {
+            profile,
+            template: fake_docx(),
+        }
+    }
+
+    #[test]
+    fn spec_example_parses() {
+        let profile = spec_profile();
+        assert_eq!(profile.id, "corp-fr");
+        assert_eq!(profile.body.start, BodyStart::AfterToc);
+        assert_eq!(profile.fields.len(), 9);
+        assert_eq!(profile.fields["issued"].source.as_deref(), Some("date"));
+        assert!(profile.fields["status"].disabled);
+        assert_eq!(profile.fields["access"].default.as_deref(), Some("Limitée"));
+        assert_eq!(
+            profile.fields["owner"].target,
+            Some(Target::Text {
+                placeholder: "Prénom NOM et rôle".into(),
+                occurrence: Some(1)
+            })
+        );
+        assert_eq!(
+            profile.version_table.as_ref().unwrap().order,
+            HistoryOrder::OldestFirst
+        );
+        assert_eq!(profile.options.pdf_engine, Some(PdfEngine::Auto));
+    }
+
+    #[test]
+    fn spec_example_round_trips_with_field_order() {
+        let profile = spec_profile();
+        let yaml = serde_saphyr::to_string(&profile).unwrap();
+        let again: Profile = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(profile, again);
+        let keys: Vec<_> = again.fields.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            [
+                "title",
+                "version",
+                "scope",
+                "applicable",
+                "issued",
+                "owner",
+                "approvers",
+                "access",
+                "status"
+            ]
+        );
+    }
+
+    #[test]
+    fn target_forms_parse_and_display() {
+        let cases = [
+            ("cc:doc-title", Target::ContentControl("doc-title".into())),
+            ("prop:Title", Target::Property("Title".into())),
+            (
+                "text:x.yz",
+                Target::Text {
+                    placeholder: "x.yz".into(),
+                    occurrence: None,
+                },
+            ),
+            (
+                "text:Name#2",
+                Target::Text {
+                    placeholder: "Name".into(),
+                    occurrence: Some(2),
+                },
+            ),
+            (
+                "choice:Accessibilité",
+                Target::Choice("Accessibilité".into()),
+            ),
+        ];
+        for (text, target) in cases {
+            assert_eq!(text.parse::<Target>().unwrap(), target, "{text}");
+            assert_eq!(target.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn bad_targets_fail() {
+        let cases = [
+            "",
+            "title",
+            "foo:bar",
+            "cc:",
+            "text:",
+            "text:#1",
+            "text:a#",
+            "text:a#0",
+            "text:a#x",
+            "text:a#-1",
+        ];
+        for text in cases {
+            assert!(
+                matches!(text.parse::<Target>(), Err(Error::Profile(_))),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn style_uses_override_then_default() {
+        let profile = spec_profile();
+        assert_eq!(profile.style(StyleRole::CodeBlock), "Code Block");
+        assert_eq!(profile.style(StyleRole::Table), "Table Grid Light");
+        assert_eq!(profile.style(StyleRole::TableText), "Texte tableau");
+        assert_eq!(profile.style(StyleRole::Heading1), "Heading 1");
+        assert_eq!(profile.style(StyleRole::Body), "Normal");
+        assert_eq!(profile.style(StyleRole::HorizontalRule), "Horizontal Rule");
+    }
+
+    #[test]
+    fn overrides_win_and_unset_fall_back() {
+        let base = Options {
+            first_h1: Some(FirstH1::Title),
+            date_format: Some("dd/MM/yyyy".into()),
+            strip_heading_numbers: Some(true),
+            ..Options::default()
+        };
+        let overrides = Options {
+            first_h1: Some(FirstH1::Keep),
+            code_theme: Some("Solarized".into()),
+            ..Options::default()
+        };
+        let merged = base.with_overrides(&overrides);
+        assert_eq!(merged.first_h1, Some(FirstH1::Keep));
+        assert_eq!(merged.code_theme.as_deref(), Some("Solarized"));
+        assert_eq!(merged.date_format.as_deref(), Some("dd/MM/yyyy"));
+        assert_eq!(merged.strip_heading_numbers, Some(true));
+        assert_eq!(merged.pdf_engine, None);
+    }
+
+    #[test]
+    fn package_round_trips() {
+        let original = package("corp-fr");
+        let read = ProfilePackage::from_bytes(&original.to_bytes().unwrap()).unwrap();
+        assert_eq!(read, original);
+    }
+
+    #[test]
+    fn package_errors() {
+        let yaml = serde_saphyr::to_string(&spec_profile()).unwrap();
+        let no_yaml = zip_of(&[("template.docx", &fake_docx())]);
+        let no_template = zip_of(&[("profile.yaml", yaml.as_bytes())]);
+        let bad_template = zip_of(&[
+            ("profile.yaml", yaml.as_bytes()),
+            ("template.docx", b"not a zip"),
+        ]);
+        let bad_yaml = zip_of(&[("profile.yaml", b"id: [")]);
+        for bytes in [
+            &no_yaml[..],
+            &no_template,
+            &bad_template,
+            &bad_yaml,
+            b"not a zip",
+        ] {
+            assert!(matches!(
+                ProfilePackage::from_bytes(bytes),
+                Err(Error::Profile(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn store_saves_lists_loads_and_replaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path().join("profiles"));
+        assert!(store.list().unwrap().is_empty());
+
+        store.save(&package("b-profile")).unwrap();
+        store.save(&package("a-profile")).unwrap();
+        let ids: Vec<_> = store.list().unwrap().into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, ["a-profile", "b-profile"]);
+        assert!(
+            dir.path()
+                .join("profiles/a-profile.formwork-profile")
+                .is_file()
+        );
+
+        let mut changed = package("a-profile");
+        changed.profile.name = "Renamed".into();
+        store.save(&changed).unwrap();
+        assert_eq!(store.load("a-profile").unwrap(), changed);
+        assert_eq!(store.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn store_rejects_unknown_and_unsafe_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        assert!(matches!(store.load("nope"), Err(Error::ProfileNotFound(id)) if id == "nope"));
+        assert!(matches!(store.load("../x"), Err(Error::Profile(_))));
+    }
 }
