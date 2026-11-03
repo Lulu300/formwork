@@ -872,6 +872,29 @@ mod tests {
         }
     }
 
+    /// Fails to compile when `Options` gains a field, and fails to pass when
+    /// `OPTION_KEYS` does not list it.
+    #[test]
+    fn option_keys_match_the_fields_of_options() {
+        let every_option = Options {
+            first_h1: Some(FirstH1::Keep),
+            strip_heading_numbers: Some(true),
+            date_format: Some("dd/MM/yyyy".to_string()),
+            code_theme: Some("github".to_string()),
+            pdf_engine: Some(crate::profile::PdfEngine::Auto),
+            author_separator: Some(", ".to_string()),
+        };
+        let yaml = serde_saphyr::to_string(&every_option).unwrap();
+        let Some(Value::Map(entries)) = read_document(&yaml).unwrap() else {
+            panic!("options must serialize to a mapping");
+        };
+        let mut serialized: Vec<_> = entries.iter().map(|(key, _)| key.as_str()).collect();
+        let mut listed = OPTION_KEYS.to_vec();
+        serialized.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(serialized, listed);
+    }
+
     #[test]
     fn unknown_formwork_key_warns() {
         let out = parsed("---\nformwork:\n  first_h1: keep\n  colour: red\n---\n");
