@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **2** (complete: Linux run 1364 and macOS run 1366 green; awaiting user approval at the phase gate)
+Current phase: **2 — complete** (all phase 2 WPs done with verifier PASS, Linux and macOS CI green). Phase 3 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
