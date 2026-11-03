@@ -1,0 +1,378 @@
+//! Document properties and the fields that show them (TPL-12), and the default language (TPL-14).
+
+use std::time::SystemTime;
+
+use formwork_core::{Error, FrontMatter};
+use quick_xml::escape::escape;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
+use crate::package::{Package, REL_BASE, REL_STYLES};
+
+const REL_CORE: &str =
+    "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
+/// Namespaces of the core property elements Formwork writes.
+const CORE_NAMESPACES: [(&str, &str); 4] = [
+    (
+        "cp",
+        "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+    ),
+    ("dc", "http://purl.org/dc/elements/1.1/"),
+    ("dcterms", "http://purl.org/dc/terms/"),
+    ("xsi", "http://www.w3.org/2001/XMLSchema-instance"),
+];
+/// Format id that Word gives every custom property.
+const CUSTOM_FMTID: &str = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
+
+/// Core properties by the names Word shows, with the field type that displays each.
+const CORE: [(&str, &str, Option<&str>); 9] = [
+    ("title", "dc:title", Some("TITLE")),
+    ("subject", "dc:subject", Some("SUBJECT")),
+    ("author", "dc:creator", Some("AUTHOR")),
+    ("creator", "dc:creator", Some("AUTHOR")),
+    ("keywords", "cp:keywords", Some("KEYWORDS")),
+    ("comments", "dc:description", Some("COMMENTS")),
+    ("description", "dc:description", Some("COMMENTS")),
+    ("category", "cp:category", None),
+    ("status", "cp:contentStatus", None),
+];
+
+fn core_entry(name: &str) -> Option<&'static (&'static str, &'static str, Option<&'static str>)> {
+    CORE.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name))
+}
+
+/// The property a field displays: the argument of `DOCPROPERTY`, or the core property of
+/// `TITLE`, `AUTHOR`… `None` for other fields.
+pub(crate) fn displayed_property(instr: &str) -> Option<String> {
+    let (kind, argument) = field_kind(instr);
+    if kind == "DOCPROPERTY" {
+        return Some(argument).filter(|a| !a.is_empty());
+    }
+    CORE.iter()
+        .find(|(_, _, field)| *field == Some(kind.as_str()))
+        .map(|(name, _, _)| capitalize(name))
+}
+
+fn capitalize(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// Sets a core property (`Title`, `Subject`…) or a custom text property.
+pub(crate) fn set_property(package: &mut Package, name: &str, value: &str) -> Result<(), Error> {
+    match core_entry(name) {
+        Some((_, element, _)) => set_core(package, &[(element, Some(value.to_owned()))]),
+        None => set_custom(package, name, value),
+    }
+}
+
+/// Edits that show `value` in every field of `xml` that displays property `name`.
+pub(crate) fn refresh_fields(xml: &str, name: &str, value: &str) -> Result<Vec<Edit>, Error> {
+    let root = parse(xml)?;
+    let shows = |instr: &str| {
+        displayed_property(instr).is_some_and(|p| {
+            p.eq_ignore_ascii_case(name)
+                || core_entry(&p)
+                    .zip(core_entry(name))
+                    .is_some_and(|(a, b)| a.1 == b.1)
+        })
+    };
+    let mut edits = Vec::new();
+    for field in fields(&root, xml) {
+        if !shows(&field.instr) {
+            continue;
+        }
+        match (field.separate, field.result.split_first()) {
+            (Some(_), Some((first, rest))) => {
+                let rpr = first.child("w:rPr").map_or("", |p| p.raw(xml));
+                edits.push((first.span.clone(), run_with_text(rpr, value)));
+                edits.extend(rest.iter().map(|run| (run.span.clone(), String::new())));
+            }
+            (Some(separate), None) => {
+                let at = separate.span.end;
+                edits.push((at..at, run_with_text("", value)));
+            }
+            (None, _) => {
+                let at = field.end.span.start;
+                let result = format!(
+                    r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>{}"#,
+                    run_with_text("", value)
+                );
+                edits.push((at..at, result));
+            }
+        }
+    }
+    for simple in root.descendants() {
+        let instr = simple.attr(xml, "w:instr");
+        if simple.name != "w:fldSimple" || !instr.as_deref().is_some_and(shows) {
+            continue;
+        }
+        let rpr = simple
+            .find("w:rPr")
+            .map_or(String::new(), |p| p.raw(xml).to_owned());
+        edits.push(set_content(simple, xml, &run_with_text(&rpr, value)));
+    }
+    Ok(edits)
+}
+
+/// Resets the core properties that carry the template author's identity, revision and
+/// dates from the front matter and `now` (TPL-12).
+pub(crate) fn reset_core(
+    package: &mut Package,
+    fm: &FrontMatter,
+    authors: &str,
+    now: SystemTime,
+) -> Result<(), Error> {
+    let now = w3c_date(now)?;
+    let created = match fm.date.as_deref().filter(|d| is_iso_date(d)) {
+        Some(date) => format!("{date}T00:00:00Z"),
+        None => now.clone(),
+    };
+    let authors = Some(authors.to_owned()).filter(|a| !a.is_empty());
+    set_core(
+        package,
+        &[
+            ("dc:title", fm.title.clone()),
+            ("dc:subject", fm.subtitle.clone()),
+            ("dc:creator", authors.clone()),
+            ("cp:lastModifiedBy", authors),
+            ("cp:revision", Some("1".into())),
+            ("dcterms:created", Some(created)),
+            ("dcterms:modified", Some(now)),
+            ("cp:lastPrinted", None),
+        ],
+    )
+}
+
+/// Whether `text` is a `YYYY-MM-DD` date.
+fn is_iso_date(text: &str) -> bool {
+    text.len() == 10
+        && text.char_indices().all(|(i, c)| match i {
+            4 | 7 => c == '-',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+fn w3c_date(now: SystemTime) -> Result<String, Error> {
+    OffsetDateTime::from(now)
+        .replace_nanosecond(0)
+        .map_err(|e| Error::Docx(e.to_string()))?
+        .format(&Rfc3339)
+        .map_err(|e| Error::Docx(e.to_string()))
+}
+
+/// Sets (or removes, for `None`) core property elements, creating the part if needed.
+fn set_core(package: &mut Package, values: &[(&str, Option<String>)]) -> Result<(), Error> {
+    let name = match package.relationships_of_type("", REL_CORE)?.first() {
+        Some(rel) => rel.target.clone(),
+        None => {
+            let declarations: String = CORE_NAMESPACES
+                .iter()
+                .map(|(prefix, uri)| format!(r#" xmlns:{prefix}="{uri}""#))
+                .collect();
+            let xml = format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties{declarations}></cp:coreProperties>"#
+            );
+            let name = "docProps/core.xml";
+            package.add_part(
+                name,
+                "application/vnd.openxmlformats-package.core-properties+xml",
+                "",
+                REL_CORE,
+                xml.into_bytes(),
+            )?;
+            name.to_owned()
+        }
+    };
+    let xml = text_part(package, &name)?;
+    let root = parse(&xml)?;
+    let properties = root
+        .children
+        .first()
+        .ok_or_else(|| Error::Docx(format!("{name} has no root element")))?;
+    let mut edits = Vec::new();
+    let mut appended = String::new();
+    for (element, value) in values {
+        let new = value.as_ref().map(|v| {
+            let kind = if element.starts_with("dcterms:") {
+                r#" xsi:type="dcterms:W3CDTF""#
+            } else {
+                ""
+            };
+            format!("<{element}{kind}>{}</{element}>", escape(v.as_str()))
+        });
+        match (properties.child(element), new) {
+            (Some(old), new) => edits.push((old.span.clone(), new.unwrap_or_default())),
+            (None, Some(new)) => appended.push_str(&new),
+            (None, None) => {}
+        }
+    }
+    edits.push((properties.inner.end..properties.inner.end, appended));
+    let start_tag = &xml[properties.span.start..properties.inner.start];
+    let missing: String = CORE_NAMESPACES
+        .iter()
+        .filter(|(prefix, _)| !start_tag.contains(&format!("xmlns:{prefix}=")))
+        .map(|(prefix, uri)| format!(r#" xmlns:{prefix}="{uri}""#))
+        .collect();
+    let tag_end = properties.inner.start - 1;
+    edits.push((tag_end..tag_end, missing));
+    package.set_part(&name, splice(&xml, edits).into_bytes());
+    Ok(())
+}
+
+/// Sets a custom text property, creating the property or the part if needed.
+fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Error> {
+    let rel_custom = format!("{REL_BASE}/custom-properties");
+    let part = match package.relationships_of_type("", &rel_custom)?.first() {
+        Some(rel) => rel.target.clone(),
+        None => {
+            let xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"></Properties>"#;
+            let part = "docProps/custom.xml";
+            package.add_part(
+                part,
+                "application/vnd.openxmlformats-officedocument.custom-properties+xml",
+                "",
+                &rel_custom,
+                xml.as_bytes().to_vec(),
+            )?;
+            part.to_owned()
+        }
+    };
+    let xml = text_part(package, &part)?;
+    let root = parse(&xml)?;
+    let properties = root
+        .children
+        .first()
+        .ok_or_else(|| Error::Docx(format!("{part} has no root element")))?;
+    let text = format!("<vt:lpwstr>{}</vt:lpwstr>", escape(value));
+    let existing = properties
+        .children_named("property")
+        .find(|p| p.attr(&xml, "name").as_deref() == Some(name));
+    let edit = match existing {
+        Some(property) => (property.inner.clone(), text),
+        None => {
+            let pid = properties
+                .children_named("property")
+                .filter_map(|p| p.attr(&xml, "pid")?.parse::<u32>().ok())
+                .max()
+                .unwrap_or(1)
+                + 1;
+            let at = properties.inner.end;
+            let property = format!(
+                r#"<property fmtid="{CUSTOM_FMTID}" pid="{pid}" name="{}">{text}</property>"#,
+                escape(name)
+            );
+            (at..at, property)
+        }
+    };
+    package.set_part(&part, splice(&xml, vec![edit]).into_bytes());
+    Ok(())
+}
+
+/// Sets the default proofing language in the document defaults of the styles part (TPL-14).
+pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Error> {
+    let Some(part) = package.main_related(REL_STYLES)? else {
+        return Ok(());
+    };
+    let xml = text_part(package, &part)?;
+    let root = parse(&xml)?;
+    let Some(styles) = root.child("w:styles") else {
+        return Ok(());
+    };
+    let new_lang = |old: Option<&Element>| {
+        let keep: String = ["w:eastAsia", "w:bidi"]
+            .iter()
+            .filter_map(|key| {
+                let value = old?.attr(&xml, key)?;
+                Some(format!(r#" {key}="{}""#, escape(value.as_str())))
+            })
+            .collect();
+        format!(r#"<w:lang w:val="{}"{keep}/>"#, escape(lang))
+    };
+    let defaults = styles.child("w:docDefaults");
+    let rpr_default = defaults.and_then(|d| d.child("w:rPrDefault"));
+    let rpr = rpr_default.and_then(|d| d.child("w:rPr"));
+    let edit = match (defaults, rpr_default, rpr) {
+        (None, ..) => insert_first(
+            styles,
+            &xml,
+            &format!(
+                "<w:docDefaults><w:rPrDefault><w:rPr>{}</w:rPr></w:rPrDefault></w:docDefaults>",
+                new_lang(None)
+            ),
+        ),
+        (Some(defaults), None, _) => insert_first(
+            defaults,
+            &xml,
+            &format!(
+                "<w:rPrDefault><w:rPr>{}</w:rPr></w:rPrDefault>",
+                new_lang(None)
+            ),
+        ),
+        (_, Some(rpr_default), None) => insert_first(
+            rpr_default,
+            &xml,
+            &format!("<w:rPr>{}</w:rPr>", new_lang(None)),
+        ),
+        (_, _, Some(rpr)) => match rpr.child("w:lang") {
+            Some(old) => (old.span.clone(), new_lang(Some(old))),
+            None => {
+                // Schema order: `w:lang` comes before these three, after everything else.
+                let at = rpr
+                    .children
+                    .iter()
+                    .find(|c| {
+                        matches!(
+                            c.name.as_str(),
+                            "w:eastAsianLayout" | "w:specVanish" | "w:oMath"
+                        )
+                    })
+                    .map_or(rpr.inner.end, |c| c.span.start);
+                if rpr.inner.start == rpr.span.end {
+                    (
+                        rpr.span.clone(),
+                        format!("<w:rPr>{}</w:rPr>", new_lang(None)),
+                    )
+                } else {
+                    (at..at, new_lang(None))
+                }
+            }
+        },
+    };
+    package.set_part(&part, splice(&xml, vec![edit]).into_bytes());
+    Ok(())
+}
+
+/// An edit that inserts `content` as the first child of `parent`.
+fn insert_first(parent: &Element, xml: &str, content: &str) -> Edit {
+    if parent.inner.start == parent.span.end {
+        set_content(parent, xml, content)
+    } else {
+        (parent.inner.start..parent.inner.start, content.to_owned())
+    }
+}
+
+/// An edit that replaces the content of `parent`, expanding `<x/>` if needed.
+fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
+    if parent.inner.start == parent.span.end {
+        let tag = xml[parent.span.start..parent.span.end - 2].trim_end();
+        (
+            parent.span.clone(),
+            format!("{tag}>{content}</{}>", parent.name),
+        )
+    } else {
+        (parent.inner.clone(), content.to_owned())
+    }
+}
+
+/// A part as owned text.
+pub(crate) fn text_part(package: &Package, name: &str) -> Result<String, Error> {
+    package
+        .part_str(name)
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Docx(format!("{name} is missing or not UTF-8")))
+}

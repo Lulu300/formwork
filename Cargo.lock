@@ -1293,11 +1293,13 @@ dependencies = [
  "image",
  "percent-encoding",
  "quick-xml",
+ "regex",
  "resvg",
  "serde_json",
  "sha2",
  "syntect",
  "tempfile",
+ "time",
  "unicode-normalization",
  "zip",
 ]

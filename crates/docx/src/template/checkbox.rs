@@ -1,0 +1,238 @@
+//! Checkbox groups next to a label: legacy `[ ]` / `[X]` text, often the result of an
+//! `AUTOTEXTLIST` field, and checkbox content controls (TPL-06).
+
+use std::ops::Range;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::xml::{CONTROL_MARK, Edit, Element, Paragraph, Replacement, text_element};
+
+/// A legacy box, or the mark of a checkbox content control.
+static BOX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\[[ xX]\]|{CONTROL_MARK}")).expect("valid regex"));
+
+/// Boxes next to one label, in a paragraph or a table row.
+#[derive(Debug)]
+pub(crate) struct Group<'a> {
+    /// The label before the first box, without a trailing colon.
+    pub label: String,
+    /// The boxes, in order.
+    pub options: Vec<Choice<'a>>,
+}
+
+/// One box of a [`Group`] and the text after it.
+#[derive(Debug)]
+pub(crate) struct Choice<'a> {
+    /// Option text after the box.
+    pub label: String,
+    /// The box is checked.
+    pub checked: bool,
+    mark: Mark<'a>,
+}
+
+#[derive(Debug)]
+enum Mark<'a> {
+    /// `[ ]` or `[X]` text at this range of a paragraph's text.
+    Text {
+        paragraph: usize,
+        range: Range<usize>,
+    },
+    /// A checkbox content control.
+    Control(&'a Element),
+}
+
+enum Token<'a> {
+    Text(String),
+    Box(Choice<'a>),
+}
+
+/// The checkbox groups of a part. A group is a table row, or a paragraph outside tables.
+pub(crate) fn groups<'a>(paragraphs: &[Paragraph<'a>], xml: &str) -> Vec<Group<'a>> {
+    let mut groups = Vec::new();
+    let mut tokens = Vec::new();
+    let mut row = None;
+    for (index, paragraph) in paragraphs.iter().enumerate() {
+        if paragraph.scope.row.is_none() || paragraph.scope.row != row {
+            groups.extend(group_of(std::mem::take(&mut tokens)));
+        }
+        row = paragraph.scope.row;
+        tokenize(index, paragraph, xml, &mut tokens);
+        tokens.push(Token::Text("\n".into()));
+    }
+    groups.extend(group_of(tokens));
+    groups
+}
+
+fn tokenize<'a>(index: usize, paragraph: &Paragraph<'a>, xml: &str, tokens: &mut Vec<Token<'a>>) {
+    let mut at = 0;
+    let mut controls = paragraph.controls.iter();
+    for found in BOX.find_iter(&paragraph.text) {
+        tokens.push(Token::Text(paragraph.text[at..found.start()].to_owned()));
+        at = found.end();
+        let choice = if found.as_str().starts_with(CONTROL_MARK) {
+            let Some((_, sdt)) = controls.next() else {
+                continue;
+            };
+            Choice {
+                label: String::new(),
+                checked: control_checked(sdt, xml),
+                mark: Mark::Control(sdt),
+            }
+        } else {
+            Choice {
+                label: String::new(),
+                checked: found.as_str() != "[ ]",
+                mark: Mark::Text {
+                    paragraph: index,
+                    range: found.range(),
+                },
+            }
+        };
+        tokens.push(Token::Box(choice));
+    }
+    tokens.push(Token::Text(paragraph.text[at..].to_owned()));
+}
+
+/// Builds a group from a row's tokens: the label is the last line before the first box,
+/// each option label the first line after its box.
+fn group_of(tokens: Vec<Token<'_>>) -> Option<Group<'_>> {
+    let mut label = String::new();
+    let mut options: Vec<Choice> = Vec::new();
+    let mut after = String::new();
+    for token in tokens {
+        match token {
+            Token::Text(text) if options.is_empty() => label.push_str(&text),
+            Token::Text(text) => after.push_str(&text),
+            Token::Box(choice) => {
+                if let Some(last) = options.last_mut() {
+                    last.label = first_line(&std::mem::take(&mut after));
+                }
+                options.push(choice);
+            }
+        }
+    }
+    let last = options.last_mut()?;
+    last.label = first_line(&after);
+    let label = label
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())?
+        .trim_end_matches([':', ' ', '\u{a0}'])
+        .to_owned();
+    Some(Group { label, options })
+}
+
+fn first_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn control_checked(sdt: &Element, xml: &str) -> bool {
+    sdt.find("w14:checked")
+        .and_then(|e| e.attr(xml, "w14:val"))
+        .is_some_and(|v| v == "1" || v == "true")
+}
+
+/// Edits that check option `chosen` of the group and uncheck the others.
+/// Legacy fields keep their code; only the displayed box changes (TPL-06).
+pub(crate) fn check(
+    group: &Group,
+    chosen: usize,
+    paragraphs: &[Paragraph],
+    xml: &str,
+) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    let mut texts: Vec<(usize, Vec<Replacement>)> = Vec::new();
+    for (i, option) in group.options.iter().enumerate() {
+        let checked = i == chosen;
+        match &option.mark {
+            Mark::Text { paragraph, range } => {
+                let value = if checked { "[X]" } else { "[ ]" };
+                match texts.iter_mut().find(|(p, _)| p == paragraph) {
+                    Some((_, list)) => list.push((range.clone(), value.into())),
+                    None => texts.push((*paragraph, vec![(range.clone(), value.into())])),
+                }
+            }
+            Mark::Control(sdt) => edits.extend(check_control(sdt, xml, checked)),
+        }
+    }
+    for (paragraph, replacements) in texts {
+        edits.extend(paragraphs[paragraph].replace(&replacements));
+    }
+    edits
+}
+
+/// Edits that set a checkbox content control and the glyph it shows.
+fn check_control(sdt: &Element, xml: &str, checked: bool) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    let Some(state) = sdt.find("w14:checked") else {
+        return edits;
+    };
+    edits.push((
+        state.span.clone(),
+        format!(r#"<w14:checked w14:val="{}"/>"#, u8::from(checked)),
+    ));
+    let (glyph_element, default) = if checked {
+        ("w14:checkedState", '\u{2612}')
+    } else {
+        ("w14:uncheckedState", '\u{2610}')
+    };
+    let glyph = sdt
+        .find(glyph_element)
+        .and_then(|e| e.attr(xml, "w14:val"))
+        .and_then(|hex| char::from_u32(u32::from_str_radix(&hex, 16).ok()?))
+        .unwrap_or(default);
+    if let Some(t) = sdt.child("w:sdtContent").and_then(|c| c.find("w:t")) {
+        edits.push((t.span.clone(), text_element(&glyph.to_string())));
+    }
+    edits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::template::xml::{paragraphs, parse, splice};
+
+    #[test]
+    fn a_row_is_one_group_with_its_label_in_the_left_cell() {
+        let xml = r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Access :</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>[X] Open</w:t></w:r></w:p><w:p><w:r><w:t>[</w:t></w:r><w:r><w:t> ] Limited</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+        let root = parse(xml).unwrap();
+        let paragraphs = paragraphs(&root, xml);
+        let groups = groups(&paragraphs, xml);
+        assert_eq!(groups.len(), 1);
+        let group = &groups[0];
+        assert_eq!(group.label, "Access");
+        let labels: Vec<_> = group
+            .options
+            .iter()
+            .map(|o| (o.label.as_str(), o.checked))
+            .collect();
+        assert_eq!(labels, [("Open", true), ("Limited", false)]);
+        let out = splice(xml, check(group, 1, &paragraphs, xml));
+        let root = parse(&out).unwrap();
+        let text: Vec<String> = paragraphs_text(&root, &out);
+        assert_eq!(text, ["Access :", "[ ] Open", "[X] Limited"]);
+    }
+
+    #[test]
+    fn checkbox_controls_switch_state_and_glyph() {
+        let xml = r#"<w:p><w:r><w:t>Status </w:t></w:r><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="1"/><w14:checkedState w14:val="2612"/><w14:uncheckedState w14:val="2610"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>☒</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t> Draft </w:t></w:r><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>☐</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t> Final</w:t></w:r></w:p>"#;
+        let root = parse(xml).unwrap();
+        let paragraphs = paragraphs(&root, xml);
+        let groups = groups(&paragraphs, xml);
+        assert_eq!(groups[0].label, "Status");
+        assert_eq!(groups[0].options[1].label, "Final");
+        let out = splice(xml, check(&groups[0], 1, &paragraphs, xml));
+        assert!(out.contains(r#"<w14:checked w14:val="0"/><w14:checkedState"#));
+        assert!(out.contains(r#"<w14:checked w14:val="1"/></w14:checkbox>"#));
+        assert!(out.contains(">☐</w:t>") && out.contains(">☒</w:t>"));
+    }
+
+    fn paragraphs_text(root: &Element, xml: &str) -> Vec<String> {
+        paragraphs(root, xml).into_iter().map(|p| p.text).collect()
+    }
+}

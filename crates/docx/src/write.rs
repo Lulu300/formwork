@@ -17,7 +17,6 @@ use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Output, Profile, Warning};
 use percent_encoding::percent_decode_str;
 use quick_xml::escape::unescape;
-use sha2::{Digest, Sha256};
 use syntect::highlighting::Theme;
 
 use self::image::{Drawing, EMU_PER_TWIP};
@@ -27,7 +26,7 @@ use self::styles::{StyleKey, Styles};
 use self::xml::{HANGING, Indent, ParaProps, RunProps, esc, first_attr, run, text_run};
 use crate::markdown::is_relative_md_link;
 use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
-use crate::package::{Package, REL_BASE, max_attr_value};
+use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};
 
 const REL_HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -887,7 +886,7 @@ impl<'a> Writer<'a> {
             return Ok(text_run(props, alt));
         };
         let embedded = picture.svg.as_deref().unwrap_or(&picture.raster);
-        let hash = format!("{:x}", Sha256::digest(embedded));
+        let hash = sha256_hex(embedded);
         if !self.image_entries.iter().any(|e| e.hash == hash) {
             self.image_entries.push(ImageEntry {
                 hash: hash.clone(),
@@ -1054,7 +1053,7 @@ fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block)) {
 
 /// Displayed text of inlines, as GitHub reads it for slugs: no footnotes,
 /// comments or image alt text.
-fn plain_text(inlines: &[Inline]) -> String {
+pub(crate) fn plain_text(inlines: &[Inline]) -> String {
     inlines
         .iter()
         .map(|inline| match inline {

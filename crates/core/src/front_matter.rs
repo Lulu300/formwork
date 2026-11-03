@@ -587,7 +587,18 @@ fn format_date_value(
     let Some(format) = format.filter(|_| !value.is_empty()) else {
         return value.to_string();
     };
-    let lang = fm.lang.as_deref();
+    let date = format_date(value, format, fm.lang.as_deref());
+    warnings.extend(date.warnings);
+    date.value
+}
+
+/// Formats an ISO `YYYY-MM-DD` date with a format such as `dd/MM/yyyy` or `dd MMMM yyyy`,
+/// month names following the language tag `lang` (FMT-07, TPL-05).
+///
+/// A language without month names falls back to English, and a date or format that
+/// cannot be used gives the date as written; both raise an FMT-07 warning.
+pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String> {
+    let mut warnings = Vec::new();
     let months = month_names(lang);
     if months.is_none() && format.contains("MMMM") {
         warnings.push(Warning::new(
@@ -595,16 +606,17 @@ fn format_date_value(
             format!("no month names for language {lang:?}; English used"),
         ));
     }
-    match format_date(value, format, months.unwrap_or(&MONTHS_EN)) {
+    let value = match apply_date_format(iso, format, months.unwrap_or(&MONTHS_EN)) {
         Some(date) => date,
         None => {
             warnings.push(Warning::new(
                 "FMT-07",
-                format!("date {value:?} cannot be shown as {format:?}; kept as written"),
+                format!("date {iso:?} cannot be shown as {format:?}; kept as written"),
             ));
-            value.to_string()
+            iso.to_string()
         }
-    }
+    };
+    Output { value, warnings }
 }
 
 const MONTHS_EN: [&str; 12] = [
@@ -651,7 +663,7 @@ fn month_names(lang: Option<&str>) -> Option<&'static [&'static str; 12]> {
 /// Formats an ISO `YYYY-MM-DD` date with `dd`, `MM`, `MMMM`, `yy` and `yyyy`.
 /// Other characters are copied. `None` when the date is not ISO or the format has an
 /// unsupported letter run.
-fn format_date(iso: &str, format: &str, months: &[&str; 12]) -> Option<String> {
+fn apply_date_format(iso: &str, format: &str, months: &[&str; 12]) -> Option<String> {
     let mut parts = iso.split('-');
     let year: u32 = parts.next()?.parse().ok().filter(|_| iso.len() == 10)?;
     let month: usize = parts
@@ -1218,5 +1230,18 @@ mod tests {
             assert_eq!(texts(&out), [written]);
             assert!(out.warnings.is_empty());
         }
+    }
+
+    #[test]
+    fn fmt_07_format_date_follows_the_language() {
+        let out = format_date("2026-10-20", "dd MMMM yyyy", Some("fr-FR"));
+        assert_eq!(out.value, "20 octobre 2026");
+        assert!(out.warnings.is_empty());
+        let out = format_date("2026-10-20", "MMMM yy", Some("de-DE"));
+        assert_eq!(out.value, "October 26");
+        assert_eq!(out.warnings[0].id, "FMT-07");
+        let out = format_date("soon", "dd/MM/yyyy", None);
+        assert_eq!(out.value, "soon");
+        assert_eq!(out.warnings[0].id, "FMT-07");
     }
 }
