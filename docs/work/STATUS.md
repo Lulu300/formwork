@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **2 — complete** (all phase 2 WPs done with verifier PASS, Linux and macOS CI green). Phase 3 starts only after the user's approval.
+Current phase: **2 — fix pack** (phase 2 complete; the user's review of a real-template document asked for FIX-1 and FIX-2). Phase 3 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -19,5 +19,7 @@ Current phase: **2 — complete** (all phase 2 WPs done with verifier PASS, Linu
 | WP-08 | done | merged | Verifier PASS round 3 (round 3 approved by the user). Backlog: no "first heading" body start; `cc:` filling drops `w:dataBinding` |
 | WP-09 | done | merged | Verifier PASS round 3 (round 3 approved by the user). Backlog: reading back field values edited in Word; vMerge in HTML tables |
 | INT-2 | done | merged | End-to-end MD → DOCX → MD over 80 fixtures (QUO-01, IMG-08 lossy by rule); fixes for COD-02, QUO-02, LST-07, images, bookmark ids. Verifier PASS round 4 (rounds 3–4 approved by the user) |
+| FIX-1 | ready | — | Template look learned from sample paragraphs, TOC numbers, `exact` rows, signature field detection |
+| FIX-2 | ready | — | Clickable task boxes, lists inside quotes, `thematic_break` option |
 | WP-10 – WP-13 | todo | — | |
 | WP-14 | todo | — | |

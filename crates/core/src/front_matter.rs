@@ -286,13 +286,15 @@ fn history(value: Value, warnings: &mut Vec<Warning>) -> Result<Vec<HistoryEntry
 }
 
 /// The keys of [`Options`], used to report unknown keys under `formwork:`.
-const OPTION_KEYS: [&str; 6] = [
+const OPTION_KEYS: [&str; 8] = [
     "first_h1",
     "strip_heading_numbers",
     "date_format",
     "code_theme",
     "pdf_engine",
     "author_separator",
+    "styles_from_samples",
+    "thematic_break",
 ];
 
 /// Reads `formwork:` by writing it back as YAML for the typed [`Options`].
@@ -877,6 +879,8 @@ mod tests {
             code_theme: Some("github".to_string()),
             pdf_engine: Some(crate::profile::PdfEngine::Auto),
             author_separator: Some(", ".to_string()),
+            styles_from_samples: Some(true),
+            thematic_break: Some(crate::profile::ThematicBreak::Rule),
         };
         let yaml = serde_saphyr::to_string(&every_option).unwrap();
         let Some(Value::Map(entries)) = read_document(&yaml).unwrap() else {

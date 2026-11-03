@@ -219,6 +219,12 @@ pub struct Options {
     /// Joins a list of authors into one field value; `, ` when unset (FMT-06).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_separator: Option<String>,
+    /// Learn style formatting from the template's sample paragraphs; `true` when unset (TPL-16).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub styles_from_samples: Option<bool>,
+    /// How thematic breaks show in Word; `rule` when unset (BRK-01).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thematic_break: Option<ThematicBreak>,
 }
 
 /// Handling of a first `# Heading` when the front matter also has a title (HDG-05).
@@ -231,6 +237,16 @@ pub enum FirstH1 {
     Heading,
     /// Leave the document as written.
     Keep,
+}
+
+/// How a thematic break `---` shows in Word (BRK-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThematicBreak {
+    /// A bordered empty paragraph.
+    Rule,
+    /// The same paragraph, hidden in Word and still restored as `---`.
+    Hidden,
 }
 
 /// PDF engine selection (SPEC §11, V2).
@@ -327,6 +343,8 @@ impl Options {
                 .author_separator
                 .clone()
                 .or_else(|| self.author_separator.clone()),
+            styles_from_samples: overrides.styles_from_samples.or(self.styles_from_samples),
+            thematic_break: overrides.thematic_break.or(self.thematic_break),
         }
     }
 }
