@@ -29,6 +29,20 @@ jobs:
   macos:
     if: github.event_name != 'push'
     runs-on: macos-arm64
+    defaults:
+      run:
+        shell: bash --noprofile --norc -e -o pipefail {0}
     steps:
-      - uses: actions/checkout@v4
-      - run: cargo test
+      # The Mac runner runs on the host, without Node: fetch the commit with git
+      # instead of actions/checkout.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64)
+          git -c http.extraHeader="Authorization: basic $auth" fetch -q --depth 1 \
+            "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -q --force FETCH_HEAD
+      # rustup installs cargo in ~/.cargo/bin, which the runner's PATH lacks.
+      - run: PATH="$HOME/.cargo/bin:$PATH" cargo test
