@@ -1,1 +1,1708 @@
-//! Document model → canonical Markdown, with escaping and re-parse checks (WP-04).
+//! Document model → canonical Markdown (SPEC §8), with minimal escaping and a
+//! re-parse check of every emitted inline sequence (INL-04).
+
+use std::mem;
+
+use comrak::nodes::{AstNode, NodeValue};
+use comrak::{Arena, Options, parse_document};
+use formwork_core::{Output, Warning};
+
+use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
+
+/// Emits a canonical Markdown body, without front matter, from the document model.
+///
+/// Footnote definitions follow the body, numbered in order of appearance.
+/// The result is empty or ends with a single `\n`.
+pub fn emit(blocks: &[Block]) -> Output<String> {
+    let mut emitter = Emitter::default();
+    let mut sections = Vec::new();
+    let body = emitter.blocks(blocks, false);
+    if !body.is_empty() {
+        sections.push(body);
+    }
+    // Footnote content can hold footnotes too, which extends the list.
+    let mut index = 0;
+    while index < emitter.footnotes.len() {
+        let content = emitter.footnotes[index].clone();
+        let text = emitter.blocks(&content, false);
+        sections.push(indent_item(&format!("[^{}]: ", index + 1), "    ", &text));
+        index += 1;
+    }
+    let mut markdown = sections.join("\n\n");
+    if !markdown.is_empty() {
+        markdown.push('\n');
+    }
+    Output {
+        value: markdown,
+        warnings: emitter.warnings,
+    }
+}
+
+/// Where an inline sequence is written: it decides the escapes and the break syntax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Context {
+    /// A paragraph: lines may start block syntax, breaks are `\` + newline.
+    Paragraph,
+    /// An ATX heading: one line, a trailing `#` closes it (HDG-07).
+    Heading,
+    /// A table cell: one line, `|` separates cells (TBL-03).
+    Cell,
+}
+
+/// How cautiously an inline sequence is written. Each tier is tried in turn
+/// until the output parses back to the intended inlines (INL-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tier {
+    /// `*`, `**` and `~~` delimiters, bare URLs.
+    Delimiters,
+    /// `<em>`, `<strong>` and `<del>` tags, `<url>` autolinks.
+    Html,
+    /// As `Html`, plus a backslash before every ASCII punctuation character of the text.
+    Escaped,
+}
+
+/// Collects warnings and footnotes while blocks are emitted.
+#[derive(Default)]
+struct Emitter {
+    warnings: Vec<Warning>,
+    /// Footnote contents; the label of entry `i` is `i + 1`.
+    footnotes: Vec<Vec<Block>>,
+}
+
+impl Emitter {
+    /// Emits blocks separated by a blank line. In a tight list item, a nested
+    /// list directly follows the paragraph it belongs to (LST-05).
+    fn blocks(&mut self, blocks: &[Block], tight: bool) -> String {
+        let mut out = String::new();
+        let mut previous: Option<&Block> = None;
+        for block in blocks {
+            let Some(text) = self.block(block) else {
+                continue;
+            };
+            if let Some(previous) = previous {
+                let joined = tight
+                    && matches!(previous, Block::Paragraph(_))
+                    && matches!(block, Block::List(list) if interrupts_paragraph(list));
+                out.push_str(if joined { "\n" } else { "\n\n" });
+                // Two adjacent lists of the same type would merge (LST-10).
+                if let (Block::List(a), Block::List(b)) = (previous, block)
+                    && same_list_type(a, b)
+                {
+                    out.push_str("<!-- -->\n\n");
+                }
+            }
+            out.push_str(&text);
+            previous = Some(block);
+        }
+        out
+    }
+
+    /// Emits one block, or `None` when it has no content (TXT-11).
+    fn block(&mut self, block: &Block) -> Option<String> {
+        let text = match block {
+            Block::Heading { level, content } => {
+                let hashes = "#".repeat(usize::from((*level).clamp(1, 6)));
+                let text = self.inlines(content, Context::Heading);
+                if text.is_empty() {
+                    hashes
+                } else {
+                    format!("{hashes} {text}")
+                }
+            }
+            Block::Paragraph(content) => self.inlines(content, Context::Paragraph),
+            Block::CodeBlock { language, code } => code_block(language.as_deref(), code),
+            Block::List(list) => self.list(list),
+            Block::Quote(content) => quote(&self.blocks(content, false)),
+            Block::Alert { kind, content } => {
+                let marker = format!("[!{}]", alert_name(*kind));
+                let body = self.blocks(content, false);
+                if body.is_empty() {
+                    quote(&marker)
+                } else {
+                    quote(&format!("{marker}\n{body}"))
+                }
+            }
+            Block::Table(table) => self.table(table),
+            Block::ThematicBreak => "---".to_string(),
+            Block::PageBreak => "<!-- pagebreak -->".to_string(),
+            Block::Toc => "<!-- toc -->".to_string(),
+            Block::Comment(text) => format!("<!--{text}-->"),
+            Block::Html(html) => html.trim_end_matches('\n').to_string(),
+            Block::Math(latex) => format!("$$\n{latex}\n$$"),
+        };
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Emits a list, tight unless an item holds several blocks (LST-05).
+    fn list(&mut self, list: &List) -> String {
+        let tight = list.items.iter().all(|item| fits_tight(&item.content));
+        let mut items = Vec::new();
+        for (index, item) in list.items.iter().enumerate() {
+            let marker = match list.kind {
+                ListKind::Bullet => "-".to_string(),
+                ListKind::Ordered { start } => format!("{}.", u64::from(start) + index as u64),
+            };
+            let task = match item.task {
+                None => "",
+                Some(false) => "[ ] ",
+                Some(true) => "[x] ",
+            };
+            let indent = " ".repeat(marker.len() + 1);
+            let body = self.blocks(&item.content, tight);
+            items.push(indent_item(&format!("{marker} {task}"), &indent, &body));
+        }
+        items.join(if tight { "\n" } else { "\n\n" })
+    }
+
+    /// Emits a pipe table. Short rows are padded so no cell is dropped.
+    fn table(&mut self, table: &Table) -> String {
+        let columns = table
+            .rows
+            .iter()
+            .map(Vec::len)
+            .chain([table.header.len(), table.alignments.len()])
+            .max()
+            .unwrap_or(0);
+        if columns == 0 {
+            return String::new();
+        }
+        let delimiters = (0..columns)
+            .map(|column| {
+                match table.alignments.get(column).unwrap_or(&Alignment::None) {
+                    Alignment::None => "---",
+                    Alignment::Left => ":---",
+                    Alignment::Center => ":---:",
+                    Alignment::Right => "---:",
+                }
+                .to_string()
+            })
+            .collect();
+        let mut lines = vec![self.row(&table.header, columns), table_row(delimiters)];
+        for row in &table.rows {
+            lines.push(self.row(row, columns));
+        }
+        lines.join("\n")
+    }
+
+    /// Emits one table row with `columns` cells.
+    fn row(&mut self, cells: &[Vec<Inline>], columns: usize) -> String {
+        let texts = (0..columns)
+            .map(|column| {
+                cells
+                    .get(column)
+                    .map(|cell| self.inlines(cell, Context::Cell))
+                    .unwrap_or_default()
+            })
+            .collect();
+        table_row(texts)
+    }
+
+    /// Emits an inline sequence, then re-parses it and falls back to a more
+    /// cautious tier when the formatting does not survive (INL-04).
+    fn inlines(&mut self, inlines: &[Inline], context: Context) -> String {
+        let expected = normalize(inlines, context);
+        if expected.is_empty() {
+            return String::new();
+        }
+        let first_label = self.footnotes.len() + 1;
+        let mut rendered = Rendered::default();
+        for tier in [Tier::Delimiters, Tier::Html, Tier::Escaped] {
+            rendered = Renderer::render(&expected, context, tier, first_label);
+            if reparses_to(&rendered, context, first_label, &expected) {
+                self.footnotes.append(&mut rendered.footnotes);
+                return rendered.markdown;
+            }
+        }
+        self.warnings.push(Warning::new(
+            "INL-04",
+            format!(
+                "formatting may change when this Markdown is read back: {}",
+                rendered.markdown
+            ),
+        ));
+        self.footnotes.append(&mut rendered.footnotes);
+        rendered.markdown
+    }
+}
+
+/// Whether a list placed right after a paragraph line starts a list instead of
+/// continuing the paragraph (LST-09).
+fn interrupts_paragraph(list: &List) -> bool {
+    matches!(list.kind, ListKind::Bullet | ListKind::Ordered { start: 1 })
+        && list
+            .items
+            .first()
+            .is_some_and(|item| !item.content.is_empty())
+}
+
+/// Whether two lists would merge into one when written next to each other.
+fn same_list_type(a: &List, b: &List) -> bool {
+    matches!(
+        (a.kind, b.kind),
+        (ListKind::Bullet, ListKind::Bullet) | (ListKind::Ordered { .. }, ListKind::Ordered { .. })
+    )
+}
+
+/// Whether an item's blocks can be written without blank lines between them.
+fn fits_tight(content: &[Block]) -> bool {
+    match content {
+        [] | [_] => true,
+        [Block::Paragraph(_), Block::List(list)] => interrupts_paragraph(list),
+        _ => false,
+    }
+}
+
+/// Prefixes the first line with `first` and indents the others with `rest`.
+fn indent_item(first: &str, rest: &str, text: &str) -> String {
+    if text.is_empty() {
+        return first.trim_end().to_string();
+    }
+    let mut lines = text.lines();
+    let mut out = format!("{first}{}", lines.next().unwrap_or_default());
+    for line in lines {
+        out.push('\n');
+        if !line.is_empty() {
+            out.push_str(rest);
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// Prefixes every line with `> `, and empty lines with `>`.
+fn quote(text: &str) -> String {
+    if text.is_empty() {
+        return ">".to_string();
+    }
+    text.lines()
+        .map(|line| {
+            if line.is_empty() {
+                ">".to_string()
+            } else {
+                format!("> {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The `[!TYPE]` name of an alert (QUO-03).
+fn alert_name(kind: AlertKind) -> &'static str {
+    match kind {
+        AlertKind::Note => "NOTE",
+        AlertKind::Tip => "TIP",
+        AlertKind::Important => "IMPORTANT",
+        AlertKind::Warning => "WARNING",
+        AlertKind::Caution => "CAUTION",
+    }
+}
+
+/// A fenced code block whose fence is longer than any backtick run inside (COD-03).
+fn code_block(language: Option<&str>, code: &str) -> String {
+    let fence = "`".repeat((longest_run(code, '`') + 1).max(3));
+    format!("{fence}{}\n{code}\n{fence}", language.unwrap_or_default())
+}
+
+/// A code span whose fence is longer than any backtick run inside (INL-07).
+fn code_span(code: &str) -> String {
+    let fence = "`".repeat(longest_run(code, '`') + 1);
+    // The parser strips one space from each side when both sides have one.
+    let pad = code.starts_with('`')
+        || code.ends_with('`')
+        || (code.starts_with(' ') && code.ends_with(' ') && !code.trim().is_empty());
+    let space = if pad { " " } else { "" };
+    format!("{fence}{space}{code}{space}{fence}")
+}
+
+/// Length of the longest run of `c` in `text`.
+fn longest_run(text: &str, c: char) -> usize {
+    let mut longest = 0;
+    let mut current = 0;
+    for x in text.chars() {
+        current = if x == c { current + 1 } else { 0 };
+        longest = longest.max(current);
+    }
+    longest
+}
+
+/// A table row: `| a | b |`.
+fn table_row(cells: Vec<String>) -> String {
+    let cells: Vec<String> = cells
+        .into_iter()
+        .map(|cell| {
+            if cell.is_empty() {
+                " ".to_string()
+            } else {
+                format!(" {cell} ")
+            }
+        })
+        .collect();
+    format!("|{}|", cells.join("|"))
+}
+
+/// A link destination, in `<…>` form when it holds spaces or parentheses (LNK-05).
+fn destination(url: &str) -> String {
+    let angle = url
+        .chars()
+        .any(|c| matches!(c, ' ' | '(' | ')' | '<' | '>') || c.is_control());
+    let mut out = String::new();
+    let chars: Vec<char> = url.chars().collect();
+    for (index, &c) in chars.iter().enumerate() {
+        let escape = match c {
+            '\\' => true,
+            '<' | '>' => angle,
+            '&' => entity_follows(|i| chars.get(i).copied(), index),
+            _ => false,
+        };
+        if escape {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    if angle { format!("<{out}>") } else { out }
+}
+
+/// A link or image title: ` "title"`, or nothing.
+fn title_suffix(title: Option<&str>) -> String {
+    let Some(title) = title else {
+        return String::new();
+    };
+    let chars: Vec<char> = title.chars().collect();
+    let mut out = String::from(" \"");
+    for (index, &c) in chars.iter().enumerate() {
+        if matches!(c, '"' | '\\') || (c == '&' && entity_follows(|i| chars.get(i).copied(), index))
+        {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
+/// Whether the `&` at `index` starts something that parses as an entity (TXT-03).
+/// `at(i)` gives the character at index `i`.
+fn entity_follows(at: impl Fn(usize) -> Option<char>, index: usize) -> bool {
+    let mut next = index + 1;
+    if at(next) == Some('#') {
+        next += 1;
+    }
+    let name = (next..)
+        .take_while(|&i| at(i).is_some_and(|c| c.is_ascii_alphanumeric()))
+        .count();
+    name > 0 && at(next + name) == Some(';')
+}
+
+// ---------------------------------------------------------------------------
+// Normalization: the model as it will read back.
+// ---------------------------------------------------------------------------
+
+/// A formatting container of the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Emphasis,
+    Strong,
+    Strikethrough,
+    Underline,
+    Subscript,
+    Superscript,
+}
+
+/// The format and children of a formatting container.
+fn format_of(inline: &Inline) -> Option<(Format, &[Inline])> {
+    match inline {
+        Inline::Emphasis(c) => Some((Format::Emphasis, c)),
+        Inline::Strong(c) => Some((Format::Strong, c)),
+        Inline::Strikethrough(c) => Some((Format::Strikethrough, c)),
+        Inline::Underline(c) => Some((Format::Underline, c)),
+        Inline::Subscript(c) => Some((Format::Subscript, c)),
+        Inline::Superscript(c) => Some((Format::Superscript, c)),
+        _ => None,
+    }
+}
+
+/// Builds a formatting container.
+fn build(format: Format, children: Vec<Inline>) -> Inline {
+    match format {
+        Format::Emphasis => Inline::Emphasis(children),
+        Format::Strong => Inline::Strong(children),
+        Format::Strikethrough => Inline::Strikethrough(children),
+        Format::Underline => Inline::Underline(children),
+        Format::Subscript => Inline::Subscript(children),
+        Format::Superscript => Inline::Superscript(children),
+    }
+}
+
+/// Rewrites inlines into the equivalent form that canonical Markdown reads back:
+/// edge spaces outside delimiters (INL-02), `***x***` as emphasis around strong
+/// (INL-05), adjacent identical formatting merged (INL-06), no empty containers,
+/// tabs as spaces (TXT-08), soft hyphens dropped (TXT-09), and no spaces at line edges.
+fn normalize(inlines: &[Inline], context: Context) -> Vec<Inline> {
+    let mut out = normalize_nested(inlines);
+    trim_line_edges(&mut out, context);
+    out
+}
+
+/// The context-free part of `normalize`.
+fn normalize_nested(inlines: &[Inline]) -> Vec<Inline> {
+    let mut out = Vec::new();
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => push_text(&mut out, &normalize_text(text)),
+            Inline::Code(code) if !code.is_empty() => {
+                out.push(Inline::Code(code.replace('\n', " ")));
+            }
+            Inline::Code(_) => {}
+            Inline::Link {
+                url,
+                title,
+                content,
+            } => out.push(Inline::Link {
+                url: url.clone(),
+                title: title.clone(),
+                content: normalize_nested(content),
+            }),
+            _ => match format_of(inline) {
+                Some((format, children)) => push_formatted(&mut out, format, children),
+                None => out.push(inline.clone()),
+            },
+        }
+    }
+    out
+}
+
+/// Text as it reads back: newlines and tabs become spaces (TXT-08), soft hyphens
+/// are dropped and non-breaking hyphens become `-` (TXT-09).
+fn normalize_text(text: &str) -> String {
+    text.chars()
+        .filter(|&c| c != '\u{ad}')
+        .map(|c| match c {
+            '\n' | '\t' => ' ',
+            '\u{2011}' => '-',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Normalizes a formatting container and pushes it, with its edge spaces outside.
+fn push_formatted(out: &mut Vec<Inline>, format: Format, children: &[Inline]) {
+    let mut kids = Vec::new();
+    for child in normalize_nested(children) {
+        // Italic inside italic is still italic.
+        match format_of(&child) {
+            Some((inner, grandchildren)) if inner == format => {
+                for grandchild in grandchildren {
+                    push_inline(&mut kids, grandchild.clone());
+                }
+            }
+            _ => push_inline(&mut kids, child),
+        }
+    }
+    let delimited = matches!(
+        format,
+        Format::Emphasis | Format::Strong | Format::Strikethrough
+    );
+    let (leading, trailing) = if delimited {
+        split_edge_spaces(&mut kids)
+    } else {
+        (String::new(), String::new())
+    };
+    push_text(out, &leading);
+    if !kids.is_empty() {
+        let inline = match (format, kids.as_slice()) {
+            (Format::Strong, [Inline::Emphasis(inner)]) => {
+                Inline::Emphasis(vec![Inline::Strong(inner.clone())])
+            }
+            _ => build(format, kids),
+        };
+        push_inline(out, inline);
+    }
+    push_text(out, &trailing);
+}
+
+/// Removes the whitespace at both edges of `kids` and returns it (INL-02).
+fn split_edge_spaces(kids: &mut Vec<Inline>) -> (String, String) {
+    let mut leading = String::new();
+    if let Some(Inline::Text(text)) = kids.first_mut() {
+        let rest = text.trim_start().to_string();
+        leading = text[..text.len() - rest.len()].to_string();
+        *text = rest;
+    }
+    kids.retain(|kid| !matches!(kid, Inline::Text(t) if t.is_empty()));
+    let mut trailing = String::new();
+    if let Some(Inline::Text(text)) = kids.last_mut() {
+        let rest = text.trim_end().to_string();
+        trailing = text[rest.len()..].to_string();
+        *text = rest;
+    }
+    kids.retain(|kid| !matches!(kid, Inline::Text(t) if t.is_empty()));
+    (leading, trailing)
+}
+
+/// Pushes an inline, merging it into an identical formatting container before it (INL-06).
+fn push_inline(out: &mut Vec<Inline>, inline: Inline) {
+    if let Some((format, children)) = format_of(&inline)
+        && let Some((previous, previous_children)) = out.last().and_then(format_of)
+        && previous == format
+    {
+        let mut merged = Vec::new();
+        for child in previous_children.iter().chain(children) {
+            push_inline(&mut merged, child.clone());
+        }
+        if let Some(last) = out.last_mut() {
+            *last = build(format, merged);
+        }
+        return;
+    }
+    append(out, inline);
+}
+
+/// Pushes text, merging it into the text before it.
+fn push_text(out: &mut Vec<Inline>, text: &str) {
+    if !text.is_empty() {
+        append(out, Inline::Text(text.to_string()));
+    }
+}
+
+/// Pushes an inline, merging adjacent text only.
+fn append(out: &mut Vec<Inline>, inline: Inline) {
+    if let (Some(Inline::Text(last)), Inline::Text(text)) = (out.last_mut(), &inline) {
+        last.push_str(text);
+    } else {
+        out.push(inline);
+    }
+}
+
+/// Removes the spaces and tabs the parser strips at line edges, and the line
+/// breaks that end a paragraph.
+fn trim_line_edges(inlines: &mut Vec<Inline>, context: Context) {
+    let len = inlines.len();
+    for index in 0..len {
+        let breaks = context == Context::Paragraph;
+        let starts_line = index == 0 || (breaks && inlines[index - 1] == Inline::LineBreak);
+        let ends_line = index + 1 == len || (breaks && inlines[index + 1] == Inline::LineBreak);
+        if let Inline::Text(text) = &mut inlines[index] {
+            let blank = [' ', '\t'];
+            if starts_line {
+                *text = text.trim_start_matches(blank).to_string();
+            }
+            if ends_line {
+                *text = text.trim_end_matches(blank).to_string();
+            }
+        }
+    }
+    inlines.retain(|inline| !matches!(inline, Inline::Text(t) if t.is_empty()));
+    if context == Context::Paragraph {
+        while inlines.last() == Some(&Inline::LineBreak) {
+            inlines.pop();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering: inlines → Markdown text.
+// ---------------------------------------------------------------------------
+
+/// A piece of emitted inline Markdown.
+enum Piece {
+    /// Literal text, escaped when rendered. `in_link` marks link and image text.
+    Text { text: String, in_link: bool },
+    /// Markdown syntax, written as is.
+    Syntax(String),
+}
+
+/// One character of the output, with where it comes from.
+struct Char {
+    c: char,
+    /// Comes from text (escapable), not from syntax.
+    text: bool,
+    in_link: bool,
+}
+
+/// An inline sequence rendered as Markdown.
+#[derive(Default)]
+struct Rendered {
+    markdown: String,
+    /// Contents of the footnotes it references, in label order.
+    footnotes: Vec<Vec<Block>>,
+}
+
+/// Turns inlines into pieces, then pieces into escaped Markdown.
+struct Renderer {
+    context: Context,
+    tier: Tier,
+    first_label: usize,
+    pieces: Vec<Piece>,
+    footnotes: Vec<Vec<Block>>,
+}
+
+impl Renderer {
+    /// Renders inlines in `context` with the delimiters and escapes of `tier`.
+    fn render(inlines: &[Inline], context: Context, tier: Tier, first_label: usize) -> Rendered {
+        let mut renderer = Renderer {
+            context,
+            tier,
+            first_label,
+            pieces: Vec::new(),
+            footnotes: Vec::new(),
+        };
+        renderer.push(inlines, false);
+        Rendered {
+            markdown: escape(&renderer.pieces, context, tier),
+            footnotes: renderer.footnotes,
+        }
+    }
+
+    fn syntax(&mut self, syntax: impl Into<String>) {
+        self.pieces.push(Piece::Syntax(syntax.into()));
+    }
+
+    fn text(&mut self, text: &str, in_link: bool) {
+        self.pieces.push(Piece::Text {
+            text: text.to_string(),
+            in_link,
+        });
+    }
+
+    fn push(&mut self, inlines: &[Inline], in_link: bool) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(text) => self.text(text, in_link),
+                Inline::Emphasis(c) => self.delimited(c, in_link, "*", "em"),
+                Inline::Strong(c) => self.delimited(c, in_link, "**", "strong"),
+                Inline::Strikethrough(c) => self.delimited(c, in_link, "~~", "del"),
+                Inline::Underline(c) => self.tag(c, in_link, "u"),
+                Inline::Subscript(c) => self.tag(c, in_link, "sub"),
+                Inline::Superscript(c) => self.tag(c, in_link, "sup"),
+                Inline::Code(code) => self.syntax(code_span(code)),
+                Inline::Link {
+                    url,
+                    title,
+                    content,
+                } => self.link(url, title.as_deref(), content),
+                Inline::Image { src, alt, title } => {
+                    self.syntax("![");
+                    self.text(alt, true);
+                    self.syntax(format!(
+                        "]({}{})",
+                        destination(src),
+                        title_suffix(title.as_deref())
+                    ));
+                }
+                Inline::Footnote(content) => {
+                    self.footnotes.push(content.clone());
+                    let label = self.first_label + self.footnotes.len() - 1;
+                    self.syntax(format!("[^{label}]"));
+                }
+                Inline::LineBreak => self.syntax(match self.context {
+                    Context::Paragraph => "\\\n",
+                    Context::Heading | Context::Cell => "<br>",
+                }),
+                Inline::Comment(text) => self.syntax(format!("<!--{text}-->")),
+                Inline::Math(latex) => self.syntax(format!("${latex}$")),
+            }
+        }
+    }
+
+    /// Emphasis, strong or strike: Markdown delimiters, or HTML tags as a fallback (INL-04).
+    fn delimited(&mut self, children: &[Inline], in_link: bool, delimiter: &str, tag: &str) {
+        if self.tier == Tier::Delimiters {
+            self.syntax(delimiter);
+            self.push(children, in_link);
+            self.syntax(delimiter);
+        } else {
+            self.tag(children, in_link, tag);
+        }
+    }
+
+    /// Formatting without Markdown syntax, as an HTML tag (INL-11).
+    fn tag(&mut self, children: &[Inline], in_link: bool, tag: &str) {
+        self.syntax(format!("<{tag}>"));
+        self.push(children, in_link);
+        self.syntax(format!("</{tag}>"));
+    }
+
+    /// An inline link, or a bare URL when the text is the URL (LNK-04).
+    fn link(&mut self, url: &str, title: Option<&str>, content: &[Inline]) {
+        let bare = title.is_none()
+            && matches!(content, [Inline::Text(text)] if text == url)
+            && (url.starts_with("https://") || url.starts_with("http://"));
+        if bare && self.tier == Tier::Delimiters {
+            self.syntax(url);
+            return;
+        }
+        if bare
+            && !url
+                .chars()
+                .any(|c| matches!(c, ' ' | '<' | '>' | '&' | '\\'))
+        {
+            self.syntax(format!("<{url}>"));
+            return;
+        }
+        self.syntax("[");
+        self.push(content, true);
+        self.syntax(format!("]({}{})", destination(url), title_suffix(title)));
+    }
+}
+
+/// Joins pieces, adding a backslash before each text character that would
+/// otherwise parse as syntax (TXT-01, TXT-02, TXT-03).
+fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
+    let chars: Vec<Char> = pieces
+        .iter()
+        .flat_map(|piece| {
+            let (s, text, in_link) = match piece {
+                Piece::Text { text, in_link } => (text.as_str(), true, *in_link),
+                Piece::Syntax(syntax) => (syntax.as_str(), false, false),
+            };
+            s.chars().map(move |c| Char { c, text, in_link })
+        })
+        .collect();
+    let mut marked = vec![false; chars.len()];
+    if context == Context::Paragraph {
+        for start in line_starts(&chars) {
+            if let Some(index) = line_start_trigger(&chars, start) {
+                marked[index] = chars[index].text;
+            }
+        }
+    }
+    if context == Context::Heading
+        && let Some(index) = closing_hashes(&chars)
+    {
+        marked[index] = true;
+    }
+    let backticks = chars.iter().filter(|x| x.c == '`').count();
+    let mut out = String::new();
+    for (index, x) in chars.iter().enumerate() {
+        let escape = x.text
+            && (marked[index]
+                || (tier == Tier::Escaped && x.c.is_ascii_punctuation())
+                || needs_escape(&chars, index, backticks));
+        // Inside a table, `|` splits cells even in code spans and URLs (TBL-03).
+        if escape || (context == Context::Cell && x.c == '|') {
+            out.push('\\');
+        }
+        out.push(x.c);
+    }
+    out
+}
+
+/// Whether the text character at `index` parses as inline syntax anywhere on a line.
+fn needs_escape(chars: &[Char], index: usize, backticks: usize) -> bool {
+    let at = |i: usize| chars.get(i).map(|x| x.c);
+    let previous = index.checked_sub(1).and_then(at);
+    let next = at(index + 1);
+    match chars[index].c {
+        '\\' => next.is_some_and(|c| c.is_ascii_punctuation()),
+        '*' | '_' | '~' => delimiter_run_is_active(chars, index),
+        '`' => backticks > 1,
+        '<' => next.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')),
+        '&' => entity_follows(at, index),
+        // A link, a footnote reference or a reference definition.
+        '[' => {
+            next == Some('^')
+                || (index + 1..chars.len())
+                    .any(|i| chars[i].c == ']' && matches!(at(i + 1), Some('(' | '[' | ':')))
+        }
+        ']' => chars[index].in_link,
+        '!' => next == Some('['),
+        // GFM autolinks: `http://`, `www.` and e-mail addresses.
+        ':' => {
+            let letters = chars[..index]
+                .iter()
+                .rev()
+                .take_while(|x| x.c.is_ascii_alphabetic())
+                .count();
+            let scheme: String = chars[index - letters..index].iter().map(|x| x.c).collect();
+            next == Some('/')
+                && at(index + 2) == Some('/')
+                && ["http", "https", "ftp"]
+                    .iter()
+                    .any(|s| scheme.eq_ignore_ascii_case(s))
+        }
+        '.' => index >= 3 && chars[index - 3..index].iter().all(|x| x.c == 'w'),
+        '@' => {
+            previous.is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '+' | '-' | '_'))
+                && next.is_some_and(char::is_alphanumeric)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the run of `*`, `_` or `~` around `index` can open or close emphasis.
+fn delimiter_run_is_active(chars: &[Char], index: usize) -> bool {
+    let c = chars[index].c;
+    let mut start = index;
+    while start > 0 && chars[start - 1].c == c {
+        start -= 1;
+    }
+    let mut end = index + 1;
+    while end < chars.len() && chars[end].c == c {
+        end += 1;
+    }
+    // Next to a delimiter the emitter writes, the run changes that delimiter.
+    if chars[start..end].iter().any(|x| !x.text) {
+        return true;
+    }
+    let before = start.checked_sub(1).map(|i| chars[i].c);
+    let after = chars.get(end).map(|x| x.c);
+    let space = |x: Option<char>| x.is_none_or(char::is_whitespace);
+    let punct = |x: Option<char>| x.is_some_and(is_punctuation);
+    let left = !space(after) && (!punct(after) || space(before) || punct(before));
+    let right = !space(before) && (!punct(before) || space(after) || punct(after));
+    if c == '_' {
+        (left && (!right || punct(before))) || (right && (!left || punct(after)))
+    } else {
+        left || right
+    }
+}
+
+/// CommonMark punctuation: ASCII punctuation and Unicode punctuation or symbols.
+fn is_punctuation(c: char) -> bool {
+    c.is_ascii_punctuation() || (!c.is_ascii() && !c.is_alphanumeric() && !c.is_whitespace())
+}
+
+/// Indexes where a line starts.
+fn line_starts(chars: &[Char]) -> impl Iterator<Item = usize> + '_ {
+    (0..chars.len()).filter(|&i| i == 0 || chars[i - 1].c == '\n')
+}
+
+/// The character to escape so that the line at `start` stays paragraph text (TXT-02).
+fn line_start_trigger(chars: &[Char], start: usize) -> Option<usize> {
+    let end = chars[start..]
+        .iter()
+        .position(|x| x.c == '\n')
+        .map_or(chars.len(), |p| start + p);
+    let line = &chars[start..end];
+    let at = |i: usize| line.get(i).map(|x| x.c);
+    let ends_marker = |i: usize| at(i).is_none_or(|c| c == ' ' || c == '\t');
+    let run = |c: char| line.iter().take_while(|x| x.c == c).count();
+    let first = at(0)?;
+    // Thematic break, setext underline or table delimiter row.
+    if line
+        .iter()
+        .all(|x| matches!(x.c, '-' | '_' | '*' | '=' | '|' | ':' | '+' | ' ' | '\t'))
+        && line.iter().any(|x| matches!(x.c, '-' | '_' | '*' | '='))
+    {
+        return Some(start);
+    }
+    match first {
+        '#' if run('#') <= 6 && ends_marker(run('#')) => Some(start),
+        '>' => Some(start),
+        '-' | '+' | '*' if ends_marker(1) => Some(start),
+        '`' | '~' if run(first) >= 3 => Some(start),
+        // A task marker at the start of a list item.
+        '[' if matches!(at(1), Some(' ' | 'x' | 'X')) && at(2) == Some(']') && ends_marker(3) => {
+            Some(start)
+        }
+        '0'..='9' => {
+            let digits = line.iter().take_while(|x| x.c.is_ascii_digit()).count();
+            (digits <= 9 && matches!(at(digits), Some('.' | ')')) && ends_marker(digits + 1))
+                .then_some(start + digits)
+        }
+        _ => None,
+    }
+}
+
+/// The first `#` of a text run that would close an ATX heading (HDG-07).
+fn closing_hashes(chars: &[Char]) -> Option<usize> {
+    let run = chars
+        .iter()
+        .rev()
+        .take_while(|x| x.c == '#' && x.text)
+        .count();
+    let start = chars.len() - run;
+    let closes = run > 0 && (start == 0 || matches!(chars[start - 1].c, ' ' | '\t'));
+    closes.then_some(start)
+}
+
+// ---------------------------------------------------------------------------
+// Re-parse check (INL-04).
+// ---------------------------------------------------------------------------
+
+/// Comrak with the GFM extensions the Markdown reader uses.
+fn options() -> Options<'static> {
+    let mut options = Options::default();
+    options.extension.strikethrough = true;
+    options.extension.table = true;
+    options.extension.autolink = true;
+    options.extension.tasklist = true;
+    options.extension.footnotes = true;
+    options.extension.alerts = true;
+    options
+}
+
+/// Whether rendered inlines parse back to `expected` in their context.
+fn reparses_to(
+    rendered: &Rendered,
+    context: Context,
+    first_label: usize,
+    expected: &[Inline],
+) -> bool {
+    let markdown = &rendered.markdown;
+    let mut document = match context {
+        Context::Paragraph => markdown.clone(),
+        Context::Heading => format!("# {markdown}"),
+        Context::Cell => format!("| h |\n| --- |\n| {markdown} |"),
+    };
+    for label in first_label..first_label + rendered.footnotes.len() {
+        document.push_str(&format!("\n\n[^{label}]: x"));
+    }
+    let arena = Arena::new();
+    let root = parse_document(&arena, &document, &options());
+    let mut blocks = root
+        .children()
+        .filter(|node| !matches!(node.data().value, NodeValue::FootnoteDefinition(_)));
+    let (Some(block), None) = (blocks.next(), blocks.next()) else {
+        return false;
+    };
+    let holder = match (context, &block.data().value) {
+        (Context::Paragraph, NodeValue::Paragraph) | (Context::Heading, NodeValue::Heading(_)) => {
+            Some(block)
+        }
+        (Context::Cell, NodeValue::Table(_)) => {
+            block.last_child().and_then(|row| row.first_child())
+        }
+        _ => None,
+    };
+    holder.and_then(read_inlines) == Some(comparable(expected))
+}
+
+/// The intended inlines as the parser reports them: footnotes as bare
+/// references, math as text (math is off until V3).
+fn comparable(inlines: &[Inline]) -> Vec<Inline> {
+    let mut out = Vec::new();
+    for inline in inlines {
+        let inline = match inline {
+            Inline::Math(latex) => Inline::Text(format!("${latex}$")),
+            Inline::Footnote(_) => Inline::Footnote(Vec::new()),
+            Inline::Link {
+                url,
+                title,
+                content,
+            } => Inline::Link {
+                url: url.clone(),
+                title: title.clone(),
+                content: comparable(content),
+            },
+            _ => match format_of(inline) {
+                Some((format, children)) => build(format, comparable(children)),
+                None => inline.clone(),
+            },
+        };
+        append(&mut out, inline);
+    }
+    out
+}
+
+/// Reads the inline children of a comrak node back into the model, or `None`
+/// when they hold something the emitter never writes.
+fn read_inlines<'a>(node: &'a AstNode<'a>) -> Option<Vec<Inline>> {
+    // HTML tags still open, with the inlines collected before each.
+    let mut open: Vec<(Format, Vec<Inline>)> = Vec::new();
+    let mut out = Vec::new();
+    for child in node.children() {
+        let inline = match &child.data().value {
+            NodeValue::Text(text) => Inline::Text(text.to_string()),
+            NodeValue::SoftBreak => Inline::Text(" ".to_string()),
+            NodeValue::LineBreak => Inline::LineBreak,
+            NodeValue::Code(code) => Inline::Code(code.literal.clone()),
+            NodeValue::Emph => Inline::Emphasis(read_inlines(child)?),
+            NodeValue::Strong => Inline::Strong(read_inlines(child)?),
+            NodeValue::Strikethrough => Inline::Strikethrough(read_inlines(child)?),
+            NodeValue::Link(link) => Inline::Link {
+                url: link.url.clone(),
+                title: (!link.title.is_empty()).then(|| link.title.clone()),
+                content: read_inlines(child)?,
+            },
+            NodeValue::Image(link) => Inline::Image {
+                src: link.url.clone(),
+                alt: plain_text(child),
+                title: (!link.title.is_empty()).then(|| link.title.clone()),
+            },
+            NodeValue::FootnoteReference(_) => Inline::Footnote(Vec::new()),
+            NodeValue::HtmlInline(html) => match html_tag(html)? {
+                HtmlTag::Open(format) => {
+                    open.push((format, mem::take(&mut out)));
+                    continue;
+                }
+                HtmlTag::Close(format) => {
+                    let (opened, before) = open.pop()?;
+                    if opened != format {
+                        return None;
+                    }
+                    build(format, mem::replace(&mut out, before))
+                }
+                HtmlTag::Break => Inline::LineBreak,
+                HtmlTag::Comment(text) => Inline::Comment(text),
+            },
+            _ => return None,
+        };
+        append(&mut out, inline);
+    }
+    open.is_empty().then_some(out)
+}
+
+/// An inline HTML tag the emitter writes.
+enum HtmlTag {
+    Open(Format),
+    Close(Format),
+    Break,
+    Comment(String),
+}
+
+/// Recognizes the inline HTML the emitter writes.
+fn html_tag(html: &str) -> Option<HtmlTag> {
+    if let Some(text) = html
+        .strip_prefix("<!--")
+        .and_then(|rest| rest.strip_suffix("-->"))
+    {
+        return Some(HtmlTag::Comment(text.to_string()));
+    }
+    let name = html.strip_prefix('<')?.strip_suffix('>')?;
+    if name == "br" {
+        return Some(HtmlTag::Break);
+    }
+    let (close, name) = match name.strip_prefix('/') {
+        Some(name) => (true, name),
+        None => (false, name),
+    };
+    let format = match name {
+        "em" => Format::Emphasis,
+        "strong" => Format::Strong,
+        "del" => Format::Strikethrough,
+        "u" => Format::Underline,
+        "sub" => Format::Subscript,
+        "sup" => Format::Superscript,
+        _ => return None,
+    };
+    Some(if close {
+        HtmlTag::Close(format)
+    } else {
+        HtmlTag::Open(format)
+    })
+}
+
+/// The text content of a node, as image alt text.
+fn plain_text<'a>(node: &'a AstNode<'a>) -> String {
+    node.descendants()
+        .filter_map(|n| match &n.data().value {
+            NodeValue::Text(text) => Some(text.to_string()),
+            NodeValue::Code(code) => Some(code.literal.clone()),
+            NodeValue::SoftBreak => Some(" ".to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ListItem;
+
+    fn t(text: &str) -> Inline {
+        Inline::Text(text.to_string())
+    }
+
+    fn p(inlines: Vec<Inline>) -> Block {
+        Block::Paragraph(inlines)
+    }
+
+    fn item(content: Vec<Block>) -> ListItem {
+        ListItem {
+            task: None,
+            content,
+        }
+    }
+
+    fn bullets(items: Vec<ListItem>) -> Block {
+        Block::List(List {
+            kind: ListKind::Bullet,
+            items,
+        })
+    }
+
+    fn ordered(start: u32, items: Vec<ListItem>) -> Block {
+        Block::List(List {
+            kind: ListKind::Ordered { start },
+            items,
+        })
+    }
+
+    fn link(url: &str, title: Option<&str>, content: Vec<Inline>) -> Inline {
+        Inline::Link {
+            url: url.to_string(),
+            title: title.map(str::to_string),
+            content,
+        }
+    }
+
+    /// Emits blocks and asserts that no warning was raised.
+    fn md(blocks: Vec<Block>) -> String {
+        let output = emit(&blocks);
+        assert!(output.warnings.is_empty(), "{:?}", output.warnings);
+        output.value
+    }
+
+    /// Emits one paragraph.
+    fn para(inlines: Vec<Inline>) -> String {
+        md(vec![p(inlines)])
+    }
+
+    /// A one-column table whose only body cell is `cell`.
+    fn cell_table(cell: Vec<Inline>) -> Block {
+        Block::Table(Table {
+            alignments: vec![Alignment::None],
+            header: vec![vec![t("h")]],
+            rows: vec![vec![cell]],
+        })
+    }
+
+    #[test]
+    fn inl_01_nested_formatting() {
+        let bold = Inline::Strong(vec![t("a "), Inline::Emphasis(vec![t("b")]), t(" c")]);
+        assert_eq!(para(vec![bold]), "**a *b* c**\n");
+    }
+
+    #[test]
+    fn inl_02_edge_spaces_outside_delimiters() {
+        let inlines = vec![t("a"), Inline::Strong(vec![t(" bold ")]), t("b")];
+        assert_eq!(para(inlines), "a **bold** b\n");
+    }
+
+    #[test]
+    fn inl_03_asterisks_never_underscores() {
+        let inlines = vec![
+            t("foo"),
+            Inline::Emphasis(vec![t("bar")]),
+            t("baz snake_case_name"),
+        ];
+        assert_eq!(para(inlines), "foo*bar*baz snake_case_name\n");
+    }
+
+    #[test]
+    fn inl_04_flanking_fallback() {
+        let inlines = vec![t("a"), Inline::Strong(vec![t("\"b\"")]), t("c")];
+        assert_eq!(para(inlines), "a<strong>\"b\"</strong>c\n");
+        let inlines = vec![t("x"), Inline::Emphasis(vec![t("(y)")]), t("z")];
+        assert_eq!(para(inlines), "x<em>(y)</em>z\n");
+    }
+
+    #[test]
+    fn inl_05_bold_italic() {
+        let strong_em = Inline::Strong(vec![Inline::Emphasis(vec![t("x")])]);
+        let em_strong = Inline::Emphasis(vec![Inline::Strong(vec![t("x")])]);
+        assert_eq!(para(vec![strong_em]), "***x***\n");
+        assert_eq!(para(vec![em_strong]), "***x***\n");
+    }
+
+    #[test]
+    fn inl_06_identical_runs_merged() {
+        let inlines = vec![
+            Inline::Strong(vec![t("con")]),
+            Inline::Strong(vec![t("tract")]),
+            t(" "),
+            Inline::Emphasis(vec![Inline::Emphasis(vec![t("s")])]),
+        ];
+        assert_eq!(para(inlines), "**contract** *s*\n");
+    }
+
+    #[test]
+    fn inl_07_code_with_backticks() {
+        assert_eq!(para(vec![Inline::Code("a`b".into())]), "``a`b``\n");
+        assert_eq!(para(vec![Inline::Code("`x".into())]), "`` `x ``\n");
+        assert_eq!(para(vec![Inline::Code(" a ".into())]), "`  a  `\n");
+    }
+
+    #[test]
+    fn inl_08_code_span() {
+        let inlines = vec![t("run "), Inline::Code("cargo test".into())];
+        assert_eq!(para(inlines), "run `cargo test`\n");
+    }
+
+    #[test]
+    fn inl_09_code_content_is_literal() {
+        let inlines = vec![Inline::Code("**not bold** <b>".into())];
+        assert_eq!(para(inlines), "`**not bold** <b>`\n");
+    }
+
+    #[test]
+    fn inl_10_formatting_in_link_text() {
+        let inlines = vec![link(
+            "https://e.com",
+            None,
+            vec![Inline::Strong(vec![t("x")])],
+        )];
+        assert_eq!(para(inlines), "[**x**](https://e.com)\n");
+    }
+
+    #[test]
+    fn inl_11_html_tags() {
+        let inlines = vec![
+            Inline::Underline(vec![t("u")]),
+            t(" H"),
+            Inline::Subscript(vec![t("2")]),
+            t("O x"),
+            Inline::Superscript(vec![t("3")]),
+        ];
+        assert_eq!(para(inlines), "<u>u</u> H<sub>2</sub>O x<sup>3</sup>\n");
+    }
+
+    #[test]
+    fn inl_12_strikethrough() {
+        let inlines = vec![Inline::Strikethrough(vec![t("old")]), t(" new")];
+        assert_eq!(para(inlines), "~~old~~ new\n");
+    }
+
+    #[test]
+    fn txt_01_escape_only_where_parsing() {
+        let plain = "2 * 3, snake_case, [x], C:\\Users, a < b, ~ 5 min";
+        assert_eq!(para(vec![t(plain)]), format!("{plain}\n"));
+        let syntax = "*no* `code` [a](b) ~~no~~ \\*";
+        assert_eq!(
+            para(vec![t(syntax)]),
+            "\\*no\\* \\`code\\` \\[a](b) \\~\\~no\\~\\~ \\\\\\*\n"
+        );
+    }
+
+    #[test]
+    fn txt_01_plain_urls_and_emails_stay_text() {
+        let text = "see http://x.com, www.y.org or me@z.fr";
+        assert_eq!(
+            para(vec![t(text)]),
+            "see http\\://x.com, www\\.y.org or me\\@z.fr\n"
+        );
+    }
+
+    #[test]
+    fn txt_02_line_start_triggers() {
+        let cases = [
+            ("# no heading", "\\# no heading"),
+            ("#hashtag", "#hashtag"),
+            ("> no quote", "\\> no quote"),
+            ("- no item", "\\- no item"),
+            ("+ no item", "\\+ no item"),
+            ("* no item", "\\* no item"),
+            ("1. no list", "1\\. no list"),
+            ("2) no list", "2\\) no list"),
+            ("1984 was", "1984 was"),
+            ("---", "\\---"),
+            ("```", "\\`\\`\\`"),
+            ("    indented", "indented"),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(para(vec![t(text)]), format!("{expected}\n"), "{text}");
+        }
+        let after_break = vec![t("a"), Inline::LineBreak, t("==")];
+        assert_eq!(para(after_break), "a\\\n\\==\n");
+    }
+
+    #[test]
+    fn txt_03_html_and_entities() {
+        let text = "<div> &amp; &#169; AT&T a <3";
+        assert_eq!(para(vec![t(text)]), "\\<div> \\&amp; \\&#169; AT&T a <3\n");
+    }
+
+    #[test]
+    fn txt_04_hard_break() {
+        let inlines = vec![t("a  "), Inline::LineBreak, t(" b"), Inline::LineBreak];
+        assert_eq!(para(inlines), "a\\\nb\n");
+    }
+
+    #[test]
+    fn txt_05_one_line_per_paragraph() {
+        let long = "word ".repeat(60);
+        assert_eq!(para(vec![t(&long)]), format!("{}\n", long.trim_end()));
+    }
+
+    #[test]
+    fn txt_06_non_breaking_spaces_kept() {
+        let text = "«\u{a0}Bonjour\u{a0}» :\u{202f}oui\u{202f}?";
+        assert_eq!(para(vec![t(text)]), format!("{text}\n"));
+    }
+
+    #[test]
+    fn txt_07_typography_kept() {
+        let text = "“quoted” — it’s…";
+        assert_eq!(para(vec![t(text)]), format!("{text}\n"));
+    }
+
+    #[test]
+    fn txt_08_tabs() {
+        assert_eq!(para(vec![t("a\tb")]), "a b\n");
+        let code = Block::CodeBlock {
+            language: None,
+            code: "\tx".into(),
+        };
+        assert_eq!(md(vec![code]), "```\n\tx\n```\n");
+    }
+
+    #[test]
+    fn txt_09_special_word_characters() {
+        let text = "co\u{ad}operate non\u{2011}breaking";
+        assert_eq!(para(vec![t(text)]), "cooperate non-breaking\n");
+    }
+
+    #[test]
+    fn txt_10_emoji_and_shortcodes() {
+        assert_eq!(para(vec![t("🎉 :tada:")]), "🎉 :tada:\n");
+    }
+
+    #[test]
+    fn txt_11_empty_paragraphs_dropped() {
+        let blocks = vec![
+            p(vec![t("a")]),
+            p(vec![]),
+            p(vec![t(" \t")]),
+            p(vec![t("b")]),
+        ];
+        assert_eq!(md(blocks), "a\n\nb\n");
+    }
+
+    #[test]
+    fn hdg_06_atx_and_blank_line_before_rule() {
+        let blocks = vec![
+            Block::Heading {
+                level: 2,
+                content: vec![t("Title")],
+            },
+            p(vec![t("text")]),
+            Block::ThematicBreak,
+        ];
+        assert_eq!(md(blocks), "## Title\n\ntext\n\n---\n");
+    }
+
+    #[test]
+    fn hdg_07_trailing_hash() {
+        let heading = |text: &str| Block::Heading {
+            level: 1,
+            content: vec![t(text)],
+        };
+        assert_eq!(md(vec![heading("Issue #")]), "# Issue \\#\n");
+        assert_eq!(md(vec![heading("C#")]), "# C#\n");
+        assert_eq!(md(vec![heading("#")]), "# \\#\n");
+    }
+
+    #[test]
+    fn lst_05_tight_unless_several_blocks() {
+        let tight = bullets(vec![
+            item(vec![p(vec![t("a")])]),
+            item(vec![p(vec![t("b")])]),
+        ]);
+        assert_eq!(md(vec![tight]), "- a\n- b\n");
+        let nested = bullets(vec![item(vec![
+            p(vec![t("a")]),
+            ordered(1, vec![item(vec![p(vec![t("b")])])]),
+        ])]);
+        assert_eq!(md(vec![nested]), "- a\n  1. b\n");
+        let loose = bullets(vec![
+            item(vec![p(vec![t("a")]), p(vec![t("more")])]),
+            item(vec![p(vec![t("b")])]),
+        ]);
+        assert_eq!(md(vec![loose]), "- a\n\n  more\n\n- b\n");
+    }
+
+    #[test]
+    fn lst_09_blank_line_before_list() {
+        let blocks = vec![
+            p(vec![t("intro")]),
+            ordered(3, vec![item(vec![p(vec![t("x")])])]),
+        ];
+        assert_eq!(md(blocks), "intro\n\n3. x\n");
+        let nested = bullets(vec![item(vec![
+            p(vec![t("a")]),
+            ordered(3, vec![item(vec![p(vec![t("b")])])]),
+        ])]);
+        assert_eq!(md(vec![nested]), "- a\n\n  3. b\n");
+    }
+
+    #[test]
+    fn lst_10_adjacent_lists_separated() {
+        let list = |text: &str| bullets(vec![item(vec![p(vec![t(text)])])]);
+        assert_eq!(md(vec![list("a"), list("b")]), "- a\n\n<!-- -->\n\n- b\n");
+        let mixed = vec![list("a"), ordered(1, vec![item(vec![p(vec![t("b")])])])];
+        assert_eq!(md(mixed), "- a\n\n1. b\n");
+    }
+
+    #[test]
+    fn task_list_quote_and_alert() {
+        let tasks = Block::List(List {
+            kind: ListKind::Bullet,
+            items: vec![
+                ListItem {
+                    task: Some(false),
+                    content: vec![p(vec![t("todo")])],
+                },
+                ListItem {
+                    task: Some(true),
+                    content: vec![p(vec![t("[x] done")])],
+                },
+            ],
+        });
+        let quote = Block::Quote(vec![p(vec![t("a")]), p(vec![t("b")])]);
+        let alert = Block::Alert {
+            kind: AlertKind::Warning,
+            content: vec![p(vec![t("careful")])],
+        };
+        assert_eq!(
+            md(vec![tasks, quote, alert]),
+            "- [ ] todo\n- [x] \\[x] done\n\n> a\n>\n> b\n\n> [!WARNING]\n> careful\n"
+        );
+    }
+
+    #[test]
+    fn footnotes_follow_the_body() {
+        let note = |text: &str| Inline::Footnote(vec![p(vec![t(text)])]);
+        let blocks = vec![p(vec![t("a"), note("first"), t(" b"), note("second")])];
+        assert_eq!(md(blocks), "a[^1] b[^2]\n\n[^1]: first\n\n[^2]: second\n");
+    }
+
+    #[test]
+    fn blocks_inside_list_items_are_indented() {
+        let code = Block::CodeBlock {
+            language: Some("sh".into()),
+            code: "a\n\nb".into(),
+        };
+        let list = ordered(9, vec![item(vec![]), item(vec![p(vec![t("x")]), code])]);
+        assert_eq!(
+            md(vec![list]),
+            "9.\n\n10. x\n\n    ```sh\n    a\n\n    b\n    ```\n"
+        );
+    }
+
+    #[test]
+    fn empty_body() {
+        assert_eq!(md(vec![]), "");
+    }
+
+    #[test]
+    fn cod_03_longer_fence() {
+        let code = Block::CodeBlock {
+            language: Some("md".into()),
+            code: "```\nx\n```".into(),
+        };
+        assert_eq!(md(vec![code]), "````md\n```\nx\n```\n````\n");
+    }
+
+    #[test]
+    fn tbl_01_html_as_is() {
+        let html = "<table><tr><td>a</td></tr></table>";
+        assert_eq!(md(vec![Block::Html(html.into())]), format!("{html}\n"));
+    }
+
+    #[test]
+    fn tbl_02_line_break_in_cell() {
+        let table = cell_table(vec![t("a"), Inline::LineBreak, t("b")]);
+        assert_eq!(md(vec![table]), "| h |\n| --- |\n| a<br>b |\n");
+    }
+
+    #[test]
+    fn tbl_03_pipe_escaped() {
+        let table = cell_table(vec![t("a|b "), Inline::Code("x|y".into())]);
+        assert_eq!(md(vec![table]), "| h |\n| --- |\n| a\\|b `x\\|y` |\n");
+    }
+
+    #[test]
+    fn tbl_05_alignment() {
+        let table = Block::Table(Table {
+            alignments: vec![
+                Alignment::None,
+                Alignment::Left,
+                Alignment::Center,
+                Alignment::Right,
+            ],
+            header: vec![vec![t("a")], vec![t("b")], vec![t("c")], vec![t("d")]],
+            rows: vec![vec![vec![t("1")], vec![], vec![t("3")]]],
+        });
+        assert_eq!(
+            md(vec![table]),
+            "| a | b | c | d |\n| --- | :--- | :---: | ---: |\n| 1 | | 3 | |\n"
+        );
+    }
+
+    #[test]
+    fn lnk_04_inline_and_bare_links() {
+        let inlines = vec![
+            link("https://e.com", None, vec![t("https://e.com")]),
+            t(" and "),
+            link("https://e.com/a", Some("T"), vec![t("site")]),
+        ];
+        assert_eq!(
+            para(inlines),
+            "https://e.com and [site](https://e.com/a \"T\")\n"
+        );
+    }
+
+    #[test]
+    fn lnk_05_angle_destination() {
+        let inlines = vec![
+            link("my file (1).pdf", None, vec![t("doc")]),
+            t(" "),
+            Inline::Image {
+                src: "img/a b.png".into(),
+                alt: "A".into(),
+                title: None,
+            },
+        ];
+        assert_eq!(
+            para(inlines),
+            "[doc](<my file (1).pdf>) ![A](<img/a b.png>)\n"
+        );
+    }
+
+    #[test]
+    fn htm_02_comments() {
+        let blocks = vec![
+            Block::Comment(" note ".into()),
+            p(vec![t("a "), Inline::Comment("hidden".into()), t(" b")]),
+        ];
+        assert_eq!(md(blocks), "<!-- note -->\n\na <!--hidden--> b\n");
+    }
+
+    #[test]
+    fn brk_01_thematic_break() {
+        assert_eq!(
+            md(vec![p(vec![t("a")]), Block::ThematicBreak]),
+            "a\n\n---\n"
+        );
+    }
+
+    #[test]
+    fn brk_02_page_break_and_toc() {
+        assert_eq!(
+            md(vec![Block::Toc, Block::PageBreak]),
+            "<!-- toc -->\n\n<!-- pagebreak -->\n"
+        );
+    }
+
+    #[test]
+    fn unparsable_formatting_warns() {
+        // An inline comment at a paragraph start opens an HTML block.
+        let output = emit(&[p(vec![Inline::Comment("x".into()), t(" a")])]);
+        assert_eq!(output.value, "<!--x--> a\n");
+        assert_eq!(output.warnings.len(), 1);
+        assert_eq!(output.warnings[0].id, "INL-04");
+    }
+
+    /// Model inlines as comrak renders them to HTML.
+    fn html(inlines: &[Inline]) -> String {
+        let escape = |text: &str| {
+            text.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        inlines
+            .iter()
+            .map(|inline| match inline {
+                Inline::Text(text) => escape(text),
+                Inline::Code(code) => format!("<code>{}</code>", escape(code)),
+                Inline::Emphasis(c) => format!("<em>{}</em>", html(c)),
+                Inline::Strong(c) => format!("<strong>{}</strong>", html(c)),
+                Inline::Strikethrough(c) => format!("<del>{}</del>", html(c)),
+                other => panic!("not generated: {other:?}"),
+            })
+            .collect()
+    }
+
+    /// Builds an inline model from three text samples.
+    type Shape = fn(&str, &str, &str) -> Vec<Inline>;
+
+    /// Tricky inline models keep their emphasis and code structure once
+    /// emitted and parsed again by comrak (INL-04).
+    #[test]
+    fn tricky_inlines_survive_a_reparse() {
+        let samples = [
+            "a",
+            "*",
+            "**",
+            "_",
+            "__",
+            "`",
+            "``",
+            "|",
+            "<b>",
+            "&amp;",
+            "&",
+            "#",
+            "# ",
+            "1. ",
+            "1) ",
+            "- ",
+            "+ ",
+            "> ",
+            "\"",
+            "'",
+            "foo_bar",
+            "x*y",
+            "!",
+            "[",
+            "]",
+            "[x](y)",
+            "~",
+            "~~",
+            "\\",
+            "\\*",
+            " ",
+            ".",
+            "(",
+            ")",
+            "=",
+            "---",
+            "www.x.com",
+            "http://x.com",
+            "a@b.co",
+            "<!--",
+            "&#35;",
+            "« ",
+            ":",
+        ];
+        let shapes: [Shape; 6] = [
+            |a, b, c| vec![t(a), Inline::Emphasis(vec![t(b)]), t(c)],
+            |a, b, c| vec![t(a), Inline::Strong(vec![t(b)]), t(c)],
+            |a, b, c| {
+                vec![Inline::Strong(vec![
+                    t(a),
+                    Inline::Emphasis(vec![t(b)]),
+                    t(c),
+                ])]
+            },
+            |a, b, c| vec![t(a), Inline::Code(b.to_string()), t(c)],
+            |a, b, c| {
+                vec![
+                    Inline::Emphasis(vec![t(a)]),
+                    t(b),
+                    Inline::Strikethrough(vec![t(c)]),
+                ]
+            },
+            |a, b, c| {
+                vec![
+                    t(a),
+                    Inline::Strong(vec![Inline::Emphasis(vec![t(b)])]),
+                    t(c),
+                ]
+            },
+        ];
+        let mut options = options();
+        options.render.r#unsafe = true;
+        for (i, a) in samples.iter().enumerate() {
+            for (j, b) in samples.iter().enumerate() {
+                let c = samples[(i * 7 + j * 3) % samples.len()];
+                for shape in shapes {
+                    let model = shape(a, b, c);
+                    let output = emit(&[Block::Paragraph(model.clone())]);
+                    let markdown = output.value;
+                    assert!(output.warnings.is_empty(), "{model:?} → {markdown:?}");
+                    let expected = normalize(&model, Context::Paragraph);
+                    let expected = if expected.is_empty() {
+                        String::new()
+                    } else {
+                        format!("<p>{}</p>\n", html(&expected))
+                    };
+                    let actual = comrak::markdown_to_html(&markdown, &options);
+                    assert_eq!(actual, expected, "{model:?} → {markdown:?}");
+                }
+            }
+        }
+    }
+}

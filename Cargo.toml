@@ -11,6 +11,7 @@ rust-version = "1.89"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+comrak = { version = "0.59", default-features = false }
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-pdf = { path = "crates/pdf" }

@@ -92,7 +92,6 @@ pub fn parse_markdown(body: &str) -> Output<Vec<Block>> {
 }
 
 /// Emits a canonical Markdown body, without front matter, from the document model (SPEC §8).
-#[expect(unused_variables, reason = "stub until WP-04")]
 pub fn emit_markdown(blocks: &[Block]) -> Output<String> {
-    todo!()
+    emit::emit(blocks)
 }
