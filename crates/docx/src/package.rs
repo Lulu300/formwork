@@ -16,6 +16,8 @@ const CONTENT_TYPES: &str = "[Content_Types].xml";
 const ROOT_RELS: &str = "_rels/.rels";
 /// Magic bytes of an OLE2 container, i.e. a legacy `.doc` file (WRD-10).
 const OLE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
+/// Namespace of `ds:datastoreItem`, the properties of a custom XML part.
+const DS_NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/customXml";
 const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// Relationship type of a custom XML part.
@@ -61,7 +63,7 @@ impl Package {
     pub fn open(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.starts_with(&OLE_MAGIC) {
             return Err(Error::Unsupported(
-                "legacy .doc files are not supported; save as .docx".into(),
+                "legacy .doc or encrypted document; save as an unencrypted .docx".into(),
             ));
         }
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
@@ -282,7 +284,7 @@ impl Package {
             .unwrap_or(1);
         let item = format!("customXml/item{n}.xml");
         let props_xml = format!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{{F0A1B2C3-0000-4000-8000-{n:012}}}" xmlns:ds="{REL_BASE}/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{{F0A1B2C3-0000-4000-8000-{n:012}}}" xmlns:ds="{DS_NAMESPACE}"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#
         );
         let main = self.main_document()?;
         self.add_part(
@@ -377,6 +379,7 @@ impl Package {
         );
         // Schema order: abstractNum*, num*, numIdMacAtCleanup.
         self.edit_text_part(&part, |xml| {
+            let xml = &expand_empty_root(xml);
             let after = |tag: &str| xml.rfind(tag).map(|i| i + tag.len());
             let at = match after("</w:num>").or_else(|| after("</w:abstractNum>")) {
                 Some(at) => at,
@@ -431,14 +434,34 @@ fn attr_value(e: &BytesStart<'_>, key: &str) -> Result<Option<String>, Error> {
     Ok(None)
 }
 
+/// Rewrites a self-closing root (`<w:styles/>`) as an open and close tag pair so
+/// children can be inserted. Any other XML is returned unchanged.
+fn expand_empty_root(xml: &str) -> String {
+    let trimmed = xml.trim_end();
+    // Without any closing tag, the last element is the root itself.
+    if !xml.contains("</")
+        && trimmed.ends_with("/>")
+        && let Some(start) = trimmed.rfind('<')
+    {
+        let name_len = trimmed[start + 1..]
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(0);
+        let name = &trimmed[start + 1..start + 1 + name_len];
+        return format!("{}></{name}>", trimmed[..trimmed.len() - 2].trim_end());
+    }
+    xml.to_owned()
+}
+
 /// Byte offset of the root element's closing tag.
 fn root_end(xml: &str) -> Result<usize, Error> {
     xml.rfind("</")
         .ok_or_else(|| Error::Docx("XML part has no closing root tag".into()))
 }
 
+/// Inserts `snippet` as the last child of the root element.
 fn insert_before_root_end(xml: &str, snippet: &str) -> Result<String, Error> {
-    let at = root_end(xml)?;
+    let xml = expand_empty_root(xml);
+    let at = root_end(&xml)?;
     Ok(format!("{}{snippet}{}", &xml[..at], &xml[at..]))
 }
 
@@ -568,14 +591,50 @@ mod tests {
             saved.part_str("customXml/item1.xml"),
             Some(r#"<sp:contentTypeSchema xmlns:sp="urn:sharepoint"/>"#)
         );
-        // A second write replaces the part instead of adding another.
+        let content_types = saved.part_str(CONTENT_TYPES).unwrap();
+        assert!(content_types.contains(
+            r#"<Override PartName="/customXml/item2.xml" ContentType="application/xml"/>"#
+        ));
+        assert!(content_types.contains(r#"<Override PartName="/customXml/itemProps2.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>"#));
+        let doc_rels = saved.part_str("word/_rels/document.xml.rels").unwrap();
+        assert!(doc_rels.contains(&format!(
+            r#"Type="{REL_CUSTOM_XML}" Target="../customXml/item2.xml""#
+        )));
+        let item_rels = saved.part_str("customXml/_rels/item2.xml.rels").unwrap();
+        assert!(item_rels.contains(&format!(
+            r#"Type="{REL_BASE}/customXmlProps" Target="itemProps2.xml""#
+        )));
+        let props = saved.part_str("customXml/itemProps2.xml").unwrap();
+        assert!(props.contains(&format!(r#"xmlns:ds="{DS_NAMESPACE}""#)));
+        assert!(props.contains(&format!(r#"ds:uri="{NAMESPACE}""#)));
+
+        // A second write with another value replaces the part instead of adding one.
         let mut again = saved;
-        again.set_metadata(&meta).unwrap();
-        let items = again
+        let changed = EmbeddedMetadata {
+            source: "other".into(),
+            ..meta
+        };
+        again.set_metadata(&changed).unwrap();
+        assert_eq!(again.metadata().unwrap(), Some(changed));
+        let formwork_parts = again
             .part_names()
-            .filter(|n| n.starts_with("customXml/item"))
+            .filter(|n| n.starts_with("customXml/item") && n.ends_with(".xml"))
+            .filter(|n| again.part_str(n).is_some_and(|x| x.contains("<formwork ")))
             .count();
-        assert_eq!(items, 3);
+        assert_eq!(formwork_parts, 1);
+    }
+
+    #[test]
+    fn self_closing_roots_accept_children() {
+        let rels = expand_empty_root(r#"<?xml version="1.0"?><Relationships xmlns="x" />"#);
+        assert_eq!(
+            rels,
+            r#"<?xml version="1.0"?><Relationships xmlns="x"></Relationships>"#
+        );
+        let styles = insert_before_root_end("<w:styles/>", "<w:style/>").unwrap();
+        assert_eq!(styles, "<w:styles><w:style/></w:styles>");
+        let kept = insert_before_root_end("<a><b/></a>", "<c/>").unwrap();
+        assert_eq!(kept, "<a><b/><c/></a>");
     }
 
     #[test]
@@ -625,7 +684,9 @@ mod tests {
     #[test]
     fn rejects_legacy_doc_and_garbage() {
         let doc = [&OLE_MAGIC[..], &[0; 16]].concat();
-        assert!(matches!(Package::open(&doc), Err(Error::Unsupported(_))));
+        assert!(
+            matches!(Package::open(&doc), Err(Error::Unsupported(m)) if m.contains("encrypted"))
+        );
         assert!(matches!(Package::open(b"not a zip"), Err(Error::Docx(_))));
     }
 }
