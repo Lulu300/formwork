@@ -1,0 +1,330 @@
+//! Style lookup by name, with Formwork default definitions for styles the
+//! template lacks (TPL-15).
+
+use std::collections::BTreeMap;
+
+use formwork_core::profile::StyleRole;
+use formwork_core::{Error, Profile, Warning};
+
+use super::xml::esc;
+use crate::package::{Package, REL_STYLES};
+
+/// Monospace font of the default code styles (COD-10).
+const CODE_FONT: &str = "Consolas";
+/// Relationship type of the font table part.
+const REL_FONT_TABLE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
+
+/// A style the body needs: a profile role, or a style with a fixed built-in name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum StyleKey {
+    /// A role whose name the profile can override.
+    Role(StyleRole),
+    /// `footnote reference`, the footnote number style.
+    FootnoteReference,
+    /// `TOC 1` to `TOC 9`.
+    Toc(u8),
+}
+
+impl StyleKey {
+    fn name(self, profile: &Profile) -> String {
+        match self {
+            Self::Role(role) => profile.style(role).to_owned(),
+            Self::FootnoteReference => "footnote reference".to_owned(),
+            Self::Toc(level) => format!("TOC {level}"),
+        }
+    }
+}
+
+/// Style ids resolved so far, so each style is looked up or added once.
+#[derive(Debug, Default)]
+pub(super) struct Styles {
+    ids: BTreeMap<StyleKey, String>,
+}
+
+impl Styles {
+    /// The style id for `key`. A style missing from the template is added from
+    /// the Formwork defaults, with a TPL-15 warning.
+    pub fn id(
+        &mut self,
+        package: &mut Package,
+        profile: &Profile,
+        key: StyleKey,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<String, Error> {
+        if let Some(id) = self.ids.get(&key) {
+            return Ok(id.clone());
+        }
+        let name = key.name(profile);
+        let id = match package.find_style_id(&name)? {
+            Some(id) => id,
+            None => {
+                warnings.push(Warning::new(
+                    "TPL-15",
+                    format!("The template has no `{name}` style; the Formwork default is added"),
+                ));
+                add_default(package, key, &name)?
+            }
+        };
+        self.ids.insert(key, id.clone());
+        Ok(id)
+    }
+}
+
+/// Adds the Formwork definition of `key` under `name` and returns its new id.
+fn add_default(package: &mut Package, key: StyleKey, name: &str) -> Result<String, Error> {
+    let styles_part = package
+        .main_related(REL_STYLES)?
+        .ok_or_else(|| Error::Docx("package has no styles part".into()))?;
+    let styles_xml = package.part_str(&styles_part).unwrap_or_default();
+    // `footnote reference` → `FootnoteReference`, as Word names built-in style ids.
+    let mut base: String = name
+        .split_whitespace()
+        .flat_map(|word| {
+            let mut chars = word.chars();
+            chars
+                .next()
+                .map(|c| c.to_ascii_uppercase())
+                .into_iter()
+                .chain(chars)
+        })
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    if base.is_empty() {
+        base = "Formwork".into();
+    }
+    let id = (1..)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}{n}")
+            }
+        })
+        .find(|id| !styles_xml.contains(&format!(r#"w:styleId="{id}""#)))
+        .unwrap_or(base);
+    let normal = package.find_style_id("Normal")?;
+    package.add_style(&definition(key, name, &id, normal.as_deref()))?;
+    if matches!(
+        key,
+        StyleKey::Role(StyleRole::CodeBlock | StyleRole::CodeChar)
+    ) {
+        declare_code_font(package)?;
+    }
+    Ok(id)
+}
+
+/// Shape of a default style: its type and property elements.
+struct Definition {
+    kind: &'static str,
+    custom: bool,
+    ui_priority: Option<u32>,
+    p_pr: String,
+    r_pr: String,
+    tbl_pr: &'static str,
+}
+
+impl Definition {
+    fn paragraph(p_pr: impl Into<String>, r_pr: impl Into<String>) -> Self {
+        Self {
+            kind: "paragraph",
+            custom: false,
+            ui_priority: None,
+            p_pr: p_pr.into(),
+            r_pr: r_pr.into(),
+            tbl_pr: "",
+        }
+    }
+
+    fn character(r_pr: impl Into<String>) -> Self {
+        Self {
+            kind: "character",
+            ..Self::paragraph("", r_pr)
+        }
+    }
+
+    fn custom(self) -> Self {
+        Self {
+            custom: true,
+            ..self
+        }
+    }
+
+    fn priority(self, ui_priority: u32) -> Self {
+        Self {
+            ui_priority: Some(ui_priority),
+            ..self
+        }
+    }
+}
+
+/// The `w:style` element of a Formwork default style, children in schema order.
+fn definition(key: StyleKey, name: &str, id: &str, normal: Option<&str>) -> String {
+    let code_font = format!(
+        r#"<w:rFonts w:ascii="{CODE_FONT}" w:hAnsi="{CODE_FONT}" w:eastAsia="{CODE_FONT}" w:cs="{CODE_FONT}"/><w:noProof/>"#
+    );
+    let def = match key {
+        StyleKey::Role(role) => match role {
+            StyleRole::Heading1
+            | StyleRole::Heading2
+            | StyleRole::Heading3
+            | StyleRole::Heading4
+            | StyleRole::Heading5
+            | StyleRole::Heading6 => {
+                let level = heading_level(role);
+                let size = [32, 28, 26, 24, 22, 22][usize::from(level - 1)];
+                Definition::paragraph(
+                    format!(
+                        r#"<w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60"/><w:outlineLvl w:val="{}"/>"#,
+                        level - 1
+                    ),
+                    format!(r#"<w:b/><w:sz w:val="{size}"/>"#),
+                )
+                .priority(9)
+            }
+            StyleRole::Body => Definition::paragraph("", ""),
+            StyleRole::TableText => {
+                Definition::paragraph(r#"<w:spacing w:before="0" w:after="0"/>"#, "")
+            }
+            StyleRole::CodeChar => Definition::character(format!(
+                r#"{code_font}<w:sz w:val="20"/><w:shd w:val="clear" w:color="auto" w:fill="F3F4F6"/>"#
+            ))
+            .custom(),
+            StyleRole::CodeBlock => Definition::paragraph(
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="F8F3E3"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>"#,
+                format!(r#"{code_font}<w:sz w:val="20"/>"#),
+            )
+            .custom(),
+            StyleRole::ListBullet | StyleRole::ListNumber => {
+                Definition::paragraph(r#"<w:spacing w:after="60"/><w:contextualSpacing/>"#, "")
+            }
+            StyleRole::Quote => Definition::paragraph(
+                r#"<w:spacing w:before="120" w:after="120"/><w:ind w:left="720" w:right="720"/>"#,
+                r#"<w:i/><w:color w:val="57606A"/>"#,
+            )
+            .priority(29),
+            StyleRole::CalloutNote
+            | StyleRole::CalloutTip
+            | StyleRole::CalloutImportant
+            | StyleRole::CalloutWarning
+            | StyleRole::CalloutCaution => {
+                let (line, fill) = callout_colors(role);
+                Definition::paragraph(
+                    format!(
+                        r#"<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="{line}"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="{fill}"/><w:spacing w:before="0" w:after="0"/><w:ind w:left="240" w:right="240"/>"#
+                    ),
+                    "",
+                )
+                .custom()
+            }
+            StyleRole::Table => Definition {
+                kind: "table",
+                tbl_pr: r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>"#,
+                ..Definition::paragraph(r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#, "")
+            }
+            .priority(39),
+            StyleRole::Hyperlink => {
+                Definition::character(r#"<w:color w:val="0563C1"/><w:u w:val="single"/>"#)
+                    .priority(99)
+            }
+            StyleRole::FootnoteText => Definition::paragraph(
+                r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#,
+                r#"<w:sz w:val="20"/>"#,
+            )
+            .priority(99),
+            StyleRole::HorizontalRule => Definition::paragraph(
+                r#"<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:spacing w:before="120" w:after="120"/>"#,
+                "",
+            )
+            .custom(),
+        },
+        StyleKey::FootnoteReference => {
+            Definition::character(r#"<w:vertAlign w:val="superscript"/>"#).priority(99)
+        }
+        StyleKey::Toc(level) => Definition::paragraph(
+            format!(
+                r#"<w:spacing w:after="100"/><w:ind w:left="{}"/>"#,
+                220 * u32::from(level.saturating_sub(1))
+            ),
+            "",
+        )
+        .priority(39),
+    };
+    let custom = if def.custom {
+        r#" w:customStyle="1""#
+    } else {
+        ""
+    };
+    let mut x = format!(
+        r#"<w:style w:type="{}"{custom} w:styleId="{}"><w:name w:val="{}"/>"#,
+        def.kind,
+        esc(id),
+        esc(name)
+    );
+    if def.kind == "paragraph"
+        && let Some(normal) = normal.filter(|normal| *normal != id)
+    {
+        x += &format!(
+            r#"<w:basedOn w:val="{0}"/><w:next w:val="{0}"/>"#,
+            esc(normal)
+        );
+    }
+    if let Some(priority) = def.ui_priority {
+        x += &format!(r#"<w:uiPriority w:val="{priority}"/>"#);
+    }
+    x += "<w:qFormat/>";
+    if !def.p_pr.is_empty() {
+        x += &format!("<w:pPr>{}</w:pPr>", def.p_pr);
+    }
+    if !def.r_pr.is_empty() {
+        x += &format!("<w:rPr>{}</w:rPr>", def.r_pr);
+    }
+    if !def.tbl_pr.is_empty() {
+        x += &format!("<w:tblPr>{}</w:tblPr>", def.tbl_pr);
+    }
+    x + "</w:style>"
+}
+
+/// Heading level of a heading role, 1 to 6.
+fn heading_level(role: StyleRole) -> u8 {
+    match role {
+        StyleRole::Heading1 => 1,
+        StyleRole::Heading2 => 2,
+        StyleRole::Heading3 => 3,
+        StyleRole::Heading4 => 4,
+        StyleRole::Heading5 => 5,
+        _ => 6,
+    }
+}
+
+/// Border and shading colors of a callout style, as on GitHub.
+fn callout_colors(role: StyleRole) -> (&'static str, &'static str) {
+    match role {
+        StyleRole::CalloutTip => ("1A7F37", "DAFBE1"),
+        StyleRole::CalloutImportant => ("8250DF", "FBEFFF"),
+        StyleRole::CalloutWarning => ("9A6700", "F7F4E8"),
+        StyleRole::CalloutCaution => ("CF222E", "FFEBE9"),
+        _ => ("115DF2", "D4F4F2"),
+    }
+}
+
+/// Declares the code font in the font table as a fixed-pitch modern font with
+/// Menlo as alternate, so readers without Consolas substitute a monospace font
+/// such as Menlo or DejaVu Sans Mono (COD-10).
+fn declare_code_font(package: &mut Package) -> Result<(), Error> {
+    let Some(part) = package.main_related(REL_FONT_TABLE)? else {
+        return Ok(());
+    };
+    let declared = package
+        .part_str(&part)
+        .is_some_and(|xml| xml.contains(&format!(r#"w:name="{CODE_FONT}""#)));
+    if declared {
+        return Ok(());
+    }
+    package.append_to_part(
+        &part,
+        &format!(
+            r#"<w:font w:name="{CODE_FONT}"><w:altName w:val="Menlo"/><w:charset w:val="00"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font>"#
+        ),
+    )
+}
