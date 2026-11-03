@@ -73,7 +73,7 @@ impl Package {
             }
             let mut data = Vec::new();
             file.read_to_end(&mut data)?;
-            parts.push((file.name().to_owned(), data));
+            parts.push((file.name().map_err(zip_err)?.into_owned(), data));
         }
         let package = Self { parts };
         if package.part(CONTENT_TYPES).is_none() {
