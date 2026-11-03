@@ -13,7 +13,7 @@ use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
-use crate::write::{CODE_BOOKMARK, QUOTE_BOOKMARK};
+use crate::write::{CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
 
 mod images;
 mod inline;
@@ -261,16 +261,18 @@ impl<'a> Reader<'a> {
     }
 
     /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02).
+    /// A quote inside a list item is not restored: its bookmark only raises a warning.
     fn quote_bound(&mut self, bookmark: &Node) -> Option<Item> {
         let id = bookmark.attr("w:id")?.to_owned();
+        let name = bookmark.attr("w:name").unwrap_or_default();
         match bookmark.name.as_str() {
-            "w:bookmarkStart"
-                if bookmark
-                    .attr("w:name")
-                    .is_some_and(|name| name.starts_with(QUOTE_BOOKMARK)) =>
-            {
+            "w:bookmarkStart" if name.starts_with(QUOTE_BOOKMARK) => {
                 self.quote_ids.insert(id.clone());
                 Some(Item::QuoteStart(id))
+            }
+            "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
+                self.warn("QUO-02", "a quote inside a list item is not restored");
+                None
             }
             "w:bookmarkEnd" if self.quote_ids.contains(&id) => Some(Item::QuoteEnd(id)),
             _ => None,
@@ -288,8 +290,7 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 Item::Quote(content) => {
-                    let after_list = matches!(blocks.last(), Some(Block::List(_)));
-                    let quote = self.marked_quote(content, after_list);
+                    let quote = self.marked_quote(content);
                     blocks.push(quote);
                     continue;
                 }
@@ -366,42 +367,13 @@ impl<'a> Reader<'a> {
 
     /// A quote rebuilt from the items between its bookmarks, with the lists and code
     /// it holds (QUO-02). Nested quotes are flattened into it (QUO-01).
-    ///
-    /// `after_list` tells a quote that follows a list, maybe from inside one of its items.
-    fn marked_quote(&mut self, mut items: Vec<Item>, after_list: bool) -> Block {
+    fn marked_quote(&mut self, mut items: Vec<Item>) -> Block {
         // The quote indents everything it holds by one step: without it, lists and
         // code read as they do outside a quote.
         let step = i32::try_from(INDENT_STEP).expect("small indent step");
-        // The quote's first paragraph is then at the margin, or at its list level for
-        // a list item, and so is its shallowest `Quote` paragraph, nested quotes
-        // being deeper. More indent for all of them after a list: the quote sat in a
-        // list item.
-        let paras: Vec<&Para> = items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Para(para) => Some(para),
-                _ => None,
-            })
-            .collect();
-        let first = paras.first().map(|p| {
-            let level = p.list.as_ref().map_or(0, |l| step * (l.level as i32 + 1));
-            p.indent - step - level
-        });
-        let quotes = paras
-            .iter()
-            .filter(|p| p.role == Role::Quote)
-            .map(|p| p.indent - step);
-        let excess = first.into_iter().chain(quotes).min().unwrap_or(0);
-        let list_indent = if after_list { excess.max(0) } else { 0 };
-        if list_indent > 0 {
-            self.warn(
-                "QUO-02",
-                "a quote inside a list item is not restored: it is read as a quote after the list item",
-            );
-        }
         for item in &mut items {
             if let Item::Para(para) = item {
-                para.indent = (para.indent - step - list_indent).max(0);
+                para.indent = (para.indent - step).max(0);
             }
         }
         if items

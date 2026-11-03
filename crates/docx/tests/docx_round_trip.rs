@@ -106,10 +106,10 @@ fn a_quote_inside_a_list_item_warns_with_quo_02() {
         back.warnings.iter().map(|w| w.id).collect::<Vec<_>>()
     };
     assert_eq!(warnings("- a\n\n  > q\n- b\n"), ["QUO-02"]);
+    assert_eq!(warnings("- x\n\n  > - y\n"), ["QUO-02"]);
     assert!(warnings("- x\n\n> a\n").is_empty());
-    assert_eq!(warnings("- x\n\n> a\n>\n> > b\n"), ["QUO-01"]);
-    // Opening with a nested quote is not a quote inside the list item.
     assert_eq!(warnings("- x\n\n> > b\n>\n> c\n"), ["QUO-01"]);
+    assert_eq!(warnings("- x\n\n> a\n>\n> > b\n"), ["QUO-01"]);
 }
 
 fn is_lossy(fixture: &Fixture) -> bool {

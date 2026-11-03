@@ -49,6 +49,9 @@ const FOOTNOTES_XML: &str = concat!(
 pub(crate) const CODE_BOOKMARK: &str = "_FormworkCode";
 /// Name prefix of the hidden bookmark around each top-level quote (QUO-02).
 pub(crate) const QUOTE_BOOKMARK: &str = "_FormworkQuote";
+/// Name prefix of the hidden bookmark around each quote inside a list item, which
+/// the reader does not restore and reports (QUO-02).
+pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
 /// Heading levels listed by a `<!-- toc -->` field.
 const TOC_DEPTH: u8 = 3;
 /// Code blocks with at most this many lines are kept on one page (COD-09).
@@ -300,7 +303,7 @@ struct Writer<'a> {
     /// Runs the next paragraph starts with: the number of a footnote.
     pending_runs: Option<String>,
     depth_warned: bool,
-    /// Top-level quotes written so far, to name their bookmarks (QUO-02).
+    /// Outermost quotes written so far, to name their bookmarks (QUO-02).
     quote_marks: u32,
 }
 
@@ -444,10 +447,15 @@ impl<'a> Writer<'a> {
                 };
                 let start = out.len();
                 self.blocks(out, content, quote)?;
-                // Nested quotes are flattened on the way back (QUO-01): only top-level ones are marked.
+                // Nested quotes are flattened on the way back (QUO-01): only the
+                // outermost ones are marked, apart when they sit in a list item.
                 if ctx.quote == 0 {
                     self.quote_marks += 1;
-                    let name = format!("{QUOTE_BOOKMARK}{}", self.quote_marks);
+                    let prefix = match ctx.list {
+                        Some(_) => LIST_QUOTE_BOOKMARK,
+                        None => QUOTE_BOOKMARK,
+                    };
+                    let name = format!("{prefix}{}", self.quote_marks);
                     self.wrap_in_bookmark(out, start, &name);
                 }
                 Ok(())

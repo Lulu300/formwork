@@ -731,6 +731,17 @@ fn quo_02_a_quote_is_wrapped_in_a_bookmark_around_its_blocks() {
     assert!(paragraphs[1].ends_with(&format!(
         r#"<w:bookmarkEnd w:id="{code}"/><w:bookmarkEnd w:id="{quote}"/>"#
     )));
+
+    // A quote inside a list item gets its own kind of bookmark.
+    let xml = xml_of(&[list(
+        ListKind::Bullet,
+        vec![item(vec![
+            para(vec![text("a")]),
+            Block::Quote(vec![para(vec![text("q")])]),
+        ])],
+    )]);
+    assert!(xml.contains(r#"w:name="_FormworkListQuote1"/><w:r><w:t xml:space="preserve">q"#));
+    assert!(!xml.contains(r#"w:name="_FormworkQuote"#));
 }
 
 #[test]
