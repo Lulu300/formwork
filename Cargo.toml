@@ -14,6 +14,7 @@ license = "MIT OR Apache-2.0"
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-pdf = { path = "crates/pdf" }
+comrak = { version = "0.59", default-features = false }
 indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"

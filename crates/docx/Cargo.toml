@@ -8,3 +8,4 @@ license.workspace = true
 
 [dependencies]
 formwork-core.workspace = true
+comrak.workspace = true
