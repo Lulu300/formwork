@@ -1,0 +1,329 @@
+//! Fills a template from resolved fields and the front matter: placeholders, content
+//! controls, properties, choices, version table and language (SPEC §6.1, §10, TPL-01…TPL-14).
+
+use std::time::SystemTime;
+
+use formwork_core::front_matter::ResolvedField;
+use formwork_core::profile::Target;
+use formwork_core::{Error, FrontMatter, Profile, Warning};
+
+use super::xml::{
+    Edit, Element, cell_with_text, control_name, is_checkbox, paragraph_with_text, paragraphs,
+    parse, run_with_text, splice,
+};
+use super::{checkbox, props, version_table};
+use crate::package::Package;
+
+const REL_HEADER: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+const REL_FOOTER: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+
+/// What filling a template needs.
+pub(crate) struct Context<'a> {
+    pub profile: &'a Profile,
+    /// The front matter, with explicit values applied.
+    pub front_matter: &'a FrontMatter,
+    /// Authors joined with the profile separator (FMT-06).
+    pub authors: &'a str,
+    pub fields: &'a [ResolvedField],
+    /// The time written into the core properties (TPL-12).
+    pub now: SystemTime,
+}
+
+/// The main document, then its headers and footers, in relationship order (TPL-04).
+/// `text:` occurrences are counted in this order.
+pub(crate) fn text_parts(package: &Package) -> Result<Vec<String>, Error> {
+    let main = package.main_document()?;
+    let mut parts = vec![main.clone()];
+    parts.extend(
+        package
+            .relationships(&main)?
+            .into_iter()
+            .filter(|r| !r.external && (r.rel_type == REL_HEADER || r.rel_type == REL_FOOTER))
+            .map(|r| r.target),
+    );
+    Ok(parts)
+}
+
+/// Fills the template held by `package`. Fields with an empty value are left as they are.
+pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, Error> {
+    let mut warnings = Vec::new();
+    let parts = text_parts(package)?;
+    let main = &parts[0];
+    // The version table goes first, so its sample rows never count as `text:` occurrences.
+    if let Some(table) = &cx.profile.version_table {
+        edit_part(package, main, |xml| {
+            version_table::fill(xml, cx.profile, table, cx.front_matter, &mut warnings)
+        })?;
+    }
+    props::reset_core(package, cx.front_matter, cx.authors, cx.now)?;
+    // `text:` fields go first: occurrences are counted on the template text (TPL-02).
+    let (text, others): (Vec<&ResolvedField>, Vec<&ResolvedField>) = cx
+        .fields
+        .iter()
+        .partition(|f| matches!(f.target, Target::Text { .. }));
+    let found = fill_text(package, &parts, &text)?;
+    let mut missing: Vec<&ResolvedField> = text
+        .iter()
+        .zip(found)
+        .filter(|(f, found)| !found && !f.text.is_empty())
+        .map(|(f, _)| *f)
+        .collect();
+    for field in others.into_iter().filter(|f| !f.text.is_empty()) {
+        let found = match &field.target {
+            // Filled above.
+            Target::Text { .. } => continue,
+            Target::ContentControl(name) => {
+                let style = package.find_style_id("Placeholder Text")?;
+                each_part(package, &parts, |xml| {
+                    fill_control(xml, name, &field.text, style.as_deref())
+                })?
+            }
+            Target::Property(name) => {
+                props::set_property(package, name, &field.text)?;
+                each_part(package, &parts, |xml| {
+                    props::refresh_fields(xml, name, &field.text)
+                })?;
+                true
+            }
+            Target::Choice(label) => {
+                let options = cx
+                    .profile
+                    .fields
+                    .get(&field.key)
+                    .map_or(&[][..], |f| f.options.as_slice());
+                let mut unknown = false;
+                let found = each_part(package, &parts, |xml| {
+                    fill_choice(xml, label, &field.text, options, &mut unknown)
+                })?;
+                if unknown {
+                    warnings.push(Warning::new(
+                        "TPL-06",
+                        format!(
+                            "{:?} is not an option of {}; boxes left as they are",
+                            field.text, field.target
+                        ),
+                    ));
+                }
+                found || unknown
+            }
+        };
+        if !found {
+            missing.push(field);
+        }
+    }
+    for field in missing {
+        let id = if matches!(field.target, Target::Choice(_)) {
+            "TPL-06"
+        } else {
+            "TPL-01"
+        };
+        warnings.push(Warning::new(
+            id,
+            format!(
+                "{} not found in the template; field {} not filled",
+                field.target, field.key
+            ),
+        ));
+    }
+    if let Some(lang) = &cx.front_matter.lang {
+        props::set_language(package, lang)?;
+    }
+    Ok(warnings)
+}
+
+/// Replaces a part with the result of `edit`, when it gives one.
+fn edit_part(
+    package: &mut Package,
+    name: &str,
+    edit: impl FnOnce(&str) -> Result<Option<String>, Error>,
+) -> Result<(), Error> {
+    let xml = props::text_part(package, name)?;
+    if let Some(new) = edit(&xml)? {
+        package.set_part(name, new.into_bytes());
+    }
+    Ok(())
+}
+
+/// Applies the edits `edit` finds in each part. Returns whether any part had edits.
+fn each_part(
+    package: &mut Package,
+    parts: &[String],
+    mut edit: impl FnMut(&str) -> Result<Vec<Edit>, Error>,
+) -> Result<bool, Error> {
+    let mut found = false;
+    for part in parts {
+        let xml = props::text_part(package, part)?;
+        let edits = edit(&xml)?;
+        if !edits.is_empty() {
+            found = true;
+            package.set_part(part, splice(&xml, edits).into_bytes());
+        }
+    }
+    Ok(found)
+}
+
+/// Replaces the placeholders of `text:` fields across runs in body, headers and footers
+/// (TPL-01…TPL-04), in one pass so occurrences keep their template numbers (TPL-02).
+/// Each field takes its `#n` occurrence, or every other match without one; fields with
+/// an empty value leave their text as it is. Returns whether each field found its text.
+fn fill_text(
+    package: &mut Package,
+    parts: &[String],
+    fields: &[&ResolvedField],
+) -> Result<Vec<bool>, Error> {
+    let target = |field: &ResolvedField| match &field.target {
+        Target::Text {
+            placeholder,
+            occurrence,
+        } => (placeholder.clone(), *occurrence),
+        _ => (String::new(), None),
+    };
+    let targets: Vec<(String, Option<usize>)> = fields.iter().map(|f| target(f)).collect();
+    let mut placeholders: Vec<&str> = Vec::new();
+    for (placeholder, _) in &targets {
+        if !placeholders.contains(&placeholder.as_str()) {
+            placeholders.push(placeholder);
+        }
+    }
+    let mut seen = vec![0; placeholders.len()];
+    let mut found = vec![false; fields.len()];
+    each_part(package, parts, |xml| {
+        let root = parse(xml)?;
+        let mut edits = Vec::new();
+        for paragraph in paragraphs(&root, xml) {
+            let mut replacements = Vec::new();
+            for (at, k) in find_placeholders(&paragraph.text, &placeholders) {
+                seen[k] += 1;
+                let mine = |i: &usize| targets[*i].0 == placeholders[k];
+                let field = (0..fields.len())
+                    .filter(mine)
+                    .find(|&i| targets[i].1 == Some(seen[k]))
+                    .or_else(|| {
+                        (0..fields.len())
+                            .filter(mine)
+                            .find(|&i| targets[i].1.is_none())
+                    });
+                if let Some(i) = field.filter(|&i| !fields[i].text.is_empty()) {
+                    found[i] = true;
+                    replacements.push((at..at + placeholders[k].len(), fields[i].text.clone()));
+                }
+            }
+            edits.extend(paragraph.replace(&replacements));
+        }
+        Ok(edits)
+    })?;
+    Ok(found)
+}
+
+/// Where the placeholders occur in `text`, as (offset, placeholder index), scanning left
+/// to right and taking the longest placeholder at each offset. Inspection numbers `#n`
+/// occurrences with the same scan, so a placeholder inside a longer one never counts.
+pub(super) fn find_placeholders(text: &str, placeholders: &[&str]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let longest = (0..placeholders.len())
+            .filter(|&k| !placeholders[k].is_empty() && text[at..].starts_with(placeholders[k]))
+            .max_by_key(|&k| placeholders[k].len());
+        match longest {
+            Some(k) => {
+                found.push((at, k));
+                at += placeholders[k].len();
+            }
+            None => at += text[at..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    found
+}
+
+/// Edits that set the text of every content control tagged or titled `name`.
+/// The placeholder look and any data binding are dropped, so Word shows the value.
+fn fill_control(
+    xml: &str,
+    name: &str,
+    value: &str,
+    placeholder_style: Option<&str>,
+) -> Result<Vec<Edit>, Error> {
+    let root = parse(xml)?;
+    let mut edits: Vec<Edit> = Vec::new();
+    for sdt in root.descendants() {
+        let inside_edited = edits.iter().any(|(r, _)| r.contains(&sdt.span.start));
+        if sdt.name != "w:sdt"
+            || inside_edited
+            || is_checkbox(sdt)
+            || control_name(sdt, xml).as_deref() != Some(name)
+        {
+            continue;
+        }
+        let (Some(pr), Some(content)) = (sdt.child("w:sdtPr"), sdt.child("w:sdtContent")) else {
+            continue;
+        };
+        let new = control_content(content, xml, value);
+        let new = match placeholder_style {
+            Some(id) => new
+                .replace(&format!(r#"<w:rStyle w:val="{id}"/>"#), "")
+                .replace("<w:rPr></w:rPr>", ""),
+            None => new,
+        };
+        for drop in ["w:showingPlcHdr", "w:dataBinding"] {
+            if let Some(e) = pr.child(drop) {
+                edits.push((e.span.clone(), String::new()));
+            }
+        }
+        edits.push((content.inner.clone(), new));
+    }
+    Ok(edits)
+}
+
+/// New content of a content control holding `value`, at its level: block, cell or inline.
+fn control_content(content: &Element, xml: &str, value: &str) -> String {
+    if let Some(p) = content.child("w:p") {
+        return paragraph_with_text(p, xml, value);
+    }
+    if let Some(cell) = content.child("w:tc") {
+        return cell_with_text(cell, xml, value);
+    }
+    let rpr = content
+        .find("w:r")
+        .and_then(|r| r.child("w:rPr"))
+        .map_or("", |p| p.raw(xml));
+    run_with_text(rpr, value)
+}
+
+/// Edits that check the option of the group labelled `label` matching `value` (TPL-06).
+/// The template option text matches first, then the position of `value` in `options`.
+/// Sets `unknown` when the group exists but no option matches.
+fn fill_choice(
+    xml: &str,
+    label: &str,
+    value: &str,
+    options: &[String],
+    unknown: &mut bool,
+) -> Result<Vec<Edit>, Error> {
+    let root = parse(xml)?;
+    let paragraphs = paragraphs(&root, xml);
+    let mut edits = Vec::new();
+    for group in checkbox::groups(&paragraphs, xml) {
+        if !same_text(&group.label, label) {
+            continue;
+        }
+        let chosen = group
+            .options
+            .iter()
+            .position(|o| same_text(&o.label, value))
+            .or_else(|| options.iter().position(|o| same_text(o, value)))
+            .filter(|&i| i < group.options.len());
+        match chosen {
+            Some(chosen) => edits.extend(checkbox::check(&group, chosen, &paragraphs, xml)),
+            None => *unknown = true,
+        }
+    }
+    Ok(edits)
+}
+
+/// Equal once trimmed, ignoring case.
+fn same_text(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
