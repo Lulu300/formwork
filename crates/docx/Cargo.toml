@@ -7,5 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-comrak.workspace = true
 formwork-core.workspace = true
+comrak.workspace = true
+quick-xml.workspace = true
+serde_json.workspace = true
+zip.workspace = true

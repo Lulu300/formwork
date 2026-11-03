@@ -65,9 +65,8 @@ pub fn docx_to_markdown(
 /// Reads the embedded metadata part, e.g. to pick the profile by id (SPEC §6.3).
 ///
 /// Returns `None` for a DOCX without the part (plain mode, WRD-09).
-#[expect(unused_variables, reason = "stub until WP-05")]
 pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
-    todo!()
+    package::Package::open(docx)?.metadata()
 }
 
 /// Detects the fields, version table and body start of a template (SPEC §10, `formwork inspect`).
@@ -80,15 +79,13 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
 }
 
 /// Lints Markdown against the pitfalls without producing output (`formwork check`).
-#[expect(unused_variables, reason = "stub until WP-03")]
 pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
-    todo!()
+    markdown::check(markdown)
 }
 
 /// Parses a Markdown body, without front matter, into the document model.
-#[expect(unused_variables, reason = "stub until WP-03")]
 pub fn parse_markdown(body: &str) -> Output<Vec<Block>> {
-    todo!()
+    markdown::parse(body)
 }
 
 /// Emits a canonical Markdown body, without front matter, from the document model (SPEC §8).
