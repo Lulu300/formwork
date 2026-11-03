@@ -9,7 +9,9 @@ use comrak::{Arena, Options, parse_document};
 use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Warning, front_matter};
 
-use crate::model::{AlertKind, Alignment, Block, Inline, List, ListItem, ListKind, Table};
+use crate::model::{
+    AlertKind, Alignment, Block, Inline, List, ListItem, ListKind, Table, push_inline,
+};
 
 /// Parses a Markdown body, without front matter, into the document model.
 ///
@@ -211,6 +213,10 @@ fn is_link_list<'a>(node: &'a AstNode<'a>) -> bool {
         })
 }
 
+/// Inline HTML tags read as formatting. `strong`, `em` and `del` are the
+/// emitter's fallback when delimiters would not parse (INL-04).
+const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"];
+
 /// An inline container being filled between a start tag and its end tag.
 struct OpenTag {
     name: String,
@@ -343,6 +349,11 @@ impl<'a> Converter<'a> {
         while let Some(comment) = rest.strip_prefix("<!--").and_then(|r| r.split_once("-->")) {
             let (comment, after) = comment;
             let comment = comment.trim();
+            rest = after.trim_start();
+            // An empty comment only keeps adjacent lists apart (LST-10).
+            if comment.is_empty() {
+                continue;
+            }
             out.push(if comment.eq_ignore_ascii_case("pagebreak") {
                 Block::PageBreak
             } else if comment.eq_ignore_ascii_case("toc") {
@@ -350,7 +361,6 @@ impl<'a> Converter<'a> {
             } else {
                 Block::Comment(comment.to_string())
             });
-            rest = after.trim_start();
         }
         if rest.is_empty() {
             return;
@@ -365,8 +375,8 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Converts the children of an inline container, pairing `<u>`, `<sub>`, `<sup>`
-    /// and `<kbd>` start and end tags.
+    /// Converts the children of an inline container, pairing the start and end tags
+    /// of `PAIRED_TAGS`.
     fn inlines(&mut self, parent: &'a AstNode<'a>) -> Vec<Inline> {
         let mut open: Vec<OpenTag> = Vec::new();
         let mut root = Vec::new();
@@ -440,12 +450,14 @@ impl<'a> Converter<'a> {
         let (closing, name) = tag_name(html);
         match (closing, name.as_str()) {
             (false, "br") => push_inline(sink(open, root), Inline::LineBreak),
-            (false, "u" | "sub" | "sup" | "kbd") => open.push(OpenTag {
-                name,
+            (false, name) if PAIRED_TAGS.contains(&name) => open.push(OpenTag {
+                name: name.to_string(),
                 line,
                 content: Vec::new(),
             }),
-            (true, "u" | "sub" | "sup" | "kbd") if open.iter().any(|tag| tag.name == name) => {
+            (true, name)
+                if PAIRED_TAGS.contains(&name) && open.iter().any(|tag| tag.name == name) =>
+            {
                 // Tags opened inside the one being closed have no end tag: keep their content.
                 while let Some(tag) = open.pop() {
                     if tag.name == name {
@@ -504,6 +516,9 @@ impl<'a> Converter<'a> {
     /// Wraps content in the inline node of an HTML tag; `kbd` becomes code (INL-09).
     fn wrap(&mut self, tag: &str, content: Vec<Inline>, line: Location) -> Inline {
         match tag {
+            "strong" => Inline::Strong(content),
+            "em" => Inline::Emphasis(content),
+            "del" => Inline::Strikethrough(content),
             "u" => Inline::Underline(content),
             "sub" => Inline::Subscript(content),
             "sup" => Inline::Superscript(content),
@@ -563,15 +578,6 @@ impl<'a> Converter<'a> {
         let content = self.blocks(definition);
         self.open_footnotes.pop();
         Some(Inline::Footnote(content))
-    }
-}
-
-/// Appends an inline, merging adjacent text (model invariant).
-fn push_inline(out: &mut Vec<Inline>, inline: Inline) {
-    match (out.last_mut(), inline) {
-        (Some(Inline::Text(last)), Inline::Text(text)) => last.push_str(&text),
-        (_, Inline::Text(text)) if text.is_empty() => {}
-        (_, inline) => out.push(inline),
     }
 }
 
@@ -981,6 +987,38 @@ mod tests {
                 text("a "),
                 Inline::Strong(vec![text("b")])
             ])])]
+        );
+    }
+
+    #[test]
+    fn inl_04_fallback_tags_are_formatting() {
+        let src = "a<strong>\"b\"</strong>c <em>(d)</em> <del>e</del>";
+        assert_eq!(
+            blocks(src),
+            vec![para(vec![
+                text("a"),
+                Inline::Strong(vec![text("\"b\"")]),
+                text("c "),
+                Inline::Emphasis(vec![text("(d)")]),
+                text(" "),
+                Inline::Strikethrough(vec![text("e")]),
+            ])]
+        );
+        assert!(warning_ids(src).is_empty());
+    }
+
+    #[test]
+    fn lst_10_empty_comment_separates_lists() {
+        let item = |s: &str| item(None, vec![para(vec![text(s)])]);
+        let list = |s: &str| {
+            Block::List(List {
+                kind: ListKind::Bullet,
+                items: vec![item(s)],
+            })
+        };
+        assert_eq!(
+            blocks("- a\n\n<!-- -->\n\n- b\n"),
+            vec![list("a"), list("b")]
         );
     }
 

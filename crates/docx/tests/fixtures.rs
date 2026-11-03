@@ -2,12 +2,24 @@
 
 mod common;
 
-use common::{Fixture, check_fixtures};
+use common::{Fixture, check_fixtures, markdown_round_trip};
 
 /// Every fixture follows the layout of `tests/fixtures/README.md`.
 #[test]
 fn fixtures_are_well_formed() {
     check_fixtures(well_formed);
+}
+
+/// Markdown → model → Markdown keeps the model, and gives `expected.md` when present.
+/// Front matter fixtures (`fmt`) are left out: the round trip covers bodies only.
+#[test]
+fn markdown_round_trip_keeps_the_model() {
+    check_fixtures(|fixture| {
+        if fixture.category == "fmt" {
+            return Ok(());
+        }
+        markdown_round_trip(fixture)
+    });
 }
 
 /// Folder name is `<ID>-<slug>` with ID `ABC-01`, the category is the lowercase
