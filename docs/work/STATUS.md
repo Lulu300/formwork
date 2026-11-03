@@ -10,10 +10,10 @@ Current phase: **1** (in progress)
 | WP-01 | in progress | `wp/01-front-matter` | |
 | WP-02 | done | merged | Verifier PASS round 1 |
 | WP-03 | done | merged | Verifier PASS round 2; `check` test pending (INT-1) |
-| WP-04 | in progress | `wp/04-md-emit` | |
+| WP-04 | in progress | `wp/04-md-emit` | Scope extended: WP-03 integration + fixture round trip |
 | WP-05 | done | merged | Verifier PASS round 2 |
 | WP-06 | done | merged | Verifier PASS round 2; 88 fixtures |
-| INT-1 | todo | — | Coordinator, after WP-01, 03, 04 and 06: enable the round trip on fixtures (skip `fmt/`), add the `check` test |
+| INT-1 | todo | — | Round trip moved to WP-04. Left: the `check` test, after WP-01 |
 | WP-07 – WP-09 | todo | — | |
 | WP-10 – WP-13 | todo | — | |
 | WP-14 | todo | — | |
