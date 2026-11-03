@@ -1,1 +1,631 @@
 //! DOCX package layer: zip parts, relationships, metadata part, styles and numbering (WP-05).
+//!
+//! [`Package`] keeps every part as raw bytes. Parts nobody touches are written back
+//! unchanged, so foreign parts such as SharePoint custom XML survive (TPL-13).
+//! Phase 2 edits XML as strings or events; there is no object model here.
+
+use std::io::{Cursor, Read, Write};
+
+use formwork_core::metadata::NAMESPACE;
+use formwork_core::{EmbeddedMetadata, Error};
+use quick_xml::Reader;
+use quick_xml::escape::{escape, unescape};
+use quick_xml::events::{BytesStart, Event};
+
+const CONTENT_TYPES: &str = "[Content_Types].xml";
+const ROOT_RELS: &str = "_rels/.rels";
+/// Magic bytes of an OLE2 container, i.e. a legacy `.doc` file (WRD-10).
+const OLE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
+const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/// Relationship type of a custom XML part.
+pub const REL_CUSTOM_XML: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";
+/// Relationship type of the styles part.
+pub const REL_STYLES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
+/// Relationship type of the numbering part.
+pub const REL_NUMBERING: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
+/// Relationship type of the main document part.
+pub const REL_OFFICE_DOCUMENT: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+
+/// One relationship of a part, with its target resolved to a package part name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Relationship {
+    /// Relationship id, e.g. `rId4`.
+    pub id: String,
+    /// Full relationship type URI, e.g. [`REL_STYLES`].
+    pub rel_type: String,
+    /// Part name of the target (no leading slash), or the raw URL when `external`.
+    pub target: String,
+    /// True for links outside the package, e.g. hyperlinks.
+    pub external: bool,
+}
+
+/// An open DOCX (or DOCM) package held in memory.
+///
+/// Part names have no leading slash, e.g. `word/document.xml`.
+#[derive(Debug, Clone)]
+pub struct Package {
+    /// Parts in archive order: name and uncompressed bytes.
+    parts: Vec<(String, Vec<u8>)>,
+}
+
+impl Package {
+    /// Opens a package from the bytes of a `.docx` or `.docm` file.
+    ///
+    /// A legacy `.doc` file fails with [`Error::Unsupported`] (WRD-10); anything
+    /// else that is not an Office package fails with [`Error::Docx`].
+    pub fn open(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.starts_with(&OLE_MAGIC) {
+            return Err(Error::Unsupported(
+                "legacy .doc files are not supported; save as .docx".into(),
+            ));
+        }
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
+        let mut parts = Vec::with_capacity(zip.len());
+        for i in 0..zip.len() {
+            let mut file = zip.by_index(i).map_err(zip_err)?;
+            if file.is_dir() {
+                continue;
+            }
+            let mut data = Vec::new();
+            file.read_to_end(&mut data)?;
+            parts.push((file.name().to_owned(), data));
+        }
+        let package = Self { parts };
+        if package.part(CONTENT_TYPES).is_none() {
+            return Err(Error::Docx(format!("missing {CONTENT_TYPES}")));
+        }
+        Ok(package)
+    }
+
+    /// Serializes the package. Untouched parts keep their exact bytes.
+    pub fn save(&self) -> Result<Vec<u8>, Error> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, data) in &self.parts {
+            writer.start_file(name.as_str(), options).map_err(zip_err)?;
+            writer.write_all(data)?;
+        }
+        Ok(writer.finish().map_err(zip_err)?.into_inner())
+    }
+
+    /// Returns the bytes of a part, or `None` when it does not exist.
+    pub fn part(&self, name: &str) -> Option<&[u8]> {
+        self.parts
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, d)| d.as_slice())
+    }
+
+    /// Returns a part as UTF-8 text, or `None` when it is missing or not UTF-8.
+    pub fn part_str(&self, name: &str) -> Option<&str> {
+        self.part(name).and_then(|d| std::str::from_utf8(d).ok())
+    }
+
+    /// Names of all parts, in archive order.
+    pub fn part_names(&self) -> impl Iterator<Item = &str> {
+        self.parts.iter().map(|(n, _)| n.as_str())
+    }
+
+    /// Replaces the bytes of a part, or appends the part if it does not exist.
+    ///
+    /// This does not touch relationships or content types; use [`Package::add_part`] for that.
+    pub fn set_part(&mut self, name: &str, data: Vec<u8>) {
+        match self.parts.iter_mut().find(|(n, _)| n == name) {
+            Some(part) => part.1 = data,
+            None => self.parts.push((name.to_owned(), data)),
+        }
+    }
+
+    /// Adds a new part, registers its content type and links it from `source`.
+    ///
+    /// `source` is the part that owns the relationship, e.g. `word/document.xml`, or
+    /// `""` for the package itself. Returns the new relationship id.
+    pub fn add_part(
+        &mut self,
+        name: &str,
+        content_type: &str,
+        source: &str,
+        rel_type: &str,
+        data: Vec<u8>,
+    ) -> Result<String, Error> {
+        self.set_part(name, data);
+        let entry = format!(
+            r#"<Override PartName="/{}" ContentType="{}"/>"#,
+            escape(name),
+            escape(content_type)
+        );
+        self.edit_text_part(CONTENT_TYPES, |xml| insert_before_root_end(xml, &entry))?;
+        self.add_relationship(source, rel_type, &relative_target(source, name))
+    }
+
+    /// Lists the relationships of `source` (a part name, or `""` for the package).
+    /// A part without a `.rels` part has none.
+    pub fn relationships(&self, source: &str) -> Result<Vec<Relationship>, Error> {
+        let Some(xml) = self.part_str(&rels_name(source)) else {
+            return Ok(Vec::new());
+        };
+        let mut reader = Reader::from_str(xml);
+        let mut rels = Vec::new();
+        loop {
+            match reader.read_event().map_err(xml_err)? {
+                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == b"Relationship" => {
+                    let external = attr_value(&e, "TargetMode")?.as_deref() == Some("External");
+                    let raw = attr_value(&e, "Target")?.unwrap_or_default();
+                    rels.push(Relationship {
+                        id: attr_value(&e, "Id")?.unwrap_or_default(),
+                        rel_type: attr_value(&e, "Type")?.unwrap_or_default(),
+                        target: if external {
+                            raw
+                        } else {
+                            resolve_target(source, &raw)
+                        },
+                        external,
+                    });
+                }
+                Event::Eof => return Ok(rels),
+                _ => {}
+            }
+        }
+    }
+
+    /// Relationships of `source` that have the given type.
+    pub fn relationships_of_type(
+        &self,
+        source: &str,
+        rel_type: &str,
+    ) -> Result<Vec<Relationship>, Error> {
+        let mut rels = self.relationships(source)?;
+        rels.retain(|r| r.rel_type == rel_type);
+        Ok(rels)
+    }
+
+    /// Part name of the main document, usually `word/document.xml`.
+    pub fn main_document(&self) -> Result<String, Error> {
+        self.relationships_of_type("", REL_OFFICE_DOCUMENT)?
+            .into_iter()
+            .next()
+            .map(|r| r.target)
+            .ok_or_else(|| Error::Docx("no main document relationship".into()))
+    }
+
+    /// Target of the first relationship of the main document with this type.
+    fn main_related(&self, rel_type: &str) -> Result<Option<String>, Error> {
+        let main = self.main_document()?;
+        Ok(self
+            .relationships_of_type(&main, rel_type)?
+            .into_iter()
+            .next()
+            .map(|r| r.target))
+    }
+
+    /// Appends a relationship to `source`'s `.rels` part, creating the part if needed.
+    fn add_relationship(
+        &mut self,
+        source: &str,
+        rel_type: &str,
+        target: &str,
+    ) -> Result<String, Error> {
+        let next = self
+            .relationships(source)?
+            .iter()
+            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let id = format!("rId{next}");
+        let entry = format!(
+            r#"<Relationship Id="{id}" Type="{}" Target="{}"/>"#,
+            escape(rel_type),
+            escape(target)
+        );
+        let name = rels_name(source);
+        let xml = match self.part_str(&name) {
+            Some(xml) => insert_before_root_end(xml, &entry)?,
+            None => format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{entry}</Relationships>"#
+            ),
+        };
+        self.set_part(&name, xml.into_bytes());
+        Ok(id)
+    }
+
+    // ---- Embedded metadata (SPEC §6.3) ----
+
+    /// Reads the Formwork metadata part. `None` when absent (plain mode, WRD-09).
+    pub fn metadata(&self) -> Result<Option<EmbeddedMetadata>, Error> {
+        let Some(name) = self.metadata_part()? else {
+            return Ok(None);
+        };
+        let xml = self
+            .part_str(&name)
+            .ok_or_else(|| Error::Docx(format!("{name} is not UTF-8")))?;
+        let mut reader = Reader::from_str(xml);
+        let mut json = String::new();
+        loop {
+            match reader.read_event().map_err(xml_err)? {
+                Event::Text(t) => json.push_str(&t.decode().map_err(xml_err)?),
+                Event::GeneralRef(r) => {
+                    let entity = format!("&{};", r.decode().map_err(xml_err)?);
+                    json.push_str(&unescape(&entity).map_err(xml_err)?);
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+        serde_json::from_str(&json)
+            .map(Some)
+            .map_err(|e| Error::Docx(format!("bad Formwork metadata: {e}")))
+    }
+
+    /// Writes the Formwork metadata part, replacing an existing one.
+    ///
+    /// A new part is `customXml/itemN.xml` with the data item properties Word expects,
+    /// linked from the main document and added next to any foreign custom XML parts (TPL-13).
+    pub fn set_metadata(&mut self, metadata: &EmbeddedMetadata) -> Result<(), Error> {
+        let json = serde_json::to_string(metadata).map_err(|e| Error::Docx(e.to_string()))?;
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><formwork xmlns="{NAMESPACE}">{}</formwork>"#,
+            escape(&json)
+        );
+        if let Some(name) = self.metadata_part()? {
+            self.set_part(&name, xml.into_bytes());
+            return Ok(());
+        }
+        let n = (1..)
+            .find(|n| self.part(&format!("customXml/item{n}.xml")).is_none())
+            .unwrap_or(1);
+        let item = format!("customXml/item{n}.xml");
+        let props_xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ds:datastoreItem ds:itemID="{{F0A1B2C3-0000-4000-8000-{n:012}}}" xmlns:ds="{REL_BASE}/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#
+        );
+        let main = self.main_document()?;
+        self.add_part(
+            &item,
+            "application/xml",
+            &main,
+            REL_CUSTOM_XML,
+            xml.into_bytes(),
+        )?;
+        self.add_part(
+            &format!("customXml/itemProps{n}.xml"),
+            "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+            &item,
+            &format!("{REL_BASE}/customXmlProps"),
+            props_xml.into_bytes(),
+        )?;
+        Ok(())
+    }
+
+    /// Finds the custom XML part whose root element is in the Formwork namespace.
+    fn metadata_part(&self) -> Result<Option<String>, Error> {
+        let marker = format!(r#"xmlns="{NAMESPACE}""#);
+        let main = self.main_document()?;
+        Ok(self
+            .relationships_of_type(&main, REL_CUSTOM_XML)?
+            .into_iter()
+            .map(|r| r.target)
+            .find(|t| self.part_str(t).is_some_and(|x| x.contains(&marker))))
+    }
+
+    // ---- Styles (HDG-02) ----
+
+    /// Finds a style id by its built-in name (`w:name`, case-insensitive), e.g.
+    /// `heading 1` finds `Titre1` in a French template. Never match on the id (HDG-02).
+    pub fn find_style_id(&self, name: &str) -> Result<Option<String>, Error> {
+        let Some(part) = self.main_related(REL_STYLES)? else {
+            return Ok(None);
+        };
+        let xml = self
+            .part_str(&part)
+            .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+        let mut reader = Reader::from_str(xml);
+        let mut current: Option<String> = None;
+        loop {
+            match reader.read_event().map_err(xml_err)? {
+                Event::Start(e) if e.local_name().as_ref() == b"style" => {
+                    current = attr_value(&e, "styleId")?;
+                }
+                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == b"name" => {
+                    let found =
+                        attr_value(&e, "val")?.is_some_and(|v| v.eq_ignore_ascii_case(name));
+                    if found && current.is_some() {
+                        return Ok(current);
+                    }
+                }
+                Event::End(e) if e.local_name().as_ref() == b"style" => current = None,
+                Event::Eof => return Ok(None),
+                _ => {}
+            }
+        }
+    }
+
+    /// Adds a style given as a complete `<w:style>...</w:style>` snippet.
+    /// Check [`Package::find_style_id`] first to avoid duplicates.
+    pub fn add_style(&mut self, style_xml: &str) -> Result<(), Error> {
+        let part = self
+            .main_related(REL_STYLES)?
+            .ok_or_else(|| Error::Docx("package has no styles part".into()))?;
+        self.edit_text_part(&part, |xml| insert_before_root_end(xml, style_xml))
+    }
+
+    // ---- Numbering (LST-01) ----
+
+    /// Creates a numbering instance (`w:num`) on abstract numbering `abstract_id`
+    /// whose first level starts at `start`. One instance per Markdown list makes each
+    /// list restart (LST-01). Returns the new `numId`.
+    pub fn add_numbering_instance(&mut self, abstract_id: u32, start: u32) -> Result<u32, Error> {
+        let part = self
+            .main_related(REL_NUMBERING)?
+            .ok_or_else(|| Error::Docx("package has no numbering part".into()))?;
+        let xml = self
+            .part_str(&part)
+            .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+        if !xml.contains(&format!(r#"w:abstractNumId="{abstract_id}""#)) {
+            return Err(Error::Docx(format!(
+                "abstract numbering {abstract_id} not found"
+            )));
+        }
+        let id = max_attr_value(xml, r#"w:numId=""#) + 1;
+        let num = format!(
+            r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{abstract_id}"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start}"/></w:lvlOverride></w:num>"#
+        );
+        // Schema order: abstractNum*, num*, numIdMacAtCleanup.
+        self.edit_text_part(&part, |xml| {
+            let after = |tag: &str| xml.rfind(tag).map(|i| i + tag.len());
+            let at = match after("</w:num>").or_else(|| after("</w:abstractNum>")) {
+                Some(at) => at,
+                None => root_end(xml)?,
+            };
+            Ok(format!("{}{num}{}", &xml[..at], &xml[at..]))
+        })?;
+        Ok(id)
+    }
+
+    fn edit_text_part(
+        &mut self,
+        name: &str,
+        edit: impl FnOnce(&str) -> Result<String, Error>,
+    ) -> Result<(), Error> {
+        let xml = self
+            .part_str(name)
+            .ok_or_else(|| Error::Docx(format!("{name} is missing")))?;
+        let edited = edit(xml)?;
+        self.set_part(name, edited.into_bytes());
+        Ok(())
+    }
+}
+
+/// Largest integer that follows `prefix` (e.g. `w:numId="`) in `xml`, or 0.
+fn max_attr_value(xml: &str, prefix: &str) -> u32 {
+    xml.match_indices(prefix)
+        .filter_map(|(i, _)| {
+            let rest = &xml[i + prefix.len()..];
+            rest[..rest.find('"')?].parse().ok()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn zip_err(e: zip::result::ZipError) -> Error {
+    Error::Docx(e.to_string())
+}
+
+fn xml_err(e: impl std::fmt::Display) -> Error {
+    Error::Docx(format!("invalid XML: {e}"))
+}
+
+/// Unescaped value of the attribute with this local name.
+fn attr_value(e: &BytesStart<'_>, key: &str) -> Result<Option<String>, Error> {
+    for a in e.attributes() {
+        let a = a.map_err(xml_err)?;
+        if a.key.local_name().as_ref() == key.as_bytes() {
+            return Ok(Some(a.unescape_value().map_err(xml_err)?.into_owned()));
+        }
+    }
+    Ok(None)
+}
+
+/// Byte offset of the root element's closing tag.
+fn root_end(xml: &str) -> Result<usize, Error> {
+    xml.rfind("</")
+        .ok_or_else(|| Error::Docx("XML part has no closing root tag".into()))
+}
+
+fn insert_before_root_end(xml: &str, snippet: &str) -> Result<String, Error> {
+    let at = root_end(xml)?;
+    Ok(format!("{}{snippet}{}", &xml[..at], &xml[at..]))
+}
+
+/// Name of the `.rels` part of `source` (`""` is the package root).
+fn rels_name(source: &str) -> String {
+    match source.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None if source.is_empty() => ROOT_RELS.to_owned(),
+        None => format!("_rels/{source}.rels"),
+    }
+}
+
+/// Folder segments of a part name.
+fn dir_segments(part: &str) -> Vec<&str> {
+    let dir = part.rsplit_once('/').map_or("", |(d, _)| d);
+    dir.split('/').filter(|s| !s.is_empty()).collect()
+}
+
+/// Resolves a relationship target against the folder of its source part.
+fn resolve_target(source: &str, target: &str) -> String {
+    let mut segments = if target.starts_with('/') {
+        Vec::new()
+    } else {
+        dir_segments(source)
+    };
+    for s in target.split('/') {
+        match s {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            s => segments.push(s),
+        }
+    }
+    segments.join("/")
+}
+
+/// Path from `source`'s folder to the part `name`, as written in a `.rels` file.
+fn relative_target(source: &str, name: &str) -> String {
+    let dir = dir_segments(source);
+    let target: Vec<&str> = name.split('/').collect();
+    let common = dir.iter().zip(&target).take_while(|(a, b)| a == b).count();
+    let ups = std::iter::repeat_n("..", dir.len() - common);
+    ups.chain(target[common..].iter().copied())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+
+    fn zip_of(parts: &[(&str, &str)]) -> Vec<u8> {
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        for (name, data) in parts {
+            w.start_file(*name, o).unwrap();
+            w.write_all(data.as_bytes()).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    fn rel(id: &str, ty: &str, target: &str) -> String {
+        format!(r#"<Relationship Id="{id}" Type="{REL_BASE}/{ty}" Target="{target}"/>"#)
+    }
+
+    /// A tiny package with a localized heading style, numbering and a SharePoint part.
+    fn sample() -> Vec<u8> {
+        let doc_rels = format!(
+            r#"<Relationships xmlns="x">{}{}{}{}</Relationships>"#,
+            rel("rId1", "styles", "styles.xml"),
+            rel("rId2", "numbering", "numbering.xml"),
+            rel("rId3", "customXml", "../customXml/item1.xml"),
+            rel("rId4", "header", "header1.xml"),
+        );
+        let styles = format!(
+            r#"<w:styles {W}><w:style w:type="paragraph" w:styleId="Titre1"><w:name w:val="heading 1"/></w:style><w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>"#
+        );
+        let numbering = format!(
+            r#"<w:numbering {W}><w:abstractNum w:abstractNumId="3"/><w:num w:numId="1"><w:abstractNumId w:val="3"/></w:num></w:numbering>"#
+        );
+        let root_rels = format!(
+            r#"<Relationships xmlns="x">{}</Relationships>"#,
+            rel("rId1", "officeDocument", "word/document.xml")
+        );
+        zip_of(&[
+            (
+                CONTENT_TYPES,
+                r#"<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/></Types>"#,
+            ),
+            (ROOT_RELS, &root_rels),
+            ("word/document.xml", "<w:document/>"),
+            ("word/_rels/document.xml.rels", &doc_rels),
+            ("word/styles.xml", &styles),
+            ("word/numbering.xml", &numbering),
+            ("word/header1.xml", "<w:hdr/>"),
+            (
+                "customXml/item1.xml",
+                r#"<sp:contentTypeSchema xmlns:sp="urn:sharepoint"/>"#,
+            ),
+        ])
+    }
+
+    #[test]
+    fn unchanged_round_trip_keeps_every_part() {
+        let original = Package::open(&sample()).unwrap();
+        let again = Package::open(&original.save().unwrap()).unwrap();
+        assert_eq!(original.parts, again.parts);
+    }
+
+    #[test]
+    fn metadata_round_trip_keeps_foreign_custom_xml() {
+        let mut pkg = Package::open(&sample()).unwrap();
+        assert_eq!(pkg.metadata().unwrap(), None);
+        let meta = EmbeddedMetadata {
+            schema_version: 1,
+            front_matter: "title: \"A & B\" <x>".into(),
+            source: "```\ncode ]]> & <tag>\n```\n".into(),
+            ..Default::default()
+        };
+        pkg.set_metadata(&meta).unwrap();
+        let saved = Package::open(&pkg.save().unwrap()).unwrap();
+        assert_eq!(saved.metadata().unwrap(), Some(meta.clone()));
+        assert_eq!(
+            saved.part_str("customXml/item1.xml"),
+            Some(r#"<sp:contentTypeSchema xmlns:sp="urn:sharepoint"/>"#)
+        );
+        // A second write replaces the part instead of adding another.
+        let mut again = saved;
+        again.set_metadata(&meta).unwrap();
+        let items = again
+            .part_names()
+            .filter(|n| n.starts_with("customXml/item"))
+            .count();
+        assert_eq!(items, 3);
+    }
+
+    #[test]
+    fn resolves_relationships_of_the_main_document() {
+        let pkg = Package::open(&sample()).unwrap();
+        assert_eq!(pkg.main_document().unwrap(), "word/document.xml");
+        let headers = pkg
+            .relationships_of_type("word/document.xml", &format!("{REL_BASE}/header"))
+            .unwrap();
+        assert_eq!(headers[0].target, "word/header1.xml");
+        assert_eq!(
+            relative_target("word/document.xml", "customXml/item2.xml"),
+            "../customXml/item2.xml"
+        );
+    }
+
+    #[test]
+    fn finds_style_by_builtin_name_not_id() {
+        let mut pkg = Package::open(&sample()).unwrap();
+        assert_eq!(
+            pkg.find_style_id("Heading 1").unwrap().as_deref(),
+            Some("Titre1")
+        );
+        assert_eq!(pkg.find_style_id("heading 2").unwrap(), None);
+        pkg.add_style(
+            r#"<w:style w:type="paragraph" w:styleId="Titre2"><w:name w:val="heading 2"/></w:style>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            pkg.find_style_id("heading 2").unwrap().as_deref(),
+            Some("Titre2")
+        );
+    }
+
+    #[test]
+    fn numbering_instance_restarts_a_list() {
+        let mut pkg = Package::open(&sample()).unwrap();
+        assert_eq!(pkg.add_numbering_instance(3, 5).unwrap(), 2);
+        assert_eq!(pkg.add_numbering_instance(3, 1).unwrap(), 3);
+        let xml = pkg.part_str("word/numbering.xml").unwrap();
+        assert!(xml.contains(
+            r#"<w:num w:numId="2"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/>"#
+        ));
+        assert!(pkg.add_numbering_instance(9, 1).is_err());
+    }
+
+    #[test]
+    fn rejects_legacy_doc_and_garbage() {
+        let doc = [&OLE_MAGIC[..], &[0; 16]].concat();
+        assert!(matches!(Package::open(&doc), Err(Error::Unsupported(_))));
+        assert!(matches!(Package::open(b"not a zip"), Err(Error::Docx(_))));
+    }
+}
