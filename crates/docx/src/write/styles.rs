@@ -327,7 +327,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn code_styles_have_no_run_shading_and_one_padded_box() {
+    fn tpl_15_code_styles_have_no_run_shading_and_one_padded_box() {
         let code = |role| definition(StyleKey::Role(role), "Code", "Code", Some("Normal"));
         let char_style = code(StyleRole::CodeChar);
         assert!(!char_style.contains("w:shd"), "{char_style}");

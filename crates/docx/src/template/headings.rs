@@ -18,6 +18,10 @@ const MAX_HEADING: usize = 6;
 /// Paragraph properties a deep heading sets itself instead of copying them.
 const OWN_PPR: &[&str] = &["w:numPr", "w:outlineLvl", "w:ind"];
 
+/// Style children that make the look of a heading: a deep heading takes them all from the
+/// heading it imitates, dropping its own.
+const LOOK: &[&str] = &["w:basedOn", "w:pPr", "w:rPr"];
+
 /// Style children a new heading style does not copy from the heading it imitates.
 const NOT_COPIED: &[&str] = &["w:name", "w:aliases", "w:link", "w:rsid", "w:pPr", "w:rPr"];
 
@@ -156,16 +160,19 @@ pub(crate) fn extend(
             .get(level - 1)
             .and_then(Option::as_ref)
             .is_some_and(|l| l.format != "none");
-        if numbered {
-            own.push((
-                "w:numPr".into(),
-                format!(
-                    r#"<w:numPr><w:ilvl w:val="{}"/><w:numId w:val="{}"/></w:numPr>"#,
-                    level - 1,
-                    escape(chain.num_id.as_str())
-                ),
-            ));
-        }
+        // `numId` 0 stops a numbering inherited through `w:basedOn`.
+        let num_id = if numbered {
+            escape(chain.num_id.as_str()).into_owned()
+        } else {
+            "0".to_owned()
+        };
+        own.push((
+            "w:numPr".into(),
+            format!(
+                r#"<w:numPr><w:ilvl w:val="{}"/><w:numId w:val="{num_id}"/></w:numPr>"#,
+                level - 1
+            ),
+        ));
         let copied: Vec<Property> = last
             .child("w:pPr")
             .map_or_else(Vec::new, |p| children(p, &xml))
@@ -176,17 +183,19 @@ pub(crate) fn extend(
             "w:pPr".to_owned(),
             format!("<w:pPr>{}</w:pPr>", merge(copied, &own, PPR_ORDER)),
         )];
-        look.extend(
-            last.child("w:rPr")
-                .map(|r| ("w:rPr".to_owned(), r.raw(&xml).to_owned())),
-        );
+        for name in ["w:basedOn", "w:rPr"] {
+            look.extend(
+                last.child(name)
+                    .map(|e| (name.to_owned(), e.raw(&xml).to_owned())),
+            );
+        }
 
         let name = heading_name(level);
         match package.find_style_id(&name)?.as_deref().and_then(find) {
             Some(target) => {
                 let kept = children(target, &xml)
                     .into_iter()
-                    .filter(|(n, _)| n != "w:pPr" && n != "w:rPr")
+                    .filter(|(n, _)| !LOOK.contains(&n.as_str()))
                     .collect();
                 let inner = merge(kept, &look, STYLE_ORDER);
                 let edit = (target.inner.clone(), inner);
@@ -208,7 +217,7 @@ pub(crate) fn extend(
         let numbering = if numbered {
             format!("and level {level} of its numbering")
         } else {
-            format!("without number: its list has no level {level}")
+            format!("without number: level {level} of its list is missing or unnumbered")
         };
         warnings.push(Warning::new(
             "HDG-08",

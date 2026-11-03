@@ -69,15 +69,16 @@ fn numbering(levels: u8) -> String {
 
 /// The template; its headings are numbered when the list has `levels` levels.
 fn template(levels: Option<u8>) -> Vec<u8> {
+    template_with(levels, &styles(levels.map(|_| "1")))
+}
+
+/// The template with other styles.
+fn template_with(levels: Option<u8>, styles: &str) -> Vec<u8> {
     let document = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body><w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#
     );
     let numbering = levels.map(numbering);
-    build(
-        &document,
-        &styles(levels.map(|_| "1")),
-        numbering.as_deref(),
-    )
+    build(&document, styles, numbering.as_deref())
 }
 
 fn profile_package(template: Vec<u8>) -> ProfilePackage {
@@ -187,17 +188,57 @@ fn hdg_08_a_short_list_leaves_deep_headings_unnumbered() {
     let (output, warnings) = convert(&profile_package(template(Some(4))), MARKDOWN);
     assert_eq!(
         warnings[0].message,
-        "heading 5 takes the look of heading 4 without number: its list has no level 5"
+        "heading 5 takes the look of heading 4 without number: level 5 of its list is missing or unnumbered"
     );
     assert_eq!(warnings.len(), 2);
     let styles = part(&output, "word/styles.xml");
     for id in ["Heading5", "Heading6"] {
         let style = style_xml(&styles, id);
         assert!(
-            !style.contains("w:numPr") && style.contains(LOOK),
+            style.contains(r#"<w:numId w:val="0"/>"#) && style.contains(LOOK),
             "{style}"
         );
     }
+}
+
+#[test]
+fn hdg_08_deep_headings_inherit_from_the_base_of_the_last_numbered_heading() {
+    // Heading 4 takes part of its look from heading 3, a numbered heading.
+    let styles = styles(Some("1")).replacen(
+        r#"<w:name w:val="heading 4"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:name w:val="heading 4"/><w:basedOn w:val="Heading3"/>"#,
+        1,
+    );
+    let (output, _) = convert(&profile_package(template_with(Some(4), &styles)), MARKDOWN);
+    let styles = part(&output, "word/styles.xml");
+    for id in ["Heading5", "Heading6"] {
+        let style = style_xml(&styles, id);
+        assert!(
+            style.contains(r#"<w:basedOn w:val="Heading3"/>"#),
+            "{style}"
+        );
+        // The numbering of heading 3 does not reach the unnumbered deep headings.
+        assert!(style.contains(r#"<w:numId w:val="0"/>"#), "{style}");
+    }
+}
+
+#[test]
+fn hdg_08_nested_deep_headings_are_extended() {
+    let package = profile_package(template(Some(9)));
+    let (output, warnings) = convert(
+        &package,
+        "> ##### Quoted
+
+- item
+
+  ###### Listed
+",
+    );
+    let deep = warnings.iter().filter(|w| w.id == "HDG-08").count();
+    assert_eq!(deep, 2, "{warnings:?}");
+    let styles = part(&output, "word/styles.xml");
+    assert!(style_xml(&styles, "Heading5").contains(r#"<w:ilvl w:val="4"/>"#));
+    assert!(style_xml(&styles, "Heading6").contains(r#"<w:ilvl w:val="5"/>"#));
 }
 
 #[test]

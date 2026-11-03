@@ -18,7 +18,7 @@ use crate::markdown::has_manual_number;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
 use crate::write::plain_text;
-use crate::write::{BOOKMARK_ID, max_bookmark_id, write_body};
+use crate::write::{BOOKMARK_ID, max_bookmark_id, visit_blocks, write_body};
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -69,9 +69,11 @@ pub(crate) fn markdown_to_docx(
         strip_heading_numbers(&mut blocks);
     }
     if let Some(chain) = &chain {
-        let levels = blocks.iter().filter_map(|block| match block {
-            Block::Heading { level, .. } => Some(*level),
-            _ => None,
+        let mut levels = Vec::new();
+        visit_blocks(&blocks, &mut |block| {
+            if let Block::Heading { level, .. } = block {
+                levels.push(*level);
+            }
         });
         warnings.extend(headings::extend(&mut docx, chain, levels)?);
     }
