@@ -7,7 +7,7 @@ Current phase: **1** (in progress)
 | WP | Status | Branch | Notes |
 |---|---|---|---|
 | WP-00 | done | merged | Phase 0 approved by the user |
-| WP-01 | in progress | `wp/01-front-matter` | |
+| WP-01 | done | merged | Verifier PASS round 3 (round 3 approved by the user) |
 | WP-02 | done | merged | Verifier PASS round 1 |
 | WP-03 | done | merged | Verifier PASS round 2; `check` test pending (INT-1) |
 | WP-04 | in progress | `wp/04-md-emit` | Scope extended: WP-03 integration + fixture round trip |
