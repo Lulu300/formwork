@@ -1,0 +1,356 @@
+//! Image loading for MD → DOCX: path resolution, format conversion and the
+//! inline drawing XML (SPEC §9).
+
+use std::fs;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+use base64::Engine;
+use formwork_core::Warning;
+use image::{ImageFormat, ImageReader};
+use percent_encoding::percent_decode_str;
+use resvg::{tiny_skia, usvg};
+use unicode_normalization::UnicodeNormalization;
+
+use super::xml::esc;
+use crate::markdown::is_remote;
+use crate::package::REL_BASE;
+
+/// EMUs per pixel at 96 DPI.
+const EMU_PER_PIXEL: f64 = 9525.0;
+/// EMUs per twip.
+pub(super) const EMU_PER_TWIP: u64 = 635;
+/// Scale of the PNG fallback of an SVG, for a sharp print.
+const SVG_FALLBACK_SCALE: f32 = 2.0;
+/// Largest side of the PNG fallback, in pixels.
+const SVG_FALLBACK_MAX: f32 = 4096.0;
+
+/// System fonts for text inside SVG images, loaded once.
+static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+    let mut fonts = usvg::fontdb::Database::new();
+    fonts.load_system_fonts();
+    Arc::new(fonts)
+});
+
+/// An image ready to embed.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Picture {
+    /// Raster bytes Word displays: the original PNG, JPEG, GIF or BMP, or a PNG.
+    pub raster: Vec<u8>,
+    /// File extension of `raster`.
+    pub ext: &'static str,
+    /// The SVG source, embedded next to its PNG fallback (IMG-04).
+    pub svg: Option<Vec<u8>>,
+    /// Native width in pixels.
+    pub width: f64,
+    /// Native height in pixels.
+    pub height: f64,
+}
+
+/// Content type of an embedded image part with this extension.
+pub(super) fn content_type(ext: &str) -> &'static str {
+    match ext {
+        "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        _ => "image/png",
+    }
+}
+
+/// Loads the image `src` as written in Markdown. Remote, missing and
+/// unsupported images give `None` and a warning (IMG-08, IMG-01, IMG-04).
+pub(super) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
+    let (bytes, svg_hint) = read_source(src, base_dir, warnings)?;
+    match convert(bytes, svg_hint) {
+        Ok(picture) => Some(picture),
+        Err(reason) => {
+            warnings.push(Warning::new(
+                "IMG-04",
+                format!(
+                    "Image `{}` is not embedded: {reason}; its alt text is kept",
+                    short(src)
+                ),
+            ));
+            None
+        }
+    }
+}
+
+/// Bytes of the image and whether its name or MIME type says SVG.
+fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<(Vec<u8>, bool)> {
+    if let Some(data) = src.strip_prefix("data:") {
+        let decoded = decode_data_uri(data);
+        if decoded.is_none() {
+            warnings.push(Warning::new(
+                "IMG-04",
+                "An image `data:` URI cannot be decoded; its alt text is kept",
+            ));
+        }
+        return decoded;
+    }
+    if is_remote(src) {
+        warnings.push(Warning::new(
+            "IMG-08",
+            format!("Remote image `{src}` is not fetched; its alt text is kept"),
+        ));
+        return None;
+    }
+    let path = normalize_path(src);
+    let svg_hint = path.to_lowercase().ends_with(".svg");
+    // Joining an absolute path replaces the base folder.
+    // Walk the real folder entries, so a case mismatch is caught even on a
+    // case-insensitive file system (IMG-10). A path the walk cannot follow,
+    // e.g. a Windows drive path, is tried as is.
+    let walked = match path.strip_prefix('/') {
+        Some(rest) => find_ignoring_case(Path::new("/"), rest),
+        None => find_ignoring_case(base_dir, &path),
+    };
+    let direct = base_dir.join(&path);
+    let found = walked.or_else(|| direct.is_file().then_some((direct, false)));
+    let Some((file, case_changed)) = found else {
+        warnings.push(Warning::new(
+            "IMG-01",
+            format!("Image `{src}` not found; its alt text is kept"),
+        ));
+        return None;
+    };
+    if case_changed {
+        warnings.push(Warning::new(
+            "IMG-10",
+            format!(
+                "Image `{src}` was found as `{}` with a different case; fix the path for Linux",
+                file.display()
+            ),
+        ));
+    }
+    match fs::read(&file) {
+        Ok(bytes) => Some((bytes, svg_hint)),
+        Err(e) => {
+            warnings.push(Warning::new(
+                "IMG-01",
+                format!("Image `{src}` cannot be read ({e}); its alt text is kept"),
+            ));
+            None
+        }
+    }
+}
+
+/// Image path as a file path: percent-decoded, `/` separators, Unicode NFC (IMG-01, ENC-04).
+fn normalize_path(src: &str) -> String {
+    let decoded = percent_decode_str(src).decode_utf8_lossy();
+    decoded.replace('\\', "/").nfc().collect()
+}
+
+/// Decodes the part of a `data:` URI after `data:`.
+fn decode_data_uri(data: &str) -> Option<(Vec<u8>, bool)> {
+    let (meta, payload) = data.split_once(',')?;
+    let svg = meta.split(';').next() == Some("image/svg+xml");
+    let bytes = if meta.ends_with(";base64") {
+        let compact: String = payload.split_whitespace().collect();
+        base64::engine::general_purpose::STANDARD
+            .decode(compact)
+            .ok()?
+    } else {
+        percent_decode_str(payload).collect()
+    };
+    Some((bytes, svg))
+}
+
+/// Walks `relative` from `base`, matching each name first exactly after NFC
+/// normalization (ENC-04), then ignoring case (IMG-10). Returns the file and
+/// whether a case-insensitive match was needed.
+fn find_ignoring_case(base: &Path, relative: &str) -> Option<(PathBuf, bool)> {
+    let fold = |s: &str| -> String { s.nfc().collect::<String>().to_lowercase() };
+    let nfc = |s: &str| -> String { s.nfc().collect() };
+    let mut current = base.to_path_buf();
+    let mut case_changed = false;
+    for part in relative.split('/') {
+        match part {
+            "" | "." => continue,
+            ".." => {
+                current.push("..");
+                continue;
+            }
+            _ => {}
+        }
+        let names: Vec<(String, PathBuf)> = fs::read_dir(&current)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                )
+            })
+            .collect();
+        let exact = names.iter().find(|(name, _)| nfc(name) == part);
+        let next = match exact {
+            Some((_, path)) => path.clone(),
+            None => {
+                let folded = fold(part);
+                case_changed = true;
+                names
+                    .iter()
+                    .find(|(name, _)| fold(name) == folded)?
+                    .1
+                    .clone()
+            }
+        };
+        current = next;
+    }
+    current.is_file().then_some((current, case_changed))
+}
+
+/// Turns image bytes into something Word shows: PNG, JPEG, GIF and BMP as is,
+/// WebP and TIFF as PNG, SVG with a PNG fallback (IMG-04).
+fn convert(bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, String> {
+    match image::guess_format(&bytes) {
+        Ok(
+            format @ (ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::Bmp),
+        ) => {
+            let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format)
+                .into_dimensions()
+                .map_err(|e| e.to_string())?;
+            Ok(Picture {
+                ext: match format {
+                    ImageFormat::Jpeg => "jpeg",
+                    ImageFormat::Gif => "gif",
+                    ImageFormat::Bmp => "bmp",
+                    _ => "png",
+                },
+                raster: bytes,
+                svg: None,
+                width: f64::from(width),
+                height: f64::from(height),
+            })
+        }
+        Ok(format @ (ImageFormat::WebP | ImageFormat::Tiff)) => {
+            let image =
+                image::load_from_memory_with_format(&bytes, format).map_err(|e| e.to_string())?;
+            let mut png = Vec::new();
+            image
+                .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+            Ok(Picture {
+                raster: png,
+                ext: "png",
+                svg: None,
+                width: f64::from(image.width()),
+                height: f64::from(image.height()),
+            })
+        }
+        Ok(format) => Err(format!("{format:?} images are not supported")),
+        Err(_) if svg_hint || looks_like_svg(&bytes) => render_svg(bytes),
+        Err(_) => Err("unknown image format".into()),
+    }
+}
+
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+    head.contains("<svg")
+}
+
+/// Renders the PNG fallback of an SVG at its native size.
+fn render_svg(svg: Vec<u8>) -> Result<Picture, String> {
+    let options = usvg::Options {
+        fontdb: FONTS.clone(),
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_data(&svg, &options).map_err(|e| format!("invalid SVG: {e}"))?;
+    let size = tree.size();
+    let scale = SVG_FALLBACK_SCALE.min(SVG_FALLBACK_MAX / size.width().max(size.height()));
+    let width = (size.width() * scale).ceil().max(1.0) as u32;
+    let height = (size.height() * scale).ceil().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("SVG has no drawable size")?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    let raster = pixmap.encode_png().map_err(|e| e.to_string())?;
+    Ok(Picture {
+        raster,
+        ext: "png",
+        svg: Some(svg),
+        width: f64::from(size.width()),
+        height: f64::from(size.height()),
+    })
+}
+
+/// Size in EMUs: native size at 96 DPI, scaled down to fit `max_width` (IMG-02).
+pub(super) fn extent(picture: &Picture, max_width: u64) -> (u64, u64) {
+    let width = picture.width * EMU_PER_PIXEL;
+    let height = picture.height * EMU_PER_PIXEL;
+    let scale = (max_width as f64 / width).min(1.0);
+    (
+        (width * scale).round() as u64,
+        (height * scale).round() as u64,
+    )
+}
+
+/// What an inline picture shows and where its parts are.
+pub(super) struct Drawing<'a> {
+    /// Relationship id of the raster image.
+    pub raster_rid: &'a str,
+    /// Relationship id of the SVG image, if any.
+    pub svg_rid: Option<&'a str>,
+    /// Width and height in EMUs.
+    pub extent: (u64, u64),
+    /// Unique drawing id in the document.
+    pub id: u32,
+    /// Alt text (IMG-05).
+    pub alt: &'a str,
+    /// Title (IMG-05).
+    pub title: Option<&'a str>,
+}
+
+impl Drawing<'_> {
+    /// The `w:drawing` element of an inline picture; alt text and title go into `docPr` (IMG-05).
+    pub fn xml(&self) -> String {
+        let (cx, cy) = self.extent;
+        let id = self.id;
+        let title = self
+            .title
+            .map(|t| format!(r#" title="{}""#, esc(t)))
+            .unwrap_or_default();
+        let svg = self
+            .svg_rid
+            .map(|rid| {
+                format!(
+                    r#"<a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="{rid}"/></a:ext></a:extLst>"#
+                )
+            })
+            .unwrap_or_default();
+        format!(
+            concat!(
+                r#"<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">"#,
+                r#"<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+                r#"<wp:docPr id="{id}" name="Picture {id}" descr="{alt}"{title}/>"#,
+                r#"<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>"#,
+                r#"<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+                r#"<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="Picture {id}"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+                r#"<pic:blipFill><a:blip r:embed="{rid}" xmlns:r="{r}">{svg}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+                r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+                r#"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>"#,
+            ),
+            cx = cx,
+            cy = cy,
+            id = id,
+            alt = esc(self.alt),
+            title = title,
+            rid = self.raster_rid,
+            r = REL_BASE,
+            svg = svg,
+        )
+    }
+}
+
+/// `src` shortened for messages, so a long `data:` URI stays readable.
+fn short(src: &str) -> String {
+    match src.char_indices().nth(60) {
+        Some((i, _)) => format!("{}…", &src[..i]),
+        None => src.to_owned(),
+    }
+}

@@ -1,12 +1,65 @@
-//! Document model → DOCX body (WP-07).
+//! Document model → DOCX body (WP-07, SPEC §7).
 
+mod code;
+mod image;
+mod numbering;
+mod slug;
+mod styles;
+#[cfg(test)]
+mod tests;
+mod xml;
+
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use formwork_core::metadata::{Bookmark, ImageEntry};
-use formwork_core::{Error, Output, Profile};
+use formwork_core::profile::StyleRole;
+use formwork_core::{Error, Output, Profile, Warning};
+use percent_encoding::percent_decode_str;
+use quick_xml::escape::unescape;
+use sha2::{Digest, Sha256};
+use syntect::highlighting::Theme;
 
-use crate::model::Block;
-use crate::package::Package;
+use self::image::{Drawing, EMU_PER_TWIP};
+use self::numbering::{MAX_LEVEL, Numbering};
+use self::slug::{Slugger, bookmark_name};
+use self::styles::{StyleKey, Styles};
+use self::xml::{HANGING, Indent, ParaProps, RunProps, esc, first_attr, run, text_run};
+use crate::markdown::is_relative_md_link;
+use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
+use crate::package::{Package, REL_BASE, max_attr_value};
+
+const REL_HYPERLINK: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const REL_FOOTNOTES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
+const FOOTNOTES_PART: &str = "word/footnotes.xml";
+const FOOTNOTES_CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
+/// A new footnotes part: the separator footnotes Word expects, then nothing.
+const FOOTNOTES_XML: &str = concat!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+    r#"<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+    r#"<w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote>"#,
+    r#"<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#,
+    r#"</w:footnotes>"#,
+);
+/// Heading levels listed by a `<!-- toc -->` field.
+const TOC_DEPTH: u8 = 3;
+/// Code blocks with at most this many lines are kept on one page (COD-09).
+const KEEP_TOGETHER_LINES: usize = 10;
+/// Text width in twips when the document has no section properties: A4, 2.5 cm margins.
+const DEFAULT_TEXT_WIDTH: u32 = 9071;
+/// Heading roles by level.
+const HEADINGS: [StyleRole; 6] = [
+    StyleRole::Heading1,
+    StyleRole::Heading2,
+    StyleRole::Heading3,
+    StyleRole::Heading4,
+    StyleRole::Heading5,
+    StyleRole::Heading6,
+];
 
 /// The body XML written from the model, and what the embedded metadata needs to restore it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,25 +92,1041 @@ pub struct TocEntry {
 /// Adds what the body needs to the package: missing styles, numbering instances,
 /// hyperlink relationships, images and footnotes. `base_dir` resolves relative
 /// image paths (SPEC §9).
-#[expect(unused_variables, reason = "stub until WP-07")]
 pub fn write_body(
     blocks: &[Block],
     package: &mut Package,
     profile: &Profile,
     base_dir: &Path,
 ) -> Result<Output<WrittenBody>, Error> {
-    todo!()
+    let mut writer = Writer::new(package, profile, base_dir, blocks)?;
+    let mut xml = String::new();
+    writer.blocks(&mut xml, blocks, Ctx::BODY)?;
+    Ok(writer.finish(xml))
 }
 
 /// The entry paragraphs of a TOC field listing `entries` down to `depth` (FLD-01).
 ///
 /// Entries are pre-filled so the TOC reads right before Word refreshes page numbers.
 /// Used for `Block::Toc` and for the template TOC (TPL-10).
-#[expect(unused_variables, reason = "stub until WP-07")]
 pub fn toc_entries_xml(
     package: &Package,
     entries: &[TocEntry],
     depth: u8,
 ) -> Result<String, Error> {
-    todo!()
+    let styles = (1..=depth.min(9))
+        .map(|level| package.find_style_id(&format!("TOC {level}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(toc_paragraphs(
+        entries,
+        depth,
+        &styles,
+        text_width(package)?,
+        None,
+    ))
+}
+
+/// TOC entry paragraphs. With `field`, the first paragraph opens a TOC field
+/// with that instruction and the last one closes it.
+fn toc_paragraphs(
+    entries: &[TocEntry],
+    depth: u8,
+    styles: &[Option<String>],
+    tab: u32,
+    field: Option<&str>,
+) -> String {
+    let shown: Vec<&TocEntry> = entries
+        .iter()
+        .filter(|e| (1..=depth).contains(&e.level))
+        .collect();
+    let (begin, end) = match field {
+        Some(instruction) => field_runs(instruction),
+        None => Default::default(),
+    };
+    if shown.is_empty() {
+        return if field.is_some() {
+            format!("<w:p>{begin}{end}</w:p>")
+        } else {
+            String::new()
+        };
+    }
+    let mut x = String::new();
+    for (i, entry) in shown.iter().enumerate() {
+        let props = ParaProps {
+            style: styles.get(usize::from(entry.level - 1)).cloned().flatten(),
+            right_tab: Some(tab),
+            ..ParaProps::default()
+        };
+        let bookmark = esc(&entry.bookmark);
+        let (page_begin, page_end) = field_runs(&format!("PAGEREF {} \\h", entry.bookmark));
+        x += &format!(
+            r#"<w:p>{}{}<w:hyperlink w:anchor="{bookmark}" w:history="1">{}<w:r><w:tab/></w:r>{page_begin}{page_end}</w:hyperlink>{}</w:p>"#,
+            props.xml(),
+            if i == 0 { begin.as_str() } else { "" },
+            text_run(&RunProps::default(), &entry.text),
+            if i + 1 == shown.len() {
+                end.as_str()
+            } else {
+                ""
+            },
+        );
+    }
+    x
+}
+
+/// Runs that open a field with `instruction` up to its result, and the run that closes it.
+fn field_runs(instruction: &str) -> (String, String) {
+    (
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            esc(instruction)
+        ),
+        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#.to_owned(),
+    )
+}
+
+/// Text width in twips, from the last section properties of the main document (IMG-02).
+fn text_width(package: &Package) -> Result<u32, Error> {
+    let main = package.main_document()?;
+    let document = package.part_str(&main).unwrap_or_default();
+    let Some(start) = document.rfind("<w:sectPr") else {
+        return Ok(DEFAULT_TEXT_WIDTH);
+    };
+    let section = &document[start..];
+    let number =
+        |name: &str, attr: &str| -> Option<u32> { first_attr(section, name, attr)?.parse().ok() };
+    let width = (|| {
+        let page = number("pgSz", "w")?;
+        let margins = number("pgMar", "left")? + number("pgMar", "right")?;
+        page.checked_sub(margins).filter(|w| *w > 0)
+    })();
+    Ok(width.unwrap_or(DEFAULT_TEXT_WIDTH))
+}
+
+/// The part a piece of content goes to; relationships are per part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Part {
+    Main,
+    Footnotes,
+}
+
+/// Where a block sits: its part, default paragraph style and nesting.
+#[derive(Debug, Clone, Copy)]
+struct Ctx {
+    part: Part,
+    /// Style role of plain paragraphs here.
+    role: StyleRole,
+    /// Block quote depth (QUO-01).
+    quote: u8,
+    /// List level of the enclosing list item.
+    list: Option<u8>,
+}
+
+impl Ctx {
+    const BODY: Ctx = Ctx {
+        part: Part::Main,
+        role: StyleRole::Body,
+        quote: 0,
+        list: None,
+    };
+
+    /// Left indent from quotes and enclosing list items (QUO-02, LST-04).
+    fn indent(self) -> u32 {
+        let levels = u32::from(self.quote) + self.list.map_or(0, |l| u32::from(l) + 1);
+        xml::INDENT_STEP * levels
+    }
+
+    /// Direct indent for a paragraph in style `style`; a first-level quote keeps
+    /// the indent of the `Quote` style.
+    fn indent_for(self, style: StyleRole) -> Option<Indent> {
+        let left = self.indent();
+        let style_indents = style == StyleRole::Quote && self.quote == 1 && self.list.is_none();
+        (left > 0 && !style_indents).then_some(Indent { left, hanging: 0 })
+    }
+}
+
+/// The footnotes part and the next free footnote id.
+struct Footnotes {
+    part: String,
+    next_id: u32,
+}
+
+/// State of one `write_body` call.
+struct Writer<'a> {
+    package: &'a mut Package,
+    profile: &'a Profile,
+    base_dir: &'a Path,
+    main: String,
+    text_width: u32,
+    warnings: Vec<Warning>,
+    styles: Styles,
+    numbering: Numbering,
+    headings: Vec<TocEntry>,
+    /// Index in `headings` of each heading block, by address.
+    heading_index: HashMap<*const Block, usize>,
+    bookmarks: Vec<Bookmark>,
+    next_bookmark_id: u32,
+    hyperlinks: HashMap<(Part, String), String>,
+    /// Relationship ids of each embedded image (raster, SVG), per part and hash.
+    images: HashMap<(Part, String), (String, Option<String>)>,
+    image_entries: Vec<ImageEntry>,
+    next_drawing_id: u32,
+    footnotes: Option<Footnotes>,
+    code_languages: Vec<Option<String>>,
+    theme: Option<&'static Theme>,
+    /// Runs the next paragraph starts with: the number of a footnote.
+    pending_runs: Option<String>,
+    depth_warned: bool,
+}
+
+impl<'a> Writer<'a> {
+    fn new(
+        package: &'a mut Package,
+        profile: &'a Profile,
+        base_dir: &'a Path,
+        blocks: &[Block],
+    ) -> Result<Self, Error> {
+        let main = package.main_document()?;
+        let document = package.part_str(&main).unwrap_or_default();
+        let next_bookmark_id = max_attr_value(document, r#"w:id=""#) + 1;
+        let next_drawing_id = package
+            .part_names()
+            .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
+            .filter_map(|name| package.part_str(name))
+            .map(|xml| max_attr_value(xml, r#" id=""#))
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut writer = Self {
+            text_width: text_width(package)?,
+            package,
+            profile,
+            base_dir,
+            main,
+            warnings: Vec::new(),
+            styles: Styles::default(),
+            numbering: Numbering::default(),
+            headings: Vec::new(),
+            heading_index: HashMap::new(),
+            bookmarks: Vec::new(),
+            next_bookmark_id,
+            hyperlinks: HashMap::new(),
+            images: HashMap::new(),
+            image_entries: Vec::new(),
+            next_drawing_id,
+            footnotes: None,
+            code_languages: Vec::new(),
+            theme: None,
+            pending_runs: None,
+            depth_warned: false,
+        };
+        writer.collect_headings(blocks);
+        Ok(writer)
+    }
+
+    /// Gives every heading its slug and bookmark up front, so links and TOCs
+    /// placed before a heading find it (LNK-01…03).
+    fn collect_headings(&mut self, blocks: &[Block]) {
+        let mut found = Vec::new();
+        visit_blocks(blocks, &mut |block| {
+            if matches!(block, Block::Heading { .. }) {
+                found.push(block);
+            }
+        });
+        let mut slugger = Slugger::default();
+        let mut taken = HashSet::new();
+        for block in found {
+            let Block::Heading { level, content } = block else {
+                continue;
+            };
+            let text = plain_text(content);
+            let slug = slugger.slug(&text);
+            let name = bookmark_name(&slug, &mut taken);
+            self.heading_index
+                .insert(std::ptr::from_ref(block), self.headings.len());
+            self.headings.push(TocEntry {
+                level: (*level).clamp(1, 6),
+                text,
+                bookmark: name.clone(),
+            });
+            self.bookmarks.push(Bookmark { slug, name });
+        }
+    }
+
+    fn finish(self, xml: String) -> Output<WrittenBody> {
+        Output {
+            value: WrittenBody {
+                xml,
+                headings: self.headings,
+                images: self.image_entries,
+                code_languages: self.code_languages,
+                bookmarks: self.bookmarks,
+            },
+            warnings: self.warnings,
+        }
+    }
+
+    fn style(&mut self, key: StyleKey) -> Result<String, Error> {
+        self.styles
+            .id(self.package, self.profile, key, &mut self.warnings)
+    }
+
+    fn role(&mut self, role: StyleRole) -> Result<String, Error> {
+        self.style(StyleKey::Role(role))
+    }
+
+    fn warn(&mut self, id: &'static str, message: impl Into<String>) {
+        self.warnings.push(Warning::new(id, message));
+    }
+
+    /// Writes a paragraph, starting with the pending runs if any.
+    fn paragraph(&mut self, out: &mut String, props: &ParaProps, runs: &str) {
+        let pending = self.pending_runs.take().unwrap_or_default();
+        *out += &format!("<w:p>{}{pending}{runs}</w:p>", props.xml());
+    }
+
+    /// A paragraph in the style of `role`, indented for the context.
+    fn styled_paragraph(
+        &mut self,
+        out: &mut String,
+        role: StyleRole,
+        ctx: Ctx,
+        runs: &str,
+    ) -> Result<(), Error> {
+        let props = ParaProps {
+            indent: ctx.indent_for(role),
+            ..ParaProps::styled(&self.role(role)?)
+        };
+        self.paragraph(out, &props, runs);
+        Ok(())
+    }
+
+    fn blocks(&mut self, out: &mut String, blocks: &[Block], ctx: Ctx) -> Result<(), Error> {
+        blocks
+            .iter()
+            .try_for_each(|block| self.block(out, block, ctx))
+    }
+
+    fn block(&mut self, out: &mut String, block: &Block, ctx: Ctx) -> Result<(), Error> {
+        match block {
+            Block::Heading { content, .. } => self.heading(out, block, content, ctx),
+            Block::Paragraph(content) => {
+                let runs = self.inlines(content, &RunProps::default(), ctx)?;
+                self.styled_paragraph(out, ctx.role, ctx, &runs)
+            }
+            Block::CodeBlock { language, code } => {
+                self.code_languages.push(language.clone());
+                self.code_block(out, language.as_deref(), code, ctx)
+            }
+            Block::List(list) => self.list(out, list, ctx),
+            Block::Quote(content) => {
+                let quote = Ctx {
+                    role: StyleRole::Quote,
+                    quote: ctx.quote.saturating_add(1),
+                    ..ctx
+                };
+                self.blocks(out, content, quote)
+            }
+            Block::Alert { kind, content } => self.alert(out, *kind, content, ctx),
+            Block::Table(table) => self.table(out, table, ctx),
+            Block::ThematicBreak => self.styled_paragraph(out, StyleRole::HorizontalRule, ctx, ""),
+            Block::PageBreak => {
+                self.paragraph(
+                    out,
+                    &ParaProps::default(),
+                    r#"<w:r><w:br w:type="page"/></w:r>"#,
+                );
+                Ok(())
+            }
+            Block::Toc => self.toc(out),
+            Block::Comment(text) => {
+                let props = ParaProps {
+                    hidden: true,
+                    indent: ctx.indent_for(ctx.role),
+                    ..ParaProps::styled(&self.role(ctx.role)?)
+                };
+                let runs = comment_run(&RunProps::default(), text);
+                self.paragraph(out, &props, &runs);
+                Ok(())
+            }
+            Block::Html(html) => {
+                self.warn("HTM-01", "An HTML block is written as plain text");
+                for line in html_text(html).lines().filter(|l| !l.trim().is_empty()) {
+                    let runs = text_run(&RunProps::default(), line.trim());
+                    self.styled_paragraph(out, ctx.role, ctx, &runs)?;
+                }
+                Ok(())
+            }
+            Block::Math(latex) => {
+                self.warn(
+                    "MTH-02",
+                    "Display math is not converted to a Word equation; its LaTeX is kept as code",
+                );
+                // Every Code Block group has a language entry, so readers pair them in order.
+                self.code_languages.push(Some("latex".to_owned()));
+                self.code_block(out, None, latex, ctx)
+            }
+        }
+    }
+
+    /// A heading in its level's style, wrapped in its bookmark (HDG-01, LNK-01).
+    fn heading(
+        &mut self,
+        out: &mut String,
+        block: &Block,
+        content: &[Inline],
+        ctx: Ctx,
+    ) -> Result<(), Error> {
+        let index = self.heading_index[&std::ptr::from_ref(block)];
+        let entry = &self.headings[index];
+        let role = HEADINGS[usize::from(entry.level - 1)];
+        let bookmark = esc(&entry.bookmark);
+        let id = self.next_bookmark_id;
+        self.next_bookmark_id += 1;
+        let runs = format!(
+            r#"<w:bookmarkStart w:id="{id}" w:name="{bookmark}"/>{}<w:bookmarkEnd w:id="{id}"/>"#,
+            self.inlines(content, &RunProps::default(), ctx)?
+        );
+        self.styled_paragraph(out, role, ctx, &runs)
+    }
+
+    /// One `Code Block` paragraph per line, colored when the language is known
+    /// (COD-01, COD-02, COD-06). Short blocks stay on one page (COD-09).
+    fn code_block(
+        &mut self,
+        out: &mut String,
+        language: Option<&str>,
+        code: &str,
+        ctx: Ctx,
+    ) -> Result<(), Error> {
+        let style = self.role(StyleRole::CodeBlock)?;
+        let theme = match language {
+            Some(_) => self.theme(),
+            None => code::theme(code::DEFAULT_THEME).expect("bundled theme"),
+        };
+        let lines = code::highlight(code, language, theme);
+        let keep_together = lines.len() <= KEEP_TOGETHER_LINES;
+        for (i, tokens) in lines.iter().enumerate() {
+            let props = ParaProps {
+                keep_next: keep_together && i + 1 < lines.len(),
+                indent: ctx.indent_for(StyleRole::CodeBlock),
+                ..ParaProps::styled(&style)
+            };
+            let runs: String = tokens
+                .iter()
+                .map(|token| {
+                    let props = RunProps {
+                        color: token.color.clone(),
+                        bold: token.bold,
+                        italic: token.italic,
+                        ..RunProps::default()
+                    };
+                    text_run(&props, &token.text)
+                })
+                .collect();
+            self.paragraph(out, &props, &runs);
+        }
+        Ok(())
+    }
+
+    /// The profile's code theme, or `InspiredGitHub` with a warning when unknown.
+    fn theme(&mut self) -> &'static Theme {
+        if let Some(theme) = self.theme {
+            return theme;
+        }
+        let name = self
+            .profile
+            .options
+            .code_theme
+            .as_deref()
+            .unwrap_or(code::DEFAULT_THEME);
+        let theme = code::theme(name).unwrap_or_else(|| {
+            self.warn(
+                "COD-11",
+                format!(
+                    "Unknown code theme `{name}`; {} is used",
+                    code::DEFAULT_THEME
+                ),
+            );
+            code::theme(code::DEFAULT_THEME).expect("bundled theme")
+        });
+        self.theme = Some(theme);
+        theme
+    }
+
+    /// A list with its own numbering instance (LST-01…04, LST-06).
+    fn list(&mut self, out: &mut String, list: &List, ctx: Ctx) -> Result<(), Error> {
+        let mut level = ctx.list.map_or(0, |l| l + 1);
+        if level > MAX_LEVEL {
+            level = MAX_LEVEL;
+            if !self.depth_warned {
+                self.depth_warned = true;
+                self.warn(
+                    "LST-03",
+                    "Lists nested deeper than 9 levels are shown at level 9",
+                );
+            }
+        }
+        let (role, ordered, start) = match list.kind {
+            ListKind::Bullet => (StyleRole::ListBullet, false, 1),
+            ListKind::Ordered { start } => (StyleRole::ListNumber, true, start),
+        };
+        let style = self.role(role)?;
+        let num_id = self.numbering.instance(
+            self.package,
+            &style,
+            ordered,
+            level,
+            start,
+            &mut self.warnings,
+        )?;
+        let item_ctx = Ctx {
+            list: Some(level),
+            ..ctx
+        };
+        for item in &list.items {
+            let (first, rest) = match item.content.split_first() {
+                Some((Block::Paragraph(content), rest)) => (Some(content), rest),
+                _ => (None, item.content.as_slice()),
+            };
+            let mut runs = match item.task {
+                Some(true) => text_run(&RunProps::default(), "☑ "),
+                Some(false) => text_run(&RunProps::default(), "☐ "),
+                None => String::new(),
+            };
+            if let Some(content) = first {
+                runs += &self.inlines(content, &RunProps::default(), item_ctx)?;
+            }
+            let props = ParaProps {
+                num: Some((level, num_id)),
+                // Inside a quote, the quote indent adds to the list indent (QUO-02).
+                indent: (ctx.quote > 0).then_some(Indent {
+                    left: item_ctx.indent(),
+                    hanging: HANGING,
+                }),
+                ..ParaProps::styled(&style)
+            };
+            self.paragraph(out, &props, &runs);
+            // Continuation blocks: indented under the item, without a number (LST-04).
+            self.blocks(out, rest, item_ctx)?;
+        }
+        Ok(())
+    }
+
+    /// An alert: a bold label line, then the content, all in the callout style (QUO-03).
+    fn alert(
+        &mut self,
+        out: &mut String,
+        kind: AlertKind,
+        content: &[Block],
+        ctx: Ctx,
+    ) -> Result<(), Error> {
+        let (role, label) = match kind {
+            AlertKind::Note => (StyleRole::CalloutNote, "Note"),
+            AlertKind::Tip => (StyleRole::CalloutTip, "Tip"),
+            AlertKind::Important => (StyleRole::CalloutImportant, "Important"),
+            AlertKind::Warning => (StyleRole::CalloutWarning, "Warning"),
+            AlertKind::Caution => (StyleRole::CalloutCaution, "Caution"),
+        };
+        let bold = RunProps {
+            bold: true,
+            ..RunProps::default()
+        };
+        self.styled_paragraph(out, role, ctx, &text_run(&bold, label))?;
+        self.blocks(out, content, Ctx { role, ..ctx })
+    }
+
+    /// A table in the profile table style, full text width, with a repeating
+    /// header row and aligned columns (TBL-05…07).
+    fn table(&mut self, out: &mut String, table: &Table, ctx: Ctx) -> Result<(), Error> {
+        let table_style = self.role(StyleRole::Table)?;
+        let cell_style = self.role(StyleRole::TableText)?;
+        let columns = table
+            .rows
+            .iter()
+            .map(Vec::len)
+            .chain([table.alignments.len(), table.header.len(), 1])
+            .max()
+            .unwrap_or(1);
+        let indent = ctx.indent();
+        let width = self.text_width.saturating_sub(indent);
+        let column_width = width / columns as u32;
+        // An indented table keeps its right edge on the margin.
+        let size = if indent > 0 {
+            format!(
+                r#"<w:tblW w:w="{width}" w:type="dxa"/><w:tblInd w:w="{indent}" w:type="dxa"/>"#
+            )
+        } else {
+            r#"<w:tblW w:w="5000" w:type="pct"/>"#.to_owned()
+        };
+        *out += &format!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{size}<w:tblLayout w:type="autofit"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
+            esc(&table_style)
+        );
+        for _ in 0..columns {
+            *out += &format!(r#"<w:gridCol w:w="{column_width}"/>"#);
+        }
+        *out += "</w:tblGrid>";
+        let cell_ctx = Ctx {
+            role: StyleRole::TableText,
+            quote: 0,
+            list: None,
+            ..ctx
+        };
+        let rows =
+            std::iter::once((&table.header, true)).chain(table.rows.iter().map(|r| (r, false)));
+        for (cells, header) in rows {
+            *out += "<w:tr>";
+            if header {
+                *out += "<w:trPr><w:tblHeader/></w:trPr>";
+            }
+            for column in 0..columns {
+                *out += &format!(
+                    r#"<w:tc><w:tcPr><w:tcW w:w="{column_width}" w:type="dxa"/></w:tcPr>"#
+                );
+                let runs = match cells.get(column) {
+                    Some(cell) => self.inlines(cell, &RunProps::default(), cell_ctx)?,
+                    None => String::new(),
+                };
+                let align = match table.alignments.get(column) {
+                    Some(Alignment::Left) => Some("left"),
+                    Some(Alignment::Center) => Some("center"),
+                    Some(Alignment::Right) => Some("right"),
+                    _ => None,
+                };
+                let props = ParaProps {
+                    align,
+                    ..ParaProps::styled(&cell_style)
+                };
+                self.paragraph(out, &props, &runs);
+                *out += "</w:tc>";
+            }
+            *out += "</w:tr>";
+        }
+        *out += "</w:tbl>";
+        Ok(())
+    }
+
+    /// A TOC field listing the document headings, entries pre-filled (FLD-01).
+    fn toc(&mut self, out: &mut String) -> Result<(), Error> {
+        let styles = (1..=TOC_DEPTH)
+            .map(|level| self.style(StyleKey::Toc(level)).map(Some))
+            .collect::<Result<Vec<_>, _>>()?;
+        let instruction = format!(r#"TOC \o "1-{TOC_DEPTH}" \h \z \u"#);
+        *out += &toc_paragraphs(
+            &self.headings,
+            TOC_DEPTH,
+            &styles,
+            self.text_width,
+            Some(&instruction),
+        );
+        Ok(())
+    }
+
+    fn inlines(&mut self, inlines: &[Inline], props: &RunProps, ctx: Ctx) -> Result<String, Error> {
+        let mut out = String::new();
+        for inline in inlines {
+            self.inline(&mut out, inline, props, ctx)?;
+        }
+        Ok(out)
+    }
+
+    /// Writes one inline; nested formatting adds to `props`, so runs come out flat (INL-01).
+    fn inline(
+        &mut self,
+        out: &mut String,
+        inline: &Inline,
+        props: &RunProps,
+        ctx: Ctx,
+    ) -> Result<(), Error> {
+        let nested = |change: fn(&mut RunProps)| {
+            let mut props = props.clone();
+            change(&mut props);
+            props
+        };
+        match inline {
+            Inline::Text(text) => *out += &text_run(props, text),
+            Inline::Emphasis(content) => {
+                *out += &self.inlines(content, &nested(|p| p.italic = true), ctx)?;
+            }
+            Inline::Strong(content) => {
+                *out += &self.inlines(content, &nested(|p| p.bold = true), ctx)?;
+            }
+            Inline::Strikethrough(content) => {
+                *out += &self.inlines(content, &nested(|p| p.strike = true), ctx)?;
+            }
+            Inline::Underline(content) => {
+                *out += &self.inlines(content, &nested(|p| p.underline = true), ctx)?;
+            }
+            Inline::Subscript(content) => {
+                let props = nested(|p| p.vert_align = Some("subscript"));
+                *out += &self.inlines(content, &props, ctx)?;
+            }
+            Inline::Superscript(content) => {
+                let props = nested(|p| p.vert_align = Some("superscript"));
+                *out += &self.inlines(content, &props, ctx)?;
+            }
+            Inline::Code(code) => *out += &self.code_run(props, code)?,
+            Inline::Link {
+                url,
+                title,
+                content,
+            } => self.link(out, url, title.as_deref(), content, props, ctx)?,
+            Inline::Image { src, alt, title } => {
+                *out += &self.image(src, alt, title.as_deref(), props, ctx)?;
+            }
+            Inline::Footnote(content) => self.footnote(out, content, props, ctx)?,
+            Inline::LineBreak => *out += &run(props, "<w:br/>"),
+            Inline::Comment(text) => *out += &comment_run(props, text),
+            Inline::Math(latex) => {
+                self.warn(
+                    "MTH-02",
+                    "Inline math is not converted to a Word equation; its LaTeX is kept as code",
+                );
+                *out += &self.code_run(props, latex)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Inline code in the `Code Char` style (INL-07, INL-08).
+    fn code_run(&mut self, props: &RunProps, code: &str) -> Result<String, Error> {
+        let props = RunProps {
+            style: Some(self.role(StyleRole::CodeChar)?),
+            ..props.clone()
+        };
+        Ok(text_run(&props, code))
+    }
+
+    /// A hyperlink: `#slug` to a heading bookmark, anything else through an
+    /// external relationship (LNK-01, LNK-08).
+    fn link(
+        &mut self,
+        out: &mut String,
+        url: &str,
+        title: Option<&str>,
+        content: &[Inline],
+        props: &RunProps,
+        ctx: Ctx,
+    ) -> Result<(), Error> {
+        let link_props = RunProps {
+            style: Some(self.role(StyleRole::Hyperlink)?),
+            ..props.clone()
+        };
+        let runs = self.inlines(content, &link_props, ctx)?;
+        let target = if let Some(slug) = url.strip_prefix('#') {
+            let anchor = match self.bookmark_for(slug) {
+                Some(bookmark) => bookmark,
+                None => {
+                    self.warn(
+                        "LNK-01",
+                        format!(
+                            "Link `{url}` matches no heading; the link is kept but leads nowhere"
+                        ),
+                    );
+                    slug.to_owned()
+                }
+            };
+            format!(r#"w:anchor="{}""#, esc(&anchor))
+        } else {
+            if is_relative_md_link(url) {
+                self.warn(
+                    "LNK-08",
+                    format!("Link `{url}` points to another Markdown file; it is kept as a relative link"),
+                );
+            }
+            let rid = self.hyperlink_relationship(ctx.part, url)?;
+            format!(r#"r:id="{rid}" xmlns:r="{REL_BASE}""#)
+        };
+        let tooltip = title
+            .map(|t| format!(r#" w:tooltip="{}""#, esc(t)))
+            .unwrap_or_default();
+        *out += &format!(r#"<w:hyperlink {target}{tooltip} w:history="1">{runs}</w:hyperlink>"#);
+        Ok(())
+    }
+
+    /// Bookmark of the heading with this slug, as written or percent-encoded.
+    fn bookmark_for(&self, slug: &str) -> Option<String> {
+        let decoded = percent_decode_str(slug).decode_utf8_lossy();
+        self.bookmarks
+            .iter()
+            .find(|b| b.slug == slug || b.slug == decoded)
+            .map(|b| b.name.clone())
+    }
+
+    fn hyperlink_relationship(&mut self, part: Part, url: &str) -> Result<String, Error> {
+        let key = (part, url.to_owned());
+        if let Some(rid) = self.hyperlinks.get(&key) {
+            return Ok(rid.clone());
+        }
+        let source = self.part_name(part);
+        let rid = self
+            .package
+            .add_external_relationship(&source, REL_HYPERLINK, url)?;
+        self.hyperlinks.insert(key, rid.clone());
+        Ok(rid)
+    }
+
+    fn part_name(&self, part: Part) -> String {
+        match (part, &self.footnotes) {
+            (Part::Footnotes, Some(footnotes)) => footnotes.part.clone(),
+            _ => self.main.clone(),
+        }
+    }
+
+    /// An inline picture, embedded once per part (IMG-07). An image that cannot
+    /// be embedded leaves its alt text.
+    fn image(
+        &mut self,
+        src: &str,
+        alt: &str,
+        title: Option<&str>,
+        props: &RunProps,
+        ctx: Ctx,
+    ) -> Result<String, Error> {
+        let Some(picture) = image::load(src, self.base_dir, &mut self.warnings) else {
+            return Ok(text_run(props, alt));
+        };
+        let embedded = picture.svg.as_deref().unwrap_or(&picture.raster);
+        let hash = format!("{:x}", Sha256::digest(embedded));
+        if !self.image_entries.iter().any(|e| e.hash == hash) {
+            self.image_entries.push(ImageEntry {
+                hash: hash.clone(),
+                path: src.to_owned(),
+                alt: alt.to_owned(),
+            });
+        }
+        let key = (ctx.part, hash.clone());
+        let (raster_rid, svg_rid) = match self.images.get(&key) {
+            Some(rids) => rids.clone(),
+            None => {
+                let stem = format!("word/media/formwork-{}", &hash[..16]);
+                let raster_name = format!("{stem}.{}", picture.ext);
+                let raster_rid = self.embed(ctx.part, &raster_name, &picture.raster)?;
+                let svg_rid = match &picture.svg {
+                    Some(svg) => Some(self.embed(ctx.part, &format!("{stem}.svg"), svg)?),
+                    None => None,
+                };
+                self.images
+                    .insert(key, (raster_rid.clone(), svg_rid.clone()));
+                (raster_rid, svg_rid)
+            }
+        };
+        let max_width = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
+        let id = self.next_drawing_id;
+        self.next_drawing_id += 1;
+        let drawing = Drawing {
+            raster_rid: &raster_rid,
+            svg_rid: svg_rid.as_deref(),
+            extent: image::extent(&picture, max_width),
+            id,
+            alt,
+            title,
+        };
+        Ok(run(props, &drawing.xml()))
+    }
+
+    /// Adds the media part `name`, or links to it when another part already
+    /// embedded it. Returns the relationship id.
+    fn embed(&mut self, part: Part, name: &str, data: &[u8]) -> Result<String, Error> {
+        let source = self.part_name(part);
+        if self.package.part(name).is_some() {
+            return self.package.link_part(&source, REL_IMAGE, name);
+        }
+        let ext = name.rsplit('.').next().unwrap_or_default();
+        self.package.add_part(
+            name,
+            image::content_type(ext),
+            &source,
+            REL_IMAGE,
+            data.to_vec(),
+        )
+    }
+
+    /// A Word footnote. A footnote inside a footnote cannot exist in Word: its
+    /// text is written in parentheses instead (FTN-01).
+    fn footnote(
+        &mut self,
+        out: &mut String,
+        content: &[Block],
+        props: &RunProps,
+        ctx: Ctx,
+    ) -> Result<(), Error> {
+        if ctx.part == Part::Footnotes {
+            self.warn(
+                "FTN-01",
+                "A footnote inside a footnote is written in parentheses",
+            );
+            *out += &text_run(props, &format!(" ({})", blocks_text(content)));
+            return Ok(());
+        }
+        let reference_style = esc(&self.style(StyleKey::FootnoteReference)?);
+        let id = self.next_footnote_id()?;
+        self.pending_runs = Some(format!(
+            r#"<w:r><w:rPr><w:rStyle w:val="{reference_style}"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#
+        ));
+        let footnote_ctx = Ctx {
+            part: Part::Footnotes,
+            role: StyleRole::FootnoteText,
+            quote: 0,
+            list: None,
+        };
+        let mut xml = String::new();
+        self.blocks(&mut xml, content, footnote_ctx)?;
+        if self.pending_runs.is_some() {
+            // No paragraph took the footnote number: give it one.
+            self.styled_paragraph(&mut xml, StyleRole::FootnoteText, footnote_ctx, "")?;
+        }
+        let part = self.part_name(Part::Footnotes);
+        self.package.append_to_part(
+            &part,
+            &format!(r#"<w:footnote w:id="{id}">{xml}</w:footnote>"#),
+        )?;
+        *out += &format!(
+            r#"<w:r><w:rPr><w:rStyle w:val="{reference_style}"/></w:rPr><w:footnoteReference w:id="{id}"/></w:r>"#
+        );
+        Ok(())
+    }
+
+    /// The next footnote id, creating the footnotes part when the template has none.
+    fn next_footnote_id(&mut self) -> Result<u32, Error> {
+        if self.footnotes.is_none() {
+            let part = match self.package.main_related(REL_FOOTNOTES)? {
+                Some(part) => part,
+                None => {
+                    self.package.add_part(
+                        FOOTNOTES_PART,
+                        FOOTNOTES_CONTENT_TYPE,
+                        &self.main,
+                        REL_FOOTNOTES,
+                        FOOTNOTES_XML.as_bytes().to_vec(),
+                    )?;
+                    FOOTNOTES_PART.to_owned()
+                }
+            };
+            let xml = self.package.part_str(&part).unwrap_or_default();
+            let next_id = max_attr_value(xml, r#"w:id=""#) + 1;
+            self.footnotes = Some(Footnotes { part, next_id });
+        }
+        let footnotes = self.footnotes.as_mut().expect("footnotes part just set");
+        let id = footnotes.next_id;
+        footnotes.next_id += 1;
+        Ok(id)
+    }
+}
+
+/// Calls `f` on every block, nested ones and footnote content included, in document order.
+fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
+    for block in blocks {
+        f(block);
+        match block {
+            Block::Heading { content, .. } | Block::Paragraph(content) => visit_inlines(content, f),
+            Block::List(list) => {
+                for item in &list.items {
+                    visit_blocks(&item.content, f);
+                }
+            }
+            Block::Quote(content) | Block::Alert { content, .. } => visit_blocks(content, f),
+            Block::Table(table) => {
+                for cell in table.header.iter().chain(table.rows.iter().flatten()) {
+                    visit_inlines(cell, f);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block)) {
+    for inline in inlines {
+        match inline {
+            Inline::Footnote(content) => visit_blocks(content, f),
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => visit_inlines(content, f),
+            _ => {}
+        }
+    }
+}
+
+/// Displayed text of inlines, as GitHub reads it for slugs: no footnotes,
+/// comments or image alt text.
+fn plain_text(inlines: &[Inline]) -> String {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::Text(text) | Inline::Code(text) | Inline::Math(text) => text.clone(),
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => plain_text(content),
+            Inline::LineBreak => " ".to_owned(),
+            Inline::Image { .. } | Inline::Footnote(_) | Inline::Comment(_) => String::new(),
+        })
+        .collect()
+}
+
+/// Text of blocks joined with spaces, for a footnote flattened into a footnote (FTN-01).
+fn blocks_text(blocks: &[Block]) -> String {
+    let parts: Vec<String> = blocks
+        .iter()
+        .map(|block| match block {
+            Block::Heading { content, .. } | Block::Paragraph(content) => plain_text(content),
+            Block::CodeBlock { code: text, .. } | Block::Math(text) => text.clone(),
+            Block::Html(html) => html_text(html),
+            Block::List(list) => {
+                let items: Vec<String> =
+                    list.items.iter().map(|i| blocks_text(&i.content)).collect();
+                items.join(" ")
+            }
+            Block::Quote(content) | Block::Alert { content, .. } => blocks_text(content),
+            Block::Table(table) => {
+                let cells: Vec<String> = table
+                    .header
+                    .iter()
+                    .chain(table.rows.iter().flatten())
+                    .map(|cell| plain_text(cell))
+                    .collect();
+                cells.join(" ")
+            }
+            Block::ThematicBreak | Block::PageBreak | Block::Toc | Block::Comment(_) => {
+                String::new()
+            }
+        })
+        .filter(|text| !text.is_empty())
+        .collect();
+    parts.join(" ")
+}
+
+/// Hidden run holding an HTML comment with its delimiters, restored on return (HTM-02).
+fn comment_run(props: &RunProps, text: &str) -> String {
+    let hidden = RunProps {
+        hidden: true,
+        ..props.clone()
+    };
+    text_run(&hidden, &format!("<!--{text}-->"))
+}
+
+/// Text content of HTML: tags removed, entities decoded when they are XML ones (HTM-01).
+fn html_text(html: &str) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    match unescape(&text) {
+        Ok(decoded) => decoded.into_owned(),
+        Err(_) => text,
+    }
 }
