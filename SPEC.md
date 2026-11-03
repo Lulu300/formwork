@@ -132,6 +132,7 @@ options:
   date_format: "dd/MM/yyyy"
   code_theme: "InspiredGitHub"
   pdf_engine: auto           # auto | word | libreoffice | typst
+  styles_from_samples: true  # styles take the look of the template samples (TPL-16)
 ```
 
 Target syntax:
@@ -296,10 +297,11 @@ Rules:
 **Detection** (`formwork inspect template.docx`), most reliable first:
 1. Content controls (tag, title, placeholder text)
 2. Document properties, and the fields that display them
-3. Placeholder text: `{{key}}`, `[Text in brackets]`, `XXX`, `TITRE`/`TITLE`, `x.yz`, `JJ/MM/AAAA`, `MM/AA`, `Prénom NOM`, in body, headers and footers
+3. Placeholder text: `{{key}}`, `[Text in brackets]`, `XXX`, `TITRE`/`TITLE`, `x.yz`, `JJ/MM/AAAA`, `MM/AA`, `Prénom NOM`, in body, headers and footers. A name placeholder includes a following `et rôle`, `et fonction`, `et titre`, `and role`, `and title` or `and position`. The key comes from the label on the same line, else the cell on the left. A placeholder that fills its table cell takes the cell above it in the same grid column instead, when that cell has text, does not span the table, and its row has no placeholder (signature columns). A name without a label gets the key `name`
 4. Checkbox groups: `[ ]` / `[X]` or checkbox content controls next to a label
 5. Version table: a header row that looks like version / date / author / changes, in English or French, alone or inside a larger table. Sample rows below it give the row formatting and are removed
 6. Body start: a body marker, else the TOC, else the first heading
+7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
 
 Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
 

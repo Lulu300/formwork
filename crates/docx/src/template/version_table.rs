@@ -5,7 +5,7 @@ use formwork_core::front_matter::{FrontMatter, HistoryEntry, format_date};
 use formwork_core::profile::{HistoryColumn, HistoryOrder, VersionTable};
 use formwork_core::{Error, Profile, Warning};
 
-use super::xml::{Element, cell_with_text, parse, splice};
+use super::xml::{Element, cell_with_text, collapse, loosen_row_height, parse, splice};
 
 /// A header row and the rows below it, up to the end of its table.
 pub(crate) struct Located<'a> {
@@ -39,10 +39,7 @@ pub(crate) fn locate<'a>(
 /// The text of each cell of a row, whitespace collapsed.
 pub(crate) fn cell_texts(row: &Element, xml: &str) -> Vec<String> {
     row.children_named("w:tc")
-        .map(|cell| {
-            let text = cell.plain_text(xml);
-            text.split_whitespace().collect::<Vec<_>>().join(" ")
-        })
+        .map(|cell| collapse(&cell.plain_text(xml)))
         .collect()
 }
 
@@ -130,11 +127,23 @@ pub(crate) fn fill(
 }
 
 /// A copy of `row` whose cells hold `values`, in order; extra cells are left empty.
+/// An `exact` row height becomes `atLeast` (TPL-17).
 fn row_with_values(row: &Element, xml: &str, values: &[String]) -> String {
+    let loosened = loosen_row_height(row, xml);
     let properties: String = ["w:tblPrEx", "w:trPr"]
         .iter()
         .filter_map(|name| row.child(name))
-        .map(|e| e.raw(xml))
+        .map(|e| {
+            let edits = loosened
+                .iter()
+                .filter(|(range, _)| e.span.contains(&range.start))
+                .map(|(range, text)| {
+                    let start = range.start - e.span.start;
+                    (start..start + range.len(), text.clone())
+                })
+                .collect();
+            splice(e.raw(xml), edits)
+        })
         .collect();
     let cells: String = row
         .children_named("w:tc")

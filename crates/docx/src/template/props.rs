@@ -275,10 +275,9 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
 
 /// Sets the default proofing language in the document defaults of the styles part (TPL-14).
 pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Error> {
-    let Some(part) = package.main_related(REL_STYLES)? else {
+    let Some((part, xml)) = related_part(package, REL_STYLES)? else {
         return Ok(());
     };
-    let xml = text_part(package, &part)?;
     let root = parse(&xml)?;
     let Some(styles) = root.child("w:styles") else {
         return Ok(());
@@ -367,6 +366,18 @@ fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
     } else {
         (parent.inner.clone(), content.to_owned())
     }
+}
+
+/// The part related to the main document by `rel_type`: its name and text, if any.
+pub(crate) fn related_part(
+    package: &Package,
+    rel_type: &str,
+) -> Result<Option<(String, String)>, Error> {
+    let Some(part) = package.main_related(rel_type)? else {
+        return Ok(None);
+    };
+    let xml = text_part(package, &part)?;
+    Ok(Some((part, xml)))
 }
 
 /// A part as owned text.

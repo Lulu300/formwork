@@ -1,9 +1,13 @@
-//! The template table of contents: where it is, and its entries rebuilt from the headings (TPL-10).
+//! The template table of contents: where it is, and its entries rebuilt from the headings
+//! with their numbers (TPL-10, TPL-16).
+
+use std::collections::HashMap;
 
 use formwork_core::{Error, Warning};
 
-use super::xml::{Element, Field, field_kind, fields, parse, splice};
-use crate::package::Package;
+use super::props::related_part;
+use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
+use crate::package::{Package, REL_NUMBERING, REL_STYLES};
 use crate::write::{TocEntry, toc_entries_xml};
 
 /// The first TOC field of a part.
@@ -11,6 +15,17 @@ pub(crate) fn find<'a>(root: &'a Element, xml: &str) -> Option<Field<'a>> {
     fields(root, xml)
         .into_iter()
         .find(|f| field_kind(&f.instr).0 == "TOC")
+}
+
+/// The first TOC field of a part, with the paragraphs where it begins and ends.
+pub(crate) fn locate<'a>(
+    root: &'a Element,
+    xml: &str,
+) -> Option<(Field<'a>, &'a Element, &'a Element)> {
+    let field = find(root, xml)?;
+    let first = root.enclosing("w:p", field.begin.span.start)?;
+    let last = root.enclosing("w:p", field.end.span.start)?;
+    Some((field, first, last))
 }
 
 /// Index of the body child that holds the TOC: a `Table of Contents` content control,
@@ -51,13 +66,7 @@ pub(crate) fn rebuild(
     warnings: &mut Vec<Warning>,
 ) -> Result<Option<String>, Error> {
     let root = parse(xml)?;
-    let Some(field) = find(&root, xml) else {
-        return Ok(None);
-    };
-    let (Some(first), Some(last)) = (
-        root.enclosing("w:p", field.begin.span.start),
-        root.enclosing("w:p", field.end.span.start),
-    ) else {
+    let Some((field, first, last)) = locate(&root, xml) else {
         return Ok(None);
     };
     let code_end = field.separate.map_or(field.end.span.start, |s| s.span.end);
@@ -97,9 +106,171 @@ pub(crate) fn rebuild(
     Ok(Some(splice(xml, vec![(range, toc)])))
 }
 
+/// One level of a list definition (`w:lvl`).
+struct Level {
+    start: u32,
+    format: String,
+    text: String,
+    /// `w:isLgl`: every counter shows as a decimal number.
+    legal: bool,
+}
+
+/// The number Word shows before each heading whose style is numbered, as after an update
+/// of the TOC (TPL-16). `None` for an unnumbered heading, or one whose number uses
+/// another format than decimal counters: a TOC update fills it.
+pub(crate) fn heading_numbers(
+    package: &Package,
+    headings: &[TocEntry],
+) -> Result<Vec<Option<String>>, Error> {
+    let mut numbers = vec![None; headings.len()];
+    let (Some((_, styles_xml)), Some((_, numbering_xml))) = (
+        related_part(package, REL_STYLES)?,
+        related_part(package, REL_NUMBERING)?,
+    ) else {
+        return Ok(numbers);
+    };
+    let styles = parse(&styles_xml)?;
+    let numbering = parse(&numbering_xml)?;
+    // Per heading level: its list (abstract numbering id), levels and level index.
+    let mut lists = Vec::new();
+    for level in 1..=9 {
+        let id = package.find_style_id(&format!("heading {level}"))?;
+        lists.push(
+            id.and_then(|id| style_list(&styles, &styles_xml, &numbering, &numbering_xml, &id)),
+        );
+    }
+    let mut counters: HashMap<String, [Option<u32>; 9]> = HashMap::new();
+    for (heading, number) in headings.iter().zip(&mut numbers) {
+        let Some((list, levels, ilvl)) = usize::from(heading.level)
+            .checked_sub(1)
+            .and_then(|i| lists.get(i)?.as_ref())
+        else {
+            continue;
+        };
+        let counts = counters.entry(list.clone()).or_default();
+        let Some(level) = levels.get(*ilvl).and_then(Option::as_ref) else {
+            continue;
+        };
+        counts[*ilvl] = Some(counts[*ilvl].map_or(level.start, |n| n + 1));
+        counts[*ilvl + 1..].fill(None);
+        *number = format_number(levels, counts, level);
+    }
+    Ok(numbers)
+}
+
+/// The list of a paragraph style numbered by its `w:numPr`: the abstract numbering id,
+/// its levels by index, and the style's level index.
+fn style_list(
+    styles: &Element,
+    styles_xml: &str,
+    numbering: &Element,
+    numbering_xml: &str,
+    style_id: &str,
+) -> Option<(String, Vec<Option<Level>>, usize)> {
+    let num_pr = styles
+        .child("w:styles")?
+        .children_named("w:style")
+        .find(|s| s.attr(styles_xml, "w:styleId").as_deref() == Some(style_id))?
+        .child("w:pPr")?
+        .child("w:numPr")?;
+    let num_id = num_pr.child_val(styles_xml, "w:numId")?;
+    let ilvl: usize = num_pr
+        .child_val(styles_xml, "w:ilvl")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let list = numbering_instance(numbering, numbering_xml, &num_id)?
+        .child_val(numbering_xml, "w:abstractNumId")?;
+    let definition = numbering
+        .child("w:numbering")?
+        .children_named("w:abstractNum")
+        .find(|a| a.attr(numbering_xml, "w:abstractNumId").as_deref() == Some(&list))?;
+    let mut levels: Vec<Option<Level>> = (0..9).map(|_| None).collect();
+    for lvl in definition.children_named("w:lvl") {
+        let Some(index) = lvl
+            .attr(numbering_xml, "w:ilvl")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|i| *i < 9)
+        else {
+            continue;
+        };
+        let val = |name: &str| lvl.child_val(numbering_xml, name);
+        levels[index] = Some(Level {
+            start: val("w:start").and_then(|v| v.parse().ok()).unwrap_or(0),
+            format: val("w:numFmt").unwrap_or_else(|| "decimal".into()),
+            text: val("w:lvlText").unwrap_or_default(),
+            legal: lvl.child("w:isLgl").is_some(),
+        });
+    }
+    (ilvl < 9).then_some((list, levels, ilvl))
+}
+
+/// The `w:lvlText` of `level` with each `%n` replaced by counter `n`, when every counter
+/// it shows is decimal, or `level` is legal (`w:isLgl`) and shows them all as decimal.
+fn format_number(
+    levels: &[Option<Level>],
+    counts: &[Option<u32>; 9],
+    level: &Level,
+) -> Option<String> {
+    if !(level.legal || level.format == "decimal") || level.text.is_empty() {
+        return None;
+    }
+    let mut text = level.text.clone();
+    for (n, shown) in levels.iter().enumerate() {
+        let placeholder = format!("%{}", n + 1);
+        if !text.contains(&placeholder) {
+            continue;
+        }
+        let shown = shown.as_ref()?;
+        if !(level.legal || shown.format == "decimal") {
+            return None;
+        }
+        let count = counts[n].unwrap_or(shown.start);
+        text = text.replace(&placeholder, &count.to_string());
+    }
+    Some(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tpl_16_numbers_are_left_out_unless_counters_are_decimal() {
+        let level = |format: &str, text: &str, legal| Level {
+            start: 1,
+            format: format.into(),
+            text: text.into(),
+            legal,
+        };
+        let levels = vec![
+            Some(level("upperRoman", "%1.", false)),
+            Some(level("decimal", "%1.%2.", false)),
+            Some(level("lowerLetter", "%1.%2.%3", true)),
+        ];
+        let counts = [
+            Some(2),
+            Some(3),
+            Some(1),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ];
+        let format = |l: &Level| format_number(&levels, &counts, l);
+        assert_eq!(format(levels[0].as_ref().unwrap()), None);
+        assert_eq!(format(levels[1].as_ref().unwrap()), None);
+        assert_eq!(
+            format(&level("decimal", "%1.%2.", true)).as_deref(),
+            Some("2.3.")
+        );
+        // `isLgl` shows the current level as decimal too.
+        assert_eq!(
+            format(levels[2].as_ref().unwrap()).as_deref(),
+            Some("2.3.1")
+        );
+    }
 
     #[test]
     fn depth_comes_from_the_outline_switch() {

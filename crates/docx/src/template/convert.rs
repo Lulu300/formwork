@@ -6,9 +6,12 @@ use std::time::SystemTime;
 use formwork_core::front_matter;
 use formwork_core::metadata::ProfileRef;
 use formwork_core::profile::FirstH1;
-use formwork_core::{EmbeddedMetadata, Error, FrontMatter, Output, ProfilePackage, Warning};
+use formwork_core::{
+    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
+};
 
 use super::fill::{self, Context};
+use super::learn::learn_styles;
 use super::props::text_part;
 use super::{BODY_BOOKMARK, body_range, locate_body, toc, xml};
 use crate::markdown::has_manual_number;
@@ -29,12 +32,16 @@ pub(crate) fn markdown_to_docx(
     allow_missing: bool,
     now: SystemTime,
 ) -> Result<Output<Vec<u8>>, Error> {
-    let profile = &package.profile;
     let Output {
         value: (parsed, source),
         mut warnings,
     } = front_matter::parse(markdown)?;
-    let options = profile.options.with_overrides(&parsed.formwork);
+    // Options set in the front matter win over the profile, for every step.
+    let profile = &Profile {
+        options: package.profile.options.with_overrides(&parsed.formwork),
+        ..package.profile.clone()
+    };
+    let options = &profile.options;
     let mut fm = with_explicit(&parsed, values);
 
     let Output {
@@ -51,12 +58,14 @@ pub(crate) fn markdown_to_docx(
 
     let mut docx = Package::open(&package.template)?;
     let main = docx.main_document()?;
-    let template = docx
-        .part_str(&main)
-        .ok_or_else(|| Error::Docx(format!("{main} is missing")))?;
-    let located = locate_body(template, profile.body.start)?;
+    let template = text_part(&docx, &main)?;
+    let located = locate_body(&template, profile.body.start)?;
     warnings.extend(located.warnings);
     let range = located.value;
+    if options.styles_from_samples != Some(false) {
+        // Conversion stays silent: `inspect` reports what learning changes (TPL-16).
+        learn_styles(&mut docx, &template, &range)?;
+    }
     let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
 

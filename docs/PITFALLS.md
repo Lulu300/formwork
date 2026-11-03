@@ -207,6 +207,8 @@ Found in a real company template (`samples/`).
 | TPL-13 | ⇄ | Custom XML parts from SharePoint (content type schema). | Keep them untouched. Add ours next to them. |
 | TPL-14 | → | Template proofing language differs from the content (`en-US` vs French text). | Set the language from `lang` in the document defaults. |
 | TPL-15 | → | Template tables use direct formatting, no table style. Lists have no `List Bullet` / `List Number` styles. | Profile `styles` picks the table style and list numbering. Missing styles come from Formwork defaults. |
+| TPL-16 | → | The template's look comes from direct formatting on its sample paragraphs (fonts, colors, heading numbers), not from its styles. Generated headings come out unnumbered, in the wrong font. | Option `styles_from_samples` (default on): in the output, the first sample paragraph with text of each style, in the replaced body or the TOC entries, gives its direct paragraph and run properties to that style. A numbering is kept only if its `numId` exists, and never goes to the default paragraph style. TOC entries show the heading numbers when their counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names the styles it changes. |
+| TPL-17 | → | Field and version rows have an `exact` height: a value on two lines touches the border. | Rows where Formwork writes a field value or a version row change from `exact` to `atLeast`, same value. Other rows keep their height. |
 
 ## HTM · Raw HTML
 
