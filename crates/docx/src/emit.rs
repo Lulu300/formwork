@@ -846,21 +846,7 @@ fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> b
         }
         ']' => chars[index].in_link,
         '!' => next == Some('['),
-        // GFM autolinks: `http://`, `www.` and e-mail addresses.
-        ':' => {
-            let letters = chars[..index]
-                .iter()
-                .rev()
-                .take_while(|x| x.c.is_ascii_alphabetic())
-                .count();
-            let scheme: String = chars[index - letters..index].iter().map(|x| x.c).collect();
-            next == Some('/')
-                && at(index + 2) == Some('/')
-                && ["http", "https", "ftp"]
-                    .iter()
-                    .any(|s| scheme.eq_ignore_ascii_case(s))
-        }
-        '.' => index >= 3 && chars[index - 3..index].iter().all(|x| x.c == 'w'),
+        // A GFM e-mail autolink. Web addresses stay readable (LNK-09).
         '@' => {
             previous.is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '+' | '-' | '_'))
                 && next.is_some_and(char::is_alphanumeric)
@@ -988,7 +974,80 @@ fn reparses_to(
         }
         _ => return false,
     };
-    comparable(parsed) == comparable(expected)
+    reads_as(&comparable(parsed), &comparable(expected))
+}
+
+/// Whether `parsed` equals `expected`, except that a web address in the expected
+/// text may read back as an autolink (LNK-09). Both sides come from `comparable`.
+fn reads_as(parsed: &[Inline], expected: &[Inline]) -> bool {
+    let mut parsed = parsed.iter();
+    for inline in expected {
+        if let Inline::Text(text) = inline {
+            // The text may read back split around autolinks.
+            let mut rest = text.as_str();
+            while !rest.is_empty() {
+                let piece = match parsed.next() {
+                    Some(Inline::Text(piece)) => Some(piece.as_str()),
+                    Some(other) => autolink_text(other),
+                    None => None,
+                };
+                match piece.and_then(|piece| rest.strip_prefix(piece)) {
+                    Some(remainder) => rest = remainder,
+                    None => return false,
+                }
+            }
+            continue;
+        }
+        let Some(actual) = parsed.next() else {
+            return false;
+        };
+        let same = match (actual, inline) {
+            (
+                Inline::Link {
+                    url,
+                    title,
+                    content,
+                },
+                Inline::Link {
+                    url: expected_url,
+                    title: expected_title,
+                    content: expected_content,
+                },
+            ) => {
+                url == expected_url
+                    && title == expected_title
+                    && reads_as(content, expected_content)
+            }
+            _ => match (format_of(actual), format_of(inline)) {
+                (Some((format, children)), Some((expected_format, expected_children))) => {
+                    format == expected_format && reads_as(children, expected_children)
+                }
+                _ => actual == inline,
+            },
+        };
+        if !same {
+            return false;
+        }
+    }
+    parsed.next().is_none()
+}
+
+/// The text of a link that GFM makes from a bare web address: `https://…` links
+/// to itself, `www.…` links to `http://www.…`.
+fn autolink_text(inline: &Inline) -> Option<&str> {
+    let Inline::Link {
+        url,
+        title: None,
+        content,
+    } = inline
+    else {
+        return None;
+    };
+    let [Inline::Text(text)] = content.as_slice() else {
+        return None;
+    };
+    let www = text.starts_with("www.") && url.strip_prefix("http://") == Some(text.as_str());
+    (url == text || www).then_some(text.as_str())
 }
 
 /// Inlines reduced to what a re-parse can compare: footnotes without their
@@ -1189,12 +1248,31 @@ mod tests {
     }
 
     #[test]
-    fn txt_01_plain_urls_and_emails_stay_text() {
-        let text = "see http://x.com, www.y.org or me@z.fr";
-        assert_eq!(
-            para(vec![t(text)]),
-            "see http\\://x.com, www\\.y.org or me\\@z.fr\n"
-        );
+    fn txt_01_plain_emails_stay_text() {
+        assert_eq!(para(vec![t("write to me@z.fr")]), "write to me\\@z.fr\n");
+    }
+
+    #[test]
+    fn lnk_09_plain_urls_stay_readable() {
+        let text = "see https://example.fr and www.example.fr.";
+        assert_eq!(para(vec![t(text)]), format!("{text}\n"));
+        let heading = Block::Heading {
+            level: 1,
+            content: vec![t(text)],
+        };
+        assert_eq!(md(vec![heading]), format!("# {text}\n"));
+        let table = cell_table(vec![t(text)]);
+        assert_eq!(md(vec![table]), format!("| h |\n| --- |\n| {text} |\n"));
+    }
+
+    #[test]
+    fn lnk_09_lost_link_still_falls_back() {
+        // Glued to a letter, a bare URL would read back as text.
+        let inlines = vec![
+            t("x"),
+            link("https://e.com", None, vec![t("https://e.com")]),
+        ];
+        assert_eq!(para(inlines), "x<https://e.com>\n");
     }
 
     #[test]
@@ -1556,6 +1634,18 @@ mod tests {
             .collect()
     }
 
+    /// HTML with each link replaced by its text: a web address of the text may
+    /// read back as an autolink (LNK-09). `html` never writes a link.
+    fn unlink(html: &str) -> String {
+        let mut parts = html.split("<a href=\"");
+        let mut out = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            let text = part.split_once("\">").map_or(part, |(_, text)| text);
+            out.push_str(&text.replacen("</a>", "", 1));
+        }
+        out
+    }
+
     /// Builds an inline model from three text samples.
     type Shape = fn(&str, &str, &str) -> Vec<Inline>;
 
@@ -1656,7 +1746,7 @@ mod tests {
                     } else {
                         format!("<p>{}</p>\n", html(&expected))
                     };
-                    let actual = comrak::markdown_to_html(&markdown, &options);
+                    let actual = unlink(&comrak::markdown_to_html(&markdown, &options));
                     assert_eq!(actual, expected, "{model:?} → {markdown:?}");
                 }
             }
