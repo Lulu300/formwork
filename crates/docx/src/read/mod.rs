@@ -504,23 +504,31 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// True when an indented quote paragraph is not part of a list item: it is a nested quote.
-/// Quote paragraphs under a list item of the quote are its continuation (QUO-01, QUO-02).
+/// True when the items of a quote hold a nested quote (QUO-01): a quote paragraph indented
+/// deeper than the quote's own content. Content indents are read after the quote's own step:
+/// a list item at level `n` sits `n + 1` steps in, and its continuation paragraphs at the
+/// same indent as the item.
 fn has_nested_quote(items: &[Item]) -> bool {
-    let mut in_item = false;
-    items.iter().any(|item| match item {
-        Item::Para(p) if p.list.is_some() => {
-            in_item = true;
-            false
+    let step = i32::try_from(INDENT_STEP).expect("small indent step");
+    // Indent of the list item the following paragraphs continue.
+    let mut item_indent = None;
+    items.iter().any(|item| {
+        let Item::Para(p) = item else {
+            item_indent = None;
+            return false;
+        };
+        let quote = p.role == Role::Quote;
+        if let Some(list) = &p.list {
+            let own = step * (i32::try_from(list.level).unwrap_or(i32::MAX - 1) + 1);
+            item_indent = Some(p.indent.max(own));
+            return quote && p.indent > own;
         }
-        Item::Para(p) if p.indent > 0 && in_item => false,
-        Item::Para(p) => {
-            in_item = false;
-            p.role == Role::Quote && p.indent > 0
-        }
-        _ => {
-            in_item = false;
-            false
+        match item_indent {
+            Some(indent) if p.indent > 0 => quote && p.indent > indent,
+            _ => {
+                item_indent = None;
+                quote && p.indent > 0
+            }
         }
     })
 }

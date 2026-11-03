@@ -770,7 +770,7 @@ fn quo_02_a_quote_is_wrapped_in_a_bookmark_around_its_blocks() {
 }
 
 #[test]
-fn quo_02_lists_and_code_in_quotes_keep_their_styles() {
+fn quo_02_lists_in_quotes_take_the_quote_style_and_code_keeps_its_own() {
     let xml = xml_of(&[Block::Quote(vec![
         list(ListKind::Bullet, vec![item(vec![para(vec![text("i")])])]),
         code(None, "c"),

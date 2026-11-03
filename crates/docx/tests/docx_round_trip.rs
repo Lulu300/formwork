@@ -141,6 +141,30 @@ fn task_boxes_quoted_lists_and_hidden_breaks_round_trip() {
     );
 }
 
+/// A quote nested in a quote still warns with QUO-01 when the quote holds lists (QUO-02).
+#[test]
+fn nested_quotes_around_lists_warn_with_quo_01() {
+    let package = profile_package();
+    for markdown in [
+        "> - a\n>   > q\n",
+        "> - a\n>\n>   > q\n>\n> c\n",
+        "> > - a\n",
+    ] {
+        let docx =
+            markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["QUO-01"], "{markdown:?}");
+    }
+    // A plain continuation paragraph of a quoted item is not a nested quote.
+    let docx = markdown_to_docx("> - a\n>\n>   more\n", Path::new("."), &package, &[], true)
+        .expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
 fn is_lossy(fixture: &Fixture) -> bool {
     LOSSY.iter().any(|(name, _)| fixture.name.starts_with(name))
 }
