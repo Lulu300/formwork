@@ -12,7 +12,7 @@ use crate::emit_markdown;
 use crate::model::{Alignment, Block, Inline, ListKind};
 use crate::package::Package;
 
-const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml""#;
+const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PNG: &[u8] = b"\x89PNG-one";
 const PNG_TEMPLATE: &[u8] = b"\x89PNG-template-logo";
@@ -441,6 +441,50 @@ fn lst_04_continuation_paragraphs_join_the_item() {
 fn lst_06_task_glyphs_become_task_markers() {
     let body = [li(4, 0, "☐ todo"), li(4, 0, "☑ done")].concat();
     assert_eq!(md(&body), "- [ ] todo\n- [x] done\n");
+}
+
+#[test]
+fn lst_06_check_box_controls_give_the_task_state() {
+    // The state comes from `w14:checked`, whatever glyph the control shows.
+    let item = |checked: &str, glyph: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="4"/></w:numPr></w:pPr><w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="{checked}"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>{glyph}</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#,
+            r(&format!(" {text}"))
+        )
+    };
+    let body = [item("1", "x", "done"), item("0", "x", "todo")].concat();
+    assert_eq!(md(&body), "- [x] done\n- [ ] todo\n");
+}
+
+#[test]
+fn quo_02_quote_paragraphs_with_numbering_are_list_items_of_the_quote() {
+    let item = |text: &str, extra: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="1440" w:hanging="360"/></w:pPr>{extra}{}</w:p>"#,
+            r(text)
+        )
+    };
+    let body = [
+        ps(
+            "Quote",
+            &[mark_start(1, "_FormworkQuote1"), r("text")].concat(),
+        ),
+        item("a", ""),
+        item("b", &mark_end(1)),
+    ]
+    .concat();
+    assert_eq!(md(&body), "> text\n>\n> - a\n> - b\n");
+    // Outside a quote range, the paragraph stays a quote paragraph.
+    assert_eq!(md(&item("a", "")), "> a\n");
+}
+
+#[test]
+fn brk_01_hidden_rules_are_still_rules() {
+    let rule = r#"<w:p><w:pPr><w:pStyle w:val="Rule"/><w:rPr><w:vanish/></w:rPr></w:pPr></w:p>"#;
+    assert_eq!(
+        md(&[p(&r("a")), rule.to_owned(), p(&r("b"))].concat()),
+        "a\n\n---\n\nb\n"
+    );
 }
 
 #[test]

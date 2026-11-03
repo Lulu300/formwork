@@ -119,8 +119,8 @@ struct Reader<'a> {
     link_depth: usize,
     in_code: bool,
     toc_here: bool,
-    /// Bookmark ids of the Formwork quotes seen so far (QUO-02).
-    quote_ids: HashSet<String>,
+    /// Bookmark ids of the Formwork quotes open at this point of the body (QUO-02).
+    open_quotes: HashSet<String>,
     /// The Formwork code bookmark whose range is open: its id and block index (COD-02).
     open_code: Option<(String, usize)>,
     /// Blocks found inside text boxes, placed after the paragraph that holds them (WRD-03).
@@ -174,7 +174,7 @@ impl<'a> Reader<'a> {
             link_depth: 0,
             in_code: false,
             toc_here: false,
-            quote_ids: HashSet::new(),
+            open_quotes: HashSet::new(),
             open_code: None,
             pending: Vec::new(),
         })
@@ -267,14 +267,14 @@ impl<'a> Reader<'a> {
         let name = bookmark.attr("w:name").unwrap_or_default();
         match bookmark.name.as_str() {
             "w:bookmarkStart" if name.starts_with(QUOTE_BOOKMARK) => {
-                self.quote_ids.insert(id.clone());
+                self.open_quotes.insert(id.clone());
                 Some(Item::QuoteStart(id))
             }
             "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
                 self.warn("QUO-02", "a quote inside a list item is not restored");
                 None
             }
-            "w:bookmarkEnd" if self.quote_ids.contains(&id) => Some(Item::QuoteEnd(id)),
+            "w:bookmarkEnd" if self.open_quotes.remove(&id) => Some(Item::QuoteEnd(id)),
             _ => None,
         }
     }
@@ -376,10 +376,7 @@ impl<'a> Reader<'a> {
                 para.indent = (para.indent - step).max(0);
             }
         }
-        if items
-            .iter()
-            .any(|i| matches!(i, Item::Para(p) if p.role == Role::Quote && p.indent > 0))
-        {
+        if has_nested_quote(&items) {
             self.warn_nested_quote();
         }
         let content = self
@@ -507,12 +504,33 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// True when an indented quote paragraph is not part of a list item: it is a nested quote.
+/// Quote paragraphs under a list item of the quote are its continuation (QUO-01, QUO-02).
+fn has_nested_quote(items: &[Item]) -> bool {
+    let mut in_item = false;
+    items.iter().any(|item| match item {
+        Item::Para(p) if p.list.is_some() => {
+            in_item = true;
+            false
+        }
+        Item::Para(p) if p.indent > 0 && in_item => false,
+        Item::Para(p) => {
+            in_item = false;
+            p.role == Role::Quote && p.indent > 0
+        }
+        _ => {
+            in_item = false;
+            false
+        }
+    })
+}
+
 /// True when `next` belongs to the same group as `first` (list, code, quote, alert).
 /// A paragraph that starts a bookmarked code block starts a new group (COD-02).
 fn continues(first: &Para, next: &Para) -> bool {
     if first.list.is_some() {
         next.list.is_some()
-            || (next.indent > 0 && matches!(next.role, Role::Body | Role::CodeBlock))
+            || (next.indent > 0 && matches!(next.role, Role::Body | Role::CodeBlock | Role::Quote))
     } else {
         next.list.is_none() && next.role == first.role && !next.code_start
     }

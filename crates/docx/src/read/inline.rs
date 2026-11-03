@@ -354,10 +354,14 @@ impl Reader<'_> {
 
     /// The list a paragraph belongs to, from its numbering or its list style (LST-03).
     pub(super) fn list_of(&self, role: Role, ppr: Option<&Node>) -> Option<ListRef> {
-        if !matches!(role, Role::Body | Role::ListBullet | Role::ListNumber) {
+        let direct = ppr.and_then(|n| n.child("w:numPr"));
+        // A quote paragraph with its own numbering is a list item of the open quote (QUO-02).
+        let quote_item = role == Role::Quote
+            && !self.open_quotes.is_empty()
+            && direct.is_some_and(|n| n.child("w:numId").is_some());
+        if !quote_item && !matches!(role, Role::Body | Role::ListBullet | Role::ListNumber) {
             return None;
         }
-        let direct = ppr.and_then(|n| n.child("w:numPr"));
         let style = ppr
             .and_then(|n| n.child_val("w:pStyle"))
             .and_then(|id| self.styles.numbering_of(id));
@@ -465,6 +469,18 @@ impl Reader<'_> {
                     self.walk(child, out);
                 }
                 "w:sdt" => {
+                    // A checkbox reads from its state, not from the glyph it shows (LST-06).
+                    if let Some(checked) = checkbox_state(child) {
+                        let glyph = if checked { "☑" } else { "☐" };
+                        self.push(
+                            out,
+                            Atom {
+                                fmt: 0,
+                                leaf: Leaf::Text(glyph.to_owned()),
+                            },
+                        );
+                        continue;
+                    }
                     let placeholder = child
                         .child("w:sdtPr")
                         .is_some_and(|p| p.child("w:showingPlcHdr").is_some());
@@ -922,7 +938,17 @@ fn symbol(sym: &Node) -> Option<char> {
     }
 }
 
-/// A ☐ / ☑ at the start of a list item becomes a task marker (LST-06).
+/// The state of a checkbox content control; `None` when `sdt` is another control.
+fn checkbox_state(sdt: &Node) -> Option<bool> {
+    let checkbox = sdt.child("w:sdtPr")?.child("w14:checkbox")?;
+    let checked = checkbox
+        .child("w14:checked")
+        .and_then(|c| c.attr("w14:val"));
+    Some(matches!(checked, Some("1" | "true")))
+}
+
+/// A ☐ / ☑ at the start of a list item becomes a task marker, whether it comes from a
+/// checkbox control or from a plain glyph (LST-06).
 fn task_marker(content: &mut Vec<Inline>) -> Option<bool> {
     let Some(Inline::Text(text)) = content.first_mut() else {
         return None;

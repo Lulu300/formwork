@@ -131,6 +131,7 @@ options:
   strip_heading_numbers: true
   date_format: "dd/MM/yyyy"
   code_theme: "InspiredGitHub"
+  thematic_break: rule       # rule | hidden   (see PITFALLS BRK-01)
   pdf_engine: auto           # auto | word | libreoffice | typst
 ```
 
@@ -237,14 +238,14 @@ Please add the SLA figures here.
 | `` `code` `` | Inline code | `Code Char` |
 | Fenced code | One paragraph per line, colored tokens | `Code Block` |
 | Bullet / ordered / nested lists | Template numbering, one instance per list | `List Bullet`, `List Number` |
-| Task list | ☐ / ☑ at item start | list styles |
+| Task list | Clickable checkbox content control at item start | list styles |
 | Blockquote | Quote | `Quote` |
 | Alert `> [!NOTE]` (V2) | Paragraphs with border and shading, first line is the type label | `Callout Note`… |
 | Table | Table, repeated header row, alignment | template table style |
 | Link / `#anchor` | Hyperlink / internal bookmark | `Hyperlink` |
 | Image | Inline picture | — |
 | Footnote | Word footnote | `Footnote Text` |
-| `---` | Bordered empty paragraph | `Horizontal Rule` |
+| `---` | Bordered empty paragraph; hidden (no space in Word) with `thematic_break: hidden` | `Horizontal Rule` |
 | `<!-- pagebreak -->` | Page break | — |
 | `<!-- toc -->` or `toc: true` | TOC field (template TOC used if present) | `TOC 1`… |
 | Other HTML comment | Hidden text, restored on return | — |
@@ -262,7 +263,7 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 Rules:
 - Styles are matched by built-in name or profile mapping, never by localized style ID (French Word: `Titre1`).
-- Kept: everything in §7 plus underline, sub and superscript (as HTML tags).
+- Kept: everything in §7 plus underline, sub and superscript (as HTML tags). A task is read from its checkbox control, or from a ☐ / ☑ glyph at item start in older documents. A list inside a quote is a quote-style paragraph with numbering.
 - Dropped with a warning: custom colors, fonts, sizes, highlight, section breaks, floating layout, text box styling.
 - Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below.
 

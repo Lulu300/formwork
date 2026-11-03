@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use formwork_core::metadata::{Bookmark, ImageEntry};
-use formwork_core::profile::StyleRole;
+use formwork_core::profile::{StyleRole, ThematicBreak};
 use formwork_core::{Error, Output, Profile, Warning};
 use percent_encoding::percent_decode_str;
 use quick_xml::escape::unescape;
@@ -23,7 +23,9 @@ use self::image::{Drawing, EMU_PER_TWIP};
 use self::numbering::{MAX_LEVEL, Numbering};
 use self::slug::{Slugger, bookmark_name};
 use self::styles::{StyleKey, Styles};
-use self::xml::{HANGING, Indent, ParaProps, RunProps, esc, first_attr, run, text_run};
+use self::xml::{
+    HANGING, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run, text_run,
+};
 use crate::markdown::is_relative_md_link;
 use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
 use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};
@@ -108,6 +110,7 @@ pub fn write_body(
     let mut writer = Writer::new(package, profile, base_dir, blocks)?;
     let mut xml = String::new();
     writer.blocks(&mut xml, blocks, Ctx::BODY)?;
+    writer.declare_w14_parts();
     Ok(writer.finish(xml))
 }
 
@@ -305,6 +308,8 @@ struct Writer<'a> {
     depth_warned: bool,
     /// Outermost quotes written so far, to name their bookmarks (QUO-02).
     quote_marks: u32,
+    /// Parts that hold a checkbox content control and need the `w14` namespace (LST-06).
+    w14_parts: HashSet<Part>,
 }
 
 impl<'a> Writer<'a> {
@@ -340,6 +345,7 @@ impl<'a> Writer<'a> {
             pending_runs: None,
             depth_warned: false,
             quote_marks: 0,
+            w14_parts: HashSet::new(),
         };
         writer.collect_headings(blocks);
         Ok(writer)
@@ -462,7 +468,15 @@ impl<'a> Writer<'a> {
             }
             Block::Alert { kind, content } => self.alert(out, *kind, content, ctx),
             Block::Table(table) => self.table(out, table, ctx),
-            Block::ThematicBreak => self.styled_paragraph(out, StyleRole::HorizontalRule, ctx, ""),
+            Block::ThematicBreak => {
+                let props = ParaProps {
+                    indent: ctx.indent_for(StyleRole::HorizontalRule),
+                    hidden: self.profile.options.thematic_break == Some(ThematicBreak::Hidden),
+                    ..ParaProps::styled(&self.role(StyleRole::HorizontalRule)?)
+                };
+                self.paragraph(out, &props, "");
+                Ok(())
+            }
             Block::PageBreak => {
                 self.paragraph(
                     out,
@@ -595,6 +609,15 @@ impl<'a> Writer<'a> {
         );
     }
 
+    /// Declares the `w14` namespace in each part that holds a checkbox content control.
+    fn declare_w14_parts(&mut self) {
+        for part in std::mem::take(&mut self.w14_parts) {
+            let name = self.part_name(part);
+            let declared = declare_w14(self.package.part_str(&name).unwrap_or_default());
+            self.package.set_part(&name, declared.into_bytes());
+        }
+    }
+
     /// The profile's code theme, or `InspiredGitHub` with a warning when unknown.
     fn theme(&mut self) -> &'static Theme {
         if let Some(theme) = self.theme {
@@ -637,10 +660,17 @@ impl<'a> Writer<'a> {
             ListKind::Bullet => (StyleRole::ListBullet, false, 1),
             ListKind::Ordered { start } => (StyleRole::ListNumber, true, start),
         };
-        let style = self.role(role)?;
+        let list_style = self.role(role)?;
+        // Inside a quote the paragraphs look like the quote; the list style only
+        // supplies the numbering (QUO-02).
+        let style = if ctx.quote > 0 {
+            self.role(StyleRole::Quote)?
+        } else {
+            list_style.clone()
+        };
         let num_id = self.numbering.instance(
             self.package,
-            &style,
+            &list_style,
             ordered,
             level,
             start,
@@ -655,11 +685,12 @@ impl<'a> Writer<'a> {
                 Some((Block::Paragraph(content), rest)) => (Some(content), rest),
                 _ => (None, item.content.as_slice()),
             };
-            let mut runs = match item.task {
-                Some(true) => text_run(&RunProps::default(), "☑ "),
-                Some(false) => text_run(&RunProps::default(), "☐ "),
-                None => String::new(),
-            };
+            let mut runs = String::new();
+            if let Some(checked) = item.task {
+                self.w14_parts.insert(ctx.part);
+                runs += &checkbox(checked);
+                runs += &text_run(&RunProps::default(), " ");
+            }
             if let Some(content) = first {
                 runs += &self.inlines(content, &RunProps::default(), item_ctx)?;
             }

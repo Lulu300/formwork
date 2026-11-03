@@ -112,6 +112,35 @@ fn a_quote_inside_a_list_item_warns_with_quo_02() {
     assert_eq!(warnings("- x\n\n> a\n>\n> > b\n"), ["QUO-01"]);
 }
 
+/// Task boxes are clickable controls that read back as tasks (LST-06), a list in a quote
+/// reads back as part of the quote (QUO-02), and a hidden thematic break is still `---` (BRK-01).
+#[test]
+fn task_boxes_quoted_lists_and_hidden_breaks_round_trip() {
+    let mut package = profile_package();
+    package.profile.options.thematic_break = Some(formwork_core::profile::ThematicBreak::Hidden);
+    let markdown = "- [x] done\n- [ ] todo\n\n> text\n>\n> - a\n> - b\n\n---\n\nend\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let mut zip = zip::ZipArchive::new(Cursor::new(docx.value.clone())).expect("zip");
+    let mut xml = String::new();
+    zip.by_name("word/document.xml")
+        .expect("document")
+        .read_to_string(&mut xml)
+        .expect("UTF-8 part");
+    assert_eq!(xml.matches("<w14:checkbox>").count(), 2);
+    assert!(xml.contains("xmlns:w14=") && xml.contains(r#"mc:Ignorable="w14""#));
+    assert!(xml.contains(r#"<w:pStyle w:val="Quote"/><w:numPr>"#));
+    assert!(xml.contains("<w:rPr><w:vanish/></w:rPr></w:pPr></w:p>"));
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(
+        parse_markdown(&back.value.markdown).value,
+        parse_markdown(markdown).value,
+        "{}",
+        back.value.markdown
+    );
+}
+
 fn is_lossy(fixture: &Fixture) -> bool {
     LOSSY.iter().any(|(name, _)| fixture.name.starts_with(name))
 }
