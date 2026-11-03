@@ -274,7 +274,7 @@ Rules:
 - Relative paths resolve from the Markdown file's folder. Absolute paths and `data:` URIs are accepted.
 - Remote URLs are not fetched (offline). The alt text is inserted with a warning.
 - Missing file: placeholder with alt text + warning.
-- SVG is embedded with a PNG fallback. WebP, AVIF and TIFF are converted to PNG.
+- SVG is embedded with a PNG fallback. WebP and TIFF are converted to PNG. AVIF is refused with a warning (no pure-Rust decoder).
 - Each image's original path is recorded in the image manifest.
 
 **DOCX → MD** (output folder = folder of the output `.md`)
