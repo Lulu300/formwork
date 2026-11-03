@@ -65,9 +65,8 @@ pub fn docx_to_markdown(
 /// Reads the embedded metadata part, e.g. to pick the profile by id (SPEC §6.3).
 ///
 /// Returns `None` for a DOCX without the part (plain mode, WRD-09).
-#[expect(unused_variables, reason = "stub until WP-05")]
 pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
-    todo!()
+    package::Package::open(docx)?.metadata()
 }
 
 /// Detects the fields, version table and body start of a template (SPEC §10, `formwork inspect`).
