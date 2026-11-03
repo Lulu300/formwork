@@ -19,7 +19,7 @@ The template has no code styles, so Formwork adds its own `Code Char` and `Code 
 - **Deep headings (new HDG-08).** When the body uses a heading level N with k < N ≤ 6, the output style for `Heading N` (the template's, or a new one when the template has none) gets:
   - **Look.** The paragraph and run properties of `Heading k`, except `w:numPr`, `w:outlineLvl` and `w:ind`. Its own `w:outlineLvl` is N−1.
   - **Number.** `w:numPr` with the chain's `numId` and `ilvl` N−1, when that level exists in the list and its format is not `none`. Otherwise no number.
-  - **Indent.** The left indent of `Heading k` plus the step from `Heading k−1` to `Heading k` (0 when k = 1 or the step is negative), with the hanging or first-line indent of `Heading k`.
+  - **Indent.** The left indent of `Heading k` plus one step per level beyond k, where the step goes from `Heading k−1` to `Heading k` (0 when k = 1 or the step is negative), with the hanging or first-line indent of `Heading k`.
   - **Warning.** One HDG-08 warning per extended level, at conversion and in `inspect`: the level and the template level it copies.
   - Templates without a chain, and levels ≤ k, are unchanged. Only the output changes, never the template in the profile. The TOC numbers (`heading_numbers`) cover the extended levels.
 - **Code look.** In the Formwork default styles (`write/styles.rs`), used only when the template has no such style:
