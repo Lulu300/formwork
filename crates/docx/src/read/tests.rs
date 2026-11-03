@@ -500,6 +500,19 @@ fn quo_02_quote_paragraphs_with_numbering_are_list_items_of_the_quote() {
     ]
     .concat();
     assert_eq!(md(&body), "> text\n>\n> - a\n");
+
+    // A negative indent counts as none.
+    let negative = item("a", "").replace(r#"w:left="1440""#, r#"w:left="-2147483648""#);
+    let body = [
+        ps(
+            "Quote",
+            &[mark_start(1, "_FormworkQuote1"), r("text")].concat(),
+        ),
+        negative,
+        p(&mark_end(1)),
+    ]
+    .concat();
+    assert_eq!(md(&body), "> text\n>\n> - a\n");
 }
 
 #[test]

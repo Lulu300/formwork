@@ -920,7 +920,9 @@ fn plain_para(ppr: Option<&Node>) -> Para {
         .and_then(|n| n.child("w:ind"))
         .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+        .unwrap_or(0)
+        // A negative indent reaches into the margin: for reading, it is no indent.
+        .max(0);
     Para {
         role: Role::Body,
         list: None,

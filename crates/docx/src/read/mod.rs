@@ -521,7 +521,8 @@ fn has_nested_quote(items: &[Item]) -> bool {
         };
         let quote = p.role == Role::Quote;
         if let Some(list) = &p.list {
-            let own = STEP * (i32::try_from(list.level).unwrap_or(i32::MAX - 1) + 1);
+            let level = i32::try_from(list.level).expect("list levels are capped at MAX_LEVEL");
+            let own = STEP * (level + 1);
             item_indent = Some(p.indent.max(own));
             return quote && p.indent > own;
         }
