@@ -372,16 +372,26 @@ impl<'a> Reader<'a> {
         // The quote indents everything it holds by one step: without it, lists and
         // code read as they do outside a quote.
         let step = i32::try_from(INDENT_STEP).expect("small indent step");
-        // A quote's first paragraph is then at the margin, or at its list level for
-        // a list item. More indent after a list: the quote sat in a list item.
-        let first = items.iter().find_map(|i| match i {
-            Item::Para(para) => Some(para),
-            _ => None,
-        });
-        let excess = first.map_or(0, |p| {
+        // The quote's first paragraph is then at the margin, or at its list level for
+        // a list item, and so is its shallowest `Quote` paragraph, nested quotes
+        // being deeper. More indent for all of them after a list: the quote sat in a
+        // list item.
+        let paras: Vec<&Para> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Para(para) => Some(para),
+                _ => None,
+            })
+            .collect();
+        let first = paras.first().map(|p| {
             let level = p.list.as_ref().map_or(0, |l| step * (l.level as i32 + 1));
             p.indent - step - level
         });
+        let quotes = paras
+            .iter()
+            .filter(|p| p.role == Role::Quote)
+            .map(|p| p.indent - step);
+        let excess = first.into_iter().chain(quotes).min().unwrap_or(0);
         let list_indent = if after_list { excess.max(0) } else { 0 };
         if list_indent > 0 {
             self.warn(

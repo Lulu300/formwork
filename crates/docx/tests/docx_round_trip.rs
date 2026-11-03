@@ -94,16 +94,22 @@ fn bookmark_ids_are_unique_across_the_document_and_its_footnotes() {
 }
 
 /// A quote inside a list item is not restored yet; the warning names that loss (QUO-02),
-/// not nested quotes (QUO-01).
+/// not nested quotes (QUO-01). A top-level quote after a list is told apart from it.
 #[test]
 fn a_quote_inside_a_list_item_warns_with_quo_02() {
     let package = profile_package();
-    let docx = markdown_to_docx("- a\n\n  > q\n- b\n", Path::new("."), &package, &[], true)
-        .expect("MD → DOCX");
-    let back =
-        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
-    let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
-    assert_eq!(ids, ["QUO-02"], "{}", back.value.markdown);
+    let warnings = |markdown: &str| {
+        let docx =
+            markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        back.warnings.iter().map(|w| w.id).collect::<Vec<_>>()
+    };
+    assert_eq!(warnings("- a\n\n  > q\n- b\n"), ["QUO-02"]);
+    assert!(warnings("- x\n\n> a\n").is_empty());
+    assert_eq!(warnings("- x\n\n> a\n>\n> > b\n"), ["QUO-01"]);
+    // Opening with a nested quote is not a quote inside the list item.
+    assert_eq!(warnings("- x\n\n> > b\n>\n> c\n"), ["QUO-01"]);
 }
 
 fn is_lossy(fixture: &Fixture) -> bool {
