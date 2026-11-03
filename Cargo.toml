@@ -17,7 +17,9 @@ formwork-pdf = { path = "crates/pdf" }
 indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"
+tempfile = "3"
 thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 codegen-units = 1
