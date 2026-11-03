@@ -205,10 +205,17 @@ impl Reader<'_> {
             .elements()
             .filter(|n| matches!(n.name.as_str(), "w:bookmarkStart" | "w:bookmarkEnd"))
             .collect();
-        let code = bookmarks.iter().find_map(|b| {
+        let code_start = bookmarks.iter().find_map(|b| {
             let index = b.attr("w:name")?.strip_prefix(CODE_BOOKMARK)?;
-            index.parse::<usize>().ok()
+            Some((b.attr("w:id")?.to_owned(), index.parse::<usize>().ok()?))
         });
+        let starts_code = code_start.is_some();
+        if code_start.is_some() {
+            self.open_code = code_start;
+        }
+        // A Code Block paragraph inside the range keeps the block's index, even
+        // when a pasted paragraph split the range (COD-02).
+        let code = self.open_code.as_ref().map(|(_, index)| *index);
         for bookmark in bookmarks.iter().filter(|b| b.name == "w:bookmarkStart") {
             out.extend(self.quote_bound(bookmark));
         }
@@ -243,11 +250,19 @@ impl Reader<'_> {
             Item::Para(para) => Some(para),
             _ => None,
         });
-        if let Some(para) = first_para {
+        if let Some(para) = first_para.filter(|p| p.role == Role::CodeBlock) {
             para.code = code;
+            para.code_start = starts_code;
         }
         out.extend(pending);
         for bookmark in bookmarks.iter().filter(|b| b.name == "w:bookmarkEnd") {
+            if self
+                .open_code
+                .as_ref()
+                .is_some_and(|(id, _)| bookmark.attr("w:id") == Some(id.as_str()))
+            {
+                self.open_code = None;
+            }
             out.extend(self.quote_bound(bookmark));
         }
     }
@@ -859,6 +874,7 @@ impl Reader<'_> {
             std::mem::take(&mut self.pending),
             self.in_code,
             self.toc_here,
+            self.open_code.take(),
         );
         let mut items = Vec::new();
         self.blocks_of(note.elements(), &mut items);
@@ -869,6 +885,7 @@ impl Reader<'_> {
             self.pending,
             self.in_code,
             self.toc_here,
+            self.open_code,
         ) = saved;
         self.note_depth -= 1;
         Some(blocks).filter(|b| !b.is_empty())
@@ -889,6 +906,7 @@ fn plain_para(ppr: Option<&Node>) -> Para {
         content: Vec::new(),
         fake: false,
         code: None,
+        code_start: false,
     }
 }
 

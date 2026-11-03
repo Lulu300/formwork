@@ -68,8 +68,10 @@ struct Para {
     content: Vec<Inline>,
     /// A list item typed by hand (LST-07).
     fake: bool,
-    /// Index of the code block this paragraph starts, from its Formwork bookmark (COD-02).
+    /// Index of the code block whose Formwork bookmark spans this paragraph (COD-02).
     code: Option<usize>,
+    /// The bookmark of a code block starts here: a new block begins (COD-02).
+    code_start: bool,
 }
 
 /// Where a paragraph sits in a list.
@@ -119,6 +121,8 @@ struct Reader<'a> {
     toc_here: bool,
     /// Bookmark ids of the Formwork quotes seen so far (QUO-02).
     quote_ids: HashSet<String>,
+    /// The Formwork code bookmark whose range is open: its id and block index (COD-02).
+    open_code: Option<(String, usize)>,
     /// Blocks found inside text boxes, placed after the paragraph that holds them (WRD-03).
     pending: Vec<Item>,
 }
@@ -171,6 +175,7 @@ impl<'a> Reader<'a> {
             in_code: false,
             toc_here: false,
             quote_ids: HashSet::new(),
+            open_code: None,
             pending: Vec::new(),
         })
     }
@@ -283,7 +288,8 @@ impl<'a> Reader<'a> {
                     continue;
                 }
                 Item::Quote(content) => {
-                    let quote = self.marked_quote(content);
+                    let after_list = matches!(blocks.last(), Some(Block::List(_)));
+                    let quote = self.marked_quote(content, after_list);
                     blocks.push(quote);
                     continue;
                 }
@@ -360,13 +366,32 @@ impl<'a> Reader<'a> {
 
     /// A quote rebuilt from the items between its bookmarks, with the lists and code
     /// it holds (QUO-02). Nested quotes are flattened into it (QUO-01).
-    fn marked_quote(&mut self, mut items: Vec<Item>) -> Block {
+    ///
+    /// `after_list` tells a quote that follows a list, maybe from inside one of its items.
+    fn marked_quote(&mut self, mut items: Vec<Item>, after_list: bool) -> Block {
         // The quote indents everything it holds by one step: without it, lists and
         // code read as they do outside a quote.
         let step = i32::try_from(INDENT_STEP).expect("small indent step");
+        // A quote's first paragraph is then at the margin, or at its list level for
+        // a list item. More indent after a list: the quote sat in a list item.
+        let first = items.iter().find_map(|i| match i {
+            Item::Para(para) => Some(para),
+            _ => None,
+        });
+        let excess = first.map_or(0, |p| {
+            let level = p.list.as_ref().map_or(0, |l| step * (l.level as i32 + 1));
+            p.indent - step - level
+        });
+        let list_indent = if after_list { excess.max(0) } else { 0 };
+        if list_indent > 0 {
+            self.warn(
+                "QUO-02",
+                "a quote inside a list item is not restored: it is read as a quote after the list item",
+            );
+        }
         for item in &mut items {
             if let Item::Para(para) = item {
-                para.indent = (para.indent - step).max(0);
+                para.indent = (para.indent - step - list_indent).max(0);
             }
         }
         if items
@@ -481,7 +506,7 @@ impl<'a> Reader<'a> {
         let mut index = None;
         for para in paragraphs {
             let content = std::mem::take(&mut para.content);
-            if !code.is_empty() && (para.role != Role::CodeBlock || para.code.is_some()) {
+            if !code.is_empty() && (para.role != Role::CodeBlock || para.code_start) {
                 blocks.push(self.code_block(index, &std::mem::take(&mut code)));
             }
             if para.role == Role::CodeBlock {
@@ -507,7 +532,7 @@ fn continues(first: &Para, next: &Para) -> bool {
         next.list.is_some()
             || (next.indent > 0 && matches!(next.role, Role::Body | Role::CodeBlock))
     } else {
-        next.list.is_none() && next.role == first.role && next.code.is_none()
+        next.list.is_none() && next.role == first.role && !next.code_start
     }
 }
 

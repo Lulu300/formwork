@@ -96,7 +96,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
 | QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning (V2 source reuse restores unchanged quotes). |
-| QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. |
+| QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item is not restored yet: read after the item + warning. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
 
@@ -129,7 +129,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | IMG-01 | → | Paths with spaces, accents, `%20`, Windows `\`. | Percent-decode, normalize separators, Unicode NFC. Emit `<path with spaces.png>`. |
 | IMG-02 | ⇄ | Markdown has no image size. | Native size, capped to text width. Size changes made in Word are dropped. |
 | IMG-03 | ← | Floating or wrapped images. | Become inline images. |
-| IMG-04 | ⇄ | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. WebP, TIFF → PNG. AVIF → alt text + warning. ← read the SVG, not its fallback. An image matching the manifest whose original file still exists keeps that path, nothing written. Converted bytes are written as `.png`, never under the original extension. |
+| IMG-04 | ⇄ | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. WebP, TIFF → PNG. AVIF → alt text + warning. ← read the SVG, not its fallback. An image unchanged since generation (hash in the manifest) whose original file is still on disk, inside the Markdown folder, keeps its path and nothing is written, even when the embedded bytes were converted. `data:` URIs and paths outside the folder go to `<name>_assets/`. A written file gets the extension of its real format (converted bytes → `.png`). |
 | IMG-05 | ⇄ | Alt text and title. | ↔ `docPr` `descr` and `title`. |
 | IMG-06 | ← | Template images (logo, cover, headers). | Never extracted. |
 | IMG-07 | → | Same image used twice. | Embed once (by hash). |

@@ -188,6 +188,26 @@ fn field_runs(instruction: &str) -> (String, String) {
     )
 }
 
+/// Start of the `w:id` attribute that numbers bookmarks.
+pub(crate) const BOOKMARK_ID: &str = r#"w:id=""#;
+
+/// The largest bookmark id in any part of `word/`: Word wants bookmark ids
+/// unique across the main document and its notes.
+pub(crate) fn max_bookmark_id(package: &Package) -> u32 {
+    max_in_parts(package, BOOKMARK_ID)
+}
+
+/// The largest number after `attr_prefix` in the XML parts of `word/`.
+fn max_in_parts(package: &Package, attr_prefix: &str) -> u32 {
+    package
+        .part_names()
+        .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
+        .filter_map(|name| package.part_str(name))
+        .map(|xml| max_attr_value(xml, attr_prefix))
+        .max()
+        .unwrap_or(0)
+}
+
 /// Text width in twips, from the last section properties of the main document (IMG-02).
 fn text_width(package: &Package) -> Result<u32, Error> {
     let main = package.main_document()?;
@@ -292,16 +312,8 @@ impl<'a> Writer<'a> {
         blocks: &[Block],
     ) -> Result<Self, Error> {
         let main = package.main_document()?;
-        let document = package.part_str(&main).unwrap_or_default();
-        let next_bookmark_id = max_attr_value(document, r#"w:id=""#) + 1;
-        let next_drawing_id = package
-            .part_names()
-            .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
-            .filter_map(|name| package.part_str(name))
-            .map(|xml| max_attr_value(xml, r#" id=""#))
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let next_bookmark_id = max_bookmark_id(package) + 1;
+        let next_drawing_id = max_in_parts(package, r#" id=""#) + 1;
         let mut writer = Self {
             text_width: text_width(package)?,
             package,

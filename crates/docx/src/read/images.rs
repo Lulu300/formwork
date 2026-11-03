@@ -71,8 +71,8 @@ impl ImagePlacer {
     /// differs from the embedded bytes: those may be a conversion of it (IMG-04).
     fn unchanged_on_disk(&self, hash: &str) -> Option<String> {
         let entry = self.manifest.iter().find(|entry| entry.hash == hash)?;
-        let inside = is_inside(&original_path(&entry.path));
-        (inside && find_file(&entry.path, &self.folder).is_some()).then(|| entry.path.clone())
+        inside_path(&entry.path)?;
+        find_file(&entry.path, &self.folder).map(|_| entry.path.clone())
     }
 
     /// The path the image should have before collisions are looked at.
@@ -81,14 +81,15 @@ impl ImagePlacer {
             .manifest
             .iter()
             .find(|entry| entry.hash == hash)
-            .map(|entry| original_path(&entry.path));
+            .and_then(|entry| {
+                inside_path(&entry.path).or_else(|| {
+                    // Outside the folder only the file name is kept; a URI has none.
+                    let name = original_path(&entry.path).file_name()?.to_owned();
+                    (!is_uri(&entry.path)).then(|| self.assets.join(name))
+                })
+            });
         if let Some(original) = original {
-            if is_inside(&original) {
-                return with_real_extension(original.components().collect(), data);
-            }
-            if let Some(file_name) = original.file_name() {
-                return with_real_extension(self.assets.join(file_name), data);
-            }
+            return with_real_extension(original, data);
         }
         self.unnamed += 1;
         let extension = Path::new(part)
@@ -136,10 +137,31 @@ fn original_path(path: &str) -> PathBuf {
     PathBuf::from(path.replace('\\', "/"))
 }
 
-/// True for a relative path that stays inside the Markdown folder (no `..`).
-fn is_inside(path: &Path) -> bool {
+/// The manifest path as a path inside the Markdown folder; `None` for a URI
+/// (`data:`…), a drive or absolute path, or a path that leaves the folder (`..`).
+fn inside_path(path: &str) -> Option<PathBuf> {
+    if colon_prefix(path).is_some() {
+        return None;
+    }
+    let path = original_path(path);
     path.components()
         .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        .then(|| path.components().collect())
+}
+
+/// True for a URI such as `data:image/png;base64,…`: a scheme longer than a drive letter.
+fn is_uri(path: &str) -> bool {
+    colon_prefix(path).is_some_and(|prefix| prefix.len() > 1)
+}
+
+/// What comes before a leading `scheme:` or drive `C:`, if the path starts with one.
+fn colon_prefix(path: &str) -> Option<&str> {
+    let (prefix, _) = path.split_once(':')?;
+    let valid = prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    valid.then_some(prefix)
 }
 
 /// `path` with the extension of the format `data` is in, so converted bytes never

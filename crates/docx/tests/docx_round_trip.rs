@@ -2,7 +2,8 @@
 
 mod common;
 
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
 
 use common::{Fixture, check_fixtures};
 use formwork_core::ProfilePackage;
@@ -55,6 +56,54 @@ fn lossy_fixtures_warn_with_their_rule() {
             Err(format!("expected a {id} warning, got {warnings:?}"))
         }
     });
+}
+
+/// Code and quote bookmarks in footnotes never share an id with the body ones,
+/// `_FormworkBody` included: Word wants bookmark ids unique across parts.
+#[test]
+fn bookmark_ids_are_unique_across_the_document_and_its_footnotes() {
+    let markdown = "Text[^1].\n\n[^1]: Note.\n\n    ```\n    code\n    ```\n\n    > quoted\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &profile_package(), &[], true)
+        .expect("MD → DOCX");
+    let mut zip = zip::ZipArchive::new(Cursor::new(docx.value)).expect("zip");
+    let mut names = Vec::new();
+    let mut ids = Vec::new();
+    for part in ["word/document.xml", "word/footnotes.xml"] {
+        let mut xml = String::new();
+        zip.by_name(part)
+            .expect(part)
+            .read_to_string(&mut xml)
+            .expect("UTF-8 part");
+        for (at, _) in xml.match_indices("<w:bookmarkStart ") {
+            let tag = &xml[at..at + xml[at..].find("/>").expect("empty element")];
+            let attr = |name: &str| {
+                let start = tag.find(&format!(r#"{name}=""#)).expect(name) + name.len() + 2;
+                tag[start..start + tag[start..].find('"').expect("quoted")].to_owned()
+            };
+            ids.push(attr("w:id"));
+            names.push(attr("w:name"));
+        }
+    }
+    for name in ["_FormworkBody", "_FormworkCode0", "_FormworkQuote1"] {
+        assert!(names.iter().any(|n| n == name), "no {name} in {names:?}");
+    }
+    let mut unique = ids.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), ids.len(), "{names:?} have ids {ids:?}");
+}
+
+/// A quote inside a list item is not restored yet; the warning names that loss (QUO-02),
+/// not nested quotes (QUO-01).
+#[test]
+fn a_quote_inside_a_list_item_warns_with_quo_02() {
+    let package = profile_package();
+    let docx = markdown_to_docx("- a\n\n  > q\n- b\n", Path::new("."), &package, &[], true)
+        .expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["QUO-02"], "{}", back.value.markdown);
 }
 
 fn is_lossy(fixture: &Fixture) -> bool {

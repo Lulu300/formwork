@@ -572,6 +572,30 @@ fn cod_02_bookmarks_keep_adjacent_code_blocks_apart() {
         }
     );
 
+    // A paragraph pasted inside the range splits the block: both halves keep its language.
+    let body = [
+        ps(
+            "CodeBlock",
+            &[mark_start(1, "_FormworkCode0"), r("a")].concat(),
+        ),
+        p(&r("pasted")),
+        ps("CodeBlock", &[r("b"), mark_end(1)].concat()),
+    ]
+    .concat();
+    let (out, _) = read_with(&body, Some(&metadata));
+    let python = |code: &str| Block::CodeBlock {
+        language: Some("python".into()),
+        code: code.into(),
+    };
+    assert_eq!(
+        out.value,
+        vec![
+            python("a"),
+            Block::Paragraph(vec![Inline::Text("pasted".into())]),
+            python("b"),
+        ]
+    );
+
     // The same split happens for code under a list item (LST-04).
     let body = [
         li(4, 0, "item"),
@@ -1126,6 +1150,40 @@ fn image_placement_follows_the_manifest_and_never_overwrites() {
             "doc_assets/image-001.jpeg"
         ]
     );
+}
+
+#[test]
+fn image_placement_puts_uris_and_absolute_paths_in_the_assets_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().to_path_buf();
+    let png = [PNG_MAGIC, b"inline"].concat();
+    // The absolute path exists on disk: it is still outside the Markdown folder.
+    let absolute = dir.join("outside.png");
+    std::fs::write(&absolute, b"original").unwrap();
+    let entry = |data: &[u8], path: &str| ImageEntry {
+        hash: hash(data),
+        path: path.into(),
+        alt: String::new(),
+    };
+    let manifest = vec![
+        entry(&png, "data:image/png;base64,iVBORw0KGgo/AAAA"),
+        entry(b"absolute", &absolute.to_string_lossy()),
+        entry(b"drive", r"C:\pics\drive.png"),
+    ];
+    let mut placer = ImagePlacer::new(&dir.join("doc.md"), manifest);
+    assert_eq!(
+        placer.place("word/media/a.png", &png),
+        "doc_assets/image-001.png"
+    );
+    assert_eq!(
+        placer.place("word/media/b.png", b"absolute"),
+        "doc_assets/outside.png"
+    );
+    assert_eq!(
+        placer.place("word/media/c.png", b"drive"),
+        "doc_assets/drive.png"
+    );
+    assert_eq!(placer.into_files().len(), 3);
 }
 
 /// The magic number of a PNG, which is all format detection reads.
