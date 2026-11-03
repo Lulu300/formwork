@@ -1,10 +1,6 @@
 //! Document model → canonical Markdown (SPEC §8), with minimal escaping and a
 //! re-parse check of every emitted inline sequence (INL-04).
 
-use std::mem;
-
-use comrak::nodes::{AstNode, NodeValue};
-use comrak::{Arena, Options, parse_document};
 use formwork_core::{Output, Warning};
 
 use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
@@ -126,7 +122,7 @@ impl Emitter {
             Block::ThematicBreak => "---".to_string(),
             Block::PageBreak => "<!-- pagebreak -->".to_string(),
             Block::Toc => "<!-- toc -->".to_string(),
-            Block::Comment(text) => format!("<!--{text}-->"),
+            Block::Comment(text) => comment(text),
             Block::Html(html) => html.trim_end_matches('\n').to_string(),
             Block::Math(latex) => format!("$$\n{latex}\n$$"),
         };
@@ -284,6 +280,11 @@ fn quote(text: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// An HTML comment around trimmed text (HTM-02).
+fn comment(text: &str) -> String {
+    format!("<!-- {} -->", text.trim())
 }
 
 /// The `[!TYPE]` name of an alert (QUO-03).
@@ -453,6 +454,8 @@ fn normalize_nested(inlines: &[Inline]) -> Vec<Inline> {
                 out.push(Inline::Code(code.replace('\n', " ")));
             }
             Inline::Code(_) => {}
+            // The reader trims comment text.
+            Inline::Comment(text) => out.push(Inline::Comment(text.trim().to_string())),
             Inline::Link {
                 url,
                 title,
@@ -698,7 +701,7 @@ impl Renderer {
                     Context::Paragraph => "\\\n",
                     Context::Heading | Context::Cell => "<br>",
                 }),
-                Inline::Comment(text) => self.syntax(format!("<!--{text}-->")),
+                Inline::Comment(text) => self.syntax(comment(text)),
                 Inline::Math(latex) => self.syntax(format!("${latex}$")),
             }
         }
@@ -920,18 +923,6 @@ fn closing_hashes(chars: &[Char]) -> Option<usize> {
 // Re-parse check (INL-04).
 // ---------------------------------------------------------------------------
 
-/// Comrak with the GFM extensions the Markdown reader uses.
-fn options() -> Options<'static> {
-    let mut options = Options::default();
-    options.extension.strikethrough = true;
-    options.extension.table = true;
-    options.extension.autolink = true;
-    options.extension.tasklist = true;
-    options.extension.footnotes = true;
-    options.extension.alerts = true;
-    options
-}
-
 /// Whether rendered inlines parse back to `expected` in their context.
 fn reparses_to(
     rendered: &Rendered,
@@ -948,28 +939,23 @@ fn reparses_to(
     for label in first_label..first_label + rendered.footnotes.len() {
         document.push_str(&format!("\n\n[^{label}]: x"));
     }
-    let arena = Arena::new();
-    let root = parse_document(&arena, &document, &options());
-    let mut blocks = root
-        .children()
-        .filter(|node| !matches!(node.data().value, NodeValue::FootnoteDefinition(_)));
-    let (Some(block), None) = (blocks.next(), blocks.next()) else {
-        return false;
-    };
-    let holder = match (context, &block.data().value) {
-        (Context::Paragraph, NodeValue::Paragraph) | (Context::Heading, NodeValue::Heading(_)) => {
-            Some(block)
+    let blocks = crate::parse_markdown(&document).value;
+    let parsed = match (context, blocks.as_slice()) {
+        (Context::Paragraph, [Block::Paragraph(content)])
+        | (Context::Heading, [Block::Heading { content, .. }]) => content,
+        (Context::Cell, [Block::Table(table)]) => {
+            match table.rows.first().and_then(|row| row.first()) {
+                Some(cell) => cell,
+                None => return false,
+            }
         }
-        (Context::Cell, NodeValue::Table(_)) => {
-            block.last_child().and_then(|row| row.first_child())
-        }
-        _ => None,
+        _ => return false,
     };
-    holder.and_then(read_inlines) == Some(comparable(expected))
+    comparable(parsed) == comparable(expected)
 }
 
-/// The intended inlines as the parser reports them: footnotes as bare
-/// references, math as text (math is off until V3).
+/// Inlines reduced to what a re-parse can compare: footnotes without their
+/// content, math as text (math is off until V3).
 fn comparable(inlines: &[Inline]) -> Vec<Inline> {
     let mut out = Vec::new();
     for inline in inlines {
@@ -993,106 +979,6 @@ fn comparable(inlines: &[Inline]) -> Vec<Inline> {
         append(&mut out, inline);
     }
     out
-}
-
-/// Reads the inline children of a comrak node back into the model, or `None`
-/// when they hold something the emitter never writes.
-fn read_inlines<'a>(node: &'a AstNode<'a>) -> Option<Vec<Inline>> {
-    // HTML tags still open, with the inlines collected before each.
-    let mut open: Vec<(Format, Vec<Inline>)> = Vec::new();
-    let mut out = Vec::new();
-    for child in node.children() {
-        let inline = match &child.data().value {
-            NodeValue::Text(text) => Inline::Text(text.to_string()),
-            NodeValue::SoftBreak => Inline::Text(" ".to_string()),
-            NodeValue::LineBreak => Inline::LineBreak,
-            NodeValue::Code(code) => Inline::Code(code.literal.clone()),
-            NodeValue::Emph => Inline::Emphasis(read_inlines(child)?),
-            NodeValue::Strong => Inline::Strong(read_inlines(child)?),
-            NodeValue::Strikethrough => Inline::Strikethrough(read_inlines(child)?),
-            NodeValue::Link(link) => Inline::Link {
-                url: link.url.clone(),
-                title: (!link.title.is_empty()).then(|| link.title.clone()),
-                content: read_inlines(child)?,
-            },
-            NodeValue::Image(link) => Inline::Image {
-                src: link.url.clone(),
-                alt: plain_text(child),
-                title: (!link.title.is_empty()).then(|| link.title.clone()),
-            },
-            NodeValue::FootnoteReference(_) => Inline::Footnote(Vec::new()),
-            NodeValue::HtmlInline(html) => match html_tag(html)? {
-                HtmlTag::Open(format) => {
-                    open.push((format, mem::take(&mut out)));
-                    continue;
-                }
-                HtmlTag::Close(format) => {
-                    let (opened, before) = open.pop()?;
-                    if opened != format {
-                        return None;
-                    }
-                    build(format, mem::replace(&mut out, before))
-                }
-                HtmlTag::Break => Inline::LineBreak,
-                HtmlTag::Comment(text) => Inline::Comment(text),
-            },
-            _ => return None,
-        };
-        append(&mut out, inline);
-    }
-    open.is_empty().then_some(out)
-}
-
-/// An inline HTML tag the emitter writes.
-enum HtmlTag {
-    Open(Format),
-    Close(Format),
-    Break,
-    Comment(String),
-}
-
-/// Recognizes the inline HTML the emitter writes.
-fn html_tag(html: &str) -> Option<HtmlTag> {
-    if let Some(text) = html
-        .strip_prefix("<!--")
-        .and_then(|rest| rest.strip_suffix("-->"))
-    {
-        return Some(HtmlTag::Comment(text.to_string()));
-    }
-    let name = html.strip_prefix('<')?.strip_suffix('>')?;
-    if name == "br" {
-        return Some(HtmlTag::Break);
-    }
-    let (close, name) = match name.strip_prefix('/') {
-        Some(name) => (true, name),
-        None => (false, name),
-    };
-    let format = match name {
-        "em" => Format::Emphasis,
-        "strong" => Format::Strong,
-        "del" => Format::Strikethrough,
-        "u" => Format::Underline,
-        "sub" => Format::Subscript,
-        "sup" => Format::Superscript,
-        _ => return None,
-    };
-    Some(if close {
-        HtmlTag::Close(format)
-    } else {
-        HtmlTag::Open(format)
-    })
-}
-
-/// The text content of a node, as image alt text.
-fn plain_text<'a>(node: &'a AstNode<'a>) -> String {
-    node.descendants()
-        .filter_map(|n| match &n.data().value {
-            NodeValue::Text(text) => Some(text.to_string()),
-            NodeValue::Code(code) => Some(code.literal.clone()),
-            NodeValue::SoftBreak => Some(" ".to_string()),
-            _ => None,
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -1556,7 +1442,7 @@ mod tests {
             Block::Comment(" note ".into()),
             p(vec![t("a "), Inline::Comment("hidden".into()), t(" b")]),
         ];
-        assert_eq!(md(blocks), "<!-- note -->\n\na <!--hidden--> b\n");
+        assert_eq!(md(blocks), "<!-- note -->\n\na <!-- hidden --> b\n");
     }
 
     #[test]
@@ -1579,7 +1465,7 @@ mod tests {
     fn unparsable_formatting_warns() {
         // An inline comment at a paragraph start opens an HTML block.
         let output = emit(&[p(vec![Inline::Comment("x".into()), t(" a")])]);
-        assert_eq!(output.value, "<!--x--> a\n");
+        assert_eq!(output.value, "<!-- x --> a\n");
         assert_eq!(output.warnings.len(), 1);
         assert_eq!(output.warnings[0].id, "INL-04");
     }
@@ -1683,7 +1569,13 @@ mod tests {
                 ]
             },
         ];
-        let mut options = options();
+        // The GFM extensions of the Markdown reader, rendering raw HTML as is.
+        let mut options = comrak::Options::default();
+        options.extension.strikethrough = true;
+        options.extension.table = true;
+        options.extension.autolink = true;
+        options.extension.tasklist = true;
+        options.extension.footnotes = true;
         options.render.r#unsafe = true;
         for (i, a) in samples.iter().enumerate() {
             for (j, b) in samples.iter().enumerate() {
