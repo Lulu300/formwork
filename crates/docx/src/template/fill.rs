@@ -8,8 +8,8 @@ use formwork_core::profile::Target;
 use formwork_core::{Error, FrontMatter, Profile, Warning};
 
 use super::xml::{
-    Edit, Element, cell_with_text, control_name, is_checkbox, paragraph_with_text, paragraphs,
-    parse, run_with_text, splice,
+    Edit, Element, cell_with_text, control_name, is_checkbox, loosen_row_height,
+    paragraph_with_text, paragraphs, parse, run_with_text, splice,
 };
 use super::{checkbox, props, version_table};
 use crate::package::{Package, REL_BASE};
@@ -155,7 +155,8 @@ fn edit_part(
     Ok(())
 }
 
-/// Applies the edits `edit` finds in each part. Returns whether any part had edits.
+/// Applies the edits `edit` finds in each part, and loosens the height of the table rows
+/// they touch (TPL-17). Returns whether any part had edits.
 fn each_part(
     package: &mut Package,
     parts: &[String],
@@ -164,13 +165,28 @@ fn each_part(
     let mut found = false;
     for part in parts {
         let xml = props::text_part(package, part)?;
-        let edits = edit(&xml)?;
+        let mut edits = edit(&xml)?;
         if !edits.is_empty() {
             found = true;
+            edits.extend(loosened_rows(&xml, &edits)?);
             package.set_part(part, splice(&xml, edits).into_bytes());
         }
     }
     Ok(found)
+}
+
+/// Edits that turn the `exact` height of each table row holding one of `edits` into
+/// `atLeast`, so a longer value stays readable (TPL-17).
+fn loosened_rows(xml: &str, edits: &[Edit]) -> Result<Vec<Edit>, Error> {
+    let root = parse(xml)?;
+    let inside = |at: usize| edits.iter().any(|(range, _)| range.contains(&at));
+    Ok(root
+        .descendants()
+        .into_iter()
+        .filter(|row| row.name == "w:tr" && edits.iter().any(|(r, _)| row.span.contains(&r.start)))
+        .filter_map(|row| loosen_row_height(row, xml))
+        .filter(|(range, _)| !inside(range.start))
+        .collect())
 }
 
 /// Replaces the placeholders of `text:` fields across runs in body, headers and footers

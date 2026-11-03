@@ -180,6 +180,11 @@ pub(crate) fn splice(xml: &str, mut edits: Vec<Edit>) -> String {
     out
 }
 
+/// Text with runs of whitespace collapsed to one space, trimmed.
+pub(crate) fn collapse(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// A `w:t` element holding `text`, spaces kept.
 pub(crate) fn text_element(text: &str) -> String {
     format!(r#"<w:t xml:space="preserve">{}</w:t>"#, escape(text))
@@ -216,6 +221,33 @@ pub(crate) fn cell_with_text(cell: &Element, xml: &str, text: &str) -> String {
         None => format!("<w:p>{}</w:p>", run_with_text("", text)),
     };
     format!("<w:tc>{tcpr}{paragraph}</w:tc>")
+}
+
+/// The edit that turns an `exact` height of `row` into `atLeast` with the same value,
+/// so text on two lines no longer touches the border (TPL-17).
+pub(crate) fn loosen_row_height(row: &Element, xml: &str) -> Option<Edit> {
+    let height = row.child("w:trPr")?.child("w:trHeight")?;
+    if height.attr(xml, "w:hRule").as_deref() != Some("exact") {
+        return None;
+    }
+    let value = height.attr(xml, "w:val").map_or_else(String::new, |v| {
+        format!(r#" w:val="{}""#, escape(v.as_str()))
+    });
+    Some((
+        height.span.clone(),
+        format!(r#"<w:trHeight{value} w:hRule="atLeast"/>"#),
+    ))
+}
+
+/// The numbering instance (`w:num`) with this `numId` in a numbering part.
+pub(crate) fn numbering_instance<'a>(
+    root: &'a Element,
+    xml: &str,
+    num_id: &str,
+) -> Option<&'a Element> {
+    root.child("w:numbering")?
+        .children_named("w:num")
+        .find(|n| n.attr(xml, "w:numId").as_deref() == Some(num_id))
 }
 
 /// A paragraph with its visible text, as needed to find and replace placeholders.

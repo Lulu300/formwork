@@ -1,4 +1,5 @@
-//! Template inspection and filling: fields, choices, version table, TOC, properties (WP-08).
+//! Template inspection and filling: fields, choices, version table, TOC, properties,
+//! styles learned from samples (WP-08, TPL-16).
 
 use std::ops::Range;
 
@@ -9,10 +10,11 @@ mod checkbox;
 pub(crate) mod convert;
 mod fill;
 pub(crate) mod inspect;
+mod learn;
 mod props;
 #[cfg(test)]
 mod synthetic;
-mod toc;
+pub(crate) mod toc;
 mod version_table;
 mod xml;
 

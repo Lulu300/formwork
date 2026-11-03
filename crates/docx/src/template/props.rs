@@ -369,6 +369,18 @@ fn set_content(parent: &Element, xml: &str, content: &str) -> Edit {
     }
 }
 
+/// The part related to the main document by `rel_type`: its name and text, if any.
+pub(crate) fn related_part(
+    package: &Package,
+    rel_type: &str,
+) -> Result<Option<(String, String)>, Error> {
+    let Some(part) = package.main_related(rel_type)? else {
+        return Ok(None);
+    };
+    let xml = text_part(package, &part)?;
+    Ok(Some((part, xml)))
+}
+
 /// A part as owned text.
 pub(crate) fn text_part(package: &Package, name: &str) -> Result<String, Error> {
     package

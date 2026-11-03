@@ -12,7 +12,10 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use super::fill::{find_placeholders, text_parts};
-use super::xml::{Element, Paragraph, control_name, fields, is_checkbox, paragraphs, parse};
+use super::learn::{Learned, learn_styles};
+use super::xml::{
+    Element, Paragraph, collapse, control_name, fields, is_checkbox, paragraphs, parse,
+};
 use super::{BODY_TAG, BODY_TEXT, body_range, checkbox, marker, props, toc, version_table};
 use crate::package::Package;
 
@@ -27,7 +30,8 @@ static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
         | \b[xX]\.[yY][zZ]?\b
         | \b(?:TITRE|TITLE)\b
         | \bX{3,}\b
-        | \b(?:Prénom\sNOM|Firstname\sLASTNAME)\b",
+        | \b(?:Prénom\sNOM|Firstname\sLASTNAME)
+          (?:\s(?:et\s(?:rôle|fonction|titre)|and\s(?:role|title|position)))?\b",
     )
     .expect("valid regex")
 });
@@ -36,7 +40,7 @@ static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
 ///
 /// The profile's `id`, `name` and `template` are empty, for the caller to fill.
 pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
-    let package = Package::open(template)?;
+    let mut package = Package::open(template)?;
     let parts = text_parts(&package)?;
     let mut warnings = Vec::new();
     let mut profile = Profile {
@@ -72,6 +76,11 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         BodyStart::ReplaceAll
     };
     let body_part = body_range(&main_xml, profile.body.start)?;
+    warnings.extend(learning_warning(learn_styles(
+        &mut package,
+        &main_xml,
+        &body_part,
+    )?));
     if let Some((table, samples)) = detect_version_table(&main, &main_xml, &body_part) {
         profile.version_table = Some(table);
         skipped.push(samples);
@@ -113,7 +122,7 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     for (part, (root, xml)) in roots.iter().zip(&texts).enumerate() {
         add_properties(&mut profile, root, xml, |e| kept(part, e));
     }
-    add_placeholders(&mut profile, &counted);
+    add_placeholders(&mut profile, &counted, &roots, &texts);
     for (paragraphs, xml) in counted.iter().zip(&texts) {
         add_choices(&mut profile, paragraphs, xml);
     }
@@ -121,6 +130,24 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         value: profile,
         warnings,
     })
+}
+
+/// The TPL-16 warning naming the styles that sample paragraphs change, if any.
+fn learning_warning(learned: Learned) -> Option<Warning> {
+    let mut parts = Vec::new();
+    if !learned.styles.is_empty() {
+        parts.push(format!(
+            "sample paragraphs restyle {} in generated documents (styles_from_samples)",
+            learned.styles.join(", ")
+        ));
+    }
+    if !learned.unknown_numbering.is_empty() {
+        parts.push(format!(
+            "sample numbering {} is not defined and is left out",
+            learned.unknown_numbering.join(", ")
+        ));
+    }
+    (!parts.is_empty()).then(|| Warning::new("TPL-16", parts.join("; ")))
 }
 
 /// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken. A renamed
@@ -220,7 +247,13 @@ struct Found {
 
 /// Step 3: placeholder text in body, headers and footers. A placeholder whose occurrences
 /// all get the same key maps once; otherwise each occurrence maps with `#n` (TPL-02).
-fn add_placeholders(profile: &mut Profile, parts: &[Vec<Paragraph>]) {
+/// `roots` and `texts` are the parts the paragraphs come from.
+fn add_placeholders(
+    profile: &mut Profile,
+    parts: &[Vec<Paragraph>],
+    roots: &[Element],
+    texts: &[String],
+) {
     let mut found: Vec<Found> = Vec::new();
     for (part, paragraphs) in parts.iter().enumerate() {
         for (index, paragraph) in paragraphs.iter().enumerate() {
@@ -232,7 +265,10 @@ fn add_placeholders(profile: &mut Profile, parts: &[Vec<Paragraph>]) {
                 if placeholder == BODY_TEXT {
                     continue;
                 }
-                let (key, format) = classify(placeholder, || label(paragraphs, index, m.start()));
+                let (key, format) = classify(placeholder, || {
+                    label_above(&roots[part], &texts[part], paragraph, placeholder)
+                        .unwrap_or_else(|| label(paragraphs, index, m.start()))
+                });
                 found.push(Found {
                     placeholder: placeholder.to_owned(),
                     key,
@@ -303,6 +339,7 @@ fn classify(placeholder: &str, label: impl FnOnce() -> String) -> (String, Optio
     let fallback = match (&format, placeholder.strip_prefix('[')) {
         (Some(_), _) => "date",
         (None, Some(inner)) => inner.trim_end_matches(']'),
+        _ if is_name(placeholder) => "name",
         (None, None) => "field",
     };
     let key = if label.is_empty() {
@@ -311,6 +348,70 @@ fn classify(placeholder: &str, label: impl FnOnce() -> String) -> (String, Optio
         key_of(&label)
     };
     (key, format)
+}
+
+/// Whether a placeholder stands for a person's name (`Prénom NOM et rôle`).
+fn is_name(placeholder: &str) -> bool {
+    placeholder.starts_with("Prénom") || placeholder.starts_with("Firstname")
+}
+
+/// The label of a placeholder that is the whole text of its table cell, taken from the
+/// cell above it in the same grid column, as in signature columns. The row above must
+/// hold no placeholder, and that cell must have text and not span the table width.
+fn label_above(
+    root: &Element,
+    xml: &str,
+    paragraph: &Paragraph,
+    placeholder: &str,
+) -> Option<String> {
+    let at = paragraph.element.span.start;
+    let cell = root.enclosing("w:tc", at)?;
+    if collapse(&cell.plain_text(xml)) != placeholder {
+        return None;
+    }
+    let row = root.enclosing("w:tr", at)?;
+    let table = root.enclosing("w:tbl", at)?;
+    let rows: Vec<&Element> = table.children_named("w:tr").collect();
+    let above = *rows.get(
+        rows.iter()
+            .position(|r| r.span == row.span)?
+            .checked_sub(1)?,
+    )?;
+    let column = grid_cells(row, xml)
+        .into_iter()
+        .find(|(_, c)| c.span == cell.span)?
+        .0
+        .start;
+    let cells = grid_cells(above, xml);
+    let width = table
+        .child("w:tblGrid")
+        .map(|grid| grid.children_named("w:gridCol").count())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| cells.last().map_or(0, |(span, _)| span.end));
+    let (span, above_cell) = cells.into_iter().find(|(span, _)| span.contains(&column))?;
+    let text = collapse(&above_cell.plain_text(xml));
+    let free = !version_table::cell_texts(above, xml)
+        .iter()
+        .any(|t| PLACEHOLDER.is_match(t));
+    (!text.is_empty() && free && span.len() < width).then(|| clean_label(&text))
+}
+
+/// The cells of a row with the grid columns each one covers (`w:gridBefore`, `w:gridSpan`).
+fn grid_cells<'a>(row: &'a Element, xml: &str) -> Vec<(Range<usize>, &'a Element)> {
+    let number = |e: Option<&Element>, name: &str| {
+        e.and_then(|e| e.child_val(xml, name))
+            .and_then(|v| v.parse::<usize>().ok())
+    };
+    let mut column = number(row.child("w:trPr"), "w:gridBefore").unwrap_or(0);
+    row.children_named("w:tc")
+        .map(|cell| {
+            let span = number(cell.child("w:tcPr"), "w:gridSpan")
+                .unwrap_or(1)
+                .max(1);
+            column += span;
+            (column - span..column, cell)
+        })
+        .collect()
 }
 
 /// The label of the text at `at` in paragraph `index`: the end of the same line before it,

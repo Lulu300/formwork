@@ -114,7 +114,8 @@ pub fn write_body(
 /// The entry paragraphs of a TOC field listing `entries` down to `depth` (FLD-01).
 ///
 /// Entries are pre-filled so the TOC reads right before Word refreshes page numbers.
-/// Used for `Block::Toc` and for the template TOC (TPL-10).
+/// An entry of a numbered heading starts with its number and a tab, as Word shows it
+/// (TPL-16). Used for the template TOC (TPL-10).
 pub fn toc_entries_xml(
     package: &Package,
     entries: &[TocEntry],
@@ -123,8 +124,20 @@ pub fn toc_entries_xml(
     let styles = (1..=depth.min(9))
         .map(|level| package.find_style_id(&format!("TOC {level}")))
         .collect::<Result<Vec<_>, _>>()?;
+    let numbers = crate::template::toc::heading_numbers(package, entries)?;
+    let entries: Vec<TocEntry> = entries
+        .iter()
+        .zip(numbers)
+        .map(|(entry, number)| match number {
+            Some(number) => TocEntry {
+                text: format!("{number}\t{}", entry.text),
+                ..entry.clone()
+            },
+            None => entry.clone(),
+        })
+        .collect();
     Ok(toc_paragraphs(
-        entries,
+        &entries,
         depth,
         &styles,
         text_width(package)?,
