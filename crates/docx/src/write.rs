@@ -24,16 +24,16 @@ use self::image::{Drawing, EMU_PER_TWIP};
 use self::numbering::{MAX_LEVEL, Numbering};
 use self::slug::{Slugger, bookmark_name};
 use self::styles::{StyleKey, Styles};
-use self::xml::{HANGING, Indent, ParaProps, RunProps, esc, first_attr, max_id, run, text_run};
+use self::xml::{HANGING, Indent, ParaProps, RunProps, esc, first_attr, run, text_run};
+use crate::markdown::is_relative_md_link;
 use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
-use crate::package::Package;
+use crate::package::{Package, REL_BASE, max_attr_value};
 
 const REL_HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const REL_FOOTNOTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
-const R_NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const FOOTNOTES_PART: &str = "word/footnotes.xml";
 const FOOTNOTES_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
@@ -287,12 +287,12 @@ impl<'a> Writer<'a> {
     ) -> Result<Self, Error> {
         let main = package.main_document()?;
         let document = package.part_str(&main).unwrap_or_default();
-        let next_bookmark_id = max_id(document, "<w:bookmarkStart ", r#"w:id=""#) + 1;
+        let next_bookmark_id = max_attr_value(document, r#"w:id=""#) + 1;
         let next_drawing_id = package
             .part_names()
             .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
             .filter_map(|name| package.part_str(name))
-            .map(|xml| max_id(xml, "<wp:docPr ", r#" id=""#))
+            .map(|xml| max_attr_value(xml, r#" id=""#))
             .max()
             .unwrap_or(0)
             + 1;
@@ -461,6 +461,8 @@ impl<'a> Writer<'a> {
                     "MTH-02",
                     "Display math is not converted to a Word equation; its LaTeX is kept as code",
                 );
+                // Every Code Block group has a language entry, so readers pair them in order.
+                self.code_languages.push(Some("latex".to_owned()));
                 self.code_block(out, None, latex, ctx)
             }
         }
@@ -539,7 +541,7 @@ impl<'a> Writer<'a> {
             .unwrap_or(code::DEFAULT_THEME);
         let theme = code::theme(name).unwrap_or_else(|| {
             self.warn(
-                "COD-06",
+                "COD-11",
                 format!(
                     "Unknown code theme `{name}`; {} is used",
                     code::DEFAULT_THEME
@@ -646,14 +648,18 @@ impl<'a> Writer<'a> {
             .max()
             .unwrap_or(1);
         let indent = ctx.indent();
-        let column_width = self.text_width.saturating_sub(indent) / columns as u32;
-        let table_indent = if indent > 0 {
-            format!(r#"<w:tblInd w:w="{indent}" w:type="dxa"/>"#)
+        let width = self.text_width.saturating_sub(indent);
+        let column_width = width / columns as u32;
+        // An indented table keeps its right edge on the margin.
+        let size = if indent > 0 {
+            format!(
+                r#"<w:tblW w:w="{width}" w:type="dxa"/><w:tblInd w:w="{indent}" w:type="dxa"/>"#
+            )
         } else {
-            String::new()
+            r#"<w:tblW w:w="5000" w:type="pct"/>"#.to_owned()
         };
         *out += &format!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/><w:tblW w:w="5000" w:type="pct"/>{table_indent}<w:tblLayout w:type="autofit"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{size}<w:tblLayout w:type="autofit"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
             esc(&table_style)
         );
         for _ in 0..columns {
@@ -822,14 +828,14 @@ impl<'a> Writer<'a> {
             };
             format!(r#"w:anchor="{}""#, esc(&anchor))
         } else {
-            if is_relative_markdown(url) {
+            if is_relative_md_link(url) {
                 self.warn(
                     "LNK-08",
                     format!("Link `{url}` points to another Markdown file; it is kept as a relative link"),
                 );
             }
             let rid = self.hyperlink_relationship(ctx.part, url)?;
-            format!(r#"r:id="{rid}" xmlns:r="{R_NAMESPACE}""#)
+            format!(r#"r:id="{rid}" xmlns:r="{REL_BASE}""#)
         };
         let tooltip = title
             .map(|t| format!(r#" w:tooltip="{}""#, esc(t)))
@@ -998,7 +1004,7 @@ impl<'a> Writer<'a> {
                 }
             };
             let xml = self.package.part_str(&part).unwrap_or_default();
-            let next_id = max_id(xml, "<w:footnote ", r#"w:id=""#) + 1;
+            let next_id = max_attr_value(xml, r#"w:id=""#) + 1;
             self.footnotes = Some(Footnotes { part, next_id });
         }
         let footnotes = self.footnotes.as_mut().expect("footnotes part just set");
@@ -1123,20 +1129,4 @@ fn html_text(html: &str) -> String {
         Ok(decoded) => decoded.into_owned(),
         Err(_) => text,
     }
-}
-
-/// True for a relative link to a Markdown file, e.g. `guide.md#setup` (LNK-08).
-fn is_relative_markdown(url: &str) -> bool {
-    let has_scheme = url.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.len() > 1
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-    });
-    let path = url
-        .split(['#', '?'])
-        .next()
-        .unwrap_or_default()
-        .to_lowercase();
-    !has_scheme && !url.starts_with("//") && (path.ends_with(".md") || path.ends_with(".markdown"))
 }

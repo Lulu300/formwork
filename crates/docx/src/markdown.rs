@@ -166,16 +166,25 @@ fn is_relative(url: &str) -> bool {
     !head.contains(':') && !url.starts_with(['/', '#'])
 }
 
-/// Whether a link points to another Markdown file by a relative path (LNK-08).
-fn is_relative_md_link(url: &str) -> bool {
-    let path = url.split(['?', '#']).next().unwrap_or_default();
-    is_relative(url) && path.to_ascii_lowercase().ends_with(".md")
+/// Whether a link points to another Markdown file (`.md`, `.markdown`) by a relative path (LNK-08).
+pub(crate) fn is_relative_md_link(url: &str) -> bool {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    is_relative(url) && (path.ends_with(".md") || path.ends_with(".markdown"))
 }
 
-/// Whether an image URL points to the network (IMG-08).
-fn is_remote(url: &str) -> bool {
-    let url = url.to_ascii_lowercase();
-    url.starts_with("http://") || url.starts_with("https://") || url.starts_with("//")
+/// Whether a URL points to the network: any `scheme://`, or `//` (IMG-08).
+pub(crate) fn is_remote(url: &str) -> bool {
+    url.starts_with("//")
+        || url.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        })
 }
 
 /// Warns about a leading list of links titled "Table of contents" or "Sommaire" (FLD-02).
@@ -1199,8 +1208,8 @@ mod tests {
     #[test]
     fn lnk_08_relative_md_link() {
         assert_eq!(
-            lint_ids("[x](other.md) [y](docs/b.md#sec)"),
-            ["LNK-08", "LNK-08"]
+            lint_ids("[x](other.md) [y](docs/b.md#sec) [z](c.markdown)"),
+            ["LNK-08", "LNK-08", "LNK-08"]
         );
         assert!(
             lint_ids("[x](https://a.example/b.md) [y](#a) [z](b.pdf) [m](mailto:a@b.c)").is_empty()
@@ -1210,6 +1219,8 @@ mod tests {
     #[test]
     fn img_08_remote_image() {
         assert_eq!(lint_ids("![a](https://a.example/x.png)"), ["IMG-08"]);
+        assert_eq!(lint_ids("![a](ftp://a.example/x.png)"), ["IMG-08"]);
+        assert_eq!(lint_ids("![a](//a.example/x.png)"), ["IMG-08"]);
         assert!(lint_ids("![a](x.png)").is_empty());
     }
 

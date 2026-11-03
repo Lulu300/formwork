@@ -18,7 +18,9 @@ const ROOT_RELS: &str = "_rels/.rels";
 const OLE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
 /// Namespace of `ds:datastoreItem`, the properties of a custom XML part.
 const DS_NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/customXml";
-const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// Namespace of relationship ids (`r:id`) and base of relationship types.
+pub(crate) const REL_BASE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// Relationship type of a custom XML part.
 pub const REL_CUSTOM_XML: &str =
@@ -370,14 +372,9 @@ impl Package {
     // ---- Numbering (LST-01) ----
 
     /// Creates a numbering instance (`w:num`) on abstract numbering `abstract_id`
-    /// whose first level starts at `start`. One instance per Markdown list makes each
-    /// list restart (LST-01). Returns the new `numId`.
-    pub fn add_numbering_instance(&mut self, abstract_id: u32, start: u32) -> Result<u32, Error> {
-        self.add_numbering_instance_at(abstract_id, 0, start)
-    }
-
-    /// Like [`Package::add_numbering_instance`], with the start override on level
-    /// `ilvl`, for a list nested at that level (LST-03).
+    /// whose level `ilvl` starts at `start`: the level of the list, nested or not
+    /// (LST-03). One instance per Markdown list makes each list restart (LST-01).
+    /// Returns the new `numId`.
     pub fn add_numbering_instance_at(
         &mut self,
         abstract_id: u32,
@@ -481,7 +478,7 @@ impl Package {
 }
 
 /// Largest integer that follows `prefix` (e.g. `w:numId="`) in `xml`, or 0.
-fn max_attr_value(xml: &str, prefix: &str) -> u32 {
+pub(crate) fn max_attr_value(xml: &str, prefix: &str) -> u32 {
     xml.match_indices(prefix)
         .filter_map(|(i, _)| {
             let rest = &xml[i + prefix.len()..];
@@ -748,13 +745,14 @@ mod tests {
     #[test]
     fn numbering_instance_restarts_a_list() {
         let mut pkg = Package::open(&sample()).unwrap();
-        assert_eq!(pkg.add_numbering_instance(3, 5).unwrap(), 2);
-        assert_eq!(pkg.add_numbering_instance(3, 1).unwrap(), 3);
+        assert_eq!(pkg.add_numbering_instance_at(3, 0, 5).unwrap(), 2);
+        assert_eq!(pkg.add_numbering_instance_at(3, 2, 1).unwrap(), 3);
         let xml = pkg.part_str("word/numbering.xml").unwrap();
         assert!(xml.contains(
             r#"<w:num w:numId="2"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/>"#
         ));
-        assert!(pkg.add_numbering_instance(9, 1).is_err());
+        assert!(xml.contains(r#"<w:lvlOverride w:ilvl="2"><w:startOverride w:val="1"/>"#));
+        assert!(pkg.add_numbering_instance_at(9, 0, 1).is_err());
     }
 
     #[test]

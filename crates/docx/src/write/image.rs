@@ -14,6 +14,8 @@ use resvg::{tiny_skia, usvg};
 use unicode_normalization::UnicodeNormalization;
 
 use super::xml::esc;
+use crate::markdown::is_remote;
+use crate::package::REL_BASE;
 
 /// EMUs per pixel at 96 DPI.
 const EMU_PER_PIXEL: f64 = 9525.0;
@@ -98,15 +100,15 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
     let path = normalize_path(src);
     let svg_hint = path.to_lowercase().ends_with(".svg");
     // Joining an absolute path replaces the base folder.
-    let direct = base_dir.join(&path);
-    let found = if direct.is_file() {
-        Some((direct, false))
-    } else {
-        match path.strip_prefix('/') {
-            Some(rest) => find_ignoring_case(Path::new("/"), rest),
-            None => find_ignoring_case(base_dir, &path),
-        }
+    // Walk the real folder entries, so a case mismatch is caught even on a
+    // case-insensitive file system (IMG-10). A path the walk cannot follow,
+    // e.g. a Windows drive path, is tried as is.
+    let walked = match path.strip_prefix('/') {
+        Some(rest) => find_ignoring_case(Path::new("/"), rest),
+        None => find_ignoring_case(base_dir, &path),
     };
+    let direct = base_dir.join(&path);
+    let found = walked.or_else(|| direct.is_file().then_some((direct, false)));
     let Some((file, case_changed)) = found else {
         warnings.push(Warning::new(
             "IMG-01",
@@ -139,17 +141,6 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
 fn normalize_path(src: &str) -> String {
     let decoded = percent_decode_str(src).decode_utf8_lossy();
     decoded.replace('\\', "/").nfc().collect()
-}
-
-/// True for `http://`, `https://` and other URLs with a scheme and host.
-fn is_remote(src: &str) -> bool {
-    src.starts_with("//")
-        || src.split_once("://").is_some_and(|(scheme, _)| {
-            scheme.len() > 1
-                && scheme
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-        })
 }
 
 /// Decodes the part of a `data:` URI after `data:`.
@@ -318,7 +309,6 @@ pub(super) struct Drawing<'a> {
 impl Drawing<'_> {
     /// The `w:drawing` element of an inline picture; alt text and title go into `docPr` (IMG-05).
     pub fn xml(&self) -> String {
-        const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         let (cx, cy) = self.extent;
         let id = self.id;
         let title = self
@@ -351,7 +341,7 @@ impl Drawing<'_> {
             alt = esc(self.alt),
             title = title,
             rid = self.raster_rid,
-            r = R,
+            r = REL_BASE,
             svg = svg,
         )
     }

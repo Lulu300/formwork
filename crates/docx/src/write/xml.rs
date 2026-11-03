@@ -237,17 +237,3 @@ pub(super) fn first_attr(xml: &str, name: &str, attr: &str) -> Option<String> {
         }
     }
 }
-
-/// Largest number in attribute `attr` (e.g. `w:id="`) of the tags that start
-/// with `tag` (e.g. `<w:bookmarkStart `), or 0.
-pub(super) fn max_id(xml: &str, tag: &str, attr: &str) -> u32 {
-    xml.match_indices(tag)
-        .filter_map(|(i, _)| {
-            let rest = &xml[i..];
-            let tag_text = &rest[..rest.find('>')?];
-            let value = &tag_text[tag_text.find(attr)? + attr.len()..];
-            value[..value.find('"')?].parse().ok()
-        })
-        .max()
-        .unwrap_or(0)
-}

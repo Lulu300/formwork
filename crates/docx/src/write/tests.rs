@@ -270,7 +270,7 @@ fn known_language_is_colored() {
 }
 
 #[test]
-fn unknown_code_theme_falls_back_with_a_warning() {
+fn cod_11_unknown_code_theme_falls_back_with_a_warning() {
     let mut profile = profile();
     profile.options.code_theme = Some("No Such Theme".into());
     let out = write_into(
@@ -280,7 +280,7 @@ fn unknown_code_theme_falls_back_with_a_warning() {
         Path::new("."),
     );
     assert!(out.value.xml.contains("<w:color w:val="));
-    assert!(ids(&out).contains(&"COD-06"));
+    assert!(ids(&out).contains(&"COD-11"));
 }
 
 #[test]
@@ -651,6 +651,19 @@ fn tbl_06_tables_fit_the_text_width() {
 }
 
 #[test]
+fn tbl_06_indented_tables_keep_the_right_margin() {
+    let table = Block::Table(Table {
+        alignments: vec![Alignment::None; 2],
+        header: vec![vec![text("a")], vec![text("b")]],
+        rows: vec![],
+    });
+    let xml = xml_of(&[Block::Quote(vec![table])]);
+    // Text width 9072 twips minus one 720-twip quote level.
+    assert!(xml.contains(r#"<w:tblW w:w="8352" w:type="dxa"/><w:tblInd w:w="720" w:type="dxa"/>"#));
+    assert_eq!(count(&xml, r#"<w:gridCol w:w="4176"/>"#), 2);
+}
+
+#[test]
 fn tbl_07_header_row_repeats() {
     let xml = xml_of(&[Block::Table(Table {
         alignments: vec![Alignment::None],
@@ -936,6 +949,40 @@ fn img_07_an_image_used_twice_is_embedded_once() {
 }
 
 #[test]
+fn img_07_an_image_in_body_and_footnote_shares_one_media_part() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.png"), png(1, 1)).unwrap();
+    let picture = Inline::Image {
+        src: "a.png".into(),
+        alt: "Alt".into(),
+        title: None,
+    };
+    let mut package = package();
+    let out = write_into(
+        &[para(vec![
+            picture.clone(),
+            Inline::Footnote(vec![para(vec![picture])]),
+        ])],
+        &mut package,
+        &profile(),
+        dir.path(),
+    );
+    let media: Vec<&str> = package
+        .part_names()
+        .filter(|n| n.starts_with("word/media/"))
+        .collect();
+    assert_eq!(media.len(), 1);
+    let file = media[0].trim_start_matches("word/");
+    let body_rels = part(&package, "word/_rels/document.xml.rels");
+    let footnote_rels = part(&package, "word/_rels/footnotes.xml.rels");
+    assert!(body_rels.contains(&format!(r#"Target="{file}""#)));
+    assert!(footnote_rels.contains(&format!(r#"Target="{file}""#)));
+    assert!(part(&package, "word/footnotes.xml").contains("<w:drawing>"));
+    assert_eq!(out.value.images.len(), 1);
+    assert_eq!(count(&part(&package, "[Content_Types].xml"), file), 1);
+}
+
+#[test]
 fn img_08_remote_images_are_not_fetched() {
     let (out, _) = write(&[image("https://example.com/a.png")]);
     assert_eq!(ids(&out), ["IMG-08"]);
@@ -948,7 +995,6 @@ fn img_10_path_case_is_resolved_without_case() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("Img")).unwrap();
     fs::write(dir.path().join("Img/Logo.png"), png(1, 1)).unwrap();
-    let case_sensitive = !dir.path().join("img/logo.png").exists();
     let out = write_into(
         &[image("img/logo.png")],
         &mut package(),
@@ -956,9 +1002,7 @@ fn img_10_path_case_is_resolved_without_case() {
         dir.path(),
     );
     assert!(out.value.xml.contains("<w:drawing>"));
-    if case_sensitive {
-        assert_eq!(ids(&out), ["IMG-10"]);
-    }
+    assert_eq!(ids(&out), ["IMG-10"]);
 }
 
 #[test]
@@ -1031,7 +1075,7 @@ fn mth_02_math_is_kept_as_code_with_a_warning() {
         xml.contains(r#"<w:rStyle w:val="CodeChar"/></w:rPr><w:t xml:space="preserve">x_1</w:t>"#)
     );
     assert_eq!(ids(&out).iter().filter(|id| **id == "MTH-02").count(), 2);
-    assert!(out.value.code_languages.is_empty());
+    assert_eq!(out.value.code_languages, [Some("latex".to_owned())]);
 }
 
 #[test]
