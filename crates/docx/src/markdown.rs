@@ -2,7 +2,7 @@
 //!
 //! Also holds the Markdown lint behind `formwork check`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use comrak::nodes::{AstNode, NodeValue, TableAlignment};
 use comrak::{Arena, Options, parse_document};
@@ -16,19 +16,25 @@ use crate::model::{AlertKind, Alignment, Block, Inline, List, ListItem, ListKind
 /// Warning lines are relative to `body`.
 pub fn parse(body: &str) -> Output<Vec<Block>> {
     let arena = Arena::new();
-    let root = parse_document(&arena, body, &options());
+    convert(parse_document(&arena, body, &options()))
+}
+
+/// Builds the model from a parsed document.
+fn convert<'a>(root: &'a AstNode<'a>) -> Output<Vec<Block>> {
     let mut converter = Converter {
         warnings: Vec::new(),
         footnotes: root
-            .children()
+            .descendants()
             .filter_map(|node| match &node.data.borrow().value {
                 NodeValue::FootnoteDefinition(def) => Some((def.name.clone(), node)),
                 _ => None,
             })
             .collect(),
         open_footnotes: Vec::new(),
+        referenced_footnotes: HashSet::new(),
     };
     let value = converter.blocks(root);
+    converter.warn_unreferenced_footnotes();
     Output {
         value,
         warnings: converter.warnings,
@@ -48,8 +54,10 @@ pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
     let first_line = markdown[..markdown.len() - body.len()]
         .matches('\n')
         .count();
-    let mut body_warnings = parse(body).warnings;
-    body_warnings.extend(lint(body));
+    let arena = Arena::new();
+    let root = parse_document(&arena, body, &options());
+    let mut body_warnings = convert(root).warnings;
+    body_warnings.extend(lint_tree(root));
     for warning in &mut body_warnings {
         if let Some(Location::Line(line)) = &mut warning.location {
             *line += first_line;
@@ -64,7 +72,11 @@ pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
 /// Warning lines are relative to `body`.
 pub fn lint(body: &str) -> Vec<Warning> {
     let arena = Arena::new();
-    let root = parse_document(&arena, body, &options());
+    lint_tree(parse_document(&arena, body, &options()))
+}
+
+/// Lints a parsed document.
+fn lint_tree<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
     let mut warnings = Vec::new();
     lint_leading_toc(root, &mut warnings);
     for node in root.descendants() {
@@ -111,6 +123,8 @@ fn options() -> Options<'static> {
     extension.footnotes = true;
     // Obsidian callouts also cover GitHub alerts, and keep the type of unknown ones.
     extension.ofm_callouts = true;
+    // Keep unreferenced footnote definitions in the tree, to warn about them (FTN-02).
+    options.parse.leave_footnote_definitions = true;
     options
 }
 
@@ -211,6 +225,8 @@ struct Converter<'a> {
     footnotes: HashMap<String, &'a AstNode<'a>>,
     /// Footnotes being converted, to stop self-referencing definitions.
     open_footnotes: Vec<String>,
+    /// Labels of the footnotes referenced so far.
+    referenced_footnotes: HashSet<String>,
 }
 
 impl<'a> Converter<'a> {
@@ -272,6 +288,21 @@ impl<'a> Converter<'a> {
                     content: self.blocks(node),
                 });
             }
+            // A custom title becomes a bold first paragraph.
+            NodeValue::CalloutTitle => {
+                self.warnings.push(
+                    Warning::new(
+                        "QUO-04",
+                        "Custom alert titles are not GitHub syntax; the title becomes bold text",
+                    )
+                    .at(line_of(node)),
+                );
+                let title = self.blocks(node).into_iter().flat_map(|block| match block {
+                    Block::Paragraph(content) => content,
+                    _ => Vec::new(),
+                });
+                out.push(Block::Paragraph(vec![Inline::Strong(title.collect())]));
+            }
             NodeValue::Table(table) => out.push(self.table(node, &table.alignments)),
             NodeValue::ThematicBreak => out.push(Block::ThematicBreak),
             NodeValue::HtmlBlock(html) => self.html_block(&html.literal, line_of(node), out),
@@ -306,10 +337,12 @@ impl<'a> Converter<'a> {
         })
     }
 
-    /// Maps an HTML block: a comment becomes a marker, other HTML keeps its text (HTM-01).
+    /// Maps an HTML block: leading comments become markers, other HTML keeps its text (HTM-01).
     fn html_block(&mut self, literal: &str, line: Location, out: &mut Vec<Block>) {
-        let html = literal.trim();
-        if let Some(comment) = single_comment(html) {
+        let mut rest = literal.trim();
+        while let Some(comment) = rest.strip_prefix("<!--").and_then(|r| r.split_once("-->")) {
+            let (comment, after) = comment;
+            let comment = comment.trim();
             out.push(if comment.eq_ignore_ascii_case("pagebreak") {
                 Block::PageBreak
             } else if comment.eq_ignore_ascii_case("toc") {
@@ -317,12 +350,15 @@ impl<'a> Converter<'a> {
             } else {
                 Block::Comment(comment.to_string())
             });
+            rest = after.trim_start();
+        }
+        if rest.is_empty() {
             return;
         }
         self.warnings.push(
             Warning::new("HTM-01", "HTML is not supported; its text content is kept").at(line),
         );
-        let text = strip_tags(html);
+        let text = strip_tags(rest);
         let text = text.trim();
         if !text.is_empty() {
             out.push(Block::Paragraph(vec![Inline::Text(text.to_string())]));
@@ -358,10 +394,12 @@ impl<'a> Converter<'a> {
                     alt: plain_text(node),
                     title: Some(image.title).filter(|title| !title.is_empty()),
                 },
-                NodeValue::FootnoteReference(reference) => match self.footnote(&reference.name) {
-                    Some(footnote) => footnote,
-                    None => continue,
-                },
+                NodeValue::FootnoteReference(reference) => {
+                    match self.footnote(&reference.name, line_of(node)) {
+                        Some(footnote) => footnote,
+                        None => continue,
+                    }
+                }
                 _ => continue,
             };
             push_inline(sink(&mut open, &mut root), inline);
@@ -387,6 +425,15 @@ impl<'a> Converter<'a> {
     ) {
         let html = html.trim();
         if let Some(comment) = single_comment(html) {
+            if comment.eq_ignore_ascii_case("pagebreak") {
+                self.warnings.push(
+                    Warning::new(
+                        "BRK-02",
+                        "Page break marker must be on its own line; it stays a comment here",
+                    )
+                    .at(line),
+                );
+            }
             push_inline(sink(open, root), Inline::Comment(comment.to_string()));
             return;
         }
@@ -402,7 +449,8 @@ impl<'a> Converter<'a> {
                 // Tags opened inside the one being closed have no end tag: keep their content.
                 while let Some(tag) = open.pop() {
                     if tag.name == name {
-                        push_inline(sink(open, root), wrap(&tag.name, tag.content));
+                        let inline = self.wrap(&tag.name, tag.content, tag.line);
+                        push_inline(sink(open, root), inline);
                         break;
                     }
                     self.warn_unpaired(&tag.name, tag.line);
@@ -453,10 +501,62 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Wraps content in the inline node of an HTML tag; `kbd` becomes code (INL-09).
+    fn wrap(&mut self, tag: &str, content: Vec<Inline>, line: Location) -> Inline {
+        match tag {
+            "u" => Inline::Underline(content),
+            "sub" => Inline::Subscript(content),
+            "sup" => Inline::Superscript(content),
+            _ => {
+                if content
+                    .iter()
+                    .any(|i| !matches!(i, Inline::Text(_) | Inline::Code(_)))
+                {
+                    self.warnings.push(
+                        Warning::new(
+                            "INL-09",
+                            "Formatting inside <kbd> is dropped; its text is kept",
+                        )
+                        .at(line),
+                    );
+                }
+                Inline::Code(inlines_text(&content))
+            }
+        }
+    }
+
+    /// Warns about footnote definitions that no reference uses (FTN-02).
+    fn warn_unreferenced_footnotes(&mut self) {
+        let mut unused: Vec<_> = self
+            .footnotes
+            .iter()
+            .filter(|(name, _)| !self.referenced_footnotes.contains(*name))
+            .map(|(name, node)| (node.data.borrow().sourcepos.start.line, name))
+            .collect();
+        unused.sort();
+        for (line, name) in unused {
+            self.warnings.push(
+                Warning::new(
+                    "FTN-02",
+                    format!("Footnote `{name}` is never referenced and is dropped"),
+                )
+                .at(Location::Line(line)),
+            );
+        }
+    }
+
     /// Converts a footnote reference to a footnote holding its definition.
-    fn footnote(&mut self, name: &str) -> Option<Inline> {
+    fn footnote(&mut self, name: &str, line: Location) -> Option<Inline> {
         let definition = *self.footnotes.get(name)?;
+        self.referenced_footnotes.insert(name.to_string());
         if self.open_footnotes.iter().any(|open| open == name) {
+            self.warnings.push(
+                Warning::new(
+                    "FTN-01",
+                    format!("Footnote `{name}` references itself; the repeated reference is cut"),
+                )
+                .at(line),
+            );
             return None;
         }
         self.open_footnotes.push(name.to_string());
@@ -475,22 +575,22 @@ fn push_inline(out: &mut Vec<Inline>, inline: Inline) {
     }
 }
 
-/// Wraps content in the inline node of an HTML tag; `kbd` becomes code.
-fn wrap(tag: &str, content: Vec<Inline>) -> Inline {
-    match tag {
-        "u" => Inline::Underline(content),
-        "sub" => Inline::Subscript(content),
-        "sup" => Inline::Superscript(content),
-        _ => Inline::Code(
-            content
-                .iter()
-                .map(|inline| match inline {
-                    Inline::Text(text) | Inline::Code(text) => text.as_str(),
-                    _ => "",
-                })
-                .collect(),
-        ),
-    }
+/// Text content of inlines, formatting dropped.
+fn inlines_text(inlines: &[Inline]) -> String {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::Text(text) | Inline::Code(text) => text.clone(),
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => inlines_text(content),
+            _ => String::new(),
+        })
+        .collect()
 }
 
 /// Whether a paragraph is only `\newpage` (BRK-02).
@@ -964,14 +1064,68 @@ mod tests {
     }
 
     #[test]
-    fn footnote_cycle_terminates() {
+    fn ftn_01_footnote_cycle_is_cut_with_warning() {
+        let out = parse("x[^1]\n\n[^1]: self[^1]\n");
         assert_eq!(
-            blocks("x[^1]\n\n[^1]: self[^1]\n"),
+            out.value,
             vec![para(vec![
                 text("x"),
                 Inline::Footnote(vec![para(vec![text("self")])])
             ])]
         );
+        assert_eq!(warning_ids("x[^1]\n\n[^1]: self[^1]\n"), ["FTN-01"]);
+        assert_eq!(out.warnings[0].location, Some(Location::Line(3)));
+    }
+
+    #[test]
+    fn ftn_02_unreferenced_footnote_is_dropped_with_warning() {
+        let out = parse("text\n\n[^a]: unused\n");
+        assert_eq!(out.value, vec![para(vec![text("text")])]);
+        assert_eq!(out.warnings[0].id, "FTN-02");
+        assert_eq!(out.warnings[0].location, Some(Location::Line(3)));
+    }
+
+    #[test]
+    fn quo_04_custom_alert_title_becomes_bold_paragraph() {
+        let out = parse("> [!NOTE] Custom title\n> Body\n");
+        assert_eq!(
+            out.value,
+            vec![Block::Alert {
+                kind: AlertKind::Note,
+                content: vec![
+                    para(vec![Inline::Strong(vec![text("Custom title")])]),
+                    para(vec![text("Body")]),
+                ]
+            }]
+        );
+        assert_eq!(out.warnings[0].id, "QUO-04");
+    }
+
+    #[test]
+    fn inl_09_formatting_inside_kbd_is_dropped() {
+        let out = parse("<kbd>**Ctrl**</kbd>");
+        assert_eq!(out.value, vec![para(vec![Inline::Code("Ctrl".into())])]);
+        assert_eq!(out.warnings[0].id, "INL-09");
+    }
+
+    #[test]
+    fn htm_02_comment_followed_by_text_in_one_html_block() {
+        let out = parse("<!-- pagebreak -->\n<div>text</div>\n");
+        assert_eq!(out.value, vec![Block::PageBreak, para(vec![text("text")])]);
+        assert_eq!(out.warnings[0].id, "HTM-01");
+    }
+
+    #[test]
+    fn brk_02_inline_page_break_marker_warns() {
+        let out = parse("text <!-- pagebreak -->\n");
+        assert_eq!(
+            out.value,
+            vec![para(vec![
+                text("text "),
+                Inline::Comment("pagebreak".into())
+            ])]
+        );
+        assert_eq!(out.warnings[0].id, "BRK-02");
     }
 
     #[test]

@@ -171,6 +171,13 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | FLD-02 | → | Agents write their own TOC (a list of links) and the template also has one. | `check` warns. Profile option to drop a leading link list titled "Table of contents" / "Sommaire". |
 | FLD-03 | → | Page numbers and dates in headers and footers. | Template fields, never touched. |
 
+## FTN · Footnotes
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| FTN-01 | → | A footnote that references itself, directly or through another footnote. | Cut the cycle at the repeated reference + warning. |
+| FTN-02 | → | A footnote definition that is never referenced. | Dropped + warning. |
+
 ## TPL · Templates
 
 Found in a real company template (`samples/`).

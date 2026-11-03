@@ -15,10 +15,12 @@ formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-pdf = { path = "crates/pdf" }
 comrak = { version = "0.59", default-features = false }
-indexmap ={ version = "2", features = ["serde"] }
+indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"
+tempfile = "3"
 thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 codegen-units = 1
