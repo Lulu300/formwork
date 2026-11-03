@@ -8,7 +8,7 @@ use quick_xml::events::Event;
 use crate::package::attr_value;
 
 /// Twips of indentation per list or quote level.
-pub(super) const INDENT_STEP: u32 = 720;
+pub(crate) const INDENT_STEP: u32 = 720;
 /// Hanging indent of a numbered paragraph, the room for its number.
 pub(super) const HANGING: u32 = 360;
 

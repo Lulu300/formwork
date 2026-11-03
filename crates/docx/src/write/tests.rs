@@ -680,10 +680,68 @@ fn quo_01_nested_quotes_add_indentation() {
         para(vec![text("outer")]),
         Block::Quote(vec![para(vec![text("inner")])]),
     ])]);
-    assert!(xml.contains(
-        r#"<w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:t xml:space="preserve">outer"#
-    ));
+    assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:bookmarkStart"#));
+    assert!(xml.contains(r#"w:name="_FormworkQuote1"/><w:r><w:t xml:space="preserve">outer"#));
     assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="1440"/></w:pPr><w:r><w:t xml:space="preserve">inner"#));
+    // Only the top-level quote is bookmarked: nested ones are flattened on the way back.
+    assert_eq!(count(&xml, "_FormworkQuote"), 1);
+}
+
+/// The paragraphs of a body, each without its closing tag.
+fn paragraphs(xml: &str) -> Vec<&str> {
+    xml.split_terminator("</w:p>").collect()
+}
+
+/// The id of the bookmark named `name`.
+fn bookmark_id(xml: &str, name: &str) -> String {
+    let at = xml
+        .find(&format!(r#"w:name="{name}""#))
+        .unwrap_or_else(|| panic!("no bookmark {name} in {xml}"));
+    let before = &xml[..at];
+    let id = &before[before.rfind(r#"w:id=""#).expect("bookmark id") + 6..];
+    id[..id.find('"').expect("closed id")].to_owned()
+}
+
+#[test]
+fn cod_02_each_code_block_is_wrapped_in_its_own_bookmark() {
+    let xml = xml_of(&[code(None, "a\nb"), code(None, "c")]);
+    let (first, second) = (
+        bookmark_id(&xml, "_FormworkCode0"),
+        bookmark_id(&xml, "_FormworkCode1"),
+    );
+    assert_ne!(first, second);
+    let paragraphs = paragraphs(&xml);
+    assert!(paragraphs[0].contains(r#"</w:pPr><w:bookmarkStart"#));
+    assert!(paragraphs[1].ends_with(&format!(r#"<w:bookmarkEnd w:id="{first}"/>"#)));
+    assert!(paragraphs[2].contains("_FormworkCode1"));
+    assert!(paragraphs[2].ends_with(&format!(r#"<w:bookmarkEnd w:id="{second}"/>"#)));
+}
+
+#[test]
+fn quo_02_a_quote_is_wrapped_in_a_bookmark_around_its_blocks() {
+    let xml = xml_of(&[Block::Quote(vec![
+        list(ListKind::Bullet, vec![item(vec![para(vec![text("i")])])]),
+        code(None, "c"),
+    ])]);
+    let quote = bookmark_id(&xml, "_FormworkQuote1");
+    let code = bookmark_id(&xml, "_FormworkCode0");
+    let paragraphs = paragraphs(&xml);
+    assert!(paragraphs[0].contains("_FormworkQuote1"));
+    // The quote ends after the code block it holds.
+    assert!(paragraphs[1].ends_with(&format!(
+        r#"<w:bookmarkEnd w:id="{code}"/><w:bookmarkEnd w:id="{quote}"/>"#
+    )));
+
+    // A quote inside a list item gets its own kind of bookmark.
+    let xml = xml_of(&[list(
+        ListKind::Bullet,
+        vec![item(vec![
+            para(vec![text("a")]),
+            Block::Quote(vec![para(vec![text("q")])]),
+        ])],
+    )]);
+    assert!(xml.contains(r#"w:name="_FormworkListQuote1"/><w:r><w:t xml:space="preserve">q"#));
+    assert!(!xml.contains(r#"w:name="_FormworkQuote"#));
 }
 
 #[test]
@@ -1068,9 +1126,10 @@ fn mth_02_math_is_kept_as_code_with_a_warning() {
         para(vec![Inline::Math("x_1".into())]),
     ]);
     let xml = &out.value.xml;
-    assert!(xml.contains(
-        r#"<w:pStyle w:val="CodeBlock"/></w:pPr><w:r><w:t xml:space="preserve">E = mc^2</w:t>"#
-    ));
+    assert!(xml.contains(r#"<w:pStyle w:val="CodeBlock"/></w:pPr><w:bookmarkStart"#));
+    assert!(
+        xml.contains(r#"w:name="_FormworkCode0"/><w:r><w:t xml:space="preserve">E = mc^2</w:t>"#)
+    );
     assert!(
         xml.contains(r#"<w:rStyle w:val="CodeChar"/></w:rPr><w:t xml:space="preserve">x_1</w:t>"#)
     );

@@ -1,13 +1,13 @@
 //! Document model → DOCX body (WP-07, SPEC §7).
 
 mod code;
-mod image;
+pub(crate) mod image;
 mod numbering;
 pub(crate) mod slug;
 mod styles;
 #[cfg(test)]
 mod tests;
-mod xml;
+pub(crate) mod xml;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -44,6 +44,14 @@ const FOOTNOTES_XML: &str = concat!(
     r#"<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#,
     r#"</w:footnotes>"#,
 );
+/// Name prefix of the hidden bookmark around each code block; the suffix is its
+/// index in the code languages of the metadata (COD-02).
+pub(crate) const CODE_BOOKMARK: &str = "_FormworkCode";
+/// Name prefix of the hidden bookmark around each top-level quote (QUO-02).
+pub(crate) const QUOTE_BOOKMARK: &str = "_FormworkQuote";
+/// Name prefix of the hidden bookmark around each quote inside a list item, which
+/// the reader does not restore and reports (QUO-02).
+pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
 /// Heading levels listed by a `<!-- toc -->` field.
 const TOC_DEPTH: u8 = 3;
 /// Code blocks with at most this many lines are kept on one page (COD-09).
@@ -183,6 +191,26 @@ fn field_runs(instruction: &str) -> (String, String) {
     )
 }
 
+/// Start of the `w:id` attribute that numbers bookmarks.
+pub(crate) const BOOKMARK_ID: &str = r#"w:id=""#;
+
+/// The largest bookmark id in any part of `word/`: Word wants bookmark ids
+/// unique across the main document and its notes.
+pub(crate) fn max_bookmark_id(package: &Package) -> u32 {
+    max_in_parts(package, BOOKMARK_ID)
+}
+
+/// The largest number after `attr_prefix` in the XML parts of `word/`.
+fn max_in_parts(package: &Package, attr_prefix: &str) -> u32 {
+    package
+        .part_names()
+        .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
+        .filter_map(|name| package.part_str(name))
+        .map(|xml| max_attr_value(xml, attr_prefix))
+        .max()
+        .unwrap_or(0)
+}
+
 /// Text width in twips, from the last section properties of the main document (IMG-02).
 fn text_width(package: &Package) -> Result<u32, Error> {
     let main = package.main_document()?;
@@ -275,6 +303,8 @@ struct Writer<'a> {
     /// Runs the next paragraph starts with: the number of a footnote.
     pending_runs: Option<String>,
     depth_warned: bool,
+    /// Outermost quotes written so far, to name their bookmarks (QUO-02).
+    quote_marks: u32,
 }
 
 impl<'a> Writer<'a> {
@@ -285,16 +315,8 @@ impl<'a> Writer<'a> {
         blocks: &[Block],
     ) -> Result<Self, Error> {
         let main = package.main_document()?;
-        let document = package.part_str(&main).unwrap_or_default();
-        let next_bookmark_id = max_attr_value(document, r#"w:id=""#) + 1;
-        let next_drawing_id = package
-            .part_names()
-            .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
-            .filter_map(|name| package.part_str(name))
-            .map(|xml| max_attr_value(xml, r#" id=""#))
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let next_bookmark_id = max_bookmark_id(package) + 1;
+        let next_drawing_id = max_in_parts(package, r#" id=""#) + 1;
         let mut writer = Self {
             text_width: text_width(package)?,
             package,
@@ -317,6 +339,7 @@ impl<'a> Writer<'a> {
             theme: None,
             pending_runs: None,
             depth_warned: false,
+            quote_marks: 0,
         };
         writer.collect_headings(blocks);
         Ok(writer)
@@ -413,8 +436,7 @@ impl<'a> Writer<'a> {
                 self.styled_paragraph(out, ctx.role, ctx, &runs)
             }
             Block::CodeBlock { language, code } => {
-                self.code_languages.push(language.clone());
-                self.code_block(out, language.as_deref(), code, ctx)
+                self.code_block(out, language.as_deref(), true, code, ctx)
             }
             Block::List(list) => self.list(out, list, ctx),
             Block::Quote(content) => {
@@ -423,7 +445,20 @@ impl<'a> Writer<'a> {
                     quote: ctx.quote.saturating_add(1),
                     ..ctx
                 };
-                self.blocks(out, content, quote)
+                let start = out.len();
+                self.blocks(out, content, quote)?;
+                // Nested quotes are flattened on the way back (QUO-01): only the
+                // outermost ones are marked, apart when they sit in a list item.
+                if ctx.quote == 0 {
+                    self.quote_marks += 1;
+                    let prefix = match ctx.list {
+                        Some(_) => LIST_QUOTE_BOOKMARK,
+                        None => QUOTE_BOOKMARK,
+                    };
+                    let name = format!("{prefix}{}", self.quote_marks);
+                    self.wrap_in_bookmark(out, start, &name);
+                }
+                Ok(())
             }
             Block::Alert { kind, content } => self.alert(out, *kind, content, ctx),
             Block::Table(table) => self.table(out, table, ctx),
@@ -460,9 +495,7 @@ impl<'a> Writer<'a> {
                     "MTH-02",
                     "Display math is not converted to a Word equation; its LaTeX is kept as code",
                 );
-                // Every Code Block group has a language entry, so readers pair them in order.
-                self.code_languages.push(Some("latex".to_owned()));
-                self.code_block(out, None, latex, ctx)
+                self.code_block(out, Some("latex"), false, latex, ctx)
             }
         }
     }
@@ -488,16 +521,24 @@ impl<'a> Writer<'a> {
         self.styled_paragraph(out, role, ctx, &runs)
     }
 
-    /// One `Code Block` paragraph per line, colored when the language is known
-    /// (COD-01, COD-02, COD-06). Short blocks stay on one page (COD-09).
+    /// One `Code Block` paragraph per line, colored when `highlight` is set and the
+    /// language is known (COD-01, COD-06). Short blocks stay on one page (COD-09).
+    ///
+    /// The language goes to the metadata (COD-04), and a hidden bookmark named after
+    /// its index spans the paragraphs, so adjacent blocks stay apart on the way back (COD-02).
     fn code_block(
         &mut self,
         out: &mut String,
         language: Option<&str>,
+        highlight: bool,
         code: &str,
         ctx: Ctx,
     ) -> Result<(), Error> {
+        let name = format!("{CODE_BOOKMARK}{}", self.code_languages.len());
+        self.code_languages.push(language.map(str::to_owned));
+        let start = out.len();
         let style = self.role(StyleRole::CodeBlock)?;
+        let language = language.filter(|_| highlight);
         let theme = match language {
             Some(_) => self.theme(),
             None => code::theme(code::DEFAULT_THEME).expect("bundled theme"),
@@ -524,7 +565,34 @@ impl<'a> Writer<'a> {
                 .collect();
             self.paragraph(out, &props, &runs);
         }
+        self.wrap_in_bookmark(out, start, &name);
         Ok(())
+    }
+
+    /// Wraps what was written to `out` since `start` in a hidden bookmark: its start
+    /// goes into the first paragraph and its end into the last one, as Word places them.
+    fn wrap_in_bookmark(&mut self, out: &mut String, start: usize, name: &str) {
+        if out.len() == start {
+            return;
+        }
+        let id = self.next_bookmark_id;
+        self.next_bookmark_id += 1;
+        let end = format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
+        match out.strip_suffix("</w:p>") {
+            Some(body) => out.insert_str(body.len(), &end),
+            None => out.push_str(&end),
+        }
+        let mut at = start;
+        if out[at..].starts_with("<w:p>") {
+            at += "<w:p>".len();
+            if out[at..].starts_with("<w:pPr>") {
+                at += out[at..].find("</w:pPr>").expect("closed w:pPr") + "</w:pPr>".len();
+            }
+        }
+        out.insert_str(
+            at,
+            &format!(r#"<w:bookmarkStart w:id="{id}" w:name="{}"/>"#, esc(name)),
+        );
     }
 
     /// The profile's code theme, or `InspiredGitHub` with a warning when unknown.

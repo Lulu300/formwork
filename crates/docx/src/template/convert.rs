@@ -15,7 +15,7 @@ use crate::markdown::has_manual_number;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
 use crate::write::plain_text;
-use crate::write::write_body;
+use crate::write::{BOOKMARK_ID, max_bookmark_id, write_body};
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -67,7 +67,7 @@ pub(crate) fn markdown_to_docx(
     // The body goes in last, so filling never touches generated text.
     let document = text_part(&docx, &main)?;
     let range = body_range(&document, profile.body.start)?;
-    let id = next_bookmark_id(&document, &body.xml);
+    let id = next_bookmark_id(&docx, &body.xml);
     let end_tag = format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
     let marks = format!(r#"<w:bookmarkStart w:id="{id}" w:name="{BODY_BOOKMARK}"/>{end_tag}"#);
     docx.set_part(
@@ -201,10 +201,10 @@ fn place_toc(blocks: &mut Vec<Block>, template_toc: bool, wanted: bool) {
     }
 }
 
-/// A bookmark id used neither by the document nor by the generated body.
-fn next_bookmark_id(document: &str, body: &str) -> u32 {
-    let id = r#"w:id=""#;
-    max_attr_value(document, id).max(max_attr_value(body, id)) + 1
+/// A bookmark id used by no part of the package, footnotes included, nor by the
+/// generated body: Word wants bookmark ids unique across the document.
+fn next_bookmark_id(docx: &Package, body: &str) -> u32 {
+    max_bookmark_id(docx).max(max_attr_value(body, BOOKMARK_ID)) + 1
 }
 
 #[cfg(test)]

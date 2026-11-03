@@ -54,6 +54,8 @@ pub fn check_fixtures(check: impl Fn(&Fixture) -> Result<(), String>) {
 /// Markdown body → model → Markdown body → model: both models must be equal, and
 /// the emitted Markdown must match `expected.md` when the fixture has one.
 /// Bodies only: fixtures checked here have no front matter.
+// `expect` would fail in `fixtures.rs`, the test binary that uses it.
+#[allow(dead_code, reason = "unused by the docx_round_trip test binary")]
 pub fn markdown_round_trip(fixture: &Fixture) -> Result<(), String> {
     let source = fs::read_to_string(fixture.input()).map_err(|error| error.to_string())?;
     let first = parse_markdown(&source).value;

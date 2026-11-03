@@ -6,6 +6,7 @@ use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader};
 use crate::model::{Block, Inline, ListKind, push_inline};
+use crate::write::CODE_BOOKMARK;
 
 const ITALIC: u8 = 1;
 const BOLD: u8 = 2;
@@ -200,6 +201,25 @@ impl Reader<'_> {
         if inside_toc {
             return;
         }
+        let bookmarks: Vec<&Node> = p
+            .elements()
+            .filter(|n| matches!(n.name.as_str(), "w:bookmarkStart" | "w:bookmarkEnd"))
+            .collect();
+        let code_start = bookmarks.iter().find_map(|b| {
+            let index = b.attr("w:name")?.strip_prefix(CODE_BOOKMARK)?;
+            Some((b.attr("w:id")?.to_owned(), index.parse::<usize>().ok()?))
+        });
+        let starts_code = code_start.is_some();
+        if code_start.is_some() {
+            self.open_code = code_start;
+        }
+        // A Code Block paragraph inside the range keeps the block's index, even
+        // when a pasted paragraph split the range (COD-02).
+        let code = self.open_code.as_ref().map(|(_, index)| *index);
+        for bookmark in bookmarks.iter().filter(|b| b.name == "w:bookmarkStart") {
+            out.extend(self.quote_bound(bookmark));
+        }
+        let first = out.len();
         if self.toc_here {
             out.push(Item::Block(Block::Toc));
         } else {
@@ -226,7 +246,25 @@ impl Reader<'_> {
                 self.segment(role, ppr, segment, out);
             }
         }
+        let first_para = out[first..].iter_mut().find_map(|item| match item {
+            Item::Para(para) => Some(para),
+            _ => None,
+        });
+        if let Some(para) = first_para.filter(|p| p.role == Role::CodeBlock) {
+            para.code = code;
+            para.code_start = starts_code;
+        }
         out.extend(pending);
+        for bookmark in bookmarks.iter().filter(|b| b.name == "w:bookmarkEnd") {
+            if self
+                .open_code
+                .as_ref()
+                .is_some_and(|(id, _)| bookmark.attr("w:id") == Some(id.as_str()))
+            {
+                self.open_code = None;
+            }
+            out.extend(self.quote_bound(bookmark));
+        }
     }
 
     /// The inlines of a paragraph that sits inside a table cell.
@@ -297,7 +335,8 @@ impl Reader<'_> {
         }
         let mut list = self.list_of(role, ppr);
         let mut fake = false;
-        if list.is_none() && role == Role::Body {
+        // A Formwork document wrote its lists as lists: typed markers there are text.
+        if list.is_none() && role == Role::Body && self.metadata.is_none() {
             list = fake_list(&mut content);
             fake = list.is_some();
         }
@@ -777,22 +816,31 @@ impl Reader<'_> {
         let title = properties
             .and_then(|p| p.attr("title"))
             .filter(|t| !t.is_empty());
-        let mut relationship_ids: Vec<&str> = node
+        // Each picture's parts, best first: the SVG source before its PNG fallback,
+        // so the image matches its manifest entry (IMG-04).
+        let mut pictures: Vec<Vec<&str>> = node
             .descendants("a:blip", &[])
             .into_iter()
-            .filter_map(|b| b.attr("r:embed"))
+            .map(|blip| {
+                blip.descendants("asvg:svgBlip", &[])
+                    .into_iter()
+                    .chain([blip])
+                    .filter_map(|b| b.attr("r:embed"))
+                    .collect()
+            })
             .collect();
-        relationship_ids.extend(
+        pictures.extend(
             node.descendants("v:imagedata", &[])
                 .into_iter()
-                .filter_map(|d| d.attr("r:id").or(d.attr("o:relid"))),
+                .filter_map(|d| d.attr("r:id").or(d.attr("o:relid")))
+                .map(|id| vec![id]),
         );
         let mut found = false;
-        for id in relationship_ids {
-            let Some(rel) = self.rels.get(id).filter(|r| !r.external) else {
-                continue;
-            };
-            let Some(data) = self.package.part(&rel.target) else {
+        for ids in pictures {
+            let Some((rel, data)) = ids.into_iter().find_map(|id| {
+                let rel = self.rels.get(id).filter(|r| !r.external)?;
+                Some((rel, self.package.part(&rel.target)?))
+            }) else {
                 continue;
             };
             let src = self.images.place(&rel.target, data);
@@ -826,6 +874,7 @@ impl Reader<'_> {
             std::mem::take(&mut self.pending),
             self.in_code,
             self.toc_here,
+            self.open_code.take(),
         );
         let mut items = Vec::new();
         self.blocks_of(note.elements(), &mut items);
@@ -836,6 +885,7 @@ impl Reader<'_> {
             self.pending,
             self.in_code,
             self.toc_here,
+            self.open_code,
         ) = saved;
         self.note_depth -= 1;
         Some(blocks).filter(|b| !b.is_empty())
@@ -855,6 +905,8 @@ fn plain_para(ppr: Option<&Node>) -> Para {
         indent,
         content: Vec::new(),
         fake: false,
+        code: None,
+        code_start: false,
     }
 }
 

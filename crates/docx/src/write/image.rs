@@ -97,19 +97,8 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
         ));
         return None;
     }
-    let path = normalize_path(src);
-    let svg_hint = path.to_lowercase().ends_with(".svg");
-    // Joining an absolute path replaces the base folder.
-    // Walk the real folder entries, so a case mismatch is caught even on a
-    // case-insensitive file system (IMG-10). A path the walk cannot follow,
-    // e.g. a Windows drive path, is tried as is.
-    let walked = match path.strip_prefix('/') {
-        Some(rest) => find_ignoring_case(Path::new("/"), rest),
-        None => find_ignoring_case(base_dir, &path),
-    };
-    let direct = base_dir.join(&path);
-    let found = walked.or_else(|| direct.is_file().then_some((direct, false)));
-    let Some((file, case_changed)) = found else {
+    let svg_hint = normalize_path(src).to_lowercase().ends_with(".svg");
+    let Some((file, case_changed)) = find_file(src, base_dir) else {
         warnings.push(Warning::new(
             "IMG-01",
             format!("Image `{src}` not found; its alt text is kept"),
@@ -135,6 +124,22 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
             None
         }
     }
+}
+
+/// The file a local image path of the Markdown names, from the Markdown's folder
+/// `base_dir`, and whether it was found with a different case (IMG-01, ENC-04, IMG-10).
+pub(crate) fn find_file(src: &str, base_dir: &Path) -> Option<(PathBuf, bool)> {
+    let path = normalize_path(src);
+    // Joining an absolute path replaces the base folder.
+    // Walk the real folder entries, so a case mismatch is caught even on a
+    // case-insensitive file system (IMG-10). A path the walk cannot follow,
+    // e.g. a Windows drive path, is tried as is.
+    let walked = match path.strip_prefix('/') {
+        Some(rest) => find_ignoring_case(Path::new("/"), rest),
+        None => find_ignoring_case(base_dir, &path),
+    };
+    let direct = base_dir.join(&path);
+    walked.or_else(|| direct.is_file().then_some((direct, false)))
 }
 
 /// Image path as a file path: percent-decoded, `/` separators, Unicode NFC (IMG-01, ENC-04).
