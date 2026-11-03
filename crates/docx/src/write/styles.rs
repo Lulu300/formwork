@@ -12,6 +12,10 @@ use crate::template::headings::new_style_id;
 
 /// Monospace font of the default code styles (COD-10).
 const CODE_FONT: &str = "Consolas";
+/// Muted text color of the default `Code Char` style.
+const CODE_TEXT: &str = "A33A3A";
+/// Fill color of the default `Code Block` style.
+const CODE_FILL: &str = "F8F3E3";
 /// Relationship type of the font table part.
 const REL_FONT_TABLE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
@@ -162,15 +166,28 @@ fn definition(key: StyleKey, name: &str, id: &str, normal: Option<&str>) -> Stri
             StyleRole::TableText => {
                 Definition::paragraph(r#"<w:spacing w:before="0" w:after="0"/>"#, "")
             }
+            // No shading: run shading covers the whole line height.
             StyleRole::CodeChar => Definition::character(format!(
-                r#"{code_font}<w:sz w:val="20"/><w:shd w:val="clear" w:color="auto" w:fill="F3F4F6"/>"#
+                r#"{code_font}<w:color w:val="{CODE_TEXT}"/><w:sz w:val="20"/>"#
             ))
             .custom(),
-            StyleRole::CodeBlock => Definition::paragraph(
-                r#"<w:shd w:val="clear" w:color="auto" w:fill="F8F3E3"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>"#,
-                format!(r#"{code_font}<w:sz w:val="20"/>"#),
-            )
-            .custom(),
+            // Borders in the fill color pad the box; consecutive lines share one box,
+            // with space around it but not between its lines.
+            StyleRole::CodeBlock => {
+                let border = |side: &str| {
+                    format!(
+                        r#"<w:{side} w:val="single" w:sz="4" w:space="4" w:color="{CODE_FILL}"/>"#
+                    )
+                };
+                let borders: String = ["top", "left", "bottom", "right"].map(border).concat();
+                Definition::paragraph(
+                    format!(
+                        r#"<w:pBdr>{borders}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="{CODE_FILL}"/><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:contextualSpacing/>"#
+                    ),
+                    format!(r#"{code_font}<w:sz w:val="20"/>"#),
+                )
+                .custom()
+            }
             StyleRole::ListBullet | StyleRole::ListNumber => {
                 Definition::paragraph(r#"<w:spacing w:after="60"/><w:contextualSpacing/>"#, "")
             }
@@ -303,4 +320,25 @@ fn declare_code_font(package: &mut Package) -> Result<(), Error> {
             r#"<w:font w:name="{CODE_FONT}"><w:altName w:val="Menlo"/><w:charset w:val="00"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font>"#
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_styles_have_no_run_shading_and_one_padded_box() {
+        let code = |role| definition(StyleKey::Role(role), "Code", "Code", Some("Normal"));
+        let char_style = code(StyleRole::CodeChar);
+        assert!(!char_style.contains("w:shd"), "{char_style}");
+        assert!(char_style.contains(&format!(r#"<w:color w:val="{CODE_TEXT}"/>"#)));
+        let block = code(StyleRole::CodeBlock);
+        for side in ["top", "left", "bottom", "right"] {
+            let border =
+                format!(r#"<w:{side} w:val="single" w:sz="4" w:space="4" w:color="{CODE_FILL}"/>"#);
+            assert!(block.contains(&border), "{border} missing");
+        }
+        assert!(block.contains(&format!(r#"w:fill="{CODE_FILL}""#)));
+        assert!(block.contains("<w:contextualSpacing/>"));
+    }
 }

@@ -258,6 +258,8 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 **Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04).
 
+**Default code look.** `Code Char` is monospace in a muted color, without shading. `Code Block` lines form one shaded box, padded, with space around it.
+
 **Mermaid rendering (V3):** mermaid.js runs in the OS web view (WKWebView, WebView2, WebKitGTK). CLI and MCP open it as a hidden window. Without a display (headless Linux server), the code block is kept + warning.
 
 ## 8. DOCX → MD
