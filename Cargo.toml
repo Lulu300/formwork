@@ -14,14 +14,21 @@ license = "MIT OR Apache-2.0"
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-pdf = { path = "crates/pdf" }
+base64 = "0.22"
 comrak = { version = "0.59", default-features = false }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
+percent-encoding = "2"
 quick-xml = "0.38"
+resvg = "0.49"
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"
 serde_json = "1"
+sha2 = "0.10"
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tempfile = "3"
 thiserror = "2"
+unicode-normalization = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]

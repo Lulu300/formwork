@@ -197,7 +197,7 @@ impl Package {
     }
 
     /// Target of the first relationship of the main document with this type.
-    fn main_related(&self, rel_type: &str) -> Result<Option<String>, Error> {
+    pub fn main_related(&self, rel_type: &str) -> Result<Option<String>, Error> {
         let main = self.main_document()?;
         Ok(self
             .relationships_of_type(&main, rel_type)?
@@ -213,6 +213,17 @@ impl Package {
         rel_type: &str,
         target: &str,
     ) -> Result<String, Error> {
+        self.insert_relationship(source, rel_type, target, "")
+    }
+
+    /// Appends a relationship whose `Target` is followed by `extra` attributes.
+    fn insert_relationship(
+        &mut self,
+        source: &str,
+        rel_type: &str,
+        target: &str,
+        extra: &str,
+    ) -> Result<String, Error> {
         let next = self
             .relationships(source)?
             .iter()
@@ -222,7 +233,7 @@ impl Package {
             + 1;
         let id = format!("rId{next}");
         let entry = format!(
-            r#"<Relationship Id="{id}" Type="{}" Target="{}"/>"#,
+            r#"<Relationship Id="{id}" Type="{}" Target="{}"{extra}/>"#,
             escape(rel_type),
             escape(target)
         );
@@ -362,6 +373,17 @@ impl Package {
     /// whose first level starts at `start`. One instance per Markdown list makes each
     /// list restart (LST-01). Returns the new `numId`.
     pub fn add_numbering_instance(&mut self, abstract_id: u32, start: u32) -> Result<u32, Error> {
+        self.add_numbering_instance_at(abstract_id, 0, start)
+    }
+
+    /// Like [`Package::add_numbering_instance`], with the start override on level
+    /// `ilvl`, for a list nested at that level (LST-03).
+    pub fn add_numbering_instance_at(
+        &mut self,
+        abstract_id: u32,
+        ilvl: u8,
+        start: u32,
+    ) -> Result<u32, Error> {
         let part = self
             .main_related(REL_NUMBERING)?
             .ok_or_else(|| Error::Docx("package has no numbering part".into()))?;
@@ -375,7 +397,7 @@ impl Package {
         }
         let id = max_attr_value(xml, r#"w:numId=""#) + 1;
         let num = format!(
-            r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{abstract_id}"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start}"/></w:lvlOverride></w:num>"#
+            r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{abstract_id}"/><w:lvlOverride w:ilvl="{ilvl}"><w:startOverride w:val="{start}"/></w:lvlOverride></w:num>"#
         );
         // Schema order: abstractNum*, num*, numIdMacAtCleanup.
         self.edit_text_part(&part, |xml| {
@@ -402,6 +424,60 @@ impl Package {
         self.set_part(name, edited.into_bytes());
         Ok(())
     }
+
+    // ---- Body writing (WP-07) ----
+
+    /// Adds a relationship from `source` to a URL outside the package, e.g. a
+    /// hyperlink target. Returns the new relationship id.
+    pub fn add_external_relationship(
+        &mut self,
+        source: &str,
+        rel_type: &str,
+        url: &str,
+    ) -> Result<String, Error> {
+        self.insert_relationship(source, rel_type, url, r#" TargetMode="External""#)
+    }
+
+    /// Links `source` to the existing part `name`, e.g. an image already embedded
+    /// for another part. Returns the new relationship id.
+    pub fn link_part(&mut self, source: &str, rel_type: &str, name: &str) -> Result<String, Error> {
+        self.add_relationship(source, rel_type, &relative_target(source, name))
+    }
+
+    /// Appends `snippet` as the last child of the root element of part `name`,
+    /// e.g. a footnote or a font entry.
+    pub fn append_to_part(&mut self, name: &str, snippet: &str) -> Result<(), Error> {
+        self.edit_text_part(name, |xml| insert_before_root_end(xml, snippet))
+    }
+
+    /// Adds an abstract numbering whose children (`w:multiLevelType`, `w:lvl`...)
+    /// are `content`, and returns its `abstractNumId`. Used when the template has
+    /// no list numbering to reuse (TPL-15).
+    pub fn add_abstract_numbering(&mut self, content: &str) -> Result<u32, Error> {
+        let part = self
+            .main_related(REL_NUMBERING)?
+            .ok_or_else(|| Error::Docx("package has no numbering part".into()))?;
+        let xml = self
+            .part_str(&part)
+            .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+        let id = max_attr_value(xml, r#"w:abstractNumId=""#) + 1;
+        self.edit_text_part(&part, |xml| {
+            let xml = expand_empty_root(xml);
+            let abstract_num =
+                format!(r#"<w:abstractNum w:abstractNumId="{id}">{content}</w:abstractNum>"#);
+            // Schema order: numPicBullet*, abstractNum*, num*, numIdMacAtCleanup.
+            let at = ["<w:num ", "<w:num>", "<w:numIdMacAtCleanup"]
+                .iter()
+                .filter_map(|tag| xml.find(tag))
+                .min();
+            let at = match at {
+                Some(at) => at,
+                None => root_end(&xml)?,
+            };
+            Ok(format!("{}{abstract_num}{}", &xml[..at], &xml[at..]))
+        })?;
+        Ok(id)
+    }
 }
 
 /// Largest integer that follows `prefix` (e.g. `w:numId="`) in `xml`, or 0.
@@ -424,7 +500,7 @@ fn xml_err(e: impl std::fmt::Display) -> Error {
 }
 
 /// Unescaped value of the attribute with this local name.
-fn attr_value(e: &BytesStart<'_>, key: &str) -> Result<Option<String>, Error> {
+pub(crate) fn attr_value(e: &BytesStart<'_>, key: &str) -> Result<Option<String>, Error> {
     for a in e.attributes() {
         let a = a.map_err(xml_err)?;
         if a.key.local_name().as_ref() == key.as_bytes() {
