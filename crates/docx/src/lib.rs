@@ -59,13 +59,51 @@ pub fn markdown_to_docx(
 ///
 /// `markdown_path` is where the caller will write the Markdown: it gives the image
 /// folder and `<name>_assets/`. Existing files there are read, never written.
-#[expect(unused_variables, reason = "stub until WP-09")]
 pub fn docx_to_markdown(
     docx: &[u8],
     profile: &Profile,
     markdown_path: &Path,
 ) -> Result<Output<MarkdownFiles>, Error> {
-    todo!()
+    let package = package::Package::open(docx)?;
+    let metadata = package.metadata()?;
+    let part = package.main_document()?;
+    let document = package
+        .part_str(&part)
+        .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+    let range = template::body_range(document, profile.body.start)?;
+    let manifest = metadata
+        .as_ref()
+        .map_or_else(Vec::new, |m| m.images.clone());
+    let mut placer = read::ImagePlacer::new(markdown_path, manifest);
+    let body = read::read_body(
+        &package,
+        &document[range],
+        profile,
+        metadata.as_ref(),
+        &mut placer,
+    )?;
+    let mut warnings = body.warnings;
+    let emitted = emit_markdown(&body.value);
+    warnings.extend(emitted.warnings);
+
+    let mut markdown = String::new();
+    if let Some(metadata) = metadata.filter(|m| !m.front_matter.trim().is_empty()) {
+        let block = format!("---\n{}\n---\n", metadata.front_matter.trim_end());
+        let parsed = formwork_core::front_matter::parse(&block)?;
+        warnings.extend(parsed.warnings);
+        markdown = parsed.value.0.render();
+    }
+    if !markdown.is_empty() && !emitted.value.is_empty() {
+        markdown.push('\n');
+    }
+    markdown.push_str(&emitted.value);
+    Ok(Output {
+        value: MarkdownFiles {
+            markdown,
+            images: placer.into_files(),
+        },
+        warnings,
+    })
 }
 
 /// Reads the embedded metadata part, e.g. to pick the profile by id (SPEC §6.3).
