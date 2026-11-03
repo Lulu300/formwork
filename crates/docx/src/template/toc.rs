@@ -117,7 +117,7 @@ struct Level {
 
 /// The number Word shows before each heading whose style is numbered, as after an update
 /// of the TOC (TPL-16). `None` for an unnumbered heading, or one whose number uses
-/// another format than decimal counters: a TOC update fills it.
+/// another format than decimal counters (or `isLgl` ones): a TOC update fills it.
 pub(crate) fn heading_numbers(
     package: &Package,
     headings: &[TocEntry],
