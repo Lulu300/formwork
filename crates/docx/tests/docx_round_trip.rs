@@ -13,6 +13,8 @@ use formwork_docx::{docx_to_markdown, markdown_to_docx, parse_markdown};
 const LOSSY: &[(&str, &str)] = &[
     // Word has no nested quotes: they are flattened with a warning.
     ("QUO-01-nested-quotes", "QUO-01"),
+    // Remote images are not fetched: their alt text stays.
+    ("IMG-08-remote-url", "IMG-08"),
 ];
 
 /// Front matter fixtures test the front matter, not the body conversion.
@@ -29,7 +31,8 @@ fn markdown_fixtures_survive_a_docx_round_trip() {
     });
 }
 
-/// The lossy fixtures still convert both ways, and only with the warning their rule expects.
+/// The lossy fixtures still convert both ways, and warn with their rule on the way
+/// the loss happens: there (IMG-08) or back (QUO-01).
 #[test]
 fn lossy_fixtures_warn_with_their_rule() {
     let package = profile_package();
@@ -45,10 +48,11 @@ fn lossy_fixtures_warn_with_their_rule() {
             .map_err(|e| e.to_string())?;
         let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
             .map_err(|e| e.to_string())?;
-        if back.warnings.iter().any(|warning| warning.id == *id) {
+        let warnings: Vec<_> = docx.warnings.iter().chain(&back.warnings).collect();
+        if warnings.iter().any(|warning| warning.id == *id) {
             Ok(())
         } else {
-            Err(format!("expected a {id} warning, got {:?}", back.warnings))
+            Err(format!("expected a {id} warning, got {warnings:?}"))
         }
     });
 }
@@ -65,6 +69,11 @@ fn round_trip(fixture: &Fixture, package: &ProfilePackage) -> Result<(), String>
         .map_err(|e| format!("DOCX → MD failed: {e}"))?;
     let before = parse_markdown(&source).value;
     let after = parse_markdown(&back.value.markdown).value;
+    // Every image is still next to the Markdown: none needs writing (SPEC §9).
+    let written: Vec<_> = back.value.images.iter().map(|i| &i.path).collect();
+    if !written.is_empty() {
+        return Err(format!("images to write again: {written:?}"));
+    }
     if before == after {
         Ok(())
     } else {

@@ -58,7 +58,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | LST-04 | ⇄ | Items with several paragraphs or a code block. | → continuation paragraphs indented, no number. ← detect by indentation and re-indent. |
 | LST-05 | ← | Loose or tight list. | Tight, unless an item holds several blocks. |
 | LST-06 | ⇄ | Task lists `- [ ]` / `- [x]`. | ☐ / ☑ glyph at item start, read back as task markers. |
-| LST-07 | ← | Fake lists typed by hand ("- ", "• ", "1) " without numbering). | Convert to list items (heuristic, warning). |
+| LST-07 | ← | Fake lists typed by hand ("- ", "• ", "1) " without numbering). | Plain mode only (WRD-09): convert to list items (heuristic, warning). With metadata, Formwork wrote the lists, so such paragraphs stay text. |
 | LST-08 | ← | Bullet and number mixed at the same level. | Split into separate lists. |
 | LST-09 | ← | An ordered list only interrupts a paragraph if it starts at 1. | Always put a blank line before a list. |
 | LST-10 | ← | Two adjacent lists of the same type merge into one. | Put `<!-- -->` between them. |
@@ -68,7 +68,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
 | COD-01 | → | Leading spaces, tabs and blank lines get lost. | `xml:space="preserve"`, `w:tab`, keep empty lines. |
-| COD-02 | ⇄ | Word users press Enter inside code. | One paragraph per line. ← merge consecutive `Code Block` paragraphs. Block boundaries come from metadata. |
+| COD-02 | ⇄ | Word users press Enter inside code. | One paragraph per line, wrapped in a hidden `_FormworkCode<n>` bookmark (`n` = index in the metadata languages). ← a bookmark start begins a new block; consecutive `Code Block` paragraphs without one are merged. |
 | COD-03 | ← | Content contains ` ``` `. | Use a longer fence or `~~~`. |
 | COD-04 | ⇄ | The language tag is invisible in Word. | Stored in embedded metadata. Without metadata: no language. |
 | COD-05 | ← | Syntax colors are direct formatting. | Ignore them silently inside code blocks. |
@@ -96,7 +96,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
 | QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning (V2 source reuse restores unchanged quotes). |
-| QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. |
+| QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
 
@@ -129,7 +129,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | IMG-01 | → | Paths with spaces, accents, `%20`, Windows `\`. | Percent-decode, normalize separators, Unicode NFC. Emit `<path with spaces.png>`. |
 | IMG-02 | ⇄ | Markdown has no image size. | Native size, capped to text width. Size changes made in Word are dropped. |
 | IMG-03 | ← | Floating or wrapped images. | Become inline images. |
-| IMG-04 | → | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. WebP, TIFF → PNG. AVIF → alt text + warning. |
+| IMG-04 | ⇄ | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. WebP, TIFF → PNG. AVIF → alt text + warning. ← read the SVG, not its fallback. An image matching the manifest whose original file still exists keeps that path, nothing written. Converted bytes are written as `.png`, never under the original extension. |
 | IMG-05 | ⇄ | Alt text and title. | ↔ `docPr` `descr` and `title`. |
 | IMG-06 | ← | Template images (logo, cover, headers). | Never extracted. |
 | IMG-07 | → | Same image used twice. | Embed once (by hash). |

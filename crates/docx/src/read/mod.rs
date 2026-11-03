@@ -1,7 +1,7 @@
 //! DOCX → document model: styles, runs, tracked changes, images (WP-09).
 //!
-//! The body XML becomes a flat list of [`Item`]s (paragraphs and finished blocks),
-//! which [`Reader::group`] folds into code blocks, lists, quotes and alerts.
+//! The body XML becomes a flat list of [`Item`]s (paragraphs, finished blocks and
+//! quote bounds), which [`Reader::group`] folds into code blocks, lists, quotes and alerts.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,7 +11,9 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
+use crate::write::QUOTE_BOOKMARK;
 use crate::write::slug::Slugger;
+use crate::write::xml::INDENT_STEP;
 
 mod images;
 mod inline;
@@ -64,6 +66,8 @@ struct Para {
     content: Vec<Inline>,
     /// A list item typed by hand (LST-07).
     fake: bool,
+    /// Index of the code block this paragraph starts, from its Formwork bookmark (COD-02).
+    code: Option<usize>,
 }
 
 /// Where a paragraph sits in a list.
@@ -79,6 +83,12 @@ struct ListRef {
 enum Item {
     Block(Block),
     Para(Para),
+    /// Start of a Formwork quote bookmark, by bookmark id (QUO-02).
+    QuoteStart(String),
+    /// End of a Formwork quote bookmark, by bookmark id.
+    QuoteEnd(String),
+    /// The items between the bounds of a Formwork quote.
+    Quote(Vec<Item>),
 }
 
 /// State of one DOCX → blocks read.
@@ -103,6 +113,8 @@ struct Reader<'a> {
     link_depth: usize,
     in_code: bool,
     toc_here: bool,
+    /// Bookmark ids of the Formwork quotes seen so far (QUO-02).
+    quote_ids: HashSet<String>,
     /// Blocks found inside text boxes, placed after the paragraph that holds them (WRD-03).
     pending: Vec<Item>,
 }
@@ -153,6 +165,7 @@ impl<'a> Reader<'a> {
             link_depth: 0,
             in_code: false,
             toc_here: false,
+            quote_ids: HashSet::new(),
             pending: Vec::new(),
         })
     }
@@ -231,21 +244,46 @@ impl<'a> Reader<'a> {
                 "w:ins" | "w:moveTo" | "w:customXml" | "w:smartTag" => {
                     self.blocks_of(node.elements(), out);
                 }
+                "w:bookmarkStart" | "w:bookmarkEnd" => out.extend(self.quote_bound(node)),
                 _ => {}
             }
+        }
+    }
+
+    /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02).
+    fn quote_bound(&mut self, bookmark: &Node) -> Option<Item> {
+        let id = bookmark.attr("w:id")?.to_owned();
+        match bookmark.name.as_str() {
+            "w:bookmarkStart"
+                if bookmark
+                    .attr("w:name")
+                    .is_some_and(|name| name.starts_with(QUOTE_BOOKMARK)) =>
+            {
+                self.quote_ids.insert(id.clone());
+                Some(Item::QuoteStart(id))
+            }
+            "w:bookmarkEnd" if self.quote_ids.contains(&id) => Some(Item::QuoteEnd(id)),
+            _ => None,
         }
     }
 
     /// Folds paragraphs into code blocks, lists, quotes and alerts.
     fn group(&mut self, items: Vec<Item>) -> Vec<Block> {
         let mut blocks = Vec::new();
-        let mut items = items.into_iter().peekable();
+        let mut items = nest_quotes(items).into_iter().peekable();
         while let Some(item) = items.next() {
             let first = match item {
                 Item::Block(block) => {
                     blocks.push(block);
                     continue;
                 }
+                Item::Quote(content) => {
+                    let quote = self.marked_quote(content);
+                    blocks.push(quote);
+                    continue;
+                }
+                // Bounds are all folded into quotes by now.
+                Item::QuoteStart(_) | Item::QuoteEnd(_) => continue,
                 Item::Para(para) => para,
             };
             if !matches!(first.role, Role::CodeBlock | Role::Quote | Role::Callout(_))
@@ -265,9 +303,8 @@ impl<'a> Reader<'a> {
             if run[0].list.is_some() {
                 self.lists(run, &mut blocks);
             } else if role == Role::CodeBlock {
-                blocks.push(
-                    self.code_block(&run.iter().map(|p| p.content.clone()).collect::<Vec<_>>()),
-                );
+                let lines: Vec<_> = run.iter().map(|p| p.content.clone()).collect();
+                blocks.push(self.code_block(run[0].code, &lines));
             } else if role == Role::Quote {
                 blocks.push(self.quote(run));
             } else if let Role::Callout(kind) = role {
@@ -277,7 +314,9 @@ impl<'a> Reader<'a> {
         blocks
     }
 
-    fn code_block(&mut self, lines: &[Vec<Inline>]) -> Block {
+    /// A code block from its lines. Its language comes from the metadata, by the
+    /// index of its bookmark, or in document order without one (COD-04).
+    fn code_block(&mut self, index: Option<usize>, lines: &[Vec<Inline>]) -> Block {
         let code = lines
             .iter()
             .map(|line| match line.as_slice() {
@@ -286,19 +325,21 @@ impl<'a> Reader<'a> {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let index = index.unwrap_or(self.code_blocks_seen);
         let language = self
             .metadata
-            .and_then(|m| m.code_languages.get(self.code_blocks_seen))
+            .and_then(|m| m.code_languages.get(index))
             .cloned()
             .flatten();
-        self.code_blocks_seen += 1;
+        self.code_blocks_seen = index + 1;
         Block::CodeBlock { language, code }
     }
 
+    /// A quote from a run of `Quote` paragraphs; deeper indents were nested quotes (QUO-01).
     fn quote(&mut self, paragraphs: Vec<Para>) -> Block {
         let first_indent = paragraphs[0].indent;
         if paragraphs.iter().any(|p| p.indent != first_indent) {
-            self.warn("QUO-01", "nested quotes were flattened into one quote");
+            self.warn_nested_quote();
         }
         Block::Quote(
             paragraphs
@@ -306,6 +347,42 @@ impl<'a> Reader<'a> {
                 .map(|p| Block::Paragraph(p.content))
                 .collect(),
         )
+    }
+
+    /// A quote rebuilt from the items between its bookmarks, with the lists and code
+    /// it holds (QUO-02). Nested quotes are flattened into it (QUO-01).
+    fn marked_quote(&mut self, mut items: Vec<Item>) -> Block {
+        // The quote indents everything it holds by one step: without it, lists and
+        // code read as they do outside a quote.
+        let step = i32::try_from(INDENT_STEP).expect("small indent step");
+        for item in &mut items {
+            if let Item::Para(para) = item {
+                para.indent = (para.indent - step).max(0);
+            }
+        }
+        if items
+            .iter()
+            .any(|i| matches!(i, Item::Para(p) if p.role == Role::Quote && p.indent > 0))
+        {
+            self.warn_nested_quote();
+        }
+        let content = self
+            .group(items)
+            .into_iter()
+            .flat_map(|block| match block {
+                Block::Quote(content) => content,
+                block => vec![block],
+            })
+            .collect();
+        Block::Quote(content)
+    }
+
+    fn warn_nested_quote(&mut self) {
+        self.warn_once(
+            "nested quote",
+            "QUO-01",
+            "nested quotes were flattened into one quote",
+        );
     }
 
     /// Builds the lists of a run of list items and continuation paragraphs (LST-03…08).
@@ -381,45 +458,72 @@ impl<'a> Reader<'a> {
                     while run.get(*position).is_some_and(|p| p.list.is_none()) {
                         *position += 1;
                     }
-                    let paragraphs = run[start..*position]
-                        .iter_mut()
-                        .map(|p| (p.role, std::mem::take(&mut p.content)))
-                        .collect();
-                    item.content.extend(self.continuation(paragraphs));
+                    let blocks = self.continuation(&mut run[start..*position]);
+                    item.content.extend(blocks);
                 }
             }
         }
     }
 
     /// Continuation paragraphs of a list item: text and code (LST-04).
-    fn continuation(&mut self, paragraphs: Vec<(Role, Vec<Inline>)>) -> Vec<Block> {
+    fn continuation(&mut self, paragraphs: &mut [Para]) -> Vec<Block> {
         let mut blocks = Vec::new();
         let mut code: Vec<Vec<Inline>> = Vec::new();
-        for (role, content) in paragraphs {
-            if role == Role::CodeBlock {
+        let mut index = None;
+        for para in paragraphs {
+            let content = std::mem::take(&mut para.content);
+            if !code.is_empty() && (para.role != Role::CodeBlock || para.code.is_some()) {
+                blocks.push(self.code_block(index, &std::mem::take(&mut code)));
+            }
+            if para.role == Role::CodeBlock {
+                if code.is_empty() {
+                    index = para.code;
+                }
                 code.push(content);
-                continue;
+            } else {
+                blocks.push(Block::Paragraph(content));
             }
-            if !code.is_empty() {
-                blocks.push(self.code_block(&std::mem::take(&mut code)));
-            }
-            blocks.push(Block::Paragraph(content));
         }
         if !code.is_empty() {
-            blocks.push(self.code_block(&code));
+            blocks.push(self.code_block(index, &code));
         }
         blocks
     }
 }
 
 /// True when `next` belongs to the same group as `first` (list, code, quote, alert).
+/// A paragraph that starts a bookmarked code block starts a new group (COD-02).
 fn continues(first: &Para, next: &Para) -> bool {
     if first.list.is_some() {
         next.list.is_some()
             || (next.indent > 0 && matches!(next.role, Role::Body | Role::CodeBlock))
     } else {
-        next.list.is_none() && next.role == first.role
+        next.list.is_none() && next.role == first.role && next.code.is_none()
     }
+}
+
+/// Folds the items between the bounds of each Formwork quote into one quote item
+/// (QUO-02). A bound without its pair is dropped: styles decide there.
+fn nest_quotes(items: Vec<Item>) -> Vec<Item> {
+    let mut out = Vec::new();
+    let mut open: Option<(String, Vec<Item>)> = None;
+    for item in items {
+        match (item, &mut open) {
+            (Item::QuoteStart(id), None) => open = Some((id, Vec::new())),
+            (Item::QuoteEnd(id), Some((start, _))) if *start == id => {
+                if let Some((_, content)) = open.take() {
+                    out.push(Item::Quote(content));
+                }
+            }
+            (Item::QuoteStart(_) | Item::QuoteEnd(_), _) => {}
+            (item, Some((_, content))) => content.push(item),
+            (item, None) => out.push(item),
+        }
+    }
+    if let Some((_, content)) = open {
+        out.extend(content);
+    }
+    out
 }
 
 /// An alert from callout paragraphs; the first line is the type label (QUO-03).
