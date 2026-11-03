@@ -1217,3 +1217,24 @@ fn a_package_without_styles_or_numbering_still_reads() {
         );
     }
 }
+
+#[test]
+fn toc_content_does_not_use_up_the_once_per_document_warnings() {
+    let red = r#"<w:color w:val="FF0000"/>"#;
+    let toc_start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let body = [
+        p(&format!("{toc_start}{}", rp(red, "entry"))),
+        p(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#),
+        p(&rp(red, "body")),
+    ]
+    .concat();
+    let out = read(&body);
+    assert_eq!(
+        out.value,
+        vec![
+            Block::Toc,
+            Block::Paragraph(vec![Inline::Text("body".into())])
+        ]
+    );
+    assert_eq!(ids(&body), ["INL-11"]);
+}

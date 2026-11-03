@@ -158,6 +158,9 @@ impl<'a> Reader<'a> {
     }
 
     fn warn(&mut self, id: &'static str, message: impl Into<String>) {
+        if self.in_toc() {
+            return;
+        }
         let mut warning = Warning::new(id, message);
         if let Some(location) = &self.location {
             warning = warning.at(location.clone());
@@ -167,7 +170,7 @@ impl<'a> Reader<'a> {
 
     /// Warns once per document for this kind of problem, not once per occurrence.
     fn warn_once(&mut self, kind: &'static str, id: &'static str, message: &str) {
-        if self.warned.insert(kind) {
+        if !self.in_toc() && self.warned.insert(kind) {
             self.warn(id, message);
         }
     }
