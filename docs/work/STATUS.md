@@ -16,7 +16,7 @@ Current phase: **2** (in progress; briefs approved by the user)
 | PG1 | done | merged | Phase 1 gate fixes asked by the user: versions as written, corrupt profiles skipped, readable plain URLs and e-mails. Verifier PASS on each |
 | INT-1 | done | merged | `check` test (`crates/docx/tests/check.rs`); fixture round trip on 80 fixtures (via WP-04) |
 | WP-07 | done | merged | Verifier PASS round 2 |
-| WP-08 | in progress | `wp/08-template` | Finishes after WP-07 merges |
+| WP-08 | done | merged | Verifier PASS round 3 (round 3 approved by the user). Backlog: no "first heading" body start; `cc:` filling drops `w:dataBinding` |
 | WP-09 | in progress | `wp/09-docx-read` | Finishes after WP-08 merges |
 | INT-2 | todo | — | Coordinator, after WP-07–09: end-to-end MD → DOCX → MD test on fixtures; a sample DOCX from the user's template for the user to open in Word |
 | WP-10 – WP-13 | todo | — | |
