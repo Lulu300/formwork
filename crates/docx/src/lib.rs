@@ -80,15 +80,13 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
 }
 
 /// Lints Markdown against the pitfalls without producing output (`formwork check`).
-#[expect(unused_variables, reason = "stub until WP-03")]
 pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
-    todo!()
+    markdown::check(markdown)
 }
 
 /// Parses a Markdown body, without front matter, into the document model.
-#[expect(unused_variables, reason = "stub until WP-03")]
 pub fn parse_markdown(body: &str) -> Output<Vec<Block>> {
-    todo!()
+    markdown::parse(body)
 }
 
 /// Emits a canonical Markdown body, without front matter, from the document model (SPEC §8).
