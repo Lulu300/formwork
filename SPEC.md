@@ -285,7 +285,9 @@ Rules:
 | In the manifest, original path outside (absolute or `../`) | `<name>_assets/<original file name>` |
 | Not in the manifest (new image, replaced image, plain mode) | `<name>_assets/image-001.png`… |
 
+- An image unchanged since generation (its hash is in the manifest) whose original file is still on disk keeps its path, and nothing is written, even when the embedded bytes were converted (WebP → PNG).
 - A file that already exists with the same content is reused. A different file with the same name is never overwritten: the new image gets a `-2` suffix.
+- A written file gets the extension of its real format.
 - Images are never written as base64.
 - Images from the template (logo, cover page, headers) are never extracted.
 

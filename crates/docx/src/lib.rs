@@ -20,7 +20,7 @@ pub mod write;
 pub struct MarkdownFiles {
     /// The Markdown document, front matter included.
     pub markdown: String,
-    /// Images to write, excluding identical files already on disk (SPEC §9).
+    /// Images to write, excluding identical files and unchanged originals already on disk (SPEC §9).
     pub images: Vec<ImageFile>,
 }
 
