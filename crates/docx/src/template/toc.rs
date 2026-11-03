@@ -205,13 +205,13 @@ fn style_list(
 }
 
 /// The `w:lvlText` of `level` with each `%n` replaced by counter `n`, when every counter
-/// it shows is decimal.
+/// it shows is decimal, or `level` is legal (`w:isLgl`) and shows them all as decimal.
 fn format_number(
     levels: &[Option<Level>],
     counts: &[Option<u32>; 9],
     level: &Level,
 ) -> Option<String> {
-    if level.format != "decimal" || level.text.is_empty() {
+    if !(level.legal || level.format == "decimal") || level.text.is_empty() {
         return None;
     }
     let mut text = level.text.clone();
@@ -245,14 +245,30 @@ mod tests {
         let levels = vec![
             Some(level("upperRoman", "%1.", false)),
             Some(level("decimal", "%1.%2.", false)),
+            Some(level("lowerLetter", "%1.%2.%3", true)),
         ];
-        let counts = [Some(2), Some(3), None, None, None, None, None, None, None];
+        let counts = [
+            Some(2),
+            Some(3),
+            Some(1),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ];
         let format = |l: &Level| format_number(&levels, &counts, l);
         assert_eq!(format(levels[0].as_ref().unwrap()), None);
         assert_eq!(format(levels[1].as_ref().unwrap()), None);
         assert_eq!(
             format(&level("decimal", "%1.%2.", true)).as_deref(),
             Some("2.3.")
+        );
+        // `isLgl` shows the current level as decimal too.
+        assert_eq!(
+            format(levels[2].as_ref().unwrap()).as_deref(),
+            Some("2.3.1")
         );
     }
 

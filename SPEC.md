@@ -301,7 +301,7 @@ Rules:
 4. Checkbox groups: `[ ]` / `[X]` or checkbox content controls next to a label
 5. Version table: a header row that looks like version / date / author / changes, in English or French, alone or inside a larger table. Sample rows below it give the row formatting and are removed
 6. Body start: a body marker, else the TOC, else the first heading
-7. Style learning: the direct formatting of the sample paragraphs (replaced body and TOC entries) that `styles_from_samples` moves into their styles at conversion. `inspect` names those styles in one TPL-16 warning
+7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
 
 Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
 

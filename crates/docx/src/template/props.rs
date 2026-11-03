@@ -275,10 +275,9 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
 
 /// Sets the default proofing language in the document defaults of the styles part (TPL-14).
 pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Error> {
-    let Some(part) = package.main_related(REL_STYLES)? else {
+    let Some((part, xml)) = related_part(package, REL_STYLES)? else {
         return Ok(());
     };
-    let xml = text_part(package, &part)?;
     let root = parse(&xml)?;
     let Some(styles) = root.child("w:styles") else {
         return Ok(());
