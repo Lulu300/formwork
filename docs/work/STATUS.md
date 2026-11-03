@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **2 — fix pack** (phase 2 complete; the user's review of a real-template document asked for FIX-1 and FIX-2). Phase 3 starts only after the user's approval.
+Current phase: **2 — fix pack complete** (FIX-1 and FIX-2 merged with verifier PASS; Linux run 1386 and macOS run 1387 green; demo regenerated for the user's review). Phase 3 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -20,6 +20,6 @@ Current phase: **2 — fix pack** (phase 2 complete; the user's review of a real
 | WP-09 | done | merged | Verifier PASS round 3 (round 3 approved by the user). Backlog: reading back field values edited in Word; vMerge in HTML tables |
 | INT-2 | done | merged | End-to-end MD → DOCX → MD over 80 fixtures (QUO-01, IMG-08 lossy by rule); fixes for COD-02, QUO-02, LST-07, images, bookmark ids. Verifier PASS round 4 (rounds 3–4 approved by the user) |
 | FIX-1 | done | merged | Verifier PASS round 2. Also: front-matter options now reach the writer; no numbering learned into the default style. Backlog: `strip_heading_numbers` default now that template headings are numbered |
-| FIX-2 | in progress | `wp/fix-2-body-rendering` | Clickable task boxes, lists inside quotes, `thematic_break` option |
+| FIX-2 | done | merged | Verifier PASS round 6 (rounds 3–6 approved by the user; rounds 5–6 fixed by the coordinator): clickable task boxes, lists inside quotes, `thematic_break` option, read levels and indents bounded |
 | WP-10 – WP-13 | todo | — | |
 | WP-14 | todo | — | |
