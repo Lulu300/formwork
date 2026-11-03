@@ -209,6 +209,16 @@ fn tpl_16_inspect_names_the_styles_it_would_change() {
 }
 
 #[test]
+fn tpl_16_the_default_style_never_learns_numbering() {
+    let list_item = r#"<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>"#;
+    let document = document("1").replacen("<w:pPr></w:pPr>", list_item, 1);
+    let package = profile_package(build(&document, &styles(), Some(NUMBERING)));
+    let styles = part(&convert(&package, ""), "word/styles.xml");
+    let normal = style_xml(&styles, "Normal");
+    assert!(!normal.contains("w:numPr") && normal.contains(r#"w:ascii="Sans""#));
+}
+
+#[test]
 fn tpl_16_an_unknown_numbering_is_left_out() {
     let template = template("99");
     let warnings = inspect(&template).unwrap().warnings;

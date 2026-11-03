@@ -191,6 +191,10 @@ pub(crate) fn learn_styles(
             if name != "w:numPr" {
                 return true;
             }
+            // A list item sample would number every body paragraph.
+            if sample.style == default {
+                return false;
+            }
             let num_id = numbering_id(raw).unwrap_or_default();
             let ok = known(&num_id);
             if !ok {
