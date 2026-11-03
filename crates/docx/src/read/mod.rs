@@ -11,6 +11,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
+use crate::write::slug::Slugger;
 
 mod images;
 mod inline;
@@ -174,20 +175,13 @@ impl<'a> Reader<'a> {
     /// Maps the Word bookmark of every heading to the GitHub slug of its text (LNK-01).
     fn collect_heading_targets(&mut self, nodes: &[Node]) {
         let root = Node::wrapping(nodes);
-        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut slugger = Slugger::default();
         for p in root.descendants("w:p", &["mc:Fallback"]) {
             let style = p.child("w:pPr").and_then(|n| n.child_val("w:pStyle"));
             if !matches!(self.styles.role(style), Role::Heading(_)) {
                 continue;
             }
-            let base = slug(&plain_text(p));
-            let count = seen.entry(base.clone()).or_insert(0);
-            let unique = if *count == 0 {
-                base
-            } else {
-                format!("{base}-{count}")
-            };
-            *count += 1;
+            let unique = slugger.slug(&plain_text(p));
             for bookmark in p.descendants("w:bookmarkStart", &[]) {
                 if let Some(name) = bookmark.attr("w:name") {
                     self.heading_targets.insert(name.to_owned(), unique.clone());
@@ -484,16 +478,4 @@ fn plain_text(node: &Node) -> String {
         }
     }
     text
-}
-
-/// The GitHub slug of a heading text (LNK-02).
-fn slug(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .filter_map(|c| match c {
-            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
-            c if c.is_whitespace() => Some('-'),
-            _ => None,
-        })
-        .collect()
 }

@@ -10,7 +10,7 @@ const MAX_BOOKMARK: usize = 40;
 
 /// Gives each heading its GitHub slug, numbering duplicates `-1`, `-2` as GitHub does (LNK-03).
 #[derive(Debug, Default)]
-pub(super) struct Slugger {
+pub(crate) struct Slugger {
     seen: HashMap<String, usize>,
 }
 

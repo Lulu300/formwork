@@ -3,7 +3,7 @@
 mod code;
 mod image;
 mod numbering;
-mod slug;
+pub(crate) mod slug;
 mod styles;
 #[cfg(test)]
 mod tests;
