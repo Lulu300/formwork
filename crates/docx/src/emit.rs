@@ -3,7 +3,7 @@
 
 use formwork_core::{Output, Warning};
 
-use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
+use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table, push_inline};
 
 /// Emits a canonical Markdown body, without front matter, from the document model.
 ///
@@ -49,12 +49,23 @@ enum Context {
 /// until the output parses back to the intended inlines (INL-04).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tier {
-    /// `*`, `**` and `~~` delimiters, bare URLs.
+    /// `*`, `**` and `~~` delimiters, bare URLs. `*`, `_` and `~` in the text stay
+    /// as they are: most of them cannot pair (TXT-01).
+    Minimal,
+    /// As `Minimal`, plus a backslash before each `*`, `_` or `~` run of the text
+    /// that could open or close emphasis.
     Delimiters,
     /// `<em>`, `<strong>` and `<del>` tags, `<url>` autolinks.
     Html,
     /// As `Html`, plus a backslash before every ASCII punctuation character of the text.
     Escaped,
+}
+
+impl Tier {
+    /// Whether emphasis is written with Markdown delimiters rather than HTML tags.
+    fn uses_delimiters(self) -> bool {
+        matches!(self, Tier::Minimal | Tier::Delimiters)
+    }
 }
 
 /// Collects warnings and footnotes while blocks are emitted.
@@ -122,7 +133,10 @@ impl Emitter {
             Block::ThematicBreak => "---".to_string(),
             Block::PageBreak => "<!-- pagebreak -->".to_string(),
             Block::Toc => "<!-- toc -->".to_string(),
-            Block::Comment(text) => comment(text),
+            Block::Comment(text) => {
+                self.warn_comment_end(text);
+                comment(text)
+            }
             Block::Html(html) => html.trim_end_matches('\n').to_string(),
             Block::Math(latex) => format!("$$\n{latex}\n$$"),
         };
@@ -196,13 +210,14 @@ impl Emitter {
     /// Emits an inline sequence, then re-parses it and falls back to a more
     /// cautious tier when the formatting does not survive (INL-04).
     fn inlines(&mut self, inlines: &[Inline], context: Context) -> String {
+        self.warn_comment_ends(inlines);
         let expected = normalize(inlines, context);
         if expected.is_empty() {
             return String::new();
         }
         let first_label = self.footnotes.len() + 1;
         let mut rendered = Rendered::default();
-        for tier in [Tier::Delimiters, Tier::Html, Tier::Escaped] {
+        for tier in [Tier::Minimal, Tier::Delimiters, Tier::Html, Tier::Escaped] {
             rendered = Renderer::render(&expected, context, tier, first_label);
             if reparses_to(&rendered, context, first_label, &expected) {
                 self.footnotes.append(&mut rendered.footnotes);
@@ -218,6 +233,34 @@ impl Emitter {
         ));
         self.footnotes.append(&mut rendered.footnotes);
         rendered.markdown
+    }
+
+    /// Warns about each inline comment whose text holds `-->`.
+    fn warn_comment_ends(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Comment(text) => self.warn_comment_end(text),
+                Inline::Link { content, .. } => self.warn_comment_ends(content),
+                _ => {
+                    if let Some((_, children)) = format_of(inline) {
+                        self.warn_comment_ends(children);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Warns when comment text holds `-->`, which `comment` breaks up (HTM-02).
+    fn warn_comment_end(&mut self, text: &str) {
+        if text.contains("-->") {
+            self.warnings.push(Warning::new(
+                "HTM-02",
+                format!(
+                    "comment text contains `-->`, written as `-- >`: {}",
+                    text.trim()
+                ),
+            ));
+        }
     }
 }
 
@@ -282,9 +325,15 @@ fn quote(text: &str) -> String {
         .join("\n")
 }
 
-/// An HTML comment around trimmed text (HTM-02).
+/// An HTML comment around its text (HTM-02).
 fn comment(text: &str) -> String {
-    format!("<!-- {} -->", text.trim())
+    format!("<!-- {} -->", comment_text(text))
+}
+
+/// Comment text as written and read back: trimmed, with `-->` broken up so that
+/// it cannot end the comment early (HTM-02).
+fn comment_text(text: &str) -> String {
+    text.trim().replace("-->", "-- >")
 }
 
 /// The `[!TYPE]` name of an alert (QUO-03).
@@ -298,10 +347,15 @@ fn alert_name(kind: AlertKind) -> &'static str {
     }
 }
 
-/// A fenced code block whose fence is longer than any backtick run inside (COD-03).
+/// A fenced code block whose fence is longer than any run of its character inside
+/// (COD-03). A language holding a backtick needs a `~~~` fence.
 fn code_block(language: Option<&str>, code: &str) -> String {
-    let fence = "`".repeat((longest_run(code, '`') + 1).max(3));
-    format!("{fence}{}\n{code}\n{fence}", language.unwrap_or_default())
+    let language = language.unwrap_or_default();
+    let mark = if language.contains('`') { '~' } else { '`' };
+    let fence = mark
+        .to_string()
+        .repeat((longest_run(code, mark) + 1).max(3));
+    format!("{fence}{language}\n{code}\n{fence}")
 }
 
 /// A code span whose fence is longer than any backtick run inside (INL-07).
@@ -449,13 +503,12 @@ fn normalize_nested(inlines: &[Inline]) -> Vec<Inline> {
     let mut out = Vec::new();
     for inline in inlines {
         match inline {
-            Inline::Text(text) => push_text(&mut out, &normalize_text(text)),
+            Inline::Text(text) => push_inline(&mut out, Inline::Text(normalize_text(text))),
             Inline::Code(code) if !code.is_empty() => {
                 out.push(Inline::Code(code.replace('\n', " ")));
             }
             Inline::Code(_) => {}
-            // The reader trims comment text.
-            Inline::Comment(text) => out.push(Inline::Comment(text.trim().to_string())),
+            Inline::Comment(text) => out.push(Inline::Comment(comment_text(text))),
             Inline::Link {
                 url,
                 title,
@@ -495,10 +548,10 @@ fn push_formatted(out: &mut Vec<Inline>, format: Format, children: &[Inline]) {
         match format_of(&child) {
             Some((inner, grandchildren)) if inner == format => {
                 for grandchild in grandchildren {
-                    push_inline(&mut kids, grandchild.clone());
+                    merge_inline(&mut kids, grandchild.clone());
                 }
             }
-            _ => push_inline(&mut kids, child),
+            _ => merge_inline(&mut kids, child),
         }
     }
     let delimited = matches!(
@@ -510,7 +563,7 @@ fn push_formatted(out: &mut Vec<Inline>, format: Format, children: &[Inline]) {
     } else {
         (String::new(), String::new())
     };
-    push_text(out, &leading);
+    push_inline(out, Inline::Text(leading));
     if !kids.is_empty() {
         let inline = match (format, kids.as_slice()) {
             (Format::Strong, [Inline::Emphasis(inner)]) => {
@@ -518,9 +571,9 @@ fn push_formatted(out: &mut Vec<Inline>, format: Format, children: &[Inline]) {
             }
             _ => build(format, kids),
         };
-        push_inline(out, inline);
+        merge_inline(out, inline);
     }
-    push_text(out, &trailing);
+    push_inline(out, Inline::Text(trailing));
 }
 
 /// Removes the whitespace at both edges of `kids` and returns it (INL-02).
@@ -543,37 +596,21 @@ fn split_edge_spaces(kids: &mut Vec<Inline>) -> (String, String) {
 }
 
 /// Pushes an inline, merging it into an identical formatting container before it (INL-06).
-fn push_inline(out: &mut Vec<Inline>, inline: Inline) {
+fn merge_inline(out: &mut Vec<Inline>, inline: Inline) {
     if let Some((format, children)) = format_of(&inline)
         && let Some((previous, previous_children)) = out.last().and_then(format_of)
         && previous == format
     {
         let mut merged = Vec::new();
         for child in previous_children.iter().chain(children) {
-            push_inline(&mut merged, child.clone());
+            merge_inline(&mut merged, child.clone());
         }
         if let Some(last) = out.last_mut() {
             *last = build(format, merged);
         }
         return;
     }
-    append(out, inline);
-}
-
-/// Pushes text, merging it into the text before it.
-fn push_text(out: &mut Vec<Inline>, text: &str) {
-    if !text.is_empty() {
-        append(out, Inline::Text(text.to_string()));
-    }
-}
-
-/// Pushes an inline, merging adjacent text only.
-fn append(out: &mut Vec<Inline>, inline: Inline) {
-    if let (Some(Inline::Text(last)), Inline::Text(text)) = (out.last_mut(), &inline) {
-        last.push_str(text);
-    } else {
-        out.push(inline);
-    }
+    push_inline(out, inline);
 }
 
 /// Removes the spaces and tabs the parser strips at line edges, and the line
@@ -709,7 +746,7 @@ impl Renderer {
 
     /// Emphasis, strong or strike: Markdown delimiters, or HTML tags as a fallback (INL-04).
     fn delimited(&mut self, children: &[Inline], in_link: bool, delimiter: &str, tag: &str) {
-        if self.tier == Tier::Delimiters {
+        if self.tier.uses_delimiters() {
             self.syntax(delimiter);
             self.push(children, in_link);
             self.syntax(delimiter);
@@ -730,7 +767,7 @@ impl Renderer {
         let bare = title.is_none()
             && matches!(content, [Inline::Text(text)] if text == url)
             && (url.starts_with("https://") || url.starts_with("http://"));
-        if bare && self.tier == Tier::Delimiters {
+        if bare && self.tier.uses_delimiters() {
             self.syntax(url);
             return;
         }
@@ -780,7 +817,7 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
         let escape = x.text
             && (marked[index]
                 || (tier == Tier::Escaped && x.c.is_ascii_punctuation())
-                || needs_escape(&chars, index, backticks));
+                || needs_escape(&chars, index, backticks, tier));
         // Inside a table, `|` splits cells even in code spans and URLs (TBL-03).
         if escape || (context == Context::Cell && x.c == '|') {
             out.push('\\');
@@ -791,13 +828,13 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
 }
 
 /// Whether the text character at `index` parses as inline syntax anywhere on a line.
-fn needs_escape(chars: &[Char], index: usize, backticks: usize) -> bool {
+fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> bool {
     let at = |i: usize| chars.get(i).map(|x| x.c);
     let previous = index.checked_sub(1).and_then(at);
     let next = at(index + 1);
     match chars[index].c {
         '\\' => next.is_some_and(|c| c.is_ascii_punctuation()),
-        '*' | '_' | '~' => delimiter_run_is_active(chars, index),
+        '*' | '_' | '~' => tier != Tier::Minimal && delimiter_run_is_active(chars, index),
         '`' => backticks > 1,
         '<' => next.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')),
         '&' => entity_follows(at, index),
@@ -976,7 +1013,7 @@ fn comparable(inlines: &[Inline]) -> Vec<Inline> {
                 None => inline.clone(),
             },
         };
-        append(&mut out, inline);
+        push_inline(&mut out, inline);
     }
     out
 }
@@ -1354,6 +1391,34 @@ mod tests {
             md(vec![list]),
             "9.\n\n10. x\n\n    ```sh\n    a\n\n    b\n    ```\n"
         );
+    }
+
+    #[test]
+    fn txt_01_lone_delimiters_stay_unescaped() {
+        for text in ["2*3 equals 6", "Price*", "_lead", "under_score_"] {
+            assert_eq!(para(vec![t(text)]), format!("{text}\n"), "{text}");
+        }
+    }
+
+    #[test]
+    fn htm_02_comment_end_in_text_is_broken_up() {
+        let blocks = [
+            Block::Comment("a --> b".into()),
+            p(vec![t("x "), Inline::Comment("c-->d".into())]),
+        ];
+        let output = emit(&blocks);
+        assert_eq!(output.value, "<!-- a -- > b -->\n\nx <!-- c-- >d -->\n");
+        let ids: Vec<_> = output.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["HTM-02", "HTM-02"]);
+    }
+
+    #[test]
+    fn cod_03_backtick_in_language_uses_tildes() {
+        let code = Block::CodeBlock {
+            language: Some("a`b".into()),
+            code: "~~~\nx".into(),
+        };
+        assert_eq!(md(vec![code]), "~~~~a`b\n~~~\nx\n~~~~\n");
     }
 
     #[test]

@@ -168,3 +168,13 @@ pub enum Inline {
     /// Inline math `$…$`, LaTeX source (V3).
     Math(String),
 }
+
+/// Pushes an inline onto a sequence, merging it into a `Text` just before it and
+/// skipping empty text, so the sequence keeps one form per meaning.
+pub fn push_inline(inlines: &mut Vec<Inline>, inline: Inline) {
+    match (inlines.last_mut(), inline) {
+        (Some(Inline::Text(last)), Inline::Text(text)) => last.push_str(&text),
+        (_, Inline::Text(text)) if text.is_empty() => {}
+        (_, inline) => inlines.push(inline),
+    }
+}

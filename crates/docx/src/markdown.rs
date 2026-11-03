@@ -9,7 +9,9 @@ use comrak::{Arena, Options, parse_document};
 use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Warning, front_matter};
 
-use crate::model::{AlertKind, Alignment, Block, Inline, List, ListItem, ListKind, Table};
+use crate::model::{
+    AlertKind, Alignment, Block, Inline, List, ListItem, ListKind, Table, push_inline,
+};
 
 /// Parses a Markdown body, without front matter, into the document model.
 ///
@@ -576,15 +578,6 @@ impl<'a> Converter<'a> {
         let content = self.blocks(definition);
         self.open_footnotes.pop();
         Some(Inline::Footnote(content))
-    }
-}
-
-/// Appends an inline, merging adjacent text (model invariant).
-fn push_inline(out: &mut Vec<Inline>, inline: Inline) {
-    match (out.last_mut(), inline) {
-        (Some(Inline::Text(last)), Inline::Text(text)) => last.push_str(&text),
-        (_, Inline::Text(text)) if text.is_empty() => {}
-        (_, inline) => out.push(inline),
     }
 }
 
