@@ -106,7 +106,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 |---|---|---|---|
 | BRK-01 | ⇄ | `---` is a separator, not a page break. | Bordered empty paragraph, `Horizontal Rule` style. |
 | BRK-02 | ⇄ | Page breaks have no Markdown syntax. | `<!-- pagebreak -->` ↔ page break. `\newpage` also accepted on input. |
-| BRK-03 | ← | Section breaks, orientation changes, columns. | Dropped (the template defines sections) + warning. |
+| BRK-03 | ⇄ | Section breaks, orientation changes, columns, in Word content or in template sample content replaced by the body. | Dropped (the template defines sections) + warning. |
 
 ## LNK · Links and anchors
 
