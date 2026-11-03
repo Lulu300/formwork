@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **1** (complete, gate fixes merged; macOS CI check before user approval)
+Current phase: **1** (complete: Linux and macOS CI green, awaiting user approval at the phase gate)
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
