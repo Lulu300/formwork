@@ -18,6 +18,6 @@ Current phase: **2** (in progress; briefs approved by the user)
 | WP-07 | done | merged | Verifier PASS round 2 |
 | WP-08 | done | merged | Verifier PASS round 3 (round 3 approved by the user). Backlog: no "first heading" body start; `cc:` filling drops `w:dataBinding` |
 | WP-09 | done | merged | Verifier PASS round 3 (round 3 approved by the user). Backlog: reading back field values edited in Word; vMerge in HTML tables |
-| INT-2 | in progress | — | Coordinator, after WP-07–09: end-to-end MD → DOCX → MD test on fixtures; a sample DOCX from the user's template for the user to open in Word |
+| INT-2 | done | merged | End-to-end MD → DOCX → MD over 80 fixtures (QUO-01, IMG-08 lossy by rule); fixes for COD-02, QUO-02, LST-07, images, bookmark ids. Verifier PASS round 4 (rounds 3–4 approved by the user) |
 | WP-10 – WP-13 | todo | — | |
 | WP-14 | todo | — | |
