@@ -7,14 +7,14 @@ use formwork_core::front_matter;
 use formwork_core::metadata::ProfileRef;
 use formwork_core::profile::FirstH1;
 use formwork_core::{EmbeddedMetadata, Error, FrontMatter, Output, ProfilePackage, Warning};
-use sha2::{Digest, Sha256};
 
 use super::fill::{self, Context};
 use super::props::text_part;
-use super::{BODY_BOOKMARK, body_range, toc, xml};
+use super::{BODY_BOOKMARK, body_range, locate_body, toc, xml};
 use crate::markdown::has_manual_number;
 use crate::model::{Block, Inline};
-use crate::package::{Package, max_attr_value};
+use crate::package::{Package, max_attr_value, sha256_hex};
+use crate::write::plain_text;
 use crate::write::write_body;
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
@@ -54,7 +54,9 @@ pub(crate) fn markdown_to_docx(
     let template = docx
         .part_str(&main)
         .ok_or_else(|| Error::Docx(format!("{main} is missing")))?;
-    let range = body_range(template, profile.body.start)?;
+    let located = locate_body(template, profile.body.start)?;
+    warnings.extend(located.warnings);
+    let range = located.value;
     let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
 
@@ -109,7 +111,7 @@ pub(crate) fn markdown_to_docx(
         tool_version: env!("CARGO_PKG_VERSION").into(),
         profile: Some(ProfileRef {
             id: profile.id.clone(),
-            hash: hex_sha256(&package.to_bytes()?),
+            hash: sha256_hex(&package.to_bytes()?),
         }),
         front_matter,
         source: source.to_owned(),
@@ -185,27 +187,6 @@ fn strip_heading_numbers(blocks: &mut [Block]) {
     }
 }
 
-/// The text of inline content, formatting left out.
-fn plain_text(inlines: &[Inline]) -> String {
-    inlines
-        .iter()
-        .map(|inline| match inline {
-            Inline::Text(text) | Inline::Code(text) => text.clone(),
-            Inline::Emphasis(children)
-            | Inline::Strong(children)
-            | Inline::Strikethrough(children)
-            | Inline::Underline(children)
-            | Inline::Subscript(children)
-            | Inline::Superscript(children)
-            | Inline::Link {
-                content: children, ..
-            } => plain_text(children),
-            Inline::LineBreak => " ".into(),
-            _ => String::new(),
-        })
-        .collect()
-}
-
 fn has_toc(document: &str) -> Result<bool, Error> {
     let root = xml::parse(document)?;
     Ok(toc::find(&root, document).is_some())
@@ -224,14 +205,6 @@ fn place_toc(blocks: &mut Vec<Block>, template_toc: bool, wanted: bool) {
 fn next_bookmark_id(document: &str, body: &str) -> u32 {
     let id = r#"w:id=""#;
     max_attr_value(document, id).max(max_attr_value(body, id)) + 1
-}
-
-/// Lowercase hex SHA-256 of `bytes`.
-fn hex_sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 #[cfg(test)]

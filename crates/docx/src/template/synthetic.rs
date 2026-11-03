@@ -137,6 +137,11 @@ fn styles() -> String {
 
 /// The synthetic template as `.docx` bytes.
 fn template() -> Vec<u8> {
+    template_with(&document())
+}
+
+/// The synthetic template with another main document.
+fn template_with(document: &str) -> Vec<u8> {
     let content_types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>"#;
     let root_rels = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="{REL}/custom-properties" Target="docProps/custom.xml"/></Relationships>"#
@@ -145,9 +150,11 @@ fn template() -> Vec<u8> {
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{REL}/header" Target="header1.xml"/><Relationship Id="rId3" Type="{REL}/customXml" Target="../customXml/item1.xml"/></Relationships>"#
     );
     let header = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {NAMESPACES}><w:p>{}{}</w:p></w:hdr>"#,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr {NAMESPACES}><w:p>{}{}</w:p><w:p>{}{}</w:p></w:hdr>"#,
         run("Date : "),
-        run("XX juin 2026")
+        run("XX juin 2026"),
+        run("Date : "),
+        run("JJ/MM/AAAA")
     );
     let core = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Corporate template</dc:title><dc:creator>Template Author</dc:creator><cp:lastModifiedBy>Template Author</cp:lastModifiedBy><cp:revision>42</cp:revision><cp:lastPrinted>2019-01-01T00:00:00Z</cp:lastPrinted><dcterms:created xsi:type="dcterms:W3CDTF">2019-01-01T00:00:00Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">2019-02-01T00:00:00Z</dcterms:modified></cp:coreProperties>"#;
     let custom = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="Client"><vt:lpwstr>Client name</vt:lpwstr></property></Properties>"#;
@@ -155,7 +162,7 @@ fn template() -> Vec<u8> {
     let parts: [(&str, &str); 9] = [
         ("[Content_Types].xml", content_types),
         ("_rels/.rels", &root_rels),
-        ("word/document.xml", &document()),
+        ("word/document.xml", document),
         ("word/_rels/document.xml.rels", &document_rels),
         ("word/styles.xml", &styles()),
         ("word/header1.xml", &header),
@@ -279,9 +286,13 @@ fn inspect_proposes_the_expected_mapping() {
             ("redacteur", text("text:Prénom NOM#1"), None),
             ("approbateur", text("text:Prénom NOM#2"), None),
             ("date", text("text:XX juin 2026"), Some("dd MMMM yyyy")),
+            ("date-2", text("text:JJ/MM/AAAA"), Some("dd/MM/yyyy")),
             ("accessibilite", text("choice:Accessibilité"), None),
         ]
     );
+    // A renamed duplicate still reads the key it was named after.
+    assert_eq!(profile.fields["date"].source, None);
+    assert_eq!(profile.fields["date-2"].source.as_deref(), Some("date"));
     let choice = &profile.fields["accessibilite"];
     assert_eq!(choice.options, ["Libre", "Groupe", "Limitée"]);
     assert_eq!(choice.default.as_deref(), Some("Libre"));
@@ -331,7 +342,7 @@ fn tpl_03_label_keeps_its_formatting() {
 #[test]
 fn tpl_04_tpl_05_header_date_uses_its_own_format() {
     let texts = texts(&filled(), "word/header1.xml");
-    assert_eq!(texts, ["Date : 20 octobre 2026"]);
+    assert_eq!(texts, ["Date : 20 octobre 2026", "Date : 20/10/2026"]);
 }
 
 #[test]
@@ -473,6 +484,63 @@ fn missing_targets_warn() {
 }
 
 #[test]
+fn empty_values_warn_and_keep_the_template_text() {
+    let profile = profile();
+    let markdown = FRONT_MATTER.replace("client: ACME & Co\n", "");
+    let fm = front_matter::parse(&markdown).unwrap().value.0;
+    let fields = resolve_fields(&profile, &fm, &[], false).unwrap().value;
+    let mut package = Package::open(&template()).unwrap();
+    let warnings = fill(
+        &mut package,
+        &Context {
+            profile: &profile,
+            front_matter: &fm,
+            authors: "",
+            fields: &fields,
+            now: now(),
+        },
+    )
+    .unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].id, "TPL-01");
+    assert!(warnings[0].message.contains("field client has no value"));
+    assert!(texts(&package, "word/document.xml").contains(&"Client name".to_owned()));
+}
+
+#[test]
+fn inspect_skips_the_whole_body_for_replace_all() {
+    let document = document();
+    let toc_start = document.find("<w:sdt><w:sdtPr><w:docPartObj>").unwrap();
+    let toc_end = toc_start + document[toc_start..].find("</w:sdt>").unwrap() + "</w:sdt>".len();
+    let without_toc = format!("{}{}", &document[..toc_start], &document[toc_end..]);
+    let output = inspect(&template_with(&without_toc)).unwrap();
+    assert_eq!(output.value.body.start, BodyStart::ReplaceAll);
+    assert_eq!(output.warnings[0].id, "TPL-09");
+    let keys: Vec<&str> = output.value.fields.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["date", "date-2"], "only header fields remain");
+}
+
+#[test]
+fn tpl_13_foreign_custom_xml_is_untouched() {
+    let name = "customXml/item1.xml";
+    let before = Package::open(&template())
+        .unwrap()
+        .part(name)
+        .unwrap()
+        .to_vec();
+    let mut profile = profile();
+    profile.id = "synthetic".into();
+    let package = ProfilePackage {
+        profile,
+        template: template(),
+    };
+    let markdown = format!("{FRONT_MATTER}\nText.\n");
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let after = Package::open(&output.value).unwrap();
+    assert_eq!(after.part(name), Some(before.as_slice()));
+}
+
+#[test]
 fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     let mut profile = profile();
     profile.id = "synthetic".into();
@@ -530,12 +598,6 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
             .all(|a| starts.iter().any(|(name, _)| name == a))
     );
     assert!(document.find("Generated").unwrap() > document.find("Table of Contents").unwrap());
-    assert_eq!(
-        docx.part_str("customXml/item1.xml")
-            .map(|x| x.contains("contentTypeSchema")),
-        Some(true),
-        "TPL-13: foreign custom XML kept"
-    );
 
     let metadata = read_metadata(&output.value).unwrap().unwrap();
     let reference = metadata.profile.unwrap();

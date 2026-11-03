@@ -111,16 +111,20 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
         }
     }
     for field in missing {
-        let id = if matches!(field.target, Target::Choice(_)) {
-            "TPL-06"
-        } else {
-            "TPL-01"
-        };
         warnings.push(Warning::new(
-            id,
+            pitfall(&field.target),
             format!(
                 "{} not found in the template; field {} not filled",
                 field.target, field.key
+            ),
+        ));
+    }
+    for field in cx.fields.iter().filter(|f| f.text.is_empty()) {
+        warnings.push(Warning::new(
+            pitfall(&field.target),
+            format!(
+                "field {} has no value; {} keeps its template text",
+                field.key, field.target
             ),
         ));
     }
@@ -128,6 +132,14 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
         props::set_language(package, lang)?;
     }
     Ok(warnings)
+}
+
+/// The pitfall a field warning refers to: choices are TPL-06, other targets TPL-01.
+fn pitfall(target: &Target) -> &'static str {
+    match target {
+        Target::Choice(_) => "TPL-06",
+        _ => "TPL-01",
+    }
 }
 
 /// Replaces a part with the result of `edit`, when it gives one.

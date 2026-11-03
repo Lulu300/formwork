@@ -71,9 +71,7 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         ));
         BodyStart::ReplaceAll
     };
-    if profile.body.start != BodyStart::ReplaceAll {
-        skipped.push(body_range(&main_xml, profile.body.start)?);
-    }
+    skipped.push(body_range(&main_xml, profile.body.start)?);
     if let Some((table, samples)) = detect_version_table(&main, &main_xml) {
         profile.version_table = Some(table);
         skipped.push(samples);
@@ -92,23 +90,27 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         .iter()
         .map(|xml| parse(xml))
         .collect::<Result<Vec<_>, _>>()?;
+    // Only the main document has skipped ranges.
+    let kept = |part: usize, element: &Element| {
+        part > 0 || !skipped.iter().any(|r| r.contains(&element.span.start))
+    };
     let counted: Vec<Vec<Paragraph>> = roots
         .iter()
         .zip(&texts)
         .enumerate()
-        .map(|(index, (root, xml))| {
+        .map(|(part, (root, xml))| {
             paragraphs(root, xml)
                 .into_iter()
-                .filter(|p| index > 0 || !skipped.iter().any(|r| r.contains(&p.element.span.start)))
+                .filter(|p| kept(part, p.element))
                 .collect()
         })
         .collect();
 
-    for (root, xml) in roots.iter().zip(&texts) {
-        add_controls(&mut profile, root, xml);
+    for (part, (root, xml)) in roots.iter().zip(&texts).enumerate() {
+        add_controls(&mut profile, root, xml, |e| kept(part, e));
     }
-    for (root, xml) in roots.iter().zip(&texts) {
-        add_properties(&mut profile, root, xml);
+    for (part, (root, xml)) in roots.iter().zip(&texts).enumerate() {
+        add_properties(&mut profile, root, xml, |e| kept(part, e));
     }
     add_placeholders(&mut profile, &counted);
     for (paragraphs, xml) in counted.iter().zip(&texts) {
@@ -120,13 +122,17 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     })
 }
 
-/// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken.
-fn add(profile: &mut Profile, key: String, field: Field) {
+/// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken. A renamed
+/// field still reads the front matter key `key`.
+fn add(profile: &mut Profile, key: String, mut field: Field) {
     let mut unique = key.clone();
     let mut n = 1;
     while profile.fields.contains_key(&unique) {
         n += 1;
         unique = format!("{key}-{n}");
+    }
+    if unique != key {
+        field.source = Some(key);
     }
     profile.fields.insert(unique, field);
 }
@@ -138,9 +144,14 @@ fn has_target(profile: &Profile, target: &Target) -> bool {
         .any(|f| f.target.as_ref() == Some(target))
 }
 
-/// Step 1: content controls with a tag or title. Date controls give their format.
-fn add_controls(profile: &mut Profile, root: &Element, xml: &str) {
-    for sdt in root.descendants().into_iter().filter(|e| e.name == "w:sdt") {
+/// Step 1: content controls with a tag or title, where `kept` accepts them. Date controls
+/// give their format.
+fn add_controls(profile: &mut Profile, root: &Element, xml: &str, kept: impl Fn(&Element) -> bool) {
+    for sdt in root
+        .descendants()
+        .into_iter()
+        .filter(|e| e.name == "w:sdt" && kept(e))
+    {
         let Some(name) = control_name(sdt, xml) else {
             continue;
         };
@@ -164,13 +175,22 @@ fn add_controls(profile: &mut Profile, root: &Element, xml: &str) {
     }
 }
 
-/// Step 2: document properties shown by a field (`DOCPROPERTY`, `TITLE`…).
-fn add_properties(profile: &mut Profile, root: &Element, xml: &str) {
-    let mut instructions: Vec<String> = fields(root, xml).into_iter().map(|f| f.instr).collect();
+/// Step 2: document properties shown by a field (`DOCPROPERTY`, `TITLE`…) that `kept` accepts.
+fn add_properties(
+    profile: &mut Profile,
+    root: &Element,
+    xml: &str,
+    kept: impl Fn(&Element) -> bool,
+) {
+    let mut instructions: Vec<String> = fields(root, xml)
+        .into_iter()
+        .filter(|f| kept(f.begin))
+        .map(|f| f.instr)
+        .collect();
     instructions.extend(
         root.descendants()
             .into_iter()
-            .filter(|e| e.name == "w:fldSimple")
+            .filter(|e| e.name == "w:fldSimple" && kept(e))
             .filter_map(|e| e.attr(xml, "w:instr")),
     );
     for name in instructions

@@ -2,8 +2,8 @@
 
 use std::ops::Range;
 
-use formwork_core::Error;
 use formwork_core::profile::BodyStart;
+use formwork_core::{Error, Output, Warning};
 
 mod checkbox;
 pub(crate) mod convert;
@@ -31,6 +31,35 @@ const BODY_TEXT: &str = "{{body}}";
 /// The [`BODY_BOOKMARK`] range wins when present. Otherwise `start` decides
 /// (SPEC §6.1, TPL-09). The range never includes the final `w:sectPr`.
 pub fn body_range(document_xml: &str, start: BodyStart) -> Result<Range<usize>, Error> {
+    locate_body(document_xml, start).map(|found| found.value)
+}
+
+/// [`body_range`], with warnings: a [`BODY_BOOKMARK`] that ends before it starts is
+/// ignored (TPL-09), and a section break inside the range is lost (BRK-03).
+pub(crate) fn locate_body(
+    document_xml: &str,
+    start: BodyStart,
+) -> Result<Output<Range<usize>>, Error> {
+    let mut warnings = Vec::new();
+    let range = start_range(document_xml, start, &mut warnings)?;
+    if document_xml[range.clone()].contains("<w:sectPr") {
+        warnings.push(Warning::new(
+            "BRK-03",
+            "the template content replaced by the body holds a section break; that section ends with it",
+        ));
+    }
+    Ok(Output {
+        value: range,
+        warnings,
+    })
+}
+
+/// The body range, before any check on its content.
+fn start_range(
+    document_xml: &str,
+    start: BodyStart,
+    warnings: &mut Vec<Warning>,
+) -> Result<Range<usize>, Error> {
     let root = xml::parse(document_xml)?;
     let body = root
         .find("w:body")
@@ -39,8 +68,13 @@ pub fn body_range(document_xml: &str, start: BodyStart) -> Result<Range<usize>, 
         Some(last) if last.name == "w:sectPr" => last.span.start,
         _ => body.inner.end,
     };
-    if let Some(range) = bookmark_range(body, document_xml) {
-        return Ok(range);
+    match bookmark_range(body, document_xml) {
+        Some(range) if range.start <= range.end => return Ok(range),
+        Some(_) => warnings.push(Warning::new(
+            "TPL-09",
+            format!("the {BODY_BOOKMARK} bookmark ends before it starts; body.start used instead"),
+        )),
+        None => {}
     }
     match start {
         BodyStart::ReplaceAll => Ok(body.inner.start..end),
@@ -64,7 +98,8 @@ pub fn body_range(document_xml: &str, start: BodyStart) -> Result<Range<usize>, 
     }
 }
 
-/// The body blocks spanned by the [`BODY_BOOKMARK`], bookmark included.
+/// The body blocks spanned by the [`BODY_BOOKMARK`], bookmark included. The range is
+/// reversed when Word moved the end before the start.
 fn bookmark_range(body: &Element, xml: &str) -> Option<Range<usize>> {
     let marks = body.descendants();
     let start = marks.iter().find(|e| {
@@ -155,6 +190,37 @@ mod tests {
         assert_eq!(
             &xml[body_range(&xml, BodyStart::ReplaceAll).unwrap()],
             inside
+        );
+    }
+
+    #[test]
+    fn a_reversed_body_bookmark_falls_back_to_the_start_rule() {
+        let xml = document(&format!(
+            r#"<w:p><w:bookmarkEnd w:id="3"/></w:p>{}<w:p><w:bookmarkStart w:id="3" w:name="_FormworkBody"/></w:p>"#,
+            paragraph("a")
+        ));
+        let found = locate_body(&xml, BodyStart::ReplaceAll).unwrap();
+        assert_eq!(
+            found.value,
+            body_range(&xml, BodyStart::ReplaceAll).unwrap()
+        );
+        assert!(found.value.start < found.value.end);
+        assert_eq!(found.warnings[0].id, "TPL-09");
+    }
+
+    #[test]
+    fn brk_03_a_removed_section_break_warns() {
+        let section = r#"<w:p><w:pPr><w:sectPr><w:pgSz/></w:sectPr></w:pPr></w:p>"#;
+        let xml = document(&format!("{TOC}{section}{}", paragraph("Sample")));
+        let found = locate_body(&xml, BodyStart::AfterToc).unwrap();
+        let ids: Vec<&str> = found.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["BRK-03"]);
+        let xml = document(&format!("{TOC}{}", paragraph("Sample")));
+        assert!(
+            locate_body(&xml, BodyStart::AfterToc)
+                .unwrap()
+                .warnings
+                .is_empty()
         );
     }
 }

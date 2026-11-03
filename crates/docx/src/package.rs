@@ -11,6 +11,7 @@ use formwork_core::{EmbeddedMetadata, Error};
 use quick_xml::Reader;
 use quick_xml::escape::{escape, unescape};
 use quick_xml::events::{BytesStart, Event};
+use sha2::{Digest, Sha256};
 
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 const ROOT_RELS: &str = "_rels/.rels";
@@ -475,6 +476,11 @@ impl Package {
         })?;
         Ok(id)
     }
+}
+
+/// Lowercase hex SHA-256 of `bytes`, the hash form of the embedded metadata.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 /// Largest integer that follows `prefix` (e.g. `w:numId="`) in `xml`, or 0.
