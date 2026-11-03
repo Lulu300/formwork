@@ -12,12 +12,7 @@ use super::xml::{
     parse, run_with_text, splice,
 };
 use super::{checkbox, props, version_table};
-use crate::package::Package;
-
-const REL_HEADER: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
-const REL_FOOTER: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+use crate::package::{Package, REL_BASE};
 
 /// What filling a template needs.
 pub(crate) struct Context<'a> {
@@ -35,12 +30,14 @@ pub(crate) struct Context<'a> {
 /// `text:` occurrences are counted in this order.
 pub(crate) fn text_parts(package: &Package) -> Result<Vec<String>, Error> {
     let main = package.main_document()?;
+    let header = format!("{REL_BASE}/header");
+    let footer = format!("{REL_BASE}/footer");
     let mut parts = vec![main.clone()];
     parts.extend(
         package
             .relationships(&main)?
             .into_iter()
-            .filter(|r| !r.external && (r.rel_type == REL_HEADER || r.rel_type == REL_FOOTER))
+            .filter(|r| !r.external && (r.rel_type == header || r.rel_type == footer))
             .map(|r| r.target),
     );
     Ok(parts)

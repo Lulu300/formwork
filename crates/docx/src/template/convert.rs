@@ -12,8 +12,9 @@ use sha2::{Digest, Sha256};
 use super::fill::{self, Context};
 use super::props::text_part;
 use super::{BODY_BOOKMARK, body_range, toc, xml};
+use crate::markdown::has_manual_number;
 use crate::model::{Block, Inline};
-use crate::package::Package;
+use crate::package::{Package, max_attr_value};
 use crate::write::write_body;
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
@@ -174,18 +175,12 @@ fn strip_heading_numbers(blocks: &mut [Block]) {
     for block in blocks {
         if let Block::Heading { content, .. } = block
             && let Some(Inline::Text(text)) = content.first_mut()
+            && has_manual_number(text)
         {
-            let number = text
-                .find(|c: char| !c.is_ascii_digit() && c != '.')
-                .unwrap_or(text.len());
-            let rest = &text[number..];
-            let numbered = text.starts_with(|c: char| c.is_ascii_digit())
-                && text[..number].contains('.')
-                && rest.starts_with(char::is_whitespace)
-                && !rest.trim().is_empty();
-            if numbered {
-                *text = rest.trim_start().to_owned();
-            }
+            *text = text
+                .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
+                .trim_start()
+                .to_owned();
         }
     }
 }
@@ -227,20 +222,8 @@ fn place_toc(blocks: &mut Vec<Block>, template_toc: bool, wanted: bool) {
 
 /// A bookmark id used neither by the document nor by the generated body.
 fn next_bookmark_id(document: &str, body: &str) -> u32 {
-    let ids = |xml: &str| -> Vec<u32> {
-        xml.match_indices(r#"w:id=""#)
-            .filter_map(|(at, prefix)| {
-                let rest = &xml[at + prefix.len()..];
-                rest[..rest.find('"')?].parse().ok()
-            })
-            .collect()
-    };
-    ids(document)
-        .into_iter()
-        .chain(ids(body))
-        .max()
-        .unwrap_or(0)
-        + 1
+    let id = r#"w:id=""#;
+    max_attr_value(document, id).max(max_attr_value(body, id)) + 1
 }
 
 /// Lowercase hex SHA-256 of `bytes`.

@@ -148,7 +148,7 @@ fn plain_text<'a>(node: &'a AstNode<'a>) -> String {
 }
 
 /// Whether a heading starts with a number such as `1.`, `1.2` or `1.2.3`.
-fn has_manual_number(heading: &str) -> bool {
+pub(crate) fn has_manual_number(heading: &str) -> bool {
     let number: String = heading
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')

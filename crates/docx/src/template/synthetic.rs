@@ -125,9 +125,10 @@ fn styles() -> String {
         format!(r#"<w:style w:type="{kind}" w:styleId="{id}"><w:name w:val="{name}"/></w:style>"#)
     };
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults>{}{}{}{}{}</w:styles>"#,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults>{}{}{}{}{}{}</w:styles>"#,
         style("paragraph", "Normal", "Normal"),
         style("paragraph", "Titre1", "heading 1"),
+        style("paragraph", "Titre2", "heading 2"),
         style("paragraph", "TM1", "toc 1"),
         style("paragraph", "TOCHeading", "TOC Heading"),
         style("character", "Textedelespacerserv", "Placeholder Text"),
@@ -494,6 +495,40 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
         "TPL-09: sample body removed"
     );
     assert!(document.contains(r#"w:name="_FormworkBody""#));
+    // Bookmark ids are unique, and the body bookmark comes after every other id.
+    let root = parse(&document).unwrap();
+    let starts: Vec<(String, u32)> = root
+        .descendants()
+        .into_iter()
+        .filter(|e| e.name == "w:bookmarkStart")
+        .map(|e| {
+            let id = e.attr(&document, "w:id").unwrap().parse().unwrap();
+            (e.attr(&document, "w:name").unwrap(), id)
+        })
+        .collect();
+    let body_id = starts
+        .iter()
+        .find(|(name, _)| name == "_FormworkBody")
+        .unwrap()
+        .1;
+    assert!(
+        starts
+            .iter()
+            .all(|(name, id)| name == "_FormworkBody" || *id < body_id)
+    );
+    // TPL-10: the template TOC links to the generated headings.
+    let anchors: Vec<String> = root
+        .descendants()
+        .into_iter()
+        .filter(|e| e.name == "w:hyperlink")
+        .filter_map(|e| e.attr(&document, "w:anchor"))
+        .collect();
+    assert_eq!(anchors.len(), 2);
+    assert!(
+        anchors
+            .iter()
+            .all(|a| starts.iter().any(|(name, _)| name == a))
+    );
     assert!(document.find("Generated").unwrap() > document.find("Table of Contents").unwrap());
     assert_eq!(
         docx.part_str("customXml/item1.xml")

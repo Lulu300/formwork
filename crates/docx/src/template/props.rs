@@ -8,12 +8,10 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
-use crate::package::{Package, REL_STYLES};
+use crate::package::{Package, REL_BASE, REL_STYLES};
 
 const REL_CORE: &str =
     "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
-const REL_CUSTOM: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties";
 /// Namespaces of the core property elements Formwork writes.
 const CORE_NAMESPACES: [(&str, &str); 4] = [
     (
@@ -228,7 +226,8 @@ fn set_core(package: &mut Package, values: &[(&str, Option<String>)]) -> Result<
 
 /// Sets a custom text property, creating the property or the part if needed.
 fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Error> {
-    let part = match package.relationships_of_type("", REL_CUSTOM)?.first() {
+    let rel_custom = format!("{REL_BASE}/custom-properties");
+    let part = match package.relationships_of_type("", &rel_custom)?.first() {
         Some(rel) => rel.target.clone(),
         None => {
             let xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"></Properties>"#;
@@ -237,7 +236,7 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
                 part,
                 "application/vnd.openxmlformats-officedocument.custom-properties+xml",
                 "",
-                REL_CUSTOM,
+                &rel_custom,
                 xml.as_bytes().to_vec(),
             )?;
             part.to_owned()
@@ -276,15 +275,10 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
 
 /// Sets the default proofing language in the document defaults of the styles part (TPL-14).
 pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Error> {
-    let main = package.main_document()?;
-    let Some(rel) = package
-        .relationships_of_type(&main, REL_STYLES)?
-        .into_iter()
-        .next()
-    else {
+    let Some(part) = package.main_related(REL_STYLES)? else {
         return Ok(());
     };
-    let xml = text_part(package, &rel.target)?;
+    let xml = text_part(package, &part)?;
     let root = parse(&xml)?;
     let Some(styles) = root.child("w:styles") else {
         return Ok(());
@@ -349,7 +343,7 @@ pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Erro
             }
         },
     };
-    package.set_part(&rel.target, splice(&xml, vec![edit]).into_bytes());
+    package.set_part(&part, splice(&xml, vec![edit]).into_bytes());
     Ok(())
 }
 

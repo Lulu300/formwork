@@ -1,9 +1,9 @@
 //! The version table: found by its header row anywhere in any table, filled from
 //! the front matter `history` (TPL-07, TPL-08).
 
-use formwork_core::front_matter::{self, FrontMatter, HistoryEntry};
-use formwork_core::profile::{Field, HistoryColumn, HistoryOrder, Target, VersionTable};
-use formwork_core::{Error, Output, Profile, Warning};
+use formwork_core::front_matter::{FrontMatter, HistoryEntry, format_date};
+use formwork_core::profile::{HistoryColumn, HistoryOrder, VersionTable};
+use formwork_core::{Error, Profile, Warning};
 
 use super::xml::{Element, cell_with_text, parse, splice};
 
@@ -96,17 +96,26 @@ pub(crate) fn fill(
     if table.order == HistoryOrder::NewestFirst {
         entries.reverse();
     }
+    // Same fallback as a `source: date` field: the table format, then the date_format option.
+    let date_format = table
+        .date_format
+        .as_deref()
+        .or(fm.formwork.date_format.as_deref())
+        .or(profile.options.date_format.as_deref());
     let mut rows = String::new();
     for entry in entries {
         let mut values = Vec::new();
         for column in &table.columns {
             values.push(match column {
                 HistoryColumn::Version => entry.version.clone(),
-                HistoryColumn::Date => {
-                    let date = format_date(profile, fm, &entry.date, table.date_format.as_deref())?;
-                    warnings.extend(date.warnings);
-                    date.value
-                }
+                HistoryColumn::Date => match date_format.filter(|_| !entry.date.is_empty()) {
+                    Some(format) => {
+                        let date = format_date(&entry.date, format, fm.lang.as_deref());
+                        warnings.extend(date.warnings);
+                        date.value
+                    }
+                    None => entry.date.clone(),
+                },
                 HistoryColumn::Author => entry.author.clone().unwrap_or_default(),
                 HistoryColumn::Changes => entry.changes.clone().unwrap_or_default(),
             });
@@ -133,37 +142,4 @@ fn row_with_values(row: &Element, xml: &str, values: &[String]) -> String {
         .map(|(i, cell)| cell_with_text(cell, xml, values.get(i).map_or("", String::as_str)))
         .collect();
     format!("<w:tr>{properties}{cells}</w:tr>")
-}
-
-/// Formats an ISO date as a `source: date` field would, so every date follows one rule (FMT-07).
-fn format_date(
-    profile: &Profile,
-    fm: &FrontMatter,
-    iso: &str,
-    format: Option<&str>,
-) -> Result<Output<String>, Error> {
-    let mut one = profile.clone();
-    one.fields.clear();
-    one.fields.insert(
-        "date".into(),
-        Field {
-            target: Some(Target::Property("date".into())),
-            format: format.map(str::to_owned),
-            ..Field::default()
-        },
-    );
-    let fm = FrontMatter {
-        date: Some(iso.to_owned()),
-        ..fm.clone()
-    };
-    let resolved = front_matter::resolve_fields(&one, &fm, &[], true)?;
-    Ok(Output {
-        value: resolved
-            .value
-            .into_iter()
-            .next()
-            .map(|f| f.text)
-            .unwrap_or_default(),
-        warnings: resolved.warnings,
-    })
 }
