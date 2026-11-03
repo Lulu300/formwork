@@ -6,7 +6,7 @@ use crate::{Error, FrontMatter};
 /// What one version bump records.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bump {
-    /// Version format from the profile `version` field, e.g. `x.yz`.
+    /// Version format from the profile `version` field, e.g. `x.yz`. Only shapes the first version.
     pub format: String,
     /// Increment the major part (`--major`): `1.04` → `2.00`.
     pub major: bool,
@@ -18,18 +18,16 @@ pub struct Bump {
     pub date: String,
 }
 
-/// Increments `version` in its format, appends a `history` entry and sets `date`.
+/// Increments `version`, appends a `history` entry and sets `date`.
 ///
-/// Fails with [`Error::Version`] when the current version does not match the format.
+/// The width the user wrote is kept (`1.09` gives `1.10`, `1.2` gives `1.3`). Without a
+/// version, the first one comes from the format (`x.yz` gives `1.00`). Fails with
+/// [`Error::Version`] when the current version or the format is malformed.
 pub fn bump(front_matter: &mut FrontMatter, bump: &Bump) -> Result<(), Error> {
-    let current = front_matter.version.as_deref().unwrap_or_default();
-    let (major, minor) = parse_version(current)?;
-    let (major, minor) = if bump.major {
-        (major + 1, 0)
-    } else {
-        (major, minor + 1)
+    let version = match front_matter.version.as_deref().filter(|v| !v.is_empty()) {
+        Some(current) => next_version(current, bump.major)?,
+        None => first_version(&bump.format)?,
     };
-    let version = format_version(major, minor, &bump.format)?;
 
     front_matter.history.push(HistoryEntry {
         version: version.clone(),
@@ -42,32 +40,34 @@ pub fn bump(front_matter: &mut FrontMatter, bump: &Bump) -> Result<(), Error> {
     Ok(())
 }
 
-/// Splits `major.minor` (digits only) into numbers; `1.09` gives `(1, 9)`.
-pub(crate) fn parse_version(version: &str) -> Result<(u64, u64), Error> {
-    let numbers = version.split_once('.').and_then(|(major, minor)| {
-        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-        if digits(major) && digits(minor) {
-            Some((major.parse().ok()?, minor.parse().ok()?))
-        } else {
-            None
-        }
-    });
-    numbers.ok_or_else(|| Error::Version(version.to_string()))
+/// The version after `current` (`major.minor`, digits only), keeping the written width.
+fn next_version(current: &str, major: bool) -> Result<String, Error> {
+    let malformed = || Error::Version(current.to_string());
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let (first, last) = current
+        .split_once('.')
+        .filter(|(first, last)| digits(first) && digits(last))
+        .ok_or_else(malformed)?;
+    if major {
+        let first: u64 = first.parse().map_err(|_| malformed())?;
+        Ok(format!("{}.{:0>width$}", first + 1, 0, width = last.len()))
+    } else {
+        let last_number: u64 = last.parse().map_err(|_| malformed())?;
+        Ok(format!(
+            "{first}.{:0>width$}",
+            last_number + 1,
+            width = last.len()
+        ))
+    }
 }
 
-/// Writes a version in `format`: `x` is the major, the letters after the dot are the
-/// minor, zero-padded to that many digits (`x.yz` gives `1.05`, `x.y` gives `1.5`).
-pub(crate) fn format_version(major: u64, minor: u64, format: &str) -> Result<String, Error> {
-    let width = format
-        .split_once('.')
-        .filter(|(major_part, minor_part)| {
-            *major_part == "x"
-                && !minor_part.is_empty()
-                && minor_part.chars().all(|c| matches!(c, 'y' | 'z'))
-        })
-        .map(|(_, minor_part)| minor_part.len())
+/// The first version of a document, shaped by `format`: `x.yz` gives `1.00`, `x.y` gives `1.0`.
+fn first_version(format: &str) -> Result<String, Error> {
+    let minor = format
+        .strip_prefix("x.")
+        .filter(|minor| !minor.is_empty() && minor.chars().all(|c| matches!(c, 'y' | 'z')))
         .ok_or_else(|| Error::Version(format.to_string()))?;
-    Ok(format!("{major}.{minor:0width$}"))
+    Ok(format!("1.{}", "0".repeat(minor.len())))
 }
 
 #[cfg(test)]
@@ -97,20 +97,30 @@ mod tests {
     }
 
     #[test]
-    fn minor_bump_in_two_digits() {
-        assert_eq!(next("1.00", "x.yz", false), "1.01");
-        assert_eq!(next("1.09", "x.yz", false), "1.10");
+    fn minor_bump_keeps_the_written_width() {
+        for (from, to) in [
+            ("1.2", "1.3"),
+            ("1.09", "1.10"),
+            ("1.00", "1.01"),
+            ("1.9", "1.10"),
+            ("1.99", "1.100"),
+        ] {
+            assert_eq!(next(from, "x.yz", false), to);
+        }
     }
 
     #[test]
-    fn major_bump_resets_minor() {
-        assert_eq!(next("1.04", "x.yz", true), "2.00");
-        assert_eq!(next("1.9", "x.y", true), "2.0");
+    fn major_bump_resets_last_part_to_same_width() {
+        assert_eq!(next("1.2", "x.yz", true), "2.0");
+        assert_eq!(next("1.09", "x.yz", true), "2.00");
     }
 
     #[test]
-    fn minor_bump_in_one_digit_grows_past_nine() {
-        assert_eq!(next("1.9", "x.y", false), "1.10");
+    fn first_version_comes_from_the_format() {
+        assert_eq!(next("", "x.yz", false), "1.00");
+        let mut fm = FrontMatter::default();
+        bump(&mut fm, &request("x.y", true)).unwrap();
+        assert_eq!(fm.version.as_deref(), Some("1.0"));
     }
 
     #[test]
@@ -130,7 +140,7 @@ mod tests {
 
     #[test]
     fn invalid_version_fails() {
-        for version in ["", "1", "v1.0", "1.0.1", "1.", ".5"] {
+        for version in ["1", "v1.0", "1.0.1", "1.", ".5"] {
             assert!(
                 matches!(bumped(version, "x.yz", false), Err(Error::Version(_))),
                 "{version:?}"
@@ -150,9 +160,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_format_fails() {
+    fn unknown_format_fails_when_there_is_no_version() {
+        let mut fm = FrontMatter::default();
         assert!(matches!(
-            bumped("1.0", "major.minor", false),
+            bump(&mut fm, &request("major.minor", false)),
             Err(Error::Version(_))
         ));
     }

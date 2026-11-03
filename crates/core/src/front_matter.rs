@@ -3,7 +3,6 @@
 use serde_saphyr::granit_parser::{Event, Parser, StrInput};
 
 use crate::profile::{Options, Profile, Target};
-use crate::version::{format_version, parse_version};
 use crate::warning::Location;
 use crate::{Error, Output, Warning};
 
@@ -478,8 +477,8 @@ fn quote_if_needed(text: &str) -> String {
 /// Resolves every enabled profile field to its display text.
 ///
 /// Order: `explicit` value (`--set`, app form, MCP argument), then front matter,
-/// then profile default, then empty (SPEC §6.2). Dates and versions are formatted
-/// with the field format and `lang` (FMT-07, TPL-05). Fails with
+/// then profile default, then empty (SPEC §6.2). Dates are formatted with the field
+/// format and `lang` (FMT-07, TPL-05); versions are shown as written. Fails with
 /// [`Error::MissingFields`] when a required field is empty, unless `allow_missing`.
 pub fn resolve_fields(
     profile: &Profile,
@@ -523,7 +522,6 @@ pub fn resolve_fields(
             "date" => {
                 format_date_value(&value, format.or(date_format), front_matter, &mut warnings)
             }
-            "version" => format_version_value(&value, format, &mut warnings),
             _ if format.is_some_and(is_date_format) => {
                 format_date_value(&value, format, front_matter, &mut warnings)
             }
@@ -575,25 +573,9 @@ fn text_of(fm: &FrontMatter, key: &str, separator: &str) -> Option<String> {
     text.filter(|text| !text.trim().is_empty())
 }
 
-/// Version formats use `x`, `y` and `z`; date formats use `d`, `M` or `y` runs with `d`/`M`.
+/// Date formats contain `d` or `M`; version formats (`x.yz`) do not.
 fn is_date_format(format: &str) -> bool {
     format.contains(['d', 'M'])
-}
-
-fn format_version_value(value: &str, format: Option<&str>, warnings: &mut Vec<Warning>) -> String {
-    let Some(format) = format.filter(|_| !value.is_empty()) else {
-        return value.to_string();
-    };
-    match parse_version(value).and_then(|(major, minor)| format_version(major, minor, format)) {
-        Ok(version) => version,
-        Err(_) => {
-            warnings.push(Warning::new(
-                "FMT-01",
-                format!("version {value:?} does not fit the format {format:?}; kept as written"),
-            ));
-            value.to_string()
-        }
-    }
 }
 
 fn format_date_value(
@@ -1222,24 +1204,19 @@ mod tests {
     }
 
     #[test]
-    fn versions_use_the_version_format() {
+    fn versions_are_shown_as_written() {
         let profile = profile(vec![(
             "version",
             field("v", |f| f.format = Some("x.yz".into())),
         )]);
-        for (written, shown) in [("1.0", "1.00"), ("1.10", "1.10"), ("2.5", "2.05")] {
+        for written in ["1.2", "1.10", "2.05", "draft"] {
             let fm = FrontMatter {
                 version: Some(written.into()),
                 ..FrontMatter::default()
             };
-            assert_eq!(texts(&resolved(&profile, &fm, &[]).unwrap()), [shown]);
+            let out = resolved(&profile, &fm, &[]).unwrap();
+            assert_eq!(texts(&out), [written]);
+            assert!(out.warnings.is_empty());
         }
-        let fm = FrontMatter {
-            version: Some("draft".into()),
-            ..FrontMatter::default()
-        };
-        let out = resolved(&profile, &fm, &[]).unwrap();
-        assert_eq!(texts(&out), ["draft"]);
-        assert_eq!(out.warnings[0].id, "FMT-01");
     }
 }
