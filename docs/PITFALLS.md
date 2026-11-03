@@ -119,6 +119,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | LNK-06 | ← | Word cross-references (`REF` fields). | Internal link if the target is a heading, else plain text. |
 | LNK-07 | ← | Old documents use `HYPERLINK` fields instead of `w:hyperlink`. | Read both. |
 | LNK-08 | → | Relative links to other `.md` files. | Keep as a relative hyperlink + warning. |
+| LNK-09 | ← | A web address typed as plain text in Word. Markdown readers turn a bare URL into a link. | Emit it as is, readable, without escaping. It becomes a link in Markdown and in the next DOCX. |
 
 ## IMG · Images
 
@@ -177,6 +178,12 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 |---|---|---|---|
 | FTN-01 | → | A footnote that references itself, directly or through another footnote. | Cut the cycle at the repeated reference + warning. |
 | FTN-02 | → | A footnote definition that is never referenced. | Dropped + warning. |
+
+## PRF · Profiles
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| PRF-01 | — | A corrupt or unreadable file in the profile store. | Skip it + warning. The other profiles stay available. |
 
 ## TPL · Templates
 

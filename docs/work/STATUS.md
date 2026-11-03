@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **1** (complete, awaiting user approval at the phase gate)
+Current phase: **1** (gate: applying the user's fixes, PG1)
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -13,6 +13,7 @@ Current phase: **1** (complete, awaiting user approval at the phase gate)
 | WP-04 | done | merged | Verifier PASS round 2; scope extended with WP-03 integration and fixture round trip |
 | WP-05 | done | merged | Verifier PASS round 2 |
 | WP-06 | done | merged | Verifier PASS round 2; 88 fixtures |
+| PG1 | in progress | 3 `fix/*` branches | Phase 1 gate fixes asked by the user (versions, profile store, plain URLs) |
 | INT-1 | done | merged | `check` test (`crates/docx/tests/check.rs`); fixture round trip on 80 fixtures (via WP-04) |
 | WP-07 – WP-09 | todo | — | |
 | WP-10 – WP-13 | todo | — | |

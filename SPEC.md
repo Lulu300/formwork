@@ -143,7 +143,7 @@ Target syntax:
 | `text:<placeholder>` | Literal text, searched in body, headers and footers. `#n` picks the n-th occurrence. Only the placeholder is replaced (`Version : x.yz` keeps its label) |
 | `choice:<label>` | Group of checkboxes next to a label. The option matching the value is checked, the others unchecked |
 
-Field keys: `source` reads another front matter key (default: the field key). `format` sets the date or version format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`, `x.yz` → `1.00`).
+Field keys: `source` reads another front matter key (default: the field key). `format` sets the date format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`). A version is always shown exactly as written. Its `format` (`x.yz`) only shapes the first version, when the document has none yet (`1.00`).
 
 **Body location** (`body.start`):
 
@@ -302,7 +302,7 @@ Rules:
 Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
 
 **Version history** lives in front matter `history`. The `version bump` command (app button, CLI, MCP):
-- increments `version` in the field's format (`x.yz`: `1.00` → `1.01`, `--major` → `2.00`);
+- increments the last part of `version`, keeping the width the user wrote (`1.2` → `1.3`, `1.09` → `1.10`, `1.00` → `1.01`). `--major` increments the first part and resets the last one to zeros of the same width (`1.2` → `2.0`, `1.09` → `2.00`). Without a version, it starts from the field's format (`x.yz` → `1.00`);
 - appends an entry with date, author and the change note;
 - updates `date`.
 
