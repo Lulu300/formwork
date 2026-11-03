@@ -1,0 +1,155 @@
+//! A minimal XML tree over `quick-xml`, for the small parts a DOCX body is made of.
+
+use formwork_core::Error;
+use quick_xml::Reader;
+use quick_xml::escape::unescape;
+use quick_xml::events::{BytesStart, Event};
+
+/// An XML element. Names and attributes keep their prefix, e.g. `w:val`.
+#[derive(Debug, Default, Clone)]
+pub struct Node {
+    /// Qualified element name, e.g. `w:p`.
+    pub name: String,
+    attrs: Vec<(String, String)>,
+    /// Child elements and text, in document order.
+    pub children: Vec<Child>,
+}
+
+/// A child of a [`Node`].
+#[derive(Debug, Clone)]
+pub enum Child {
+    /// A child element.
+    Node(Node),
+    /// Character data.
+    Text(String),
+}
+
+impl Node {
+    /// A node that holds these elements, to search them as one tree.
+    pub fn wrapping(nodes: &[Node]) -> Self {
+        Self {
+            children: nodes.iter().cloned().map(Child::Node).collect(),
+            ..Self::default()
+        }
+    }
+
+    /// Value of the attribute with this qualified name.
+    pub fn attr(&self, key: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Child elements, in order.
+    pub fn elements(&self) -> impl Iterator<Item = &Node> {
+        self.children.iter().filter_map(|c| match c {
+            Child::Node(n) => Some(n),
+            Child::Text(_) => None,
+        })
+    }
+
+    /// The first child element with this name.
+    pub fn child(&self, name: &str) -> Option<&Node> {
+        self.elements().find(|n| n.name == name)
+    }
+
+    /// The `w:val` attribute of the child element with this name.
+    pub fn child_val(&self, name: &str) -> Option<&str> {
+        self.child(name).and_then(|n| n.attr("w:val"))
+    }
+
+    /// Direct character data of this element.
+    pub fn text(&self) -> String {
+        self.children
+            .iter()
+            .filter_map(|c| match c {
+                Child::Text(t) => Some(t.as_str()),
+                Child::Node(_) => None,
+            })
+            .collect()
+    }
+
+    /// All descendant elements with this name, in document order, not entering
+    /// elements named in `skip`.
+    pub fn descendants<'a>(&'a self, name: &str, skip: &[&str]) -> Vec<&'a Node> {
+        let mut out = Vec::new();
+        self.collect(name, skip, &mut out);
+        out
+    }
+
+    fn collect<'a>(&'a self, name: &str, skip: &[&str], out: &mut Vec<&'a Node>) {
+        for node in self.elements() {
+            if node.name == name {
+                out.push(node);
+            }
+            if !skip.contains(&node.name.as_str()) {
+                node.collect(name, skip, out);
+            }
+        }
+    }
+}
+
+fn xml_err(e: impl std::fmt::Display) -> Error {
+    Error::Docx(format!("invalid XML: {e}"))
+}
+
+fn element(e: &BytesStart<'_>) -> Result<Node, Error> {
+    let mut node = Node {
+        name: String::from_utf8_lossy(e.name().as_ref()).into_owned(),
+        ..Node::default()
+    };
+    for a in e.attributes() {
+        let a = a.map_err(xml_err)?;
+        node.attrs.push((
+            String::from_utf8_lossy(a.key.as_ref()).into_owned(),
+            a.unescape_value().map_err(xml_err)?.into_owned(),
+        ));
+    }
+    Ok(node)
+}
+
+/// Parses XML text into its top-level elements. The text may hold several roots,
+/// as a body range does.
+pub fn parse(xml: &str) -> Result<Vec<Node>, Error> {
+    let mut reader = Reader::from_str(xml);
+    let mut roots = Vec::new();
+    let mut stack: Vec<Node> = Vec::new();
+    loop {
+        let finished = match reader.read_event().map_err(xml_err)? {
+            Event::Start(e) => {
+                stack.push(element(&e)?);
+                None
+            }
+            Event::Empty(e) => Some(element(&e)?),
+            Event::End(_) => Some(stack.pop().ok_or_else(|| xml_err("unbalanced tags"))?),
+            Event::Text(t) => {
+                add_text(&mut stack, t.decode().map_err(xml_err)?.into_owned());
+                None
+            }
+            Event::CData(t) => {
+                add_text(&mut stack, t.decode().map_err(xml_err)?.into_owned());
+                None
+            }
+            Event::GeneralRef(r) => {
+                let entity = format!("&{};", r.decode().map_err(xml_err)?);
+                add_text(&mut stack, unescape(&entity).map_err(xml_err)?.into_owned());
+                None
+            }
+            Event::Eof => return Ok(roots),
+            _ => None,
+        };
+        if let Some(node) = finished {
+            match stack.last_mut() {
+                Some(parent) => parent.children.push(Child::Node(node)),
+                None => roots.push(node),
+            }
+        }
+    }
+}
+
+fn add_text(stack: &mut [Node], text: String) {
+    if let Some(parent) = stack.last_mut() {
+        parent.children.push(Child::Text(text));
+    }
+}

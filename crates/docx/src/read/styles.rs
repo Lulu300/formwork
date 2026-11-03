@@ -1,0 +1,286 @@
+//! Style and numbering lookups: what a style id or a `numId` means (HDG-02, LST-03).
+
+use std::collections::HashMap;
+
+use formwork_core::Error;
+use formwork_core::Profile;
+use formwork_core::profile::StyleRole;
+
+use super::xml::{self, Node};
+use crate::model::{AlertKind, ListKind};
+use crate::package::{Package, REL_NUMBERING, REL_STYLES};
+
+/// What Formwork makes of a paragraph or character style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Any style Formwork has no meaning for: a normal paragraph (WRD-07).
+    Body,
+    /// `Heading 1` to `Heading 9`.
+    Heading(u8),
+    /// A code block line.
+    CodeBlock,
+    /// Inline code.
+    CodeChar,
+    /// A bulleted list item.
+    ListBullet,
+    /// A numbered list item.
+    ListNumber,
+    /// A block quote paragraph.
+    Quote,
+    /// A callout paragraph.
+    Callout(AlertKind),
+    /// A thematic break.
+    Rule,
+    /// The hyperlink character style.
+    Hyperlink,
+}
+
+/// The roles a profile can rename, with what they mean when read back.
+const NAMED_ROLES: [(StyleRole, Role); 18] = [
+    (StyleRole::Heading1, Role::Heading(1)),
+    (StyleRole::Heading2, Role::Heading(2)),
+    (StyleRole::Heading3, Role::Heading(3)),
+    (StyleRole::Heading4, Role::Heading(4)),
+    (StyleRole::Heading5, Role::Heading(5)),
+    (StyleRole::Heading6, Role::Heading(6)),
+    (StyleRole::CodeChar, Role::CodeChar),
+    (StyleRole::CodeBlock, Role::CodeBlock),
+    (StyleRole::ListBullet, Role::ListBullet),
+    (StyleRole::ListNumber, Role::ListNumber),
+    (StyleRole::Quote, Role::Quote),
+    (StyleRole::CalloutNote, Role::Callout(AlertKind::Note)),
+    (StyleRole::CalloutTip, Role::Callout(AlertKind::Tip)),
+    (
+        StyleRole::CalloutImportant,
+        Role::Callout(AlertKind::Important),
+    ),
+    (StyleRole::CalloutWarning, Role::Callout(AlertKind::Warning)),
+    (StyleRole::CalloutCaution, Role::Callout(AlertKind::Caution)),
+    (StyleRole::HorizontalRule, Role::Rule),
+    (StyleRole::Hyperlink, Role::Hyperlink),
+];
+
+#[derive(Debug, Default)]
+struct StyleInfo {
+    name: String,
+    based_on: Option<String>,
+    num: Option<(String, u32)>,
+    rpr: Option<Node>,
+}
+
+/// The styles part of a document, with the profile's style names.
+#[derive(Debug, Default)]
+pub struct Styles {
+    by_id: HashMap<String, StyleInfo>,
+    /// Lowercase style name → role.
+    named: Vec<(String, Role)>,
+}
+
+impl Styles {
+    /// Reads the styles part of the main document; a missing part gives no styles.
+    pub fn read(package: &Package, profile: &Profile) -> Result<Self, Error> {
+        let named: Vec<(String, Role)> = NAMED_ROLES
+            .iter()
+            .map(|&(role, meaning)| (profile.style(role).to_lowercase(), meaning))
+            .collect();
+        let mut styles = Self {
+            by_id: HashMap::new(),
+            named,
+        };
+        let Some(root) = related_part(package, REL_STYLES)? else {
+            return Ok(styles);
+        };
+        for style in root.elements().filter(|n| n.name == "w:style") {
+            let Some(id) = style.attr("w:styleId") else {
+                continue;
+            };
+            let num = style
+                .child("w:pPr")
+                .and_then(|p| p.child("w:numPr"))
+                .and_then(|n| {
+                    let num_id = n.child_val("w:numId")?.to_owned();
+                    let level = n.child_val("w:ilvl").and_then(|v| v.parse().ok());
+                    Some((num_id, level.unwrap_or(0)))
+                });
+            styles.by_id.insert(
+                id.to_owned(),
+                StyleInfo {
+                    name: style.child_val("w:name").unwrap_or_default().to_lowercase(),
+                    based_on: style.child_val("w:basedOn").map(str::to_owned),
+                    num,
+                    rpr: style.child("w:rPr").cloned(),
+                },
+            );
+        }
+        Ok(styles)
+    }
+
+    /// The style and the styles it is based on, nearest first.
+    fn chain<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a StyleInfo> + 'a {
+        let mut current = self.by_id.get(id);
+        std::iter::from_fn(move || {
+            let info = current?;
+            current = info
+                .based_on
+                .as_deref()
+                .and_then(|base| self.by_id.get(base));
+            Some(info)
+        })
+        .take(12)
+    }
+
+    /// The meaning of a style, from its name or the name of a style it is based on.
+    pub fn role(&self, id: Option<&str>) -> Role {
+        let Some(id) = id else { return Role::Body };
+        self.chain(id)
+            .find_map(|info| self.role_of_name(&info.name))
+            .unwrap_or(Role::Body)
+    }
+
+    fn role_of_name(&self, name: &str) -> Option<Role> {
+        if let Some((_, role)) = self.named.iter().find(|(n, _)| n == name) {
+            return Some(*role);
+        }
+        if let Some(level) = name.strip_prefix("heading ") {
+            return level
+                .parse()
+                .ok()
+                .filter(|l| (1..=9).contains(l))
+                .map(Role::Heading);
+        }
+        if name.starts_with("list bullet") {
+            Some(Role::ListBullet)
+        } else if name.starts_with("list number") {
+            Some(Role::ListNumber)
+        } else {
+            None
+        }
+    }
+
+    /// The numbering a paragraph style carries, e.g. `List Bullet`.
+    pub fn numbering_of(&self, id: &str) -> Option<(&str, u32)> {
+        self.chain(id)
+            .find_map(|info| info.num.as_ref())
+            .map(|(num_id, level)| (num_id.as_str(), *level))
+    }
+
+    /// Run properties a character style adds, nearest style last so it wins.
+    pub fn run_properties(&self, id: &str) -> Vec<&Node> {
+        let mut found: Vec<&Node> = self.chain(id).filter_map(|i| i.rpr.as_ref()).collect();
+        found.reverse();
+        found
+    }
+
+    /// The lowercase name of a style.
+    pub fn name(&self, id: &str) -> Option<&str> {
+        self.by_id.get(id).map(|i| i.name.as_str())
+    }
+}
+
+#[derive(Debug)]
+struct Level {
+    format: String,
+    start: u32,
+}
+
+#[derive(Debug, Default)]
+struct Num {
+    abstract_id: String,
+    start_overrides: HashMap<u32, u32>,
+}
+
+/// The numbering part: what kind of list a `numId` and level make (LST-03).
+#[derive(Debug, Default)]
+pub struct Numbering {
+    nums: HashMap<String, Num>,
+    abstracts: HashMap<String, HashMap<u32, Level>>,
+}
+
+impl Numbering {
+    /// Reads the numbering part of the main document; a missing part gives none.
+    pub fn read(package: &Package) -> Result<Self, Error> {
+        let mut numbering = Self::default();
+        let Some(root) = related_part(package, REL_NUMBERING)? else {
+            return Ok(numbering);
+        };
+        for node in root.elements() {
+            match node.name.as_str() {
+                "w:abstractNum" => {
+                    let levels = node
+                        .elements()
+                        .filter(|n| n.name == "w:lvl")
+                        .map(|lvl| {
+                            let level = Level {
+                                format: lvl.child_val("w:numFmt").unwrap_or("decimal").to_owned(),
+                                start: lvl
+                                    .child_val("w:start")
+                                    .and_then(|v| v.parse().ok())
+                                    .unwrap_or(1),
+                            };
+                            (
+                                lvl.attr("w:ilvl").and_then(|v| v.parse().ok()).unwrap_or(0),
+                                level,
+                            )
+                        })
+                        .collect();
+                    if let Some(id) = node.attr("w:abstractNumId") {
+                        numbering.abstracts.insert(id.to_owned(), levels);
+                    }
+                }
+                "w:num" => {
+                    let (Some(id), Some(abstract_id)) =
+                        (node.attr("w:numId"), node.child_val("w:abstractNumId"))
+                    else {
+                        continue;
+                    };
+                    let start_overrides = node
+                        .elements()
+                        .filter(|n| n.name == "w:lvlOverride")
+                        .filter_map(|o| {
+                            let level = o.attr("w:ilvl")?.parse().ok()?;
+                            Some((level, o.child_val("w:startOverride")?.parse().ok()?))
+                        })
+                        .collect();
+                    let num = Num {
+                        abstract_id: abstract_id.to_owned(),
+                        start_overrides,
+                    };
+                    numbering.nums.insert(id.to_owned(), num);
+                }
+                _ => {}
+            }
+        }
+        Ok(numbering)
+    }
+
+    /// Kind and start of the list at this level. `None` when the numbering part does not know it.
+    pub fn kind(&self, num_id: &str, level: u32) -> Option<ListKind> {
+        let num = self.nums.get(num_id)?;
+        let defined = self.abstracts.get(&num.abstract_id)?.get(&level)?;
+        if defined.format == "bullet" {
+            return Some(ListKind::Bullet);
+        }
+        let start = num
+            .start_overrides
+            .get(&level)
+            .copied()
+            .unwrap_or(defined.start);
+        Some(ListKind::Ordered { start })
+    }
+}
+
+/// The parsed root of the first part the main document relates to with this type.
+pub fn related_part(package: &Package, rel_type: &str) -> Result<Option<Node>, Error> {
+    let main = package.main_document()?;
+    let Some(rel) = package
+        .relationships_of_type(&main, rel_type)?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let xml = package
+        .part_str(&rel.target)
+        .ok_or_else(|| Error::Docx(format!("{} is missing", rel.target)))?;
+    Ok(xml::parse(xml)?.into_iter().next())
+}

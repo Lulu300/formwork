@@ -1170,6 +1170,8 @@ dependencies = [
  "formwork-core",
  "quick-xml",
  "serde_json",
+ "sha2",
+ "tempfile",
  "zip",
 ]
 

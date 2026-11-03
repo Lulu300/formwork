@@ -1,0 +1,1075 @@
+//! Reader tests on synthetic packages. Each test is named after the pitfall it covers.
+
+use std::io::{Cursor, Write};
+use std::path::Path;
+
+use formwork_core::metadata::{Bookmark, ImageEntry};
+use formwork_core::profile::{Body, BodyStart, Options};
+use formwork_core::{EmbeddedMetadata, Output, Profile};
+use sha2::{Digest, Sha256};
+
+use super::{ImagePlacer, read_body};
+use crate::emit_markdown;
+use crate::model::{Alignment, Block, Inline, ListKind};
+use crate::package::Package;
+
+const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml""#;
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PNG: &[u8] = b"\x89PNG-one";
+const PNG_TEMPLATE: &[u8] = b"\x89PNG-template-logo";
+
+fn style(id: &str, name: &str, extra: &str) -> String {
+    format!(r#"<w:style w:styleId="{id}"><w:name w:val="{name}"/>{extra}</w:style>"#)
+}
+
+fn numbering_style(num: u32) -> String {
+    format!(r#"<w:pPr><w:numPr><w:numId w:val="{num}"/></w:numPr></w:pPr>"#)
+}
+
+fn styles_part() -> String {
+    let styles = [
+        style("Normal", "Normal", ""),
+        style("Titre1", "heading 1", ""),
+        style("Titre2", "heading 2", ""),
+        style("Heading7", "heading 7", ""),
+        style("CodeBlock", "Code Block", ""),
+        style("CodeChar", "Code Char", ""),
+        style("ListBullet", "List Bullet", &numbering_style(1)),
+        style("ListNumber", "List Number", &numbering_style(2)),
+        style("Quote", "Quote", ""),
+        style("CalloutNote", "Callout Note", ""),
+        style("Rule", "Horizontal Rule", ""),
+        style(
+            "Hyperlink",
+            "Hyperlink",
+            "<w:rPr><w:u w:val=\"single\"/></w:rPr>",
+        ),
+        style("NormalWeb", "Normal (Web)", ""),
+        style("Strong", "Strong", "<w:rPr><w:b/></w:rPr>"),
+    ];
+    format!("<w:styles {NS}>{}</w:styles>", styles.concat())
+}
+
+fn numbering_part() -> String {
+    let level = |format: &str, n: u32| {
+        format!(r#"<w:lvl w:ilvl="{n}"><w:start w:val="1"/><w:numFmt w:val="{format}"/></w:lvl>"#)
+    };
+    let abstract_num = |id: u32, format: &str| {
+        format!(
+            r#"<w:abstractNum w:abstractNumId="{id}">{}{}</w:abstractNum>"#,
+            level(format, 0),
+            level(format, 1)
+        )
+    };
+    format!(
+        r#"<w:numbering {NS}>{}{}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride></w:num><w:num w:numId="4"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#,
+        abstract_num(0, "bullet"),
+        abstract_num(1, "decimal"),
+    )
+}
+
+fn zip_of(parts: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in parts {
+        writer
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(data).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn rel(id: &str, ty: &str, target: &str, external: bool) -> String {
+    let mode = if external {
+        r#" TargetMode="External""#
+    } else {
+        ""
+    };
+    format!(r#"<Relationship Id="{id}" Type="{REL}/{ty}" Target="{target}"{mode}/>"#)
+}
+
+/// A package with styles, numbering, one footnote, a link, and two images.
+fn package() -> Package {
+    let rels = [
+        rel("rId1", "styles", "styles.xml", false),
+        rel("rId2", "numbering", "numbering.xml", false),
+        rel("rId3", "footnotes", "footnotes.xml", false),
+        rel("rId4", "hyperlink", "https://example.org/a b", true),
+        rel("rId5", "image", "media/image1.png", false),
+        rel("rId6", "image", "media/logo.png", false),
+    ]
+    .concat();
+    let footnotes = format!(
+        r#"<w:footnotes {NS}><w:footnote w:id="0"/><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> The note.</w:t></w:r></w:p></w:footnote></w:footnotes>"#
+    );
+    let parts: Vec<(&str, Vec<u8>)> = vec![
+        ("[Content_Types].xml", b"<Types/>".to_vec()),
+        (
+            "_rels/.rels",
+            format!(
+                r#"<Relationships>{}</Relationships>"#,
+                rel("rId1", "officeDocument", "word/document.xml", false)
+            )
+            .into_bytes(),
+        ),
+        (
+            "word/document.xml",
+            format!("<w:document {NS}><w:body/></w:document>").into_bytes(),
+        ),
+        (
+            "word/_rels/document.xml.rels",
+            format!("<Relationships>{rels}</Relationships>").into_bytes(),
+        ),
+        ("word/styles.xml", styles_part().into_bytes()),
+        ("word/numbering.xml", numbering_part().into_bytes()),
+        ("word/footnotes.xml", footnotes.into_bytes()),
+        ("word/media/image1.png", PNG.to_vec()),
+        ("word/media/logo.png", PNG_TEMPLATE.to_vec()),
+    ];
+    Package::open(&zip_of(&parts)).unwrap()
+}
+
+fn profile() -> Profile {
+    Profile {
+        id: "test".into(),
+        name: "Test".into(),
+        template: "t.docx".into(),
+        output_name: None,
+        body: Body {
+            start: BodyStart::AfterToc,
+        },
+        fields: Default::default(),
+        version_table: None,
+        styles: Default::default(),
+        options: Options::default(),
+    }
+}
+
+fn read_with(body: &str, metadata: Option<&EmbeddedMetadata>) -> (Output<Vec<Block>>, ImagePlacer) {
+    let mut placer = ImagePlacer::new(Path::new("out/doc.md"), vec![]);
+    let out = read_body(&package(), body, &profile(), metadata, &mut placer).unwrap();
+    (out, placer)
+}
+
+fn read(body: &str) -> Output<Vec<Block>> {
+    read_with(body, None).0
+}
+
+/// The Markdown a body gives.
+fn md(body: &str) -> String {
+    emit_markdown(&read(body).value).value
+}
+
+fn ids(body: &str) -> Vec<&'static str> {
+    read(body).warnings.iter().map(|w| w.id).collect()
+}
+
+fn p(inner: &str) -> String {
+    format!("<w:p>{inner}</w:p>")
+}
+
+fn ps(style: &str, inner: &str) -> String {
+    format!(r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{inner}</w:p>"#)
+}
+
+fn r(text: &str) -> String {
+    format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+fn rp(props: &str, text: &str) -> String {
+    format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+fn li(num: u32, level: u32, text: &str) -> String {
+    format!(
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num}"/></w:numPr></w:pPr>{}</w:p>"#,
+        r(text)
+    )
+}
+
+fn cell(text: &str) -> String {
+    format!("<w:tc>{}</w:tc>", p(&r(text)))
+}
+
+fn row(cells: &[&str], header: bool) -> String {
+    let props = if header {
+        "<w:trPr><w:tblHeader/></w:trPr>"
+    } else {
+        ""
+    };
+    format!(
+        "<w:tr>{props}{}</w:tr>",
+        cells.iter().map(|c| cell(c)).collect::<String>()
+    )
+}
+
+// ---- Inline formatting ----
+
+#[test]
+fn inl_01_flat_runs_rebuild_nesting() {
+    let body = p(&[
+        rp("<w:b/>", "a "),
+        rp("<w:b/><w:i/>", "b"),
+        rp("<w:b/>", " c"),
+    ]
+    .concat());
+    assert_eq!(md(&body), "**a *b* c**\n");
+}
+
+#[test]
+fn inl_02_edge_spaces_leave_the_formatting() {
+    let body = p(&[r("x"), rp("<w:b/>", " bold "), r("y")].concat());
+    assert_eq!(md(&body), "x **bold** y\n");
+}
+
+#[test]
+fn inl_05_bold_and_italic_on_one_span() {
+    assert_eq!(md(&p(&rp("<w:b/><w:i/>", "both"))), "***both***\n");
+}
+
+#[test]
+fn inl_06_identical_runs_merge() {
+    let body = p(&[
+        rp("<w:b/>", "Hel"),
+        rp("<w:b/>", "lo "),
+        rp("<w:b/>", "world"),
+    ]
+    .concat());
+    assert_eq!(
+        read(&body).value,
+        vec![Block::Paragraph(vec![Inline::Strong(vec![Inline::Text(
+            "Hello world".into()
+        )])])]
+    );
+}
+
+#[test]
+fn inl_08_code_char_and_monospace_runs_become_code() {
+    let char_style = r#"<w:rStyle w:val="CodeChar"/>"#;
+    let mono = r#"<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>"#;
+    let body = p(&[r("use "), rp(char_style, "a()"), r(" or "), rp(mono, "b()")].concat());
+    assert_eq!(md(&body), "use `a()` or `b()`\n");
+}
+
+#[test]
+fn inl_09_formatting_inside_code_is_dropped() {
+    let body = p(&rp(
+        r#"<w:rStyle w:val="CodeChar"/><w:b/><w:color w:val="FF0000"/>"#,
+        "x",
+    ));
+    let out = read(&body);
+    assert_eq!(
+        out.value,
+        vec![Block::Paragraph(vec![Inline::Code("x".into())])]
+    );
+    assert!(out.warnings.is_empty());
+}
+
+#[test]
+fn inl_11_underline_sub_sup_kept_and_colors_warned_once() {
+    let colored = r#"<w:color w:val="FF0000"/>"#;
+    let body = p(&[
+        rp("<w:u w:val=\"single\"/>", "u"),
+        rp(r#"<w:vertAlign w:val="subscript"/>"#, "s"),
+        rp(r#"<w:vertAlign w:val="superscript"/>"#, "p"),
+        rp(colored, "red"),
+        rp(colored, "again"),
+        rp(r#"<w:highlight w:val="yellow"/><w:sz w:val="40"/>"#, "big"),
+    ]
+    .concat());
+    let out = read(&body);
+    assert_eq!(
+        emit_markdown(&out.value).value,
+        "<u>u</u><sub>s</sub><sup>p</sup>redagainbig\n"
+    );
+    let kinds: Vec<_> = out
+        .warnings
+        .iter()
+        .map(|w| (w.id, w.message.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("INL-11", "text colors were dropped"),
+            ("INL-11", "highlighting were dropped"),
+            ("INL-11", "font sizes were dropped"),
+        ]
+    );
+}
+
+// ---- Text ----
+
+#[test]
+fn txt_04_line_break_is_a_hard_break() {
+    let body = p(&format!("{}<w:r><w:br/></w:r>{}", r("a"), r("b")));
+    assert_eq!(
+        read(&body).value,
+        vec![Block::Paragraph(vec![
+            Inline::Text("a".into()),
+            Inline::LineBreak,
+            Inline::Text("b".into()),
+        ])]
+    );
+}
+
+#[test]
+fn txt_06_and_07_typography_is_kept() {
+    let text = "« Bonjour\u{a0}! » – “ok”…";
+    assert_eq!(
+        read(&p(&r(text))).value,
+        vec![Block::Paragraph(vec![Inline::Text(text.into())])]
+    );
+}
+
+#[test]
+fn txt_08_tab_becomes_a_space_but_stays_in_code() {
+    let tab = "<w:r><w:tab/><w:t>x</w:t></w:r>";
+    assert_eq!(
+        read(&p(&format!("{}{tab}", r("a")))).value,
+        vec![Block::Paragraph(vec![Inline::Text("a x".into())])]
+    );
+    assert_eq!(
+        read(&ps("CodeBlock", tab)).value,
+        vec![Block::CodeBlock {
+            language: None,
+            code: "\tx".into()
+        }]
+    );
+}
+
+#[test]
+fn txt_09_special_characters() {
+    let run = r#"<w:r><w:t>a</w:t><w:softHyphen/><w:noBreakHyphen/><w:t>b</w:t><w:sym w:font="Symbol" w:char="F0B7"/><w:sym w:font="X" w:char="F0FF"/></w:r>"#;
+    let out = read(&p(run));
+    assert_eq!(
+        out.value,
+        vec![Block::Paragraph(vec![Inline::Text("a-b•".into())])]
+    );
+    assert_eq!(
+        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["TXT-09"]
+    );
+}
+
+#[test]
+fn txt_10_emoji_are_kept() {
+    assert_eq!(md(&p(&r("ok 🎉 :tada:"))), "ok 🎉 :tada:\n");
+}
+
+#[test]
+fn txt_11_empty_paragraphs_are_dropped() {
+    let body = [p(""), p(&r("   ")), p(&r("text")), p("<w:r/>")].concat();
+    assert_eq!(md(&body), "text\n");
+}
+
+// ---- Headings ----
+
+#[test]
+fn hdg_01_heading_7_becomes_level_6() {
+    let out = read(&ps("Heading7", &r("Deep")));
+    assert_eq!(
+        out.value,
+        vec![Block::Heading {
+            level: 6,
+            content: vec![Inline::Text("Deep".into())]
+        }]
+    );
+    assert_eq!(out.warnings[0].id, "HDG-01");
+}
+
+#[test]
+fn hdg_02_localized_style_ids_are_matched_by_name() {
+    assert_eq!(md(&ps("Titre1", &r("Intro"))), "# Intro\n");
+    assert_eq!(md(&ps("Titre2", &r("Sub"))), "## Sub\n");
+}
+
+#[test]
+fn hdg_03_fake_headings_stay_paragraphs() {
+    let body = p(&rp(r#"<w:b/><w:sz w:val="40"/>"#, "Big title"));
+    assert_eq!(md(&body), "**Big title**\n");
+}
+
+// ---- Lists ----
+
+#[test]
+fn lst_02_and_03_kind_start_and_nesting_come_from_numbering() {
+    let body = [li(3, 0, "three"), li(3, 1, "child"), li(3, 0, "four")].concat();
+    let blocks = read(&body).value;
+    let [Block::List(list)] = blocks.as_slice() else {
+        panic!("one list expected: {blocks:?}")
+    };
+    assert_eq!(list.kind, ListKind::Ordered { start: 3 });
+    assert_eq!(list.items.len(), 2);
+    assert!(
+        matches!(&list.items[0].content[1], Block::List(child) if child.kind == ListKind::Ordered { start: 1 })
+    );
+    assert_eq!(md(&body), "3. three\n   1. child\n4. four\n");
+}
+
+#[test]
+fn lst_03_list_styles_carry_the_numbering() {
+    let body = [ps("ListBullet", &r("a")), ps("ListBullet", &r("b"))].concat();
+    assert_eq!(md(&body), "- a\n- b\n");
+}
+
+#[test]
+fn lst_04_continuation_paragraphs_join_the_item() {
+    let continued = r#"<w:p><w:pPr><w:ind w:left="720"/></w:pPr><w:r><w:t>more</w:t></w:r></w:p>"#;
+    let code = r#"<w:p><w:pPr><w:pStyle w:val="CodeBlock"/><w:ind w:left="720"/></w:pPr><w:r><w:t>x = 1</w:t></w:r></w:p>"#;
+    let body = [
+        li(4, 0, "item"),
+        continued.into(),
+        code.into(),
+        li(4, 0, "next"),
+    ]
+    .concat();
+    assert_eq!(
+        md(&body),
+        "- item\n\n  more\n\n  ```\n  x = 1\n  ```\n\n- next\n"
+    );
+}
+
+#[test]
+fn lst_06_task_glyphs_become_task_markers() {
+    let body = [li(4, 0, "☐ todo"), li(4, 0, "☑ done")].concat();
+    assert_eq!(md(&body), "- [ ] todo\n- [x] done\n");
+}
+
+#[test]
+fn lst_07_typed_lists_become_real_lists() {
+    let body = [p(&r("- one")), p(&r("• two")), p(&r("1) three"))].concat();
+    let out = read(&body);
+    assert_eq!(
+        emit_markdown(&out.value).value,
+        "- one\n- two\n\n1. three\n"
+    );
+    assert!(out.warnings.iter().any(|w| w.id == "LST-07"));
+}
+
+#[test]
+fn lst_08_mixed_lists_are_split() {
+    let body = [li(4, 0, "bullet"), li(2, 0, "number")].concat();
+    let blocks = read(&body).value;
+    assert!(matches!(blocks.as_slice(), [Block::List(a), Block::List(b)]
+        if a.kind == ListKind::Bullet && b.kind == ListKind::Ordered { start: 1 }));
+}
+
+#[test]
+fn lst_01_each_numbering_instance_is_its_own_list() {
+    let body = [li(2, 0, "a"), li(3, 0, "b")].concat();
+    assert_eq!(read(&body).value.len(), 2);
+}
+
+// ---- Code ----
+
+#[test]
+fn cod_02_and_04_code_lines_merge_and_take_the_language() {
+    let metadata = EmbeddedMetadata {
+        code_languages: vec![Some("rust".into()), None],
+        ..EmbeddedMetadata::default()
+    };
+    let body = [
+        ps("CodeBlock", &r("fn main() {")),
+        ps("CodeBlock", ""),
+        ps("CodeBlock", &r("}")),
+        p(&r("between")),
+        ps("CodeBlock", &r("plain")),
+    ]
+    .concat();
+    let (out, _) = read_with(&body, Some(&metadata));
+    assert_eq!(
+        out.value,
+        vec![
+            Block::CodeBlock {
+                language: Some("rust".into()),
+                code: "fn main() {\n\n}".into()
+            },
+            Block::Paragraph(vec![Inline::Text("between".into())]),
+            Block::CodeBlock {
+                language: None,
+                code: "plain".into()
+            },
+        ]
+    );
+    // Without metadata there is no language (COD-04).
+    assert!(matches!(
+        &read(&body).value[0],
+        Block::CodeBlock { language: None, .. }
+    ));
+}
+
+#[test]
+fn cod_05_syntax_colors_are_ignored_silently() {
+    let body = ps(
+        "CodeBlock",
+        &rp(r#"<w:color w:val="0000FF"/><w:b/>"#, "let"),
+    );
+    let out = read(&body);
+    assert_eq!(
+        out.value,
+        vec![Block::CodeBlock {
+            language: None,
+            code: "let".into()
+        }]
+    );
+    assert!(out.warnings.is_empty());
+}
+
+// ---- Tables ----
+
+fn table(rows: &[String]) -> String {
+    format!("<w:tbl>{}</w:tbl>", rows.concat())
+}
+
+#[test]
+fn tbl_02_and_05_cells_and_alignment() {
+    let right =
+        r#"<w:tc><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>9</w:t></w:r></w:p></w:tc>"#;
+    let two_paragraphs = format!(
+        "<w:tc><w:tcPr><w:tcW w:w=\"900\"/></w:tcPr>{}{}</w:tc>",
+        p(&r("l1")),
+        p(&r("l2"))
+    );
+    let body = table(&[
+        row(&["Name", "Qty"], true),
+        format!("<w:tr>{two_paragraphs}{right}</w:tr>"),
+    ]);
+    let out = read(&body);
+    let [Block::Table(t)] = out.value.as_slice() else {
+        panic!("{:?}", out.value)
+    };
+    assert_eq!(t.alignments, [Alignment::None, Alignment::Right]);
+    assert_eq!(
+        t.rows[0][0],
+        [
+            Inline::Text("l1".into()),
+            Inline::LineBreak,
+            Inline::Text("l2".into())
+        ]
+    );
+    assert!(out.warnings.is_empty());
+}
+
+#[test]
+fn tbl_04_first_row_becomes_the_header() {
+    let out = read(&table(&[row(&["a", "b"], false), row(&["c", "d"], false)]));
+    assert_eq!(
+        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["TBL-04"]
+    );
+    assert!(matches!(&out.value[0], Block::Table(t) if t.header.len() == 2 && t.rows.len() == 1));
+}
+
+#[test]
+fn tbl_01_merged_nested_and_list_cells_become_html() {
+    let merged = format!(
+        r#"<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>{}</w:tc></w:tr>"#,
+        p(&r("wide &amp; merged"))
+    );
+    let out = read(&table(&[row(&["a", "b"], true), merged]));
+    assert_eq!(
+        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["TBL-01"]
+    );
+    let [Block::Html(html)] = out.value.as_slice() else {
+        panic!()
+    };
+    assert!(
+        html.contains("<th>a</th>") && html.contains("<td colspan=\"2\">wide &amp; merged</td>")
+    );
+
+    let nested = format!("<w:tr><w:tc>{}</w:tc></w:tr>", table(&[row(&["x"], false)]));
+    assert!(matches!(&read(&table(&[nested])).value[0], Block::Html(_)));
+
+    let with_list = format!("<w:tr><w:tc>{}</w:tc></w:tr>", li(4, 0, "item"));
+    assert!(matches!(
+        &read(&table(&[with_list])).value[0],
+        Block::Html(_)
+    ));
+}
+
+// ---- Quotes, alerts, breaks ----
+
+#[test]
+fn quo_01_nested_quotes_are_flattened() {
+    let nested = r#"<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="720"/></w:pPr><w:r><w:t>inner</w:t></w:r></w:p>"#;
+    let out = read(&[ps("Quote", &r("outer")), nested.into()].concat());
+    assert_eq!(emit_markdown(&out.value).value, "> outer\n>\n> inner\n");
+    assert_eq!(out.warnings[0].id, "QUO-01");
+    assert_eq!(ids(&ps("Quote", &r("alone"))), Vec::<&str>::new());
+}
+
+#[test]
+fn quo_03_callout_styles_become_alerts() {
+    let body = [
+        ps("CalloutNote", &rp("<w:b/>", "Note")),
+        ps("CalloutNote", &r("Careful.")),
+    ]
+    .concat();
+    assert_eq!(md(&body), "> [!NOTE]\n> Careful.\n");
+}
+
+#[test]
+fn brk_01_horizontal_rule_style_is_a_thematic_break() {
+    assert_eq!(read(&ps("Rule", "")).value, vec![Block::ThematicBreak]);
+}
+
+#[test]
+fn brk_02_page_breaks() {
+    let in_text = p(&format!(
+        "{}<w:r><w:br w:type=\"page\"/></w:r>{}",
+        r("a"),
+        r("b")
+    ));
+    assert_eq!(
+        read(&in_text).value,
+        vec![
+            Block::Paragraph(vec![Inline::Text("a".into())]),
+            Block::PageBreak,
+            Block::Paragraph(vec![Inline::Text("b".into())]),
+        ]
+    );
+    assert_eq!(
+        read(&p("<w:r><w:br w:type=\"page\"/></w:r>")).value,
+        vec![Block::PageBreak]
+    );
+}
+
+#[test]
+fn brk_03_section_breaks_are_dropped_with_a_warning() {
+    let body = format!(
+        "<w:p><w:pPr><w:sectPr/></w:pPr>{}</w:p>",
+        r("end of section")
+    );
+    let out = read(&body);
+    assert_eq!(out.value.len(), 1);
+    assert_eq!(out.warnings[0].id, "BRK-03");
+}
+
+// ---- Links ----
+
+#[test]
+fn lnk_01_internal_links_use_metadata_bookmarks() {
+    let metadata = EmbeddedMetadata {
+        bookmarks: vec![Bookmark {
+            slug: "mon-titre".into(),
+            name: "_Heading_1".into(),
+        }],
+        ..EmbeddedMetadata::default()
+    };
+    let link = r#"<w:hyperlink w:anchor="_Heading_1"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
+    let (out, _) = read_with(&p(link), Some(&metadata));
+    assert_eq!(emit_markdown(&out.value).value, "[see](#mon-titre)\n");
+}
+
+#[test]
+fn lnk_01_plain_mode_derives_the_slug_from_the_heading() {
+    let heading = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Titre1"/></w:pPr><w:bookmarkStart w:id="0" w:name="_Toc42"/>{}<w:bookmarkEnd w:id="0"/></w:p>"#,
+        r("Sécurité réseau")
+    );
+    let link = r#"<w:hyperlink w:anchor="_Toc42"><w:r><w:t>go</w:t></w:r></w:hyperlink>"#;
+    let unknown = r#"<w:hyperlink w:anchor="nowhere"><w:r><w:t>lost</w:t></w:r></w:hyperlink>"#;
+    let out = read(&[heading, p(link), p(unknown)].concat());
+    assert_eq!(
+        emit_markdown(&out.value).value,
+        "# Sécurité réseau\n\n[go](#sécurité-réseau)\n\nlost\n"
+    );
+    assert_eq!(out.warnings[0].id, "LNK-01");
+}
+
+#[test]
+fn lnk_04_and_05_external_links_keep_formatting_and_odd_urls() {
+    let link = r#"<w:hyperlink r:id="rId4"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/><w:b/></w:rPr><w:t>site</w:t></w:r></w:hyperlink>"#;
+    assert_eq!(md(&p(link)), "[**site**](<https://example.org/a b>)\n");
+}
+
+#[test]
+fn lnk_06_ref_fields_link_to_headings_else_keep_text() {
+    let heading = format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="Titre1"/></w:pPr><w:bookmarkStart w:id="0" w:name="_Ref1"/>{}</w:p>"#,
+        r("Scope")
+    );
+    let field = |name: &str| {
+        p(&format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> REF {name} \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+            r("Scope")
+        ))
+    };
+    assert_eq!(
+        md(&[heading.clone(), field("_Ref1")].concat()),
+        "# Scope\n\n[Scope](#scope)\n"
+    );
+    assert_eq!(
+        md(&[heading, field("_Ref9")].concat()),
+        "# Scope\n\nScope\n"
+    );
+}
+
+#[test]
+fn lnk_07_hyperlink_fields_are_links() {
+    let body = p(&format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "https://example.org/x" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r("old link")
+    ));
+    assert_eq!(md(&body), "[old link](https://example.org/x)\n");
+}
+
+#[test]
+fn lnk_09_plain_addresses_are_kept_readable() {
+    assert_eq!(
+        md(&p(&r("see https://example.org/a_b and me@example.org"))),
+        "see https://example.org/a_b and me@example.org\n"
+    );
+}
+
+// ---- Images ----
+
+fn drawing(kind: &str, extra: &str) -> String {
+    format!(
+        r#"<w:r><w:drawing><wp:{kind}><wp:docPr id="1" name="Picture 1" descr="A cat" title="Cat"/><a:graphic><a:graphicData><a:blip r:embed="rId5"/>{extra}</a:graphicData></a:graphic></wp:{kind}></w:drawing></w:r>"#
+    )
+}
+
+#[test]
+fn img_03_and_05_inline_and_floating_images_keep_alt_and_title() {
+    for kind in ["inline", "anchor"] {
+        let (out, placer) = read_with(&p(&drawing(kind, "")), None);
+        assert_eq!(
+            out.value,
+            vec![Block::Paragraph(vec![Inline::Image {
+                src: "doc_assets/image-001.png".into(),
+                alt: "A cat".into(),
+                title: Some("Cat".into()),
+            }])]
+        );
+        assert_eq!(placer.into_files().len(), 1);
+    }
+}
+
+#[test]
+fn img_06_only_images_of_the_body_are_extracted() {
+    let (_, placer) = read_with(&p(&r("no image here")), None);
+    assert!(placer.into_files().is_empty());
+}
+
+#[test]
+fn img_09_charts_use_their_fallback_image_or_are_dropped() {
+    let chart = |fallback: &str| {
+        p(&format!(
+            r#"<w:r><mc:AlternateContent><mc:Choice><w:drawing><wp:inline><a:graphic><a:graphicData uri="chart"/></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent></w:r>"#
+        ))
+    };
+    let (out, _) = read_with(
+        &chart(r#"<w:pict><v:shape><v:imagedata r:id="rId5"/></v:shape></w:pict>"#),
+        None,
+    );
+    assert!(
+        matches!(&out.value[..], [Block::Paragraph(p)] if matches!(p[..], [Inline::Image { .. }]))
+    );
+    assert!(out.warnings.is_empty());
+
+    let out = read(&chart(""));
+    assert!(out.value.is_empty());
+    assert_eq!(out.warnings[0].id, "IMG-09");
+}
+
+// ---- Content created in Word ----
+
+#[test]
+fn wrd_01_tracked_changes_are_resolved() {
+    let body = p(&format!(
+        r#"{}<w:ins w:id="1">{}</w:ins><w:del w:id="2"><w:r><w:delText>gone</w:delText></w:r></w:del><w:moveFrom w:id="3">{}</w:moveFrom><w:moveTo w:id="4">{}</w:moveTo>"#,
+        r("kept "),
+        r("added "),
+        r("moved-away"),
+        r("moved-here")
+    ));
+    assert_eq!(md(&body), "kept added moved-here\n");
+}
+
+#[test]
+fn wrd_02_comments_are_removed_with_one_warning() {
+    let anchored = |id: u32| {
+        p(&format!(
+            r#"<w:commentRangeStart w:id="{id}"/>{}<w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r>"#,
+            r("text")
+        ))
+    };
+    let out = read(&[anchored(1), anchored(2)].concat());
+    assert_eq!(emit_markdown(&out.value).value, "text\n\ntext\n");
+    assert_eq!(
+        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["WRD-02"]
+    );
+}
+
+#[test]
+fn wrd_03_text_boxes_become_paragraphs() {
+    let boxed = format!(
+        r#"<w:r><mc:AlternateContent><mc:Choice><w:drawing><wp:anchor><a:graphic><a:graphicData><wps:wsp xmlns:wps="x"><wps:txbx><w:txbxContent>{}</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox><w:txbxContent>{}</w:txbxContent></v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r>"#,
+        p(&r("boxed")),
+        p(&r("boxed"))
+    );
+    let out = read(&[p(&format!("{}{boxed}", r("host"))), p(&r("after"))].concat());
+    assert_eq!(emit_markdown(&out.value).value, "host\n\nboxed\n\nafter\n");
+    assert_eq!(out.warnings[0].id, "WRD-03");
+}
+
+#[test]
+fn wrd_04_content_controls_are_unwrapped() {
+    let inline = format!(
+        "<w:sdt><w:sdtContent>{}</w:sdtContent></w:sdt>",
+        r("inside")
+    );
+    let block = format!(
+        "<w:sdt><w:sdtPr/><w:sdtContent>{}</w:sdtContent></w:sdt>",
+        p(&r("block"))
+    );
+    assert_eq!(md(&[p(&inline), block].concat()), "inside\n\nblock\n");
+}
+
+#[test]
+fn wrd_05_fields_give_their_result() {
+    let body = p(&format!(
+        r#"{}<w:fldSimple w:instr=" DATE "><w:r><w:t>3 May</w:t></w:r></w:fldSimple><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> SEQ Figure </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r("on "),
+        r(" #1")
+    ));
+    assert_eq!(md(&body), "on 3 May #1\n");
+}
+
+#[test]
+fn wrd_06_hidden_text_is_a_comment_or_dropped() {
+    let hidden = |text: &str| format!(r#"<w:r><w:rPr><w:vanish/></w:rPr><w:t>{text}</w:t></w:r>"#);
+    let out = read(
+        &[
+            p(&hidden("&lt;!-- note to self --&gt;")),
+            p(&format!("{}{}", r("shown"), hidden("secret"))),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        out.value,
+        vec![
+            Block::Comment("note to self".into()),
+            Block::Paragraph(vec![Inline::Text("shown".into())]),
+        ]
+    );
+    assert_eq!(
+        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["WRD-06"]
+    );
+}
+
+#[test]
+fn htm_02_inline_comments_are_restored() {
+    let hidden = r#"<w:r><w:rPr><w:vanish/></w:rPr><w:t>&lt;!-- c --&gt;</w:t></w:r>"#;
+    assert_eq!(
+        md(&p(&format!("{}{hidden}{}", r("a "), r(" b")))),
+        "a <!-- c --> b\n"
+    );
+}
+
+#[test]
+fn wrd_07_foreign_styles_are_normal_paragraphs() {
+    assert_eq!(md(&ps("NormalWeb", &r("pasted"))), "pasted\n");
+    assert_eq!(md(&ps("UnknownStyle", &r("pasted"))), "pasted\n");
+}
+
+#[test]
+fn wrd_08_objects_without_a_fallback_image_are_dropped() {
+    let object = "<w:r><w:object><v:shape/></w:object></w:r>";
+    let out = read(&p(&format!("{}{object}", r("text"))));
+    assert_eq!(out.warnings[0].id, "WRD-08");
+    let with_image =
+        r#"<w:r><w:object><v:shape><v:imagedata r:id="rId5"/></v:shape></w:object></w:r>"#;
+    assert!(
+        matches!(&read(&p(with_image)).value[..], [Block::Paragraph(p)] if matches!(p[..], [Inline::Image { .. }]))
+    );
+}
+
+// ---- Fields, notes ----
+
+#[test]
+fn fld_01_toc_fields_become_a_toc_block() {
+    let entry = |text: &str| ps("Titre1", &r(text));
+    let toc = [
+        p(r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-3" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#),
+        entry("Entry one"),
+        entry("Entry two"),
+        p(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#),
+        p(&r("after")),
+    ]
+    .concat();
+    let blocks = read(&toc).value;
+    assert_eq!(
+        blocks,
+        vec![
+            Block::Toc,
+            Block::Paragraph(vec![Inline::Text("after".into())])
+        ]
+    );
+}
+
+#[test]
+fn footnotes_are_read_at_their_reference() {
+    let reference = r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#;
+    assert_eq!(
+        md(&p(&format!("{}{reference}", r("text")))),
+        "text[^1]\n\n[^1]: The note.\n"
+    );
+}
+
+// ---- Image placement (SPEC §9) ----
+
+fn hash(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn image_placement_follows_the_manifest_and_never_overwrites() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().to_path_buf();
+    std::fs::create_dir_all(dir.join("img")).unwrap();
+    std::fs::write(dir.join("img/same.png"), b"same").unwrap();
+    std::fs::write(dir.join("img/taken.png"), b"other file").unwrap();
+    let entry = |data: &[u8], path: &str| ImageEntry {
+        hash: hash(data),
+        path: path.into(),
+        alt: String::new(),
+    };
+    let manifest = vec![
+        entry(b"same", "img/same.png"),
+        entry(b"clash", "img/taken.png"),
+        entry(b"new", "img/new.png"),
+        entry(b"far", "../elsewhere/far.png"),
+        entry(b"abs", "/abs/path/abs.png"),
+    ];
+    let mut placer = ImagePlacer::new(&dir.join("doc.md"), manifest);
+    assert_eq!(placer.place("word/media/a.png", b"same"), "img/same.png");
+    assert_eq!(
+        placer.place("word/media/b.png", b"clash"),
+        "img/taken-2.png"
+    );
+    assert_eq!(placer.place("word/media/c.png", b"new"), "img/new.png");
+    assert_eq!(
+        placer.place("word/media/d.png", b"far"),
+        "doc_assets/far.png"
+    );
+    assert_eq!(
+        placer.place("word/media/e.png", b"abs"),
+        "doc_assets/abs.png"
+    );
+    assert_eq!(
+        placer.place("word/media/f.jpeg", b"unknown"),
+        "doc_assets/image-001.jpeg"
+    );
+    assert_eq!(placer.place("word/media/a.png", b"same"), "img/same.png");
+    let written: Vec<_> = placer
+        .into_files()
+        .into_iter()
+        .map(|f| f.path.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        written,
+        [
+            "img/taken-2.png",
+            "img/new.png",
+            "doc_assets/far.png",
+            "doc_assets/abs.png",
+            "doc_assets/image-001.jpeg"
+        ]
+    );
+}
+
+// ---- docx_to_markdown ----
+
+fn with_document(body: &str) -> Package {
+    let mut package = package();
+    let xml = format!(
+        r#"<w:document {NS}><w:body>{}<w:bookmarkStart w:id="9" w:name="_FormworkBody"/>{body}<w:bookmarkEnd w:id="9"/><w:sectPr/></w:body></w:document>"#,
+        p(&r("cover page text"))
+    );
+    package.set_part("word/document.xml", xml.into_bytes());
+    package
+}
+
+fn body_with_image() -> String {
+    [
+        ps("Titre1", &r("Intro")),
+        p(&drawing("inline", "")),
+        ps("CodeBlock", &r("x = 1")),
+    ]
+    .concat()
+}
+
+#[test]
+fn wrd_09_plain_mode_and_wrd_10_legacy_doc() {
+    let package = with_document(&body_with_image());
+    let temp = tempfile::tempdir().unwrap();
+    let out = crate::docx_to_markdown(
+        &package.save().unwrap(),
+        &profile(),
+        &temp.path().join("doc.md"),
+    )
+    .unwrap();
+    assert_eq!(
+        out.value.markdown,
+        "# Intro\n\n![A cat](doc_assets/image-001.png \"Cat\")\n\n```\nx = 1\n```\n"
+    );
+    assert_eq!(out.value.images.len(), 1);
+    assert_eq!(
+        out.value.images[0].path,
+        Path::new("doc_assets/image-001.png")
+    );
+    assert_eq!(out.value.images[0].data, PNG);
+
+    let legacy = [&[0xD0, 0xCF, 0x11, 0xE0][..], b"rest"].concat();
+    let error = crate::docx_to_markdown(&legacy, &profile(), Path::new("doc.md")).unwrap_err();
+    assert!(matches!(error, formwork_core::Error::Unsupported(_)));
+}
+
+#[test]
+fn docx_to_markdown_restores_front_matter_languages_and_image_paths() {
+    let mut package = with_document(&body_with_image());
+    let metadata = EmbeddedMetadata {
+        front_matter: "title: Hello\nversion: \"1.2\"\nclient: ACME".into(),
+        code_languages: vec![Some("python".into())],
+        images: vec![ImageEntry {
+            hash: hash(PNG),
+            path: "pics/cat.png".into(),
+            alt: "A cat".into(),
+        }],
+        ..EmbeddedMetadata::default()
+    };
+    package.set_metadata(&metadata).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let out = crate::docx_to_markdown(
+        &package.save().unwrap(),
+        &profile(),
+        &temp.path().join("doc.md"),
+    )
+    .unwrap();
+    assert_eq!(
+        out.value.markdown,
+        "---\ntitle: Hello\nversion: \"1.2\"\nclient: ACME\n---\n\n# Intro\n\n![A cat](pics/cat.png \"Cat\")\n\n```python\nx = 1\n```\n"
+    );
+    // Only the image of the body is extracted, never the template logo (IMG-06).
+    let paths: Vec<_> = out.value.images.iter().map(|i| i.path.clone()).collect();
+    assert_eq!(paths, [Path::new("pics/cat.png")]);
+
+    // An identical file already on disk is not returned again.
+    std::fs::create_dir_all(temp.path().join("pics")).unwrap();
+    std::fs::write(temp.path().join("pics/cat.png"), PNG).unwrap();
+    let again = crate::docx_to_markdown(
+        &package.save().unwrap(),
+        &profile(),
+        &temp.path().join("doc.md"),
+    )
+    .unwrap();
+    assert!(again.value.images.is_empty());
+}

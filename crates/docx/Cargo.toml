@@ -11,4 +11,8 @@ formwork-core.workspace = true
 comrak.workspace = true
 quick-xml.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

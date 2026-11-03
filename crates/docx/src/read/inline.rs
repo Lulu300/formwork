@@ -1,0 +1,1057 @@
+//! Paragraphs and runs → inlines: formatting, fields, links, images, notes (INL, TXT, LNK, IMG, WRD).
+
+use formwork_core::warning::Location;
+
+use super::styles::Role;
+use super::xml::Node;
+use super::{Item, ListRef, Para, Reader};
+use crate::model::{Block, Inline, ListKind, push_inline};
+
+const ITALIC: u8 = 1;
+const BOLD: u8 = 2;
+const STRIKE: u8 = 4;
+const UNDERLINE: u8 = 8;
+const SUBSCRIPT: u8 = 16;
+const SUPERSCRIPT: u8 = 32;
+
+/// Run formats, outermost first when spans are equally long (bold + italic is `*` around `**`).
+type Wrapper = fn(Vec<Inline>) -> Inline;
+
+const FORMATS: [(u8, Wrapper); 6] = [
+    (ITALIC, Inline::Emphasis),
+    (BOLD, Inline::Strong),
+    (STRIKE, Inline::Strikethrough),
+    (UNDERLINE, Inline::Underline),
+    (SUBSCRIPT, Inline::Subscript),
+    (SUPERSCRIPT, Inline::Superscript),
+];
+
+/// Font names that mark a run as code when no `Code Char` style is used (INL-08).
+const MONOSPACE: [&str; 9] = [
+    "mono",
+    "courier",
+    "consolas",
+    "menlo",
+    "monaco",
+    "lucida console",
+    "source code",
+    "fira code",
+    "cascadia",
+];
+
+/// Bullets Word symbol fonts use, by character code without the `F000` offset (TXT-09).
+const SYMBOLS: [(u32, char); 6] = [
+    (0xB7, '•'),
+    (0xA7, '▪'),
+    (0xFC, '✓'),
+    (0xD8, '➢'),
+    (0x76, '❖'),
+    (0x6E, '■'),
+];
+
+/// One piece of paragraph content with the run formats that apply to it.
+#[derive(Clone)]
+pub(super) struct Atom {
+    fmt: u8,
+    leaf: Leaf,
+}
+
+#[derive(Clone)]
+enum Leaf {
+    Text(String),
+    Code(String),
+    /// Hidden text, not yet told apart from a Formwork comment (WRD-06).
+    Hidden(String),
+    PageBreak,
+    Inline(Inline),
+}
+
+/// A field being read: its instruction and, after the separator, its displayed result.
+#[derive(Default)]
+pub(super) struct Field {
+    instr: String,
+    in_result: bool,
+    result: Vec<Atom>,
+}
+
+enum FieldKind {
+    Hyperlink {
+        url: Option<String>,
+        anchor: Option<String>,
+    },
+    Reference(String),
+    Toc,
+    Other,
+}
+
+impl Field {
+    fn kind(&self) -> FieldKind {
+        let words = split_instruction(&self.instr);
+        match words.first().map(|w| w.to_uppercase()).as_deref() {
+            Some("HYPERLINK") => {
+                let mut url = None;
+                let mut anchor = None;
+                let mut args = words.iter().skip(1);
+                while let Some(word) = args.next() {
+                    if word == "\\l" {
+                        anchor = args.next().cloned();
+                    } else if !word.starts_with('\\') {
+                        url = Some(word.clone());
+                    }
+                }
+                FieldKind::Hyperlink { url, anchor }
+            }
+            Some("REF") => words
+                .get(1)
+                .map_or(FieldKind::Other, |name| FieldKind::Reference(name.clone())),
+            Some("TOC") => FieldKind::Toc,
+            _ => FieldKind::Other,
+        }
+    }
+}
+
+/// Splits a field instruction into words, keeping quoted text together.
+fn split_instruction(instr: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    for c in instr.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            c => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// True unless a toggle property such as `<w:b w:val="0"/>` turns it off.
+fn is_on(node: &Node) -> bool {
+    !matches!(node.attr("w:val"), Some("0" | "false" | "off"))
+}
+
+fn is_monospace(rpr: &Node) -> bool {
+    rpr.child("w:rFonts").is_some_and(|fonts| {
+        ["w:ascii", "w:hAnsi", "w:cs"]
+            .iter()
+            .filter_map(|key| fonts.attr(key))
+            .any(|font| {
+                let font = font.to_lowercase();
+                MONOSPACE.iter().any(|m| font.contains(m))
+            })
+    })
+}
+
+/// Adds the formats a run property set switches on or off.
+fn apply_format(fmt: &mut u8, rpr: &Node) {
+    let mut set = |bit: u8, on: bool| {
+        if on {
+            *fmt |= bit;
+        } else {
+            *fmt &= !bit;
+        }
+    };
+    for property in rpr.elements() {
+        match property.name.as_str() {
+            "w:b" => set(BOLD, is_on(property)),
+            "w:i" => set(ITALIC, is_on(property)),
+            "w:strike" | "w:dstrike" => set(STRIKE, is_on(property)),
+            "w:u" => set(UNDERLINE, property.attr("w:val") != Some("none")),
+            "w:vertAlign" => {
+                set(SUPERSCRIPT, property.attr("w:val") == Some("superscript"));
+                set(SUBSCRIPT, property.attr("w:val") == Some("subscript"));
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Reader<'_> {
+    /// Reads a paragraph into items. Empty paragraphs give none (TXT-11).
+    pub(super) fn paragraph(&mut self, p: &Node, out: &mut Vec<Item>) {
+        self.paragraphs_seen += 1;
+        if self.note_depth == 0 {
+            self.location = Some(Location::Paragraph {
+                part: self.part.clone(),
+                index: self.paragraphs_seen,
+            });
+        }
+        let ppr = p.child("w:pPr");
+        let role = self.styles.role(ppr.and_then(|n| n.child_val("w:pStyle")));
+        if ppr.is_some_and(|n| n.child("w:sectPr").is_some()) {
+            self.warn("BRK-03", "a section break was dropped");
+        }
+        // Paragraphs inside a table of contents field are its entries.
+        let inside_toc = self
+            .fields
+            .iter()
+            .any(|f| f.in_result && matches!(f.kind(), FieldKind::Toc));
+        let (saved_code, saved_pending) = (self.in_code, std::mem::take(&mut self.pending));
+        self.in_code = role == Role::CodeBlock;
+        self.toc_here = false;
+        let mut atoms = Vec::new();
+        self.walk(p, &mut atoms);
+        self.in_code = saved_code;
+        let pending = std::mem::replace(&mut self.pending, saved_pending);
+        if inside_toc {
+            return;
+        }
+        if self.toc_here {
+            out.push(Item::Block(Block::Toc));
+        } else {
+            if ppr
+                .and_then(|n| n.child("w:pageBreakBefore"))
+                .is_some_and(is_on)
+            {
+                out.push(Item::Block(Block::PageBreak));
+            }
+            let mut segments = vec![Vec::new()];
+            for atom in atoms {
+                match atom.leaf {
+                    Leaf::PageBreak => segments.push(Vec::new()),
+                    _ => segments
+                        .last_mut()
+                        .expect("segments start non-empty")
+                        .push(atom),
+                }
+            }
+            for (index, segment) in segments.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(Item::Block(Block::PageBreak));
+                }
+                self.segment(role, ppr, segment, out);
+            }
+        }
+        out.extend(pending);
+    }
+
+    /// The inlines of a paragraph that sits inside a table cell.
+    pub(super) fn paragraph_inlines(&mut self, p: &Node) -> Vec<Inline> {
+        self.paragraphs_seen += 1;
+        let mut atoms = Vec::new();
+        self.walk(p, &mut atoms);
+        let atoms = self.resolve_hidden(atoms);
+        let mut content = nest(atoms);
+        trim_edges(&mut content);
+        content
+    }
+
+    /// Turns the atoms of one paragraph (or of the part between page breaks) into an item.
+    fn segment(&mut self, role: Role, ppr: Option<&Node>, atoms: Vec<Atom>, out: &mut Vec<Item>) {
+        let atoms = self.resolve_hidden(atoms);
+        if role == Role::CodeBlock {
+            let line = atoms.iter().fold(String::new(), |mut line, atom| {
+                match &atom.leaf {
+                    Leaf::Text(t) | Leaf::Code(t) => line.push_str(t),
+                    _ => {}
+                }
+                line
+            });
+            out.push(Item::Para(Para {
+                role,
+                content: if line.is_empty() {
+                    vec![]
+                } else {
+                    vec![Inline::Text(line)]
+                },
+                ..plain_para(ppr)
+            }));
+            return;
+        }
+        let mut content = nest(atoms);
+        trim_edges(&mut content);
+        if content.is_empty() {
+            let bordered = ppr.is_some_and(|n| {
+                n.child("w:pBdr")
+                    .is_some_and(|b| b.child("w:bottom").is_some())
+            });
+            if role == Role::Rule || bordered {
+                out.push(Item::Block(Block::ThematicBreak));
+            }
+            return;
+        }
+        if content.iter().all(|i| matches!(i, Inline::Comment(_))) {
+            for inline in content {
+                if let Inline::Comment(text) = inline {
+                    out.push(Item::Block(Block::Comment(text)));
+                }
+            }
+            return;
+        }
+        if let Role::Heading(level) = role {
+            if level > 6 {
+                self.warn(
+                    "HDG-01",
+                    format!("Heading {level} was written as a level 6 heading"),
+                );
+            }
+            out.push(Item::Block(Block::Heading {
+                level: level.min(6),
+                content,
+            }));
+            return;
+        }
+        let mut list = self.list_of(role, ppr);
+        let mut fake = false;
+        if list.is_none() && role == Role::Body {
+            list = fake_list(&mut content);
+            fake = list.is_some();
+        }
+        if let Some(list) = &mut list {
+            list.task = task_marker(&mut content);
+        }
+        out.push(Item::Para(Para {
+            role,
+            list,
+            content,
+            fake,
+            ..plain_para(ppr)
+        }));
+    }
+
+    /// The list a paragraph belongs to, from its numbering or its list style (LST-03).
+    pub(super) fn list_of(&self, role: Role, ppr: Option<&Node>) -> Option<ListRef> {
+        if !matches!(role, Role::Body | Role::ListBullet | Role::ListNumber) {
+            return None;
+        }
+        let direct = ppr.and_then(|n| n.child("w:numPr"));
+        let style = ppr
+            .and_then(|n| n.child_val("w:pStyle"))
+            .and_then(|id| self.styles.numbering_of(id));
+        let num_id = direct
+            .and_then(|n| n.child_val("w:numId"))
+            .or(style.map(|s| s.0));
+        let level = direct
+            .and_then(|n| n.child_val("w:ilvl"))
+            .and_then(|v| v.parse().ok())
+            .or(style.map(|s| s.1))
+            .unwrap_or(0);
+        let by_role = match role {
+            Role::ListNumber => Some(ListKind::Ordered { start: 1 }),
+            Role::ListBullet => Some(ListKind::Bullet),
+            _ => None,
+        };
+        let (kind, num_id) = match num_id {
+            Some("0") => return None,
+            Some(id) => (self.numbering.kind(id, level).or(by_role)?, id.to_owned()),
+            None => (by_role?, format!("{role:?}")),
+        };
+        Some(ListRef {
+            kind,
+            num_id,
+            level,
+            task: None,
+        })
+    }
+
+    /// Hidden text: a Formwork comment when it is an HTML comment, else dropped (WRD-06).
+    fn resolve_hidden(&mut self, atoms: Vec<Atom>) -> Vec<Atom> {
+        let mut out: Vec<Atom> = Vec::new();
+        let mut hidden = String::new();
+        let finish = |this: &mut Self, hidden: &mut String, out: &mut Vec<Atom>| {
+            if hidden.is_empty() {
+                return;
+            }
+            let text = std::mem::take(hidden);
+            match text
+                .trim()
+                .strip_prefix("<!--")
+                .and_then(|t| t.strip_suffix("-->"))
+            {
+                Some(comment) => out.push(Atom {
+                    fmt: 0,
+                    leaf: Leaf::Inline(Inline::Comment(comment.trim().to_owned())),
+                }),
+                None => this.warn("WRD-06", "hidden text was dropped"),
+            }
+        };
+        for atom in atoms {
+            if let Leaf::Hidden(text) = &atom.leaf {
+                hidden.push_str(text);
+            } else {
+                finish(self, &mut hidden, &mut out);
+                out.push(atom);
+            }
+        }
+        finish(self, &mut hidden, &mut out);
+        out
+    }
+
+    // ---- Walking inline content ----
+
+    fn in_link(&self) -> bool {
+        self.link_depth > 0
+            || self
+                .fields
+                .iter()
+                .any(|f| matches!(f.kind(), FieldKind::Hyperlink { .. }))
+    }
+
+    /// Adds an atom to the innermost open field result, else to `out`. An instruction is not content.
+    fn push(&mut self, out: &mut Vec<Atom>, atom: Atom) {
+        match self.fields.last_mut() {
+            Some(field) if field.in_result => field.result.push(atom),
+            Some(_) => {}
+            None => out.push(atom),
+        }
+    }
+
+    /// Reads the inline children of a paragraph, link or content control.
+    pub(super) fn walk(&mut self, node: &Node, out: &mut Vec<Atom>) {
+        for child in node.elements() {
+            match child.name.as_str() {
+                "w:r" => self.run(child, out),
+                "w:hyperlink" => self.hyperlink(child, out),
+                "w:fldSimple" => {
+                    self.fields.push(Field {
+                        instr: child.attr("w:instr").unwrap_or_default().to_owned(),
+                        in_result: true,
+                        result: Vec::new(),
+                    });
+                    self.mark_toc();
+                    self.walk(child, out);
+                    self.end_field(out);
+                }
+                "w:ins" | "w:moveTo" | "w:smartTag" | "w:customXml" | "w:dir" | "w:bdo" => {
+                    self.walk(child, out);
+                }
+                "w:sdt" => {
+                    let placeholder = child
+                        .child("w:sdtPr")
+                        .is_some_and(|p| p.child("w:showingPlcHdr").is_some());
+                    if let Some(content) = child.child("w:sdtContent").filter(|_| !placeholder) {
+                        self.walk(content, out);
+                    }
+                }
+                "mc:AlternateContent" => self.drawing_like(child, out),
+                _ => {}
+            }
+        }
+    }
+
+    fn hyperlink(&mut self, link: &Node, out: &mut Vec<Atom>) {
+        let url = link
+            .attr("r:id")
+            .and_then(|id| self.rels.get(id))
+            .filter(|rel| rel.external)
+            .map(|rel| rel.target.clone());
+        self.link_depth += 1;
+        let mut inner = Vec::new();
+        self.walk(link, &mut inner);
+        self.link_depth -= 1;
+        self.push_link(url, link.attr("w:anchor").map(str::to_owned), inner, out);
+    }
+
+    /// Wraps atoms in a link. An anchor that is not a heading gives plain text (LNK-01).
+    fn push_link(
+        &mut self,
+        url: Option<String>,
+        anchor: Option<String>,
+        inner: Vec<Atom>,
+        out: &mut Vec<Atom>,
+    ) {
+        let target = match (url, anchor) {
+            (Some(url), Some(anchor)) => Some(format!("{url}#{anchor}")),
+            (Some(url), None) => Some(url),
+            (None, Some(anchor)) => {
+                let slug = self.anchor_slug(&anchor);
+                if slug.is_none() {
+                    self.warn(
+                        "LNK-01",
+                        format!(
+                            "a link to the bookmark `{anchor}` is not a heading link; kept as text"
+                        ),
+                    );
+                }
+                slug.map(|s| format!("#{s}"))
+            }
+            (None, None) => None,
+        };
+        match target {
+            Some(url) if !inner.is_empty() => {
+                let content = nest(inner);
+                let link = Inline::Link {
+                    url,
+                    title: None,
+                    content,
+                };
+                self.push(
+                    out,
+                    Atom {
+                        fmt: 0,
+                        leaf: Leaf::Inline(link),
+                    },
+                );
+            }
+            _ => inner.into_iter().for_each(|a| self.push(out, a)),
+        }
+    }
+
+    // ---- Fields ----
+
+    fn mark_toc(&mut self) {
+        if self
+            .fields
+            .last()
+            .is_some_and(|f| f.in_result && matches!(f.kind(), FieldKind::Toc))
+        {
+            self.toc_here = true;
+        }
+    }
+
+    fn field_char(&mut self, kind: &str, out: &mut Vec<Atom>) {
+        match kind {
+            "begin" => self.fields.push(Field::default()),
+            "separate" => {
+                if let Some(field) = self.fields.last_mut() {
+                    field.in_result = true;
+                }
+                self.mark_toc();
+            }
+            "end" => self.end_field(out),
+            _ => {}
+        }
+    }
+
+    /// Closes a field: links and references become links, others keep their result (WRD-05).
+    fn end_field(&mut self, out: &mut Vec<Atom>) {
+        let Some(field) = self.fields.pop() else {
+            return;
+        };
+        match field.kind() {
+            FieldKind::Hyperlink { url, anchor } => self.push_link(url, anchor, field.result, out),
+            FieldKind::Reference(name) => match self.anchor_slug(&name) {
+                Some(slug) if !field.result.is_empty() => {
+                    let link = Inline::Link {
+                        url: format!("#{slug}"),
+                        title: None,
+                        content: nest(field.result),
+                    };
+                    self.push(
+                        out,
+                        Atom {
+                            fmt: 0,
+                            leaf: Leaf::Inline(link),
+                        },
+                    );
+                }
+                _ => field.result.into_iter().for_each(|a| self.push(out, a)),
+            },
+            FieldKind::Toc => self.toc_here = true,
+            FieldKind::Other => field.result.into_iter().for_each(|a| self.push(out, a)),
+        }
+    }
+
+    // ---- Runs ----
+
+    fn run(&mut self, run: &Node, out: &mut Vec<Atom>) {
+        let rpr = run.child("w:rPr");
+        let style_id = rpr.and_then(|n| n.child_val("w:rStyle"));
+        let hidden = rpr.and_then(|n| n.child("w:vanish")).is_some_and(is_on);
+        let code = !self.in_code
+            && !hidden
+            && (self.styles.role(style_id) == Role::CodeChar || rpr.is_some_and(is_monospace));
+        let mut fmt = 0;
+        if !self.in_code && !code && !hidden {
+            fmt = self.run_format(rpr, style_id);
+            self.warn_dropped(rpr);
+        }
+        let leaf = |text: String| match (hidden, code) {
+            (true, _) => Leaf::Hidden(text),
+            (false, true) => Leaf::Code(text),
+            (false, false) => Leaf::Text(text),
+        };
+        let mut text = String::new();
+        for child in run.elements() {
+            let mut flush = |this: &mut Self, text: &mut String| {
+                if !text.is_empty() {
+                    let atom = Atom {
+                        fmt,
+                        leaf: leaf(std::mem::take(text)),
+                    };
+                    this.push(out, atom);
+                }
+            };
+            match child.name.as_str() {
+                "w:t" => text.push_str(&child.text()),
+                "w:tab" | "w:ptab" => text.push(if self.in_code { '\t' } else { ' ' }),
+                "w:noBreakHyphen" => text.push('-'),
+                "w:sym" => match symbol(child) {
+                    Some(c) => text.push(c),
+                    None => self.warn(
+                        "TXT-09",
+                        "a symbol character without a Unicode equivalent was dropped",
+                    ),
+                },
+                "w:br" | "w:cr" => {
+                    if child.attr("w:type") == Some("page") {
+                        flush(self, &mut text);
+                        self.push(
+                            out,
+                            Atom {
+                                fmt: 0,
+                                leaf: Leaf::PageBreak,
+                            },
+                        );
+                    } else if self.in_code {
+                        text.push('\n');
+                    } else {
+                        flush(self, &mut text);
+                        self.push(
+                            out,
+                            Atom {
+                                fmt,
+                                leaf: Leaf::Inline(Inline::LineBreak),
+                            },
+                        );
+                    }
+                }
+                "w:instrText" => {
+                    if let Some(field) = self.fields.last_mut().filter(|f| !f.in_result) {
+                        field.instr.push_str(&child.text());
+                    }
+                }
+                "w:fldChar" => {
+                    flush(self, &mut text);
+                    self.field_char(child.attr("w:fldCharType").unwrap_or_default(), out);
+                }
+                "w:footnoteReference" | "w:endnoteReference" => {
+                    flush(self, &mut text);
+                    let prefix = if child.name == "w:footnoteReference" {
+                        "f"
+                    } else {
+                        "e"
+                    };
+                    if let Some(blocks) = child.attr("w:id").and_then(|id| self.note(prefix, id)) {
+                        self.push(
+                            out,
+                            Atom {
+                                fmt: 0,
+                                leaf: Leaf::Inline(Inline::Footnote(blocks)),
+                            },
+                        );
+                    }
+                }
+                "w:commentReference" => {
+                    self.warn_once("comments", "WRD-02", "comments were removed");
+                }
+                "w:drawing" | "w:pict" | "w:object" | "mc:AlternateContent" => {
+                    flush(self, &mut text);
+                    self.drawing_like(child, out);
+                }
+                _ => {}
+            }
+        }
+        if !text.is_empty() {
+            self.push(
+                out,
+                Atom {
+                    fmt,
+                    leaf: leaf(text),
+                },
+            );
+        }
+    }
+
+    /// Formats of a run: its character style, then direct formatting (INL-11).
+    fn run_format(&self, rpr: Option<&Node>, style_id: Option<&str>) -> u8 {
+        let mut fmt = 0;
+        if let Some(id) = style_id {
+            for properties in self.styles.run_properties(id) {
+                apply_format(&mut fmt, properties);
+            }
+            match self.styles.name(id) {
+                Some("strong") => fmt |= BOLD,
+                Some("emphasis") => fmt |= ITALIC,
+                _ => {}
+            }
+        }
+        if let Some(rpr) = rpr {
+            apply_format(&mut fmt, rpr);
+        }
+        if self.in_link() {
+            fmt &= !UNDERLINE;
+        }
+        fmt
+    }
+
+    /// One warning per document and kind for formatting Markdown cannot hold (INL-11).
+    fn warn_dropped(&mut self, rpr: Option<&Node>) {
+        let Some(rpr) = rpr else { return };
+        let link = self.in_link();
+        let kinds = [
+            (
+                "color",
+                "text colors",
+                !link && rpr.child_val("w:color").is_some_and(|c| c != "auto"),
+            ),
+            (
+                "highlight",
+                "highlighting",
+                rpr.child_val("w:highlight").is_some_and(|h| h != "none"),
+            ),
+            ("font", "fonts", rpr.child("w:rFonts").is_some()),
+            ("size", "font sizes", rpr.child("w:sz").is_some()),
+        ];
+        for (kind, label, present) in kinds {
+            if present {
+                self.warn_once(kind, "INL-11", &format!("{label} were dropped"));
+            }
+        }
+    }
+
+    // ---- Images, text boxes, notes ----
+
+    /// A picture, text box, chart or other drawing inside a run (IMG-03, IMG-09, WRD-03, WRD-08).
+    fn drawing_like(&mut self, node: &Node, out: &mut Vec<Atom>) {
+        let drawn = if node.name == "mc:AlternateContent" {
+            // The choice is the modern form; the fallback only stands in for what it cannot show.
+            match node
+                .child("mc:Choice")
+                .map(|c| self.drawing_content(c, out))
+            {
+                Some(false) | None => node
+                    .child("mc:Fallback")
+                    .is_some_and(|f| self.drawing_content(f, out)),
+                Some(true) => true,
+            }
+        } else {
+            self.drawing_content(node, out)
+        };
+        if !drawn {
+            if node.name == "w:object" {
+                self.warn(
+                    "WRD-08",
+                    "an embedded object without a fallback image was dropped",
+                );
+            } else {
+                self.warn(
+                    "IMG-09",
+                    "a chart, diagram or shape without a fallback image was dropped",
+                );
+            }
+        }
+    }
+
+    /// Reads what a drawing holds. False when there is nothing Markdown can keep.
+    fn drawing_content(&mut self, node: &Node, out: &mut Vec<Atom>) -> bool {
+        let boxes = node.descendants("w:txbxContent", &["mc:Fallback"]);
+        if !boxes.is_empty() {
+            self.warn(
+                "WRD-03",
+                "text box content was moved into the text as paragraphs",
+            );
+            let (saved_code, saved_toc, saved_pending) = (
+                self.in_code,
+                self.toc_here,
+                std::mem::take(&mut self.pending),
+            );
+            let mut items = Vec::new();
+            for content in boxes {
+                self.blocks_of(content.elements(), &mut items);
+            }
+            (self.in_code, self.toc_here, self.pending) = (saved_code, saved_toc, saved_pending);
+            self.pending.extend(items);
+            return true;
+        }
+        let properties = node.descendants("wp:docPr", &[]).into_iter().next();
+        let alt = properties.and_then(|p| p.attr("descr")).unwrap_or_default();
+        let title = properties
+            .and_then(|p| p.attr("title"))
+            .filter(|t| !t.is_empty());
+        let mut relationship_ids: Vec<&str> = node
+            .descendants("a:blip", &[])
+            .into_iter()
+            .filter_map(|b| b.attr("r:embed"))
+            .collect();
+        relationship_ids.extend(
+            node.descendants("v:imagedata", &[])
+                .into_iter()
+                .filter_map(|d| d.attr("r:id").or(d.attr("o:relid"))),
+        );
+        let mut found = false;
+        for id in relationship_ids {
+            let Some(rel) = self.rels.get(id).filter(|r| !r.external) else {
+                continue;
+            };
+            let Some(data) = self.package.part(&rel.target) else {
+                continue;
+            };
+            let src = self.images.place(&rel.target, data);
+            let image = Inline::Image {
+                src,
+                alt: alt.to_owned(),
+                title: title.map(str::to_owned),
+            };
+            self.push(
+                out,
+                Atom {
+                    fmt: 0,
+                    leaf: Leaf::Inline(image),
+                },
+            );
+            found = true;
+        }
+        found
+    }
+
+    /// The content of a footnote or endnote, read with the body rules (FTN).
+    fn note(&mut self, prefix: &str, id: &str) -> Option<Vec<Block>> {
+        if self.note_depth > 0 {
+            return None;
+        }
+        let note = self.notes.get(&format!("{prefix}{id}"))?.clone();
+        self.note_depth += 1;
+        let saved = (
+            std::mem::take(&mut self.fields),
+            self.location.take(),
+            std::mem::take(&mut self.pending),
+            self.in_code,
+            self.toc_here,
+        );
+        let mut items = Vec::new();
+        self.blocks_of(note.elements(), &mut items);
+        let blocks = self.group(items);
+        (
+            self.fields,
+            self.location,
+            self.pending,
+            self.in_code,
+            self.toc_here,
+        ) = saved;
+        self.note_depth -= 1;
+        Some(blocks).filter(|b| !b.is_empty())
+    }
+}
+
+/// A paragraph with no list, to be filled in.
+fn plain_para(ppr: Option<&Node>) -> Para {
+    let indent = ppr
+        .and_then(|n| n.child("w:ind"))
+        .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    Para {
+        role: Role::Body,
+        list: None,
+        indent,
+        content: Vec::new(),
+        fake: false,
+    }
+}
+
+fn symbol(sym: &Node) -> Option<char> {
+    let code = u32::from_str_radix(sym.attr("w:char")?, 16).ok()?;
+    if code >= 0xF000 {
+        SYMBOLS
+            .iter()
+            .find(|(c, _)| *c == code - 0xF000)
+            .map(|(_, ch)| *ch)
+    } else {
+        char::from_u32(code)
+    }
+}
+
+/// A ☐ / ☑ at the start of a list item becomes a task marker (LST-06).
+fn task_marker(content: &mut Vec<Inline>) -> Option<bool> {
+    let Some(Inline::Text(text)) = content.first_mut() else {
+        return None;
+    };
+    let done = match text.chars().next()? {
+        '☐' => false,
+        '☑' | '☒' => true,
+        _ => return None,
+    };
+    let rest = text
+        .trim_start_matches(['☐', '☑', '☒'])
+        .trim_start()
+        .to_owned();
+    if rest.is_empty() {
+        content.remove(0);
+    } else {
+        *text = rest;
+    }
+    Some(done)
+}
+
+/// A paragraph that starts with a typed bullet or number is a list item (LST-07).
+fn fake_list(content: &mut [Inline]) -> Option<ListRef> {
+    let Some(Inline::Text(text)) = content.first_mut() else {
+        return None;
+    };
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    let (kind, marker_len) = if (1..=3).contains(&digits)
+        && text[digits..].starts_with(['.', ')'])
+        && text[digits + 1..].starts_with(char::is_whitespace)
+    {
+        (
+            ListKind::Ordered {
+                start: text[..digits].parse().ok()?,
+            },
+            digits + 1,
+        )
+    } else {
+        let bullet = text.chars().next().filter(|c| "-•*·▪◦".contains(*c))?;
+        if !text[bullet.len_utf8()..].starts_with(char::is_whitespace) {
+            return None;
+        }
+        (ListKind::Bullet, bullet.len_utf8())
+    };
+    let rest = text[marker_len..].trim_start().to_owned();
+    if rest.is_empty() {
+        return None;
+    }
+    *text = rest;
+    Some(ListRef {
+        kind,
+        num_id: format!("typed {}", matches!(kind, ListKind::Bullet)),
+        level: 0,
+        task: None,
+    })
+}
+
+/// Removes the whitespace around a paragraph's content.
+pub(super) fn trim_edges(content: &mut Vec<Inline>) {
+    while let Some(Inline::Text(text)) = content.first_mut() {
+        *text = text.trim_start().to_owned();
+        if !text.is_empty() {
+            break;
+        }
+        content.remove(0);
+    }
+    while let Some(Inline::Text(text)) = content.last_mut() {
+        *text = text.trim_end().to_owned();
+        if !text.is_empty() {
+            break;
+        }
+        content.pop();
+    }
+}
+
+// ---- Building nested inlines from flat runs ----
+
+/// Rebuilds nesting from flat formatted atoms: the longest span of one format
+/// becomes the outer element, then the rest is nested inside and around it (INL-01).
+fn nest(mut atoms: Vec<Atom>) -> Vec<Inline> {
+    let mut best: Option<(usize, usize, usize)> = None;
+    for (index, (bit, _)) in FORMATS.iter().enumerate() {
+        if let Some((start, len)) = longest_span(&atoms, *bit)
+            && best.is_none_or(|(_, best_len, _)| len > best_len)
+        {
+            best = Some((start, len, index));
+        }
+    }
+    let Some((start, len, index)) = best else {
+        let mut out = Vec::new();
+        for atom in atoms {
+            push_leaf(&mut out, atom.leaf);
+        }
+        return out;
+    };
+    let (bit, make) = FORMATS[index];
+    let after = atoms.split_off(start + len);
+    let mut span = atoms.split_off(start);
+    for atom in &mut span {
+        atom.fmt &= !bit;
+    }
+    let mut out = nest(atoms);
+    for inline in wrap(make, nest(span)).into_iter().chain(nest(after)) {
+        push_inline(&mut out, inline);
+    }
+    out
+}
+
+/// The first longest run of consecutive atoms that have the format.
+fn longest_span(atoms: &[Atom], bit: u8) -> Option<(usize, usize)> {
+    let mut best: Option<(usize, usize)> = None;
+    let mut start = None;
+    for (index, atom) in atoms.iter().enumerate().chain([(
+        atoms.len(),
+        &Atom {
+            fmt: 0,
+            leaf: Leaf::PageBreak,
+        },
+    )]) {
+        match (atom.fmt & bit != 0, start) {
+            (true, None) => start = Some(index),
+            (false, Some(from)) => {
+                if best.is_none_or(|(_, len)| index - from > len) {
+                    best = Some((from, index - from));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    best
+}
+
+fn push_leaf(out: &mut Vec<Inline>, leaf: Leaf) {
+    match leaf {
+        Leaf::Text(text) => push_inline(out, Inline::Text(text)),
+        Leaf::Code(code) => match out.last_mut() {
+            Some(Inline::Code(previous)) => previous.push_str(&code),
+            _ => out.push(Inline::Code(code)),
+        },
+        Leaf::Inline(inline) => push_inline(out, inline),
+        Leaf::Hidden(_) | Leaf::PageBreak => {}
+    }
+}
+
+/// Wraps inlines in a format, moving the spaces at the edges outside it (INL-02).
+fn wrap(make: Wrapper, mut inner: Vec<Inline>) -> Vec<Inline> {
+    let leading = take_edge_space(&mut inner, true);
+    let trailing = take_edge_space(&mut inner, false);
+    let mut out = Vec::new();
+    push_inline(&mut out, Inline::Text(leading));
+    if !inner.is_empty() {
+        out.push(make(inner));
+    }
+    push_inline(&mut out, Inline::Text(trailing));
+    out
+}
+
+/// Removes and returns the whitespace at the start or end of the inlines.
+fn take_edge_space(inlines: &mut Vec<Inline>, start: bool) -> String {
+    let mut taken = String::new();
+    loop {
+        let element = if start {
+            inlines.first_mut()
+        } else {
+            inlines.last_mut()
+        };
+        let Some(Inline::Text(text)) = element else {
+            break;
+        };
+        let kept = if start {
+            text.trim_start()
+        } else {
+            text.trim_end()
+        }
+        .to_owned();
+        let removed = if start {
+            text[..text.len() - text.trim_start().len()].to_owned()
+        } else {
+            text[text.trim_end().len()..].to_owned()
+        };
+        taken = if start {
+            taken + &removed
+        } else {
+            removed + &taken
+        };
+        if kept.is_empty() {
+            inlines.remove(if start { 0 } else { inlines.len() - 1 });
+        } else {
+            *text = kept;
+            break;
+        }
+    }
+    taken
+}
