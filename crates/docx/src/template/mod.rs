@@ -9,6 +9,7 @@ use formwork_core::{Error, Output, Warning};
 mod checkbox;
 pub(crate) mod convert;
 mod fill;
+pub(crate) mod headings;
 pub(crate) mod inspect;
 mod learn;
 mod props;

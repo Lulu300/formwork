@@ -1,0 +1,236 @@
+//! Tests on a synthetic template whose styles number `Heading 1`…`4` from one list, with
+//! indents that grow by level, while `Heading 5` keeps an unrelated look and `Heading 6`
+//! is missing (HDG-04, HDG-08). All content is made up.
+
+use std::path::Path;
+
+use formwork_core::profile::{Body, BodyStart};
+use formwork_core::{Profile, ProfilePackage, Warning};
+
+use super::{NAMESPACES, build, part, style_xml, texts};
+use crate::package::Package;
+use crate::template::toc::heading_numbers;
+use crate::write::TocEntry;
+use crate::{docx_to_markdown, inspect, markdown_to_docx};
+
+/// Run properties of the numbered headings.
+const LOOK: &str =
+    r#"<w:rFonts w:ascii="Sans" w:hAnsi="Sans"/><w:b/><w:color w:val="112233"/><w:sz w:val="24"/>"#;
+
+/// Paragraph properties of the numbered heading at `ilvl`, numbered when `num_id` is set.
+fn heading_ppr(ilvl: u8, num_id: Option<&str>) -> String {
+    let numbering = num_id.map_or_else(String::new, |id| {
+        format!(r#"<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{id}"/></w:numPr>"#)
+    });
+    // Heading 4 has its own indent; the others take the one of their list level.
+    let indent = if ilvl == 3 {
+        r#"<w:ind w:left="1300" w:hanging="400"/>"#
+    } else {
+        ""
+    };
+    format!(
+        r#"<w:keepNext/>{numbering}<w:spacing w:before="240"/>{indent}<w:outlineLvl w:val="{ilvl}"/>"#
+    )
+}
+
+/// `Normal`, `Heading 1`…`4` numbered from list `num_id` when set, and an unrelated `Heading 5`.
+fn styles(num_id: Option<&str>) -> String {
+    let headings: String = (0..4)
+        .map(|ilvl| {
+            format!(
+                r#"<w:style w:type="paragraph" w:styleId="Heading{}"><w:name w:val="heading {}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr>{}</w:pPr><w:rPr>{LOOK}</w:rPr></w:style>"#,
+                ilvl + 1,
+                ilvl + 1,
+                heading_ppr(ilvl, num_id)
+            )
+        })
+        .collect();
+    let unrelated = r#"<w:style w:type="paragraph" w:styleId="Heading5"><w:name w:val="heading 5"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:link w:val="Heading5Char"/><w:uiPriority w:val="9"/><w:semiHidden/><w:unhideWhenUsed/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="40"/><w:outlineLvl w:val="4"/></w:pPr><w:rPr><w:rFonts w:asciiTheme="majorHAnsi"/><w:color w:val="2F5496" w:themeColor="accent1"/><w:sz w:val="18"/></w:rPr></w:style>"#;
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>{headings}{unrelated}</w:styles>"#
+    )
+}
+
+/// List 1 with `levels` decimal levels `1.`, `1.1.`…, indented 300 twips more at each level.
+fn numbering(levels: u8) -> String {
+    let levels: String = (0..levels)
+        .map(|ilvl| {
+            let text: String = (1..=ilvl + 1).map(|n| format!("%{n}.")).collect();
+            format!(
+                r#"<w:lvl w:ilvl="{ilvl}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="{}" w:hanging="300"/></w:pPr></w:lvl>"#,
+                300 * (u32::from(ilvl) + 1)
+            )
+        })
+        .collect();
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering {NAMESPACES}><w:abstractNum w:abstractNumId="0">{levels}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+    )
+}
+
+/// The template; its headings are numbered when the list has `levels` levels.
+fn template(levels: Option<u8>) -> Vec<u8> {
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body><w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#
+    );
+    let numbering = levels.map(numbering);
+    build(
+        &document,
+        &styles(levels.map(|_| "1")),
+        numbering.as_deref(),
+    )
+}
+
+fn profile_package(template: Vec<u8>) -> ProfilePackage {
+    ProfilePackage {
+        profile: Profile {
+            id: "headings".into(),
+            name: "Headings".into(),
+            template: "template.docx".into(),
+            output_name: None,
+            body: Body {
+                start: BodyStart::ReplaceAll,
+            },
+            fields: Default::default(),
+            version_table: None,
+            styles: Default::default(),
+            options: Default::default(),
+        },
+        template,
+    }
+}
+
+const MARKDOWN: &str = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n";
+
+/// The output of `markdown` and its warnings.
+fn convert(package: &ProfilePackage, markdown: &str) -> (Package, Vec<Warning>) {
+    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true).unwrap();
+    (Package::open(&output.value).unwrap(), output.warnings)
+}
+
+/// The child element `name` of a raw style, e.g. its `w:pPr`.
+fn child(style: &str, name: &str) -> String {
+    let start = style.find(&format!("<{name}>")).unwrap();
+    let end = style.find(&format!("</{name}>")).unwrap() + name.len() + 3;
+    style[start..end].to_owned()
+}
+
+#[test]
+fn hdg_08_deep_headings_continue_the_numbered_chain() {
+    let package = profile_package(template(Some(9)));
+    let (output, warnings) = convert(&package, MARKDOWN);
+    let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "heading 5 takes the look of heading 4 and level 5 of its numbering",
+            "heading 6 takes the look of heading 4 and level 6 of its numbering",
+        ]
+    );
+    assert!(warnings.iter().all(|w| w.id == "HDG-08"));
+
+    let styles = part(&output, "word/styles.xml");
+    let five = style_xml(&styles, "Heading5");
+    // Heading 4 sits at 1300, 400 twips deeper than heading 3 (900, from its list level).
+    assert_eq!(
+        child(&five, "w:pPr"),
+        r#"<w:pPr><w:keepNext/><w:numPr><w:ilvl w:val="4"/><w:numId w:val="1"/></w:numPr><w:spacing w:before="240"/><w:ind w:left="1700" w:hanging="400"/><w:outlineLvl w:val="4"/></w:pPr>"#
+    );
+    assert_eq!(child(&five, "w:rPr"), format!("<w:rPr>{LOOK}</w:rPr>"));
+    assert!(five.contains(r#"<w:link w:val="Heading5Char"/>"#));
+
+    let six = style_xml(&styles, "Heading6");
+    assert!(six.starts_with(
+        r#"<w:style w:type="paragraph" w:styleId="Heading6"><w:name w:val="heading 6"/><w:basedOn w:val="Normal"/>"#
+    ));
+    assert!(child(&six, "w:pPr").contains(
+        r#"<w:numPr><w:ilvl w:val="5"/><w:numId w:val="1"/></w:numPr><w:spacing w:before="240"/><w:ind w:left="2100" w:hanging="400"/><w:outlineLvl w:val="5"/>"#
+    ));
+    assert_eq!(child(&six, "w:rPr"), format!("<w:rPr>{LOOK}</w:rPr>"));
+
+    // TOC numbers cover the deep headings.
+    let entries: Vec<TocEntry> = (1..=6)
+        .map(|level| TocEntry {
+            level,
+            text: String::new(),
+            bookmark: String::new(),
+        })
+        .collect();
+    let numbers = heading_numbers(&output, &entries).unwrap();
+    assert_eq!(numbers[4].as_deref(), Some("1.1.1.1.1."));
+    assert_eq!(numbers[5].as_deref(), Some("1.1.1.1.1.1."));
+
+    // The profile template is unchanged, and the headings come back at their level.
+    assert_eq!(package.template, template(Some(9)));
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], true).unwrap();
+    let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).unwrap();
+    assert!(
+        back.value.markdown.contains("##### Five\n\n###### Six\n"),
+        "{}",
+        back.value.markdown
+    );
+}
+
+#[test]
+fn hdg_08_inspect_reports_each_deep_level() {
+    let warnings = inspect(&template(Some(9))).unwrap().warnings;
+    let deep: Vec<&str> = warnings
+        .iter()
+        .filter(|w| w.id == "HDG-08")
+        .map(|w| w.message.as_str())
+        .collect();
+    assert_eq!(deep.len(), 2);
+    assert!(deep[0].starts_with("heading 5 takes the look of heading 4"));
+}
+
+#[test]
+fn hdg_08_a_short_list_leaves_deep_headings_unnumbered() {
+    let (output, warnings) = convert(&profile_package(template(Some(4))), MARKDOWN);
+    assert_eq!(
+        warnings[0].message,
+        "heading 5 takes the look of heading 4 without number: its list has no level 5"
+    );
+    assert_eq!(warnings.len(), 2);
+    let styles = part(&output, "word/styles.xml");
+    for id in ["Heading5", "Heading6"] {
+        let style = style_xml(&styles, id);
+        assert!(
+            !style.contains("w:numPr") && style.contains(LOOK),
+            "{style}"
+        );
+    }
+}
+
+#[test]
+fn hdg_08_templates_without_a_chain_are_unchanged() {
+    let package = profile_package(template(None));
+    let (output, warnings) = convert(&package, MARKDOWN);
+    assert!(warnings.iter().all(|w| w.id != "HDG-08"), "{warnings:?}");
+    let before = part(
+        &Package::open(&package.template).unwrap(),
+        "word/styles.xml",
+    );
+    let after = part(&output, "word/styles.xml");
+    assert_eq!(
+        style_xml(&after, "Heading5"),
+        style_xml(&before, "Heading5")
+    );
+
+    // Only the levels the body uses are extended.
+    let (output, warnings) = convert(&profile_package(template(Some(9))), "# One\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(!part(&output, "word/styles.xml").contains("heading 6"));
+}
+
+#[test]
+fn hdg_04_manual_numbers_are_stripped_by_default_with_a_chain() {
+    let heading = |levels: Option<u8>, options: &str| {
+        let markdown = format!("{options}## 1.2 Scope\n");
+        let (output, _) = convert(&profile_package(template(levels)), &markdown);
+        texts(&output, "word/document.xml").concat()
+    };
+    let option = |value: bool| format!("---\nformwork:\n  strip_heading_numbers: {value}\n---\n");
+    assert_eq!(heading(Some(9), ""), "Scope");
+    assert_eq!(heading(None, ""), "1.2 Scope");
+    assert_eq!(heading(Some(9), &option(false)), "1.2 Scope");
+    assert_eq!(heading(None, &option(true)), "Scope");
+}

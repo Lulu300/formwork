@@ -2,8 +2,10 @@
 //! `TITRE` and `Version : x.yz`, a placeholder used twice, a date placeholder in a header,
 //! legacy checkbox fields, a signatures table holding the version history, and a TOC
 //! content control followed by sample body content. All content is made up.
-//! [`look`] holds a second template whose look comes from direct formatting.
+//! [`look`] holds a second template whose look comes from direct formatting, and
+//! [`headings`] one whose headings are numbered by their styles.
 
+mod headings;
 mod look;
 
 use std::io::{Cursor, Write};
@@ -265,6 +267,16 @@ fn part(package: &Package, name: &str) -> String {
     let xml = package.part_str(name).unwrap().to_owned();
     parse(&xml).unwrap_or_else(|e| panic!("{name} is not well-formed: {e}"));
     xml
+}
+
+/// The raw `w:style` element with this id.
+fn style_xml(styles: &str, id: &str) -> String {
+    let start = styles
+        .find(&format!(r#"w:styleId="{id}""#))
+        .and_then(|at| styles[..at].rfind("<w:style "))
+        .unwrap();
+    let end = start + styles[start..].find("</w:style>").unwrap() + "</w:style>".len();
+    styles[start..end].to_owned()
 }
 
 /// Text of each paragraph of a part.

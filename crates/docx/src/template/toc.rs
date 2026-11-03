@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use formwork_core::{Error, Warning};
 
+use super::headings::Indent;
 use super::props::related_part;
 use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
@@ -107,12 +108,27 @@ pub(crate) fn rebuild(
 }
 
 /// One level of a list definition (`w:lvl`).
-struct Level {
+pub(crate) struct Level {
     start: u32,
-    format: String,
+    /// `w:numFmt`, e.g. `decimal` or `none`.
+    pub format: String,
     text: String,
     /// `w:isLgl`: every counter shows as a decimal number.
     legal: bool,
+    /// The indent the level gives its paragraphs.
+    pub indent: Option<Indent>,
+}
+
+/// The list that numbers a paragraph style through its `w:numPr`.
+pub(crate) struct StyleList {
+    /// `numId` of the numbering instance.
+    pub num_id: String,
+    /// The abstract numbering id.
+    list: String,
+    /// The list levels, by index.
+    pub levels: Vec<Option<Level>>,
+    /// The style's level index.
+    pub ilvl: usize,
 }
 
 /// The number Word shows before each heading whose style is numbered, as after an update
@@ -141,7 +157,9 @@ pub(crate) fn heading_numbers(
     }
     let mut counters: HashMap<String, [Option<u32>; 9]> = HashMap::new();
     for (heading, number) in headings.iter().zip(&mut numbers) {
-        let Some((list, levels, ilvl)) = usize::from(heading.level)
+        let Some(StyleList {
+            list, levels, ilvl, ..
+        }) = usize::from(heading.level)
             .checked_sub(1)
             .and_then(|i| lists.get(i)?.as_ref())
         else {
@@ -158,15 +176,14 @@ pub(crate) fn heading_numbers(
     Ok(numbers)
 }
 
-/// The list of a paragraph style numbered by its `w:numPr`: the abstract numbering id,
-/// its levels by index, and the style's level index.
-fn style_list(
+/// The list of the paragraph style `style_id`, numbered by its own `w:numPr`.
+pub(crate) fn style_list(
     styles: &Element,
     styles_xml: &str,
     numbering: &Element,
     numbering_xml: &str,
     style_id: &str,
-) -> Option<(String, Vec<Option<Level>>, usize)> {
+) -> Option<StyleList> {
     let num_pr = styles
         .child("w:styles")?
         .children_named("w:style")
@@ -199,9 +216,18 @@ fn style_list(
             format: val("w:numFmt").unwrap_or_else(|| "decimal".into()),
             text: val("w:lvlText").unwrap_or_default(),
             legal: lvl.child("w:isLgl").is_some(),
+            indent: lvl
+                .child("w:pPr")
+                .and_then(|p| p.child("w:ind"))
+                .map(|ind| Indent::read(ind, numbering_xml)),
         });
     }
-    (ilvl < 9).then_some((list, levels, ilvl))
+    (ilvl < 9).then_some(StyleList {
+        num_id,
+        list,
+        levels,
+        ilvl,
+    })
 }
 
 /// The `w:lvlText` of `level` with each `%n` replaced by counter `n`, when every counter
@@ -241,6 +267,7 @@ mod tests {
             format: format.into(),
             text: text.into(),
             legal,
+            indent: None,
         };
         let levels = vec![
             Some(level("upperRoman", "%1.", false)),

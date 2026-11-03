@@ -8,6 +8,7 @@ use formwork_core::{Error, Profile, Warning};
 
 use super::xml::esc;
 use crate::package::{Package, REL_STYLES};
+use crate::template::headings::new_style_id;
 
 /// Monospace font of the default code styles (COD-10).
 const CODE_FONT: &str = "Consolas";
@@ -77,32 +78,7 @@ fn add_default(package: &mut Package, key: StyleKey, name: &str) -> Result<Strin
         .main_related(REL_STYLES)?
         .ok_or_else(|| Error::Docx("package has no styles part".into()))?;
     let styles_xml = package.part_str(&styles_part).unwrap_or_default();
-    // `footnote reference` → `FootnoteReference`, as Word names built-in style ids.
-    let mut base: String = name
-        .split_whitespace()
-        .flat_map(|word| {
-            let mut chars = word.chars();
-            chars
-                .next()
-                .map(|c| c.to_ascii_uppercase())
-                .into_iter()
-                .chain(chars)
-        })
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    if base.is_empty() {
-        base = "Formwork".into();
-    }
-    let id = (1..)
-        .map(|n| {
-            if n == 1 {
-                base.clone()
-            } else {
-                format!("{base}{n}")
-            }
-        })
-        .find(|id| !styles_xml.contains(&format!(r#"w:styleId="{id}""#)))
-        .unwrap_or(base);
+    let id = new_style_id(styles_xml, name);
     let normal = package.find_style_id("Normal")?;
     package.add_style(&definition(key, name, &id, normal.as_deref()))?;
     if matches!(

@@ -128,7 +128,7 @@ styles:                      # overrides only; defaults otherwise (see §7)
 
 options:
   first_h1: title            # title | heading | keep   (see PITFALLS HDG-05)
-  strip_heading_numbers: true
+  strip_heading_numbers: true  # default: on when the template numbers its headings (HDG-04)
   date_format: "dd/MM/yyyy"
   code_theme: "InspiredGitHub"
   thematic_break: rule       # rule | hidden   (see PITFALLS BRK-01)
@@ -255,6 +255,8 @@ Please add the SLA figures here.
 | Mermaid block (V3) | Image | — |
 
 Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
+
+**Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04).
 
 **Mermaid rendering (V3):** mermaid.js runs in the OS web view (WKWebView, WebView2, WebKitGTK). CLI and MCP open it as a hidden window. Without a display (headless Linux server), the code block is kept + warning.
 
