@@ -830,7 +830,6 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
 /// Whether the text character at `index` parses as inline syntax anywhere on a line.
 fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> bool {
     let at = |i: usize| chars.get(i).map(|x| x.c);
-    let previous = index.checked_sub(1).and_then(at);
     let next = at(index + 1);
     match chars[index].c {
         '\\' => next.is_some_and(|c| c.is_ascii_punctuation()),
@@ -846,11 +845,7 @@ fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> b
         }
         ']' => chars[index].in_link,
         '!' => next == Some('['),
-        // A GFM e-mail autolink. Web addresses stay readable (LNK-09).
-        '@' => {
-            previous.is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '+' | '-' | '_'))
-                && next.is_some_and(char::is_alphanumeric)
-        }
+        // Web and e-mail addresses stay readable, even if they read back as autolinks (LNK-09).
         _ => false,
     }
 }
@@ -977,8 +972,8 @@ fn reparses_to(
     reads_as(&comparable(parsed), &comparable(expected))
 }
 
-/// Whether `parsed` equals `expected`, except that a web address in the expected
-/// text may read back as an autolink (LNK-09). Both sides come from `comparable`.
+/// Whether `parsed` equals `expected`, except that a web or e-mail address in the
+/// expected text may read back as an autolink (LNK-09). Both sides come from `comparable`.
 fn reads_as(parsed: &[Inline], expected: &[Inline]) -> bool {
     let mut parsed = parsed.iter();
     for inline in expected {
@@ -1032,8 +1027,8 @@ fn reads_as(parsed: &[Inline], expected: &[Inline]) -> bool {
     parsed.next().is_none()
 }
 
-/// The text of a link that GFM makes from a bare web address: `https://…` links
-/// to itself, `www.…` links to `http://www.…`.
+/// The text of a link that GFM makes from a bare address: `https://…` links to
+/// itself, `www.…` to `http://www.…` and `a@b.fr` to `mailto:a@b.fr`.
 fn autolink_text(inline: &Inline) -> Option<&str> {
     let Inline::Link {
         url,
@@ -1047,7 +1042,8 @@ fn autolink_text(inline: &Inline) -> Option<&str> {
         return None;
     };
     let www = text.starts_with("www.") && url.strip_prefix("http://") == Some(text.as_str());
-    (url == text || www).then_some(text.as_str())
+    let email = url.strip_prefix("mailto:") == Some(text.as_str());
+    (url == text || www || email).then_some(text.as_str())
 }
 
 /// Inlines reduced to what a re-parse can compare: footnotes without their
@@ -1248,8 +1244,9 @@ mod tests {
     }
 
     #[test]
-    fn txt_01_plain_emails_stay_text() {
-        assert_eq!(para(vec![t("write to me@z.fr")]), "write to me\\@z.fr\n");
+    fn lnk_09_plain_emails_stay_readable() {
+        let text = "write to jean@example.fr.";
+        assert_eq!(para(vec![t(text)]), format!("{text}\n"));
     }
 
     #[test]
