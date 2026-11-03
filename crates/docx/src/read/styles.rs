@@ -279,8 +279,9 @@ pub fn related_part(package: &Package, rel_type: &str) -> Result<Option<Node>, E
     else {
         return Ok(None);
     };
-    let xml = package
-        .part_str(&rel.target)
-        .ok_or_else(|| Error::Docx(format!("{} is missing", rel.target)))?;
+    // A relationship to a part the package lacks is the same as no part.
+    let Some(xml) = package.part_str(&rel.target) else {
+        return Ok(None);
+    };
     Ok(xml::parse(xml)?.into_iter().next())
 }

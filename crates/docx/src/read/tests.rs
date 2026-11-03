@@ -89,6 +89,11 @@ fn rel(id: &str, ty: &str, target: &str, external: bool) -> String {
 
 /// A package with styles, numbering, one footnote, a link, and two images.
 fn package() -> Package {
+    package_without(&[])
+}
+
+/// The same package without some parts; relationships to them stay, dangling.
+fn package_without(missing: &[&str]) -> Package {
     let rels = [
         rel("rId1", "styles", "styles.xml", false),
         rel("rId2", "numbering", "numbering.xml", false),
@@ -125,6 +130,10 @@ fn package() -> Package {
         ("word/media/image1.png", PNG.to_vec()),
         ("word/media/logo.png", PNG_TEMPLATE.to_vec()),
     ];
+    let parts: Vec<_> = parts
+        .into_iter()
+        .filter(|(name, _)| !missing.contains(name))
+        .collect();
     Package::open(&zip_of(&parts)).unwrap()
 }
 
@@ -1121,4 +1130,90 @@ fn tiny_png() -> Vec<u8> {
         .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
         .unwrap();
     bytes
+}
+
+// ---- Robustness and late fixes ----
+
+#[test]
+fn tbl_06_manual_column_widths_are_dropped() {
+    let sized = |text: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="1234" w:type="dxa"/></w:tcPr>{}</w:tc>"#,
+            p(&r(text))
+        )
+    };
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1234"/><w:gridCol w:w="3766"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+        sized("A"),
+        sized("B"),
+        sized("1"),
+        sized("2")
+    );
+    let out = read(&body);
+    assert_eq!(md(&body), "| A | B |\n| --- | --- |\n| 1 | 2 |\n");
+    assert!(out.warnings.is_empty());
+}
+
+#[test]
+fn lnk_01_word_toc_entries_give_no_warning() {
+    let field = |instr: &str, result: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{result}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+        )
+    };
+    let entry = |anchor: &str, text: &str, page: &str| {
+        format!(
+            r#"<w:hyperlink w:anchor="{anchor}" w:history="1">{}<w:r><w:tab/></w:r>{}</w:hyperlink>"#,
+            r(text),
+            field(&format!("PAGEREF {anchor} \\h"), &r(page))
+        )
+    };
+    let toc_start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-3" \h \z \u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let body = [
+        ps("Titre1", &r("Contents")),
+        p(&format!("{toc_start}{}", entry("_Toc1", "One", "3"))),
+        p(&entry("_Toc2", "Two", "4")),
+        p(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#),
+        p(&r("after")),
+    ]
+    .concat();
+    let out = read(&body);
+    assert_eq!(out.warnings, []);
+    assert_eq!(
+        out.value,
+        vec![
+            Block::Heading {
+                level: 1,
+                content: vec![Inline::Text("Contents".into())]
+            },
+            Block::Toc,
+            Block::Paragraph(vec![Inline::Text("after".into())]),
+        ]
+    );
+}
+
+#[test]
+fn a_package_without_styles_or_numbering_still_reads() {
+    let mut placer = ImagePlacer::new(Path::new("doc.md"), vec![]);
+    let body = [
+        ps("Titre1", &r("Title")),
+        li(1, 0, "item"),
+        p(&rp("<w:b/>", "bold")),
+    ]
+    .concat();
+    for missing in [&["word/styles.xml"][..], &["word/numbering.xml"][..]] {
+        let package = package_without(missing);
+        let out = read_body(&package, &body, &profile(), None, &mut placer).unwrap();
+        assert!(out.warnings.is_empty(), "{missing:?}");
+        let markdown = emit_markdown(&out.value).value;
+        assert!(
+            markdown.contains("- item") && markdown.contains("**bold**"),
+            "{markdown}"
+        );
+        assert_eq!(
+            markdown.starts_with("# Title"),
+            missing[0] == "word/numbering.xml",
+            "{markdown}"
+        );
+    }
 }
