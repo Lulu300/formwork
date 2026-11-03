@@ -159,7 +159,7 @@ fn from_yaml(yaml: &str, warnings: &mut Vec<Warning>) -> Result<FrontMatter, Err
             "profile" => fm.profile = Some(scalar(&key, value)?),
             "toc" => fm.toc = Some(boolean(&key, value)?),
             "history" => fm.history = history(value, warnings)?,
-            "formwork" => fm.formwork = options(value)?,
+            "formwork" => fm.formwork = options(value, warnings)?,
             _ => fm.custom.push((key, value)),
         }
     }
@@ -286,11 +286,31 @@ fn history(value: Value, warnings: &mut Vec<Warning>) -> Result<Vec<HistoryEntry
     Ok(entries)
 }
 
+/// The keys of [`Options`], used to report unknown keys under `formwork:`.
+const OPTION_KEYS: [&str; 6] = [
+    "first_h1",
+    "strip_heading_numbers",
+    "date_format",
+    "code_theme",
+    "pdf_engine",
+    "author_separator",
+];
+
 /// Reads `formwork:` by writing it back as YAML for the typed [`Options`].
-fn options(value: Value) -> Result<Options, Error> {
+/// Unknown keys are dropped with a warning (FMT-05).
+fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<Options, Error> {
     let Value::Map(entries) = value else {
         return Err(bad("`formwork` must be a mapping"));
     };
+    for (key, _) in entries
+        .iter()
+        .filter(|(key, _)| !OPTION_KEYS.contains(&key.as_str()))
+    {
+        warnings.push(Warning::new(
+            "FMT-05",
+            format!("unknown key `{key}` under `formwork` was dropped"),
+        ));
+    }
     let mut yaml = String::new();
     write_map(&entries, 0, &mut yaml);
     serde_saphyr::from_str(&yaml).map_err(bad)
@@ -327,8 +347,8 @@ impl FrontMatter {
         self.render_history(&mut out);
         if self.formwork != Options::default() {
             out.push_str("formwork:\n");
-            // Serializing options cannot fail: they hold only strings, bools and enums.
-            let yaml = serde_saphyr::to_string(&self.formwork).unwrap_or_default();
+            let yaml = serde_saphyr::to_string(&self.formwork)
+                .expect("options hold only strings, bools and enums");
             for line in yaml.lines() {
                 out.push_str(&format!("  {line}\n"));
             }
@@ -850,6 +870,15 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn unknown_formwork_key_warns() {
+        let out = parsed("---\nformwork:\n  first_h1: keep\n  colour: red\n---\n");
+        assert_eq!(out.warnings.len(), 1);
+        assert_eq!(out.warnings[0].id, "FMT-05");
+        assert!(out.warnings[0].message.contains("colour"));
+        assert_eq!(out.value.0.formwork.first_h1, Some(FirstH1::Keep));
     }
 
     #[test]
