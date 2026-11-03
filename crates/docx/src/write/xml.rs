@@ -223,6 +223,72 @@ fn matches(e: &quick_xml::events::BytesStart<'_>, name: &str, attr: &str, value:
         && attr_value(e, attr).ok().flatten().as_deref() == Some(value)
 }
 
+const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const IGNORABLE: &str = "mc:Ignorable=\"";
+
+/// A Word checkbox content control, checked or not, that the user can click (LST-06).
+pub(super) fn checkbox(checked: bool) -> String {
+    let glyph = if checked { '\u{2612}' } else { '\u{2610}' };
+    format!(
+        concat!(
+            r#"<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="{}"/>"#,
+            r#"<w14:checkedState w14:val="2612" w14:font="MS Gothic"/>"#,
+            r#"<w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/></w14:checkbox></w:sdtPr>"#,
+            r#"<w:sdtContent><w:r><w:rPr><w:rFonts w:ascii="MS Gothic" w:eastAsia="MS Gothic" w:hAnsi="MS Gothic" w:hint="eastAsia"/></w:rPr>"#,
+            r#"<w:t>{}</w:t></w:r></w:sdtContent></w:sdt>"#,
+        ),
+        u8::from(checked),
+        glyph
+    )
+}
+
+/// The part's XML with the `w14` namespace declared on its root and listed in
+/// `mc:Ignorable`, so Word versions that do not know it skip the checkbox (LST-06).
+pub(super) fn declare_w14(xml: &str) -> String {
+    let Some(root) = root_tag(xml) else {
+        return xml.to_owned();
+    };
+    let mut tag = xml[root.clone()].to_owned();
+    let mut declarations = String::new();
+    if !tag.contains("xmlns:w14=") {
+        declarations += &format!(r#" xmlns:w14="{W14_NS}""#);
+    }
+    match tag.find(IGNORABLE) {
+        Some(at) => {
+            let value_at = at + IGNORABLE.len();
+            let end = value_at + tag[value_at..].find('"').unwrap_or(0);
+            if !tag[value_at..end].split_whitespace().any(|n| n == "w14") {
+                tag.insert_str(end, " w14");
+            }
+        }
+        None => {
+            if !tag.contains("xmlns:mc=") {
+                declarations +=
+                    r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+            }
+            declarations += r#" mc:Ignorable="w14""#;
+        }
+    }
+    let name_end = tag.find(|c: char| c.is_whitespace() || c == '>' || c == '/');
+    tag.insert_str(name_end.unwrap_or(tag.len()), &declarations);
+    format!("{}{tag}{}", &xml[..root.start], &xml[root.end..])
+}
+
+/// Byte range of the root element's start tag.
+fn root_tag(xml: &str) -> Option<std::ops::Range<usize>> {
+    let mut reader = Reader::from_str(xml);
+    loop {
+        let before = reader.buffer_position() as usize;
+        match reader.read_event().ok()? {
+            Event::Start(_) | Event::Empty(_) => {
+                return Some(before..reader.buffer_position() as usize);
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
 /// Value of attribute `attr` on the first element named `name` (local names).
 pub(super) fn first_attr(xml: &str, name: &str, attr: &str) -> Option<String> {
     let mut reader = Reader::from_str(xml);

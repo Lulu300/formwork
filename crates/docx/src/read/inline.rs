@@ -6,7 +6,7 @@ use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader};
 use crate::model::{Block, Inline, ListKind, push_inline};
-use crate::write::CODE_BOOKMARK;
+use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
 
 const ITALIC: u8 = 1;
 const BOLD: u8 = 2;
@@ -135,7 +135,12 @@ fn split_instruction(instr: &str) -> Vec<String> {
 
 /// True unless a toggle property such as `<w:b w:val="0"/>` turns it off.
 fn is_on(node: &Node) -> bool {
-    !matches!(node.attr("w:val"), Some("0" | "false" | "off"))
+    on_off(node.attr("w:val"))
+}
+
+/// An `ST_OnOff` value; no value means on.
+fn on_off(value: Option<&str>) -> bool {
+    !matches!(value, Some("0" | "false" | "off"))
 }
 
 fn is_monospace(rpr: &Node) -> bool {
@@ -354,10 +359,14 @@ impl Reader<'_> {
 
     /// The list a paragraph belongs to, from its numbering or its list style (LST-03).
     pub(super) fn list_of(&self, role: Role, ppr: Option<&Node>) -> Option<ListRef> {
-        if !matches!(role, Role::Body | Role::ListBullet | Role::ListNumber) {
+        let direct = ppr.and_then(|n| n.child("w:numPr"));
+        // A quote paragraph with its own numbering is a list item of the open quote (QUO-02).
+        let quote_item = role == Role::Quote
+            && !self.open_quotes.is_empty()
+            && direct.is_some_and(|n| n.child("w:numId").is_some());
+        if !quote_item && !matches!(role, Role::Body | Role::ListBullet | Role::ListNumber) {
             return None;
         }
-        let direct = ppr.and_then(|n| n.child("w:numPr"));
         let style = ppr
             .and_then(|n| n.child_val("w:pStyle"))
             .and_then(|id| self.styles.numbering_of(id));
@@ -368,7 +377,8 @@ impl Reader<'_> {
             .and_then(|n| n.child_val("w:ilvl"))
             .and_then(|v| v.parse().ok())
             .or(style.map(|s| s.1))
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .min(u32::from(MAX_LEVEL));
         let by_role = match role {
             Role::ListNumber => Some(ListKind::Ordered { start: 1 }),
             Role::ListBullet => Some(ListKind::Bullet),
@@ -465,6 +475,18 @@ impl Reader<'_> {
                     self.walk(child, out);
                 }
                 "w:sdt" => {
+                    // A checkbox reads from its state, not from the glyph it shows (LST-06).
+                    if let Some(checked) = checkbox_state(child) {
+                        let glyph = if checked { "☑" } else { "☐" };
+                        self.push(
+                            out,
+                            Atom {
+                                fmt: 0,
+                                leaf: Leaf::Text(glyph.to_owned()),
+                            },
+                        );
+                        continue;
+                    }
                     let placeholder = child
                         .child("w:sdtPr")
                         .is_some_and(|p| p.child("w:showingPlcHdr").is_some());
@@ -878,7 +900,7 @@ impl Reader<'_> {
         );
         let mut items = Vec::new();
         self.blocks_of(note.elements(), &mut items);
-        let blocks = self.group(items);
+        let blocks = self.group(items, false);
         (
             self.fields,
             self.location,
@@ -898,7 +920,9 @@ fn plain_para(ppr: Option<&Node>) -> Para {
         .and_then(|n| n.child("w:ind"))
         .and_then(|i| i.attr("w:left").or(i.attr("w:start")))
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+        .unwrap_or(0)
+        // A negative indent reaches into the margin: for reading, it is no indent.
+        .max(0);
     Para {
         role: Role::Body,
         list: None,
@@ -922,7 +946,18 @@ fn symbol(sym: &Node) -> Option<char> {
     }
 }
 
-/// A ☐ / ☑ at the start of a list item becomes a task marker (LST-06).
+/// The state of a checkbox content control; `None` when `sdt` is another control.
+fn checkbox_state(sdt: &Node) -> Option<bool> {
+    let checkbox = sdt.child("w:sdtPr")?.child("w14:checkbox")?;
+    Some(
+        checkbox
+            .child("w14:checked")
+            .is_some_and(|c| on_off(c.attr("w14:val"))),
+    )
+}
+
+/// A ☐ / ☑ at the start of a list item becomes a task marker, whether it comes from a
+/// checkbox control or from a plain glyph (LST-06).
 fn task_marker(content: &mut Vec<Inline>) -> Option<bool> {
     let Some(Inline::Text(text)) = content.first_mut() else {
         return None;

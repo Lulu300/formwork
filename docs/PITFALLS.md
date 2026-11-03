@@ -57,7 +57,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | LST-03 | ⇄ | Nesting depth. | Indentation ↔ `ilvl`. Word max 9 levels. |
 | LST-04 | ⇄ | Items with several paragraphs or a code block. | → continuation paragraphs indented, no number. ← detect by indentation and re-indent. |
 | LST-05 | ← | Loose or tight list. | Tight, unless an item holds several blocks. |
-| LST-06 | ⇄ | Task lists `- [ ]` / `- [x]`. | ☐ / ☑ glyph at item start, read back as task markers. |
+| LST-06 | ⇄ | Task lists `- [ ]` / `- [x]`. | Word checkbox content control (`w14:checkbox`) at item start, so it can be clicked; the parts that hold one declare `w14` and list it in `mc:Ignorable`. ← the state comes from `w14:checked`. A plain ☐ / ☑ / ☒ glyph at item start is still read as a task marker. |
 | LST-07 | ← | Fake lists typed by hand ("- ", "• ", "1) " without numbering). | Plain mode only (WRD-09): convert to list items (heuristic, warning). With metadata, Formwork wrote the lists, so such paragraphs stay text. |
 | LST-08 | ← | Bullet and number mixed at the same level. | Split into separate lists. |
 | LST-09 | ← | An ordered list only interrupts a paragraph if it starts at 1. | Always put a blank line before a list. |
@@ -96,7 +96,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
 | QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning (V2 source reuse restores unchanged quotes). |
-| QUO-02 | ⇄ | Lists or code inside a quote. | Keep their styles, add the quote indentation. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item gets a `_FormworkListQuote<n>` bookmark instead. ← it is not restored yet: read by its styles + warning. |
+| QUO-02 | ⇄ | Lists or code inside a quote. | Code keeps its style and gets the quote indentation. List paragraphs use the `Quote` style with the list numbering and the quote indentation. ← inside a quote range, a `Quote` paragraph with `w:numPr` is a list item. Nested quotes (depth > 1) are written half an indent step deeper, so they never share a list continuation's indent. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item gets a `_FormworkListQuote<n>` bookmark instead. ← it is not restored yet: read by its styles + warning. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
 
@@ -104,7 +104,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| BRK-01 | ⇄ | `---` is a separator, not a page break. | Bordered empty paragraph, `Horizontal Rule` style. |
+| BRK-01 | ⇄ | `---` is a separator, not a page break. | Bordered empty paragraph, `Horizontal Rule` style. With `options.thematic_break: hidden` its paragraph mark is hidden (`w:vanish`) so it takes no space. ← `Horizontal Rule` is `---` either way. |
 | BRK-02 | ⇄ | Page breaks have no Markdown syntax. | `<!-- pagebreak -->` ↔ page break. `\newpage` also accepted on input. |
 | BRK-03 | ⇄ | Section breaks, orientation changes, columns, in Word content or in template sample content replaced by the body. | Dropped (the template defines sections) + warning. |
 

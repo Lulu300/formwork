@@ -34,6 +34,9 @@ const REL_FOOTNOTES: &str =
 const REL_ENDNOTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
 
+/// One indentation step of quotes and list levels, in twips, as paragraph indents are read.
+const STEP: i32 = INDENT_STEP as i32;
+
 /// Reads the body XML of a document (the elements between `w:body` tags, or a body
 /// range) into blocks, with the warnings raised on the way (SPEC §8).
 ///
@@ -52,7 +55,7 @@ pub fn read_body(
         has_code_bookmark(&Node::wrapping(&nodes)) || reader.notes.values().any(has_code_bookmark);
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
-    let blocks = reader.group(items);
+    let blocks = reader.group(items, false);
     Ok(Output {
         value: blocks,
         warnings: reader.warnings,
@@ -119,8 +122,8 @@ struct Reader<'a> {
     link_depth: usize,
     in_code: bool,
     toc_here: bool,
-    /// Bookmark ids of the Formwork quotes seen so far (QUO-02).
-    quote_ids: HashSet<String>,
+    /// Bookmark ids of the Formwork quotes open at this point of the body (QUO-02).
+    open_quotes: HashSet<String>,
     /// The Formwork code bookmark whose range is open: its id and block index (COD-02).
     open_code: Option<(String, usize)>,
     /// Blocks found inside text boxes, placed after the paragraph that holds them (WRD-03).
@@ -174,7 +177,7 @@ impl<'a> Reader<'a> {
             link_depth: 0,
             in_code: false,
             toc_here: false,
-            quote_ids: HashSet::new(),
+            open_quotes: HashSet::new(),
             open_code: None,
             pending: Vec::new(),
         })
@@ -267,20 +270,21 @@ impl<'a> Reader<'a> {
         let name = bookmark.attr("w:name").unwrap_or_default();
         match bookmark.name.as_str() {
             "w:bookmarkStart" if name.starts_with(QUOTE_BOOKMARK) => {
-                self.quote_ids.insert(id.clone());
+                self.open_quotes.insert(id.clone());
                 Some(Item::QuoteStart(id))
             }
             "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
                 self.warn("QUO-02", "a quote inside a list item is not restored");
                 None
             }
-            "w:bookmarkEnd" if self.quote_ids.contains(&id) => Some(Item::QuoteEnd(id)),
+            "w:bookmarkEnd" if self.open_quotes.remove(&id) => Some(Item::QuoteEnd(id)),
             _ => None,
         }
     }
 
-    /// Folds paragraphs into code blocks, lists, quotes and alerts.
-    fn group(&mut self, items: Vec<Item>) -> Vec<Block> {
+    /// Folds paragraphs into code blocks, lists, quotes and alerts. `in_quote` is true for
+    /// the items of a Formwork quote range (QUO-02).
+    fn group(&mut self, items: Vec<Item>, in_quote: bool) -> Vec<Block> {
         let mut blocks = Vec::new();
         let mut items = nest_quotes(items).into_iter().peekable();
         while let Some(item) = items.next() {
@@ -306,7 +310,7 @@ impl<'a> Reader<'a> {
             }
             let mut run = vec![];
             while let Some(Item::Para(next)) =
-                items.next_if(|i| matches!(i, Item::Para(p) if continues(&first, p)))
+                items.next_if(|i| matches!(i, Item::Para(p) if continues(&first, p, in_quote)))
             {
                 run.push(next);
             }
@@ -370,20 +374,16 @@ impl<'a> Reader<'a> {
     fn marked_quote(&mut self, mut items: Vec<Item>) -> Block {
         // The quote indents everything it holds by one step: without it, lists and
         // code read as they do outside a quote.
-        let step = i32::try_from(INDENT_STEP).expect("small indent step");
         for item in &mut items {
             if let Item::Para(para) = item {
-                para.indent = (para.indent - step).max(0);
+                para.indent = (para.indent - STEP).max(0);
             }
         }
-        if items
-            .iter()
-            .any(|i| matches!(i, Item::Para(p) if p.role == Role::Quote && p.indent > 0))
-        {
+        if has_nested_quote(&items) {
             self.warn_nested_quote();
         }
         let content = self
-            .group(items)
+            .group(items, true)
             .into_iter()
             .flat_map(|block| match block {
                 Block::Quote(content) => content,
@@ -507,12 +507,45 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// True when the items of a quote hold a nested quote (QUO-01): a quote paragraph indented
+/// deeper than the quote's own content. Content indents are read after the quote's own step:
+/// a list item at level `n` sits `n + 1` steps in, and its continuation paragraphs at the
+/// same indent as the item.
+fn has_nested_quote(items: &[Item]) -> bool {
+    // Indent of the list item the following paragraphs continue.
+    let mut item_indent = None;
+    items.iter().any(|item| {
+        let Item::Para(p) = item else {
+            item_indent = None;
+            return false;
+        };
+        let quote = p.role == Role::Quote;
+        if let Some(list) = &p.list {
+            let level = i32::try_from(list.level).expect("list levels are capped at MAX_LEVEL");
+            let own = STEP * (level + 1);
+            item_indent = Some(p.indent.max(own));
+            return quote && p.indent > own;
+        }
+        match item_indent {
+            // A nested quote sits deeper than the item, or off the step grid (see `Ctx::indent`).
+            Some(indent) if p.indent > 0 => quote && (p.indent > indent || p.indent % STEP != 0),
+            _ => {
+                item_indent = None;
+                quote && p.indent > 0
+            }
+        }
+    })
+}
+
 /// True when `next` belongs to the same group as `first` (list, code, quote, alert).
 /// A paragraph that starts a bookmarked code block starts a new group (COD-02).
-fn continues(first: &Para, next: &Para) -> bool {
+/// Inside a quote range, an indented quote paragraph continues a list item (QUO-02);
+/// elsewhere it is a quote of its own.
+fn continues(first: &Para, next: &Para, in_quote: bool) -> bool {
     if first.list.is_some() {
-        next.list.is_some()
-            || (next.indent > 0 && matches!(next.role, Role::Body | Role::CodeBlock))
+        let role = matches!(next.role, Role::Body | Role::CodeBlock)
+            || (in_quote && next.role == Role::Quote);
+        next.list.is_some() || (next.indent > 0 && role)
     } else {
         next.list.is_none() && next.role == first.role && !next.code_start
     }

@@ -14,6 +14,7 @@ use super::*;
 use crate::model::{ListItem, ListKind};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 
 // ---- Helpers ----
 
@@ -96,7 +97,7 @@ fn write_into(
 ) -> Output<WrittenBody> {
     let out = write_body(blocks, package, profile, base).unwrap();
     well_formed(&format!(
-        r#"<w:body xmlns:w="{W}">{}</w:body>"#,
+        r#"<w:body xmlns:w="{W}" xmlns:w14="{W14}">{}</w:body>"#,
         out.value.xml
     ));
     out
@@ -508,10 +509,34 @@ fn lst_06_task_items_start_with_a_check_box() {
         ListKind::Bullet,
         vec![task(false, "todo"), task(true, "done")],
     )]);
+    assert_eq!(count(&xml, "<w14:checkbox>"), 2);
     assert!(xml.contains(
-        r#"<w:t xml:space="preserve">☐ </w:t></w:r><w:r><w:t xml:space="preserve">todo</w:t>"#
+        r#"<w14:checked w14:val="0"/><w14:checkedState w14:val="2612" w14:font="MS Gothic"/>"#
     ));
-    assert!(xml.contains(r#"<w:t xml:space="preserve">☑ </w:t>"#));
+    assert!(xml.contains(r#"<w14:checked w14:val="1"/>"#));
+    assert!(xml.contains(r#"</w:sdt><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:t xml:space="preserve">todo</w:t>"#));
+}
+
+#[test]
+fn lst_06_parts_with_check_boxes_declare_w14() {
+    let task = ListItem {
+        task: Some(true),
+        content: vec![para(vec![text("done")])],
+    };
+    let (_, package) = write(&[list(ListKind::Bullet, vec![task])]);
+    let document = part(&package, "word/document.xml");
+    assert!(
+        document.contains(r#"xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#)
+    );
+    assert!(document.contains(r#"mc:Ignorable="w14""#));
+    // Already-declared parts are left alone, and an existing list gains the prefix.
+    let declared = xml::declare_w14(&document);
+    assert_eq!(declared, document);
+    let other = xml::declare_w14(
+        r#"<w:document xmlns:w="x" xmlns:mc="m" mc:Ignorable="w15"><w:body/></w:document>"#,
+    );
+    assert!(other.contains(r#"mc:Ignorable="w15 w14""#) && other.contains("xmlns:w14="));
+    assert_eq!(other.matches("xmlns:mc=").count(), 1);
 }
 
 #[test]
@@ -682,7 +707,7 @@ fn quo_01_nested_quotes_add_indentation() {
     ])]);
     assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:bookmarkStart"#));
     assert!(xml.contains(r#"w:name="_FormworkQuote1"/><w:r><w:t xml:space="preserve">outer"#));
-    assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="1440"/></w:pPr><w:r><w:t xml:space="preserve">inner"#));
+    assert!(xml.contains(r#"<w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="1800"/></w:pPr><w:r><w:t xml:space="preserve">inner"#));
     // Only the top-level quote is bookmarked: nested ones are flattened on the way back.
     assert_eq!(count(&xml, "_FormworkQuote"), 1);
 }
@@ -745,12 +770,13 @@ fn quo_02_a_quote_is_wrapped_in_a_bookmark_around_its_blocks() {
 }
 
 #[test]
-fn quo_02_lists_and_code_in_quotes_keep_their_styles() {
+fn quo_02_lists_in_quotes_take_the_quote_style_and_code_keeps_its_own() {
     let xml = xml_of(&[Block::Quote(vec![
         list(ListKind::Bullet, vec![item(vec![para(vec![text("i")])])]),
         code(None, "c"),
     ])]);
-    assert!(xml.contains(r#"<w:pStyle w:val="ListBullet"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="1440" w:hanging="360"/>"#));
+    // The list paragraphs look like the quote: its style, the list numbering, one more step.
+    assert!(xml.contains(r#"<w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="1440" w:hanging="360"/>"#));
     assert!(xml.contains(r#"<w:pStyle w:val="CodeBlock"/><w:ind w:left="720"/>"#));
 }
 
@@ -778,6 +804,23 @@ fn brk_01_thematic_break_is_a_bordered_paragraph() {
     let styles = part(&package, "word/styles.xml");
     assert!(styles.contains(r#"<w:name w:val="Horizontal Rule"/>"#));
     assert!(styles.contains(r#"<w:pBdr><w:bottom w:val="single""#));
+}
+
+#[test]
+fn brk_01_a_hidden_thematic_break_vanishes() {
+    let mut profile = profile();
+    profile.options.thematic_break = Some(ThematicBreak::Hidden);
+    let mut package = package();
+    let out = write_into(
+        &[Block::ThematicBreak],
+        &mut package,
+        &profile,
+        Path::new("."),
+    );
+    assert_eq!(
+        out.value.xml,
+        r#"<w:p><w:pPr><w:pStyle w:val="HorizontalRule"/><w:rPr><w:vanish/></w:rPr></w:pPr></w:p>"#
+    );
 }
 
 #[test]
