@@ -77,6 +77,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | COD-08 | → | Indented code blocks (4 spaces). | Read them. Emit fenced. |
 | COD-09 | → | A short block split across two pages. | "Keep with next" under N lines (option). |
 | COD-10 | → | The monospace font is missing on the reader's machine. | Profile font with fallback: Consolas, Menlo, DejaVu Sans Mono. |
+| COD-11 | → | Unknown `code_theme` in the profile. | Default theme + warning. |
 
 ## TBL · Tables
 
@@ -128,7 +129,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | IMG-01 | → | Paths with spaces, accents, `%20`, Windows `\`. | Percent-decode, normalize separators, Unicode NFC. Emit `<path with spaces.png>`. |
 | IMG-02 | ⇄ | Markdown has no image size. | Native size, capped to text width. Size changes made in Word are dropped. |
 | IMG-03 | ← | Floating or wrapped images. | Become inline images. |
-| IMG-04 | → | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. Others → PNG. |
+| IMG-04 | → | SVG, WebP, AVIF, TIFF. | SVG + PNG fallback. WebP, TIFF → PNG. AVIF → alt text + warning. |
 | IMG-05 | ⇄ | Alt text and title. | ↔ `docPr` `descr` and `title`. |
 | IMG-06 | ← | Template images (logo, cover, headers). | Never extracted. |
 | IMG-07 | → | Same image used twice. | Embed once (by hash). |
