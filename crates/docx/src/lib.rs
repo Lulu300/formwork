@@ -38,7 +38,6 @@ pub struct ImageFile {
 /// `base_dir` resolves relative image paths (SPEC §9). `values` are explicit field
 /// values (`--set`, app form, MCP argument) that win over the front matter.
 /// Returns the DOCX bytes.
-#[expect(unused_variables, reason = "stub until WP-08")]
 pub fn markdown_to_docx(
     markdown: &str,
     base_dir: &Path,
@@ -46,7 +45,14 @@ pub fn markdown_to_docx(
     values: &[(String, String)],
     allow_missing: bool,
 ) -> Result<Output<Vec<u8>>, Error> {
-    todo!()
+    template::convert::markdown_to_docx(
+        markdown,
+        base_dir,
+        profile,
+        values,
+        allow_missing,
+        std::time::SystemTime::now(),
+    )
 }
 
 /// Converts a DOCX to Markdown and images (SPEC §8, `formwork convert`).
@@ -111,9 +117,8 @@ pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
 ///
 /// Returns the proposed mapping as a profile whose `id`, `name` and `template`
 /// are empty, for the caller to fill.
-#[expect(unused_variables, reason = "stub until WP-08")]
 pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
-    todo!()
+    template::inspect::inspect(template)
 }
 
 /// Lints Markdown against the pitfalls without producing output (`formwork check`).

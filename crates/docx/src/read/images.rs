@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use formwork_core::metadata::ImageEntry;
-use sha2::{Digest, Sha256};
 
 use crate::ImageFile;
+use crate::package::sha256_hex;
 
 /// Decides the Markdown path of each image and which files must be written.
 pub struct ImagePlacer {
@@ -46,7 +46,7 @@ impl ImagePlacer {
         if let Some(src) = self.placed.get(part) {
             return src.clone();
         }
-        let hash = hex(&Sha256::digest(data));
+        let hash = sha256_hex(data);
         let wanted = self.wanted_path(part, &hash);
         let path = self.settle(wanted, &hash, data);
         let src = path
@@ -130,8 +130,4 @@ fn suffixed(path: &Path, n: u32) -> PathBuf {
         None => format!("{stem}-{n}"),
     };
     path.with_file_name(name)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

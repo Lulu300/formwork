@@ -6,7 +6,6 @@ use std::path::Path;
 use formwork_core::metadata::{Bookmark, ImageEntry};
 use formwork_core::profile::{Body, BodyStart, Options};
 use formwork_core::{EmbeddedMetadata, Output, Profile};
-use sha2::{Digest, Sha256};
 
 use super::{ImagePlacer, read_body};
 use crate::emit_markdown;
@@ -924,10 +923,7 @@ fn footnotes_are_read_at_their_reference() {
 // ---- Image placement (SPEC §9) ----
 
 fn hash(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::package::sha256_hex(data)
 }
 
 #[test]
@@ -1072,4 +1068,57 @@ fn docx_to_markdown_restores_front_matter_languages_and_image_paths() {
     )
     .unwrap();
     assert!(again.value.images.is_empty());
+}
+
+// ---- Round trip ----
+
+#[test]
+fn markdown_to_docx_and_back_keeps_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("cat.png"), tiny_png()).unwrap();
+    let markdown = "---\ntitle: Round trip\n---\n\n# Intro\n\nSome **bold** and *italic* text with a [link](https://example.org/x) and a note.[^1]\n\n- one\n  - nested\n- two\n\n1. first\n2. second\n\n| A | B |\n|---|--:|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n\n![A cat](cat.png \"Cat\")\n\n## Details\n\nSee [intro](#intro).\n\n[^1]: The note.\n";
+    let mut profile = profile();
+    profile.body.start = BodyStart::ReplaceAll;
+    let template = with_document("<w:p><w:r><w:t>placeholder</w:t></w:r></w:p>")
+        .save()
+        .unwrap();
+    let package = formwork_core::ProfilePackage {
+        profile: profile.clone(),
+        template,
+    };
+    let written = crate::markdown_to_docx(markdown, dir.path(), &package, &[], false).unwrap();
+    let back =
+        crate::docx_to_markdown(&written.value, &profile, &dir.path().join("back.md")).unwrap();
+
+    let model = |md: &str| {
+        let body = formwork_core::front_matter::parse(md)
+            .unwrap()
+            .value
+            .1
+            .to_owned();
+        crate::parse_markdown(&body).value
+    };
+    assert_eq!(
+        model(&back.value.markdown),
+        model(markdown),
+        "{}",
+        back.value.markdown
+    );
+    assert!(
+        back.value
+            .markdown
+            .starts_with("---\ntitle: Round trip\n---\n")
+    );
+    // The image comes back under its original relative path and is already on disk.
+    assert!(back.value.markdown.contains("![A cat](cat.png \"Cat\")"));
+    assert!(back.value.images.is_empty());
+}
+
+/// A valid 1x1 PNG.
+fn tiny_png() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::DynamicImage::new_rgb8(1, 1)
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .unwrap();
+    bytes
 }
