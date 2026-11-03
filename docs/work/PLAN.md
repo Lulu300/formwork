@@ -22,7 +22,7 @@ Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktre
 | 1 | WP-04 | Document model → canonical Markdown (escaping, re-parse check) | 00 | Opus |
 | 1 | WP-05 | DOCX package layer: zip parts, relationships, embedded metadata part, styles by built-in name, numbering | 00 | Sonnet |
 | 1 | WP-06 | Fixture corpus: one fixture per feature and per pitfall ID | 00 | Sonnet |
-| 2 | WP-07 | Document model → DOCX body | 03, 05 | Sonnet |
+| 2 | WP-07 | Document model → DOCX body | 03, 05 | Opus |
 | 2 | WP-08 | Template inspection and filling: placeholders, choices, version table, TOC, properties | 01, 02, 05 | Opus |
 | 2 | WP-09 | DOCX → document model: styles, runs, tracked changes, images | 05 | Sonnet |
 | 3 | WP-10 | CLI | 07, 08, 09 | Sonnet |
@@ -50,8 +50,8 @@ WP-00 owns the contracts: public types and signatures. Later WPs implement the b
 | `docx::markdown`, `docx::parse_markdown`, `docx::check` | Markdown → model, lint | WP-03 |
 | `docx::emit`, `docx::emit_markdown` | Model → canonical Markdown | WP-04 |
 | `docx::package`, `docx::read_metadata` | Zip parts, relationships, metadata part, styles, numbering | WP-05 |
-| `docx::write` | Model → DOCX body | WP-07 |
-| `docx::template`, `docx::inspect`, `docx::markdown_to_docx` | Template inspection and filling, MD → DOCX pipeline | WP-08 |
+| `docx::write` (`write_body`, `toc_entries_xml`) | Model → DOCX body, TOC entries | WP-07 |
+| `docx::template` (`body_range`, `BODY_BOOKMARK`), `docx::inspect`, `docx::markdown_to_docx` | Template inspection and filling, body location, MD → DOCX pipeline | WP-08 |
 | `docx::read`, `docx::docx_to_markdown` | DOCX → model, DOCX → MD pipeline | WP-09 |
 | `crates/docx/tests/common` | Fixture harness | WP-00 |
 | `tests/fixtures/` | Fixture corpus | WP-06 |
@@ -112,7 +112,7 @@ Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At m
 
 | Model | Used for |
 |---|---|
-| Opus | WP-00, WP-04, WP-08, WP-14, their verifiers, phase gate reviews |
+| Opus | WP-00, WP-04, WP-07, WP-08, WP-14, their verifiers, phase gate reviews |
 | Sonnet | All other WPs and their verifiers |
 | Haiku | Boilerplate, first drafts of docs |
 
