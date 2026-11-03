@@ -15,11 +15,11 @@ pub(crate) struct Located<'a> {
     pub samples: Vec<&'a Element>,
 }
 
-/// The first row, in any table, whose cell texts `is_header` accepts.
+/// The first row, in any table, that `is_header` accepts given the row and its cell texts.
 pub(crate) fn locate<'a>(
     root: &'a Element,
     xml: &str,
-    is_header: impl Fn(&[String]) -> bool,
+    is_header: impl Fn(&Element, &[String]) -> bool,
 ) -> Option<Located<'a>> {
     root.descendants()
         .into_iter()
@@ -28,7 +28,7 @@ pub(crate) fn locate<'a>(
             let rows: Vec<&Element> = table.children_named("w:tr").collect();
             let at = rows
                 .iter()
-                .position(|row| is_header(&cell_texts(row, xml)))?;
+                .position(|row| is_header(row, &cell_texts(row, xml)))?;
             Some(Located {
                 header: rows[at],
                 samples: rows[at + 1..].to_vec(),
@@ -63,7 +63,7 @@ pub(crate) fn fill(
         .iter()
         .map(|h| h.trim().to_lowercase())
         .collect();
-    let header_matches = |cells: &[String]| {
+    let header_matches = |_: &Element, cells: &[String]| {
         cells.len() == wanted.len()
             && cells
                 .iter()

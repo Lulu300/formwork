@@ -71,11 +71,12 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         ));
         BodyStart::ReplaceAll
     };
-    skipped.push(body_range(&main_xml, profile.body.start)?);
-    if let Some((table, samples)) = detect_version_table(&main, &main_xml) {
+    let body_part = body_range(&main_xml, profile.body.start)?;
+    if let Some((table, samples)) = detect_version_table(&main, &main_xml, &body_part) {
         profile.version_table = Some(table);
         skipped.push(samples);
     }
+    skipped.push(body_part);
 
     let mut texts = Vec::new();
     for (index, part) in parts.iter().enumerate() {
@@ -370,10 +371,17 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
     }
 }
 
-/// Step 5: the version table, from a header row in English or French (TPL-07). Returns
+/// Step 5: the version table, from a header row in English or French outside the replaced
+/// `body` (TPL-07). Returns
 /// the table settings and the span of its sample rows.
-fn detect_version_table(root: &Element, xml: &str) -> Option<(VersionTable, Range<usize>)> {
-    let found = version_table::locate(root, xml, |cells| columns_of(cells).is_some())?;
+fn detect_version_table(
+    root: &Element,
+    xml: &str,
+    body: &Range<usize>,
+) -> Option<(VersionTable, Range<usize>)> {
+    let found = version_table::locate(root, xml, |row, cells| {
+        !body.contains(&row.span.start) && columns_of(cells).is_some()
+    })?;
     let header = version_table::cell_texts(found.header, xml);
     let columns = columns_of(&header)?;
     let samples: Vec<Vec<String>> = found

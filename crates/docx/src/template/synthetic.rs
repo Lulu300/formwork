@@ -518,6 +518,7 @@ fn inspect_skips_the_whole_body_for_replace_all() {
     assert_eq!(output.warnings[0].id, "TPL-09");
     let keys: Vec<&str> = output.value.fields.keys().map(String::as_str).collect();
     assert_eq!(keys, ["date", "date-2"], "only header fields remain");
+    assert_eq!(output.value.version_table, None);
 }
 
 #[test]
