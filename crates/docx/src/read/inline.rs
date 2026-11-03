@@ -6,7 +6,7 @@ use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader};
 use crate::model::{Block, Inline, ListKind, push_inline};
-use crate::write::CODE_BOOKMARK;
+use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
 
 const ITALIC: u8 = 1;
 const BOLD: u8 = 2;
@@ -377,7 +377,8 @@ impl Reader<'_> {
             .and_then(|n| n.child_val("w:ilvl"))
             .and_then(|v| v.parse().ok())
             .or(style.map(|s| s.1))
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .min(u32::from(MAX_LEVEL));
         let by_role = match role {
             Role::ListNumber => Some(ListKind::Ordered { start: 1 }),
             Role::ListBullet => Some(ListKind::Bullet),

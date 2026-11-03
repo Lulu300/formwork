@@ -11,7 +11,7 @@ const NUMBERING_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 const W_NAMESPACE: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /// Deepest list level Word supports, 0-based (LST-03).
-pub(super) const MAX_LEVEL: u8 = 8;
+pub(crate) const MAX_LEVEL: u8 = 8;
 
 /// Abstract numbering ids chosen so far, per list kind.
 #[derive(Debug, Default)]

@@ -487,6 +487,19 @@ fn quo_02_quote_paragraphs_with_numbering_are_list_items_of_the_quote() {
     assert_eq!(md(&body), "> text\n>\n> - a\n> - b\n");
     // Outside a quote range, the paragraph stays a quote paragraph.
     assert_eq!(md(&item("a", "")), "> a\n");
+
+    // A level beyond Word's last one reads as the last one (LST-03).
+    let deep = item("a", "").replace(r#"w:ilvl w:val="0""#, r#"w:ilvl w:val="3000000""#);
+    let body = [
+        ps(
+            "Quote",
+            &[mark_start(1, "_FormworkQuote1"), r("text")].concat(),
+        ),
+        deep,
+        p(&mark_end(1)),
+    ]
+    .concat();
+    assert_eq!(md(&body), "> text\n>\n> - a\n");
 }
 
 #[test]

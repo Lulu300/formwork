@@ -20,7 +20,8 @@ use quick_xml::escape::unescape;
 use syntect::highlighting::Theme;
 
 use self::image::{Drawing, EMU_PER_TWIP};
-use self::numbering::{MAX_LEVEL, Numbering};
+pub(crate) use self::numbering::MAX_LEVEL;
+use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
 use self::styles::{StyleKey, Styles};
 use self::xml::{
