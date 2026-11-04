@@ -1,6 +1,6 @@
 # Formwork — Specification
 
-Status: draft 0.2 · 2026-10-29 · License: MIT OR Apache-2.0
+Status: draft 0.3 (V2 scope) · 2026-11-04 · License: MIT OR Apache-2.0
 Related: [docs/PITFALLS.md](docs/PITFALLS.md) (Markdown ⇄ Word traps and the rule for each)
 
 ---
@@ -38,9 +38,21 @@ All three call the same core library and offer the same features, unless noted o
 
 | | Content |
 |---|---|
-| **V1** | CommonMark + GFM ⇄ DOCX · GitHub alerts (callouts) · multiple profiles, created from a company template (`inspect`, `profile new`), shared as `.formwork-profile` files (import, export) · template injection (cover page, fields, version table) · version history (`version bump`) · TOC · syntax highlighting · embedded metadata · images · footnotes · `check` lint · CLI + MCP server (8 tools) · app with the Convert screen and profile import |
-| **V2** | App screens for profiles (list, new, mapping, export) and settings · PDF (Word, LibreOffice) · review file (comments, tracked changes) · source reuse |
+| **V1** | CommonMark + GFM ⇄ DOCX · GitHub alerts (callouts) · multiple profiles, created from a company template (`inspect`, `profile new`), shared as `.formwork-profile` files (import, export) · template injection (cover page, fields, version table) · version history (`version bump`) · TOC · syntax highlighting · embedded metadata · images · footnotes · `check` lint · CLI + MCP server (8 tools) · app with the Convert screen and profile import · macOS installer (released 2026-11-04) |
+| **V2** | App screens for profiles (list, new, mapping, export, remove) and settings · engine messages in French in the app · PDF (Word, LibreOffice) · review file (comments, tracked changes) · source reuse · field values edited in Word read back · body start at the first heading · merged table cells both ways · content controls keep their data binding · heading chain through profile style mappings · OOXML schema check in CI · installers for Windows and Linux |
 | **V3** | Math (LaTeX → native Word equations) · Mermaid diagrams · built-in PDF engine (Typst) |
+
+The app's visual design comes in V2 or V3, once the user's design is ready. It covers the empty window shown for a few seconds at launch.
+
+**Installers.** Each one installs the app and the CLI. None is signed, so each OS warns at first opening; the README says how to proceed.
+
+| OS | Installer | Since |
+|---|---|---|
+| macOS 11+ (Apple Silicon, Intel) | `Formwork-<version>-macos-universal.pkg`: `/Applications/Formwork.app`, `/usr/local/bin/formwork` | V1 |
+| Windows 10+ (x64) | `Formwork-<version>-windows-x64-setup.exe`, per-user install; puts `formwork` on the user `PATH` | V2 |
+| Linux (x64) | `formwork_<version>_amd64.deb`: the app and `/usr/bin/formwork`. Also `formwork-<version>-linux-x64.tar.gz`, the CLI alone | V2 |
+
+CI builds and checks each installer on its OS: the Mac, Linux and Windows Forgejo runners.
 
 ## 5. Architecture
 
@@ -161,13 +173,14 @@ Field keys: `source` reads another front matter key (default: the field key). `f
 |---|---|
 | `marker` | At a content control tagged `formwork:body`, or a paragraph `{{body}}` |
 | `after-toc` | After the template TOC. Sample content from there to the end is removed |
+| `first-heading` (V2) | At the first `Heading 1` paragraph (built-in name or profile mapping). Sample content from there to the end is removed |
 | `replace-all` | Replaces the whole template body. Only styles, headers and footers are kept |
 
 **Profile store.** A package is found by its file name, `<id>.formwork-profile`. `list` skips a package whose file name differs from the `id` in its `profile.yaml`, like a corrupt file, with a PRF-01 warning naming the file. So `list` and `load` always agree.
 
 Everything outside the body (cover page, info tables, signatures, version table, TOC) is kept.
 
-**Other template content:** custom XML parts from other tools (SharePoint content types) are kept untouched. Document properties that hold the template author's identity are reset from the front matter.
+**Other template content:** custom XML parts from other tools (SharePoint content types) are kept untouched, except for one case (V2): a `cc:` control bound to a node of such a part keeps its binding, and Formwork writes the value into that node too, so Word shows the same value in the control and in the document properties. Document properties that hold the template author's identity are reset from the front matter.
 
 **Default profile.** Formwork ships a blank A4 template in `profiles/default/` (`template.docx` and `profile.yaml`), built into the binary as the profile `default`; an installed profile with that id replaces it. A code generator (`crates/docx/tests/default_profile.rs`) writes both files. The cover holds content controls tagged `title`, `subtitle`, `author`, `date`, `version` and `status`; the title also shows in the header. A version table (`Version | Date | Author | Changes`) and a `Table of Contents` content control (`\o "1-3"`) follow, then the body marker `formwork:body`. Every style role is defined natively, with numbered headings. Users open the template in Word, apply their colors and fonts, and save it as a new profile.
 
@@ -220,7 +233,12 @@ If the part is missing (plain Word file, or a file saved by LibreOffice or Googl
 
 ### 6.4 Review file (V2)
 
-DOCX → MD writes `<name>.review.md` next to the Markdown when the DOCX contains comments or tracked changes. Tracked changes are accepted in the Markdown, and the review file keeps a record of them. Agents can read this file and act on it.
+DOCX → MD writes `<name>.review.md` next to the Markdown when the DOCX contains comments or tracked changes, and no review file otherwise. Tracked changes are accepted in the Markdown, and the review file keeps a record of them. Agents can read this file and act on it.
+
+- Comments come with their author, date, the text they are anchored to, and their replies. A resolved comment is marked `(resolved)`.
+- The review file follows the output rules of §12: an existing one is replaced only with `--force`.
+- The CLI prints its path, the MCP `convert_docx` result returns it as `review`, and the app shows it with the outputs.
+- Comments are not written back into the Markdown, and the next MD → DOCX does not recreate them.
 
 ```markdown
 ---
@@ -255,6 +273,7 @@ Please add the SLA figures here.
 | Blockquote | Quote | `Quote` |
 | Alert `> [!NOTE]` | Paragraphs with border and shading, first line is the type label | `Callout Note`… |
 | Table | Table, repeated header row, alignment | template table style |
+| HTML `<table>` with `rowspan` / `colspan` (V2) | Table with merged cells | template table style |
 | Link / `#anchor` | Hyperlink / internal bookmark | `Hyperlink` |
 | Image | Inline picture | — |
 | Footnote | Word footnote | `Footnote Text` |
@@ -268,7 +287,7 @@ Please add the SLA figures here.
 
 Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
 
-**Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04).
+**Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain; V2 also follows the heading styles a profile maps), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04).
 
 **Page break after the TOC.** Unless `page_break_after_toc` is `false`, the body starts on a new page after the template TOC or a body TOC, without doubling a break already there (TPL-18).
 
@@ -285,6 +304,15 @@ Rules:
 - Kept: everything in §7 plus underline, sub and superscript (as HTML tags). A task is read from its checkbox control, or from a ☐ / ☑ glyph at item start in older documents. A list inside a quote is a quote-style paragraph with numbering.
 - Dropped with a warning: custom colors, fonts, sizes, highlight, section breaks, floating layout, text box styling.
 - Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below.
+- A Word table with merged cells becomes an HTML `<table>` with `rowspan` / `colspan` (V2).
+
+**Source reuse (V2).** With embedded metadata, each block read from Word is compared with the source blocks, aligned in order, so inserted, deleted and moved blocks do not shift the others. A block whose document model equals that of a source block is written as its original Markdown text, byte for byte. Equality is on the model, so a change of Markdown style alone (`*` → `-`) never counts as an edit. Plain mode has no source and gives canonical Markdown.
+
+**Field values edited in Word (V2).** Each mapped field is read back from the document:
+- `cc:`, `prop:` and `choice:` targets are read directly;
+- a `text:` target is read from the paragraph or cell its placeholder sat in, found by the template text around it. When that text changed too, the field is not read back, and a warning says so.
+
+A value that differs from the embedded one wins: it goes to the front matter, with a warning naming the field and both values. A date is parsed back with the field's `format`. The version table is not read back: `history` stays as embedded.
 
 **Canonical Markdown output:** ATX headings · `-` bullets · `1.` ordered · `*italic*` · `**bold**` · `~~strike~~` · fenced ` ``` ` code · pipe tables · one line per paragraph · `\` for hard breaks · one blank line between blocks · UTF-8 without BOM · LF line endings.
 
@@ -319,7 +347,7 @@ Rules:
 3. Placeholder text: `{{key}}`, `[Text in brackets]`, `XXX`, `TITRE`/`TITLE`, `x.yz`, `JJ/MM/AAAA`, `MM/AA`, `Prénom NOM`, in body, headers and footers. A name placeholder includes a following `et rôle`, `et fonction`, `et titre`, `and role`, `and title` or `and position`. The key comes from the label on the same line, else the cell on the left. A placeholder that fills its table cell takes the cell above it in the same grid column instead, when that cell has text, does not span the table, and its row has no placeholder (signature columns). A name without a label gets the key `name`
 4. Checkbox groups: `[ ]` / `[X]` or checkbox content controls next to a label
 5. Version table: a header row that looks like version / date / author / changes, in English or French, alone or inside a larger table. Sample rows below it give the row formatting and are removed
-6. Body start: a body marker, else the TOC, else (later) the first heading. Today a template with neither is proposed `replace-all`
+6. Body start: a body marker, else the TOC, else the first `Heading 1` paragraph (V2). A template with none of them is proposed `replace-all`
 7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
 
 **Keys** come from the tag, property name or label: lower-case ASCII words joined with `-`, accents removed. French elided articles are dropped (`d'`, `l'`, `qu'`, `n'`, `s'`, `c'`, `j'`, `m'`, `t'`, straight or curly apostrophe), and a parenthesised plural joins its word (`Approbateur(s)` → `approbateurs`). Stop words are trimmed at the start and the end only (`le la les l de du des d un une et est sont the a an of and is are`): `Date d'applicabilité` → `date-applicabilite`, `est la propriété d'` → `propriete`, `Propriétaire du document` stays `proprietaire-du-document`. A label made only of stop words keeps them all. Known labels map to reserved keys (`Titre` → `title`). Two fields with the same key become `key`, `key-2`…, both reading `key`. Profile ids use the same rules.
@@ -347,25 +375,36 @@ Engine chain with `pdf_engine: auto`. The first available engine is used:
 
 The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports, then closes without saving. The output always states which engine was used.
 
+- **Inputs.** A Markdown file goes through DOCX first. The DOCX is kept only when it is also asked for (`--to docx,pdf`); otherwise it is a temporary file. A DOCX input converts directly.
+- **Engine choice.** `--pdf-engine` (in the app: the Settings value; in MCP: `pdf_engine`), else the document's `formwork: pdf_engine`, else the profile option, else `auto`. A named engine that is not available is an error. With `auto` and no engine, the error names the engines Formwork looks for and how to install LibreOffice.
+- **Finding the engines.** Word: the Word app on macOS (scripted with JXA through `osascript`), Word through COM on Windows. LibreOffice: `soffice` on `PATH`, the default install folder of each OS, or `$SOFFICE`.
+- **macOS.** Word is sandboxed. Formwork copies the DOCX into Word's container, exports there and moves the PDF to its output. The first run triggers the macOS prompt that lets the calling app (Terminal, Formwork…) control Word. A refusal is an error that says where to allow it.
+- **Limits.** One conversion at a time per engine. Each run has a timeout (120 s), after which the engine is stopped and the conversion fails. Word engine runs never leave a document open or a Word dialog waiting.
+- PDF is out of the 2 s speed target (§15).
+
 ## 12. CLI
 
 ```
-formwork convert <file> [-o <out>] [--to docx|md] [--profile <id>]
+formwork convert <file> [-o <out>] [--to docx|md|pdf[,…]] [--pdf-engine <engine>] [--profile <id>]
                        [--set key=value]... [--allow-missing] [--write-back] [--force] [--json]
 formwork check <file.md>                      # lint against PITFALLS, no output file
 formwork inspect <template.docx>              # detected fields, as proposed profile.yaml
 formwork version bump <file.md> -m "<changes>" [--major] [--author <name>]
-formwork profile list | show <id> | import <file> [--force]
+formwork profile list | show <id> | import <file> [--force] | remove <id>
 formwork profile new --from <template> [--id <id>] [--name <name>] [--force]
 formwork profile export <id> [-o <file>] [--force]
 formwork mcp                                  # start MCP server on stdio
 ```
 
-- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. PDF comes in V2: `--to pdf` fails.
+- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). With several outputs, `-o` names the DOCX, and the PDF takes the same name with `.pdf`.
+- **Profile names.** `profile new` takes the name from `--name`, else from the template file name. Replacing the built-in `default` without `--name` keeps the name `Default` (V2).
+- **Templates without styles** (no `styles.xml` part) get a styles part made of the Formwork defaults, at `profile new` and at conversion, with a warning (V2). In V1 the conversion failed.
+- `profile remove <id>` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed (V2).
 - **Profile.** `--profile`, else the Markdown front matter `profile`, else the profile id embedded in the DOCX, else `default`. A DOCX whose profile is not installed is read with `default` + warning (WRD-09).
 - **Output.** Next to the input by default. A DOCX is named by the profile `output_name` (`{key}` filled from the front matter and `--set`; characters invalid in file names become `_`), else after the input. A pattern key without a value falls back to the input name + warning (PRF-02). Markdown is named after the input.
 - Existing output files require `--force`; the error says so. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
 - `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
+- DOCX → MD also writes `<name>.review.md` when the DOCX has comments or tracked changes (§6.4).
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
 - **Profile store.** Installed profiles live in `$FORMWORK_HOME/profiles` when `FORMWORK_HOME` is set, else in `profiles/` of the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). `profile new` and `profile import` refuse to replace an installed profile with the same id unless `--force` is set. The built-in `default` can always be overridden.
@@ -385,6 +424,11 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
 | `save_profile` | `template`, `id`, `name`, `mapping?`, `force?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal. An installed profile with the same id is replaced only with `force` |
 | `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` + warnings |
+| `remove_profile` (V2) | `id` | Same as CLI `profile remove` |
+
+V2 changes to the V1 tools:
+- `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?`, and returns every output written.
+- `convert_docx` takes `formats?` (`["md"]` by default, or `["pdf"]`), and returns the `review` file when one is written.
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 
@@ -408,13 +452,25 @@ Light and dark themes follow the OS. The UI is in English and French and follows
 - **Errors.** An existing output or profile, and a request that cannot run, are explained in the UI language. Engine messages and warnings stay in English with their ID.
 - **Result.** The output path with "Open" and "Show in folder" (limited to the input and the outputs of the last conversion), and the warnings as `ID: message`.
 
-The Profiles and Settings screens, and PDF, come in V2.
+**V2** adds the Profiles and Settings screens, PDF, and French engine messages, in the look of the Convert screen. The visual design comes later (§4).
+- **Convert.** The outputs are check boxes: DOCX and PDF for a Markdown file, Markdown and PDF for a Word file. The result lists every output, and the review file when there is one.
+- **Profiles.** The installed profiles and the built-in `default`, each with its name, id and field count.
+  - New from the blank template, or from a company template: inspect, then the mapping screen.
+  - The mapping screen lists the detected fields: key, target, required / optional / disabled, format, default. The user edits them and saves the profile. The same screen edits an installed profile.
+  - Open the template in Word, export to a `.formwork-profile` file, import, and remove (after a confirmation).
+- **Settings**, stored in `settings.json` in the Formwork config folder (§12). They apply to the app only, and the CLI and MCP never read them:
+  - default profile, used when the document names none;
+  - PDF engine (`auto`, Word, LibreOffice), with the engines found on this computer;
+  - default output folder: next to the input, or a chosen folder;
+  - UI language: system, English or French.
+- **French engine messages.** Each warning and engine error has a message per language, chosen by its ID, with the same values filled in. The app shows them in the UI language, with the ID. The CLI and MCP stay in English.
 
 ## 15. Quality
 
 - **Fixture corpus:** one Markdown file per feature, plus one per pitfall ID in PITFALLS.md.
 - **Round-trip test:** MD → DOCX → MD, compare normalized ASTs. Must pass for every fixture.
-- **DOCX validity:** every fixture, converted with the default profile, and the synthetic test templates open in LibreOffice headless in CI (`scripts/libreoffice-check.sh`). Manual check in Word before each release. OOXML schema check against the XSDs: later.
+- **DOCX validity:** every fixture, converted with the default profile, and the synthetic test templates open in LibreOffice headless in CI (`scripts/libreoffice-check.sh`). Manual check in Word before each release. V2: CI also validates the XML parts of those files against the ECMA-376 Transitional schemas. Markup that Word marks as ignorable (`mc:Ignorable`, such as `w14`) is removed before validation.
+- **Platforms (V2):** the tests run on macOS, Linux and Windows in CI. The PDF engines are tested where they exist: Word on the Mac and Windows runners when it is installed, LibreOffice on all three.
 - **Real-world DOCX:** anonymized files in `samples/` (local only) for DOCX → MD, run by `scripts/samples-check.sh`.
 - **Reference:** Pandoc output compared on the same fixtures (dev only).
 - **Targets:**

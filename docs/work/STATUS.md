@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **5 — complete: V1 released** (tag `v1.0.0` on 0ea9c82, Forgejo release https://<forgejo-host>/Lulu300/formwork/releases/tag/v1.0.0 with the package from macOS run 1532 and its SHA-256; Linux run 1531 green). Gate approved by the user (CI-built package from run 1527 installed on the user's Mac: app converts MD → DOCX following the template and back). WP-16 and WP-17 merged with verifier PASS; Linux run 1526 and macOS run 1527 (macos and package jobs) green on 36cfb10. Note from the gate: the app shows an empty window for a few seconds on first launch; the user chose to handle it in the later design phase (listed as a known limitation). The user approved the icon and the publication. Phase 4 results: docs/work/WP-14-results.md.
+Current phase: **6 — V2 foundations, ready.** V1 released as 1.0.0 on 2026-11-04 (tag `v1.0.0`, Forgejo release with the macOS package). V2 scope in SPEC draft 0.3 (§4), approved by the user; phases 6–10 in PLAN.md. Phase 6 briefs written: wave 1 WP-18 and WP-19, wave 2 WP-20 and WP-21. Windows runner: label `windows`, Node installed, no Word yet (licenses later).
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -35,3 +35,7 @@ Current phase: **5 — complete: V1 released** (tag `v1.0.0` on 0ea9c82, Forgejo
 | WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |
 | WP-16 | done | merged | Verifier PASS round 1: README (install, quick start, company template, MCP, uninstall), docs/GUIDE.md, CHANGELOG.md (1.0.0 unreleased), SPEC §4 rows. Backlog: a template without `styles.xml` is accepted by `profile new` then fails convert; `profile new --id default` takes the file name as profile name |
 | WP-17 | done | merged | Verifier PASS round 1, plus a CI fix (upload-artifact v3; v4 is unsupported on Forgejo): version 1.0.0 from the workspace only, Formwork icon, `scripts/package-macos.sh` (universal unsigned `.pkg`, ad hoc signed, `._*` AppleDouble entries stripped), dispatch-only `package` job (run 1520 green, artifact kept), docs/RELEASE.md. Icon to approve at the gate. Gate defect fixed by the coordinator (fix/pkg-modes): the CI runner's umask 077 made installed files root-only, so Finder could not open the app; payload modes are now normalized and checked |
+| WP-18 | ready | — | Windows CI job and cross-platform fixes (wave 1) |
+| WP-19 | ready | — | Message catalog, English and French (wave 1) |
+| WP-20 | ready | — | Template and profile items (wave 2, after WP-19) |
+| WP-21 | ready | — | Merged cells both ways, OOXML schema check (wave 2, after WP-18 and WP-19) |

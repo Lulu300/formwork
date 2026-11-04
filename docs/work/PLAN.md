@@ -1,6 +1,6 @@
 # Development plan
 
-Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
+Scope: V1 (phases 0–5, released as 1.0.0) and V2 (phases 6–10), as in SPEC §4. One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
 
 ## Roles
 
@@ -33,11 +33,21 @@ Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktre
 | 4 | WP-15 | Internal API cleanup from the phase 3 gate review | all | Sonnet |
 | 5 | WP-16 | User documentation: README, guide, changelog | 14, 15 | Sonnet |
 | 5 | WP-17 | Version 1.0.0, icon, universal macOS `.pkg` (app + CLI), package CI job, release checklist | 14, 15 | Opus |
+| 6 | WP-18 | Windows CI job and cross-platform fixes | V1 | Opus |
+| 6 | WP-19 | Message catalog: warnings and errors by key, English and French | V1 | Opus |
+| 6 | WP-20 | Template and profile items: first-heading body start, bound content controls, heading chain through mappings, templates without styles, `profile remove`, `default` name | 19 | Sonnet |
+| 6 | WP-21 | Merged table cells both ways, OOXML schema check in CI | 18, 19 | Opus |
+| 7 | — | Word round trip: source reuse, field values read back, review file | 6 | — |
+| 8 | — | PDF engines (Word on macOS and Windows, LibreOffice) through CLI, MCP and app | 6 | — |
+| 9 | — | App Profiles and Settings screens, French engine messages, Convert outputs | 7, 8 | — |
+| 10 | — | Windows and Linux installers, V2 validation, release 2.0.0 | 9 | — |
 
 Phase 4 runs WP-14 and WP-15 in parallel: WP-14 owns CI, scripts and examples, WP-15 owns the crate sources.
 
 Phase 5 runs WP-16 and WP-17 in parallel: WP-16 owns the user docs, WP-17 the version, icon, packaging and CI. The phase gate is the user installing the package on their Mac. Then the coordinator tags `v1.0.0` and publishes the Forgejo release, after the user confirms.
 
+
+Phase 6 runs in two waves: WP-18 and WP-19 in parallel, then WP-20 and WP-21 in parallel. WP-19 changes how every warning is built, so WP-20 and WP-21 add their warnings through the catalog. Briefs for phases 7–10 are written at the end of the previous phase.
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
 WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Markdown). That settles the inline formatting pitfalls in phase 1.
@@ -122,7 +132,7 @@ Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At m
 
 | Model | Used for |
 |---|---|
-| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, WP-17, their verifiers, phase gate reviews |
+| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, WP-17, WP-18, WP-19, WP-21, their verifiers, phase gate reviews |
 | Sonnet | All other WPs and their verifiers |
 | Haiku | Boilerplate, first drafts of docs |
 
@@ -132,7 +142,8 @@ Forgejo Actions, `.forgejo/workflows/ci.yml` (set up in WP-00).
 
 | Job | Runner | Runs |
 |---|---|---|
-| linux | Always-on Linux runner | fmt, clippy, test |
-| macos | The user's Mac, started on demand | test |
+| linux | Always-on Linux runner | fmt, clippy, test, perf, LibreOffice check; `msrv` job: `cargo +1.89 check` |
+| macos | The user's Mac, started on demand (label `macos-arm64`) | test, app checks; `package` job: the macOS installer |
+| windows | Windows VM on the home server (label `windows`), Node installed, no Word yet | test (from WP-18) |
 
-Windows is deferred until the repo is public on GitHub (GitHub Actions has Windows runners).
+The Linux and Windows runners are global Forgejo runners; the Mac runner is the user's laptop, started on demand.
