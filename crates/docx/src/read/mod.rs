@@ -28,7 +28,7 @@ mod tests;
 
 pub use images::ImagePlacer;
 use inline::Field;
-pub(crate) use inline::on_off;
+pub(crate) use inline::{canonical as canonical_inlines, on_off};
 pub(crate) use styles::Styles;
 use styles::{Numbering, Role};
 use xml::Node;

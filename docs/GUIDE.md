@@ -84,13 +84,25 @@ print("hello")
 ```
 ````
 
-**Tables.** Header row, column alignment and a repeated header on each page are kept. Markdown cannot merge cells or put lists in cells. A Word table that does comes back as an HTML table, with a warning (TBL-01).
+**Tables.** Header row, column alignment and a repeated header on each page are kept.
 
 ```markdown
 | Item | Qty |
 |------|----:|
 | Pens | 3   |
 ```
+
+Pipe tables cannot merge cells. For merged cells, write an HTML table: `rowspan` and `colspan` become merged cells in Word, and a Word table with merged cells comes back as such a table (TBL-09). The leading rows in `<thead>` or made of `<th>` cells are the header rows, repeated on each page. `align` (or `style="text-align: …"`) aligns a cell. Inside a cell, use HTML for formatting (`<strong>`, `<em>`, `<code>`, `<a href>`, `<br>`…), not Markdown. Keep the table free of blank lines: a blank line ends the HTML block. Other attributes, other tags and nested tables are dropped with a warning; their text is kept (HTM-01).
+
+```markdown
+<table>
+<tr><th rowspan="2">Item</th><th colspan="2">Price</th></tr>
+<tr><th>Net</th><th>Gross</th></tr>
+<tr><td>Pen</td><td align="right">1.00</td><td align="right">1.20</td></tr>
+</table>
+```
+
+Formwork writes the table back in one form: one row per line, `<th>` for header rows, `rowspan`, `colspan` and `align` as the only attributes. A Word table with a nested table or a list in a cell also comes back as an HTML table, those cells keeping their text only, with a warning (TBL-01).
 
 **Images.** Local files only, relative to the Markdown file. Remote URLs are never fetched: the alt text is kept, with a warning (IMG-08). A missing file gives the alt text and a warning (IMG-01). Always write an alt text.
 
@@ -324,7 +336,6 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **Field values edited in Word are not read back.** When you convert a DOCX to Markdown, the front matter comes from the data stored in the file when it was generated. If someone changes the title or the version directly on the cover page in Word, the change does not reach the Markdown. Edit the body in Word, and the fields in the front matter.
 - **Templates with no body marker, no table of contents and no `Heading 1` paragraph** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
 - **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
-- **Merged cells.** Markdown tables cannot express them. A Word table with merged cells comes back as an HTML table, and merged cells written in an HTML table are not converted to Word.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
 - **A DOCX gives canonical Markdown.** Formwork rewrites the whole file in one style (`-` bullets, `**bold**`, pipe tables); it does not keep your original Markdown for unchanged blocks.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.

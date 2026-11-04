@@ -1,0 +1,1005 @@
+//! HTML tables in Markdown ⇄ Word tables with merged cells (TBL-09).
+//!
+//! An HTML `<table>` read from Markdown, or a Word table with merged cells, becomes an
+//! [`HtmlTable`]. The model keeps it as a `Block::Html` holding its canonical HTML, so that
+//! equal tables give equal models: one `<tr>` per line, `<th>` cells for the header rows,
+//! `rowspan`, `colspan` and `align` as the only attributes, every row filled to the table
+//! width, and cell content in the form the DOCX reader gives back.
+
+use std::sync::LazyLock;
+
+use comrak::nodes::NodeValue;
+use comrak::{Arena, Options, parse_document};
+use formwork_core::message::{self, Text};
+use regex::{Captures, Regex};
+
+use super::inlines_text;
+use crate::emit::comment;
+use crate::model::{Alignment, Inline, Table, push_inline};
+use crate::read::canonical_inlines;
+
+/// Largest `colspan` and `rowspan` HTML allows.
+const MAX_COLSPAN: usize = 1000;
+const MAX_ROWSPAN: usize = 65534;
+
+/// Inline tags read as formatting or links inside a cell.
+const PAIRED_TAGS: [&str; 13] = [
+    "strong", "b", "em", "i", "del", "s", "strike", "u", "sub", "sup", "code", "kbd", "a",
+];
+
+/// A table whose cells may span rows and columns.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HtmlTable {
+    /// Rows, top to bottom; each holds the cells that start in it, left to right.
+    pub rows: Vec<Vec<HtmlCell>>,
+    /// Number of leading header rows, repeated on each page in Word (TBL-07).
+    pub header_rows: usize,
+}
+
+/// One cell of an [`HtmlTable`].
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HtmlCell {
+    /// Cell content; line breaks separate its paragraphs (TBL-02).
+    pub content: Vec<Inline>,
+    /// Paragraph alignment (`align`, TBL-05).
+    pub align: Alignment,
+    /// Rows the cell spans, at least 1 (`rowspan` ↔ `w:vMerge`).
+    pub rows: usize,
+    /// Columns the cell spans, at least 1 (`colspan` ↔ `w:gridSpan`).
+    pub columns: usize,
+}
+
+impl HtmlCell {
+    /// A cell holding `content`, without alignment or span.
+    pub(crate) fn new(content: Vec<Inline>) -> Self {
+        Self {
+            content,
+            align: Alignment::None,
+            rows: 1,
+            columns: 1,
+        }
+    }
+}
+
+/// For each row and column of a laid-out table, the row and index of the cell covering it.
+pub(crate) type Grid = Vec<Vec<(usize, usize)>>;
+
+impl From<&Table> for HtmlTable {
+    /// A pipe table: its header row, then its body rows, each cell aligned as its column.
+    /// Every row gets as many cells as the widest row or the alignments (TBL-08).
+    fn from(table: &Table) -> Self {
+        let columns = table
+            .rows
+            .iter()
+            .map(Vec::len)
+            .chain([table.header.len(), table.alignments.len(), 1])
+            .max()
+            .unwrap_or(1);
+        let rows = std::iter::once(&table.header)
+            .chain(&table.rows)
+            .map(|row| {
+                (0..columns)
+                    .map(|column| HtmlCell {
+                        align: table
+                            .alignments
+                            .get(column)
+                            .copied()
+                            .unwrap_or(Alignment::None),
+                        ..HtmlCell::new(row.get(column).cloned().unwrap_or_default())
+                    })
+                    .collect()
+            })
+            .collect();
+        Self {
+            rows,
+            header_rows: 1,
+        }
+    }
+}
+
+impl HtmlTable {
+    /// Places the cells on a grid as HTML does: each cell takes the first free slot of its
+    /// row. A span that would cover another cell or pass the last row is shortened, and
+    /// each row is filled to the table width with empty cells. Returns the cell covering
+    /// each slot.
+    pub(crate) fn layout(&mut self) -> Grid {
+        let height = self.rows.len();
+        let mut grid: Vec<Vec<Option<(usize, usize)>>> = vec![Vec::new(); height];
+        for row in 0..height {
+            let mut column = 0;
+            for index in 0..self.rows[row].len() {
+                let free = |grid: &[Vec<Option<_>>], column: usize| {
+                    grid[row].get(column).is_none_or(Option::is_none)
+                };
+                while !free(&grid, column) {
+                    column += 1;
+                }
+                let cell = &mut self.rows[row][index];
+                cell.columns = (column..column + cell.columns.max(1))
+                    .take_while(|&c| free(&grid, c))
+                    .count();
+                cell.rows = cell.rows.clamp(1, height - row);
+                for slots in &mut grid[row..row + cell.rows] {
+                    if slots.len() < column + cell.columns {
+                        slots.resize(column + cell.columns, None);
+                    }
+                    slots[column..column + cell.columns].fill(Some((row, index)));
+                }
+                column += cell.columns;
+            }
+        }
+        let width = grid.iter().map(Vec::len).max().unwrap_or(0);
+        let mut layout = Vec::with_capacity(height);
+        for (row, slots) in grid.into_iter().enumerate() {
+            let mut covered = Vec::with_capacity(width);
+            for column in 0..width {
+                // Free slots all follow the last cell of the row.
+                let slot = slots.get(column).copied().flatten().unwrap_or_else(|| {
+                    self.rows[row].push(HtmlCell::new(Vec::new()));
+                    (row, self.rows[row].len() - 1)
+                });
+                covered.push(slot);
+            }
+            layout.push(covered);
+        }
+        layout
+    }
+
+    /// Whether a cell holds a footnote, which HTML cannot (TBL-01).
+    pub(crate) fn has_footnote(&self) -> bool {
+        self.rows
+            .iter()
+            .flatten()
+            .any(|cell| has_footnote(&cell.content))
+    }
+
+    /// The canonical HTML of the table, laid out, with canonical cell content.
+    /// Footnotes are left out (see [`HtmlTable::has_footnote`]).
+    pub(crate) fn into_html(mut self) -> String {
+        self.layout();
+        let mut html = String::from("<table>\n");
+        for (index, row) in self.rows.iter().enumerate() {
+            let tag = if index < self.header_rows { "th" } else { "td" };
+            html.push_str("<tr>");
+            for cell in row {
+                html.push('<');
+                html.push_str(tag);
+                if cell.rows > 1 {
+                    html.push_str(&format!(r#" rowspan="{}""#, cell.rows));
+                }
+                if cell.columns > 1 {
+                    html.push_str(&format!(r#" colspan="{}""#, cell.columns));
+                }
+                if let Some(align) = alignment_name(cell.align) {
+                    html.push_str(&format!(r#" align="{align}""#));
+                }
+                html.push('>');
+                push_html(&mut html, &canonical_content(&cell.content));
+                html.push_str(&format!("</{tag}>"));
+            }
+            html.push_str("</tr>\n");
+        }
+        html.push_str("</table>");
+        html
+    }
+}
+
+/// The HTML `align` value of an alignment.
+pub(crate) fn alignment_name(align: Alignment) -> Option<&'static str> {
+    match align {
+        Alignment::None => None,
+        Alignment::Left => Some("left"),
+        Alignment::Center => Some("center"),
+        Alignment::Right => Some("right"),
+    }
+}
+
+/// Whether inlines hold a footnote, at any depth.
+fn has_footnote(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::Footnote(_) => true,
+        Inline::Emphasis(content)
+        | Inline::Strong(content)
+        | Inline::Strikethrough(content)
+        | Inline::Underline(content)
+        | Inline::Subscript(content)
+        | Inline::Superscript(content)
+        | Inline::Link { content, .. } => has_footnote(content),
+        _ => false,
+    })
+}
+
+/// Cell content as HTML shows it, in the reader's form: whitespace collapsed, then
+/// [`canonical_inlines`].
+fn canonical_content(content: &[Inline]) -> Vec<Inline> {
+    let mut content = content.to_vec();
+    collapse_spaces(&mut content, &mut false);
+    canonical_inlines(&content)
+}
+
+/// Turns each run of HTML whitespace into one space, across tags, as HTML displays text.
+/// `after_space` tells whether the text before ends with a space.
+fn collapse_spaces(inlines: &mut [Inline], after_space: &mut bool) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) | Inline::Code(text) => {
+                let mut collapsed = String::new();
+                for c in text.chars() {
+                    let space = matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C');
+                    if !space {
+                        collapsed.push(c);
+                    } else if !*after_space {
+                        collapsed.push(' ');
+                    }
+                    *after_space = space;
+                }
+                *text = collapsed;
+            }
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => collapse_spaces(content, after_space),
+            // A blank line in a comment would end the HTML block.
+            Inline::Comment(text) => {
+                *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                *after_space = false;
+            }
+            _ => *after_space = false,
+        }
+    }
+}
+
+/// Writes inlines as HTML. Footnotes are left out.
+fn push_html(html: &mut String, inlines: &[Inline]) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => html.push_str(&escape(text, false)),
+            Inline::Emphasis(content) => push_tag(html, "em", content),
+            Inline::Strong(content) => push_tag(html, "strong", content),
+            Inline::Strikethrough(content) => push_tag(html, "del", content),
+            Inline::Underline(content) => push_tag(html, "u", content),
+            Inline::Subscript(content) => push_tag(html, "sub", content),
+            Inline::Superscript(content) => push_tag(html, "sup", content),
+            Inline::Code(code) => html.push_str(&format!("<code>{}</code>", escape(code, false))),
+            Inline::Link {
+                url,
+                title,
+                content,
+            } => {
+                html.push_str(&format!(
+                    r#"<a href="{}"{}>"#,
+                    escape(url, true),
+                    title_attribute(title.as_deref())
+                ));
+                push_html(html, content);
+                html.push_str("</a>");
+            }
+            Inline::Image { src, alt, title } => html.push_str(&format!(
+                r#"<img src="{}" alt="{}"{}>"#,
+                escape(src, true),
+                escape(alt, true),
+                title_attribute(title.as_deref())
+            )),
+            Inline::LineBreak => html.push_str("<br>"),
+            Inline::Comment(text) => html.push_str(&comment(text)),
+            Inline::Math(latex) => html.push_str(&escape(&format!("${latex}$"), false)),
+            Inline::Footnote(_) => {}
+        }
+    }
+}
+
+fn push_tag(html: &mut String, tag: &str, content: &[Inline]) {
+    html.push_str(&format!("<{tag}>"));
+    push_html(html, content);
+    html.push_str(&format!("</{tag}>"));
+}
+
+/// ` title="…"`, or nothing.
+fn title_attribute(title: Option<&str>) -> String {
+    title.map_or(String::new(), |title| {
+        format!(r#" title="{}""#, escape(title, true))
+    })
+}
+
+/// Escapes `&`, `<` and `>`, and `"` in an attribute value.
+fn escape(text: &str, attribute: bool) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if attribute => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Parsing
+// ---------------------------------------------------------------------------
+
+/// An HTML table read from the start of an HTML fragment, by [`parse`].
+pub(crate) struct Parsed<'h> {
+    /// The table.
+    pub table: HtmlTable,
+    /// Text and comments found outside the cells, such as a caption (HTM-01).
+    pub stray: Vec<Inline>,
+    /// The HTML after `</table>`.
+    pub rest: &'h str,
+    /// What was dropped on the way: unsupported tags and attributes (HTM-01).
+    pub warnings: Vec<Text>,
+}
+
+/// Parses the HTML table `html` starts with. `None` when `html` does not start with
+/// `<table>`, or when the table has no cell.
+///
+/// Header rows are the leading rows in `<thead>` or made of `<th>` cells. A nested table
+/// keeps its text in its cell; other tags and attributes a Word table cannot hold are
+/// dropped, their text kept. Each drop gives a warning (HTM-01).
+pub(crate) fn parse(html: &str) -> Option<Parsed<'_>> {
+    let (
+        Token::Start {
+            name, attributes, ..
+        },
+        mut at,
+    ) = token(html)
+    else {
+        return None;
+    };
+    if name != "table" {
+        return None;
+    }
+    let mut parser = Parser::default();
+    parser.unsupported(&name, &attributes);
+    while at < html.len() {
+        let (token, length) = token(&html[at..]);
+        at += length;
+        if parser.token(token) {
+            break;
+        }
+    }
+    let (table, stray, warnings) = parser.finish()?;
+    Some(Parsed {
+        table,
+        stray,
+        rest: &html[at..],
+        warnings,
+    })
+}
+
+/// A piece of HTML.
+enum Token<'h> {
+    /// A start tag, with its lowercase name, its attributes and its source text.
+    Start {
+        name: String,
+        attributes: Vec<(String, String)>,
+        source: &'h str,
+    },
+    /// An end tag, with its lowercase name and its source text.
+    End { name: String, source: &'h str },
+    /// A comment, without `<!--` and `-->`.
+    Comment(&'h str),
+    /// Text, entities not decoded.
+    Text(&'h str),
+}
+
+/// The first token of `html`, which is not empty, and its length.
+fn token(html: &str) -> (Token<'_>, usize) {
+    if let Some(inner) = html.strip_prefix("<!--") {
+        return match inner.find("-->") {
+            Some(end) => (Token::Comment(&inner[..end]), end + 7),
+            None => (Token::Comment(inner), html.len()),
+        };
+    }
+    if let Some(tag) = tag(html) {
+        return tag;
+    }
+    // A `<` that starts no tag is text.
+    let skip = usize::from(html.starts_with('<'));
+    let end = html[skip..].find('<').map_or(html.len(), |at| at + skip);
+    (Token::Text(&html[..end]), end)
+}
+
+/// The start or end tag `html` starts with, and its length.
+fn tag(html: &str) -> Option<(Token<'_>, usize)> {
+    let bytes = html.as_bytes();
+    let closing = bytes.get(1) == Some(&b'/');
+    let start = if closing { 2 } else { 1 };
+    if bytes.first() != Some(&b'<') || !bytes.get(start).is_some_and(u8::is_ascii_alphabetic) {
+        return None;
+    }
+    // The number of bytes from `from` before the first one `stop` accepts.
+    let until = |from: usize, stop: &dyn Fn(u8) -> bool| {
+        bytes[from..].iter().take_while(|&&b| !stop(b)).count()
+    };
+    let name_end = start + until(start, &|b| !b.is_ascii_alphanumeric());
+    let name = html[start..name_end].to_ascii_lowercase();
+    let mut at = name_end;
+    let mut attributes = Vec::new();
+    loop {
+        at += until(at, &|b| !b.is_ascii_whitespace());
+        match bytes.get(at)? {
+            b'>' => break,
+            b'/' | b'=' => {
+                at += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let attribute_end = at
+            + until(at, &|b| {
+                b.is_ascii_whitespace() || matches!(b, b'=' | b'>' | b'/')
+            });
+        let attribute = html[at..attribute_end].to_ascii_lowercase();
+        at = attribute_end + until(attribute_end, &|b| !b.is_ascii_whitespace());
+        let mut value = "";
+        if bytes.get(at) == Some(&b'=') {
+            at += 1;
+            at += until(at, &|b| !b.is_ascii_whitespace());
+            match bytes.get(at)? {
+                quote @ (b'"' | b'\'') => {
+                    let quote = *quote;
+                    let end = at + 1 + until(at + 1, &|b| b == quote);
+                    bytes.get(end)?;
+                    value = &html[at + 1..end];
+                    at = end + 1;
+                }
+                _ => {
+                    let end = at + until(at, &|b| b.is_ascii_whitespace() || b == b'>');
+                    value = &html[at..end];
+                    at = end;
+                }
+            }
+        } else {
+            // A name without a value.
+            at = attribute_end;
+        }
+        attributes.push((attribute, decode_entities(value)));
+    }
+    let source = &html[..=at];
+    let token = if closing {
+        Token::End { name, source }
+    } else {
+        Token::Start {
+            name,
+            attributes,
+            source,
+        }
+    };
+    Some((token, at + 1))
+}
+
+/// Text with its character references decoded, as HTML reads them.
+fn decode_entities(text: &str) -> String {
+    static ENTITY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+            .expect("valid regex")
+    });
+    ENTITY
+        .replace_all(text, |entity: &Captures| decode_entity(&entity[0]))
+        .into_owned()
+}
+
+/// One character reference, decoded with the HTML entity table of comrak.
+fn decode_entity(entity: &str) -> String {
+    let arena = Arena::new();
+    let root = parse_document(&arena, entity, &Options::default());
+    root.descendants()
+        .find_map(|node| match &node.data.borrow().value {
+            NodeValue::Text(text) => Some(text.to_string()),
+            _ => None,
+        })
+        .unwrap_or_else(|| entity.to_owned())
+}
+
+/// The value of an attribute.
+fn attribute<'a>(attributes: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    attributes
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+}
+
+/// The alignment an `align` value or a `text-align` property names.
+fn parse_alignment(value: &str) -> Option<Alignment> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "left" => Some(Alignment::Left),
+        "center" => Some(Alignment::Center),
+        "right" => Some(Alignment::Right),
+        _ => None,
+    }
+}
+
+/// The alignment of a `style` that only sets `text-align`.
+fn style_alignment(style: &str) -> Option<Alignment> {
+    let mut declarations = style.split(';').map(str::trim).filter(|d| !d.is_empty());
+    let (property, value) = declarations.next()?.split_once(':')?;
+    let only = declarations.next().is_none();
+    (only && property.trim().eq_ignore_ascii_case("text-align"))
+        .then(|| parse_alignment(value))
+        .flatten()
+}
+
+/// A row being read.
+struct Row {
+    cells: Vec<HtmlCell>,
+    /// Inside `<thead>`.
+    in_head: bool,
+    /// All its cells are `<th>`.
+    th_only: bool,
+}
+
+/// Reads the tokens of a table.
+#[derive(Default)]
+struct Parser {
+    rows: Vec<Row>,
+    /// The current row is open: a cell goes into it.
+    row_open: bool,
+    in_head: bool,
+    cell: Option<CellParser>,
+    /// Depth of the tables nested in the current cell.
+    nested: usize,
+    stray: Vec<Inline>,
+    warnings: Vec<Text>,
+}
+
+impl Parser {
+    /// Handles one token. True at the end of the table.
+    fn token(&mut self, token: Token) -> bool {
+        if self.nested > 0 {
+            self.nested_token(token);
+            return false;
+        }
+        match token {
+            Token::Start {
+                name,
+                attributes,
+                source,
+            } => match name.as_str() {
+                "table" => {
+                    self.warnings.push(message::htm_01_tag(source));
+                    self.nested = 1;
+                }
+                "thead" | "tbody" | "tfoot" => {
+                    self.close_row();
+                    self.in_head = name == "thead";
+                    self.unsupported(&name, &attributes);
+                }
+                "tr" => {
+                    self.close_row();
+                    self.open_row();
+                    self.unsupported(&name, &attributes);
+                }
+                "td" | "th" => {
+                    self.close_cell();
+                    if !self.row_open {
+                        self.open_row();
+                    }
+                    self.cell = Some(CellParser::new(&name, &attributes, &mut self.warnings));
+                }
+                _ => match &mut self.cell {
+                    Some(cell) => cell.start(&name, &attributes, source, &mut self.warnings),
+                    None => self.warnings.push(message::htm_01_tag(source)),
+                },
+            },
+            Token::End { name, source } => match name.as_str() {
+                "table" => {
+                    self.close_row();
+                    return true;
+                }
+                "thead" | "tbody" | "tfoot" => {
+                    self.close_row();
+                    self.in_head = false;
+                }
+                "tr" => self.close_row(),
+                "td" | "th" => self.close_cell(),
+                _ => match &mut self.cell {
+                    Some(cell) => cell.end(&name, source, &mut self.warnings),
+                    None => self.warnings.push(message::htm_01_tag(source)),
+                },
+            },
+            Token::Text(text) => self.text(&decode_entities(text)),
+            Token::Comment(text) => {
+                push_inline(self.sink(), Inline::Comment(text.trim().to_owned()));
+            }
+        }
+        false
+    }
+
+    /// A token inside a nested table: its text goes into the cell (HTM-01).
+    fn nested_token(&mut self, token: Token) {
+        match token {
+            Token::Start { name, .. } if name == "table" => self.nested += 1,
+            Token::End { name, .. } if name == "table" => self.nested -= 1,
+            // Cells and rows keep their texts apart.
+            Token::Start { name, .. }
+                if matches!(name.as_str(), "tr" | "td" | "th" | "br" | "p") =>
+            {
+                self.text(" ");
+            }
+            Token::Text(text) => self.text(&decode_entities(text)),
+            _ => {}
+        }
+    }
+
+    /// Adds text to the current cell, or to the stray text when it is not blank.
+    fn text(&mut self, text: &str) {
+        if self.cell.is_some() || !text.trim().is_empty() {
+            push_inline(self.sink(), Inline::Text(text.to_owned()));
+        }
+    }
+
+    /// Where inline content goes: the current cell, else the stray content.
+    fn sink(&mut self) -> &mut Vec<Inline> {
+        match &mut self.cell {
+            Some(cell) => cell.sink(),
+            None => &mut self.stray,
+        }
+    }
+
+    fn open_row(&mut self) {
+        self.rows.push(Row {
+            cells: Vec::new(),
+            in_head: self.in_head,
+            th_only: true,
+        });
+        self.row_open = true;
+    }
+
+    fn close_row(&mut self) {
+        self.close_cell();
+        self.row_open = false;
+    }
+
+    fn close_cell(&mut self) {
+        let Some(cell) = self.cell.take() else {
+            return;
+        };
+        let th = cell.th;
+        let cell = cell.finish(&mut self.warnings);
+        if let Some(row) = self.rows.last_mut() {
+            row.th_only &= th;
+            row.cells.push(cell);
+        }
+    }
+
+    /// Warns about each attribute of a table, row or row group: none is supported.
+    fn unsupported(&mut self, tag: &str, attributes: &[(String, String)]) {
+        for (name, _) in attributes {
+            self.warnings.push(message::htm_01_attribute(tag, name));
+        }
+    }
+
+    /// The table, the stray content and the warnings. `None` without any cell.
+    fn finish(mut self) -> Option<(HtmlTable, Vec<Inline>, Vec<Text>)> {
+        self.close_row();
+        if self.rows.iter().all(|row| row.cells.is_empty()) {
+            return None;
+        }
+        let header_rows = self
+            .rows
+            .iter()
+            .take_while(|row| !row.cells.is_empty() && (row.in_head || row.th_only))
+            .count();
+        let table = HtmlTable {
+            rows: self.rows.into_iter().map(|row| row.cells).collect(),
+            header_rows,
+        };
+        let mut stray = self.stray;
+        collapse_spaces(&mut stray, &mut false);
+        Some((table, canonical_inlines(&stray), self.warnings))
+    }
+}
+
+/// An inline tag open in a cell.
+struct OpenTag {
+    name: String,
+    attributes: Vec<(String, String)>,
+    content: Vec<Inline>,
+}
+
+/// Reads the content of one cell.
+struct CellParser {
+    th: bool,
+    cell: HtmlCell,
+    open: Vec<OpenTag>,
+}
+
+impl CellParser {
+    /// A cell from its tag name and attributes: `rowspan`, `colspan`, and the alignment
+    /// from `align` or a `style` that only sets `text-align`.
+    fn new(tag: &str, attributes: &[(String, String)], warnings: &mut Vec<Text>) -> Self {
+        let mut cell = HtmlCell::new(Vec::new());
+        for (name, value) in attributes {
+            let count = value.trim().parse::<usize>().ok();
+            match name.as_str() {
+                "colspan" => cell.columns = count.unwrap_or(1).clamp(1, MAX_COLSPAN),
+                // `rowspan="0"` spans the rows to the end of the table.
+                "rowspan" => {
+                    cell.rows = count.map_or(1, |n| if n == 0 { MAX_ROWSPAN } else { n });
+                    cell.rows = cell.rows.min(MAX_ROWSPAN);
+                }
+                "align" | "style" => {
+                    let align = if name == "align" {
+                        parse_alignment(value)
+                    } else {
+                        style_alignment(value)
+                    };
+                    match align {
+                        Some(align) => cell.align = align,
+                        None => warnings.push(message::htm_01_attribute(tag, name)),
+                    }
+                }
+                _ => warnings.push(message::htm_01_attribute(tag, name)),
+            }
+        }
+        Self {
+            th: tag == "th",
+            cell,
+            open: Vec::new(),
+        }
+    }
+
+    /// The inline list being filled: the innermost open tag, else the cell.
+    fn sink(&mut self) -> &mut Vec<Inline> {
+        match self.open.last_mut() {
+            Some(tag) => &mut tag.content,
+            None => &mut self.cell.content,
+        }
+    }
+
+    fn push(&mut self, inline: Inline) {
+        push_inline(self.sink(), inline);
+    }
+
+    /// Handles a start tag inside the cell.
+    fn start(
+        &mut self,
+        name: &str,
+        attributes: &[(String, String)],
+        source: &str,
+        warnings: &mut Vec<Text>,
+    ) {
+        let allowed: &[&str] = match name {
+            "a" => &["href", "title"],
+            "img" => &["src", "alt", "title"],
+            _ => &[],
+        };
+        let known = matches!(name, "br" | "p" | "img") || PAIRED_TAGS.contains(&name);
+        if !known {
+            warnings.push(message::htm_01_tag(source));
+            return;
+        }
+        for (attribute, _) in attributes {
+            if !allowed.contains(&attribute.as_str()) {
+                warnings.push(message::htm_01_attribute(name, attribute));
+            }
+        }
+        match name {
+            "br" => self.push(Inline::LineBreak),
+            // Paragraphs of a cell are lines (TBL-02).
+            "p" => {
+                if !self.sink().is_empty() {
+                    self.push(Inline::LineBreak);
+                }
+            }
+            "img" => self.push(Inline::Image {
+                src: attribute(attributes, "src").unwrap_or_default().to_owned(),
+                alt: attribute(attributes, "alt").unwrap_or_default().to_owned(),
+                title: attribute(attributes, "title").map(str::to_owned),
+            }),
+            _ => self.open.push(OpenTag {
+                name: name.to_owned(),
+                attributes: attributes.to_vec(),
+                content: Vec::new(),
+            }),
+        }
+    }
+
+    /// Handles an end tag inside the cell.
+    fn end(&mut self, name: &str, source: &str, warnings: &mut Vec<Text>) {
+        if name == "p" {
+            return;
+        }
+        if !self.open.iter().any(|tag| tag.name == name) {
+            warnings.push(message::htm_01_tag(source));
+            return;
+        }
+        // Tags opened inside the one being closed have no end tag: keep their content.
+        while let Some(tag) = self.open.pop() {
+            let closed = tag.name == name;
+            if !closed {
+                warnings.push(message::htm_01_unclosed(&tag.name));
+            }
+            for inline in close(tag, closed) {
+                self.push(inline);
+            }
+            if closed {
+                break;
+            }
+        }
+    }
+
+    /// The cell, its open tags closed.
+    fn finish(mut self, warnings: &mut Vec<Text>) -> HtmlCell {
+        while let Some(tag) = self.open.pop() {
+            warnings.push(message::htm_01_unclosed(&tag.name));
+            for inline in close(tag, false) {
+                self.push(inline);
+            }
+        }
+        self.cell
+    }
+}
+
+/// The inlines an inline tag gives: its formatting around its content when it was
+/// `closed`, else its content alone. `code` and `kbd` keep their text only.
+fn close(tag: OpenTag, closed: bool) -> Vec<Inline> {
+    let content = tag.content;
+    if !closed {
+        return content;
+    }
+    let inline = match tag.name.as_str() {
+        "strong" | "b" => Inline::Strong(content),
+        "em" | "i" => Inline::Emphasis(content),
+        "del" | "s" | "strike" => Inline::Strikethrough(content),
+        "u" => Inline::Underline(content),
+        "sub" => Inline::Subscript(content),
+        "sup" => Inline::Superscript(content),
+        "code" | "kbd" => Inline::Code(inlines_text(&content)),
+        _ => match attribute(&tag.attributes, "href") {
+            Some(url) => Inline::Link {
+                url: url.to_owned(),
+                title: attribute(&tag.attributes, "title").map(str::to_owned),
+                content,
+            },
+            // An anchor without a target is its text.
+            None => return content,
+        },
+    };
+    vec![inline]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(s: &str) -> Inline {
+        Inline::Text(s.to_owned())
+    }
+
+    /// The canonical HTML of the table `html` starts with, and the warning keys.
+    fn canonical(html: &str) -> (String, Vec<&'static str>) {
+        let parsed = parse(html).expect("a table");
+        let keys = parsed.warnings.iter().map(Text::key).collect();
+        (parsed.table.into_html(), keys)
+    }
+
+    #[test]
+    fn tbl_09_spans_header_and_alignment_are_kept() {
+        let (html, warnings) = canonical(concat!(
+            "<table>\n<thead><tr><th colspan=2>Name</th><th>Score</th></tr></thead>\n",
+            "<tbody><tr><TD ROWSPAN='2' style=\"text-align: center\">A</TD><td>x</td><td align=right>1</td></tr>\n",
+            "<tr><td>y</td><td>2</td></tr></tbody>\n</table>"
+        ));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            html,
+            concat!(
+                "<table>\n",
+                "<tr><th colspan=\"2\">Name</th><th>Score</th></tr>\n",
+                "<tr><td rowspan=\"2\" align=\"center\">A</td><td>x</td><td align=\"right\">1</td></tr>\n",
+                "<tr><td>y</td><td>2</td></tr>\n",
+                "</table>"
+            )
+        );
+    }
+
+    #[test]
+    fn canonical_html_parses_back_to_itself() {
+        let (html, _) = canonical(concat!(
+            "<table><tr><th>A <b>bold</b>  and <i><b>both</b></i></th><th>&eacute; &amp; &lt;x&gt;</th></tr>",
+            "<tr><td><a href=\"https://x.fr/?a=1&amp;b=2\" title=\"t\">link</a><br> <code>a  b</code></td>",
+            "<td><s>old</s> <u>u</u><sub>2</sub><sup>3</sup> <!-- note --> <img src=\"i.png\" alt='a \"b\"'></td></tr></table>"
+        ));
+        assert!(
+            html.contains("<th>A <strong>bold</strong> and <em><strong>both</strong></em></th>")
+        );
+        assert!(html.contains("<th>é &amp; &lt;x&gt;</th>"));
+        assert!(html.contains(
+            r#"<a href="https://x.fr/?a=1&amp;b=2" title="t">link</a><br> <code>a b</code>"#
+        ));
+        assert!(html.contains(r#"<!-- note --> <img src="i.png" alt="a &quot;b&quot;">"#));
+        assert_eq!(canonical(&html), (html.clone(), Vec::new()));
+    }
+
+    #[test]
+    fn tbl_09_rows_are_filled_and_spans_shortened() {
+        let mut table = parse(concat!(
+            "<table><tr><td rowspan=5>a</td><td>b</td><td rowspan=2>c</td></tr>",
+            "<tr><td colspan=3>d</td></tr><tr></tr></table>"
+        ))
+        .expect("a table")
+        .table;
+        let grid = table.layout();
+        // `a` stops at the last row, `d` at the cell `c` spans into.
+        assert_eq!(table.rows[0][0].rows, 3);
+        assert_eq!(table.rows[1][0].columns, 1);
+        assert_eq!(grid[1], vec![(0, 0), (1, 0), (0, 2)]);
+        // The empty last row gets empty cells next to the spanning one.
+        assert_eq!(grid[2], vec![(0, 0), (2, 0), (2, 1)]);
+        assert_eq!(table.layout(), grid, "a laid-out table keeps its layout");
+    }
+
+    #[test]
+    fn htm_01_unsupported_markup_is_dropped_with_a_warning() {
+        let parsed = parse(concat!(
+            "<table border=1><caption>Cap</caption><tr class=x><td width=3>a <span>b</span>",
+            "<table><tr><td>in</td><td>ner</td></tr></table></td><td align=justify>c</td></tr></table>",
+            "<p>after</p>"
+        ))
+        .expect("a table");
+        let keys: Vec<_> = parsed.warnings.iter().map(Text::key).collect();
+        assert_eq!(
+            keys,
+            [
+                "HTM-01.attribute",
+                "HTM-01.tag",
+                "HTM-01.tag",
+                "HTM-01.attribute",
+                "HTM-01.attribute",
+                "HTM-01.tag",
+                "HTM-01.tag",
+                "HTM-01.tag",
+                "HTM-01.attribute",
+            ]
+        );
+        assert_eq!(parsed.stray, vec![text("Cap")]);
+        assert_eq!(parsed.rest, "<p>after</p>");
+        assert_eq!(
+            parsed.table.into_html(),
+            "<table>\n<tr><td>a b in ner</td><td>c</td></tr>\n</table>"
+        );
+    }
+
+    #[test]
+    fn leading_th_rows_are_headers_and_other_th_cells_are_not() {
+        let table = parse("<table><tr><th>a</th></tr><tr><th>b</th></tr><tr><td>c</td></tr><tr><th>d</th></tr></table>")
+            .expect("a table")
+            .table;
+        assert_eq!(table.header_rows, 2);
+        assert!(parse("<div><table></table></div>").is_none());
+        assert!(parse("<table><tr></tr></table>").is_none());
+    }
+
+    #[test]
+    fn pipe_tables_become_one_header_row_and_aligned_cells() {
+        let table = Table {
+            alignments: vec![Alignment::Right],
+            header: vec![vec![text("H")]],
+            rows: vec![vec![vec![text("a")], vec![text("b")]]],
+        };
+        let html = HtmlTable::from(&table).into_html();
+        assert_eq!(
+            html,
+            "<table>\n<tr><th align=\"right\">H</th><th></th></tr>\n<tr><td align=\"right\">a</td><td>b</td></tr>\n</table>"
+        );
+    }
+
+    #[test]
+    fn footnotes_are_found_at_any_depth() {
+        let mut table = HtmlTable::from(&Table {
+            alignments: Vec::new(),
+            header: vec![vec![Inline::Strong(vec![Inline::Footnote(Vec::new())])]],
+            rows: Vec::new(),
+        });
+        assert!(table.has_footnote());
+        table.rows[0][0].content.clear();
+        assert!(!table.has_footnote());
+    }
+}

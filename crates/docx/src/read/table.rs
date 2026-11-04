@@ -1,10 +1,21 @@
-//! Word tables → GFM tables, or HTML when GFM cannot express them (TBL-01…06).
+//! Word tables → GFM tables, or HTML tables when GFM cannot express them (TBL-01…06, TBL-09).
+
+use std::collections::HashMap;
 
 use formwork_core::message;
 
+use super::Reader;
 use super::xml::Node;
-use super::{Reader, plain_text};
+use crate::markdown::html_table::{HtmlCell, HtmlTable};
 use crate::model::{Alignment, Block, Cell, Inline, Table};
+
+/// Alignments in the order `column_alignment` counts them.
+const ALIGNMENTS: [Alignment; 4] = [
+    Alignment::None,
+    Alignment::Left,
+    Alignment::Center,
+    Alignment::Right,
+];
 
 impl Reader<'_> {
     /// Reads a table. `None` for a table without rows.
@@ -22,17 +33,16 @@ impl Reader<'_> {
             .iter()
             .map(|row| row.elements().filter(|c| c.name == "w:tc").collect())
             .collect();
-        let has_header = first
-            .child("w:trPr")
-            .is_some_and(|p| p.child("w:tblHeader").is_some());
-        let simple = cells
-            .iter()
-            .all(|row| row.len() == cells[0].len() && row.iter().all(|c| !self.is_complex(c)));
-        if !simple {
-            self.warn(message::tbl_01_html());
-            return Some(Block::Html(html_table(&cells, has_header)));
+        let holds_blocks = cells.iter().flatten().any(|c| self.holds_blocks(c));
+        let merged = cells.iter().flatten().any(|c| is_merged(c));
+        let even = cells.iter().all(|row| row.len() == cells[0].len());
+        if holds_blocks || merged || !even {
+            if holds_blocks {
+                self.warn(message::tbl_01_html());
+            }
+            return Some(Block::Html(self.html_table(&rows)));
         }
-        if !has_header {
+        if !is_header(first) {
             self.warn(message::tbl_04_no_header());
         }
         let mut grid: Vec<Vec<Cell>> = cells
@@ -50,16 +60,9 @@ impl Reader<'_> {
         }))
     }
 
-    /// True for a cell GFM cannot hold: merged, holding a table, or holding a list.
-    fn is_complex(&self, cell: &Node) -> bool {
-        let merged = cell.child("w:tcPr").is_some_and(|p| {
-            p.child("w:vMerge").is_some()
-                || p.child_val("w:gridSpan")
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .is_some_and(|n| n > 1)
-        });
-        merged
-            || cell.child("w:tbl").is_some()
+    /// True for a cell holding a table or a list, which a cell of the model cannot (TBL-01).
+    fn holds_blocks(&self, cell: &Node) -> bool {
+        cell.child("w:tbl").is_some()
             || cell.elements().filter(|n| n.name == "w:p").any(|p| {
                 let ppr = p.child("w:pPr");
                 let role = self.styles.role(ppr.and_then(|n| n.child_val("w:pStyle")));
@@ -67,10 +70,75 @@ impl Reader<'_> {
             })
     }
 
-    /// The paragraphs of a cell joined by line breaks (TBL-02).
+    /// A table as an HTML table (TBL-09): `w:gridSpan` gives `colspan`, the cells a
+    /// `w:vMerge` joins give `rowspan`, and the leading `w:tblHeader` rows are `<th>` rows.
+    /// Nested tables and lists keep their text, a line per paragraph (TBL-01).
+    fn html_table(&mut self, rows: &[&Node]) -> String {
+        let header_rows = rows.iter().take_while(|row| is_header(row)).count();
+        let mut table = HtmlTable {
+            rows: Vec::new(),
+            header_rows,
+        };
+        // Grid column → the cell whose vertical merge reaches the row being read.
+        let mut merges: HashMap<usize, (usize, usize)> = HashMap::new();
+        for row in rows {
+            // Grid columns skipped before the first cell become empty cells.
+            let skipped: usize = row
+                .child("w:trPr")
+                .and_then(|p| p.child_val("w:gridBefore"))
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            let mut cells: Vec<HtmlCell> =
+                (0..skipped).map(|_| HtmlCell::new(Vec::new())).collect();
+            let mut column = skipped;
+            let mut continued = HashMap::new();
+            for tc in row.elements().filter(|c| c.name == "w:tc") {
+                let span = grid_span(tc);
+                let merge = tc
+                    .child("w:tcPr")
+                    .and_then(|p| p.child("w:vMerge"))
+                    .map(|m| m.attr("w:val").unwrap_or("continue"));
+                let content = self.cell_inlines(tc);
+                match (merge, merges.get(&column)) {
+                    (Some("continue"), Some(&(start_row, index))) => {
+                        let cell = &mut table.rows[start_row][index];
+                        cell.rows += 1;
+                        // Text left in a continued cell joins the merged cell.
+                        if !content.is_empty() {
+                            if !cell.content.is_empty() {
+                                cell.content.push(Inline::LineBreak);
+                            }
+                            cell.content.extend(content);
+                        }
+                        continued.insert(column, (start_row, index));
+                    }
+                    _ => {
+                        if merge == Some("restart") {
+                            continued.insert(column, (table.rows.len(), cells.len()));
+                        }
+                        cells.push(HtmlCell {
+                            align: cell_alignment(tc),
+                            columns: span,
+                            ..HtmlCell::new(content)
+                        });
+                    }
+                }
+                column += span;
+            }
+            merges = continued;
+            table.rows.push(cells);
+        }
+        if table.has_footnote() {
+            self.warn(message::tbl_01_footnote());
+        }
+        table.into_html()
+    }
+
+    /// The paragraphs of a cell joined by line breaks (TBL-02), those of nested tables
+    /// and content controls included.
     fn cell_inlines(&mut self, cell: &Node) -> Cell {
         let mut content: Vec<Inline> = Vec::new();
-        for paragraph in cell.elements().filter(|n| n.name == "w:p") {
+        for paragraph in cell.descendants("w:p", &["w:p"]) {
             let inlines = self.paragraph_inlines(paragraph);
             if inlines.is_empty() {
                 continue;
@@ -84,22 +152,52 @@ impl Reader<'_> {
     }
 }
 
+/// Whether a row repeats as a header row (TBL-07).
+fn is_header(row: &Node) -> bool {
+    row.child("w:trPr")
+        .is_some_and(|p| p.child("w:tblHeader").is_some())
+}
+
+/// Whether a cell spans several grid columns or takes part in a vertical merge.
+fn is_merged(cell: &Node) -> bool {
+    grid_span(cell) > 1
+        || cell
+            .child("w:tcPr")
+            .is_some_and(|p| p.child("w:vMerge").is_some())
+}
+
+/// The grid columns a cell spans, at least 1.
+fn grid_span(cell: &Node) -> usize {
+    cell.child("w:tcPr")
+        .and_then(|p| p.child_val("w:gridSpan"))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// The alignment of the first paragraph of a cell (TBL-05).
+fn cell_alignment(cell: &Node) -> Alignment {
+    let justification = cell
+        .child("w:p")
+        .and_then(|p| p.child("w:pPr"))
+        .and_then(|p| p.child_val("w:jc"));
+    match justification {
+        Some("left" | "start") => Alignment::Left,
+        Some("center") => Alignment::Center,
+        Some("right" | "end") => Alignment::Right,
+        _ => Alignment::None,
+    }
+}
+
 /// The alignment most body cells of a column use (TBL-05).
 fn column_alignment(rows: &[Vec<&Node>], column: usize) -> Alignment {
     let body = if rows.len() > 1 { &rows[1..] } else { rows };
     let mut counts = [0; 4];
     for row in body {
-        let justification = row[column]
-            .child("w:p")
-            .and_then(|p| p.child("w:pPr"))
-            .and_then(|p| p.child_val("w:jc"));
-        let slot = match justification {
-            Some("left" | "start") => 1,
-            Some("center") => 2,
-            Some("right" | "end") => 3,
-            _ => 0,
-        };
-        counts[slot] += 1;
+        let alignment = cell_alignment(row[column]);
+        if let Some(slot) = ALIGNMENTS.iter().position(|a| *a == alignment) {
+            counts[slot] += 1;
+        }
     }
     let best = (0..4).fold(0, |best, slot| {
         if counts[slot] > counts[best] {
@@ -108,42 +206,5 @@ fn column_alignment(rows: &[Vec<&Node>], column: usize) -> Alignment {
             best
         }
     });
-    [
-        Alignment::None,
-        Alignment::Left,
-        Alignment::Center,
-        Alignment::Right,
-    ][best]
-}
-
-fn html_table(rows: &[Vec<&Node>], has_header: bool) -> String {
-    let mut html = String::from("<table>\n");
-    for (index, row) in rows.iter().enumerate() {
-        html.push_str("<tr>");
-        let tag = if index == 0 && has_header { "th" } else { "td" };
-        for cell in row {
-            let span = cell
-                .child("w:tcPr")
-                .and_then(|p| p.child_val("w:gridSpan"))
-                .filter(|n| *n != "1")
-                .map_or(String::new(), |n| format!(" colspan=\"{n}\""));
-            let text = cell
-                .descendants("w:p", &[])
-                .into_iter()
-                .map(plain_text)
-                .filter(|t| !t.trim().is_empty())
-                .map(|t| {
-                    t.trim()
-                        .replace('&', "&amp;")
-                        .replace('<', "&lt;")
-                        .replace('>', "&gt;")
-                })
-                .collect::<Vec<_>>()
-                .join("<br>");
-            html.push_str(&format!("<{tag}{span}>{text}</{tag}>"));
-        }
-        html.push_str("</tr>\n");
-    }
-    html.push_str("</table>");
-    html
+    ALIGNMENTS[best]
 }

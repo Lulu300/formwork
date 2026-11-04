@@ -266,6 +266,10 @@ catalog! {
         en: "{name} takes the look of {model} without number: level {level} of its list is missing or unnumbered",
         fr: "{name} prend l’apparence de {model} sans numéro : le niveau {level} de sa liste manque ou n’est pas numéroté",
     }
+    htm_01_attribute(tag, attribute) "HTM-01.attribute" {
+        en: "HTML attribute `{attribute}` of <{tag}> is not supported; it is dropped",
+        fr: "L’attribut HTML `{attribute}` de <{tag}> n’est pas pris en charge ; il est supprimé",
+    }
     htm_01_block() "HTM-01.block" {
         en: "An HTML block is written as plain text",
         fr: "Un bloc HTML est écrit en texte simple",
@@ -418,9 +422,13 @@ catalog! {
         en: "Unknown alert type `{name}` becomes a NOTE",
         fr: "Le type d’alerte inconnu `{name}` devient NOTE",
     }
+    tbl_01_footnote() "TBL-01.footnote" {
+        en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
+        fr: "Une note de bas de page dans un tableau gardé en HTML est supprimée : un tableau HTML ne peut pas contenir de notes",
+    }
     tbl_01_html() "TBL-01.html" {
-        en: "a table with merged or nested cells, or lists in cells, was kept as HTML",
-        fr: "Un tableau avec des cellules fusionnées ou imbriquées, ou des listes dans ses cellules, a été gardé en HTML",
+        en: "a table with nested tables or lists in its cells was kept as HTML; those cells keep their text only",
+        fr: "Un tableau avec des tableaux imbriqués ou des listes dans ses cellules a été gardé en HTML ; ces cellules ne gardent que leur texte",
     }
     tbl_04_no_header() "TBL-04.no-header" {
         en: "a table without a header row uses its first row as header",

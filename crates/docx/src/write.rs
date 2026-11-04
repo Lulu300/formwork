@@ -31,8 +31,9 @@ use self::styles::{StyleKey, Styles};
 use self::xml::{
     HANGING, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run, text_run,
 };
+use crate::markdown::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
-use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table};
+use crate::model::{AlertKind, Block, Inline, List, ListKind};
 use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};
 
 const REL_HYPERLINK: &str =
@@ -507,7 +508,7 @@ impl<'a> Writer<'a> {
                 Ok(())
             }
             Block::Alert { kind, content } => self.alert(out, *kind, content, ctx),
-            Block::Table(table) => self.table(out, table, ctx),
+            Block::Table(table) => self.table(out, HtmlTable::from(table), ctx),
             Block::ThematicBreak => {
                 let hidden = self.profile.options.thematic_break == Some(ThematicBreak::Hidden);
                 self.paragraph_in_style(out, StyleRole::HorizontalRule, ctx, hidden, "")
@@ -526,6 +527,15 @@ impl<'a> Writer<'a> {
                 self.paragraph_in_style(out, ctx.role, ctx, true, &runs)
             }
             Block::Html(html) => {
+                if let Some(table) = html_table::parse(html)
+                    && table.stray.is_empty()
+                    && table.rest.trim().is_empty()
+                {
+                    for text in table.warnings {
+                        self.warn(text);
+                    }
+                    return self.table(out, table.table, ctx);
+                }
                 self.warn(message::htm_01_block());
                 for line in html_text(html).lines().filter(|l| !l.trim().is_empty()) {
                     let runs = text_run(&RunProps::default(), line.trim());
@@ -750,18 +760,13 @@ impl<'a> Writer<'a> {
         self.blocks(out, content, Ctx { role, ..ctx })
     }
 
-    /// A table in the profile table style, full text width, with a repeating
-    /// header row and aligned columns (TBL-05…07).
-    fn table(&mut self, out: &mut String, table: &Table, ctx: Ctx) -> Result<(), Error> {
+    /// A table in the profile table style, full text width, with repeating header rows,
+    /// aligned cells and merged cells (TBL-05…07, TBL-09).
+    fn table(&mut self, out: &mut String, mut table: HtmlTable, ctx: Ctx) -> Result<(), Error> {
         let table_style = self.role(StyleRole::Table)?;
         let cell_style = self.role(StyleRole::TableText)?;
-        let columns = table
-            .rows
-            .iter()
-            .map(Vec::len)
-            .chain([table.alignments.len(), table.header.len(), 1])
-            .max()
-            .unwrap_or(1);
+        let grid = table.layout();
+        let columns = grid.first().map_or(1, Vec::len).max(1);
         let indent = ctx.indent();
         let width = self.text_width.saturating_sub(indent);
         let column_width = width / columns as u32;
@@ -787,33 +792,43 @@ impl<'a> Writer<'a> {
             list: None,
             ..ctx
         };
-        let rows =
-            std::iter::once((&table.header, true)).chain(table.rows.iter().map(|r| (r, false)));
-        for (cells, header) in rows {
+        for (index, slots) in grid.iter().enumerate() {
             *out += "<w:tr>";
-            if header {
+            if index < table.header_rows {
                 *out += "<w:trPr><w:tblHeader/></w:trPr>";
             }
-            for column in 0..columns {
-                *out += &format!(
-                    r#"<w:tc><w:tcPr><w:tcW w:w="{column_width}" w:type="dxa"/></w:tcPr>"#
+            let mut column = 0;
+            while let Some(&(row, cell_index)) = slots.get(column) {
+                let cell = &table.rows[row][cell_index];
+                // A cell spanning rows starts a vertical merge that the rows below continue.
+                let starts = row == index;
+                let mut props = format!(
+                    r#"<w:tcW w:w="{}" w:type="dxa"/>"#,
+                    column_width * cell.columns as u32
                 );
-                let runs = match cells.get(column) {
-                    Some(cell) => self.inlines(cell, &RunProps::default(), cell_ctx)?,
-                    None => String::new(),
-                };
-                let align = match table.alignments.get(column) {
-                    Some(Alignment::Left) => Some("left"),
-                    Some(Alignment::Center) => Some("center"),
-                    Some(Alignment::Right) => Some("right"),
-                    _ => None,
+                if cell.columns > 1 {
+                    props += &format!(r#"<w:gridSpan w:val="{}"/>"#, cell.columns);
+                }
+                if cell.rows > 1 {
+                    props += if starts {
+                        r#"<w:vMerge w:val="restart"/>"#
+                    } else {
+                        "<w:vMerge/>"
+                    };
+                }
+                *out += &format!("<w:tc><w:tcPr>{props}</w:tcPr>");
+                let runs = if starts {
+                    self.inlines(&cell.content, &RunProps::default(), cell_ctx)?
+                } else {
+                    String::new()
                 };
                 let props = ParaProps {
-                    align,
+                    align: alignment_name(cell.align),
                     ..ParaProps::styled(&cell_style)
                 };
                 self.paragraph(out, &props, &runs);
                 *out += "</w:tc>";
+                column += cell.columns;
             }
             *out += "</w:tr>";
         }

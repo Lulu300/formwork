@@ -13,6 +13,8 @@ use crate::model::{
     AlertKind, Alignment, Block, Cell, Inline, List, ListItem, ListKind, Table, push_inline,
 };
 
+pub(crate) mod html_table;
+
 /// Parses a Markdown body, without front matter, into the document model.
 ///
 /// Warning lines are relative to `body`.
@@ -387,7 +389,8 @@ impl<'a> Converter<'a> {
         })
     }
 
-    /// Maps an HTML block: leading comments become markers, other HTML keeps its text (HTM-01).
+    /// Maps an HTML block: leading comments become markers, a table becomes its canonical
+    /// HTML (TBL-09), other HTML keeps its text (HTM-01).
     fn html_block(&mut self, literal: &str, line: Location, out: &mut Vec<Block>) {
         let mut rest = literal.trim();
         while let Some(comment) = rest.strip_prefix("<!--").and_then(|r| r.split_once("-->")) {
@@ -408,6 +411,18 @@ impl<'a> Converter<'a> {
         }
         if rest.is_empty() {
             return;
+        }
+        if let Some(table) = html_table::parse(rest) {
+            for text in table.warnings {
+                self.warnings.push(Warning::new(text).at(line.clone()));
+            }
+            out.push(Block::Html(table.table.into_html()));
+            if !table.stray.is_empty() {
+                self.warnings
+                    .push(Warning::new(message::htm_01_html()).at(line.clone()));
+                out.push(Block::Paragraph(table.stray));
+            }
+            return self.html_block(table.rest, line, out);
         }
         self.warnings
             .push(Warning::new(message::htm_01_html()).at(line));
@@ -1164,6 +1179,40 @@ mod tests {
         assert_eq!(out.value, vec![para(vec![text("More")])]);
         assert_eq!(out.warnings[0].id, "HTM-01");
         assert_eq!(out.warnings[0].location, Some(Location::Line(1)));
+    }
+
+    #[test]
+    fn tbl_09_html_tables_are_kept_as_canonical_html() {
+        let out = parse(concat!(
+            "Text.\n\n<!-- note -->\n<table class=\"x\">\n<caption>Cap</caption>\n",
+            "<tr><td rowspan=2>a</td></tr>\n</table>\n<div>after</div>\n"
+        ));
+        assert_eq!(
+            out.value,
+            vec![
+                para(vec![text("Text.")]),
+                Block::Comment("note".into()),
+                Block::Html("<table>\n<tr><td>a</td></tr>\n</table>".into()),
+                para(vec![text("Cap")]),
+                para(vec![text("after")]),
+            ]
+        );
+        let warnings: Vec<_> = out.warnings.iter().map(|w| w.text.key()).collect();
+        assert_eq!(
+            warnings,
+            [
+                "HTM-01.attribute",
+                "HTM-01.tag",
+                "HTM-01.tag",
+                "HTM-01.html",
+                "HTM-01.html"
+            ]
+        );
+        assert!(
+            out.warnings
+                .iter()
+                .all(|w| w.location == Some(Location::Line(4)))
+        );
     }
 
     #[test]

@@ -316,7 +316,7 @@ fn quote(text: &str) -> String {
 }
 
 /// An HTML comment around its text (HTM-02).
-fn comment(text: &str) -> String {
+pub(crate) fn comment(text: &str) -> String {
     format!("<!-- {} -->", comment_text(text))
 }
 

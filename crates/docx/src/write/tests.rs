@@ -11,7 +11,7 @@ use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 
 use super::*;
-use crate::model::{ListItem, ListKind};
+use crate::model::{Alignment, ListItem, ListKind, Table};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -697,6 +697,33 @@ fn tbl_07_header_row_repeats() {
     })]);
     assert_eq!(count(&xml, "<w:tblHeader/>"), 1);
     assert!(xml.contains(r#"<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>"#));
+}
+
+#[test]
+fn tbl_09_html_tables_merge_cells() {
+    let html = concat!(
+        "<table>\n<tr><th colspan=\"2\">h</th></tr>\n",
+        "<tr><td rowspan=\"2\" align=\"center\">tall</td><td>a</td></tr>\n",
+        "<tr><td>b</td></tr>\n</table>"
+    );
+    let (out, _) = write(&[Block::Html(html.into())]);
+    assert_eq!(ids(&out), ["TPL-15"], "only the missing table style");
+    let xml = out.value.xml;
+    assert_eq!(count(&xml, "<w:tr>"), 3);
+    assert_eq!(count(&xml, "<w:tblHeader/>"), 1);
+    assert!(xml.contains(r#"<w:tcW w:w="9072" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>"#));
+    assert!(xml.contains(r#"<w:vMerge w:val="restart"/></w:tcPr><w:p><w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">tall"#));
+    // The row below continues the merge, with an empty paragraph.
+    assert!(xml.contains(r#"<w:vMerge/></w:tcPr><w:p><w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr></w:p></w:tc>"#));
+}
+
+#[test]
+fn htm_01_html_that_is_not_one_table_stays_text() {
+    let (out, _) = write(&[Block::Html(
+        "<table><tr><td>a</td></tr></table><p>b</p>".into(),
+    )]);
+    assert_eq!(ids(&out), ["HTM-01"]);
+    assert!(!out.value.xml.contains("<w:tbl>"));
 }
 
 #[test]
