@@ -1,5 +1,7 @@
 //! Word tables → GFM tables, or HTML when GFM cannot express them (TBL-01…06).
 
+use formwork_core::message;
+
 use super::xml::Node;
 use super::{Reader, plain_text};
 use crate::model::{Alignment, Block, Cell, Inline, Table};
@@ -27,17 +29,11 @@ impl Reader<'_> {
             .iter()
             .all(|row| row.len() == cells[0].len() && row.iter().all(|c| !self.is_complex(c)));
         if !simple {
-            self.warn(
-                "TBL-01",
-                "a table with merged or nested cells, or lists in cells, was kept as HTML",
-            );
+            self.warn(message::tbl_01_html());
             return Some(Block::Html(html_table(&cells, has_header)));
         }
         if !has_header {
-            self.warn(
-                "TBL-04",
-                "a table without a header row uses its first row as header",
-            );
+            self.warn(message::tbl_04_no_header());
         }
         let mut grid: Vec<Vec<Cell>> = cells
             .iter()

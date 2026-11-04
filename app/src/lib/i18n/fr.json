@@ -5,7 +5,6 @@
   "file.choose": "Choisir un fichier…",
   "file.change": "Choisir un autre fichier…",
   "file.filter": "Markdown ou Word",
-  "file.unsupported": "{name} n’est pas un fichier Markdown ou Word. Choisissez un fichier .md ou .docx.",
   "file.oneAtATime": "Déposez un seul fichier à la fois.",
   "profile.heading": "Profil",
   "profile.label": "Profil",
@@ -50,6 +49,5 @@
   "overwrite.cancel": "Annuler",
   "warnings.heading": "Avertissements ({count})",
   "warnings.line": "ligne {line}",
-  "error.prefix": "Erreur : {message}",
-  "error.usage": "Cette conversion est impossible telle quelle : {message}"
+  "error.prefix": "Erreur : {message}"
 }

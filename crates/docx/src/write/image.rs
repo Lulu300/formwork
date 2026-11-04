@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock};
 
 use base64::Engine;
 use formwork_core::Warning;
+use formwork_core::message::{self, Text};
 use image::{ImageFormat, ImageReader};
 use percent_encoding::percent_decode_str;
 use resvg::{tiny_skia, usvg};
@@ -63,16 +64,10 @@ pub(super) fn content_type(ext: &str) -> &'static str {
 /// unsupported images give `None` and a warning (IMG-08, IMG-01, IMG-04).
 pub(super) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
     let (bytes, svg_hint) = read_source(src, base_dir, warnings)?;
-    match convert(bytes, svg_hint) {
+    match convert(&short(src), bytes, svg_hint) {
         Ok(picture) => Some(picture),
-        Err(reason) => {
-            warnings.push(Warning::new(
-                "IMG-04",
-                format!(
-                    "Image `{}` is not embedded: {reason}; its alt text is kept",
-                    short(src)
-                ),
-            ));
+        Err(text) => {
+            warnings.push(Warning::new(text));
             None
         }
     }
@@ -83,44 +78,26 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
     if let Some(data) = src.strip_prefix("data:") {
         let decoded = decode_data_uri(data);
         if decoded.is_none() {
-            warnings.push(Warning::new(
-                "IMG-04",
-                "An image `data:` URI cannot be decoded; its alt text is kept",
-            ));
+            warnings.push(Warning::new(message::img_04_bad_data_uri()));
         }
         return decoded;
     }
     if is_remote(src) {
-        warnings.push(Warning::new(
-            "IMG-08",
-            format!("Remote image `{src}` is not fetched; its alt text is kept"),
-        ));
+        warnings.push(Warning::new(message::img_08_remote_alt(src)));
         return None;
     }
     let svg_hint = normalize_path(src).to_lowercase().ends_with(".svg");
     let Some((file, case_changed)) = find_file(src, base_dir) else {
-        warnings.push(Warning::new(
-            "IMG-01",
-            format!("Image `{src}` not found; its alt text is kept"),
-        ));
+        warnings.push(Warning::new(message::img_01_not_found(src)));
         return None;
     };
     if case_changed {
-        warnings.push(Warning::new(
-            "IMG-10",
-            format!(
-                "Image `{src}` was found as `{}` with a different case; fix the path for Linux",
-                file.display()
-            ),
-        ));
+        warnings.push(Warning::new(message::img_10_case(src, file.display())));
     }
     match fs::read(&file) {
         Ok(bytes) => Some((bytes, svg_hint)),
         Err(e) => {
-            warnings.push(Warning::new(
-                "IMG-01",
-                format!("Image `{src}` cannot be read ({e}); its alt text is kept"),
-            ));
+            warnings.push(Warning::new(message::img_01_unreadable(src, e)));
             None
         }
     }
@@ -209,15 +186,17 @@ fn find_ignoring_case(base: &Path, relative: &str) -> Option<(PathBuf, bool)> {
 }
 
 /// Turns image bytes into something Word shows: PNG, JPEG, GIF and BMP as is,
-/// WebP and TIFF as PNG, SVG with a PNG fallback (IMG-04).
-fn convert(bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, String> {
+/// WebP and TIFF as PNG, SVG with a PNG fallback. A failure is the IMG-04 warning
+/// naming the image `src`.
+fn convert(src: &str, bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, Text> {
+    let undecodable = |e: image::ImageError| message::img_04_undecodable(src, e);
     match image::guess_format(&bytes) {
         Ok(
             format @ (ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::Bmp),
         ) => {
             let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format)
                 .into_dimensions()
-                .map_err(|e| e.to_string())?;
+                .map_err(undecodable)?;
             Ok(Picture {
                 ext: match format {
                     ImageFormat::Jpeg => "jpeg",
@@ -232,12 +211,11 @@ fn convert(bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, String> {
             })
         }
         Ok(format @ (ImageFormat::WebP | ImageFormat::Tiff)) => {
-            let image =
-                image::load_from_memory_with_format(&bytes, format).map_err(|e| e.to_string())?;
+            let image = image::load_from_memory_with_format(&bytes, format).map_err(undecodable)?;
             let mut png = Vec::new();
             image
                 .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
-                .map_err(|e| e.to_string())?;
+                .map_err(undecodable)?;
             Ok(Picture {
                 raster: png,
                 ext: "png",
@@ -246,9 +224,9 @@ fn convert(bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, String> {
                 height: f64::from(image.height()),
             })
         }
-        Ok(format) => Err(format!("{format:?} images are not supported")),
-        Err(_) if svg_hint || looks_like_svg(&bytes) => render_svg(bytes),
-        Err(_) => Err("unknown image format".into()),
+        Ok(format) => Err(message::img_04_format(src, format!("{format:?}"))),
+        Err(_) if svg_hint || looks_like_svg(&bytes) => render_svg(src, bytes),
+        Err(_) => Err(message::img_04_unknown_format(src)),
     }
 }
 
@@ -257,24 +235,29 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
     head.contains("<svg")
 }
 
-/// Renders the PNG fallback of an SVG at its native size.
-fn render_svg(svg: Vec<u8>) -> Result<Picture, String> {
+/// Renders the PNG fallback of an SVG at its native size. A failure is the IMG-04
+/// warning naming the image `src`.
+fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
     let options = usvg::Options {
         fontdb: FONTS.clone(),
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(&svg, &options).map_err(|e| format!("invalid SVG: {e}"))?;
+    let tree =
+        usvg::Tree::from_data(&svg, &options).map_err(|e| message::img_04_invalid_svg(src, e))?;
     let size = tree.size();
     let scale = SVG_FALLBACK_SCALE.min(SVG_FALLBACK_MAX / size.width().max(size.height()));
     let width = (size.width() * scale).ceil().max(1.0) as u32;
     let height = (size.height() * scale).ceil().max(1.0) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("SVG has no drawable size")?;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(width, height).ok_or_else(|| message::img_04_svg_size(src))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    let raster = pixmap.encode_png().map_err(|e| e.to_string())?;
+    let raster = pixmap
+        .encode_png()
+        .map_err(|e| message::img_04_undecodable(src, e))?;
     Ok(Picture {
         raster,
         ext: "png",

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use comrak::nodes::{AstNode, NodeValue, TableAlignment};
 use comrak::{Arena, Options, parse_document};
 use formwork_core::warning::Location;
-use formwork_core::{Error, Output, Warning, front_matter};
+use formwork_core::{Error, Output, Warning, front_matter, message};
 
 use crate::model::{
     AlertKind, Alignment, Block, Cell, Inline, List, ListItem, ListKind, Table, push_inline,
@@ -83,27 +83,15 @@ pub(crate) fn lint(body: &str) -> Vec<Warning> {
     for node in root.descendants() {
         let line = line_of(node);
         match &node.data.borrow().value {
-            NodeValue::Heading(_) if has_manual_number(&plain_text(node)) => warnings.push(
-                Warning::new(
-                    "HDG-04",
-                    "Heading starts with a manual number; the template numbers headings itself",
-                )
-                .at(line),
-            ),
-            NodeValue::Link(link) if is_relative_md_link(&link.url) => warnings.push(
-                Warning::new(
-                    "LNK-08",
-                    format!("Link to another Markdown file stays relative: {}", link.url),
-                )
-                .at(line),
-            ),
-            NodeValue::Image(image) if is_remote(&image.url) => warnings.push(
-                Warning::new(
-                    "IMG-08",
-                    format!("Remote image is not fetched: {}", image.url),
-                )
-                .at(line),
-            ),
+            NodeValue::Heading(_) if has_manual_number(&plain_text(node)) => {
+                warnings.push(Warning::new(message::hdg_04_manual_number()).at(line))
+            }
+            NodeValue::Link(link) if is_relative_md_link(&link.url) => {
+                warnings.push(Warning::new(message::lnk_08_markdown_link(&link.url)).at(line))
+            }
+            NodeValue::Image(image) if is_remote(&image.url) => {
+                warnings.push(Warning::new(message::img_08_remote(&image.url)).at(line))
+            }
             _ => {}
         }
     }
@@ -197,13 +185,7 @@ fn lint_leading_toc<'a>(root: &'a AstNode<'a>, warnings: &mut Vec<Warning>) {
         );
         let is_heading = matches!(node.data.borrow().value, NodeValue::Heading(_));
         if is_title && node.next_sibling().is_some_and(is_link_list) {
-            warnings.push(
-                Warning::new(
-                    "FLD-02",
-                    "Document starts with its own table of contents; the template may add one",
-                )
-                .at(line_of(node)),
-            );
+            warnings.push(Warning::new(message::fld_02_own_toc()).at(line_of(node)));
             return;
         }
         if !is_heading {
@@ -308,13 +290,8 @@ impl<'a> Converter<'a> {
             }
             // A custom title becomes a bold first paragraph.
             NodeValue::CalloutTitle => {
-                self.warnings.push(
-                    Warning::new(
-                        "QUO-04",
-                        "Custom alert titles are not GitHub syntax; the title becomes bold text",
-                    )
-                    .at(line_of(node)),
-                );
+                self.warnings
+                    .push(Warning::new(message::quo_04_custom_title()).at(line_of(node)));
                 let title = self.blocks(node).into_iter().flat_map(|block| match block {
                     Block::Paragraph(content) => content,
                     _ => Vec::new(),
@@ -350,15 +327,8 @@ impl<'a> Converter<'a> {
         }
         let columns = rows.iter().map(Vec::len).fold(header.len(), usize::max);
         if let Some(line) = first_long_row {
-            self.warnings.push(
-                Warning::new(
-                    "TBL-08",
-                    format!(
-                        "A row has more cells than the header; the table gets {columns} columns"
-                    ),
-                )
-                .at(line),
-            );
+            self.warnings
+                .push(Warning::new(message::tbl_08_extra_cells(columns)).at(line));
         }
         for row in std::iter::once(&mut header).chain(&mut rows) {
             row.resize(columns, Vec::new());
@@ -439,9 +409,8 @@ impl<'a> Converter<'a> {
         if rest.is_empty() {
             return;
         }
-        self.warnings.push(
-            Warning::new("HTM-01", "HTML is not supported; its text content is kept").at(line),
-        );
+        self.warnings
+            .push(Warning::new(message::htm_01_html()).at(line));
         let text = strip_tags(rest);
         let text = text.trim();
         if !text.is_empty() {
@@ -510,13 +479,8 @@ impl<'a> Converter<'a> {
         let html = html.trim();
         if let Some(comment) = single_comment(html) {
             if comment.eq_ignore_ascii_case("pagebreak") {
-                self.warnings.push(
-                    Warning::new(
-                        "BRK-02",
-                        "Page break marker must be on its own line; it stays a comment here",
-                    )
-                    .at(line),
-                );
+                self.warnings
+                    .push(Warning::new(message::brk_02_inline_marker()).at(line));
             }
             push_inline(sink(open, root), Inline::Comment(comment.to_string()));
             return;
@@ -546,24 +510,15 @@ impl<'a> Converter<'a> {
                     }
                 }
             }
-            _ => self.warnings.push(
-                Warning::new(
-                    "HTM-01",
-                    format!("HTML tag `{html}` is not supported; its text content is kept"),
-                )
-                .at(line),
-            ),
+            _ => self
+                .warnings
+                .push(Warning::new(message::htm_01_tag(html)).at(line)),
         }
     }
 
     fn warn_unpaired(&mut self, name: &str, line: Location) {
-        self.warnings.push(
-            Warning::new(
-                "HTM-01",
-                format!("HTML tag <{name}> has no matching end tag; its text content is kept"),
-            )
-            .at(line),
-        );
+        self.warnings
+            .push(Warning::new(message::htm_01_unclosed(name)).at(line));
     }
 
     /// Maps an alert type; an unknown one becomes a note (QUO-04).
@@ -575,13 +530,8 @@ impl<'a> Converter<'a> {
             "warning" => AlertKind::Warning,
             "caution" => AlertKind::Caution,
             _ => {
-                self.warnings.push(
-                    Warning::new(
-                        "QUO-04",
-                        format!("Unknown alert type `{name}` becomes a NOTE"),
-                    )
-                    .at(line),
-                );
+                self.warnings
+                    .push(Warning::new(message::quo_04_unknown_type(name)).at(line));
                 AlertKind::Note
             }
         }
@@ -601,13 +551,8 @@ impl<'a> Converter<'a> {
                     .iter()
                     .any(|i| !matches!(i, Inline::Text(_) | Inline::Code(_)))
                 {
-                    self.warnings.push(
-                        Warning::new(
-                            "INL-09",
-                            "Formatting inside <kbd> is dropped; its text is kept",
-                        )
-                        .at(line),
-                    );
+                    self.warnings
+                        .push(Warning::new(message::inl_09_kbd()).at(line));
                 }
                 Inline::Code(inlines_text(&content))
             }
@@ -624,13 +569,8 @@ impl<'a> Converter<'a> {
             .collect();
         unused.sort();
         for (line, name) in unused {
-            self.warnings.push(
-                Warning::new(
-                    "FTN-02",
-                    format!("Footnote `{name}` is never referenced and is dropped"),
-                )
-                .at(Location::Line(line)),
-            );
+            self.warnings
+                .push(Warning::new(message::ftn_02_unreferenced(name)).at(Location::Line(line)));
         }
     }
 
@@ -639,13 +579,8 @@ impl<'a> Converter<'a> {
         let definition = *self.footnotes.get(name)?;
         self.referenced_footnotes.insert(name.to_string());
         if self.open_footnotes.iter().any(|open| open == name) {
-            self.warnings.push(
-                Warning::new(
-                    "FTN-01",
-                    format!("Footnote `{name}` references itself; the repeated reference is cut"),
-                )
-                .at(line),
-            );
+            self.warnings
+                .push(Warning::new(message::ftn_01_self_reference(name)).at(line));
             return None;
         }
         self.open_footnotes.push(name.to_string());

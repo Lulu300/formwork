@@ -86,8 +86,15 @@
   });
 
   onMount(() => {
-    api.locale().then((tag) => setLanguage(pickLanguage(tag)));
-    loadProfiles();
+    api
+      .locale()
+      .then((tag) => {
+        const language = pickLanguage(tag);
+        setLanguage(language);
+        return api.setLanguage(language);
+      })
+      .catch(() => setLanguage("en"))
+      .finally(loadProfiles);
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "enter" || payload.type === "over") {
         dragging = true;
@@ -104,8 +111,7 @@
 
   /** The text shown for a failed command. */
   function describe(failure: api.CommandError): string {
-    const key = failure.kind === "usage" ? "error.usage" : "error.prefix";
-    return t(key, { message: failure.message });
+    return t("error.prefix", { message: failure.message });
   }
 
   /** Runs a command, showing its error instead of throwing. */
@@ -140,7 +146,8 @@
     error = null;
     const kind = inputFormat(path);
     if (!kind) {
-      error = t("file.unsupported", { name: fileName(path) });
+      // The engine refuses the file and says why, in the UI language.
+      await attempt(() => api.outputPath({ input: path }));
       return;
     }
     input = path;

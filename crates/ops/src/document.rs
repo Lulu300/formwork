@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::message;
 use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Warning, profile::ProfileStore};
 use serde::{Deserialize, Serialize};
@@ -57,9 +58,8 @@ const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 /// Disabled fields are left out. A non-Markdown input is [`Error::Unsupported`].
 pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result<Form, Error> {
     if format_of(input)? != Format::Md {
-        return Err(Error::Unsupported(format!(
-            "{}: the metadata form needs a Markdown file",
-            input.display()
+        return Err(Error::Unsupported(message::unsupported_form(
+            input.display(),
         )));
     }
     let markdown = read_text(input)?;

@@ -1,0 +1,464 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use super::*;
+use crate::Error;
+
+const PITFALLS: &str = include_str!("../../../../docs/PITFALLS.md");
+
+/// The `{name}` placeholders of a text.
+fn placeholders(text: &str) -> BTreeSet<&str> {
+    let pattern = Regex::new(r"\{(\w+)\}").unwrap();
+    pattern
+        .captures_iter(text)
+        .map(|c| c.get(1).unwrap().as_str())
+        .collect()
+}
+
+#[test]
+fn every_key_is_unique_and_has_an_english_and_a_french_text() {
+    let mut keys = BTreeSet::new();
+    for message in CATALOG {
+        assert!(keys.insert(message.key), "duplicate key {}", message.key);
+        assert!(!message.en.trim().is_empty(), "{}: no English", message.key);
+        assert!(!message.fr.trim().is_empty(), "{}: no French", message.key);
+    }
+}
+
+#[test]
+fn every_argument_a_text_uses_is_supplied() {
+    // The function of each message takes exactly its declared arguments.
+    for message in CATALOG {
+        let declared: BTreeSet<&str> = message.args.iter().copied().collect();
+        assert_eq!(placeholders(message.en), declared, "{} (en)", message.key);
+        assert_eq!(placeholders(message.fr), declared, "{} (fr)", message.key);
+    }
+}
+
+#[test]
+fn warning_keys_start_with_a_known_pitfall_id() {
+    let id = Regex::new(r"^[A-Z]{3}-\d{2}$").unwrap();
+    for message in CATALOG {
+        let (prefix, name) = message.key.split_once('.').expect("key has a dot");
+        assert!(!name.is_empty(), "{}", message.key);
+        if ["error", "unsupported", "usage"].contains(&prefix) {
+            continue;
+        }
+        assert!(id.is_match(prefix), "{}: not a pitfall ID", message.key);
+        assert!(
+            PITFALLS.contains(&format!("| {prefix} |")),
+            "{prefix} is not in PITFALLS.md"
+        );
+    }
+}
+
+#[test]
+fn render_fills_each_argument_once_in_the_language() {
+    let text = img_01_not_found("{src}.png");
+    assert_eq!(
+        text.render(Language::En),
+        "Image `{src}.png` not found; its alt text is kept"
+    );
+    assert_eq!(
+        text.render(Language::Fr),
+        "Image `{src}.png` introuvable ; son texte de remplacement est gardé"
+    );
+    assert_eq!(text.id(), "IMG-01");
+    assert_eq!(text.key(), "IMG-01.not-found");
+    assert_eq!(error_profile("x").id(), "error");
+}
+
+/// The English texts as V1 wrote them with `format!`, for sample values. Every catalog
+/// message is listed, so a changed or new text must be checked here.
+#[test]
+fn english_texts_are_unchanged() {
+    let io = std::io::Error::new(std::io::ErrorKind::NotFound, "gone");
+    let cases: Vec<(Text, &str)> = vec![
+        // Errors.
+        (Error::Io(io).text(), "gone"),
+        (
+            Error::FrontMatter("bad".into()).text(),
+            "invalid front matter: bad",
+        ),
+        (Error::Profile("bad".into()).text(), "invalid profile: bad"),
+        (
+            Error::ProfileNotFound("corp".into()).text(),
+            "profile not found: corp",
+        ),
+        (
+            Error::MissingFields(vec!["title".into(), "author".into()]).text(),
+            "missing required fields: title, author",
+        ),
+        (
+            Error::Version("v1".into()).text(),
+            r#"invalid version "v1""#,
+        ),
+        (Error::Docx("bad".into()).text(), "invalid DOCX: bad"),
+        (
+            Error::OutputExists(PathBuf::from("/w/a.docx")).text(),
+            "/w/a.docx already exists",
+        ),
+        (
+            Error::ProfileExists("corp".into()).text(),
+            "profile corp is already installed",
+        ),
+        (error_open("denied"), "denied"),
+        (
+            unsupported_extension("/w/a.txt"),
+            "unsupported input: /w/a.txt: expected a .md or .docx file",
+        ),
+        (
+            unsupported_form("/w/a.docx"),
+            "unsupported input: /w/a.docx: the metadata form needs a Markdown file",
+        ),
+        (
+            unsupported_legacy(),
+            "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
+        ),
+        (
+            usage_already_markdown("/w/a.md"),
+            "/w/a.md is already Markdown; it converts to a Word document",
+        ),
+        (
+            usage_already_docx("/w/a.docx"),
+            "/w/a.docx is already a Word document; it converts to Markdown",
+        ),
+        (
+            usage_output_is_input("/w/a.md"),
+            "/w/a.md is the input file; choose another output",
+        ),
+        (usage_pdf_later(), "PDF export comes in V2"),
+        (
+            usage_not_openable("/etc/passwd"),
+            "/etc/passwd is not a file of the last conversion",
+        ),
+        // Warnings.
+        (
+            brk_02_inline_marker(),
+            "Page break marker must be on its own line; it stays a comment here",
+        ),
+        (brk_03_section_dropped(), "a section break was dropped"),
+        (
+            brk_03_template_section(),
+            "the template content replaced by the body holds a section break; that section ends with it",
+        ),
+        (
+            cod_11_unknown_theme("dark", "InspiredGitHub"),
+            "Unknown code theme `dark`; InspiredGitHub is used",
+        ),
+        (
+            fld_02_own_toc(),
+            "Document starts with its own table of contents; the template may add one",
+        ),
+        (
+            fmt_03_blank_lines(),
+            "blank lines before the front matter were ignored",
+        ),
+        (
+            fmt_05_history_key("note"),
+            "unknown key `note` in a history entry was dropped",
+        ),
+        (
+            fmt_05_formwork_key("colour"),
+            "unknown key `colour` under `formwork` was dropped",
+        ),
+        (
+            fmt_07_no_months(r#"Some("xx")"#),
+            r#"no month names for language Some("xx"); English used"#,
+        ),
+        (
+            fmt_07_bad_date(r#""2026-13-01""#, r#""DD/MM/YYYY""#),
+            r#"date "2026-13-01" cannot be shown as "DD/MM/YYYY"; kept as written"#,
+        ),
+        (
+            fmt_08_toml(),
+            "TOML front matter (+++) is not supported; kept as body",
+        ),
+        (
+            fmt_09_rewritten(),
+            "the front matter layout cannot be updated in place; it was rewritten whole",
+        ),
+        (
+            ftn_01_nested(),
+            "A footnote inside a footnote is written in parentheses",
+        ),
+        (
+            ftn_01_self_reference("a"),
+            "Footnote `a` references itself; the repeated reference is cut",
+        ),
+        (
+            ftn_02_unreferenced("b"),
+            "Footnote `b` is never referenced and is dropped",
+        ),
+        (
+            hdg_01_level(7),
+            "Heading 7 was written as a level 6 heading",
+        ),
+        (
+            hdg_04_manual_number(),
+            "Heading starts with a manual number; the template numbers headings itself",
+        ),
+        (
+            hdg_08_numbered("heading 4", "heading 3", 4),
+            "heading 4 takes the look of heading 3 and level 4 of its numbering",
+        ),
+        (
+            hdg_08_unnumbered("heading 4", "heading 3", 4),
+            "heading 4 takes the look of heading 3 without number: level 4 of its list is missing or unnumbered",
+        ),
+        (htm_01_block(), "An HTML block is written as plain text"),
+        (
+            htm_01_html(),
+            "HTML is not supported; its text content is kept",
+        ),
+        (
+            htm_01_tag("<span>"),
+            "HTML tag `<span>` is not supported; its text content is kept",
+        ),
+        (
+            htm_01_unclosed("b"),
+            "HTML tag <b> has no matching end tag; its text content is kept",
+        ),
+        (
+            htm_02_comment("a --> b"),
+            "comment text contains `-->`, written as `-- >`: a --> b",
+        ),
+        (
+            img_01_not_found("a.png"),
+            "Image `a.png` not found; its alt text is kept",
+        ),
+        (
+            img_01_unreadable("a.png", "denied"),
+            "Image `a.png` cannot be read (denied); its alt text is kept",
+        ),
+        (
+            img_04_bad_data_uri(),
+            "An image `data:` URI cannot be decoded; its alt text is kept",
+        ),
+        (
+            img_04_format("a.ico", "Ico"),
+            "Image `a.ico` is not embedded: Ico images are not supported; its alt text is kept",
+        ),
+        (
+            img_04_unknown_format("a.bin"),
+            "Image `a.bin` is not embedded: unknown image format; its alt text is kept",
+        ),
+        (
+            img_04_invalid_svg("a.svg", "bad tag"),
+            "Image `a.svg` is not embedded: invalid SVG: bad tag; its alt text is kept",
+        ),
+        (
+            img_04_svg_size("a.svg"),
+            "Image `a.svg` is not embedded: SVG has no drawable size; its alt text is kept",
+        ),
+        (
+            img_04_undecodable("a.png", "truncated"),
+            "Image `a.png` is not embedded: truncated; its alt text is kept",
+        ),
+        (
+            img_08_remote("https://x/a.png"),
+            "Remote image is not fetched: https://x/a.png",
+        ),
+        (
+            img_08_remote_alt("https://x/a.png"),
+            "Remote image `https://x/a.png` is not fetched; its alt text is kept",
+        ),
+        (
+            img_09_drawing(),
+            "a chart, diagram or shape without a fallback image was dropped",
+        ),
+        (
+            img_10_case("img/A.png", "img/a.png"),
+            "Image `img/A.png` was found as `img/a.png` with a different case; fix the path for Linux",
+        ),
+        (
+            inl_04_round_trip("**a**b"),
+            "formatting may change when this Markdown is read back: **a**b",
+        ),
+        (
+            inl_09_kbd(),
+            "Formatting inside <kbd> is dropped; its text is kept",
+        ),
+        (inl_11_colors(), "text colors were dropped"),
+        (inl_11_highlighting(), "highlighting were dropped"),
+        (inl_11_fonts(), "fonts were dropped"),
+        (inl_11_font_sizes(), "font sizes were dropped"),
+        (
+            lnk_01_no_heading("#nowhere"),
+            "Link `#nowhere` matches no heading; the link is kept but leads nowhere",
+        ),
+        (
+            lnk_01_bookmark("_Ref1"),
+            "a link to the bookmark `_Ref1` is not a heading link; kept as text",
+        ),
+        (
+            lnk_08_markdown_link("b.md"),
+            "Link to another Markdown file stays relative: b.md",
+        ),
+        (
+            lnk_08_relative("b.md"),
+            "Link `b.md` points to another Markdown file; it is kept as a relative link",
+        ),
+        (
+            lst_03_too_deep(),
+            "Lists nested deeper than 9 levels are shown at level 9",
+        ),
+        (
+            lst_07_typed(),
+            "a list typed by hand was converted to a real list",
+        ),
+        (
+            mth_02_display(),
+            "Display math is not converted to a Word equation; its LaTeX is kept as code",
+        ),
+        (
+            mth_02_inline(),
+            "Inline math is not converted to a Word equation; its LaTeX is kept as code",
+        ),
+        (
+            prf_01_misnamed(
+                "/p/copy.formwork-profile",
+                r#""corp""#,
+                "corp.formwork-profile",
+            ),
+            r#"skipped profile file /p/copy.formwork-profile: its id is "corp", so the file must be named corp.formwork-profile"#,
+        ),
+        (
+            prf_01_unreadable("/p/a.formwork-profile", "invalid profile: x"),
+            "skipped profile file /p/a.formwork-profile: invalid profile: x",
+        ),
+        (
+            prf_02_missing_key(r#""{title}-V{version}""#, "version"),
+            r#"output name pattern "{title}-V{version}" needs `version`, which has no value; the output is named after the input"#,
+        ),
+        (
+            quo_01_nested(),
+            "nested quotes were flattened into one quote",
+        ),
+        (
+            quo_02_in_list(),
+            "a quote inside a list item is not restored",
+        ),
+        (
+            quo_04_custom_title(),
+            "Custom alert titles are not GitHub syntax; the title becomes bold text",
+        ),
+        (
+            quo_04_unknown_type("DANGER"),
+            "Unknown alert type `DANGER` becomes a NOTE",
+        ),
+        (
+            tbl_01_html(),
+            "a table with merged or nested cells, or lists in cells, was kept as HTML",
+        ),
+        (
+            tbl_04_no_header(),
+            "a table without a header row uses its first row as header",
+        ),
+        (
+            tbl_08_extra_cells(3),
+            "A row has more cells than the header; the table gets 3 columns",
+        ),
+        (
+            tpl_01_not_found("placeholder:[Title]", "title"),
+            "placeholder:[Title] not found in the template; field title not filled",
+        ),
+        (
+            tpl_01_required_empty("title", "placeholder:[Title]"),
+            "required field title has no value; placeholder:[Title] keeps its template text",
+        ),
+        (
+            tpl_06_not_found("choice:Status", "status"),
+            "choice:Status not found in the template; field status not filled",
+        ),
+        (
+            tpl_06_required_empty("status", "choice:Status"),
+            "required field status has no value; choice:Status keeps its template text",
+        ),
+        (
+            tpl_06_not_an_option(r#""Late""#, "choice:Status"),
+            r#""Late" is not an option of choice:Status; boxes left as they are"#,
+        ),
+        (
+            tpl_07_no_header(r#""Version""#),
+            r#"version table header "Version" not found; history not written"#,
+        ),
+        (
+            tpl_08_no_sample_row(),
+            "the version table has no sample row; history rows copy the header row",
+        ),
+        (
+            tpl_09_bookmark_order("_FormworkBody"),
+            "the _FormworkBody bookmark ends before it starts; body.start used instead",
+        ),
+        (
+            tpl_09_replace_all(),
+            "no body marker and no table of contents; body.start replace-all proposed",
+        ),
+        (
+            tpl_10_toc_layout(),
+            "the template TOC has an unusual layout; its entries are kept as they are",
+        ),
+        (
+            tpl_15_style("Quote"),
+            "The template has no `Quote` style; the Formwork default is added",
+        ),
+        (
+            tpl_15_numbered_list(),
+            "The template has no numbered list numbering; the Formwork default is added",
+        ),
+        (
+            tpl_15_bulleted_list(),
+            "The template has no bulleted list numbering; the Formwork default is added",
+        ),
+        (
+            tpl_16_restyle("heading 1, Normal"),
+            "sample paragraphs restyle heading 1, Normal in generated documents (styles_from_samples)",
+        ),
+        (
+            tpl_16_unknown_numbering("99"),
+            "sample numbering 99 is not defined and is left out",
+        ),
+        (
+            tpl_16_restyle_and_numbering("heading 1", "99"),
+            "sample paragraphs restyle heading 1 in generated documents (styles_from_samples); sample numbering 99 is not defined and is left out",
+        ),
+        (
+            txt_09_symbol(),
+            "a symbol character without a Unicode equivalent was dropped",
+        ),
+        (wrd_02_comments(), "comments were removed"),
+        (
+            wrd_03_text_box(),
+            "text box content was moved into the text as paragraphs",
+        ),
+        (wrd_06_hidden(), "hidden text was dropped"),
+        (
+            wrd_08_object(),
+            "an embedded object without a fallback image was dropped",
+        ),
+        (
+            wrd_09_no_marker("formwork:body", "{{body}}"),
+            "the document has no body marker: a content control tagged formwork:body or a {{body}} paragraph; its whole body is read",
+        ),
+        (
+            wrd_09_no_toc(),
+            "the document has no table of contents for body.start after-toc; its whole body is read",
+        ),
+        (
+            wrd_09_no_body(),
+            "the document has no body; its whole body is read",
+        ),
+        (
+            wrd_09_profile_missing("corp", "default"),
+            "profile corp is not installed; read with the default profile",
+        ),
+    ];
+
+    let checked: BTreeSet<&str> = cases.iter().map(|(text, _)| text.key()).collect();
+    let all: BTreeSet<&str> = CATALOG.iter().map(|m| m.key).collect();
+    assert_eq!(checked, all, "every catalog message has a case");
+    for (text, english) in &cases {
+        assert_eq!(text.render(Language::En), *english, "{}", text.key());
+    }
+}

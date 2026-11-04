@@ -1,53 +1,88 @@
 //! The error type shared by all Formwork crates.
 
+use std::fmt;
 use std::path::PathBuf;
 
+use crate::message::{self, Language, Text};
+
 /// A failure that stops a command. Recoverable problems are [`crate::Warning`]s instead.
-#[derive(Debug, thiserror::Error)]
+///
+/// Each variant has a catalog message ([`Error::text`]); `Display` shows it in English.
+#[derive(Debug)]
 pub enum Error {
     /// Reading or writing a file failed.
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
 
     /// The front matter is not valid YAML or has a value of the wrong shape.
-    #[error("invalid front matter: {0}")]
     FrontMatter(String),
 
     /// A profile file or package is malformed (bad YAML, unknown target, missing template).
-    #[error("invalid profile: {0}")]
     Profile(String),
 
     /// No profile with this id exists in the profile store.
-    #[error("profile not found: {0}")]
     ProfileNotFound(String),
 
     /// Required profile fields have no value and `--allow-missing` is not set (SPEC §6.2).
-    #[error("missing required fields: {}", .0.join(", "))]
     MissingFields(Vec<String>),
 
     /// A version string does not match the version format of the profile (SPEC §10).
-    #[error("invalid version {0:?}")]
     Version(String),
 
     /// A DOCX file or template cannot be read as an Office Open XML package.
-    #[error("invalid DOCX: {0}")]
     Docx(String),
 
-    /// The input format is not supported, e.g. a legacy `.doc` file (WRD-10).
-    #[error("unsupported input: {0}")]
-    Unsupported(String),
+    /// The input format is not supported, e.g. a legacy `.doc` file (WRD-10). The message
+    /// is an `unsupported.*` catalog entry.
+    Unsupported(Text),
 
     /// An output file already exists and the caller did not ask to replace it (`force`).
-    #[error("{} already exists", .0.display())]
     OutputExists(PathBuf),
 
     /// A profile with this id is installed and the caller did not ask to replace it (`force`).
-    #[error("profile {0} is already installed")]
     ProfileExists(String),
 
     /// The request cannot run as asked: the output is the input file, the input is already
     /// in the requested format, the format comes in a later release, or a tool got the
-    /// wrong input type. Nothing was written.
-    #[error("{0}")]
-    Usage(String),
+    /// wrong input type. Nothing was written. The message is a `usage.*` catalog entry.
+    Usage(Text),
+}
+
+impl Error {
+    /// The catalog message of this error, to show it in any language.
+    pub fn text(&self) -> Text {
+        match self {
+            Error::Io(e) => message::error_io(e),
+            Error::FrontMatter(detail) => message::error_front_matter(detail),
+            Error::Profile(detail) => message::error_profile(detail),
+            Error::ProfileNotFound(id) => message::error_profile_not_found(id),
+            Error::MissingFields(keys) => message::error_missing_fields(keys.join(", ")),
+            Error::Version(version) => message::error_version(format!("{version:?}")),
+            Error::Docx(detail) => message::error_docx(detail),
+            Error::OutputExists(path) => message::error_output_exists(path.display()),
+            Error::ProfileExists(id) => message::error_profile_exists(id),
+            Error::Unsupported(text) | Error::Usage(text) => text.clone(),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text().render(Language::En))
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            // An I/O error stands for itself, as if it were returned directly.
+            Error::Io(e) => e.source(),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Error::Io(error)
+    }
 }

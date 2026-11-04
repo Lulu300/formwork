@@ -7,7 +7,7 @@ use formwork_core::profile::{
     Body, BodyStart, Field, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
 use formwork_core::slug::slug;
-use formwork_core::{Error, Output, Profile, Warning};
+use formwork_core::{Error, Output, Profile, Warning, message};
 use regex::Regex;
 
 use super::fill::{find_placeholders, text_parts};
@@ -70,10 +70,7 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     } else if toc::block_index(body, &main_xml).is_some() {
         BodyStart::AfterToc
     } else {
-        warnings.push(Warning::new(
-            "TPL-09",
-            "no body marker and no table of contents; body.start replace-all proposed",
-        ));
+        warnings.push(Warning::new(message::tpl_09_replace_all()));
         BodyStart::ReplaceAll
     };
     let body_part = body_range(&main_xml, profile.body.start)?;
@@ -138,20 +135,15 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
 
 /// The TPL-16 warning naming the styles that sample paragraphs change, if any.
 fn learning_warning(learned: Learned) -> Option<Warning> {
-    let mut parts = Vec::new();
-    if !learned.styles.is_empty() {
-        parts.push(format!(
-            "sample paragraphs restyle {} in generated documents (styles_from_samples)",
-            learned.styles.join(", ")
-        ));
-    }
-    if !learned.unknown_numbering.is_empty() {
-        parts.push(format!(
-            "sample numbering {} is not defined and is left out",
-            learned.unknown_numbering.join(", ")
-        ));
-    }
-    (!parts.is_empty()).then(|| Warning::new("TPL-16", parts.join("; ")))
+    let styles = learned.styles.join(", ");
+    let numbering = learned.unknown_numbering.join(", ");
+    let text = match (styles.is_empty(), numbering.is_empty()) {
+        (true, true) => return None,
+        (false, true) => message::tpl_16_restyle(styles),
+        (true, false) => message::tpl_16_unknown_numbering(numbering),
+        (false, false) => message::tpl_16_restyle_and_numbering(styles, numbering),
+    };
+    Some(Warning::new(text))
 }
 
 /// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken. A renamed

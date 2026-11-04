@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Location, Output, Profile, Warning,
-    profile_store,
+    message, profile_store,
 };
 use serde::Serialize;
 
@@ -253,7 +253,7 @@ impl ConvertArgs {
             Some(To::Docx) => Some(Format::Docx),
             Some(To::Md) => Some(Format::Md),
             Some(To::Pdf) => {
-                return Err(Error::Usage("PDF export comes in V2".into()));
+                return Err(Error::Usage(message::usage_pdf_later()));
             }
         };
         Ok(ConvertRequest {

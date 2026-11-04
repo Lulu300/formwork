@@ -1,0 +1,532 @@
+//! The message catalog: the text of every warning and error, in English and French
+//! (SPEC §14, "French engine messages").
+//!
+//! The catalog is a plain Rust table rather than a Fluent bundle: the messages need named
+//! arguments only (no plurals, no gender), and the table adds no dependency. The
+//! `catalog!` macro turns each entry into a function that takes exactly the arguments of
+//! the message, so a call that forgets one does not compile.
+
+use std::collections::BTreeMap;
+use std::fmt::Display;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+/// A language engine messages are written in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// English: the language of the CLI, the MCP server and `Display`.
+    #[default]
+    En,
+    /// French.
+    Fr,
+}
+
+/// One entry of the catalog.
+#[derive(Debug)]
+pub struct Message {
+    /// Stable key, e.g. `IMG-01.not-found`. A warning key starts with its pitfall ID.
+    pub key: &'static str,
+    /// The names of the `{name}` placeholders, in the order the function takes them.
+    pub args: &'static [&'static str],
+    /// English text.
+    pub en: &'static str,
+    /// French text.
+    pub fr: &'static str,
+}
+
+impl Message {
+    /// The text of the message in `language`, with its placeholders.
+    pub fn text(&self, language: Language) -> &'static str {
+        match language {
+            Language::En => self.en,
+            Language::Fr => self.fr,
+        }
+    }
+}
+
+/// A catalog message with its argument values: what a front end needs to show a warning
+/// or an error in any language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Text {
+    key: &'static str,
+    args: BTreeMap<&'static str, String>,
+}
+
+impl Text {
+    fn new(key: &'static str, args: Vec<(&'static str, String)>) -> Self {
+        Self {
+            key,
+            args: args.into_iter().collect(),
+        }
+    }
+
+    /// The catalog key of the message.
+    pub fn key(&self) -> &'static str {
+        self.key
+    }
+
+    /// The pitfall ID a warning key starts with, e.g. `IMG-01` for `IMG-01.not-found`.
+    pub fn id(&self) -> &'static str {
+        self.key.split_once('.').map_or(self.key, |(id, _)| id)
+    }
+
+    /// The message in `language`, with each `{name}` replaced by its value.
+    pub fn render(&self, language: Language) -> String {
+        static PLACEHOLDER: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\{(\w+)\}").expect("valid regex"));
+        let message = CATALOG
+            .iter()
+            .find(|m| m.key == self.key)
+            .expect("a Text is only built from a catalog entry");
+        PLACEHOLDER
+            .replace_all(message.text(language), |caps: &regex::Captures| {
+                self.args.get(&caps[1]).cloned().unwrap_or_default()
+            })
+            .into_owned()
+    }
+}
+
+/// Declares the catalog: one function per message, and [`CATALOG`] listing them all.
+macro_rules! catalog {
+    ($( $name:ident ( $($arg:ident),* ) $key:literal { en: $en:literal, fr: $fr:literal $(,)? } )*) => {
+        $(
+            #[doc = concat!("`", $key, "`: ", $en)]
+            pub fn $name($($arg: impl Display),*) -> Text {
+                Text::new($key, vec![$((stringify!($arg), $arg.to_string())),*])
+            }
+        )*
+
+        /// Every message of the catalog.
+        pub const CATALOG: &[Message] = &[
+            $(Message { key: $key, args: &[$(stringify!($arg)),*], en: $en, fr: $fr }),*
+        ];
+    };
+}
+
+catalog! {
+    // ---- Errors: one message per `Error` variant ----
+    error_io(error) "error.io" {
+        en: "{error}",
+        fr: "Lecture ou écriture impossible : {error}",
+    }
+    error_front_matter(detail) "error.front-matter" {
+        en: "invalid front matter: {detail}",
+        fr: "En-tête YAML non valide : {detail}",
+    }
+    error_profile(detail) "error.profile" {
+        en: "invalid profile: {detail}",
+        fr: "Profil non valide : {detail}",
+    }
+    error_profile_not_found(id) "error.profile-not-found" {
+        en: "profile not found: {id}",
+        fr: "Profil introuvable : {id}",
+    }
+    error_missing_fields(fields) "error.missing-fields" {
+        en: "missing required fields: {fields}",
+        fr: "Champs obligatoires sans valeur : {fields}",
+    }
+    error_version(version) "error.version" {
+        en: "invalid version {version}",
+        fr: "Version non valide : {version}",
+    }
+    error_docx(detail) "error.docx" {
+        en: "invalid DOCX: {detail}",
+        fr: "Fichier DOCX non valide : {detail}",
+    }
+    error_output_exists(path) "error.output-exists" {
+        en: "{path} already exists",
+        fr: "{path} existe déjà",
+    }
+    error_profile_exists(id) "error.profile-exists" {
+        en: "profile {id} is already installed",
+        fr: "Le profil {id} est déjà installé",
+    }
+    error_open(error) "error.open" {
+        en: "{error}",
+        fr: "Ouverture impossible : {error}",
+    }
+
+    // ---- `Error::Unsupported`: input files Formwork does not read ----
+    unsupported_extension(path) "unsupported.extension" {
+        en: "unsupported input: {path}: expected a .md or .docx file",
+        fr: "Fichier non pris en charge : {path} ; choisissez un fichier .md ou .docx",
+    }
+    unsupported_form(path) "unsupported.form" {
+        en: "unsupported input: {path}: the metadata form needs a Markdown file",
+        fr: "Fichier non pris en charge : {path} ; les champs du document demandent un fichier Markdown",
+    }
+    unsupported_legacy() "unsupported.legacy" {
+        en: "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
+        fr: "Fichier non pris en charge : ancien fichier .doc ou document chiffré ; enregistrez-le en .docx non chiffré",
+    }
+
+    // ---- `Error::Usage`: requests that cannot run as asked ----
+    usage_already_markdown(path) "usage.already-markdown" {
+        en: "{path} is already Markdown; it converts to a Word document",
+        fr: "{path} est déjà en Markdown ; il se convertit en document Word",
+    }
+    usage_already_docx(path) "usage.already-docx" {
+        en: "{path} is already a Word document; it converts to Markdown",
+        fr: "{path} est déjà un document Word ; il se convertit en Markdown",
+    }
+    usage_output_is_input(path) "usage.output-is-input" {
+        en: "{path} is the input file; choose another output",
+        fr: "{path} est le fichier d’entrée ; choisissez une autre sortie",
+    }
+    usage_pdf_later() "usage.pdf-later" {
+        en: "PDF export comes in V2",
+        fr: "L’export PDF arrive en V2",
+    }
+    usage_not_openable(path) "usage.not-openable" {
+        en: "{path} is not a file of the last conversion",
+        fr: "{path} ne fait pas partie de la dernière conversion",
+    }
+
+    // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
+    brk_02_inline_marker() "BRK-02.inline-marker" {
+        en: "Page break marker must be on its own line; it stays a comment here",
+        fr: "Le marqueur de saut de page doit être seul sur sa ligne ; il reste ici un commentaire",
+    }
+    brk_03_section_dropped() "BRK-03.section-dropped" {
+        en: "a section break was dropped",
+        fr: "Un saut de section a été supprimé",
+    }
+    brk_03_template_section() "BRK-03.template-section" {
+        en: "the template content replaced by the body holds a section break; that section ends with it",
+        fr: "Le contenu du modèle remplacé par le corps contient un saut de section ; cette section s’arrête là",
+    }
+    cod_11_unknown_theme(name, default) "COD-11.unknown-theme" {
+        en: "Unknown code theme `{name}`; {default} is used",
+        fr: "Thème de code `{name}` inconnu ; {default} est utilisé",
+    }
+    fld_02_own_toc() "FLD-02.own-toc" {
+        en: "Document starts with its own table of contents; the template may add one",
+        fr: "Le document commence par sa propre table des matières ; le modèle peut en ajouter une",
+    }
+    fmt_03_blank_lines() "FMT-03.blank-lines" {
+        en: "blank lines before the front matter were ignored",
+        fr: "Les lignes vides avant l’en-tête YAML ont été ignorées",
+    }
+    fmt_05_history_key(key) "FMT-05.history-key" {
+        en: "unknown key `{key}` in a history entry was dropped",
+        fr: "La clé inconnue `{key}` d’une entrée de l’historique a été supprimée",
+    }
+    fmt_05_formwork_key(key) "FMT-05.formwork-key" {
+        en: "unknown key `{key}` under `formwork` was dropped",
+        fr: "La clé inconnue `{key}` sous `formwork` a été supprimée",
+    }
+    fmt_07_no_months(lang) "FMT-07.no-months" {
+        en: "no month names for language {lang}; English used",
+        fr: "Pas de noms de mois pour la langue {lang} ; l’anglais est utilisé",
+    }
+    fmt_07_bad_date(date, format) "FMT-07.bad-date" {
+        en: "date {date} cannot be shown as {format}; kept as written",
+        fr: "La date {date} ne peut pas s’afficher au format {format} ; elle est gardée telle quelle",
+    }
+    fmt_08_toml() "FMT-08.toml" {
+        en: "TOML front matter (+++) is not supported; kept as body",
+        fr: "L’en-tête TOML (+++) n’est pas pris en charge ; il reste dans le corps du texte",
+    }
+    fmt_09_rewritten() "FMT-09.rewritten" {
+        en: "the front matter layout cannot be updated in place; it was rewritten whole",
+        fr: "La mise en page de l’en-tête YAML ne peut pas être modifiée sur place ; il a été réécrit en entier",
+    }
+    ftn_01_nested() "FTN-01.nested" {
+        en: "A footnote inside a footnote is written in parentheses",
+        fr: "Une note dans une note est écrite entre parenthèses",
+    }
+    ftn_01_self_reference(name) "FTN-01.self-reference" {
+        en: "Footnote `{name}` references itself; the repeated reference is cut",
+        fr: "La note `{name}` renvoie à elle-même ; l’appel répété est supprimé",
+    }
+    ftn_02_unreferenced(name) "FTN-02.unreferenced" {
+        en: "Footnote `{name}` is never referenced and is dropped",
+        fr: "La note `{name}` n’est jamais appelée ; elle est supprimée",
+    }
+    hdg_01_level(level) "HDG-01.level" {
+        en: "Heading {level} was written as a level 6 heading",
+        fr: "Le titre de niveau {level} a été écrit en titre de niveau 6",
+    }
+    hdg_04_manual_number() "HDG-04.manual-number" {
+        en: "Heading starts with a manual number; the template numbers headings itself",
+        fr: "Le titre commence par un numéro saisi à la main ; le modèle numérote lui-même les titres",
+    }
+    hdg_08_numbered(name, model, level) "HDG-08.numbered" {
+        en: "{name} takes the look of {model} and level {level} of its numbering",
+        fr: "{name} prend l’apparence de {model} et le niveau {level} de sa numérotation",
+    }
+    hdg_08_unnumbered(name, model, level) "HDG-08.unnumbered" {
+        en: "{name} takes the look of {model} without number: level {level} of its list is missing or unnumbered",
+        fr: "{name} prend l’apparence de {model} sans numéro : le niveau {level} de sa liste manque ou n’est pas numéroté",
+    }
+    htm_01_block() "HTM-01.block" {
+        en: "An HTML block is written as plain text",
+        fr: "Un bloc HTML est écrit en texte simple",
+    }
+    htm_01_html() "HTM-01.html" {
+        en: "HTML is not supported; its text content is kept",
+        fr: "Le HTML n’est pas pris en charge ; son texte est gardé",
+    }
+    htm_01_tag(tag) "HTM-01.tag" {
+        en: "HTML tag `{tag}` is not supported; its text content is kept",
+        fr: "La balise HTML `{tag}` n’est pas prise en charge ; son texte est gardé",
+    }
+    htm_01_unclosed(name) "HTM-01.unclosed" {
+        en: "HTML tag <{name}> has no matching end tag; its text content is kept",
+        fr: "La balise HTML <{name}> n’a pas de balise de fin ; son texte est gardé",
+    }
+    htm_02_comment(text) "HTM-02.comment" {
+        en: "comment text contains `-->`, written as `-- >`: {text}",
+        fr: "Le texte du commentaire contient `-->`, remplacé par `-- >` : {text}",
+    }
+    img_01_not_found(src) "IMG-01.not-found" {
+        en: "Image `{src}` not found; its alt text is kept",
+        fr: "Image `{src}` introuvable ; son texte de remplacement est gardé",
+    }
+    img_01_unreadable(src, error) "IMG-01.unreadable" {
+        en: "Image `{src}` cannot be read ({error}); its alt text is kept",
+        fr: "L’image `{src}` ne peut pas être lue ({error}) ; son texte de remplacement est gardé",
+    }
+    img_04_bad_data_uri() "IMG-04.bad-data-uri" {
+        en: "An image `data:` URI cannot be decoded; its alt text is kept",
+        fr: "Une image en URI `data:` ne peut pas être décodée ; son texte de remplacement est gardé",
+    }
+    img_04_format(src, format) "IMG-04.format" {
+        en: "Image `{src}` is not embedded: {format} images are not supported; its alt text is kept",
+        fr: "L’image `{src}` n’est pas intégrée : le format {format} n’est pas pris en charge ; son texte de remplacement est gardé",
+    }
+    img_04_unknown_format(src) "IMG-04.unknown-format" {
+        en: "Image `{src}` is not embedded: unknown image format; its alt text is kept",
+        fr: "L’image `{src}` n’est pas intégrée : format d’image inconnu ; son texte de remplacement est gardé",
+    }
+    img_04_invalid_svg(src, error) "IMG-04.invalid-svg" {
+        en: "Image `{src}` is not embedded: invalid SVG: {error}; its alt text is kept",
+        fr: "L’image `{src}` n’est pas intégrée : SVG non valide : {error} ; son texte de remplacement est gardé",
+    }
+    img_04_svg_size(src) "IMG-04.svg-size" {
+        en: "Image `{src}` is not embedded: SVG has no drawable size; its alt text is kept",
+        fr: "L’image `{src}` n’est pas intégrée : le SVG n’a pas de taille affichable ; son texte de remplacement est gardé",
+    }
+    img_04_undecodable(src, error) "IMG-04.undecodable" {
+        en: "Image `{src}` is not embedded: {error}; its alt text is kept",
+        fr: "L’image `{src}` n’est pas intégrée : {error} ; son texte de remplacement est gardé",
+    }
+    img_08_remote(url) "IMG-08.remote" {
+        en: "Remote image is not fetched: {url}",
+        fr: "L’image distante n’est pas téléchargée : {url}",
+    }
+    img_08_remote_alt(src) "IMG-08.remote-alt" {
+        en: "Remote image `{src}` is not fetched; its alt text is kept",
+        fr: "L’image distante `{src}` n’est pas téléchargée ; son texte de remplacement est gardé",
+    }
+    img_09_drawing() "IMG-09.drawing" {
+        en: "a chart, diagram or shape without a fallback image was dropped",
+        fr: "Un graphique, un diagramme ou une forme sans image de secours a été supprimé",
+    }
+    img_10_case(src, found) "IMG-10.case" {
+        en: "Image `{src}` was found as `{found}` with a different case; fix the path for Linux",
+        fr: "L’image `{src}` a été trouvée sous `{found}`, avec une casse différente ; corrigez le chemin pour Linux",
+    }
+    inl_04_round_trip(markdown) "INL-04.round-trip" {
+        en: "formatting may change when this Markdown is read back: {markdown}",
+        fr: "La mise en forme peut changer à la relecture de ce Markdown : {markdown}",
+    }
+    inl_09_kbd() "INL-09.kbd" {
+        en: "Formatting inside <kbd> is dropped; its text is kept",
+        fr: "La mise en forme dans <kbd> est supprimée ; son texte est gardé",
+    }
+    inl_11_colors() "INL-11.colors" {
+        en: "text colors were dropped",
+        fr: "Les couleurs du texte ont été supprimées",
+    }
+    inl_11_highlighting() "INL-11.highlighting" {
+        en: "highlighting were dropped",
+        fr: "Le surlignage a été supprimé",
+    }
+    inl_11_fonts() "INL-11.fonts" {
+        en: "fonts were dropped",
+        fr: "Les polices ont été supprimées",
+    }
+    inl_11_font_sizes() "INL-11.font-sizes" {
+        en: "font sizes were dropped",
+        fr: "Les tailles de police ont été supprimées",
+    }
+    lnk_01_no_heading(url) "LNK-01.no-heading" {
+        en: "Link `{url}` matches no heading; the link is kept but leads nowhere",
+        fr: "Le lien `{url}` ne correspond à aucun titre ; il est gardé mais ne mène nulle part",
+    }
+    lnk_01_bookmark(anchor) "LNK-01.bookmark" {
+        en: "a link to the bookmark `{anchor}` is not a heading link; kept as text",
+        fr: "Un lien vers le signet `{anchor}` ne mène pas à un titre ; il est gardé en texte",
+    }
+    lnk_08_markdown_link(url) "LNK-08.markdown-link" {
+        en: "Link to another Markdown file stays relative: {url}",
+        fr: "Le lien vers un autre fichier Markdown reste relatif : {url}",
+    }
+    lnk_08_relative(url) "LNK-08.relative" {
+        en: "Link `{url}` points to another Markdown file; it is kept as a relative link",
+        fr: "Le lien `{url}` mène à un autre fichier Markdown ; il est gardé en lien relatif",
+    }
+    lst_03_too_deep() "LST-03.too-deep" {
+        en: "Lists nested deeper than 9 levels are shown at level 9",
+        fr: "Les listes imbriquées sur plus de 9 niveaux sont affichées au niveau 9",
+    }
+    lst_07_typed() "LST-07.typed" {
+        en: "a list typed by hand was converted to a real list",
+        fr: "Une liste saisie à la main a été convertie en vraie liste",
+    }
+    mth_02_display() "MTH-02.display" {
+        en: "Display math is not converted to a Word equation; its LaTeX is kept as code",
+        fr: "Une formule en bloc n’est pas convertie en équation Word ; son LaTeX est gardé en code",
+    }
+    mth_02_inline() "MTH-02.inline" {
+        en: "Inline math is not converted to a Word equation; its LaTeX is kept as code",
+        fr: "Une formule en ligne n’est pas convertie en équation Word ; son LaTeX est gardé en code",
+    }
+    prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
+        en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
+        fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",
+    }
+    prf_01_unreadable(path, error) "PRF-01.unreadable" {
+        en: "skipped profile file {path}: {error}",
+        fr: "Fichier de profil {path} ignoré : {error}",
+    }
+    prf_02_missing_key(pattern, key) "PRF-02.missing-key" {
+        en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
+        fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
+    }
+    quo_01_nested() "QUO-01.nested" {
+        en: "nested quotes were flattened into one quote",
+        fr: "Les citations imbriquées ont été réunies en une seule citation",
+    }
+    quo_02_in_list() "QUO-02.in-list" {
+        en: "a quote inside a list item is not restored",
+        fr: "Une citation dans un élément de liste n’est pas restituée",
+    }
+    quo_04_custom_title() "QUO-04.custom-title" {
+        en: "Custom alert titles are not GitHub syntax; the title becomes bold text",
+        fr: "Un titre d’alerte personnalisé n’est pas de la syntaxe GitHub ; le titre devient du texte en gras",
+    }
+    quo_04_unknown_type(name) "QUO-04.unknown-type" {
+        en: "Unknown alert type `{name}` becomes a NOTE",
+        fr: "Le type d’alerte inconnu `{name}` devient NOTE",
+    }
+    tbl_01_html() "TBL-01.html" {
+        en: "a table with merged or nested cells, or lists in cells, was kept as HTML",
+        fr: "Un tableau avec des cellules fusionnées ou imbriquées, ou des listes dans ses cellules, a été gardé en HTML",
+    }
+    tbl_04_no_header() "TBL-04.no-header" {
+        en: "a table without a header row uses its first row as header",
+        fr: "Un tableau sans ligne d’en-tête prend sa première ligne comme en-tête",
+    }
+    tbl_08_extra_cells(columns) "TBL-08.extra-cells" {
+        en: "A row has more cells than the header; the table gets {columns} columns",
+        fr: "Une ligne a plus de cellules que l’en-tête ; le tableau aura {columns} colonnes",
+    }
+    tpl_01_not_found(target, key) "TPL-01.not-found" {
+        en: "{target} not found in the template; field {key} not filled",
+        fr: "{target} introuvable dans le modèle ; le champ {key} n’est pas rempli",
+    }
+    tpl_01_required_empty(key, target) "TPL-01.required-empty" {
+        en: "required field {key} has no value; {target} keeps its template text",
+        fr: "Le champ obligatoire {key} n’a pas de valeur ; {target} garde le texte du modèle",
+    }
+    tpl_06_not_found(target, key) "TPL-06.not-found" {
+        en: "{target} not found in the template; field {key} not filled",
+        fr: "{target} introuvable dans le modèle ; le champ {key} n’est pas rempli",
+    }
+    tpl_06_required_empty(key, target) "TPL-06.required-empty" {
+        en: "required field {key} has no value; {target} keeps its template text",
+        fr: "Le champ obligatoire {key} n’a pas de valeur ; {target} garde le texte du modèle",
+    }
+    tpl_06_not_an_option(text, target) "TPL-06.not-an-option" {
+        en: "{text} is not an option of {target}; boxes left as they are",
+        fr: "{text} n’est pas une option de {target} ; les cases restent telles quelles",
+    }
+    tpl_07_no_header(header) "TPL-07.no-header" {
+        en: "version table header {header} not found; history not written",
+        fr: "En-tête du tableau des versions {header} introuvable ; l’historique n’est pas écrit",
+    }
+    tpl_08_no_sample_row() "TPL-08.no-sample-row" {
+        en: "the version table has no sample row; history rows copy the header row",
+        fr: "Le tableau des versions n’a pas de ligne d’exemple ; les lignes de l’historique copient la ligne d’en-tête",
+    }
+    tpl_09_bookmark_order(bookmark) "TPL-09.bookmark-order" {
+        en: "the {bookmark} bookmark ends before it starts; body.start used instead",
+        fr: "Le signet {bookmark} finit avant de commencer ; body.start est utilisé à la place",
+    }
+    tpl_09_replace_all() "TPL-09.replace-all" {
+        en: "no body marker and no table of contents; body.start replace-all proposed",
+        fr: "Ni marqueur de corps ni table des matières ; body.start replace-all est proposé",
+    }
+    tpl_10_toc_layout() "TPL-10.toc-layout" {
+        en: "the template TOC has an unusual layout; its entries are kept as they are",
+        fr: "La table des matières du modèle a une mise en page inhabituelle ; ses entrées restent telles quelles",
+    }
+    tpl_15_style(name) "TPL-15.style" {
+        en: "The template has no `{name}` style; the Formwork default is added",
+        fr: "Le modèle n’a pas de style `{name}` ; celui de Formwork est ajouté",
+    }
+    tpl_15_numbered_list() "TPL-15.numbered-list" {
+        en: "The template has no numbered list numbering; the Formwork default is added",
+        fr: "Le modèle n’a pas de numérotation pour les listes numérotées ; celle de Formwork est ajoutée",
+    }
+    tpl_15_bulleted_list() "TPL-15.bulleted-list" {
+        en: "The template has no bulleted list numbering; the Formwork default is added",
+        fr: "Le modèle n’a pas de numérotation pour les listes à puces ; celle de Formwork est ajoutée",
+    }
+    tpl_16_restyle(styles) "TPL-16.restyle" {
+        en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples)",
+        fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples)",
+    }
+    tpl_16_unknown_numbering(numbering) "TPL-16.unknown-numbering" {
+        en: "sample numbering {numbering} is not defined and is left out",
+        fr: "La numérotation d’exemple {numbering} n’est pas définie ; elle est ignorée",
+    }
+    tpl_16_restyle_and_numbering(styles, numbering) "TPL-16.restyle-and-numbering" {
+        en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples); sample numbering {numbering} is not defined and is left out",
+        fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
+    }
+    txt_09_symbol() "TXT-09.symbol" {
+        en: "a symbol character without a Unicode equivalent was dropped",
+        fr: "Un caractère de symbole sans équivalent Unicode a été supprimé",
+    }
+    wrd_02_comments() "WRD-02.comments" {
+        en: "comments were removed",
+        fr: "Les commentaires ont été retirés",
+    }
+    wrd_03_text_box() "WRD-03.text-box" {
+        en: "text box content was moved into the text as paragraphs",
+        fr: "Le contenu des zones de texte a été déplacé dans le texte, en paragraphes",
+    }
+    wrd_06_hidden() "WRD-06.hidden" {
+        en: "hidden text was dropped",
+        fr: "Le texte masqué a été supprimé",
+    }
+    wrd_08_object() "WRD-08.object" {
+        en: "an embedded object without a fallback image was dropped",
+        fr: "Un objet incorporé sans image de secours a été supprimé",
+    }
+    wrd_09_no_marker(tag, text) "WRD-09.no-marker" {
+        en: "the document has no body marker: a content control tagged {tag} or a {text} paragraph; its whole body is read",
+        fr: "Le document n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}) ; tout son corps est lu",
+    }
+    wrd_09_no_toc() "WRD-09.no-toc" {
+        en: "the document has no table of contents for body.start after-toc; its whole body is read",
+        fr: "Le document n’a pas de table des matières pour body.start after-toc ; tout son corps est lu",
+    }
+    wrd_09_no_body() "WRD-09.no-body" {
+        en: "the document has no body; its whole body is read",
+        fr: "Le document n’a pas de corps ; tout son contenu est lu",
+    }
+    wrd_09_profile_missing(id, default) "WRD-09.profile-missing" {
+        en: "profile {id} is not installed; read with the {default} profile",
+        fr: "Le profil {id} n’est pas installé ; lecture avec le profil {default}",
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,7 @@
 //! Document model → canonical Markdown (SPEC §8), with minimal escaping and a
 //! re-parse check of every emitted inline sequence (INL-04).
 
-use formwork_core::{Output, Warning};
+use formwork_core::{Output, Warning, message};
 
 use crate::model::{AlertKind, Alignment, Block, Inline, List, ListKind, Table, push_inline};
 
@@ -224,13 +224,8 @@ impl Emitter {
                 return rendered.markdown;
             }
         }
-        self.warnings.push(Warning::new(
-            "INL-04",
-            format!(
-                "formatting may change when this Markdown is read back: {}",
-                rendered.markdown
-            ),
-        ));
+        self.warnings
+            .push(Warning::new(message::inl_04_round_trip(&rendered.markdown)));
         self.footnotes.append(&mut rendered.footnotes);
         rendered.markdown
     }
@@ -253,13 +248,8 @@ impl Emitter {
     /// Warns when comment text holds `-->`, which `comment` breaks up (HTM-02).
     fn warn_comment_end(&mut self, text: &str) {
         if text.contains("-->") {
-            self.warnings.push(Warning::new(
-                "HTM-02",
-                format!(
-                    "comment text contains `-->`, written as `-- >`: {}",
-                    text.trim()
-                ),
-            ));
+            self.warnings
+                .push(Warning::new(message::htm_02_comment(text.trim())));
         }
     }
 }

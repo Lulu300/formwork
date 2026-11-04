@@ -14,6 +14,7 @@ pub(crate) mod xml;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use formwork_core::message::{self, Text};
 use formwork_core::metadata::{Bookmark, ImageEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
 use formwork_core::{Error, Output, Profile, Warning};
@@ -426,8 +427,8 @@ impl<'a> Writer<'a> {
         self.style(StyleKey::Role(role))
     }
 
-    fn warn(&mut self, id: &'static str, message: impl Into<String>) {
-        self.warnings.push(Warning::new(id, message));
+    fn warn(&mut self, text: Text) {
+        self.warnings.push(Warning::new(text));
     }
 
     /// Writes a paragraph, starting with the pending runs if any.
@@ -523,7 +524,7 @@ impl<'a> Writer<'a> {
                 self.paragraph_in_style(out, ctx.role, ctx, true, &runs)
             }
             Block::Html(html) => {
-                self.warn("HTM-01", "An HTML block is written as plain text");
+                self.warn(message::htm_01_block());
                 for line in html_text(html).lines().filter(|l| !l.trim().is_empty()) {
                     let runs = text_run(&RunProps::default(), line.trim());
                     self.styled_paragraph(out, ctx.role, ctx, &runs)?;
@@ -531,10 +532,7 @@ impl<'a> Writer<'a> {
                 Ok(())
             }
             Block::Math(latex) => {
-                self.warn(
-                    "MTH-02",
-                    "Display math is not converted to a Word equation; its LaTeX is kept as code",
-                );
+                self.warn(message::mth_02_display());
                 self.code_block(out, Some("latex"), false, latex, ctx)
             }
         }
@@ -656,13 +654,7 @@ impl<'a> Writer<'a> {
             .as_deref()
             .unwrap_or(code::DEFAULT_THEME);
         let theme = code::theme(name).unwrap_or_else(|| {
-            self.warn(
-                "COD-11",
-                format!(
-                    "Unknown code theme `{name}`; {} is used",
-                    code::DEFAULT_THEME
-                ),
-            );
+            self.warn(message::cod_11_unknown_theme(name, code::DEFAULT_THEME));
             code::theme(code::DEFAULT_THEME).expect("bundled theme")
         });
         self.theme = Some(theme);
@@ -676,10 +668,7 @@ impl<'a> Writer<'a> {
             level = MAX_LEVEL;
             if !self.depth_warned {
                 self.depth_warned = true;
-                self.warn(
-                    "LST-03",
-                    "Lists nested deeper than 9 levels are shown at level 9",
-                );
+                self.warn(message::lst_03_too_deep());
             }
         }
         let (role, ordered, start) = match list.kind {
@@ -902,10 +891,7 @@ impl<'a> Writer<'a> {
             Inline::LineBreak => *out += &run(props, "<w:br/>"),
             Inline::Comment(text) => *out += &comment_run(props, text),
             Inline::Math(latex) => {
-                self.warn(
-                    "MTH-02",
-                    "Inline math is not converted to a Word equation; its LaTeX is kept as code",
-                );
+                self.warn(message::mth_02_inline());
                 *out += &self.code_run(props, latex)?;
             }
         }
@@ -941,22 +927,14 @@ impl<'a> Writer<'a> {
             let anchor = match self.bookmark_for(slug) {
                 Some(bookmark) => bookmark,
                 None => {
-                    self.warn(
-                        "LNK-01",
-                        format!(
-                            "Link `{url}` matches no heading; the link is kept but leads nowhere"
-                        ),
-                    );
+                    self.warn(message::lnk_01_no_heading(url));
                     slug.to_owned()
                 }
             };
             format!(r#"w:anchor="{}""#, esc(&anchor))
         } else {
             if is_relative_md_link(url) {
-                self.warn(
-                    "LNK-08",
-                    format!("Link `{url}` points to another Markdown file; it is kept as a relative link"),
-                );
+                self.warn(message::lnk_08_relative(url));
             }
             let rid = self.hyperlink_relationship(ctx.part, url)?;
             format!(r#"r:id="{rid}" xmlns:r="{REL_BASE}""#)
@@ -1076,10 +1054,7 @@ impl<'a> Writer<'a> {
         ctx: Ctx,
     ) -> Result<(), Error> {
         if ctx.part == Part::Footnotes {
-            self.warn(
-                "FTN-01",
-                "A footnote inside a footnote is written in parentheses",
-            );
+            self.warn(message::ftn_01_nested());
             *out += &text_run(props, &format!(" ({})", blocks_text(content)));
             return Ok(());
         }

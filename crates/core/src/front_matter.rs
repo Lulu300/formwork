@@ -2,6 +2,7 @@
 
 use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrInput};
 
+use crate::message;
 use crate::profile::{Options, Profile, Target};
 use crate::warning::Location;
 use crate::{Error, Output, Warning};
@@ -98,13 +99,7 @@ pub fn parse(markdown: &str) -> Result<Output<(FrontMatter, &str)>, Error> {
     match lines.next().map(str::trim_end) {
         Some("---") => {}
         Some("+++") => {
-            warnings.push(
-                Warning::new(
-                    "FMT-08",
-                    "TOML front matter (+++) is not supported; kept as body",
-                )
-                .at(Location::Line(1)),
-            );
+            warnings.push(Warning::new(message::fmt_08_toml()).at(Location::Line(1)));
             return without_front_matter(warnings);
         }
         _ => return without_front_matter(warnings),
@@ -126,10 +121,7 @@ pub fn parse(markdown: &str) -> Result<Output<(FrontMatter, &str)>, Error> {
     };
 
     if blank_len > 0 {
-        warnings.push(
-            Warning::new("FMT-03", "blank lines before the front matter were ignored")
-                .at(Location::Line(1)),
-        );
+        warnings.push(Warning::new(message::fmt_03_blank_lines()).at(Location::Line(1)));
     }
     let front_matter = from_yaml(&rest[opening_len..yaml_end], &mut warnings)?;
     Ok(Output {
@@ -166,10 +158,7 @@ pub fn update(markdown: &str, front_matter: &FrontMatter) -> Result<Output<Strin
     }
     Ok(Output {
         value: with_eol(&front_matter.render(), eol) + body,
-        warnings: vec![Warning::new(
-            "FMT-09",
-            "the front matter layout cannot be updated in place; it was rewritten whole",
-        )],
+        warnings: vec![Warning::new(message::fmt_09_rewritten())],
     })
 }
 
@@ -492,10 +481,7 @@ fn history(value: Value, warnings: &mut Vec<Warning>) -> Result<Vec<HistoryEntry
                 "date" => entry.date = scalar("history.date", value)?,
                 "author" => entry.author = Some(scalar("history.author", value)?),
                 "changes" => entry.changes = Some(scalar("history.changes", value)?),
-                _ => warnings.push(Warning::new(
-                    "FMT-05",
-                    format!("unknown key `{key}` in a history entry was dropped"),
-                )),
+                _ => warnings.push(Warning::new(message::fmt_05_history_key(key))),
             }
         }
         if !has_version {
@@ -529,10 +515,7 @@ fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<Options, Error> 
         .iter()
         .filter(|(key, _)| !OPTION_KEYS.contains(&key.as_str()))
     {
-        warnings.push(Warning::new(
-            "FMT-05",
-            format!("unknown key `{key}` under `formwork` was dropped"),
-        ));
+        warnings.push(Warning::new(message::fmt_05_formwork_key(key)));
     }
     let mut yaml = String::new();
     write_map(&entries, 0, &mut yaml);
@@ -934,18 +917,15 @@ pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String
     let mut warnings = Vec::new();
     let months = month_names(lang);
     if months.is_none() && format.contains("MMMM") {
-        warnings.push(Warning::new(
-            "FMT-07",
-            format!("no month names for language {lang:?}; English used"),
-        ));
+        warnings.push(Warning::new(message::fmt_07_no_months(format!("{lang:?}"))));
     }
     let value = match apply_date_format(iso, format, months.unwrap_or(&MONTHS_EN)) {
         Some(date) => date,
         None => {
-            warnings.push(Warning::new(
-                "FMT-07",
-                format!("date {iso:?} cannot be shown as {format:?}; kept as written"),
-            ));
+            warnings.push(Warning::new(message::fmt_07_bad_date(
+                format!("{iso:?}"),
+                format!("{format:?}"),
+            )));
             iso.to_string()
         }
     };

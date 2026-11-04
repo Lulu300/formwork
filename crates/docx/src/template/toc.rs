@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use formwork_core::{Error, Warning};
+use formwork_core::{Error, Warning, message};
 
 use super::headings::Indent;
 use super::props::related_part;
@@ -73,10 +73,7 @@ pub(crate) fn rebuild(
     let code_end = field.separate.map_or(field.end.span.start, |s| s.span.end);
     let range = first.span.start..last.span.end;
     if code_end > first.inner.end || parse(&xml[range.clone()]).is_err() {
-        warnings.push(Warning::new(
-            "TPL-10",
-            "the template TOC has an unusual layout; its entries are kept as they are",
-        ));
+        warnings.push(Warning::new(message::tpl_10_toc_layout()));
         return Ok(None);
     }
     let separate = match field.separate {

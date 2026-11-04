@@ -27,6 +27,7 @@ impl TestApp {
         let app = mock_builder()
             .manage(home.store())
             .manage(formwork_app_lib::OpenablePaths::default())
+            .manage(formwork_app_lib::UiLanguage::default())
             .invoke_handler(formwork_app_lib::handler())
             .build(mock_context(tauri::test::noop_assets()))
             .expect("mock app");
@@ -138,9 +139,13 @@ fn an_existing_output_is_refused_until_forced() {
     let error = app
         .convert(json!({ "input": input, "output": input, "force": true }))
         .expect_err("output is the input");
+    let message = format!(
+        "{} is the input file; choose another output",
+        input.display()
+    );
     assert_eq!(
-        (&error["kind"], &error["subject"]),
-        (&json!("usage"), &Value::Null)
+        error,
+        json!({ "message": message, "kind": "other", "subject": null })
     );
 }
 
@@ -152,7 +157,11 @@ fn only_the_files_of_the_last_conversion_can_be_opened() {
         let error = app
             .invoke(cmd, json!({ "path": stranger }))
             .expect_err("before any conversion");
-        assert_eq!(error["kind"], "usage", "{cmd}");
+        let refused = format!(
+            "{} is not a file of the last conversion",
+            stranger.display()
+        );
+        assert_eq!(error["message"], refused, "{cmd}");
     }
 
     let input = app.home.write("spec.md", SPEC);
@@ -161,8 +170,62 @@ fn only_the_files_of_the_last_conversion_can_be_opened() {
         let error = app
             .invoke(cmd, json!({ "path": stranger }))
             .expect_err("after a conversion");
-        assert_eq!(error["kind"], "usage", "{cmd}");
+        let refused = format!(
+            "{} is not a file of the last conversion",
+            stranger.display()
+        );
+        assert_eq!(error["message"], refused, "{cmd}");
     }
+}
+
+#[test]
+fn warnings_and_errors_come_in_the_ui_language_with_their_id() {
+    let app = TestApp::new();
+    let input = app
+        .home
+        .write("note.md", "# Note\n\nSee ![logo](missing.png).\n");
+
+    let english = app.convert(json!({ "input": input })).expect("convert");
+    let warning = &english["warnings"][0];
+    assert_eq!(warning["id"], "IMG-01");
+    assert_eq!(
+        warning["message"],
+        "Image `missing.png` not found; its alt text is kept"
+    );
+
+    app.invoke("set_language", json!({ "language": "fr" }))
+        .expect("set language");
+    let french = app
+        .convert(json!({ "input": input, "force": true }))
+        .expect("convert");
+    let warning = &french["warnings"][0];
+    assert_eq!(warning["id"], "IMG-01");
+    assert_eq!(warning["key"], "IMG-01.not-found");
+    assert_eq!(warning["args"], json!({ "src": "missing.png" }));
+    assert_eq!(
+        warning["message"],
+        "Image `missing.png` introuvable ; son texte de remplacement est gardé"
+    );
+
+    let error = app
+        .convert(json!({ "input": input, "output": input, "force": true }))
+        .expect_err("output is the input");
+    let expected = format!(
+        "{} est le fichier d’entrée ; choisissez une autre sortie",
+        input.display()
+    );
+    assert_eq!(error["message"], expected);
+
+    // The window shows this refusal for a file it cannot convert.
+    let notes = app.home.write("notes.txt", "text");
+    let error = app
+        .invoke("output_path", json!({ "request": { "input": notes } }))
+        .expect_err("unsupported file");
+    let expected = format!(
+        "Fichier non pris en charge : {} ; choisissez un fichier .md ou .docx",
+        notes.display()
+    );
+    assert_eq!(error["message"], expected);
 }
 
 #[test]

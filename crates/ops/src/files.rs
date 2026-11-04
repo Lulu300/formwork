@@ -4,7 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
-use formwork_core::Error;
+use formwork_core::{Error, message};
 
 use crate::Format;
 
@@ -56,9 +56,8 @@ pub(crate) fn format_of(path: &Path) -> Result<Format, Error> {
     match extension.as_deref() {
         Some("md" | "markdown") => Ok(Format::Md),
         Some("docx" | "docm") => Ok(Format::Docx),
-        _ => Err(Error::Unsupported(format!(
-            "{}: expected a .md or .docx file",
-            path.display()
+        _ => Err(Error::Unsupported(message::unsupported_extension(
+            path.display(),
         ))),
     }
 }

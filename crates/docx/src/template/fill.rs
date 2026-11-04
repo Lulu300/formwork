@@ -4,6 +4,7 @@
 use std::time::SystemTime;
 
 use formwork_core::front_matter::ResolvedField;
+use formwork_core::message::{self, Text};
 use formwork_core::profile::Target;
 use formwork_core::{Error, FrontMatter, Profile, Warning};
 
@@ -107,13 +108,10 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
                     fill_choice(xml, label, &field.text, options, &mut unknown)
                 })?;
                 if unknown {
-                    warnings.push(Warning::new(
-                        "TPL-06",
-                        format!(
-                            "{:?} is not an option of {}; boxes left as they are",
-                            field.text, field.target
-                        ),
-                    ));
+                    warnings.push(Warning::new(message::tpl_06_not_an_option(
+                        format!("{:?}", field.text),
+                        &field.target,
+                    )));
                 }
                 found || unknown
             }
@@ -123,22 +121,10 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
         }
     }
     for field in missing {
-        warnings.push(Warning::new(
-            pitfall(&field.target),
-            format!(
-                "{} not found in the template; field {} not filled",
-                field.target, field.key
-            ),
-        ));
+        warnings.push(Warning::new(not_found(field)));
     }
     for field in cx.fields.iter().filter(|f| kept(f)) {
-        warnings.push(Warning::new(
-            pitfall(&field.target),
-            format!(
-                "required field {} has no value; {} keeps its template text",
-                field.key, field.target
-            ),
-        ));
+        warnings.push(Warning::new(required_empty(field)));
     }
     if let Some(lang) = &cx.front_matter.lang {
         props::set_language(package, lang)?;
@@ -146,11 +132,19 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
     Ok(warnings)
 }
 
-/// The pitfall a field warning refers to: choices are TPL-06, other targets TPL-01.
-fn pitfall(target: &Target) -> &'static str {
-    match target {
-        Target::Choice(_) => "TPL-06",
-        _ => "TPL-01",
+/// The warning for a field whose target is missing: TPL-06 for a check box choice, else TPL-01.
+fn not_found(field: &ResolvedField) -> Text {
+    match field.target {
+        Target::Choice(_) => message::tpl_06_not_found(&field.target, &field.key),
+        _ => message::tpl_01_not_found(&field.target, &field.key),
+    }
+}
+
+/// The warning for a required field left empty: TPL-06 for a check box choice, else TPL-01.
+fn required_empty(field: &ResolvedField) -> Text {
+    match field.target {
+        Target::Choice(_) => message::tpl_06_required_empty(&field.key, &field.target),
+        _ => message::tpl_01_required_empty(&field.key, &field.target),
     }
 }
 

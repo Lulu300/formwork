@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use formwork_core::{Error, Warning};
+use formwork_core::{Error, Warning, message};
 use quick_xml::escape::escape;
 
 use super::learn::{PPR_ORDER, Property, STYLE_ORDER, children, merge};
@@ -214,15 +214,12 @@ pub(crate) fn extend(
                 ))?;
             }
         }
-        let numbering = if numbered {
-            format!("and level {level} of its numbering")
+        let model = heading_name(k);
+        warnings.push(Warning::new(if numbered {
+            message::hdg_08_numbered(name, model, level)
         } else {
-            format!("without number: level {level} of its list is missing or unnumbered")
-        };
-        warnings.push(Warning::new(
-            "HDG-08",
-            format!("{name} takes the look of {} {numbering}", heading_name(k)),
-        ));
+            message::hdg_08_unnumbered(name, model, level)
+        }));
     }
     Ok(warnings)
 }
