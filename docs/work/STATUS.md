@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — wave A in progress** (phase 2 approved by the user on 2026-11-04 after FIX-1 to FIX-4). Wave A: WP-10 and WP-13; wave B: WP-11 and WP-12.
+Current phase: **3 — wave A merged, macOS check pending** (phase 2 approved by the user on 2026-11-04 after FIX-1 to FIX-4). Wave A: WP-10 and WP-13; wave B: WP-11 and WP-12.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -23,7 +23,7 @@ Current phase: **3 — wave A in progress** (phase 2 approved by the user on 202
 | FIX-2 | done | merged | Verifier PASS round 6 (rounds 3–6 approved by the user; rounds 5–6 fixed by the coordinator): clickable task boxes, lists inside quotes, `thematic_break` option, read levels and indents bounded |
 | FIX-3 | done | merged | Verifier PASS round 2: deep headings extend the numbered heading chain (HDG-08), lighter default code styles, `strip_heading_numbers` on by default with a chain. Backlog: chain found by built-in heading names only (profile style mappings not followed) |
 | FIX-4 | done | merged | Verifier PASS round 2: body starts on a new page after the TOC (TPL-18, option `page_break_after_toc`, on by default; no double break). Note: an explicit `<!-- pagebreak -->` right after a TOC reads back as the added break (output equivalent) |
-| WP-10 | in progress | wp/10-ops-cli | Wave A |
+| WP-10 | done | merged | Verifier PASS round 2: `formwork-ops` (shared file operations) and CLI. Backlog: `profile import` replaces a same-id profile without asking |
 | WP-13 | done | merged | Verifier PASS round 2. Template not yet opened in Word or LibreOffice (phase gate, WP-14) |
 | WP-11 | ready | — | Wave B, after WP-10 |
 | WP-12 | ready | — | Wave B, after WP-10 |
