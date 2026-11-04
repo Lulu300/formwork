@@ -123,6 +123,8 @@ pub fn bump_version(
             major: request.major,
             changes: request.changes.clone(),
             author,
+            // chrono reads the local offset safely on macOS, Linux and Windows; `time`
+            // refuses it once other threads run (as in the app and the MCP server).
             date: chrono::Local::now().format("%Y-%m-%d").to_string(),
         },
     )?;
