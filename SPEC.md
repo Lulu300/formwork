@@ -67,16 +67,18 @@ All three call the same core library and offer the same features, unless noted o
 | Desktop app | Tauri 2 + Svelte | Small install, low RAM, modern UI |
 | PDF fallback (V3) | Typst | Embeddable, offline, fast |
 
+**Layering.** `core` knows no output format. `docx` depends on `core`. `ops` depends on both and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
+
 Pandoc is used only in tests, as a reference. It is not shipped.
 
 **Repository layout**
 
 ```
-crates/core/         format-neutral: profiles, metadata, front matter, images
-crates/docx/         Markdown ⇄ DOCX
+crates/core/         format-neutral: profiles, metadata, front matter, images, slugs
+crates/docx/         Markdown ⇄ DOCX; public API: the functions of `lib.rs` and `model`
 crates/ops/          file operations shared by the CLI, the MCP server and the app
 crates/pdf/          PDF engines
-crates/cli/          `formwork` binary (CLI + `mcp` subcommand)
+crates/cli/          `formwork` binary (CLI + `mcp` subcommand); calls `ops` only
 app/                 Tauri + Svelte desktop app
 profiles/default/    blank template + default profile
 tests/fixtures/      Markdown, DOCX and round-trip corpus
@@ -160,6 +162,8 @@ Field keys: `source` reads another front matter key (default: the field key). `f
 | `marker` | At a content control tagged `formwork:body`, or a paragraph `{{body}}` |
 | `after-toc` | After the template TOC. Sample content from there to the end is removed |
 | `replace-all` | Replaces the whole template body. Only styles, headers and footers are kept |
+
+**Profile store.** A package is found by its file name, `<id>.formwork-profile`. `list` skips a package whose file name differs from the `id` in its `profile.yaml`, like a corrupt file, with a PRF-01 warning naming the file. So `list` and `load` always agree.
 
 Everything outside the body (cover page, info tables, signatures, version table, TOC) is kept.
 
@@ -402,7 +406,7 @@ Light and dark themes follow the OS. The UI is in English and French and follows
 - **Fields** (Markdown input). The profile fields, prefilled from the front matter. Convert stays disabled while a required field is empty, unless the user allows missing fields. The values are written back to the front matter (toggle, on by default).
 - **Output.** DOCX for Markdown, Markdown for DOCX, next to the input by default (§12), or a path picked with a save dialog. The window shows the exact file name the conversion will write, and the save dialog starts from it. An existing file is replaced only after the user confirms.
 - **Errors.** An existing output or profile, and a request that cannot run, are explained in the UI language. Engine messages and warnings stay in English with their ID.
-- **Result.** The output path with "Open" and "Show in folder", and the warnings as `ID: message`.
+- **Result.** The output path with "Open" and "Show in folder" (limited to the input and the outputs of the last conversion), and the warnings as `ID: message`.
 
 The Profiles and Settings screens, and PDF, come in V2.
 

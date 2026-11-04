@@ -5,6 +5,8 @@
 
 mod commands;
 
+pub use commands::OpenablePaths;
+
 use tauri::ipc::Invoke;
 use tauri::{Runtime, generate_handler};
 
@@ -28,6 +30,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(formwork_ops::profile_store())
+        .manage(OpenablePaths::default())
         .invoke_handler(handler())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
