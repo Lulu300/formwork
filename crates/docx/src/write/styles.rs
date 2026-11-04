@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use formwork_core::profile::StyleRole;
-use formwork_core::{Error, Profile, Warning};
+use formwork_core::{Error, Profile, Warning, message};
 
 use super::HEADINGS;
 use super::xml::esc;
@@ -65,10 +65,7 @@ impl Styles {
         let id = match package.find_style_id(&name)? {
             Some(id) => id,
             None => {
-                warnings.push(Warning::new(
-                    "TPL-15",
-                    format!("The template has no `{name}` style; the Formwork default is added"),
-                ));
+                warnings.push(Warning::new(message::tpl_15_style(&name)));
                 add_default(package, key, &name)?
             }
         };

@@ -3,7 +3,7 @@
 
 use formwork_core::front_matter::{FrontMatter, HistoryEntry, format_date};
 use formwork_core::profile::{HistoryColumn, HistoryOrder, VersionTable};
-use formwork_core::{Error, Profile, Warning};
+use formwork_core::{Error, Profile, Warning, message};
 
 use super::xml::{Element, cell_with_text, collapse, loosen_row_height, parse, splice};
 
@@ -68,22 +68,16 @@ pub(crate) fn fill(
                 .all(|(c, w)| c.to_lowercase() == *w)
     };
     let Some(found) = locate(&root, xml, header_matches) else {
-        warnings.push(Warning::new(
-            "TPL-07",
-            format!(
-                "version table header {:?} not found; history not written",
-                table.header
-            ),
-        ));
+        warnings.push(Warning::new(message::tpl_07_no_header(format!(
+            "{:?}",
+            table.header
+        ))));
         return Ok(None);
     };
     let model = match found.samples.first() {
         Some(row) => *row,
         None => {
-            warnings.push(Warning::new(
-                "TPL-08",
-                "the version table has no sample row; history rows copy the header row",
-            ));
+            warnings.push(Warning::new(message::tpl_08_no_sample_row()));
             found.header
         }
     };

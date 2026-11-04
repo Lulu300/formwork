@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use formwork_core::profile::BodyStart;
-use formwork_core::{Error, Output, Warning};
+use formwork_core::{Error, Output, Warning, message};
 
 mod checkbox;
 pub(crate) mod convert;
@@ -49,13 +49,11 @@ pub(crate) fn read_range(
     let range = match start_range(document_xml, start, &mut warnings)? {
         Some(range) => range,
         None => {
-            warnings.push(Warning::new(
-                "WRD-09",
-                format!(
-                    "the document has {}; its whole body is read",
-                    missing_start(start)
-                ),
-            ));
+            warnings.push(Warning::new(match start {
+                BodyStart::Marker => message::wrd_09_no_marker(BODY_TAG, BODY_TEXT),
+                BodyStart::AfterToc => message::wrd_09_no_toc(),
+                BodyStart::ReplaceAll => message::wrd_09_no_body(),
+            }));
             // Any TPL-09 warning was given by the first pass.
             start_range(document_xml, BodyStart::ReplaceAll, &mut Vec::new())?
                 .expect("the whole body is always found")
@@ -77,10 +75,7 @@ pub(crate) fn locate_body(
     let range = start_range(document_xml, start, &mut warnings)?
         .ok_or_else(|| Error::Docx(format!("the template has {}", missing_start(start))))?;
     if document_xml[range.clone()].contains("<w:sectPr") {
-        warnings.push(Warning::new(
-            "BRK-03",
-            "the template content replaced by the body holds a section break; that section ends with it",
-        ));
+        warnings.push(Warning::new(message::brk_03_template_section()));
     }
     Ok(Output {
         value: range,
@@ -115,10 +110,7 @@ fn start_range(
     };
     match bookmark_range(body, document_xml) {
         Some(range) if range.start <= range.end => return Ok(Some(range)),
-        Some(_) => warnings.push(Warning::new(
-            "TPL-09",
-            format!("the {BODY_BOOKMARK} bookmark ends before it starts; body.start used instead"),
-        )),
+        Some(_) => warnings.push(Warning::new(message::tpl_09_bookmark_order(BODY_BOOKMARK))),
         None => {}
     }
     Ok(match start {

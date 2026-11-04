@@ -11,6 +11,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 use zip::ZipWriter;
+
+use crate::message;
 use zip::write::SimpleFileOptions;
 
 use crate::Error;
@@ -455,21 +457,16 @@ impl ProfileStore {
                                 .file_stem()
                                 .is_none_or(|s| s != package.profile.id.as_str()) =>
                         {
-                            warnings.push(Warning::new(
-                                "PRF-01",
-                                format!(
-                                    "skipped profile file {}: its id is {:?}, so the file must be named {}.{PACKAGE_EXTENSION}",
-                                    path.display(),
-                                    package.profile.id,
-                                    package.profile.id,
-                                ),
-                            ));
+                            let id = &package.profile.id;
+                            warnings.push(Warning::new(message::prf_01_misnamed(
+                                path.display(),
+                                format!("{id:?}"),
+                                format!("{id}.{PACKAGE_EXTENSION}"),
+                            )));
                         }
                         Ok(package) => profiles.push(package.profile),
-                        Err(e) => warnings.push(Warning::new(
-                            "PRF-01",
-                            format!("skipped profile file {}: {e}", path.display()),
-                        )),
+                        Err(e) => warnings
+                            .push(Warning::new(message::prf_01_unreadable(path.display(), e))),
                     }
                 }
             }

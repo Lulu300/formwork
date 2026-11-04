@@ -7,7 +7,7 @@
 use std::io::{Cursor, Read, Write};
 
 use formwork_core::metadata::NAMESPACE;
-use formwork_core::{EmbeddedMetadata, Error};
+use formwork_core::{EmbeddedMetadata, Error, message};
 use quick_xml::Reader;
 use quick_xml::escape::{escape, unescape};
 use quick_xml::events::{BytesStart, Event};
@@ -65,9 +65,7 @@ impl Package {
     /// else that is not an Office package fails with [`Error::Docx`].
     pub fn open(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.starts_with(&OLE_MAGIC) {
-            return Err(Error::Unsupported(
-                "legacy .doc or encrypted document; save as an unencrypted .docx".into(),
-            ));
+            return Err(Error::Unsupported(message::unsupported_legacy()));
         }
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
         let mut parts = Vec::with_capacity(zip.len());
@@ -765,7 +763,7 @@ mod tests {
     fn rejects_legacy_doc_and_garbage() {
         let doc = [&OLE_MAGIC[..], &[0; 16]].concat();
         assert!(
-            matches!(Package::open(&doc), Err(Error::Unsupported(m)) if m.contains("encrypted"))
+            matches!(Package::open(&doc), Err(e @ Error::Unsupported(_)) if e.to_string().contains("encrypted"))
         );
         assert!(matches!(Package::open(b"not a zip"), Err(Error::Docx(_))));
     }

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::message;
 use formwork_core::{Error, Output, Profile, ProfilePackage, Warning, profile::ProfileStore};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -87,12 +88,10 @@ fn target_format(request: &ConvertRequest) -> Result<Format, Error> {
         Format::Docx => Format::Md,
     };
     match request.to {
-        Some(to) if to == from => Err(Error::Usage(format!(
-            "{} is already {}; it converts to {}",
-            request.input.display(),
-            from.describe(),
-            other.describe()
-        ))),
+        Some(to) if to == from => Err(Error::Usage(match from {
+            Format::Md => message::usage_already_markdown(request.input.display()),
+            Format::Docx => message::usage_already_docx(request.input.display()),
+        })),
         _ => Ok(other),
     }
 }
@@ -231,9 +230,8 @@ fn docx_to_markdown(
 fn ensure_output(input: &Path, output: &Path, force: bool) -> Result<(), Error> {
     // Fails when either file is missing, and then they cannot be the same file.
     if same_file::is_same_file(input, output).unwrap_or(false) {
-        return Err(Error::Usage(format!(
-            "{} is the input file; choose another output",
-            output.display()
+        return Err(Error::Usage(message::usage_output_is_input(
+            output.display(),
         )));
     }
     ensure_absent(output, force)
@@ -254,12 +252,10 @@ fn docx_profile(
         (Some(id), _) => store.load(id)?,
         (None, Some(id)) => match store.load(&id) {
             Err(Error::ProfileNotFound(_)) => {
-                warnings.push(Warning::new(
-                    "WRD-09",
-                    format!(
-                        "profile {id} is not installed; read with the {DEFAULT_PROFILE_ID} profile"
-                    ),
-                ));
+                warnings.push(Warning::new(message::wrd_09_profile_missing(
+                    &id,
+                    DEFAULT_PROFILE_ID,
+                )));
                 store.load(DEFAULT_PROFILE_ID)?
             }
             loaded => loaded?,
@@ -295,10 +291,10 @@ fn docx_name(
             break;
         };
         let Some(value) = front_matter.text(key, profile) else {
-            warnings.push(Warning::new(
-                "PRF-02",
-                format!("output name pattern {pattern:?} needs `{key}`, which has no value; the output is named after the input"),
-            ));
+            warnings.push(Warning::new(message::prf_02_missing_key(
+                format!("{pattern:?}"),
+                key,
+            )));
             return input_name;
         };
         name.push_str(before);

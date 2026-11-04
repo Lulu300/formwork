@@ -1,7 +1,7 @@
 //! List numbering: the template's list numbering when it fits, else a Formwork
 //! default, with one numbering instance per Markdown list (LST-01, TPL-15).
 
-use formwork_core::{Error, Warning};
+use formwork_core::{Error, Warning, message};
 
 use super::xml::{HANGING, INDENT_STEP, element, first_attr};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
@@ -87,11 +87,11 @@ fn add_default(
     ordered: bool,
     warnings: &mut Vec<Warning>,
 ) -> Result<u32, Error> {
-    let kind = if ordered { "numbered" } else { "bulleted" };
-    warnings.push(Warning::new(
-        "TPL-15",
-        format!("The template has no {kind} list numbering; the Formwork default is added"),
-    ));
+    warnings.push(Warning::new(if ordered {
+        message::tpl_15_numbered_list()
+    } else {
+        message::tpl_15_bulleted_list()
+    }));
     if package.main_related(REL_NUMBERING)?.is_none() {
         let main = package.main_document()?;
         let xml = format!(

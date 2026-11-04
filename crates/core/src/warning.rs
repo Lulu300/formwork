@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::message::{Language, Text};
+
 /// A non-fatal problem found during a conversion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Warning {
@@ -11,6 +13,9 @@ pub struct Warning {
     pub message: String,
     /// Where the problem is, when it can be pinned down.
     pub location: Option<Location>,
+    /// The catalog message, serialized as `key` and `args`, to show it in another language.
+    #[serde(flatten)]
+    pub text: Text,
 }
 
 /// Position of a warning in the input file.
@@ -38,18 +43,38 @@ pub struct Output<T> {
 }
 
 impl Warning {
-    /// Creates a warning without a location.
-    pub fn new(id: &'static str, message: impl Into<String>) -> Self {
+    /// Creates a warning without a location from a catalog message whose key starts with
+    /// the pitfall ID, e.g. `message::img_01_not_found(src)`.
+    pub fn new(text: Text) -> Self {
         Self {
-            id,
-            message: message.into(),
+            id: text.id(),
+            message: text.render(Language::En),
             location: None,
+            text,
         }
     }
 
     /// Sets the location of the warning.
     pub fn at(mut self, location: Location) -> Self {
         self.location = Some(location);
+        self
+    }
+
+    /// The warning with its message in `language`.
+    pub fn in_language(mut self, language: Language) -> Self {
+        self.message = self.text.render(language);
+        self
+    }
+}
+
+impl<T> Output<T> {
+    /// The output with every warning message in `language`.
+    pub fn in_language(mut self, language: Language) -> Self {
+        self.warnings = self
+            .warnings
+            .into_iter()
+            .map(|w| w.in_language(language))
+            .collect();
         self
     }
 }

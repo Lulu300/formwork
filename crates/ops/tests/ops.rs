@@ -38,7 +38,7 @@ fn already_exists(result: Result<impl std::fmt::Debug, Error>, path: &Path) {
 
 fn usage(result: Result<impl std::fmt::Debug, Error>, needle: &str) {
     match result {
-        Err(Error::Usage(message)) => assert!(message.contains(needle), "{message}"),
+        Err(error @ Error::Usage(_)) => assert!(error.to_string().contains(needle), "{error}"),
         other => panic!("expected Usage, got {other:?}"),
     }
 }

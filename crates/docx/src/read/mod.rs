@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use formwork_core::message::{self, Text};
 use formwork_core::metadata::Bookmark;
 use formwork_core::warning::Location;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
@@ -209,21 +210,21 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn warn(&mut self, id: &'static str, message: impl Into<String>) {
+    fn warn(&mut self, text: Text) {
         if self.in_toc() {
             return;
         }
-        let mut warning = Warning::new(id, message);
+        let mut warning = Warning::new(text);
         if let Some(location) = &self.location {
             warning = warning.at(location.clone());
         }
         self.warnings.push(warning);
     }
 
-    /// Warns once per document for this kind of problem, not once per occurrence.
-    fn warn_once(&mut self, kind: &'static str, id: &'static str, message: &str) {
-        if !self.in_toc() && self.warned.insert(kind) {
-            self.warn(id, message);
+    /// Warns once per document for this message, not once per occurrence.
+    fn warn_once(&mut self, text: Text) {
+        if !self.in_toc() && self.warned.insert(text.key()) {
+            self.warn(text);
         }
     }
 
@@ -300,7 +301,7 @@ impl<'a> Reader<'a> {
                 Some(Item::QuoteStart(id))
             }
             "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
-                self.warn("QUO-02", "a quote inside a list item is not restored");
+                self.warn(message::quo_02_in_list());
                 None
             }
             "w:bookmarkEnd" if self.open_quotes.remove(&id) => Some(Item::QuoteEnd(id)),
@@ -420,20 +421,13 @@ impl<'a> Reader<'a> {
     }
 
     fn warn_nested_quote(&mut self) {
-        self.warn_once(
-            "nested quote",
-            "QUO-01",
-            "nested quotes were flattened into one quote",
-        );
+        self.warn_once(message::quo_01_nested());
     }
 
     /// Builds the lists of a run of list items and continuation paragraphs (LST-03…08).
     fn lists(&mut self, mut run: Vec<Para>, blocks: &mut Vec<Block>) {
         if run.iter().any(|p| p.fake) {
-            self.warn(
-                "LST-07",
-                "a list typed by hand was converted to a real list",
-            );
+            self.warn(message::lst_07_typed());
         }
         // A list cannot skip a level: each item is at most one level below the previous one.
         let mut previous = None;

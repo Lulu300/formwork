@@ -1,5 +1,6 @@
 //! Paragraphs and runs → inlines: formatting, fields, links, images, notes (INL, TXT, LNK, IMG, WRD).
 
+use formwork_core::message;
 use formwork_core::warning::Location;
 
 use super::styles::Role;
@@ -192,7 +193,7 @@ impl Reader<'_> {
         let ppr = p.child("w:pPr");
         let role = self.styles.role(ppr.and_then(|n| n.child_val("w:pStyle")));
         if ppr.is_some_and(|n| n.child("w:sectPr").is_some()) {
-            self.warn("BRK-03", "a section break was dropped");
+            self.warn(message::brk_03_section_dropped());
         }
         // Paragraphs inside a table of contents field are its entries.
         let inside_toc = self.in_toc();
@@ -327,10 +328,7 @@ impl Reader<'_> {
         }
         if let Role::Heading(level) = role {
             if level > 6 {
-                self.warn(
-                    "HDG-01",
-                    format!("Heading {level} was written as a level 6 heading"),
-                );
+                self.warn(message::hdg_01_level(level));
             }
             out.push(Item::Block(Block::Heading {
                 level: level.min(6),
@@ -421,7 +419,7 @@ impl Reader<'_> {
                     fmt: 0,
                     leaf: Leaf::Inline(Inline::Comment(comment.trim().to_owned())),
                 }),
-                None => this.warn("WRD-06", "hidden text was dropped"),
+                None => this.warn(message::wrd_06_hidden()),
             }
         };
         for atom in atoms {
@@ -527,12 +525,7 @@ impl Reader<'_> {
             (None, Some(anchor)) => {
                 let slug = self.anchor_slug(&anchor);
                 if slug.is_none() {
-                    self.warn(
-                        "LNK-01",
-                        format!(
-                            "a link to the bookmark `{anchor}` is not a heading link; kept as text"
-                        ),
-                    );
+                    self.warn(message::lnk_01_bookmark(anchor));
                 }
                 slug.map(|s| format!("#{s}"))
             }
@@ -657,10 +650,7 @@ impl Reader<'_> {
                 "w:noBreakHyphen" => text.push('-'),
                 "w:sym" => match symbol(child) {
                     Some(c) => text.push(c),
-                    None => self.warn(
-                        "TXT-09",
-                        "a symbol character without a Unicode equivalent was dropped",
-                    ),
+                    None => self.warn(message::txt_09_symbol()),
                 },
                 "w:br" | "w:cr" => {
                     if child.attr("w:type") == Some("page") {
@@ -712,7 +702,7 @@ impl Reader<'_> {
                     }
                 }
                 "w:commentReference" => {
-                    self.warn_once("comments", "WRD-02", "comments were removed");
+                    self.warn_once(message::wrd_02_comments());
                 }
                 "w:drawing" | "w:pict" | "w:object" | "mc:AlternateContent" => {
                     flush(self, &mut text);
@@ -760,21 +750,19 @@ impl Reader<'_> {
         let link = self.in_link();
         let kinds = [
             (
-                "color",
-                "text colors",
+                message::inl_11_colors as fn() -> _,
                 !link && rpr.child_val("w:color").is_some_and(|c| c != "auto"),
             ),
             (
-                "highlight",
-                "highlighting",
+                message::inl_11_highlighting,
                 rpr.child_val("w:highlight").is_some_and(|h| h != "none"),
             ),
-            ("font", "fonts", rpr.child("w:rFonts").is_some()),
-            ("size", "font sizes", rpr.child("w:sz").is_some()),
+            (message::inl_11_fonts, rpr.child("w:rFonts").is_some()),
+            (message::inl_11_font_sizes, rpr.child("w:sz").is_some()),
         ];
-        for (kind, label, present) in kinds {
+        for (text, present) in kinds {
             if present {
-                self.warn_once(kind, "INL-11", &format!("{label} were dropped"));
+                self.warn_once(text());
             }
         }
     }
@@ -799,15 +787,9 @@ impl Reader<'_> {
         };
         if !drawn {
             if node.name == "w:object" {
-                self.warn(
-                    "WRD-08",
-                    "an embedded object without a fallback image was dropped",
-                );
+                self.warn(message::wrd_08_object());
             } else {
-                self.warn(
-                    "IMG-09",
-                    "a chart, diagram or shape without a fallback image was dropped",
-                );
+                self.warn(message::img_09_drawing());
             }
         }
     }
@@ -816,10 +798,7 @@ impl Reader<'_> {
     fn drawing_content(&mut self, node: &Node, out: &mut Vec<Atom>) -> bool {
         let boxes = node.descendants("w:txbxContent", &["mc:Fallback"]);
         if !boxes.is_empty() {
-            self.warn(
-                "WRD-03",
-                "text box content was moved into the text as paragraphs",
-            );
+            self.warn(message::wrd_03_text_box());
             let (saved_code, saved_toc, saved_pending) = (
                 self.in_code,
                 self.toc_here,
