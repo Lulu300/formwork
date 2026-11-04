@@ -113,8 +113,9 @@ jobs:
         run: eval "$MAC_FIND_TOOLS"
       - run: scripts/package-macos.sh
       # A Node action: it runs once the tool lookup has put Node in PATH.
+      # v3, because Forgejo does not support the artifact protocol of v4.
       - name: Keep the package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v3
         with:
           name: formwork-macos-package
           path: |

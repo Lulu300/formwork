@@ -20,7 +20,7 @@ cargo test
 cargo clippy -p formwork-app --all-targets -- -D warnings
 cargo test -p formwork-app
 (cd app && npm ci && npm run check && npx vitest run)
-scripts/libreoffice-check.sh                          # needs soffice in PATH
+scripts/libreoffice-check.sh                          # finds soffice via $SOFFICE, PATH or LibreOffice.app
 cargo run --release -p formwork-ops --example perf    # under 2 s each way
 ```
 
