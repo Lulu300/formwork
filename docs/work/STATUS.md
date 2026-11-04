@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **5 — V1 release, gate approved by the user** (CI-built package from run 1527 installed on the user's Mac: app converts MD → DOCX following the template and back). WP-16 and WP-17 merged with verifier PASS; Linux run 1526 and macOS run 1527 (macos and package jobs) green on 36cfb10. Note from the gate: the app shows an empty window for a few seconds on first launch; the user chose to handle it in the later design phase (listed as a known limitation). The user approved the icon and the publication. Next: date the CHANGELOG, tag `v1.0.0` and publish the Forgejo release once the user confirms. Phase 4 results: docs/work/WP-14-results.md.
+Current phase: **5 — complete: V1 released** (tag `v1.0.0` on 0ea9c82, Forgejo release https://<forgejo-host>/Lulu300/formwork/releases/tag/v1.0.0 with the package from macOS run 1532 and its SHA-256; Linux run 1531 green). Gate approved by the user (CI-built package from run 1527 installed on the user's Mac: app converts MD → DOCX following the template and back). WP-16 and WP-17 merged with verifier PASS; Linux run 1526 and macOS run 1527 (macos and package jobs) green on 36cfb10. Note from the gate: the app shows an empty window for a few seconds on first launch; the user chose to handle it in the later design phase (listed as a known limitation). The user approved the icon and the publication. Phase 4 results: docs/work/WP-14-results.md.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
