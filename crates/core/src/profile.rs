@@ -431,8 +431,8 @@ impl ProfileStore {
     /// Lists the installed profiles and the built-in `default`, sorted by id. An installed
     /// profile with the id `default` replaces the built-in one.
     ///
-    /// A package that cannot be read or parsed is skipped with a `PRF-01` warning naming the
-    /// file; the other profiles stay available. A missing folder lists as empty; only an
+    /// A package that cannot be read or parsed, or whose file name differs from its id
+    /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the other profiles stay available. A missing folder lists as empty; only an
     /// existing folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<Profile>>, Error> {
         let mut profiles = Vec::new();
@@ -448,6 +448,22 @@ impl ProfileStore {
                         .map_err(Error::from)
                         .and_then(|bytes| ProfilePackage::from_bytes(&bytes));
                     match loaded {
+                        // `load` finds a package by its file name, so `list` must agree.
+                        Ok(package)
+                            if path
+                                .file_stem()
+                                .is_none_or(|s| s != package.profile.id.as_str()) =>
+                        {
+                            warnings.push(Warning::new(
+                                "PRF-01",
+                                format!(
+                                    "skipped profile file {}: its id is {:?}, so the file must be named {}.{PACKAGE_EXTENSION}",
+                                    path.display(),
+                                    package.profile.id,
+                                    package.profile.id,
+                                ),
+                            ));
+                        }
                         Ok(package) => profiles.push(package.profile),
                         Err(e) => warnings.push(Warning::new(
                             "PRF-01",
@@ -848,6 +864,24 @@ options:
         store.save(&changed).unwrap();
         assert_eq!(store.load("a-profile").unwrap(), changed);
         assert_eq!(ids(&store).len(), 3);
+    }
+
+    #[test]
+    fn store_skips_package_named_differently_from_its_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        store.save(&package("good")).unwrap();
+        fs::copy(
+            dir.path().join("good.formwork-profile"),
+            dir.path().join("copy.formwork-profile"),
+        )
+        .unwrap();
+        let listed = store.list().unwrap();
+        let ids: Vec<_> = listed.value.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["default", "good"]);
+        assert_eq!(listed.warnings.len(), 1);
+        assert_eq!(listed.warnings[0].id, "PRF-01");
+        assert!(listed.warnings[0].message.contains("copy.formwork-profile"));
     }
 
     #[test]
