@@ -1,4 +1,342 @@
 //! `formwork` binary: CLI commands and the MCP server (`formwork mcp`).
 //! See SPEC.md §12 and §13.
+//!
+//! Every command calls `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
-fn main() {}
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use formwork_ops::{
+    BumpRequest, ConvertRequest, Converted, Error, Format, Location, Output, Profile, Warning,
+    profile_store,
+};
+use serde::Serialize;
+
+/// Markdown to Word documents that follow your templates, and back.
+#[derive(Parser)]
+#[command(name = "formwork", version)]
+struct Cli {
+    /// Print the result and the warnings as JSON on stdout.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Convert Markdown to DOCX, or DOCX to Markdown.
+    Convert(ConvertArgs),
+    /// Lint a Markdown file against the known pitfalls, without writing anything.
+    Check {
+        /// Markdown file.
+        file: PathBuf,
+    },
+    /// Detect the fields of a template and print the proposed profile.yaml.
+    Inspect {
+        /// Word template (.docx or .dotx).
+        template: PathBuf,
+    },
+    /// Document version history.
+    Version {
+        #[command(subcommand)]
+        command: VersionCommand,
+    },
+    /// Installed profiles.
+    Profile {
+        #[command(subcommand)]
+        command: ProfileCommand,
+    },
+}
+
+#[derive(Args)]
+struct ConvertArgs {
+    /// Input file: .md gives DOCX, .docx gives Markdown.
+    file: PathBuf,
+    /// Output file. Default: next to the input, named by the profile.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Output format. Default: from the input type.
+    #[arg(long, value_enum)]
+    to: Option<To>,
+    /// Profile id. Default: the document's profile, else `default`.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Field value that wins over the front matter.
+    #[arg(long = "set", value_name = "KEY=VALUE", value_parser = key_value)]
+    values: Vec<(String, String)>,
+    /// Convert even when required fields are empty.
+    #[arg(long)]
+    allow_missing: bool,
+    /// Overwrite existing output files.
+    #[arg(long)]
+    force: bool,
+    /// Write the --set values into the Markdown front matter.
+    #[arg(long)]
+    write_back: bool,
+}
+
+/// `--to` values. PDF is accepted only to explain that it comes later.
+#[derive(Clone, Copy, ValueEnum)]
+enum To {
+    Docx,
+    Md,
+    Pdf,
+}
+
+#[derive(Subcommand)]
+enum VersionCommand {
+    /// Increment the version, add a history entry and update the date.
+    Bump {
+        /// Markdown file.
+        file: PathBuf,
+        /// Description of the change.
+        #[arg(short = 'm', long = "message")]
+        changes: String,
+        /// Increment the major part: 1.04 gives 2.00.
+        #[arg(long)]
+        major: bool,
+        /// Author of the change. Default: the first front matter author.
+        #[arg(long)]
+        author: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProfileCommand {
+    /// List the installed profiles.
+    List,
+    /// Print a profile's profile.yaml.
+    Show {
+        /// Profile id.
+        id: String,
+    },
+    /// Create a profile from a template, with the fields `inspect` detects.
+    New {
+        /// Word template (.docx or .dotx).
+        #[arg(long)]
+        from: PathBuf,
+        /// Profile id. Default: from the template file name.
+        #[arg(long)]
+        id: Option<String>,
+        /// Display name. Default: the template file name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Install a .formwork-profile file.
+    Import {
+        /// Profile package.
+        file: PathBuf,
+    },
+    /// Write an installed profile to a .formwork-profile file.
+    Export {
+        /// Profile id.
+        id: String,
+        /// Output file. Default: `<id>.formwork-profile` in the current folder.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            // Help and version go to stdout and succeed; usage errors exit with 1, not clap's 2.
+            let _ = e.print();
+            return if e.use_stderr() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
+    };
+    run(cli.command, cli.json).unwrap_or_else(|e| fail(&e, cli.json))
+}
+
+/// Runs one command and prints its result.
+fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
+    let store = profile_store();
+    let code = match command {
+        Command::Convert(args) => {
+            let output = formwork_ops::convert(&store, &args.request()?)?;
+            report(json, output, written)
+        }
+        Command::Check { file } => {
+            let warnings = formwork_ops::check_file(&file)?;
+            report(
+                json,
+                Output {
+                    value: (),
+                    warnings,
+                },
+                |()| String::new(),
+            )
+        }
+        Command::Inspect { template } => {
+            report(json, formwork_ops::inspect_template(&template)?, yaml)
+        }
+        Command::Version {
+            command:
+                VersionCommand::Bump {
+                    file,
+                    changes,
+                    major,
+                    author,
+                },
+        } => {
+            let request = BumpRequest {
+                changes,
+                major,
+                author,
+            };
+            let version = formwork_ops::bump_version(&store, &file, &request)?;
+            report(json, plain(version), |v| format!("{v}\n"))
+        }
+        Command::Profile { command } => match command {
+            ProfileCommand::List => report(json, store.list()?, |profiles| {
+                profiles
+                    .iter()
+                    .map(|p| format!("{}\t{}\n", p.id, p.name))
+                    .collect()
+            }),
+            ProfileCommand::Show { id } => report(json, plain(store.load(&id)?.profile), yaml),
+            ProfileCommand::New { from, id, name } => {
+                let stem = file_stem(&from);
+                let id = id.unwrap_or_else(|| profile_id(&stem));
+                let name = name.unwrap_or(stem);
+                let created = formwork_ops::new_profile(&store, &from, &id, &name)?;
+                report(json, created, |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Import { file } => {
+                let profile = formwork_ops::import_profile(&store, &file)?;
+                report(json, plain(profile), |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Export { id, output, force } => {
+                let out = output.unwrap_or_else(|| PathBuf::from(format!("{id}.formwork-profile")));
+                formwork_ops::export_profile(&store, &id, &out, force)?;
+                report(json, plain(out), |out| format!("{}\n", out.display()))
+            }
+        },
+    };
+    Ok(code)
+}
+
+impl ConvertArgs {
+    /// The ops request; `--to pdf` fails until V2.
+    fn request(self) -> Result<ConvertRequest, Error> {
+        let to = match self.to {
+            None => None,
+            Some(To::Docx) => Some(Format::Docx),
+            Some(To::Md) => Some(Format::Md),
+            Some(To::Pdf) => {
+                return Err(Error::Unsupported("PDF export comes in V2".into()));
+            }
+        };
+        Ok(ConvertRequest {
+            input: self.file,
+            output: self.output,
+            to,
+            profile: self.profile,
+            values: self.values.into_iter().collect(),
+            allow_missing: self.allow_missing,
+            force: self.force,
+            write_back: self.write_back,
+        })
+    }
+}
+
+/// Prints `output`: as JSON, or as `text` on stdout and warnings on stderr.
+/// Returns `0`, or `2` when there are warnings.
+fn report<T: Serialize>(
+    json: bool,
+    output: Output<T>,
+    text: impl FnOnce(&T) -> String,
+) -> ExitCode {
+    if json {
+        let json = serde_json::to_string_pretty(&output).expect("results serialize to JSON");
+        println!("{json}");
+    } else {
+        print!("{}", text(&output.value));
+        for warning in &output.warnings {
+            eprintln!("{}", warning_line(warning));
+        }
+    }
+    if output.warnings.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    }
+}
+
+/// Prints an error, as `{"error": …}` with `--json`, and returns exit code `1`.
+fn fail(error: &Error, json: bool) -> ExitCode {
+    let mut message = error.to_string();
+    if matches!(error, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists) {
+        message.push_str(" (use --force to overwrite)");
+    }
+    if json {
+        println!("{}", serde_json::json!({ "error": message }));
+    } else {
+        eprintln!("error: {message}");
+    }
+    ExitCode::FAILURE
+}
+
+/// A result without warnings.
+fn plain<T>(value: T) -> Output<T> {
+    Output {
+        value,
+        warnings: Vec::new(),
+    }
+}
+
+/// `ID: message`, followed by the location when known.
+fn warning_line(warning: &Warning) -> String {
+    let location = match &warning.location {
+        None => String::new(),
+        Some(Location::Line(line)) => format!(" (line {line})"),
+        Some(Location::Paragraph { part, index }) => format!(" ({part}, paragraph {index})"),
+    };
+    format!("{}: {}{location}", warning.id, warning.message)
+}
+
+/// The written paths, one per line.
+fn written(converted: &Converted) -> String {
+    std::iter::once(&converted.output)
+        .chain(&converted.images)
+        .map(|path| format!("{}\n", path.display()))
+        .collect()
+}
+
+/// A profile as `profile.yaml`.
+fn yaml(profile: &Profile) -> String {
+    serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
+}
+
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+}
+
+/// A profile id from a file name: lowercase letters and digits joined by `-`.
+fn profile_id(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Parses `--set key=value`.
+fn key_value(arg: &str) -> Result<(String, String), String> {
+    arg.split_once('=')
+        .filter(|(key, _)| !key.trim().is_empty())
+        .map(|(key, value)| (key.trim().to_string(), value.to_string()))
+        .ok_or_else(|| format!("expected KEY=VALUE, got {arg:?}"))
+}
