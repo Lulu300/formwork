@@ -5,8 +5,11 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{CORP, Home, pixel_png, plain_docx, template, template_without_styles};
-use formwork_core::profile::{ProfileStore, Target};
+use common::{
+    CORP, Home, pixel_png, plain_docx, template, template_with_first_heading,
+    template_without_styles,
+};
+use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
     convert, export_profile, form, import_profile, inspect_template, new_profile, output_path,
@@ -639,4 +642,24 @@ fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
             .iter()
             .all(|w| !w.message.contains("styles part"))
     );
+}
+
+#[test]
+fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there() {
+    let home = Home::new();
+    let path = home.write("headed.docx", template_with_first_heading());
+    let created = new_profile(&home.store(), &path, "headed", "Headed", false).unwrap();
+    assert_eq!(created.value.body.start, BodyStart::FirstHeading);
+    let input = home.write("doc.md", "---\ntitle: T\nprofile: headed\n---\n\n## Hi\n");
+    let output = converted(&home, &request(&input));
+    let docx = fs::read(&output.value.output).unwrap();
+    let mut document = String::new();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("word/document.xml").unwrap(),
+        &mut document,
+    )
+    .unwrap();
+    assert!(document.contains("Cover line") && document.contains("Hi"));
+    assert!(!document.contains("Sample"));
 }
