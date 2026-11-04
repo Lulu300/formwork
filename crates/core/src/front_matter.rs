@@ -363,6 +363,41 @@ impl FrontMatter {
         }
     }
 
+    /// Sets a key to a single value, as an explicit value entered by the user (SPEC §6.2).
+    ///
+    /// Reserved keys get their typed field (`author` becomes a one-item list, `toc`
+    /// must be `true` or `false`). Other keys replace a custom key in place or are
+    /// appended. `history` and `formwork` hold structures, so they cannot be set.
+    pub fn set(&mut self, key: &str, value: &str) -> Result<(), Error> {
+        let text = Some(value.to_string());
+        match key {
+            "title" => self.title = text,
+            "subtitle" => self.subtitle = text,
+            "author" => self.author = vec![value.to_string()],
+            "date" => self.date = text,
+            "version" => self.version = text,
+            "status" => self.status = text,
+            "lang" => self.lang = text,
+            "profile" => self.profile = text,
+            "toc" => self.toc = Some(boolean(key, Value::Scalar(value.to_string()))?),
+            "history" | "formwork" => return Err(bad(format!("`{key}` cannot be set to a value"))),
+            _ => match self.custom.iter_mut().find(|(name, _)| name == key) {
+                Some((_, existing)) => *existing = Value::Scalar(value.to_string()),
+                None => self
+                    .custom
+                    .push((key.to_string(), Value::Scalar(value.to_string()))),
+            },
+        }
+        Ok(())
+    }
+
+    /// The text a profile field reads from `key`, or `None` when it is empty.
+    ///
+    /// Lists are joined with the author separator of the document, else of the profile (FMT-06).
+    pub fn text(&self, key: &str, profile: &Profile) -> Option<String> {
+        text_of(self, key, author_separator(profile, self))
+    }
+
     fn render_history(&self, out: &mut String) {
         if self.history.is_empty() {
             return;
@@ -489,12 +524,7 @@ pub fn resolve_fields(
     explicit: &[(String, String)],
     allow_missing: bool,
 ) -> Result<Output<Vec<ResolvedField>>, Error> {
-    let separator = front_matter
-        .formwork
-        .author_separator
-        .as_deref()
-        .or(profile.options.author_separator.as_deref())
-        .unwrap_or(", ");
+    let separator = author_separator(profile, front_matter);
     let date_format = front_matter
         .formwork
         .date_format
@@ -544,6 +574,15 @@ pub fn resolve_fields(
         value: resolved,
         warnings,
     })
+}
+
+/// Joins list values: the document `formwork.author_separator`, else the profile one, else `, `.
+fn author_separator<'a>(profile: &'a Profile, fm: &'a FrontMatter) -> &'a str {
+    fm.formwork
+        .author_separator
+        .as_deref()
+        .or(profile.options.author_separator.as_deref())
+        .unwrap_or(", ")
 }
 
 /// The non-empty text of a front matter key, lists joined with `separator` (FMT-06).
@@ -1035,6 +1074,48 @@ mod tests {
 
     fn texts(output: &Output<Vec<ResolvedField>>) -> Vec<&str> {
         output.value.iter().map(|f| f.text.as_str()).collect()
+    }
+
+    #[test]
+    fn set_fills_reserved_and_custom_keys() {
+        let mut fm = parsed("---\nauthor: [A, B]\nclient: Old\nteam: X\n---\n")
+            .value
+            .0;
+        fm.set("title", "T").unwrap();
+        fm.set("author", "C").unwrap();
+        fm.set("toc", "true").unwrap();
+        fm.set("client", "New").unwrap();
+        fm.set("site", "Lyon").unwrap();
+        assert_eq!(fm.title.as_deref(), Some("T"));
+        assert_eq!(fm.author, ["C"]);
+        assert_eq!(fm.toc, Some(true));
+        let custom: Vec<_> = fm.custom.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(custom, ["client", "team", "site"]);
+        assert_eq!(fm.custom[0].1, Value::Scalar("New".into()));
+    }
+
+    #[test]
+    fn set_rejects_structured_keys_and_bad_booleans() {
+        let mut fm = FrontMatter::default();
+        for (key, value) in [("history", "x"), ("formwork", "x"), ("toc", "maybe")] {
+            assert!(
+                matches!(fm.set(key, value), Err(Error::FrontMatter(_))),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_joins_lists_with_the_separator() {
+        let fm = parsed("---\nauthor: [A, B]\nteam: [X, Y]\nempty: \"\"\n---\n")
+            .value
+            .0;
+        let mut profile = profile(vec![]);
+        assert_eq!(fm.text("author", &profile).as_deref(), Some("A, B"));
+        profile.options.author_separator = Some(" & ".into());
+        assert_eq!(fm.text("team", &profile).as_deref(), Some("X & Y"));
+        assert_eq!(fm.text("empty", &profile), None);
+        assert_eq!(fm.text("absent", &profile), None);
     }
 
     #[test]

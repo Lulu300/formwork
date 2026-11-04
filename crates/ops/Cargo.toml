@@ -1,0 +1,20 @@
+[package]
+name = "formwork-ops"
+description = "File operations shared by the Formwork CLI, MCP server and app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+formwork-core.workspace = true
+formwork-docx.workspace = true
+chrono.workspace = true
+directories.workspace = true
+indexmap.workspace = true
+same-file.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true

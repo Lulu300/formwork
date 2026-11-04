@@ -335,19 +335,27 @@ The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports,
 ## 12. CLI
 
 ```
-formwork convert <file> [-o <out>] [--to docx|pdf|md] [--profile <id>]
-                       [--set key=value]... [--allow-missing] [--force] [--json]
+formwork convert <file> [-o <out>] [--to docx|md] [--profile <id>]
+                       [--set key=value]... [--allow-missing] [--write-back] [--force] [--json]
 formwork check <file.md>                      # lint against PITFALLS, no output file
-formwork inspect <template.docx>              # detected fields, as proposed mapping
-formwork version bump <file.md> -m "<changes>" [--major]
-formwork profile list | show <id> | new --from <template> | import <file> | export <id>
+formwork inspect <template.docx>              # detected fields, as proposed profile.yaml
+formwork version bump <file.md> -m "<changes>" [--major] [--author <name>]
+formwork profile list | show <id> | import <file>
+formwork profile new --from <template> [--id <id>] [--name <name>]
+formwork profile export <id> [-o <file>] [--force]
 formwork mcp                                  # start MCP server on stdio
 ```
 
-- `--to` defaults from the input type: `.md` → docx, `.docx` → md.
-- Existing output files require `--force`.
-- `--json` prints the result and warnings as JSON.
+- `--to` defaults from the input type: `.md` → docx, `.docx` → md. PDF comes in V2: `--to pdf` fails.
+- **Profile.** `--profile`, else the Markdown front matter `profile`, else the profile id embedded in the DOCX, else `default`. A DOCX whose profile is not installed is read with `default` + warning (WRD-09).
+- **Output.** Next to the input by default. A DOCX is named by the profile `output_name` (`{key}` filled from the front matter and `--set`; characters invalid in file names become `_`), else after the input. A pattern key without a value falls back to the input name + warning (PRF-02). Markdown is named after the input.
+- Existing output files require `--force`. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
+- `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
+- `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
+- **Profile store.** Installed profiles live in `$FORMWORK_HOME/profiles` when `FORMWORK_HOME` is set, else in `profiles/` of the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). `profile new` and `profile import` replace a profile with the same id.
+
+The CLI, the MCP server and the app share one library of file operations (`formwork-ops`), so they pick profiles, name outputs and refuse overwrites the same way.
 
 ## 13. MCP server
 

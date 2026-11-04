@@ -1,0 +1,284 @@
+//! `convert`: Markdown → DOCX and DOCX → Markdown, from file to file (SPEC §7, §8, §12).
+
+use std::path::{Path, PathBuf};
+
+use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::{Error, Output, Profile, ProfilePackage, Warning, profile::ProfileStore};
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+
+use crate::document::{apply_values, with_front_matter};
+use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write};
+use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
+
+/// What to convert and how. Only `input` is required.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConvertRequest {
+    /// The `.md` or `.docx` file to convert.
+    pub input: PathBuf,
+    /// Output file. By default it sits next to the input; see [`convert`] for its name.
+    pub output: Option<PathBuf>,
+    /// Output format. It defaults from the input and must be the other format.
+    pub to: Option<Format>,
+    /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
+    pub profile: Option<String>,
+    /// Explicit field values (`--set`, app form, MCP argument). They win over the
+    /// front matter (SPEC §6.2). Markdown input only.
+    pub values: IndexMap<String, String>,
+    /// Convert even when required fields are empty. Markdown input only.
+    pub allow_missing: bool,
+    /// Overwrite existing output files.
+    pub force: bool,
+    /// Write `values` into the input front matter after converting (SPEC §6.2).
+    /// Markdown input only.
+    pub write_back: bool,
+}
+
+/// What a conversion wrote.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Converted {
+    /// The converted document.
+    pub output: PathBuf,
+    /// Images written next to the Markdown output (DOCX → MD), in document order.
+    /// Images already on disk with the same content are not rewritten and not listed.
+    pub images: Vec<PathBuf>,
+    /// Id of the profile used.
+    pub profile: String,
+    /// The input front matter was rewritten with the explicit values (`write_back`).
+    pub input_updated: bool,
+}
+
+/// Converts a file and writes the result.
+///
+/// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown. Any other input, or a
+///   `to` equal to the input format, fails with [`Error::Unsupported`].
+/// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
+///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
+///   read with the default profile and a WRD-09 warning.
+/// - **Output.** Without `output`, the file sits next to the input. A DOCX is named by
+///   the profile `output_name` pattern, else after the input; Markdown is named after
+///   the input.
+/// - **Overwrite.** An existing output file, or a different existing image, fails with
+///   an [`std::io::ErrorKind::AlreadyExists`] error naming it, unless `force` is set.
+///   An output that is the input file fails with [`Error::Unsupported`], even with
+///   `force`. Nothing is written when a conversion fails.
+pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
+    let from = format_of(&request.input)?;
+    let to = request.to.unwrap_or(match from {
+        Format::Md => Format::Docx,
+        Format::Docx => Format::Md,
+    });
+    match (from, to) {
+        (Format::Md, Format::Docx) => markdown_to_docx(store, request),
+        (Format::Docx, Format::Md) => docx_to_markdown(store, request),
+        _ => Err(Error::Unsupported(format!(
+            "{} is already in the requested format",
+            request.input.display()
+        ))),
+    }
+}
+
+fn markdown_to_docx(
+    store: &ProfileStore,
+    request: &ConvertRequest,
+) -> Result<Output<Converted>, Error> {
+    let markdown = read_text(&request.input)?;
+    // Parse warnings are left out: the conversion parses again and reports them.
+    let (mut front_matter, body) = front_matter::parse(&markdown)?.value;
+    let package = store.load(chosen_profile(
+        request.profile.as_deref(),
+        front_matter.profile.as_deref(),
+    ))?;
+    let profile = &package.profile;
+    let input_changed = apply_values(&mut front_matter, profile, &request.values)?;
+
+    let mut warnings = Vec::new();
+    let output = match &request.output {
+        Some(output) => output.clone(),
+        None => {
+            let name = docx_name(profile, &front_matter, &request.input, &mut warnings);
+            folder_of(&request.input).join(format!("{name}.docx"))
+        }
+    };
+    ensure_output(&request.input, &output, request.force)?;
+
+    let values: Vec<_> = request.values.clone().into_iter().collect();
+    let docx = formwork_docx::markdown_to_docx(
+        &markdown,
+        folder_of(&request.input),
+        &package,
+        &values,
+        request.allow_missing,
+    )?;
+    warnings.splice(0..0, docx.warnings);
+    write(&output, &docx.value)?;
+
+    let input_updated = request.write_back && input_changed;
+    if input_updated {
+        let rewritten = with_front_matter(&front_matter, body, &markdown);
+        write(&request.input, rewritten.as_bytes())?;
+    }
+    Ok(Output {
+        value: Converted {
+            output,
+            images: Vec::new(),
+            profile: profile.id.clone(),
+            input_updated,
+        },
+        warnings,
+    })
+}
+
+fn docx_to_markdown(
+    store: &ProfileStore,
+    request: &ConvertRequest,
+) -> Result<Output<Converted>, Error> {
+    let docx = read(&request.input)?;
+    let Output {
+        value: package,
+        mut warnings,
+    } = docx_profile(store, request.profile.as_deref(), &docx)?;
+    let output = request
+        .output
+        .clone()
+        .unwrap_or_else(|| request.input.with_extension("md"));
+    ensure_output(&request.input, &output, request.force)?;
+
+    let files = formwork_docx::docx_to_markdown(&docx, &package.profile, &output)?;
+    warnings.extend(files.warnings);
+    let folder = folder_of(&output);
+    let mut images = Vec::new();
+    for image in &files.value.images {
+        let path = folder.join(&image.path);
+        // An identical file is reused (SPEC §9); a different one is never replaced silently.
+        if read(&path).is_ok_and(|existing| existing == image.data) {
+            continue;
+        }
+        ensure_absent(&path, request.force)?;
+        images.push((path, &image.data));
+    }
+    for (path, data) in &images {
+        write(path, data)?;
+    }
+    write(&output, files.value.markdown.as_bytes())?;
+    Ok(Output {
+        value: Converted {
+            output,
+            images: images.into_iter().map(|(path, _)| path).collect(),
+            profile: package.profile.id,
+            input_updated: false,
+        },
+        warnings,
+    })
+}
+
+/// Checks that `output` may be written: never the input file, whatever `force` says
+/// ([`Error::Unsupported`]), and not an existing file unless `force` is set.
+fn ensure_output(input: &Path, output: &Path, force: bool) -> Result<(), Error> {
+    // Fails when either file is missing, and then they cannot be the same file.
+    if same_file::is_same_file(input, output).unwrap_or(false) {
+        return Err(Error::Unsupported(format!(
+            "{} is the input file; choose another output",
+            output.display()
+        )));
+    }
+    ensure_absent(output, force)
+}
+
+/// The profile to read a DOCX with: `explicit`, else the embedded profile id, else the
+/// default. An embedded id that is not installed falls back to the default (WRD-09).
+fn docx_profile(
+    store: &ProfileStore,
+    explicit: Option<&str>,
+    docx: &[u8],
+) -> Result<Output<ProfilePackage>, Error> {
+    let mut warnings = Vec::new();
+    let embedded = formwork_docx::read_metadata(docx)?
+        .and_then(|metadata| metadata.profile)
+        .map(|profile| profile.id);
+    let package = match (explicit, embedded) {
+        (Some(id), _) => store.load(id)?,
+        (None, Some(id)) => match store.load(&id) {
+            Err(Error::ProfileNotFound(_)) => {
+                warnings.push(Warning::new(
+                    "WRD-09",
+                    format!(
+                        "profile {id} is not installed; read with the {DEFAULT_PROFILE_ID} profile"
+                    ),
+                ));
+                store.load(DEFAULT_PROFILE_ID)?
+            }
+            loaded => loaded?,
+        },
+        (None, None) => store.load(DEFAULT_PROFILE_ID)?,
+    };
+    Ok(Output {
+        value: package,
+        warnings,
+    })
+}
+
+/// The DOCX file name, without extension: the profile `output_name` pattern with each
+/// `{key}` filled from the front matter, else the input name. A pattern key without a
+/// value falls back to the input name with a PRF-02 warning.
+fn docx_name(
+    profile: &Profile,
+    front_matter: &FrontMatter,
+    input: &Path,
+    warnings: &mut Vec<Warning>,
+) -> String {
+    let input_name = input.file_stem().map_or_else(
+        || "output".into(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
+    let Some(pattern) = &profile.output_name else {
+        return input_name;
+    };
+    let mut name = String::new();
+    let mut rest = pattern.as_str();
+    while let Some((before, after)) = rest.split_once('{') {
+        let Some((key, after)) = after.split_once('}') else {
+            break;
+        };
+        let Some(value) = front_matter.text(key, profile) else {
+            warnings.push(Warning::new(
+                "PRF-02",
+                format!("output name pattern {pattern:?} needs `{key}`, which has no value; the output is named after the input"),
+            ));
+            return input_name;
+        };
+        name.push_str(before);
+        name.push_str(&value);
+        rest = after;
+    }
+    name.push_str(rest);
+    let name = file_name_safe(&name);
+    if name.is_empty() { input_name } else { name }
+}
+
+/// Replaces the characters that Windows, macOS or Linux refuse in a file name with `_`,
+/// and trims the spaces and dots Windows drops at the ends.
+fn file_name_safe(name: &str) -> String {
+    let replaced: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    replaced.trim().trim_end_matches(['.', ' ']).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_file_name_characters_are_replaced() {
+        assert_eq!(file_name_safe("A/B: C?*"), "A_B_ C__");
+        assert_eq!(file_name_safe(" Report v1. "), "Report v1");
+        assert_eq!(file_name_safe("tab\there"), "tab_here");
+    }
+}

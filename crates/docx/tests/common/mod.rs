@@ -1,8 +1,10 @@
 //! Fixture harness shared by integration tests. Layout: `tests/fixtures/README.md`.
 
 use std::fs;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
+use formwork_core::profile::{Body, BodyStart, Profile};
 use formwork_docx::{emit_markdown, parse_markdown};
 
 /// One fixture folder: `tests/fixtures/<category>/<ID>-<slug>/`.
@@ -76,6 +78,62 @@ pub fn markdown_round_trip(fixture: &Fixture) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A profile without fields or options, whose template is `template.docx`.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
+    Profile {
+        id: id.into(),
+        name: name.into(),
+        template: "template.docx".into(),
+        output_name: None,
+        body: Body { start },
+        fields: Default::default(),
+        version_table: None,
+        styles: Default::default(),
+        options: Default::default(),
+    }
+}
+
+/// The smallest DOCX Word opens, with `body_xml` (WordprocessingML paragraphs) as its
+/// body: content types, relationships, a `Normal` style and an A4 section.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn minimal_docx(body_xml: &str) -> Vec<u8> {
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let parts = [
+        (
+            "[Content_Types].xml",
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#.to_string(),
+        ),
+        (
+            "_rels/.rels",
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#.to_string(),
+        ),
+        (
+            "word/_rels/document.xml.rels",
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#.to_string(),
+        ),
+        (
+            "word/styles.xml",
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>"#
+            ),
+        ),
+        (
+            "word/document.xml",
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{W}"><w:body>{body_xml}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>"#
+            ),
+        ),
+    ];
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, content) in parts {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .expect("zip entry");
+        zip.write_all(content.as_bytes()).expect("zip write");
+    }
+    zip.finish().expect("zip finish").into_inner()
 }
 
 /// Sorted subfolders of `dir`; none when `dir` does not exist.

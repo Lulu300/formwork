@@ -638,7 +638,7 @@ fn key_of(label: &str) -> String {
 }
 
 /// Lower-case ASCII words joined with `-`, accents removed.
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let plain: String = text
         .nfd()
         .filter(|c| !is_combining_mark(*c))

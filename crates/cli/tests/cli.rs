@@ -1,0 +1,307 @@
+//! Runs the `formwork` binary for each command, with a temporary `FORMWORK_HOME`.
+
+#[path = "../../ops/tests/common/mod.rs"]
+mod common;
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use common::{Home, template};
+use formwork_docx::parse_markdown;
+use serde_json::Value;
+
+/// The outcome of one run of the binary.
+struct Run {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+impl Run {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.stdout).expect("JSON on stdout")
+    }
+}
+
+/// Runs `formwork` in the `work/` folder of `home`.
+fn formwork(home: &Home, args: &[&str]) -> Run {
+    let output = Command::new(env!("CARGO_BIN_EXE_formwork"))
+        .args(args)
+        .current_dir(home.work())
+        .env("FORMWORK_HOME", home.root())
+        .output()
+        .expect("run formwork");
+    Run {
+        code: output.status.code().expect("exit code"),
+        stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
+        stderr: String::from_utf8(output.stderr).expect("UTF-8 stderr"),
+    }
+}
+
+const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nauthor: Ann\nprofile: corp\n---\n\nBody\n";
+
+#[test]
+fn convert_writes_the_named_output_and_reports_it() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let run = formwork(&home, &["convert", "spec.md", "--json"]);
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["value"]["profile"], "corp");
+    assert!(json["warnings"].is_array());
+    let output = json["value"]["output"].as_str().unwrap();
+    assert_eq!(Path::new(output), Path::new("./Spec-V1.09.docx"));
+    assert!(home.work().join(output).is_file());
+
+    let again = formwork(&home, &["convert", "spec.md"]);
+    assert_eq!(again.code, 1);
+    assert!(
+        again.stderr.contains("Spec-V1.09.docx already exists"),
+        "{}",
+        again.stderr
+    );
+    assert!(again.stderr.contains("--force"), "{}", again.stderr);
+
+    let forced = formwork(&home, &["convert", "spec.md", "--force"]);
+    assert_ne!(forced.code, 1, "{}", forced.stderr);
+    assert!(forced.stdout.trim_end().ends_with("Spec-V1.09.docx"));
+}
+
+#[test]
+fn convert_never_writes_over_its_input() {
+    let home = Home::new();
+    let input = home.write("same.md", SPEC);
+    let run = formwork(&home, &["convert", "same.md", "-o", "same.md", "--force"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("same.md is the input file"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read_to_string(input).unwrap(), SPEC);
+}
+
+#[test]
+fn convert_sets_values_and_writes_them_back() {
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let run = formwork(
+        &home,
+        &[
+            "convert",
+            "spec.md",
+            "--set",
+            "title=New title",
+            "--write-back",
+            "-o",
+            "out.docx",
+        ],
+    );
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert!(home.work().join("out.docx").is_file());
+    let text = fs::read_to_string(input).unwrap();
+    assert!(text.starts_with("---\ntitle: New title\n"), "{text}");
+    assert!(text.ends_with("---\n\nBody\n"), "{text}");
+
+    let bad = formwork(&home, &["convert", "spec.md", "--set", "no-equals"]);
+    assert_eq!(bad.code, 1);
+    assert!(bad.stderr.contains("KEY=VALUE"), "{}", bad.stderr);
+}
+
+#[test]
+fn missing_required_fields_exit_with_1() {
+    let home = Home::new();
+    home.write("doc.md", "---\nprofile: corp\n---\nBody\n");
+    let run = formwork(&home, &["convert", "doc.md", "--json"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(run.json()["error"], "missing required fields: title");
+
+    let allowed = formwork(&home, &["convert", "doc.md", "--allow-missing"]);
+    assert_eq!(allowed.code, 2, "{}", allowed.stderr);
+    assert!(
+        allowed.stderr.contains("TPL-01: field title has no value"),
+        "{}",
+        allowed.stderr
+    );
+}
+
+#[test]
+fn pdf_is_not_in_v1() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let run = formwork(&home, &["convert", "spec.md", "--to", "pdf"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("PDF export comes in V2"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn usage_errors_exit_with_1_and_help_with_0() {
+    let home = Home::new();
+    assert_eq!(formwork(&home, &["convert"]).code, 1);
+    assert_eq!(formwork(&home, &["frobnicate"]).code, 1);
+    let help = formwork(&home, &["--help"]);
+    assert_eq!(help.code, 0);
+    assert!(help.stdout.contains("convert"));
+}
+
+#[test]
+fn check_exits_with_0_when_clean_and_2_with_warnings() {
+    let home = Home::new();
+    home.write("clean.md", "# Title\n\nText.\n");
+    home.write("blank.md", "\n---\ntitle: A\n---\nText.\n");
+
+    let clean = formwork(&home, &["check", "clean.md"]);
+    assert_eq!(
+        (clean.code, clean.stdout.as_str(), clean.stderr.as_str()),
+        (0, "", "")
+    );
+
+    let warned = formwork(&home, &["check", "blank.md"]);
+    assert_eq!(warned.code, 2);
+    assert!(warned.stderr.starts_with("FMT-03: "), "{}", warned.stderr);
+    assert!(warned.stderr.contains("(line 1)"), "{}", warned.stderr);
+
+    let json = formwork(&home, &["check", "blank.md", "--json"]);
+    assert_eq!(json.code, 2);
+    assert_eq!(json.json()["warnings"][0]["id"], "FMT-03");
+    assert_eq!(json.json()["warnings"][0]["location"]["line"], 1);
+
+    let missing = formwork(&home, &["check", "missing.md"]);
+    assert_eq!(missing.code, 1);
+    assert!(missing.stderr.contains("missing.md"), "{}", missing.stderr);
+}
+
+#[test]
+fn inspect_prints_the_proposed_profile_yaml() {
+    let home = Home::new();
+    home.write("template.docx", template());
+    let run = formwork(&home, &["inspect", "template.docx"]);
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert!(run.stdout.contains("text:x.yz"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("body:\n  start: marker"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn version_bump_prints_the_new_version() {
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let run = formwork(&home, &["version", "bump", "spec.md", "-m", "Fix"]);
+    assert_eq!(
+        (run.code, run.stdout.as_str()),
+        (0, "1.10\n"),
+        "{}",
+        run.stderr
+    );
+    let major = formwork(
+        &home,
+        &[
+            "version", "bump", "spec.md", "-m", "Big", "--major", "--json",
+        ],
+    );
+    assert_eq!(major.json()["value"], "2.00");
+    let text = fs::read_to_string(input).unwrap();
+    assert!(text.contains("changes: Big"), "{text}");
+    assert!(text.ends_with("---\n\nBody\n"), "{text}");
+}
+
+#[test]
+fn profile_commands_manage_the_store() {
+    let home = Home::new();
+    let list = formwork(&home, &["profile", "list"]);
+    assert_eq!(
+        (list.code, list.stdout.as_str()),
+        (0, "corp\tCorporate\ndefault\tDefault\n")
+    );
+
+    let show = formwork(&home, &["profile", "show", "corp"]);
+    assert_eq!(show.code, 0);
+    assert!(show.stdout.starts_with("id: corp\n"), "{}", show.stdout);
+    assert_eq!(formwork(&home, &["profile", "show", "nope"]).code, 1);
+
+    home.write("Company Report.docx", template());
+    let new = formwork(
+        &home,
+        &["profile", "new", "--from", "Company Report.docx", "--json"],
+    );
+    assert_ne!(new.code, 1, "{}", new.stderr);
+    assert_eq!(new.json()["value"]["id"], "company-report");
+    assert_eq!(new.json()["value"]["name"], "Company Report");
+
+    let export = formwork(&home, &["profile", "export", "company-report"]);
+    assert_eq!(export.code, 0, "{}", export.stderr);
+    assert_eq!(export.stdout, "company-report.formwork-profile\n");
+    let again = formwork(&home, &["profile", "export", "company-report"]);
+    assert_eq!(again.code, 1);
+    let forced = formwork(
+        &home,
+        &[
+            "profile",
+            "export",
+            "company-report",
+            "--force",
+            "-o",
+            "x.formwork-profile",
+        ],
+    );
+    assert_eq!(forced.code, 0, "{}", forced.stderr);
+
+    let other = Home::new();
+    fs::copy(
+        home.work().join("x.formwork-profile"),
+        other.work().join("x.formwork-profile"),
+    )
+    .unwrap();
+    let import = formwork(&other, &["profile", "import", "x.formwork-profile"]);
+    assert_eq!(
+        (import.code, import.stdout.as_str()),
+        (0, "company-report\n")
+    );
+    let ids = formwork(&other, &["profile", "list", "--json"]).json()["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap().to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["company-report", "corp", "default"]);
+}
+
+/// `formwork convert demo.md` then `formwork convert demo.docx -o back.md` keeps the document.
+#[test]
+fn fixtures_round_trip_through_the_binary() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ftr");
+    for name in ["FTR-06-lists", "FTR-09-table", "FTR-11-image"] {
+        let home = Home::new();
+        let source = fs::read_to_string(fixtures.join(name).join("input.md")).unwrap();
+        home.write("demo.md", &source);
+        let images = fixtures.join(name).join("images");
+        if images.is_dir() {
+            for entry in fs::read_dir(images).unwrap() {
+                let path = entry.unwrap().path();
+                home.write(
+                    &format!("images/{}", path.file_name().unwrap().to_string_lossy()),
+                    fs::read(&path).unwrap(),
+                );
+            }
+        }
+
+        let there = formwork(&home, &["convert", "demo.md"]);
+        assert_ne!(there.code, 1, "{name}: {}", there.stderr);
+        let back = formwork(&home, &["convert", "demo.docx", "-o", "back.md"]);
+        assert_ne!(back.code, 1, "{name}: {}", back.stderr);
+        let back = fs::read_to_string(home.work().join("back.md")).unwrap();
+        assert_eq!(
+            parse_markdown(&back).value,
+            parse_markdown(&source).value,
+            "{name}: {back}"
+        );
+    }
+}
