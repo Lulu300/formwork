@@ -1,0 +1,76 @@
+# Writing Markdown for Formwork
+
+Formwork turns Markdown into a Word document that follows a company template, and back. Write plain CommonMark with GFM extensions. Run `check_markdown` before `convert_markdown`: it lists the problems below without writing anything.
+
+## Workflow
+
+1. `list_profiles` and pick the profile whose template fits. `get_profile` shows its fields (`required`, `disabled`, `format`).
+2. Write the Markdown file with a front matter block that fills the required fields.
+3. `check_markdown`, fix the warnings, then `convert_markdown`. Pass `values` for fields you do not want in the file.
+4. All paths must be absolute. Images are read relative to the Markdown file.
+
+## Supported syntax
+
+| Markdown | In Word |
+|---|---|
+| `#` to `######` | Heading 1 to 6 |
+| `**bold**`, `*italic*`, `~~strike~~` | Direct run formatting |
+| `` `code` `` and fenced code blocks | Code styles; a language tag colors tokens, an unknown one stays monospace |
+| Bullet, ordered and nested lists | The template numbering, restarted for each list |
+| `- [ ]` and `- [x]` | Clickable checkbox at the start of the item |
+| `> quote`, `> [!NOTE]` (also TIP, IMPORTANT, WARNING, CAUTION) | Quote style, or a bordered callout |
+| Tables | Word table with a repeating header row; column alignment is kept |
+| `[text](url)`, `[text](#heading)` | Hyperlink, or a link to the heading |
+| `![alt](image.png)` | Inline picture at its native size, capped to the text width |
+| Footnotes `[^1]` | Word footnotes |
+| `---` | Horizontal rule (a separator, not a page break) |
+| `<u>`, `<sub>`, `<sup>`, `<br>` | Underline, subscript, superscript, line break |
+
+## Markers
+
+- `<!-- pagebreak -->` starts a new page.
+- `<!-- toc -->` inserts a table of contents here. `toc: true` in the front matter does the same. The template's own TOC is used when it has one.
+- Any other HTML comment becomes hidden text in Word.
+
+## Front matter
+
+Put one YAML block at the very top of the file.
+
+```yaml
+---
+title: Functional specification
+subtitle: Billing module
+author: Jean Dupont          # a string or a list
+date: 2026-10-20             # ISO format, shown with the profile date format
+version: "1.2"               # always quote it
+status: Approved
+lang: en-GB
+profile: corp                # profile id
+toc: true
+history:
+  - { version: "1.0", date: 2026-09-01, author: Jean Dupont, changes: Created }
+client: ACME                 # any other key is custom; a profile may map it
+formwork:                    # options for this document only
+  first_h1: keep
+---
+```
+
+- Reserved keys: `title`, `subtitle`, `author`, `date`, `version`, `status`, `lang`, `profile`, `toc`, `history`, `formwork`. Every other key is custom and is kept.
+- `history` rows: `version`, `date`, `author`, `changes`. Use `bump_version` to add one instead of editing by hand.
+- `formwork:` options: `first_h1` (`title`, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`.
+- A required field with no value stops the conversion and the error lists the missing keys. Give them in the front matter or in `values`.
+
+## What to avoid
+
+- **Do not number headings by hand** (`## 1.2 Scope`). The template numbers them (HDG-04).
+- **Do not repeat the title.** A first `# Title` that duplicates the front matter `title` is removed or kept according to `first_h1` (HDG-05). Start the body at `##` when `title` is set.
+- **Do not write your own table of contents.** Use `<!-- toc -->` (FLD-02).
+- **Do not use raw HTML** beyond the tags above. Other blocks keep only their text, with a warning (HTM-01).
+- **Do not nest deeply.** Word allows 9 list levels, and quotes only gain indentation (LST-03, QUO-01). Stop at three levels.
+- **Do not use `---` as a page break.** Use `<!-- pagebreak -->` (BRK-01, BRK-02).
+- **Leave a blank line before every list**, and put `<!-- -->` between two adjacent lists of the same type (LST-09, LST-10).
+- **Do not merge cells or put lists in table cells.** GFM cannot express them (TBL-01).
+- **Use only local images**, with paths that exist. Remote URLs are never fetched (IMG-08). Give every image an alt text.
+- **Quote `version`** (`"1.10"`), or YAML reads it as the number 1.1 (FMT-01).
+- **Keep typography as is.** Non-breaking spaces and curly quotes are preserved, so do not "fix" them (TXT-06, TXT-07).
+- **Use UTF-8 only.**

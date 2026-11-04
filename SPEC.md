@@ -359,19 +359,21 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 
 ## 13. MCP server
 
-| Tool | Does |
-|---|---|
-| `convert_markdown` | MD → DOCX and/or PDF with a profile; returns paths + warnings |
-| `convert_docx` | DOCX → MD; returns paths, review file path, warnings |
-| `check_markdown` | Lint a file or string, returns warnings |
-| `list_profiles` / `get_profile` | Profiles and their fields (required, disabled…) |
-| `inspect_template` | Detected fields of a template |
-| `save_profile` | Create or update a profile from a template + mapping |
-| `bump_version` | Same as CLI `version bump` |
+`formwork mcp` runs an MCP server on stdio (`rmcp`). Each tool calls `formwork-ops`, like the CLI. Results are JSON (text and structured content) with a `warnings` list of `{id, message, location?}`. Errors are tool errors carrying the ops message.
 
-Resource `formwork://guide`: a short guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid.
+| Tool | Arguments | Does |
+|---|---|---|
+| `convert_markdown` | `path`, `profile?`, `values?`, `output?`, `allow_missing?`, `force?` | MD → DOCX; returns `output`, `profile`, `input_updated` + warnings (PDF comes in V2) |
+| `convert_docx` | `path`, `profile?`, `output?`, `force?` | DOCX → MD; returns `output`, `images` + warnings |
+| `check_markdown` | `path` or `markdown` | Lint a file or string, returns warnings |
+| `list_profiles` / `get_profile` | `id` | Profiles and their fields (target, required, disabled, format…) |
+| `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
+| `save_profile` | `template`, `id`, `name`, `mapping?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal |
+| `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` |
 
-All paths are local. Tools never read outside the paths they are given.
+Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
+
+All paths are local and must be absolute: a relative path is a tool error asking for an absolute one. Tools read and write only the paths they are given, and the files those reference (images next to the Markdown).
 
 ## 14. Desktop app
 

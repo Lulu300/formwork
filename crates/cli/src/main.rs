@@ -3,6 +3,8 @@
 //!
 //! Every command calls `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
+mod mcp;
+
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -44,6 +46,8 @@ enum Command {
         #[command(subcommand)]
         command: VersionCommand,
     },
+    /// Run the MCP server on stdio, for AI agents.
+    Mcp,
     /// Installed profiles.
     Profile {
         #[command(subcommand)]
@@ -163,6 +167,10 @@ fn main() -> ExitCode {
 fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
     let store = profile_store();
     let code = match command {
+        Command::Mcp => {
+            mcp::serve()?;
+            ExitCode::SUCCESS
+        }
         Command::Convert(args) => {
             let output = formwork_ops::convert(&store, &args.request()?)?;
             report(json, output, written)
