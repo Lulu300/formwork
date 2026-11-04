@@ -173,7 +173,10 @@ formwork profile show corp                               # its profile.yaml
 formwork profile new --from template.docx --id corp --name "Corporate report"
 formwork profile export corp -o corp.formwork-profile
 formwork profile import corp.formwork-profile
+formwork profile remove corp                             # delete an installed profile
 ```
+
+`profile remove` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed, and an unknown id is an error. Replacing `default` with `profile new --id default` and no `--name` keeps the name `Default`.
 
 `profile new` and `profile import` refuse to replace an installed profile with the same id unless you add `--force`. Without `--id`, `new` takes the id from the template file name. `export` writes `<id>.formwork-profile` in the current folder when `-o` is missing.
 
@@ -183,7 +186,7 @@ formwork profile import corp.formwork-profile
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile` and `bump_version`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile`, `remove_profile` and `bump_version`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
 
 ## Version history
 
@@ -299,7 +302,7 @@ How the file works:
 - **`format`** sets the date format (`dd/MM/yyyy`, `dd MMMM yyyy`). A version is shown exactly as written; its format only shapes the first version of a document (`x.yz` gives `1.00`).
 - **`required: true`** stops the conversion when the value is missing. **`disabled: true`** turns a field off.
 - **`output_name`** names the DOCX. `{key}` is filled from the front matter and `--set`. Characters not allowed in file names become `_`. A key without a value falls back to the input name, with a PRF-02 warning.
-- **`body.start`** says where the text goes: `marker` (a content control tagged `formwork:body`, or a paragraph `{{body}}`), `after-toc` (after the template table of contents) or `replace-all` (the whole template body is replaced, headers and footers stay).
+- **`body.start`** says where the text goes: `marker` (a content control tagged `formwork:body`, or a paragraph `{{body}}`), `after-toc` (after the template table of contents), `first-heading` (at the first `Heading 1` paragraph, found by its built-in name or by the profile's `styles` mapping; the sample content from there on is removed) or `replace-all` (the whole template body is replaced, headers and footers stay).
 - **`version_table`** says how the version table is filled from `history`.
 - **`options`** are the options of the [front matter](#options), as defaults for the profile.
 
@@ -319,9 +322,8 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 ## Known limitations
 
 - **Field values edited in Word are not read back.** When you convert a DOCX to Markdown, the front matter comes from the data stored in the file when it was generated. If someone changes the title or the version directly on the cover page in Word, the change does not reach the Markdown. Edit the body in Word, and the fields in the front matter.
-- **Headings are found by their built-in names** (`Heading 1`, or `Titre 1` in French Word). If a template numbers headings through custom styles that its own profile maps to heading levels, Formwork does not see that numbering: deep headings do not extend it and hand-written numbers are not stripped.
-- **Templates with no body marker and no table of contents** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
-- **Content controls tied to an external data source** (SharePoint columns) lose that link when Formwork fills them. The text is right; the control no longer updates itself.
+- **Templates with no body marker, no table of contents and no `Heading 1` paragraph** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
+- **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
 - **Merged cells.** Markdown tables cannot express them. A Word table with merged cells comes back as an HTML table, and merged cells written in an HTML table are not converted to Word.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
 - **A DOCX gives canonical Markdown.** Formwork rewrites the whole file in one style (`-` bullets, `**bold**`, pipe tables); it does not keep your original Markdown for unchanged blocks.
