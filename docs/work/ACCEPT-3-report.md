@@ -49,8 +49,8 @@ Throwaway profile stores in the scratchpad; test files in `samples/tests-phase3/
 ## Defects
 
 1. **Fixed in FIX-6.** An extra table cell was dropped silently, and `convert` warning lines did not match `check`.
-2. **Open, minor.** `inspect_template` derives poor field ids from labels with an apostrophe or a parenthesised plural. The id is cut at the apostrophe, or gets a stray `-s`. The front matter keys are then hard to guess.
-3. **Open, minor.** `version bump` / `bump_version` rewrites the whole front matter. Custom keys move after `history`, and flow-style history rows become block style. No data is lost, but the diff is noisier than the change.
+2. **Fixed in FIX-7.** `inspect_template` derives poor field ids from labels with an apostrophe or a parenthesised plural. The id is cut at the apostrophe, or gets a stray `-s`. The front matter keys are then hard to guess.
+3. **Fixed in FIX-7.** `version bump` / `bump_version` rewrites the whole front matter. Custom keys move after `history`, and flow-style history rows become block style. No data is lost, but the diff is noisier than the change.
 
 **Observations (not defects):**
 - `check_markdown` is not profile-aware: it does not report unmapped reserved keys or empty optional fields.

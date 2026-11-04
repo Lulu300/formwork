@@ -389,7 +389,7 @@ fn bad(message: impl std::fmt::Display) -> Error {
 
 /// Reads the first YAML document as a tree whose scalars keep their source text (FMT-01).
 fn read_document(yaml: &str) -> Result<Option<Value>, Error> {
-    // Another dependency may enable comment events through feature unification.
+    // serde-saphyr's default features turn comment events on; front matter has no use for them.
     let mut options = ParserOptions::default();
     options.set_emit_comments(false);
     let mut events = Parser::new_from_str_with_options(yaml, options);
