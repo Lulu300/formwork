@@ -2,6 +2,7 @@
 # pull request, plus a build with the minimum Rust version.
 # macOS: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the user's Mac (started on demand).
+# Windows: in windows.yml, so that its manual runs never queue Mac jobs.
 name: CI
 
 on:

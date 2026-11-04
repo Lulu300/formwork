@@ -1,0 +1,64 @@
+# Windows: engine and app checks on pull requests and manual runs, on the Windows VM
+# (runner label `windows`). A separate file from ci.yml, so a manual run starts only the
+# Windows jobs and never queues jobs for the Mac runner, which is started on demand.
+name: Windows
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # The VM's execution policy blocks scripts, and each step runs as a script file.
+  PSExecutionPolicyPreference: Bypass
+
+jobs:
+  # Prints what the runner offers, to diagnose a failing job. Manual runs only.
+  probe:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Probe
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          [System.Environment]::OSVersion.VersionString
+          "PowerShell $($PSVersionTable.PSVersion)"
+          foreach ($t in 'rustup', 'cargo', 'node', 'npm', 'git', 'soffice') {
+            $c = Get-Command $t -ErrorAction SilentlyContinue
+            '{0,-8} {1}' -f $t, ($c ? $c.Source : 'MISSING')
+          }
+          rustup show
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) { & $vswhere -products * -property displayName } else { 'vswhere MISSING' }
+          git config --show-origin --get core.autocrlf
+          exit 0
+
+  windows:
+    runs-on: windows
+    # Cold builds of the engine and the Tauri app, no cache between runs: about 20 min.
+    timeout-minutes: 60
+    defaults:
+      run:
+        # pwsh, not bash: Git for Windows' bash is not on PATH, and the bash.exe in
+        # System32 is WSL. Each step runs one command, so its exit code fails the step.
+        shell: pwsh
+    steps:
+      # The runner runs on the host with Node, so Node actions work.
+      - uses: actions/checkout@v4
+      # Every failing test binary, not only the first.
+      - run: cargo test --no-fail-fast
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      - name: npm run check
+        working-directory: app
+        run: npm run check
+      - name: vitest
+        working-directory: app
+        run: npx vitest run
+      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
+      - run: cargo test -p formwork-app
