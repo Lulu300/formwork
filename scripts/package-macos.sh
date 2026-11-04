@@ -52,8 +52,6 @@ echo "==> Building the app $version"
 echo "==> Staging the payload"
 stage="$work/root"
 mkdir -p "$stage/Applications" "$stage/usr/local/bin"
-# The payload records these folders' modes: keep them as on a stock system.
-chmod 755 "$stage" "$stage/Applications" "$stage/usr" "$stage/usr/local" "$stage/usr/local/bin"
 ditto "$app" "$stage/Applications/Formwork.app"
 cli="$stage/usr/local/bin/formwork"
 slices=()
@@ -62,6 +60,9 @@ for target in "${targets[@]}"; do
 done
 lipo -create -output "$cli" "${slices[@]}"
 codesign --force --sign - "$cli"
+# The payload records each mode, and Installer writes the files as root: everyone must
+# read them, whatever the umask of the build (the CI runner uses 077).
+chmod -R u=rwX,go=rX "$stage"
 
 echo "==> Building the package"
 # Installer must write the app to /Applications, never "relocate" it to another copy
@@ -101,6 +102,9 @@ unexpected=$(pkgutil --payload-files "$pkg" | grep -vxE \
 for path in ./Applications/Formwork.app ./usr/local/bin/formwork; do
     pkgutil --payload-files "$pkg" | grep -qx "$path" || fail "$path is missing from the payload"
 done
+# Installed files belong to root, so other users need read access (and search on folders).
+unreadable=$(lsbom -p Mf "$flat/Bom" | grep -vE '^(d|-)r..r..r' || true)
+[[ -z $unreadable ]] || fail "payload entries other users cannot read:"$'\n'"$unreadable"
 
 expanded="$work/expanded"
 pkgutil --expand-full "$pkg" "$expanded"
