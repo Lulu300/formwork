@@ -1,0 +1,331 @@
+# Formwork guide
+
+Reference for Formwork 1.0. For installation and a first conversion, start with the [README](../README.md).
+
+Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Version history](#version-history) · [Profiles](#profiles) · [Warnings](#warnings) · [Known limitations](#known-limitations)
+
+## Front matter
+
+The front matter is a YAML block at the very top of the Markdown file. It fills the cover page, the fields and the version table of the template.
+
+```yaml
+---
+title: Billing module
+subtitle: Functional specification
+author: Jean Dupont
+date: 2026-10-20
+version: "1.2"
+status: Draft
+lang: en-GB
+profile: corp
+toc: true
+history:
+  - { version: "1.0", date: 2026-09-01, author: Jean Dupont, changes: First draft }
+client: ACME
+formwork:
+  first_h1: keep
+---
+```
+
+### Fields of the default profile
+
+| Key | Example | Notes |
+|---|---|---|
+| `title` | `title: Billing module` | Required. Also shown in the page header. |
+| `subtitle` | `subtitle: Functional specification` | |
+| `author` | `author: Jean Dupont` | A name or a list. A list is joined with `, ` (option `author_separator`). |
+| `date` | `date: 2026-10-20` | ISO format. Shown as `dd/MM/yyyy` by the default profile. |
+| `version` | `version: "1.2"` | Always quote it, or YAML reads `1.10` as the number 1.1. |
+| `status` | `status: Approved` | |
+
+Other keys:
+
+| Key | Example | Notes |
+|---|---|---|
+| `lang` | `lang: fr-FR` | Word proofing language. |
+| `profile` | `profile: corp` | The profile to use. `--profile` wins over it. Without either, `default` is used. |
+| `toc` | `toc: true` | Adds a table of contents. Same as `<!-- toc -->` in the body. |
+| `history` | see [Version history](#version-history) | Fills the version table. |
+| any other | `client: ACME` | A custom key. A profile can map it to a place in its template. It is kept when you convert back. |
+
+A required field with no value stops the conversion and the error names the missing keys. Give the value in the front matter or with `--set key=value`. With `--allow-missing` the conversion goes on and the template text stays in place, with a warning. An optional field without a value is left empty in Word.
+
+### Options
+
+Options go under `formwork:` in the front matter. They override the options of the profile.
+
+| Option | Values | What it does | Example |
+|---|---|---|---|
+| `first_h1` | `title` (default), `heading`, `keep` | What to do with a leading `# Heading`. `title` makes it the title when there is none, and drops it when it repeats the title. `keep` changes nothing. | `first_h1: keep` |
+| `strip_heading_numbers` | `true`, `false` | Removes hand-written numbers like `1.2` from headings when the template numbers them. On by default in that case. | `strip_heading_numbers: false` |
+| `page_break_after_toc` | `true` (default), `false` | The body starts on a new page after the table of contents. | `page_break_after_toc: false` |
+| `thematic_break` | `rule` (default), `hidden` | How `---` shows in Word: a line, or nothing. | `thematic_break: hidden` |
+| `date_format` | a pattern | Date format when a field has none. | `date_format: "dd/MM/yyyy"` |
+| `code_theme` | a theme name | Colors of code blocks. | `code_theme: InspiredGitHub` |
+| `author_separator` | text | Joins several authors. | `author_separator: " and "` |
+| `styles_from_samples` | `true` (default), `false` | Styles take the look of the sample text in the template. | `styles_from_samples: false` |
+
+## Markdown features
+
+Formwork reads CommonMark and GitHub-flavored Markdown. Run `formwork check file.md` before converting: it lists, without writing a file, what Word cannot express. See [Warnings](#warnings).
+
+**Alerts.** Five kinds: `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`. They become bordered, shaded paragraphs.
+
+```markdown
+> [!WARNING]
+> Back up the data first.
+```
+
+**Code blocks.** A language tag colors the tokens. An unknown tag stays monospace.
+
+````markdown
+```python
+print("hello")
+```
+````
+
+**Tables.** Header row, column alignment and a repeated header on each page are kept. Markdown cannot merge cells or put lists in cells. A Word table that does comes back as an HTML table, with a warning (TBL-01).
+
+```markdown
+| Item | Qty |
+|------|----:|
+| Pens | 3   |
+```
+
+**Images.** Local files only, relative to the Markdown file. Remote URLs are never fetched: the alt text is kept, with a warning (IMG-08). A missing file gives the alt text and a warning (IMG-01). Always write an alt text.
+
+```markdown
+![Architecture](images/architecture.png)
+```
+
+**Page breaks.** Use a comment. `---` is a separator, not a page break.
+
+```markdown
+<!-- pagebreak -->
+```
+
+**Task lists.** They become clickable checkboxes in Word.
+
+```markdown
+- [x] Write the draft
+- [ ] Get it reviewed
+```
+
+Also supported: headings 1 to 6, bold, italic, strikethrough, inline code, bullet, ordered and nested lists, quotes, links and `#heading` links, footnotes, and the tags `<u>`, `<sub>`, `<sup>` and `<br>`. Any other HTML comment becomes hidden text in Word and comes back as a comment. Do not number headings by hand (HDG-04), and do not write your own table of contents: use `<!-- toc -->` or `toc: true`.
+
+## Commands
+
+Every command takes `--json` to print `{"value": …, "warnings": […]}` (or `{"error": …}`) on stdout. Without it, warnings go to stderr as `ID: message`.
+
+Exit codes: `0` ok, `1` error, `2` ok with warnings.
+
+### convert
+
+Markdown to DOCX, or DOCX to Markdown. The direction comes from the input file. PDF is not available in V1.
+
+```sh
+formwork convert report.md
+formwork convert report.md --profile corp -o out/report.docx
+formwork convert report.md --set status=Approved --set version=2.0 --write-back
+formwork convert report.docx -o report.md
+```
+
+| Option | Meaning |
+|---|---|
+| `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. |
+| `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |
+| `--set key=value` | A field value that wins over the front matter. Repeat it for several fields. |
+| `--allow-missing` | Convert even if required fields are empty. |
+| `--write-back` | Write the `--set` values into the Markdown front matter. The body is not touched. |
+| `--force` | Overwrite existing output files. The input file is never overwritten. |
+
+The command prints the path of the file it wrote. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
+
+### check
+
+Lints a Markdown file against the known conversion traps. Nothing is written.
+
+```sh
+formwork check report.md
+```
+
+### inspect
+
+Detects the fields of a Word template (`.docx` or `.dotx`) and prints the proposed `profile.yaml`.
+
+```sh
+formwork inspect template.docx
+```
+
+### version bump
+
+See [Version history](#version-history).
+
+```sh
+formwork version bump report.md -m "Added the security chapter"
+```
+
+### profile
+
+```sh
+formwork profile list                                    # id and name of each profile
+formwork profile show corp                               # its profile.yaml
+formwork profile new --from template.docx --id corp --name "Corporate report"
+formwork profile export corp -o corp.formwork-profile
+formwork profile import corp.formwork-profile
+```
+
+`profile new` and `profile import` refuse to replace an installed profile with the same id unless you add `--force`. Without `--id`, `new` takes the id from the template file name. `export` writes `<id>.formwork-profile` in the current folder when `-o` is missing.
+
+### mcp
+
+```sh
+formwork mcp
+```
+
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile` and `bump_version`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
+
+## Version history
+
+`formwork version bump` keeps the version table of the document up to date. Each call:
+
+- raises the last part of `version`, keeping the width you wrote (`1.2` becomes `1.3`, `1.09` becomes `1.10`);
+- adds an entry to `history` with the date, the author and your note;
+- sets `date` to today.
+
+```sh
+formwork version bump report.md -m "Added the security chapter"
+formwork version bump report.md -m "New structure" --major --author "Marie Martin"
+```
+
+`--major` raises the first part and resets the last one: `1.2` becomes `2.0`. Without `--author`, the first author of the front matter is used. The command prints the new version. Only the lines it changes are edited; the rest of the front matter, comments included, stays as you wrote it.
+
+The resulting front matter:
+
+```yaml
+version: "2.0"
+history:
+  - { version: "1.1", date: 2026-11-04, author: Jean Dupont, changes: Added the security chapter }
+  - { version: "2.0", date: 2026-11-04, author: Marie Martin, changes: New structure }
+```
+
+The version table of the template is filled from `history`, oldest first by default.
+
+## Profiles
+
+A profile is a Word template plus its settings. It is one file, `<id>.formwork-profile`, which is a zip with two files: `profile.yaml` and `template.docx`.
+
+### Where profiles live
+
+Installed profiles are in the `profiles` folder of the Formwork configuration folder:
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/Formwork/profiles` |
+| Linux | `~/.config/formwork/profiles` |
+| Windows | `%APPDATA%\Formwork\config\profiles` |
+
+Set `FORMWORK_HOME` to use another folder: profiles are then read from `$FORMWORK_HOME/profiles`. This is handy to try things in a temporary folder.
+
+```sh
+FORMWORK_HOME=/tmp/fw-test formwork profile list
+```
+
+A package is found by its file name. If the file name differs from the `id` inside, the package is skipped with a PRF-01 warning.
+
+### The default profile
+
+`default` is built into Formwork: a blank A4 template with a cover page, a version table, a table of contents and numbered headings. To replace it with your own template, install a profile with the id `default`:
+
+```sh
+formwork profile new --from template.docx --id default --force
+```
+
+### Editing profile.yaml
+
+`profile new` proposes the fields it detects. To change them, export the profile, edit `profile.yaml` in the package, and import it again:
+
+```sh
+formwork profile export corp -o corp.formwork-profile
+mkdir corp && cd corp && unzip ../corp.formwork-profile
+# edit profile.yaml, then:
+zip ../corp-new.formwork-profile profile.yaml template.docx
+cd .. && formwork profile import corp-new.formwork-profile --force
+```
+
+Example:
+
+```yaml
+id: corp
+name: Corporate report
+template: template.docx
+output_name: "{title}-V{version}"
+body:
+  start: marker
+fields:
+  title:
+    target: text:TITRE
+    required: true
+  version:
+    target: text:x.yz
+    format: x.yz
+  issued:
+    source: date
+    target: text:JJ/MM/AAAA
+    format: dd/MM/yyyy
+  access:
+    target: choice:Accessibility
+    options: [Free, Group, Restricted]
+    default: Restricted
+  status:
+    disabled: true
+options:
+  strip_heading_numbers: false
+```
+
+How the file works:
+
+- **`fields`** maps a front matter key (the name of the field) to a place in the template.
+- **`target`** says where the value goes:
+
+  | Target | Meaning |
+  |---|---|
+  | `cc:<tag>` | A Word content control with this tag or title. |
+  | `prop:<name>` | A document property. |
+  | `text:<placeholder>` | The placeholder text, found in the body, headers and footers. `#2` after it picks the second occurrence. A label next to it, like `Version :`, stays. |
+  | `choice:<label>` | A group of checkboxes next to a label. The option that matches the value is checked. |
+
+- **`source`** reads another front matter key. Without it, the field reads the key of the same name.
+- **`format`** sets the date format (`dd/MM/yyyy`, `dd MMMM yyyy`). A version is shown exactly as written; its format only shapes the first version of a document (`x.yz` gives `1.00`).
+- **`required: true`** stops the conversion when the value is missing. **`disabled: true`** turns a field off.
+- **`output_name`** names the DOCX. `{key}` is filled from the front matter and `--set`. Characters not allowed in file names become `_`. A key without a value falls back to the input name, with a PRF-02 warning.
+- **`body.start`** says where the text goes: `marker` (a content control tagged `formwork:body`, or a paragraph `{{body}}`), `after-toc` (after the template table of contents) or `replace-all` (the whole template body is replaced, headers and footers stay).
+- **`version_table`** says how the version table is filled from `history`.
+- **`options`** are the options of the [front matter](#options), as defaults for the profile.
+
+Everything outside the body (cover page, signatures, headers, the table of contents) is kept as it is in the template.
+
+## Warnings
+
+Formwork never drops or changes content silently. When it does, it prints a warning: `ID: message`. The ID is the code of a conversion trap, for instance `IMG-01` or `HDG-04`. [PITFALLS.md](PITFALLS.md) explains each ID: what goes wrong between Markdown and Word, and what Formwork does about it.
+
+```
+HDG-04: Heading starts with a manual number; the template numbers headings itself (line 14)
+IMG-01: Image `missing.png` not found; its alt text is kept
+```
+
+A warning does not stop the conversion. The exit code is `2` so scripts can notice it. The app lists the warnings under the result.
+
+## Known limitations
+
+- **Field values edited in Word are not read back.** When you convert a DOCX to Markdown, the front matter comes from the data stored in the file when it was generated. If someone changes the title or the version directly on the cover page in Word, the change does not reach the Markdown. Edit the body in Word, and the fields in the front matter.
+- **Headings are found by their built-in names** (`Heading 1`, or `Titre 1` in French Word). If a template numbers headings through custom styles that its own profile maps to heading levels, Formwork does not see that numbering: deep headings do not extend it and hand-written numbers are not stripped.
+- **Templates with no body marker and no table of contents** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
+- **Content controls tied to an external data source** (SharePoint columns) lose that link when Formwork fills them. The text is right; the control no longer updates itself.
+- **Merged cells.** Markdown tables cannot express them. A Word table with merged cells comes back as an HTML table, and merged cells written in an HTML table are not converted to Word.
+- **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
+- **A DOCX gives canonical Markdown.** Formwork rewrites the whole file in one style (`-` bullets, `**bold**`, pipe tables); it does not keep your original Markdown for unchanged blocks.
+- **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
+- **The app has the Convert screen only.** Create, export and edit profiles with the CLI. Messages from the conversion engine stay in English in the French interface.
+- **No PDF export.** Export to PDF from Word.
+- **The macOS package is unsigned.** See the [README](../README.md#install) for the first opening. Windows and Linux builds are not packaged; build from source.
