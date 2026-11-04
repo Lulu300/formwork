@@ -136,6 +136,16 @@ fn tpl_18_no_double_break() {
     let document = convert(&package, MARKDOWN);
     assert_eq!(document.matches(PAGE_BREAK).count(), 0);
     assert!(!round_trip(&package, MARKDOWN).contains("<!-- pagebreak -->"));
+
+    // There, an explicit break is not one Formwork adds: it is read back.
+    let explicit = format!("<!-- pagebreak -->\n\n{MARKDOWN}");
+    assert_eq!(convert(&package, &explicit).matches(PAGE_BREAK).count(), 1);
+    let back = round_trip(&package, &explicit);
+    assert!(
+        back.contains("<!-- pagebreak -->\n\n# Introduction"),
+        "{back}"
+    );
+    assert_eq!(convert(&package, &back).matches(PAGE_BREAK).count(), 1);
 }
 
 #[test]

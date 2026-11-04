@@ -4,12 +4,11 @@ use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile};
 
 use super::headings::heading_name;
-use super::props::related_part;
 use super::toc;
 use super::xml::{Element, parse};
 use crate::model::Block;
-use crate::package::{Package, REL_STYLES};
-use crate::read::on_off;
+use crate::package::Package;
+use crate::read::{Styles, on_off};
 
 /// Whether the body starting at byte `start` of `document_xml` comes right after the
 /// template TOC, with only empty paragraphs between them and no page or section break
@@ -62,8 +61,9 @@ pub(crate) fn add_breaks(
     package: &Package,
     profile: &Profile,
 ) -> Result<(), Error> {
+    let styles = Styles::read(package, profile)?;
     for at in after_toc(blocks, template_toc).into_iter().rev() {
-        if blocks[at] != Block::PageBreak && !starts_page(&blocks[at], package, profile)? {
+        if blocks[at] != Block::PageBreak && !starts_page(&blocks[at], package, profile, &styles)? {
             blocks.insert(at, Block::PageBreak);
         }
     }
@@ -71,13 +71,25 @@ pub(crate) fn add_breaks(
 }
 
 /// Removes the page breaks [`add_breaks`] writes, so they do not come back as
-/// `<!-- pagebreak -->`.
-pub(crate) fn remove_breaks(blocks: &mut Vec<Block>, template_toc: bool) {
+/// `<!-- pagebreak -->`. A break before a block whose style starts a new page is kept:
+/// [`add_breaks`] never writes it.
+pub(crate) fn remove_breaks(
+    blocks: &mut Vec<Block>,
+    template_toc: bool,
+    package: &Package,
+    profile: &Profile,
+) -> Result<(), Error> {
+    let styles = Styles::read(package, profile)?;
     for at in after_toc(blocks, template_toc).into_iter().rev() {
-        if blocks[at] == Block::PageBreak {
+        let next_starts_page = match blocks.get(at + 1) {
+            Some(next) => starts_page(next, package, profile, &styles)?,
+            None => false,
+        };
+        if blocks[at] == Block::PageBreak && !next_starts_page {
             blocks.remove(at);
         }
     }
+    Ok(())
 }
 
 /// Indexes of the blocks that follow a TOC, in order: the first block when
@@ -96,45 +108,22 @@ fn after_toc(blocks: &[Block], template_toc: bool) -> Vec<usize> {
         .collect()
 }
 
-/// Whether the paragraph style of `block` sets `w:pageBreakBefore`, itself or through
-/// the styles it is based on. Only headings and body paragraphs are checked.
-fn starts_page(block: &Block, package: &Package, profile: &Profile) -> Result<bool, Error> {
+/// Whether the paragraph style of `block` starts a new page, read from `styles`. Only
+/// headings and body paragraphs are checked.
+fn starts_page(
+    block: &Block,
+    package: &Package,
+    profile: &Profile,
+    styles: &Styles,
+) -> Result<bool, Error> {
     let name = match block {
         Block::Heading { level, .. } => heading_name(usize::from(*level)),
         Block::Paragraph(_) => profile.style(StyleRole::Body).to_owned(),
         _ => return Ok(false),
     };
-    let (Some(mut id), Some((_, xml))) = (
-        package.find_style_id(&name)?,
-        related_part(package, REL_STYLES)?,
-    ) else {
-        return Ok(false);
-    };
-    let root = parse(&xml)?;
-    let styles: Vec<&Element> = root
-        .child("w:styles")
-        .map(|s| s.children_named("w:style").collect())
-        .unwrap_or_default();
-    // Each style is visited at most once, even if `w:basedOn` loops.
-    for _ in 0..styles.len() {
-        let Some(style) = styles
-            .iter()
-            .find(|s| s.attr(&xml, "w:styleId").as_deref() == Some(id.as_str()))
-        else {
-            break;
-        };
-        if let Some(on) = style
-            .child("w:pPr")
-            .and_then(|p| p.child("w:pageBreakBefore"))
-        {
-            return Ok(on_off(on.attr(&xml, "w:val").as_deref()));
-        }
-        match style.child_val(&xml, "w:basedOn") {
-            Some(base) => id = base,
-            None => break,
-        }
-    }
-    Ok(false)
+    Ok(package
+        .find_style_id(&name)?
+        .is_some_and(|id| styles.starts_page(&id)))
 }
 
 #[cfg(test)]
@@ -186,17 +175,13 @@ mod tests {
     }
 
     #[test]
-    fn tpl_18_breaks_follow_each_toc_and_come_off_on_reading() {
+    fn tpl_18_breaks_go_after_each_toc() {
         let heading = Block::Heading {
             level: 1,
             content: Vec::new(),
         };
-        let mut blocks = vec![heading.clone(), Block::Toc, heading.clone(), Block::Toc];
+        let blocks = vec![heading.clone(), Block::Toc, heading, Block::Toc];
         assert_eq!(after_toc(&blocks, true), [0, 2]);
         assert_eq!(after_toc(&blocks, false), [2]);
-        blocks.insert(2, Block::PageBreak);
-        blocks.insert(0, Block::PageBreak);
-        remove_breaks(&mut blocks, true);
-        assert_eq!(blocks, [heading.clone(), Block::Toc, heading, Block::Toc]);
     }
 }

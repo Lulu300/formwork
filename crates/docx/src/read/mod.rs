@@ -28,7 +28,8 @@ mod tests;
 pub use images::ImagePlacer;
 use inline::Field;
 pub(crate) use inline::on_off;
-use styles::{Numbering, Role, Styles};
+pub(crate) use styles::Styles;
+use styles::{Numbering, Role};
 use xml::Node;
 
 const REL_FOOTNOTES: &str =
@@ -43,6 +44,7 @@ const STEP: i32 = INDENT_STEP as i32;
 /// range) into blocks, with the warnings raised on the way (SPEC §8).
 ///
 /// Images found in the body are placed through `images`. `metadata` is `None` in plain mode.
+/// `profile` holds the options the document was written with, front matter overrides included.
 pub fn read_body(
     package: &Package,
     body_xml: &str,
@@ -58,29 +60,14 @@ pub fn read_body(
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, false);
-    if page_break_after_toc(profile, metadata)? {
+    if profile.options.page_break_after_toc != Some(false) {
         let template_toc = follows_template_toc(package, profile, body_xml)?;
-        toc_break::remove_breaks(&mut blocks, template_toc);
+        toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
     }
     Ok(Output {
         value: blocks,
         warnings: reader.warnings,
     })
-}
-
-/// Whether the document was written with `page_break_after_toc` on: the profile option,
-/// unless the embedded front matter overrides it (TPL-18).
-fn page_break_after_toc(
-    profile: &Profile,
-    metadata: Option<&EmbeddedMetadata>,
-) -> Result<bool, Error> {
-    let mut option = profile.options.page_break_after_toc;
-    if let Some(metadata) = metadata.filter(|m| !m.front_matter.trim().is_empty()) {
-        let block = format!("---\n{}\n---\n", metadata.front_matter.trim_end());
-        let parsed = formwork_core::front_matter::parse(&block)?;
-        option = parsed.value.0.formwork.page_break_after_toc.or(option);
-    }
-    Ok(option != Some(false))
 }
 
 /// Whether `body_xml` is the body range of the main document and starts right after
