@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning};
 
+use super::HEADINGS;
 use super::xml::esc;
 use crate::package::{Package, REL_STYLES};
 use crate::template::headings::new_style_id;
@@ -83,12 +84,6 @@ impl Styles {
 pub fn default_styles(profile: &Profile) -> Vec<String> {
     use StyleRole::*;
     let roles = [
-        Heading1,
-        Heading2,
-        Heading3,
-        Heading4,
-        Heading5,
-        Heading6,
         CodeChar,
         CodeBlock,
         ListBullet,
@@ -104,8 +99,9 @@ pub fn default_styles(profile: &Profile) -> Vec<String> {
         FootnoteText,
         HorizontalRule,
     ];
-    let keys = roles
+    let keys = HEADINGS
         .into_iter()
+        .chain(roles)
         .map(StyleKey::Role)
         .chain([StyleKey::FootnoteReference])
         .chain((1..=3).map(StyleKey::Toc));

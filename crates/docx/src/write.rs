@@ -64,7 +64,7 @@ const KEEP_TOGETHER_LINES: usize = 10;
 /// Text width in twips when the document has no section properties: A4, 2.5 cm margins.
 const DEFAULT_TEXT_WIDTH: u32 = 9071;
 /// Heading roles by level.
-const HEADINGS: [StyleRole; 6] = [
+pub(super) const HEADINGS: [StyleRole; 6] = [
     StyleRole::Heading1,
     StyleRole::Heading2,
     StyleRole::Heading3,
