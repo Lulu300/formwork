@@ -5,6 +5,8 @@ pub(crate) mod image;
 mod numbering;
 pub(crate) mod slug;
 mod styles;
+
+pub use self::styles::default_styles;
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;

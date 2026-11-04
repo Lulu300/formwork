@@ -76,6 +76,46 @@ impl Styles {
     }
 }
 
+/// The Formwork definition of every style the converter uses, as `w:style` elements named
+/// by `profile`, so a template can ship them natively instead of getting them added with a
+/// TPL-15 warning. `Normal` is left out: the template defines it. Style ids are the names
+/// without spaces.
+pub fn default_styles(profile: &Profile) -> Vec<String> {
+    use StyleRole::*;
+    let roles = [
+        Heading1,
+        Heading2,
+        Heading3,
+        Heading4,
+        Heading5,
+        Heading6,
+        CodeChar,
+        CodeBlock,
+        ListBullet,
+        ListNumber,
+        Quote,
+        CalloutNote,
+        CalloutTip,
+        CalloutImportant,
+        CalloutWarning,
+        CalloutCaution,
+        Table,
+        Hyperlink,
+        FootnoteText,
+        HorizontalRule,
+    ];
+    let keys = roles
+        .into_iter()
+        .map(StyleKey::Role)
+        .chain([StyleKey::FootnoteReference])
+        .chain((1..=3).map(StyleKey::Toc));
+    keys.map(|key| {
+        let name = key.name(profile);
+        definition(key, &name, &name.replace(' ', ""), Some("Normal"))
+    })
+    .collect()
+}
+
 /// Adds the Formwork definition of `key` under `name` and returns its new id.
 fn add_default(package: &mut Package, key: StyleKey, name: &str) -> Result<String, Error> {
     let styles_part = package
