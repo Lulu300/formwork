@@ -64,7 +64,7 @@ impl Indent {
 }
 
 /// The built-in name of the heading style of `level`.
-fn heading_name(level: usize) -> String {
+pub(super) fn heading_name(level: usize) -> String {
     format!("heading {level}")
 }
 

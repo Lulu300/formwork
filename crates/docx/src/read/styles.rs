@@ -6,6 +6,7 @@ use formwork_core::Error;
 use formwork_core::Profile;
 use formwork_core::profile::StyleRole;
 
+use super::inline::on_off;
 use super::xml::{self, Node};
 use crate::model::{AlertKind, ListKind};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
@@ -66,6 +67,8 @@ struct StyleInfo {
     based_on: Option<String>,
     num: Option<(String, u32)>,
     rpr: Option<Node>,
+    /// `w:pageBreakBefore` of the style, when set.
+    page_break_before: Option<bool>,
 }
 
 /// The styles part of a document, with the profile's style names.
@@ -109,6 +112,10 @@ impl Styles {
                     based_on: style.child_val("w:basedOn").map(str::to_owned),
                     num,
                     rpr: style.child("w:rPr").cloned(),
+                    page_break_before: style
+                        .child("w:pPr")
+                        .and_then(|p| p.child("w:pageBreakBefore"))
+                        .map(|n| on_off(n.attr("w:val"))),
                 },
             );
         }
@@ -169,6 +176,14 @@ impl Styles {
         let mut found: Vec<&Node> = self.chain(id).filter_map(|i| i.rpr.as_ref()).collect();
         found.reverse();
         found
+    }
+
+    /// Whether a paragraph style starts a new page (`w:pageBreakBefore`), itself or
+    /// through a style it is based on (TPL-18).
+    pub fn starts_page(&self, id: &str) -> bool {
+        self.chain(id)
+            .find_map(|info| info.page_break_before)
+            .unwrap_or(false)
     }
 
     /// The lowercase name of a style.

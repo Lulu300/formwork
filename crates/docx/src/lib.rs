@@ -71,6 +71,22 @@ pub fn docx_to_markdown(
         .part_str(&part)
         .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
     let range = template::body_range(document, profile.body.start)?;
+    // Options in the embedded front matter win over the profile, as when writing.
+    let front_matter = metadata
+        .as_ref()
+        .filter(|m| !m.front_matter.trim().is_empty())
+        .map(|m| format!("---\n{}\n---\n", m.front_matter.trim_end()));
+    let parsed = front_matter
+        .as_deref()
+        .map(formwork_core::front_matter::parse)
+        .transpose()?;
+    let profile = &Profile {
+        options: match &parsed {
+            Some(parsed) => profile.options.with_overrides(&parsed.value.0.formwork),
+            None => profile.options.clone(),
+        },
+        ..profile.clone()
+    };
     let manifest = metadata
         .as_ref()
         .map_or_else(Vec::new, |m| m.images.clone());
@@ -87,9 +103,7 @@ pub fn docx_to_markdown(
     warnings.extend(emitted.warnings);
 
     let mut markdown = String::new();
-    if let Some(metadata) = metadata.filter(|m| !m.front_matter.trim().is_empty()) {
-        let block = format!("---\n{}\n---\n", metadata.front_matter.trim_end());
-        let parsed = formwork_core::front_matter::parse(&block)?;
+    if let Some(parsed) = parsed {
         warnings.extend(parsed.warnings);
         markdown = parsed.value.0.render();
     }

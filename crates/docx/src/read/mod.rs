@@ -11,6 +11,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
+use crate::template::{body_range, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
 use crate::write::{CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
@@ -26,7 +27,9 @@ mod tests;
 
 pub use images::ImagePlacer;
 use inline::Field;
-use styles::{Numbering, Role, Styles};
+pub(crate) use inline::on_off;
+pub(crate) use styles::Styles;
+use styles::{Numbering, Role};
 use xml::Node;
 
 const REL_FOOTNOTES: &str =
@@ -41,6 +44,7 @@ const STEP: i32 = INDENT_STEP as i32;
 /// range) into blocks, with the warnings raised on the way (SPEC §8).
 ///
 /// Images found in the body are placed through `images`. `metadata` is `None` in plain mode.
+/// `profile` holds the options the document was written with, front matter overrides included.
 pub fn read_body(
     package: &Package,
     body_xml: &str,
@@ -55,11 +59,33 @@ pub fn read_body(
         has_code_bookmark(&Node::wrapping(&nodes)) || reader.notes.values().any(has_code_bookmark);
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
-    let blocks = reader.group(items, false);
+    let mut blocks = reader.group(items, false);
+    if profile.options.page_break_after_toc != Some(false) {
+        let template_toc = follows_template_toc(package, profile, body_xml)?;
+        toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
+    }
     Ok(Output {
         value: blocks,
         warnings: reader.warnings,
     })
+}
+
+/// Whether `body_xml` is the body range of the main document and starts right after
+/// the template TOC (TPL-18).
+fn follows_template_toc(
+    package: &Package,
+    profile: &Profile,
+    body_xml: &str,
+) -> Result<bool, Error> {
+    let Some(document) = package.part_str(&package.main_document()?) else {
+        return Ok(false);
+    };
+    match body_range(document, profile.body.start) {
+        Ok(range) if document.get(range.clone()) == Some(body_xml) => {
+            toc_break::follows_toc(document, range.start)
+        }
+        _ => Ok(false),
+    }
 }
 
 /// A paragraph waiting to be grouped with its neighbours.
