@@ -12,7 +12,7 @@ use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
 use super::{BODY_BOOKMARK, body_range, headings, locate_body, toc, toc_break, xml};
-use crate::markdown::has_manual_number;
+use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
 use crate::write::plain_text;
@@ -45,8 +45,9 @@ pub(crate) fn markdown_to_docx(
 
     let Output {
         value: mut blocks,
-        warnings: parse_warnings,
+        warnings: mut parse_warnings,
     } = crate::parse_markdown(source);
+    to_file_lines(&mut parse_warnings, markdown, source);
     warnings.extend(parse_warnings);
     first_h1(&mut blocks, &mut fm, options.first_h1);
     let resolved = front_matter::resolve_fields(profile, &fm, values, allow_missing)?;

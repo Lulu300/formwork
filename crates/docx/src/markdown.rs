@@ -10,7 +10,7 @@ use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Warning, front_matter};
 
 use crate::model::{
-    AlertKind, Alignment, Block, Inline, List, ListItem, ListKind, Table, push_inline,
+    AlertKind, Alignment, Block, Cell, Inline, List, ListItem, ListKind, Table, push_inline,
 };
 
 /// Parses a Markdown body, without front matter, into the document model.
@@ -18,12 +18,10 @@ use crate::model::{
 /// Warning lines are relative to `body`.
 pub fn parse(body: &str) -> Output<Vec<Block>> {
     let arena = Arena::new();
-    convert(parse_document(&arena, body, &options()))
-}
-
-/// Builds the model from a parsed document.
-fn convert<'a>(root: &'a AstNode<'a>) -> Output<Vec<Block>> {
+    let root = parse_document(&arena, body, &options());
     let mut converter = Converter {
+        arena: &arena,
+        lines: body.lines().collect(),
         warnings: Vec::new(),
         footnotes: root
             .descendants()
@@ -52,21 +50,26 @@ pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
         value: (_, body),
         mut warnings,
     } = front_matter::parse(markdown)?;
+    let mut body_warnings = parse(body).warnings;
+    body_warnings.extend(lint(body));
+    to_file_lines(&mut body_warnings, markdown, body);
+    warnings.extend(body_warnings);
+    Ok(warnings)
+}
+
+/// Makes the lines of body warnings relative to the whole file, front matter included.
+///
+/// `body` is the tail of `markdown`, as `front_matter::parse` returns it.
+pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str) {
     // The body is the tail of the document, so the head length gives its first line.
     let first_line = markdown[..markdown.len() - body.len()]
         .matches('\n')
         .count();
-    let arena = Arena::new();
-    let root = parse_document(&arena, body, &options());
-    let mut body_warnings = convert(root).warnings;
-    body_warnings.extend(lint_tree(root));
-    for warning in &mut body_warnings {
+    for warning in warnings {
         if let Some(Location::Line(line)) = &mut warning.location {
             *line += first_line;
         }
     }
-    warnings.extend(body_warnings);
-    Ok(warnings)
 }
 
 /// Lints a Markdown body for problems that parsing alone does not report.
@@ -74,11 +77,7 @@ pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
 /// Warning lines are relative to `body`.
 pub fn lint(body: &str) -> Vec<Warning> {
     let arena = Arena::new();
-    lint_tree(parse_document(&arena, body, &options()))
-}
-
-/// Lints a parsed document.
-fn lint_tree<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
+    let root = parse_document(&arena, body, &options());
     let mut warnings = Vec::new();
     lint_leading_toc(root, &mut warnings);
     for node in root.descendants() {
@@ -235,6 +234,10 @@ struct OpenTag {
 
 /// Walks the comrak tree and builds the model, collecting warnings.
 struct Converter<'a> {
+    /// The arena of the parsed document, to parse the cells comrak drops (TBL-08).
+    arena: &'a Arena<'a>,
+    /// Source lines of the document.
+    lines: Vec<&'a str>,
     warnings: Vec<Warning>,
     /// Footnote definitions by label, inlined where they are referenced.
     footnotes: HashMap<String, &'a AstNode<'a>>,
@@ -326,29 +329,91 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Converts a table. A row longer than the header keeps its extra cells, and every
+    /// row, header included, is padded to the longest one (TBL-08).
     fn table(&mut self, node: &'a AstNode<'a>, alignments: &[TableAlignment]) -> Block {
         let mut header = Vec::new();
         let mut rows = Vec::new();
+        let mut first_long_row = None;
         for row in node.children() {
-            let cells = row.children().map(|cell| self.inlines(cell)).collect();
+            let mut cells: Vec<Cell> = row.children().map(|cell| self.inlines(cell)).collect();
             if matches!(row.data.borrow().value, NodeValue::TableRow(true)) {
                 header = cells;
-            } else {
-                rows.push(cells);
+                continue;
             }
+            let extra = self.extra_cells(row, alignments.len());
+            if !extra.is_empty() {
+                first_long_row.get_or_insert(line_of(row));
+            }
+            cells.extend(extra);
+            rows.push(cells);
         }
+        let columns = rows.iter().map(Vec::len).fold(header.len(), usize::max);
+        if let Some(line) = first_long_row {
+            self.warnings.push(
+                Warning::new(
+                    "TBL-08",
+                    format!(
+                        "A row has more cells than the header; the table gets {columns} columns"
+                    ),
+                )
+                .at(line),
+            );
+        }
+        for row in std::iter::once(&mut header).chain(&mut rows) {
+            row.resize(columns, Vec::new());
+        }
+        let mut alignments: Vec<Alignment> = alignments
+            .iter()
+            .map(|alignment| match alignment {
+                TableAlignment::None => Alignment::None,
+                TableAlignment::Left => Alignment::Left,
+                TableAlignment::Center => Alignment::Center,
+                TableAlignment::Right => Alignment::Right,
+            })
+            .collect();
+        alignments.resize(columns, Alignment::None);
         Block::Table(Table {
-            alignments: alignments
-                .iter()
-                .map(|alignment| match alignment {
-                    TableAlignment::None => Alignment::None,
-                    TableAlignment::Left => Alignment::Left,
-                    TableAlignment::Center => Alignment::Center,
-                    TableAlignment::Right => Alignment::Right,
-                })
-                .collect(),
+            alignments,
             header,
             rows,
+        })
+    }
+
+    /// The cells of a body row past the header's `columns`, which comrak drops (TBL-08).
+    fn extra_cells(&mut self, row: &'a AstNode<'a>, columns: usize) -> Vec<Cell> {
+        let start = row.data.borrow().sourcepos.start;
+        // The row starts at its column: container prefixes such as `> ` are left out.
+        let source = self
+            .lines
+            .get(start.line - 1)
+            .and_then(|line| line.get(start.column - 1..))
+            .unwrap_or_default();
+        let cells = split_row(source);
+        if cells.len() <= columns {
+            return Vec::new();
+        }
+        self.parse_cells(&cells[columns..], start.line)
+    }
+
+    /// Parses raw cell texts as inline Markdown, with the GFM cell rules (`\|`).
+    ///
+    /// The cells become the body row of a table of their own, so that comrak reads them
+    /// as it reads any cell. Blank lines put that row on `line`, the line warnings give.
+    fn parse_cells(&mut self, cells: &[&str], line: usize) -> Vec<Cell> {
+        let source = format!(
+            "{}{}|\n{}|\n| {} |\n",
+            "\n".repeat(line.saturating_sub(3)),
+            "| x ".repeat(cells.len()),
+            "| - ".repeat(cells.len()),
+            cells.join(" | "),
+        );
+        let root = parse_document(self.arena, &source, &options());
+        let body_row = root
+            .descendants()
+            .find(|node| matches!(node.data.borrow().value, NodeValue::TableRow(false)));
+        body_row.map_or_else(Vec::new, |row| {
+            row.children().map(|cell| self.inlines(cell)).collect()
         })
     }
 
@@ -606,6 +671,33 @@ fn inlines_text(inlines: &[Inline]) -> String {
             _ => String::new(),
         })
         .collect()
+}
+
+/// The raw cells of a table row, split as GFM does: on each `|` not escaped by `\`,
+/// code spans included (TBL-03). The outer pipes are optional and cells are trimmed;
+/// `\|` stays in the cell text.
+fn split_row(row: &str) -> Vec<&str> {
+    let row = row.trim();
+    let row = row.strip_prefix('|').unwrap_or(row);
+    let mut cells = Vec::new();
+    let mut start = 0;
+    let mut escaped = false;
+    for (at, c) in row.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '|' {
+            cells.push(row[start..at].trim());
+            start = at + 1;
+        }
+    }
+    // Text after the last pipe is a cell; nothing after it means a closing pipe.
+    let last = row[start..].trim();
+    if !last.is_empty() {
+        cells.push(last);
+    }
+    cells
 }
 
 /// Whether a paragraph is only `\newpage` (BRK-02).
@@ -935,6 +1027,86 @@ mod tests {
             table.rows[0][0],
             vec![text("x"), Inline::LineBreak, text("y")]
         );
+    }
+
+    #[test]
+    fn tbl_08_long_rows_keep_their_extra_cells() {
+        let cell = |s: &str| vec![text(s)];
+        let out = parse(
+            "| A | B |\n|---|:-:|\n| x |\n| une cellule | deux | trois |\n| 1 | 2 | 3 | 4 |\n",
+        );
+        assert_eq!(
+            out.value,
+            vec![Block::Table(Table {
+                alignments: vec![
+                    Alignment::None,
+                    Alignment::Center,
+                    Alignment::None,
+                    Alignment::None
+                ],
+                header: vec![cell("A"), cell("B"), vec![], vec![]],
+                rows: vec![
+                    vec![cell("x"), vec![], vec![], vec![]],
+                    vec![cell("une cellule"), cell("deux"), cell("trois"), vec![]],
+                    vec![cell("1"), cell("2"), cell("3"), cell("4")],
+                ],
+            })]
+        );
+        // One warning per table, at the first long row.
+        assert_eq!(out.warnings.len(), 1);
+        assert_eq!(out.warnings[0].id, "TBL-08");
+        assert_eq!(out.warnings[0].location, Some(Location::Line(4)));
+    }
+
+    #[test]
+    fn tbl_08_extra_cells_are_inline_markdown() {
+        let Block::Table(table) = &blocks("| A |\n|---|\n| a | `x \\| y` | **b** \\| c\n")[0]
+        else {
+            panic!("expected a table");
+        };
+        assert_eq!(
+            table.rows[0],
+            vec![
+                vec![text("a")],
+                vec![Inline::Code("x | y".into())],
+                vec![Inline::Strong(vec![text("b")]), text(" | c")],
+            ]
+        );
+    }
+
+    #[test]
+    fn tbl_08_extra_cells_in_a_quote_keep_their_warning_lines() {
+        let out = parse("text\n\n> | A |\n> |---|\n> | a | <span>b</span> |\n");
+        let Block::Quote(quote) = &out.value[1] else {
+            panic!("expected a quote");
+        };
+        let Block::Table(table) = &quote[0] else {
+            panic!("expected a table");
+        };
+        assert_eq!(table.rows[0], vec![vec![text("a")], vec![text("b")]]);
+        let lines: Vec<_> = out.warnings.iter().map(|w| (w.id, &w.location)).collect();
+        let line = Some(Location::Line(5));
+        assert_eq!(
+            lines,
+            [("HTM-01", &line), ("HTM-01", &line), ("TBL-08", &line)]
+        );
+    }
+
+    #[test]
+    fn tbl_03_split_row_follows_gfm() {
+        assert_eq!(split_row("| a | b |"), ["a", "b"]);
+        assert_eq!(split_row("a | b"), ["a", "b"]);
+        assert_eq!(split_row("| a \\| b | |"), ["a \\| b", ""]);
+        assert_eq!(split_row("| a \\\\| b |"), ["a \\\\", "b"]);
+        // A pipe splits cells even inside a code span.
+        assert_eq!(split_row("| `x|y` |"), ["`x", "y`"]);
+    }
+
+    #[test]
+    fn check_reports_file_lines() {
+        let warnings = check("---\ntitle: T\n---\n| A |\n|---|\n| a | b |\n").expect("valid");
+        assert_eq!(warnings[0].id, "TBL-08");
+        assert_eq!(warnings[0].location, Some(Location::Line(6)));
     }
 
     #[test]

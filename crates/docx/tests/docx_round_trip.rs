@@ -8,7 +8,8 @@ use std::path::Path;
 use common::{Fixture, check_fixtures};
 use formwork_core::ProfilePackage;
 use formwork_core::profile::{BodyStart, FirstH1};
-use formwork_docx::{docx_to_markdown, markdown_to_docx, parse_markdown};
+use formwork_core::warning::Location;
+use formwork_docx::{check, docx_to_markdown, markdown_to_docx, parse_markdown};
 
 /// Fixtures whose model is expected to change, each with the pitfall rule that says so.
 const LOSSY: &[(&str, &str)] = &[
@@ -164,6 +165,38 @@ fn nested_quotes_around_lists_warn_with_quo_01() {
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
+/// The extra cells of a long row reach the DOCX (TBL-08), and `convert` and `check`
+/// give each warning the same whole-file line, front matter included.
+#[test]
+fn convert_keeps_extra_cells_and_warns_at_the_lines_check_gives() {
+    let markdown = "---\ntitle: T\n---\n\n<span>x</span>\n\n| A | B |\n|---|---|\n| une cellule | deux | trois |\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &profile_package(), &[], true)
+        .expect("MD → DOCX");
+    let mut xml = String::new();
+    zip::ZipArchive::new(Cursor::new(docx.value))
+        .expect("zip")
+        .by_name("word/document.xml")
+        .expect("document")
+        .read_to_string(&mut xml)
+        .expect("UTF-8 part");
+    assert!(xml.contains(">trois<"), "extra cell text is lost");
+
+    // Template warnings have no line: only the Markdown ones are compared.
+    let located = |warnings: &[formwork_core::Warning]| {
+        warnings
+            .iter()
+            .filter_map(|w| match w.location {
+                Some(Location::Line(line)) => Some((w.id, line)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let converted = located(&docx.warnings);
+    let checked = located(&check(markdown).expect("valid document"));
+    assert_eq!(converted, [("HTM-01", 5), ("HTM-01", 5), ("TBL-08", 9)]);
+    assert_eq!(checked, converted);
 }
 
 fn is_lossy(fixture: &Fixture) -> bool {
