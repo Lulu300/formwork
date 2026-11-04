@@ -6,6 +6,7 @@ pub mod error;
 pub mod front_matter;
 pub mod metadata;
 pub mod profile;
+pub mod slug;
 pub mod version;
 pub mod warning;
 

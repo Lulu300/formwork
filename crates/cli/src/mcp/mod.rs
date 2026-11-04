@@ -182,7 +182,7 @@ impl Formwork {
     ) -> Result<CallToolResult, String> {
         let warnings = match (args.path, args.markdown) {
             (Some(path), None) => formwork_ops::check_file(&absolute(&path)?),
-            (None, Some(markdown)) => formwork_docx::check(&markdown),
+            (None, Some(markdown)) => formwork_ops::check_markdown(&markdown),
             _ => return Err("give exactly one of `path` and `markdown`".into()),
         }
         .map_err(message)?;

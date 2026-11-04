@@ -8,9 +8,11 @@ license.workspace = true
 
 [dependencies]
 indexmap.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

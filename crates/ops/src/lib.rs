@@ -16,11 +16,11 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 pub use convert::{ConvertRequest, Converted, convert, output_path};
-pub use document::{BumpRequest, Form, FormField, bump_version, check_file, form};
+pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, ProfileStore};
+pub use formwork_core::slug::slug;
 pub use formwork_core::warning::Location;
 pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
-pub use formwork_docx::slug;
 pub use profiles::{export_profile, import_profile, inspect_template, new_profile, save_profile};
 
 /// Environment variable that moves the Formwork folder, e.g. for tests or portable installs.

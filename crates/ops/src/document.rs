@@ -88,7 +88,12 @@ pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result
 
 /// Lints a Markdown file against the pitfalls, without writing anything (`formwork check`).
 pub fn check_file(path: &Path) -> Result<Vec<Warning>, Error> {
-    formwork_docx::check(&read_text(path)?)
+    check_markdown(&read_text(path)?)
+}
+
+/// Lints Markdown text, front matter included, against the pitfalls (MCP `check_markdown`).
+pub fn check_markdown(markdown: &str) -> Result<Vec<Warning>, Error> {
+    formwork_docx::check(markdown)
 }
 
 /// Bumps the version of a Markdown file and returns the new version (SPEC §10).

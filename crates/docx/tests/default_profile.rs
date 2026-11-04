@@ -15,7 +15,7 @@ use formwork_core::ProfilePackage;
 use formwork_core::profile::{
     Body, BodyStart, FirstH1, HistoryColumn, Profile, ProfileStore, Target,
 };
-use formwork_docx::write::default_styles;
+use formwork_docx::default_styles;
 use formwork_docx::{inspect, markdown_to_docx, parse_markdown};
 use quick_xml::Reader;
 use quick_xml::events::Event;
