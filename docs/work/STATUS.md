@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **2 — fix packs complete** (FIX-1 to FIX-4 merged with verifier PASS; FIX-4: Linux run 1412 and macOS run 1413 green on a4d3676; demo regenerated for the user's review). Phase 3 starts only after the user's approval.
+Current phase: **3 — wave A in progress** (phase 2 approved by the user on 2026-11-04 after FIX-1 to FIX-4). Wave A: WP-10 and WP-13; wave B: WP-11 and WP-12.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -23,5 +23,8 @@ Current phase: **2 — fix packs complete** (FIX-1 to FIX-4 merged with verifier
 | FIX-2 | done | merged | Verifier PASS round 6 (rounds 3–6 approved by the user; rounds 5–6 fixed by the coordinator): clickable task boxes, lists inside quotes, `thematic_break` option, read levels and indents bounded |
 | FIX-3 | done | merged | Verifier PASS round 2: deep headings extend the numbered heading chain (HDG-08), lighter default code styles, `strip_heading_numbers` on by default with a chain. Backlog: chain found by built-in heading names only (profile style mappings not followed) |
 | FIX-4 | done | merged | Verifier PASS round 2: body starts on a new page after the TOC (TPL-18, option `page_break_after_toc`, on by default; no double break). Note: an explicit `<!-- pagebreak -->` right after a TOC reads back as the added break (output equivalent) |
-| WP-10 – WP-13 | todo | — | |
+| WP-10 | in progress | wp/10-ops-cli | Wave A |
+| WP-13 | in progress | wp/13-default-profile | Wave A |
+| WP-11 | ready | — | Wave B, after WP-10 |
+| WP-12 | ready | — | Wave B, after WP-10 |
 | WP-14 | todo | — | |

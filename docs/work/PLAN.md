@@ -25,11 +25,13 @@ Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktre
 | 2 | WP-07 | Document model → DOCX body | 03, 05 | Opus |
 | 2 | WP-08 | Template inspection and filling: placeholders, choices, version table, TOC, properties | 01, 02, 05 | Opus |
 | 2 | WP-09 | DOCX → document model: styles, runs, tracked changes, images | 05 | Sonnet |
-| 3 | WP-10 | CLI | 07, 08, 09 | Sonnet |
-| 3 | WP-11 | MCP server and `formwork://guide` | 07, 08, 09 | Sonnet |
-| 3 | WP-12 | Minimal app: Convert screen | 07, 08, 09 | Sonnet |
+| 3 | WP-10 | File operations (`formwork-ops`) and CLI | 07, 08, 09 | Opus |
+| 3 | WP-11 | MCP server and `formwork://guide` | 10 | Sonnet |
+| 3 | WP-12 | Minimal app: Convert screen | 10 | Opus |
 | 3 | WP-13 | Generated default template and profile | 08 | Sonnet |
 | 4 | WP-14 | End-to-end round trip on `samples/`, LibreOffice validation, performance targets | all | Opus |
+
+Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
 WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Markdown). That settles the inline formatting pitfalls in phase 1.
 
@@ -55,6 +57,7 @@ WP-00 owns the contracts: public types and signatures. Later WPs implement the b
 | `docx::read`, `docx::docx_to_markdown` | DOCX → model, DOCX → MD pipeline | WP-09 |
 | `crates/docx/tests/common` | Fixture harness | WP-00 |
 | `tests/fixtures/` | Fixture corpus | WP-06 |
+| `crates/ops` | File operations shared by CLI, MCP and app: profile store, convert, form, check, inspect, version bump, profile import/export | WP-10 |
 | `crates/cli` (commands) | CLI | WP-10 |
 | `crates/cli` (`mcp` subcommand) | MCP server | WP-11 |
 | `app/` | Desktop app | WP-12 |
@@ -112,7 +115,7 @@ Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At m
 
 | Model | Used for |
 |---|---|
-| Opus | WP-00, WP-04, WP-07, WP-08, WP-14, their verifiers, phase gate reviews |
+| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, their verifiers, phase gate reviews |
 | Sonnet | All other WPs and their verifiers |
 | Haiku | Boilerplate, first drafts of docs |
 
