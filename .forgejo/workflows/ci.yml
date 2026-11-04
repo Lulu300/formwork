@@ -87,7 +87,5 @@ jobs:
           npm ci
           npm run check
           npx vitest run
-          # The Rust app embeds the built front end: build it before compiling the app.
-          npm run build
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
       - run: cargo test -p formwork-app

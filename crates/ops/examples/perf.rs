@@ -4,10 +4,12 @@
 //! tables, code blocks and one image), converts it MD → DOCX → MD with the built-in
 //! default profile, and prints both times and the peak memory. Exits with 1 when a
 //! direction takes longer than the limit. Run it in release mode:
-//! `cargo run --release -p formwork-ops --example perf`.
+//! `cargo run --release -p formwork-ops --example perf [-- <folder>]`. With a folder,
+//! the generated files are kept there, e.g. to count the pages of `perf.docx`.
 
+use std::env;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{fs, iter};
@@ -22,16 +24,21 @@ const LIMIT: Duration = Duration::from_secs(2);
 const SECTIONS: usize = 50;
 
 fn main() -> ExitCode {
-    let dir = tempfile::tempdir().expect("temp dir");
+    let temp = tempfile::tempdir().expect("temp dir");
+    let dir = env::args_os()
+        .nth(1)
+        .map_or_else(|| temp.path().into(), PathBuf::from);
+    fs::create_dir_all(&dir).expect("create the output folder");
     // An empty store: conversions use the built-in default profile.
-    let store = ProfileStore::new(dir.path().join("profiles"));
-    let markdown = dir.path().join("perf.md");
+    let store = ProfileStore::new(temp.path().join("profiles"));
+    let markdown = dir.join("perf.md");
     fs::write(&markdown, document()).expect("write the Markdown");
-    fs::copy(fixture_image(), dir.path().join("pixel.png")).expect("copy the image");
+    fs::copy(fixture_image(), dir.join("pixel.png")).expect("copy the image");
 
-    let docx = dir.path().join("perf.docx");
+    let docx = dir.join("perf.docx");
+    let back = dir.join("back.md");
     let to_docx = timed(&store, &markdown, &docx);
-    let to_markdown = timed(&store, &docx, &dir.path().join("back.md"));
+    let to_markdown = timed(&store, &docx, &back);
 
     println!(
         "Document: {SECTIONS} sections, {} bytes of Markdown",
@@ -55,6 +62,8 @@ fn timed(store: &ProfileStore, input: &Path, output: &Path) -> Duration {
     let request = ConvertRequest {
         input: input.into(),
         output: Some(output.into()),
+        // Lets a kept folder be reused.
+        force: true,
         ..ConvertRequest::default()
     };
     let start = Instant::now();
@@ -127,7 +136,7 @@ fn write_section(markdown: &mut String, section: usize) {
 }
 
 /// The 1×1 PNG of the `IMG-02` fixture.
-fn fixture_image() -> std::path::PathBuf {
+fn fixture_image() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/img/IMG-02-native-size/pixel.png")
 }
