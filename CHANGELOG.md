@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Warnings and engine errors in French in the app, from one English and French message catalog. CLI and MCP output stay in English; `--json` and MCP warnings gain `key` and `args`.
+
 ## [1.0.0] - 2026-11-04
 
 ### Added

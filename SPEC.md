@@ -413,7 +413,7 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 
 ## 13. MCP server
 
-`formwork mcp` runs an MCP server on stdio (`rmcp`), named `formwork` with the crate version. Each tool calls `formwork-ops`, like the CLI. Results are JSON (text and structured content) with a `warnings` list of `{id, message, location?}`. Errors are tool errors carrying the ops message; an existing output or profile adds a hint to set `force`.
+`formwork mcp` runs an MCP server on stdio (`rmcp`), named `formwork` with the crate version. Each tool calls `formwork-ops`, like the CLI. Results are JSON (text and structured content) with a `warnings` list of `{id, message, location?, key, args}`: `message` is in English, and `key` and `args` name the catalog message (V2, §14). Errors are tool errors carrying the ops message; an existing output or profile adds a hint to set `force`.
 
 | Tool | Arguments | Does |
 |---|---|---|
