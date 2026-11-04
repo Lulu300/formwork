@@ -10,7 +10,7 @@ use formwork_core::{Profile, ProfilePackage, Warning};
 use super::{NAMESPACES, build, part, style_xml, texts};
 use crate::package::Package;
 use crate::template::toc::heading_numbers;
-use crate::write::TocEntry;
+use crate::write::{HEADINGS, TocEntry};
 use crate::{docx_to_markdown, inspect, markdown_to_docx};
 
 /// Run properties of the numbered headings.
@@ -274,4 +274,54 @@ fn hdg_04_manual_numbers_are_stripped_by_default_with_a_chain() {
     assert_eq!(heading(None, ""), "1.2 Scope");
     assert_eq!(heading(Some(9), &option(false)), "1.2 Scope");
     assert_eq!(heading(None, &option(true)), "Scope");
+}
+
+/// The template whose heading styles are named `Société N` instead of `heading N`, and
+/// a profile that maps the heading roles to them.
+fn company_package() -> ProfilePackage {
+    let mut styles = styles(Some("1"));
+    for level in 1..=5 {
+        styles = styles.replace(
+            &format!(r#"w:val="heading {level}""#),
+            &format!(r#"w:val="Société {level}""#),
+        );
+    }
+    let mut package = profile_package(template_with(Some(9), &styles));
+    package.profile.styles = HEADINGS
+        .into_iter()
+        .zip(1..)
+        .map(|(role, level)| (role, format!("Société {level}")))
+        .collect();
+    package
+}
+
+#[test]
+fn hdg_08_the_chain_follows_the_heading_styles_a_profile_maps() {
+    let package = company_package();
+    let (output, warnings) = convert(&package, MARKDOWN);
+    let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "Société 5 takes the look of Société 4 and level 5 of its numbering",
+            "Société 6 takes the look of Société 4 and level 6 of its numbering",
+        ]
+    );
+    let styles = part(&output, "word/styles.xml");
+    assert!(style_xml(&styles, "Heading5").contains(r#"<w:numId w:val="1"/>"#));
+    assert!(styles.contains(r#"<w:name w:val="Société 6"/>"#));
+    // Without the mapping the template has no heading styles: no chain.
+    let unmapped = profile_package(package.template.clone());
+    assert!(
+        convert(&unmapped, MARKDOWN)
+            .1
+            .iter()
+            .all(|w| w.id != "HDG-08")
+    );
+}
+
+#[test]
+fn hdg_04_manual_numbers_are_stripped_with_a_chain_of_mapped_styles() {
+    let (output, _) = convert(&company_package(), "## 1.2 Scope\n");
+    assert_eq!(texts(&output, "word/document.xml").concat(), "Scope");
 }
