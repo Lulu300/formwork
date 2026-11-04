@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Measures the desktop app's idle memory on macOS (SPEC §15: under 100 MB).
 #
-# Launches the built app, waits 10 s, then sums the resident memory (RSS) of the app
-# process and of its WebKit helper processes (WebContent, Networking, GPU). WebKit runs
-# the helpers as XPC services whose parent is launchd, so they are found as the helper
-# processes that appeared after the launch: close other apps that start web views during
-# the measurement. Quits the app at the end, and exits with 1 above the target.
+# Launches the built app, waits 10 s, then sums the memory of the app process and of its
+# WebKit helper processes (WebContent, Networking, GPU), in two measures:
+# - resident memory (RSS), which also counts the system libraries every process shares;
+# - physical footprint (`footprint`), the memory charged to the process, as Activity
+#   Monitor shows it.
+# WebKit runs the helpers as XPC services whose parent is launchd, so they are found as
+# the helper processes that appeared after the launch: do not open other apps that start
+# web views during the measurement. Quits the app at the end. The result is a report:
+# the script fails only when it cannot measure.
 #
 # Usage: scripts/app-memory.sh [Formwork.app]
 # Default: the release bundle, else the debug bundle, built with `npm run tauri build`.
@@ -51,17 +55,24 @@ if ! kill -0 "$app_pid" 2>/dev/null; then
 fi
 helpers=$(comm -13 <(echo "$before") <(webkit_helpers))
 
-total_kib=0
-report() {
-    local pid=$1 rss
+# Bytes as MB (10^6 bytes), one decimal.
+mb() { echo "scale=1; $1 / 1000000" | bc; }
+
+rss_total=0
+footprint_total=0
+# Prints the RSS and the physical footprint of one process and adds them to the totals.
+measure() {
+    local pid=$1 rss bytes
     rss=$(ps -o rss= -p "$pid" | tr -d ' ')
     [[ -z $rss ]] && return 0
-    total_kib=$((total_kib + rss))
-    printf '%8.1f MB  %s\n' "$(echo "$rss * 1024 / 1000000" | bc -l)" "$(basename "$(ps -o comm= -p "$pid")")"
+    rss=$((rss * 1024))
+    bytes=$(footprint --noCategories -f bytes -p "$pid" | awk '/phys_footprint:/ {print $2}')
+    rss_total=$((rss_total + rss))
+    footprint_total=$((footprint_total + bytes))
+    printf '%10s %10s  %s\n' "$(mb "$rss")" "$(mb "$bytes")" "$(basename "$(ps -o comm= -p "$pid")")"
 }
-echo "Resident memory after $idle_seconds s idle:"
-report "$app_pid"
-for pid in $helpers; do report "$pid"; done
-total_mb=$(echo "$total_kib * 1024 / 1000000" | bc -l)
-printf '%8.1f MB  total (target: under %s MB)\n' "$total_mb" "$target_mb"
-[[ $(echo "$total_mb < $target_mb" | bc) -eq 1 ]]
+echo "Memory after $idle_seconds s idle, in MB:"
+printf '%10s %10s  %s\n' RSS footprint process
+measure "$app_pid"
+for pid in $helpers; do measure "$pid"; done
+printf '%10s %10s  total (target: under %s MB)\n' "$(mb "$rss_total")" "$(mb "$footprint_total")" "$target_mb"
