@@ -226,6 +226,9 @@ pub struct Options {
     /// How thematic breaks show in Word; `rule` when unset (BRK-01).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thematic_break: Option<ThematicBreak>,
+    /// Start the body on a new page after the TOC; `true` when unset (TPL-18).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_break_after_toc: Option<bool>,
 }
 
 /// Handling of a first `# Heading` when the front matter also has a title (HDG-05).
@@ -346,6 +349,7 @@ impl Options {
                 .or_else(|| self.author_separator.clone()),
             styles_from_samples: overrides.styles_from_samples.or(self.styles_from_samples),
             thematic_break: overrides.thematic_break.or(self.thematic_break),
+            page_break_after_toc: overrides.page_break_after_toc.or(self.page_break_after_toc),
         }
     }
 }
