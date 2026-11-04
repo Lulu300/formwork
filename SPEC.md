@@ -414,10 +414,12 @@ The Profiles and Settings screens, and PDF, come in V2.
 
 - **Fixture corpus:** one Markdown file per feature, plus one per pitfall ID in PITFALLS.md.
 - **Round-trip test:** MD → DOCX → MD, compare normalized ASTs. Must pass for every fixture.
-- **DOCX validity:** OOXML schema check and opening in LibreOffice headless in CI. Manual check in Word before each release.
-- **Real-world DOCX:** anonymized files in `samples/` (local only) for DOCX → MD.
+- **DOCX validity:** every fixture, converted with the default profile, and the synthetic test templates open in LibreOffice headless in CI (`scripts/libreoffice-check.sh`). Manual check in Word before each release. OOXML schema check against the XSDs: later.
+- **Real-world DOCX:** anonymized files in `samples/` (local only) for DOCX → MD, run by `scripts/samples-check.sh`.
 - **Reference:** Pandoc output compared on the same fixtures (dev only).
-- **Targets:** a 100-page document converts in under 2 s (PDF excluded). App idle memory under 100 MB.
+- **Targets:**
+  - A 100-page document converts in under 2 s in each direction (PDF excluded). Checked in CI by `crates/ops/examples/perf.rs` (release build).
+  - App idle memory under 100 MB. `scripts/app-memory.sh` (macOS, local) sums the memory of the app and its WebKit helper processes after 10 s idle, as RSS and as physical footprint. RSS also counts the system libraries that every process shares; the footprint, which Activity Monitor shows, does not. Measured in V1: 201 MB RSS, 79 MB footprint (`docs/work/WP-14-results.md`).
 
 ## 16. Non-goals
 

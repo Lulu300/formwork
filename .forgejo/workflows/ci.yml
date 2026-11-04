@@ -1,5 +1,7 @@
-# Linux: fmt, clippy and tests on every push and pull request.
-# macOS: tests on pull requests and manual runs, on the user's Mac (started on demand).
+# Linux: fmt, clippy, tests, the speed target and the LibreOffice check on every push and
+# pull request, plus a build with the minimum Rust version.
+# macOS: engine and app checks on pull requests and manual runs, on the user's Mac
+# (started on demand).
 name: CI
 
 on:
@@ -25,6 +27,29 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # SPEC §15: a 100-page document converts in under 2 s.
+      - name: Performance
+        run: cargo run --release -p formwork-ops --example perf
+      - name: Install LibreOffice
+        run: |
+          sudo=$([ "$(id -u)" -eq 0 ] || echo sudo)
+          $sudo apt-get update -q
+          $sudo apt-get install -y -q --no-install-recommends libreoffice-writer-nogui
+      - name: LibreOffice check
+        run: scripts/libreoffice-check.sh
+
+  msrv:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Keep in step with `rust-version` in Cargo.toml.
+      - name: Install Rust 1.89
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain 1.89
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo +1.89 check
 
   macos:
     if: github.event_name != 'push'
@@ -44,5 +69,23 @@ jobs:
           git -c http.extraHeader="Authorization: basic $auth" fetch -q --depth 1 \
             "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
           git checkout -q --force FETCH_HEAD
-      # rustup installs cargo in ~/.cargo/bin, which the runner's PATH lacks.
-      - run: PATH="$HOME/.cargo/bin:$PATH" cargo test
+      # The runner's PATH lacks rustup's ~/.cargo/bin and the user's Node, installed with
+      # fnm. Nothing is installed here: a missing Node fails the job.
+      - name: Find the tools
+        run: |
+          node_bin="$HOME/.local/share/fnm/aliases/default/bin"
+          if [ ! -x "$node_bin/node" ]; then
+            echo "::error::Node not found at $node_bin; install it with fnm (fnm default <version>)"
+            exit 1
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - run: cargo test
+      - name: App front end
+        working-directory: app
+        run: |
+          npm ci
+          npm run check
+          npx vitest run
+      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
+      - run: cargo test -p formwork-app
