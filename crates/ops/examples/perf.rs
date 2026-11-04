@@ -19,8 +19,8 @@ use formwork_ops::{ConvertRequest, ProfileStore, convert};
 /// SPEC §15: the longest a 100-page conversion may take, in each direction.
 const LIMIT: Duration = Duration::from_secs(2);
 
-/// Sections in the generated document. Each one fills about two A4 pages with the
-/// default template (checked by opening the DOCX in LibreOffice).
+/// Sections in the generated document. Each one holds about 700 words, a table and a
+/// code block: about two A4 pages with the default template.
 const SECTIONS: usize = 50;
 
 fn main() -> ExitCode {
