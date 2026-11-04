@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4 — in progress** (phase 3 approved by the user on 2026-11-04; latest CI: Linux run 1480 and macOS run 1481 green on 0478490).
+Current phase: **4 — complete, user review pending** (WP-14 and WP-15 merged with verifier PASS; Linux run 1497 (with MSRV) and macOS run 1498 (with app checks) green on 9cf61bb). Results in docs/work/WP-14-results.md. Open for the user: which app memory measure SPEC §15 means (RSS 201 MB vs footprint 79 MB); local macOS LibreOffice run once LibreOffice is installed. V1 release work not started.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
