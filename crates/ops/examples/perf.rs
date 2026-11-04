@@ -20,8 +20,9 @@ use formwork_ops::{ConvertRequest, ProfileStore, convert};
 const LIMIT: Duration = Duration::from_secs(2);
 
 /// Sections in the generated document. Each one holds about 700 words, a table and a
-/// code block: about two A4 pages with the default template.
-const SECTIONS: usize = 50;
+/// code block: just under two A4 pages with the default template. 53 sections give
+/// 102 pages in LibreOffice.
+const SECTIONS: usize = 53;
 
 fn main() -> ExitCode {
     let temp = tempfile::tempdir().expect("temp dir");

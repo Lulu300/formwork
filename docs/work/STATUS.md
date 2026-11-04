@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4 — complete, user review pending** (WP-14 and WP-15 merged with verifier PASS; Linux run 1497 (with MSRV) and macOS run 1498 (with app checks) green on 9cf61bb). Results in docs/work/WP-14-results.md. Open for the user: which app memory measure SPEC §15 means (RSS 201 MB vs footprint 79 MB); local macOS LibreOffice run once LibreOffice is installed. V1 release work not started.
+Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Linux run 1497 (with MSRV) and macOS run 1498 (with app checks) green on 9cf61bb). Results in docs/work/WP-14-results.md: every SPEC §15 target met (app memory measured as physical footprint, the user's choice; LibreOffice 91/91 on Linux CI and on the Mac; 102-page document under 0.1 s each way). V1 release work not started.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -31,5 +31,5 @@ Current phase: **4 — complete, user review pending** (WP-14 and WP-15 merged w
 | FIX-6 | done | merged (verifier PASS round 2) | Defects from ACCEPT-3 C5 (user-approved): extra table cells kept + TBL-08, same warning lines in convert and check |
 | ACCEPT-3 | done | report | CLI 16/16 and MCP 8/8 pass (C5 after FIX-6). Minor defects fixed in FIX-7. See ACCEPT-3-report.md |
 | FIX-7 | done | merged (verifier PASS round 1) | ACCEPT-3 minor defects (user-approved): readable field keys, minimal front matter edits |
-| WP-14 | done | merged | Verifier PASS round 1: LibreOffice check (91/91 in Linux CI), perf (about 0.1 s each way), app memory (RSS 201 MB, footprint 79 MB), samples check, MSRV and app checks in CI. Pending: local macOS LibreOffice run once the user installs it |
+| WP-14 | done | merged | Verifier PASS round 1: LibreOffice check (91/91 in Linux CI), perf (about 0.1 s each way), app memory (RSS 201 MB, footprint 79 MB), samples check, MSRV and app checks in CI. Local macOS LibreOffice run: 91/91 |
 | WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |

@@ -419,7 +419,7 @@ The Profiles and Settings screens, and PDF, come in V2.
 - **Reference:** Pandoc output compared on the same fixtures (dev only).
 - **Targets:**
   - A 100-page document converts in under 2 s in each direction (PDF excluded). Checked in CI by `crates/ops/examples/perf.rs` (release build).
-  - App idle memory under 100 MB. `scripts/app-memory.sh` (macOS, local) sums the memory of the app and its WebKit helper processes after 10 s idle, as RSS and as physical footprint. RSS also counts the system libraries that every process shares; the footprint, which Activity Monitor shows, does not. Measured in V1: 201 MB RSS, 79 MB footprint (`docs/work/WP-14-results.md`).
+  - App idle memory under 100 MB, measured as physical footprint (what Activity Monitor shows). `scripts/app-memory.sh` (macOS, local) sums the app and its WebKit helper processes after 10 s idle; it also prints RSS, which counts the system libraries every process shares and is not the target. Measured in V1: 79 MB footprint (201 MB RSS) (`docs/work/WP-14-results.md`).
 
 ## 16. Non-goals
 
