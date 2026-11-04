@@ -1,0 +1,366 @@
+//! MCP server (`formwork mcp`): lets AI agents convert documents and manage profiles
+//! over stdio (SPEC §13).
+//!
+//! Each tool maps its arguments to one `formwork-ops` call and its result to JSON. Tools
+//! read and write only the absolute paths they are given.
+
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use formwork_ops::{BumpRequest, ConvertRequest, Error, Output, Profile, profile_store};
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{
+    CallToolResult, ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ServerCapabilities,
+    ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// URI of the authoring guide resource.
+const GUIDE_URI: &str = "formwork://guide";
+
+/// The authoring guide, served as `formwork://guide`.
+const GUIDE: &str = include_str!("guide.md");
+
+/// Sent to the client at initialization.
+const INSTRUCTIONS: &str = "Formwork converts Markdown to Word documents that follow company \
+templates, and back. Read the resource formwork://guide before writing Markdown for it: it \
+lists the supported syntax, the front matter keys and what to avoid. All paths must be absolute.";
+
+/// Runs the MCP server on stdin and stdout until the client disconnects.
+pub fn serve() -> std::io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let service = Formwork
+            .serve(rmcp::transport::stdio())
+            .await
+            .map_err(std::io::Error::other)?;
+        service
+            .waiting()
+            .await
+            .map(drop)
+            .map_err(std::io::Error::other)
+    })
+}
+
+/// The server: one tool per operation.
+#[derive(Clone)]
+pub(crate) struct Formwork;
+
+/// Arguments of `convert_markdown`.
+#[derive(Deserialize, JsonSchema)]
+struct ConvertMarkdownArgs {
+    /// Absolute path of the Markdown file.
+    path: String,
+    /// Profile id. Default: the `profile` front matter key, else `default`.
+    profile: Option<String>,
+    /// Field values that win over the front matter, by profile field key.
+    values: Option<BTreeMap<String, String>>,
+    /// Absolute path of the DOCX to write. Default: next to the Markdown, named by the profile.
+    output: Option<String>,
+    /// Convert even when required fields are empty.
+    allow_missing: Option<bool>,
+    /// Overwrite an existing output file.
+    force: Option<bool>,
+}
+
+/// Arguments of `convert_docx`.
+#[derive(Deserialize, JsonSchema)]
+struct ConvertDocxArgs {
+    /// Absolute path of the DOCX file.
+    path: String,
+    /// Profile id. Default: the profile embedded in the DOCX, else `default`.
+    profile: Option<String>,
+    /// Absolute path of the Markdown to write. Default: next to the DOCX.
+    output: Option<String>,
+    /// Overwrite existing output files.
+    force: Option<bool>,
+}
+
+/// Arguments of `check_markdown`: exactly one of the two fields.
+#[derive(Deserialize, JsonSchema)]
+struct CheckMarkdownArgs {
+    /// Absolute path of the Markdown file.
+    path: Option<String>,
+    /// Markdown text, front matter included.
+    markdown: Option<String>,
+}
+
+/// Arguments of `get_profile`.
+#[derive(Deserialize, JsonSchema)]
+struct GetProfileArgs {
+    /// Profile id.
+    id: String,
+}
+
+/// Arguments of `inspect_template`.
+#[derive(Deserialize, JsonSchema)]
+struct InspectTemplateArgs {
+    /// Absolute path of the Word template (.docx or .dotx).
+    path: String,
+}
+
+/// Arguments of `save_profile`.
+#[derive(Deserialize, JsonSchema)]
+struct SaveProfileArgs {
+    /// Absolute path of the Word template (.docx or .dotx).
+    template: String,
+    /// Profile id. An existing profile with this id is replaced.
+    id: String,
+    /// Display name.
+    name: String,
+    /// A profile as JSON: `body`, `fields`, `version_table`, `styles`, `options`, `output_name`.
+    /// Start from the result of `inspect_template`. Default: the inspect proposal.
+    mapping: Option<Value>,
+}
+
+/// Arguments of `bump_version`.
+#[derive(Deserialize, JsonSchema)]
+struct BumpVersionArgs {
+    /// Absolute path of the Markdown file.
+    path: String,
+    /// Description of the change, for the history entry.
+    changes: String,
+    /// Increment the major part: 1.04 gives 2.00.
+    major: Option<bool>,
+    /// Author of the change. Default: the first front matter author.
+    author: Option<String>,
+}
+
+#[tool_router]
+impl Formwork {
+    #[tool(
+        description = "Convert a Markdown file to DOCX with a profile. Returns the DOCX path and the warnings."
+    )]
+    fn convert_markdown(
+        &self,
+        Parameters(args): Parameters<ConvertMarkdownArgs>,
+    ) -> Result<CallToolResult, String> {
+        let request = ConvertRequest {
+            input: absolute(&args.path)?,
+            output: args.output.as_deref().map(absolute).transpose()?,
+            profile: args.profile,
+            values: args.values.unwrap_or_default().into_iter().collect(),
+            allow_missing: args.allow_missing.unwrap_or(false),
+            force: args.force.unwrap_or(false),
+            ..ConvertRequest::default()
+        };
+        let converted = formwork_ops::convert(&profile_store(), &request).map_err(message)?;
+        Ok(reply(None, converted))
+    }
+
+    #[tool(
+        description = "Convert a DOCX file to Markdown. Returns the Markdown path, the image paths and the warnings."
+    )]
+    fn convert_docx(
+        &self,
+        Parameters(args): Parameters<ConvertDocxArgs>,
+    ) -> Result<CallToolResult, String> {
+        let request = ConvertRequest {
+            input: absolute(&args.path)?,
+            output: args.output.as_deref().map(absolute).transpose()?,
+            profile: args.profile,
+            force: args.force.unwrap_or(false),
+            ..ConvertRequest::default()
+        };
+        let converted = formwork_ops::convert(&profile_store(), &request).map_err(message)?;
+        Ok(reply(None, converted))
+    }
+
+    #[tool(
+        description = "Lint Markdown against the known conversion pitfalls without writing anything. Give a path or a markdown string. Returns the warnings."
+    )]
+    fn check_markdown(
+        &self,
+        Parameters(args): Parameters<CheckMarkdownArgs>,
+    ) -> Result<CallToolResult, String> {
+        let warnings = match (args.path, args.markdown) {
+            (Some(path), None) => formwork_ops::check_file(&absolute(&path)?),
+            (None, Some(markdown)) => formwork_docx::check(&markdown),
+            _ => return Err("give exactly one of `path` and `markdown`".into()),
+        }
+        .map_err(message)?;
+        Ok(reply(
+            None,
+            Output {
+                value: (),
+                warnings,
+            },
+        ))
+    }
+
+    #[tool(description = "List the installed profiles with their fields.")]
+    fn list_profiles(&self) -> Result<CallToolResult, String> {
+        let profiles = profile_store().list().map_err(message)?;
+        Ok(reply(Some("profiles"), profiles))
+    }
+
+    #[tool(
+        description = "Show one profile: its fields (target, required, disabled, format, options, default), version table, styles and options."
+    )]
+    fn get_profile(
+        &self,
+        Parameters(args): Parameters<GetProfileArgs>,
+    ) -> Result<CallToolResult, String> {
+        let package = profile_store().load(&args.id).map_err(message)?;
+        Ok(reply(Some("profile"), plain(package.profile)))
+    }
+
+    #[tool(
+        description = "Detect the fields, version table and body start of a Word template. Returns the proposed profile."
+    )]
+    fn inspect_template(
+        &self,
+        Parameters(args): Parameters<InspectTemplateArgs>,
+    ) -> Result<CallToolResult, String> {
+        let proposal = formwork_ops::inspect_template(&absolute(&args.path)?).map_err(message)?;
+        Ok(reply(Some("profile"), proposal))
+    }
+
+    #[tool(
+        description = "Install a profile from a Word template and a mapping. Without a mapping, the inspect proposal is saved. A profile with the same id is replaced."
+    )]
+    fn save_profile(
+        &self,
+        Parameters(args): Parameters<SaveProfileArgs>,
+    ) -> Result<CallToolResult, String> {
+        let template = absolute(&args.template)?;
+        let store = profile_store();
+        let saved = match args.mapping {
+            None => formwork_ops::new_profile(&store, &template, &args.id, &args.name)
+                .map_err(message)?,
+            Some(mapping) => plain(
+                formwork_ops::save_profile(
+                    &store,
+                    &template,
+                    mapped_profile(mapping, args.id, args.name)?,
+                )
+                .map_err(message)?,
+            ),
+        };
+        Ok(reply(Some("profile"), saved))
+    }
+
+    #[tool(
+        description = "Increment the version of a Markdown file, add a history entry and update its date. Returns the new version."
+    )]
+    fn bump_version(
+        &self,
+        Parameters(args): Parameters<BumpVersionArgs>,
+    ) -> Result<CallToolResult, String> {
+        let request = BumpRequest {
+            changes: args.changes,
+            major: args.major.unwrap_or(false),
+            author: args.author,
+        };
+        let version =
+            formwork_ops::bump_version(&profile_store(), &absolute(&args.path)?, &request)
+                .map_err(message)?;
+        Ok(reply(Some("version"), plain(version)))
+    }
+}
+
+#[tool_handler]
+impl ServerHandler for Formwork {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let guide = Resource::new(GUIDE_URI, "guide")
+            .with_title("Writing Markdown for Formwork")
+            .with_description("Supported syntax, markers, front matter keys and what to avoid")
+            .with_mime_type("text/markdown");
+        Ok(ListResourcesResult::with_all_items(vec![guide]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != GUIDE_URI {
+            return Err(ErrorData::resource_not_found(
+                format!("unknown resource {}", request.uri),
+                None,
+            ));
+        }
+        let contents = ResourceContents::text(GUIDE, GUIDE_URI).with_mime_type("text/markdown");
+        Ok(ReadResourceResult::new(vec![contents]).into())
+    }
+}
+
+/// A path argument, which must be absolute: the server's working folder is not the agent's.
+fn absolute(path: &str) -> Result<PathBuf, String> {
+    let path = Path::new(path);
+    if path.is_absolute() {
+        Ok(path.to_path_buf())
+    } else {
+        Err(format!(
+            "{}: the path is relative; give an absolute path",
+            path.display()
+        ))
+    }
+}
+
+/// The tool error text for an ops error. An existing output file gets a hint.
+fn message(error: Error) -> String {
+    let mut message = error.to_string();
+    if matches!(&error, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists) {
+        message.push_str(" (set force to overwrite)");
+    }
+    message
+}
+
+/// A result without warnings.
+fn plain<T>(value: T) -> Output<T> {
+    Output {
+        value,
+        warnings: Vec::new(),
+    }
+}
+
+/// The tool result, as JSON text and structured content: the warnings and the value, which
+/// is the object's fields, or the `key` field when a key is given.
+fn reply<T: Serialize>(key: Option<&str>, output: Output<T>) -> CallToolResult {
+    let value = serde_json::to_value(output.value).expect("results serialize to JSON");
+    let mut result = match (key, value) {
+        (Some(key), value) => serde_json::Map::from_iter([(key.to_string(), value)]),
+        (None, Value::Object(fields)) => fields,
+        (None, _) => serde_json::Map::new(),
+    };
+    result.insert(
+        "warnings".into(),
+        serde_json::to_value(output.warnings).expect("warnings serialize to JSON"),
+    );
+    CallToolResult::structured(Value::Object(result))
+}
+
+/// Reads a `mapping` argument as a profile. `id` and `name` come from their own arguments and
+/// `template` is set when the profile is installed, so the mapping may leave all three out.
+fn mapped_profile(mapping: Value, id: String, name: String) -> Result<Profile, String> {
+    let Value::Object(mut profile) = mapping else {
+        return Err("`mapping` must be a JSON object".into());
+    };
+    profile.insert("id".into(), id.into());
+    profile.insert("name".into(), name.into());
+    profile.entry("template").or_insert_with(|| "".into());
+    serde_json::from_value(Value::Object(profile)).map_err(|e| format!("invalid mapping: {e}"))
+}

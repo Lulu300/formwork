@@ -1,0 +1,464 @@
+//! Drives `formwork mcp` through an MCP client over stdio, with a temporary `FORMWORK_HOME`.
+
+#[path = "../../ops/tests/common/mod.rs"]
+mod common;
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+
+use common::{Home, template};
+use formwork_core::FrontMatter;
+use formwork_core::front_matter::HistoryEntry;
+use formwork_core::profile::{FirstH1, Options, PdfEngine, ThematicBreak};
+use rmcp::model::{CallToolRequestParams, ClientConfig, ReadResourceRequestParams};
+use rmcp::service::RunningService;
+use rmcp::transport::TokioChildProcess;
+use rmcp::{RoleClient, ServiceExt};
+use serde_json::{Value, json};
+
+const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nauthor: Ann\nprofile: corp\n---\n\nBody\n";
+
+type Client = RunningService<RoleClient, ClientConfig>;
+
+/// Starts `formwork mcp` on the home and connects a client.
+async fn connect(home: &Home) -> Client {
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_formwork"));
+    command
+        .arg("mcp")
+        .env("FORMWORK_HOME", home.root())
+        .current_dir(home.work());
+    let transport = TokioChildProcess::new(command).expect("start formwork mcp");
+    ClientConfig::default()
+        .serve(transport)
+        .await
+        .expect("initialize")
+}
+
+/// What a tool call gave back.
+struct Reply {
+    is_error: bool,
+    /// Structured content on success, the error text on failure.
+    value: Value,
+}
+
+async fn call(client: &Client, tool: &str, arguments: Value) -> Reply {
+    let Value::Object(arguments) = arguments else {
+        panic!("arguments must be an object");
+    };
+    let result = client
+        .call_tool(CallToolRequestParams::new(tool.to_string()).with_arguments(arguments))
+        .await
+        .expect("tool call");
+    let is_error = result.is_error == Some(true);
+    let value = if is_error {
+        let text = result.content[0].as_text().expect("text content");
+        Value::String(text.text.clone())
+    } else {
+        result.structured_content.expect("structured content")
+    };
+    Reply { is_error, value }
+}
+
+/// A successful reply.
+async fn ok(client: &Client, tool: &str, arguments: Value) -> Value {
+    let reply = call(client, tool, arguments).await;
+    assert!(!reply.is_error, "{tool}: {}", reply.value);
+    reply.value
+}
+
+/// The error text of a failed call.
+async fn error(client: &Client, tool: &str, arguments: Value) -> String {
+    let reply = call(client, tool, arguments).await;
+    assert!(reply.is_error, "{tool} should fail: {}", reply.value);
+    reply.value.as_str().expect("error text").to_string()
+}
+
+fn path(path: &std::path::Path) -> String {
+    path.to_str().expect("UTF-8 path").to_string()
+}
+
+#[tokio::test]
+async fn lists_the_tools_with_schemas() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let tools = client.list_all_tools().await.expect("tools");
+    let mut names: Vec<_> = tools.iter().map(|tool| tool.name.to_string()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "bump_version",
+            "check_markdown",
+            "convert_docx",
+            "convert_markdown",
+            "get_profile",
+            "inspect_template",
+            "list_profiles",
+            "save_profile"
+        ]
+    );
+    for tool in &tools {
+        assert!(
+            tool.description.is_some(),
+            "{} has no description",
+            tool.name
+        );
+    }
+    let convert = tools.iter().find(|t| t.name == "convert_markdown").unwrap();
+    let schema = Value::Object(convert.input_schema.as_ref().clone());
+    assert_eq!(schema["required"], json!(["path"]));
+    assert!(schema["properties"]["values"]["description"].is_string());
+}
+
+#[tokio::test]
+async fn converts_markdown_then_docx() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+
+    let docx = ok(&client, "convert_markdown", json!({ "path": path(&input) })).await;
+    assert_eq!(docx["profile"], "corp");
+    assert!(docx["warnings"].is_array());
+    let output = home.work().join("Spec-V1.09.docx");
+    assert_eq!(docx["output"], path(&output));
+    assert!(output.is_file());
+
+    let back = home.work().join("back.md");
+    let md = ok(
+        &client,
+        "convert_docx",
+        json!({ "path": path(&output), "output": path(&back) }),
+    )
+    .await;
+    assert_eq!(md["output"], path(&back));
+    assert_eq!(md["images"], json!([]));
+    assert!(std::fs::read_to_string(&back).unwrap().contains("Body"));
+}
+
+#[tokio::test]
+async fn convert_markdown_takes_values_and_reports_missing_fields() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("notitle.md", "---\nprofile: corp\n---\n\nBody\n");
+
+    let message = error(&client, "convert_markdown", json!({ "path": path(&input) })).await;
+    assert!(message.contains("title"), "{message}");
+
+    let out = home.work().join("out.docx");
+    ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&input), "values": { "title": "Given" }, "output": path(&out) }),
+    )
+    .await;
+    assert!(out.is_file());
+    let message = error(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&input), "values": { "title": "Given" }, "output": path(&out) }),
+    )
+    .await;
+    assert!(
+        message.contains("already exists") && message.contains("force"),
+        "{message}"
+    );
+    ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&input), "values": { "title": "Given" }, "output": path(&out), "force": true }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn checks_a_file_or_a_string() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let bad = "# Title\n\n## 1.2 Scope\n\n<div>raw</div>\n";
+    let file = home.write("bad.md", bad);
+
+    let from_file = ok(&client, "check_markdown", json!({ "path": path(&file) })).await;
+    let from_text = ok(&client, "check_markdown", json!({ "markdown": bad })).await;
+    assert_eq!(from_file, from_text);
+    let warnings = from_text["warnings"].as_array().unwrap();
+    assert!(!warnings.is_empty());
+    assert!(warnings[0]["id"].is_string() && warnings[0]["message"].is_string());
+
+    let none = error(&client, "check_markdown", json!({})).await;
+    assert!(none.contains("exactly one"), "{none}");
+    let both = error(
+        &client,
+        "check_markdown",
+        json!({ "path": path(&file), "markdown": bad }),
+    )
+    .await;
+    assert!(both.contains("exactly one"), "{both}");
+}
+
+#[tokio::test]
+async fn lists_and_shows_profiles() {
+    let home = Home::new();
+    let client = connect(&home).await;
+
+    let list = ok(&client, "list_profiles", json!({})).await;
+    let mut ids: Vec<_> = list["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["corp", "default"]);
+
+    let corp = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    let fields = &corp["profile"]["fields"];
+    assert_eq!(fields["title"]["required"], true);
+    assert_eq!(fields["title"]["target"], "text:TITRE");
+    assert_eq!(fields["version"]["format"], "x.yz");
+    assert_eq!(fields["status"]["disabled"], true);
+
+    let missing = error(&client, "get_profile", json!({ "id": "nope" })).await;
+    assert!(missing.contains("nope"), "{missing}");
+}
+
+#[tokio::test]
+async fn inspects_a_template_and_saves_profiles() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let template_path = home.write("model.docx", template());
+
+    let inspected = ok(
+        &client,
+        "inspect_template",
+        json!({ "path": path(&template_path) }),
+    )
+    .await;
+    let proposal = inspected["profile"].clone();
+    assert_eq!(proposal["body"]["start"], "marker");
+    assert!(
+        proposal["fields"]
+            .as_object()
+            .is_some_and(|f| !f.is_empty())
+    );
+
+    // Without a mapping, the inspect proposal is saved.
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "template": path(&template_path), "id": "proposed", "name": "Proposed" }),
+    )
+    .await;
+    assert_eq!(saved["profile"]["id"], "proposed");
+    assert_eq!(saved["profile"]["template"], "template.docx");
+
+    // With a mapping, id and name come from their arguments.
+    let mut mapping = proposal;
+    mapping["output_name"] = json!("{title}");
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "template": path(&template_path), "id": "mapped", "name": "Mapped", "mapping": mapping }),
+    )
+    .await;
+    assert_eq!(saved["profile"]["name"], "Mapped");
+    let shown = ok(&client, "get_profile", json!({ "id": "mapped" })).await;
+    assert_eq!(shown["profile"]["output_name"], "{title}");
+
+    let invalid = error(
+        &client,
+        "save_profile",
+        json!({ "template": path(&template_path), "id": "bad", "name": "Bad", "mapping": { "body": 3 } }),
+    )
+    .await;
+    assert!(invalid.contains("invalid mapping"), "{invalid}");
+}
+
+#[tokio::test]
+async fn bumps_the_version() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+
+    let minor = ok(
+        &client,
+        "bump_version",
+        json!({ "path": path(&input), "changes": "Fix" }),
+    )
+    .await;
+    assert_eq!(minor["version"], "1.10");
+    let major = ok(
+        &client,
+        "bump_version",
+        json!({ "path": path(&input), "changes": "Rewrite", "major": true, "author": "Bob" }),
+    )
+    .await;
+    assert_eq!(major["version"], "2.00");
+    let text = std::fs::read_to_string(&input).unwrap();
+    assert!(text.contains("Rewrite") && text.contains("Bob"), "{text}");
+}
+
+#[tokio::test]
+async fn tool_errors_name_the_problem() {
+    let home = Home::new();
+    let client = connect(&home).await;
+
+    let relative = error(&client, "convert_markdown", json!({ "path": "spec.md" })).await;
+    assert!(
+        relative.contains("spec.md") && relative.contains("absolute"),
+        "{relative}"
+    );
+    let relative_output = error(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&home.write("a.md", SPEC)), "output": "out.docx" }),
+    )
+    .await;
+    assert!(relative_output.contains("absolute"), "{relative_output}");
+
+    let missing = home.work().join("missing.md");
+    let message = error(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&missing) }),
+    )
+    .await;
+    assert!(message.contains("missing.md"), "{message}");
+    let message = error(&client, "check_markdown", json!({ "path": "rel.md" })).await;
+    assert!(message.contains("absolute"), "{message}");
+}
+
+#[tokio::test]
+async fn serves_the_guide() {
+    let home = Home::new();
+    let client = connect(&home).await;
+
+    let resources = client.list_all_resources().await.expect("resources");
+    assert_eq!(resources.len(), 1);
+    assert_eq!(resources[0].uri, "formwork://guide");
+
+    let guide = guide_text(&client).await;
+    assert!(guide.contains("# Writing Markdown for Formwork"));
+    let unknown = client
+        .read_resource(ReadResourceRequestParams::new("formwork://other"))
+        .await;
+    assert!(unknown.is_err());
+
+    let info = client.peer_info().expect("server info");
+    let instructions = info.instructions.as_deref().expect("instructions");
+    assert!(instructions.contains("formwork://guide"));
+}
+
+async fn guide_text(client: &Client) -> String {
+    let result = client
+        .read_resource(ReadResourceRequestParams::new("formwork://guide"))
+        .await
+        .expect("read guide");
+    let value = serde_json::to_value(&result.contents[0]).expect("contents");
+    value["text"].as_str().expect("text contents").to_string()
+}
+
+/// The guide names every reserved front matter key and every `formwork:` option, read from
+/// the core types: a document with each field set renders every key.
+#[tokio::test]
+async fn the_guide_covers_every_front_matter_key_and_option() {
+    let every = FrontMatter {
+        title: Some("t".into()),
+        subtitle: Some("s".into()),
+        author: vec!["a".into()],
+        date: Some("2026-01-01".into()),
+        version: Some("1.0".into()),
+        status: Some("s".into()),
+        lang: Some("en".into()),
+        profile: Some("p".into()),
+        toc: Some(true),
+        history: vec![HistoryEntry {
+            version: "1.0".into(),
+            ..HistoryEntry::default()
+        }],
+        formwork: Options {
+            first_h1: Some(FirstH1::Keep),
+            strip_heading_numbers: Some(true),
+            date_format: Some("dd/MM/yyyy".into()),
+            code_theme: Some("github".into()),
+            pdf_engine: Some(PdfEngine::Auto),
+            author_separator: Some(", ".into()),
+            styles_from_samples: Some(true),
+            thematic_break: Some(ThematicBreak::Hidden),
+            page_break_after_toc: Some(true),
+        },
+        custom: Vec::new(),
+    };
+    let rendered = every.render();
+    let yaml = rendered.trim().trim_matches('-');
+    let keys: BTreeMap<String, Value> = serde_saphyr::from_str(yaml).expect("rendered YAML");
+    let options = &keys["formwork"];
+
+    let home = Home::new();
+    let guide = guide_text(&connect(&home).await).await;
+    let names = keys.keys().map(String::as_str).chain(
+        options
+            .as_object()
+            .expect("options mapping")
+            .keys()
+            .map(String::as_str),
+    );
+    let mut count = 0;
+    for name in names {
+        assert!(
+            guide.contains(&format!("`{name}`")),
+            "the guide misses `{name}`"
+        );
+        count += 1;
+    }
+    assert!(count >= 11 + 9, "only {count} keys were checked");
+    for marker in ["<!-- pagebreak -->", "<!-- toc -->"] {
+        assert!(guide.contains(marker), "the guide misses {marker}");
+    }
+}
+
+/// A raw JSON-RPC session: `initialize`, then `tools/list`.
+#[test]
+fn the_server_answers_initialize_and_tools_list() {
+    let home = Home::new();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_formwork"))
+        .arg("mcp")
+        .env("FORMWORK_HOME", home.root())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start formwork mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut send = |message: Value| writeln!(stdin, "{message}").expect("send");
+    let mut receive = || -> Value {
+        let mut line = String::new();
+        stdout.read_line(&mut line).expect("receive");
+        serde_json::from_str(&line).expect("JSON-RPC response")
+    };
+
+    send(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "smoke", "version": "0" }
+        }
+    }));
+    let init = receive();
+    assert!(
+        init["result"]["capabilities"]["tools"].is_object(),
+        "{init}"
+    );
+    send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+    send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
+    let tools = receive();
+    assert_eq!(
+        tools["result"]["tools"].as_array().map(Vec::len),
+        Some(8),
+        "{tools}"
+    );
+
+    drop(stdin);
+    child.wait().expect("server exits when stdin closes");
+}
