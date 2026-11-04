@@ -673,21 +673,16 @@ fn inlines_text(inlines: &[Inline]) -> String {
         .collect()
 }
 
-/// The raw cells of a table row, split as GFM does: on each `|` not escaped by `\`,
-/// code spans included (TBL-03). The outer pipes are optional and cells are trimmed;
-/// `\|` stays in the cell text.
+/// The raw cells of a table row, split as comrak and GFM do: on each `|` not right after
+/// a `\`, code spans included (TBL-03). `\\|` is an escaped pipe too. The outer pipes
+/// are optional and cells are trimmed; `\|` stays in the cell text.
 fn split_row(row: &str) -> Vec<&str> {
     let row = row.trim();
     let row = row.strip_prefix('|').unwrap_or(row);
     let mut cells = Vec::new();
     let mut start = 0;
-    let mut escaped = false;
     for (at, c) in row.char_indices() {
-        if escaped {
-            escaped = false;
-        } else if c == '\\' {
-            escaped = true;
-        } else if c == '|' {
+        if c == '|' && !row[..at].ends_with('\\') {
             cells.push(row[start..at].trim());
             start = at + 1;
         }
@@ -1093,11 +1088,22 @@ mod tests {
     }
 
     #[test]
+    fn tbl_08_backslash_before_an_escaped_pipe_is_no_extra_cell() {
+        let out = parse("| A | B |\n|---|---|\n| a \\\\| b | c |\n");
+        let Block::Table(table) = &out.value[0] else {
+            panic!("expected a table");
+        };
+        assert_eq!(table.rows[0].len(), 2);
+        assert_eq!(table.header.len(), 2);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    }
+
+    #[test]
     fn tbl_03_split_row_follows_gfm() {
         assert_eq!(split_row("| a | b |"), ["a", "b"]);
         assert_eq!(split_row("a | b"), ["a", "b"]);
         assert_eq!(split_row("| a \\| b | |"), ["a \\| b", ""]);
-        assert_eq!(split_row("| a \\\\| b |"), ["a \\\\", "b"]);
+        assert_eq!(split_row("| a \\\\| b |"), ["a \\\\| b"]);
         // A pipe splits cells even inside a code span.
         assert_eq!(split_row("| `x|y` |"), ["`x", "y`"]);
     }
