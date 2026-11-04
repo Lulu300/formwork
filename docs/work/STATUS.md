@@ -30,4 +30,5 @@ Current phase: **3 — gate: acceptance tests done, user review pending** (WP-10
 | FIX-5 | done | merged | Verifier PASS round 2: plain DOCX with the default profile, explicit values embedded, MCP direction checks, empty optional fields cleared, `first_h1` default, typed errors, `output_path`, no silent profile replacement |
 | FIX-6 | done | merged (verifier PASS round 2) | Defects from ACCEPT-3 C5 (user-approved): extra table cells kept + TBL-08, same warning lines in convert and check |
 | ACCEPT-3 | done | report | CLI 16/16 and MCP 8/8 pass (C5 after FIX-6). Open minor defects for the user: inspect field ids from labels with apostrophes or `(s)`; version bump reformats the whole front matter. See ACCEPT-3-report.md |
+| FIX-7 | in progress | wp/fix7-keys | ACCEPT-3 minor defects (user-approved): readable field keys, minimal front matter edits |
 | WP-14 | todo | — | Also from the phase 3 gate review: build the app in CI, MSRV job, internal API cleanup (`pub(crate)` docx modules, `slug` in core, `ops::check_markdown`), one date crate, package file name vs profile id, limit app `open_path`/`reveal_path` |
