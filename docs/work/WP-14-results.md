@@ -9,7 +9,7 @@ Measured on 2026-11-04.
 | Target | Measured | Machine | Result |
 |---|---|---|---|
 | 100-page document, MD → DOCX, under 2 s | 0.08–0.09 s | Mac | pass |
-| | 0.10 s | Linux CI | pass |
+| | 0.10–0.12 s | Linux CI | pass |
 | 100-page document, DOCX → MD, under 2 s | 0.06–0.07 s | Mac | pass |
 | | 0.11 s | Linux CI | pass |
 | Peak memory of the conversion (both directions, one process) | 98 MiB | Mac | no target |
