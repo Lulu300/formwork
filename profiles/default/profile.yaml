@@ -1,0 +1,35 @@
+id: default
+name: Default
+template: template.docx
+body:
+  start: marker
+fields:
+  title:
+    target: cc:title
+    required: true
+  subtitle:
+    target: cc:subtitle
+  author:
+    target: cc:author
+  date:
+    target: cc:date
+    format: dd/MM/yyyy
+  version:
+    target: cc:version
+  status:
+    target: cc:status
+version_table:
+  header:
+  - Version
+  - Date
+  - Author
+  - Changes
+  columns:
+  - version
+  - date
+  - author
+  - changes
+  date_format: dd/MM/yyyy
+  order: oldest-first
+styles: {}
+options: {}

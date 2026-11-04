@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning};
 
+use super::HEADINGS;
 use super::xml::esc;
 use crate::package::{Package, REL_STYLES};
 use crate::template::headings::new_style_id;
@@ -74,6 +75,41 @@ impl Styles {
         self.ids.insert(key, id.clone());
         Ok(id)
     }
+}
+
+/// The Formwork definition of every style the converter uses, as `w:style` elements named
+/// by `profile`, so a template can ship them natively instead of getting them added with a
+/// TPL-15 warning. `Normal` is left out: the template defines it. Style ids are the names
+/// without spaces.
+pub fn default_styles(profile: &Profile) -> Vec<String> {
+    use StyleRole::*;
+    let roles = [
+        CodeChar,
+        CodeBlock,
+        ListBullet,
+        ListNumber,
+        Quote,
+        CalloutNote,
+        CalloutTip,
+        CalloutImportant,
+        CalloutWarning,
+        CalloutCaution,
+        Table,
+        Hyperlink,
+        FootnoteText,
+        HorizontalRule,
+    ];
+    let keys = HEADINGS
+        .into_iter()
+        .chain(roles)
+        .map(StyleKey::Role)
+        .chain([StyleKey::FootnoteReference])
+        .chain((1..=3).map(StyleKey::Toc));
+    keys.map(|key| {
+        let name = key.name(profile);
+        definition(key, &name, &name.replace(' ', ""), Some("Normal"))
+    })
+    .collect()
 }
 
 /// Adds the Formwork definition of `key` under `name` and returns its new id.
