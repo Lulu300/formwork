@@ -138,8 +138,9 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     template::inspect::inspect(template)
 }
 
-/// Lower-case ASCII words joined with `-`, accents removed: `Date d'applicabilité` gives
-/// `date-d-applicabilite`. `inspect` names field keys this way; it also suits profile ids.
+/// Lower-case ASCII words joined with `-`, without accents, elided articles or stop words
+/// at either end: `Date d'applicabilité` gives `date-applicabilite` (SPEC §10). `inspect`
+/// names field keys this way; it also suits profile ids.
 pub fn slug(text: &str) -> String {
     template::inspect::slug(text)
 }

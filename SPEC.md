@@ -316,6 +316,8 @@ Rules:
 6. Body start: a body marker, else the TOC, else (later) the first heading. Today a template with neither is proposed `replace-all`
 7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
 
+**Keys** come from the tag, property name or label: lower-case ASCII words joined with `-`, accents removed. French elided articles are dropped (`d'`, `l'`, `qu'`, `n'`, `s'`, `c'`, `j'`, `m'`, `t'`, straight or curly apostrophe), and a parenthesised plural joins its word (`Approbateur(s)` → `approbateurs`). Stop words are trimmed at the start and the end only (`le la les l de du des d un une et est sont the a an of and is are`): `Date d'applicabilité` → `date-applicabilite`, `est la propriété d'` → `propriete`, `Propriétaire du document` stays `proprietaire-du-document`. A label made only of stop words keeps them all. Known labels map to reserved keys (`Titre` → `title`). Two fields with the same key become `key`, `key-2`…, both reading `key`. Profile ids use the same rules.
+
 Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
 
 **Version history** lives in front matter `history`. The `version bump` command (app button, CLI, MCP):
