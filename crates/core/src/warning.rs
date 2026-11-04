@@ -9,7 +9,7 @@ use crate::message::{Language, Text};
 pub struct Warning {
     /// Pitfall ID from `docs/PITFALLS.md`, e.g. `INL-02`.
     pub id: &'static str,
-    /// Human-readable explanation, in English.
+    /// Human-readable explanation: English, unless [`Warning::in_language`] changed it.
     pub message: String,
     /// Where the problem is, when it can be pinned down.
     pub location: Option<Location>,

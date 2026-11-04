@@ -59,8 +59,8 @@ export interface ConvertRequest {
   write_back?: boolean;
 }
 
-/** What failed: the window asks before retrying these (`ErrorKind`). */
-export type ErrorKind = "output_exists" | "profile_exists" | "usage" | "other";
+/** What failed: the window asks before retrying an existing output or profile (`ErrorKind`). */
+export type ErrorKind = "output_exists" | "profile_exists" | "other";
 
 /** A failed command (`CommandError`). */
 export interface CommandError {

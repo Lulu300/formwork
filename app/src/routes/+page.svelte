@@ -93,7 +93,8 @@
         setLanguage(language);
         return api.setLanguage(language);
       })
-      .then(loadProfiles);
+      .catch(() => setLanguage("en"))
+      .finally(loadProfiles);
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "enter" || payload.type === "over") {
         dragging = true;
@@ -145,7 +146,8 @@
     error = null;
     const kind = inputFormat(path);
     if (!kind) {
-      error = t("file.unsupported", { name: fileName(path) });
+      // The engine refuses the file and says why, in the UI language.
+      await attempt(() => api.outputPath({ input: path }));
       return;
     }
     input = path;

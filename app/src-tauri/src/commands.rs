@@ -30,9 +30,7 @@ pub enum ErrorKind {
     OutputExists,
     /// The profile is installed: the window asks before importing again with `force`.
     ProfileExists,
-    /// The request cannot run as asked, e.g. the output is the input file.
-    Usage,
-    /// Any other failure.
+    /// Any other failure: the window shows its message.
     Other,
 }
 
@@ -44,7 +42,6 @@ impl CommandError {
                 (ErrorKind::OutputExists, Some(path.display().to_string()))
             }
             Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
-            Error::Usage(_) => (ErrorKind::Usage, None),
             _ => (ErrorKind::Other, None),
         };
         Self {
@@ -98,7 +95,7 @@ impl OpenablePaths {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
     }
 
-    /// Accepts the path of the last conversion; any other path is a usage error.
+    /// Accepts the path of the last conversion; any other path is an [`Error::Usage`].
     fn check(&self, path: &Path) -> Result<(), Error> {
         let paths = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if paths.iter().any(|known| known == path) {

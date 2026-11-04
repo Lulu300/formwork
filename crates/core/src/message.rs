@@ -110,7 +110,7 @@ catalog! {
     // ---- Errors: one message per `Error` variant ----
     error_io(error) "error.io" {
         en: "{error}",
-        fr: "Erreur de lecture ou d’écriture : {error}",
+        fr: "Lecture ou écriture impossible : {error}",
     }
     error_front_matter(detail) "error.front-matter" {
         en: "invalid front matter: {detail}",
@@ -240,7 +240,7 @@ catalog! {
     }
     ftn_01_self_reference(name) "FTN-01.self-reference" {
         en: "Footnote `{name}` references itself; the repeated reference is cut",
-        fr: "La note `{name}` s’appelle elle-même ; l’appel répété est coupé",
+        fr: "La note `{name}` renvoie à elle-même ; l’appel répété est supprimé",
     }
     ftn_02_unreferenced(name) "FTN-02.unreferenced" {
         en: "Footnote `{name}` is never referenced and is dropped",
@@ -280,7 +280,7 @@ catalog! {
     }
     htm_02_comment(text) "HTM-02.comment" {
         en: "comment text contains `-->`, written as `-- >`: {text}",
-        fr: "Le texte du commentaire contient `-->`, écrit `-- >` : {text}",
+        fr: "Le texte du commentaire contient `-->`, remplacé par `-- >` : {text}",
     }
     img_01_not_found(src) "IMG-01.not-found" {
         en: "Image `{src}` not found; its alt text is kept",
@@ -480,7 +480,7 @@ catalog! {
     }
     tpl_16_restyle(styles) "TPL-16.restyle" {
         en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples)",
-        fr: "Les paragraphes d’exemple changent le style {styles} dans les documents générés (styles_from_samples)",
+        fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples)",
     }
     tpl_16_unknown_numbering(numbering) "TPL-16.unknown-numbering" {
         en: "sample numbering {numbering} is not defined and is left out",
@@ -488,7 +488,7 @@ catalog! {
     }
     tpl_16_restyle_and_numbering(styles, numbering) "TPL-16.restyle-and-numbering" {
         en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples); sample numbering {numbering} is not defined and is left out",
-        fr: "Les paragraphes d’exemple changent le style {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
+        fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
     }
     txt_09_symbol() "TXT-09.symbol" {
         en: "a symbol character without a Unicode equivalent was dropped",

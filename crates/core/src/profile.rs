@@ -11,11 +11,10 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 use zip::ZipWriter;
-
-use crate::message;
 use zip::write::SimpleFileOptions;
 
 use crate::Error;
+use crate::message;
 use crate::warning::{Output, Warning};
 
 /// The settings of a profile, as stored in `profile.yaml`.
