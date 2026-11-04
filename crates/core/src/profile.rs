@@ -201,7 +201,7 @@ pub enum StyleRole {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
-    /// What to do with a leading `# Title` (HDG-05).
+    /// What to do with a leading `# Heading`; `title` when unset (HDG-05).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_h1: Option<FirstH1>,
     /// Remove manual numbers like `1.2` from headings (HDG-04). Unset, they are removed
@@ -231,15 +231,17 @@ pub struct Options {
     pub page_break_after_toc: Option<bool>,
 }
 
-/// Handling of a first `# Heading` when the front matter also has a title (HDG-05).
+/// Handling of a leading `# Heading`, with or without a front matter title (HDG-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FirstH1 {
-    /// Remove it from the body; use it as the title if `title` is missing.
+    /// Remove it from the body only when keeping it would be redundant: without a title it
+    /// becomes the title; with the same text as the title it is a duplicate. A different
+    /// heading stays.
     Title,
-    /// Keep it as a heading in the body.
+    /// Keep it in the body, and use it as the title when there is none.
     Heading,
-    /// Leave the document as written.
+    /// Change nothing.
     Keep,
 }
 
