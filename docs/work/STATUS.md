@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — approved by the user on 2026-11-04** (WP-10 to WP-13 and FIX-5 to FIX-7 merged with verifier PASS; ACCEPT-3 passed; latest CI: Linux run 1480 and macOS run 1481 green on 0478490). Phase 4 briefs next.
+Current phase: **4 — in progress** (phase 3 approved by the user on 2026-11-04; latest CI: Linux run 1480 and macOS run 1481 green on 0478490).
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -31,4 +31,5 @@ Current phase: **3 — approved by the user on 2026-11-04** (WP-10 to WP-13 and 
 | FIX-6 | done | merged (verifier PASS round 2) | Defects from ACCEPT-3 C5 (user-approved): extra table cells kept + TBL-08, same warning lines in convert and check |
 | ACCEPT-3 | done | report | CLI 16/16 and MCP 8/8 pass (C5 after FIX-6). Minor defects fixed in FIX-7. See ACCEPT-3-report.md |
 | FIX-7 | done | merged (verifier PASS round 1) | ACCEPT-3 minor defects (user-approved): readable field keys, minimal front matter edits |
-| WP-14 | todo | — | Also from the phase 3 gate review: build the app in CI, MSRV job, internal API cleanup (`pub(crate)` docx modules, `slug` in core, `ops::check_markdown`), one date crate, package file name vs profile id, limit app `open_path`/`reveal_path` |
+| WP-14 | in progress | wp/14-validation | V1 validation and full CI |
+| WP-15 | in progress | wp/15-cleanup | Internal API cleanup |

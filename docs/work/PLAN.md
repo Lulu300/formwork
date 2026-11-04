@@ -29,7 +29,10 @@ Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktre
 | 3 | WP-11 | MCP server and `formwork://guide` | 10 | Sonnet |
 | 3 | WP-12 | Minimal app: Convert screen | 10 | Opus |
 | 3 | WP-13 | Generated default template and profile | 08 | Sonnet |
-| 4 | WP-14 | End-to-end round trip on `samples/`, LibreOffice validation, performance targets | all | Opus |
+| 4 | WP-14 | V1 validation: LibreOffice, performance, real files, full CI (app, MSRV) | all | Opus |
+| 4 | WP-15 | Internal API cleanup from the phase 3 gate review | all | Sonnet |
+
+Phase 4 runs WP-14 and WP-15 in parallel: WP-14 owns CI, scripts and examples, WP-15 owns the crate sources.
 
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
