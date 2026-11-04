@@ -91,6 +91,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | TBL-05 | ⇄ | Column alignment. | ↔ paragraph alignment (majority of body cells). |
 | TBL-06 | ← | Manual column widths. | Dropped. Autofit to text width. |
 | TBL-07 | → | Header lost after a page break. | Mark the header row as repeating. |
+| TBL-08 | → | A body row has more cells than the header: GFM drops the extra cells. | Keep them. The table gets as many columns as its longest row: the header and shorter rows get empty cells, new columns the default alignment. One warning per table. |
 
 ## QUO · Quotes and callouts
 
