@@ -120,7 +120,9 @@ fn missing_required_fields_exit_with_1() {
     let allowed = formwork(&home, &["convert", "doc.md", "--allow-missing"]);
     assert_eq!(allowed.code, 2, "{}", allowed.stderr);
     assert!(
-        allowed.stderr.contains("TPL-01: field title has no value"),
+        allowed
+            .stderr
+            .contains("TPL-01: required field title has no value"),
         "{}",
         allowed.stderr
     );
@@ -137,6 +139,91 @@ fn pdf_is_not_in_v1() {
         "{}",
         run.stderr
     );
+}
+
+#[test]
+fn a_request_that_cannot_run_exits_with_1() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let run = formwork(&home, &["convert", "spec.md", "--to", "md", "--json"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.json()["error"],
+        "spec.md is already Markdown; it converts to a Word document"
+    );
+}
+
+#[test]
+fn set_values_come_back_after_docx_to_markdown() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let there = formwork(
+        &home,
+        &[
+            "convert",
+            "spec.md",
+            "--set",
+            "title=Given",
+            "-o",
+            "out.docx",
+        ],
+    );
+    assert_ne!(there.code, 1, "{}", there.stderr);
+    let back = formwork(&home, &["convert", "out.docx"]);
+    assert_ne!(back.code, 1, "{}", back.stderr);
+    let text = fs::read_to_string(home.work().join("out.md")).unwrap();
+    assert!(text.starts_with("---\ntitle: Given\n"), "{text}");
+}
+
+#[test]
+fn a_basic_conversion_with_the_built_in_default_exits_with_0() {
+    let home = Home::new();
+    fs::remove_file(home.root().join("profiles/default.formwork-profile")).unwrap();
+    // No front matter: the first heading is the title (HDG-05); empty optional fields
+    // are cleared silently.
+    home.write("notes.md", "# Notes\n\nBody\n");
+    let run = formwork(&home, &["convert", "notes.md"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let back = formwork(&home, &["convert", "notes.docx", "-o", "back.md"]);
+    assert_eq!(back.code, 0, "{}", back.stderr);
+    let text = fs::read_to_string(home.work().join("back.md")).unwrap();
+    assert!(text.starts_with("---\ntitle: Notes\n"), "{text}");
+    assert!(text.ends_with("---\n\nBody\n"), "{text}");
+}
+
+#[test]
+fn installed_profiles_are_replaced_only_with_force() {
+    let home = Home::new();
+    home.write("model.docx", template());
+    let new = |extra: &[&str]| {
+        let args = [
+            &["profile", "new", "--from", "model.docx", "--id", "corp"],
+            extra,
+        ]
+        .concat();
+        formwork(&home, &args)
+    };
+    let refused = new(&[]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.contains("profile corp is already installed")
+            && refused.stderr.contains("--force"),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(new(&["--force"]).code, 0);
+
+    formwork(
+        &home,
+        &["profile", "export", "corp", "-o", "corp.formwork-profile"],
+    );
+    let import = |extra: &[&str]| {
+        let args = [&["profile", "import", "corp.formwork-profile"], extra].concat();
+        formwork(&home, &args)
+    };
+    assert_eq!(import(&[]).code, 1);
+    assert_eq!(import(&["--force"]).code, 0);
 }
 
 #[test]

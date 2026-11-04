@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime};
 
 use formwork_core::front_matter::{self, resolve_fields};
 use formwork_core::profile::{BodyStart, HistoryColumn, HistoryOrder, Target, VersionTable};
-use formwork_core::{FrontMatter, Profile, ProfilePackage};
+use formwork_core::{FrontMatter, Profile, ProfilePackage, Warning};
 
 use super::fill::{Context, fill};
 use super::toc;
@@ -515,17 +515,15 @@ fn missing_targets_warn() {
     assert_eq!(ids, ["TPL-01"]);
 }
 
-#[test]
-fn empty_values_warn_and_keep_the_template_text() {
-    let profile = profile();
-    let markdown = FRONT_MATTER.replace("client: ACME & Co\n", "");
-    let fm = front_matter::parse(&markdown).unwrap().value.0;
-    let fields = resolve_fields(&profile, &fm, &[], false).unwrap().value;
+/// The template filled from `markdown`, with the warnings, `allow_missing` set.
+fn filled_from(profile: &Profile, markdown: &str) -> (Package, Vec<Warning>) {
+    let fm = front_matter::parse(markdown).unwrap().value.0;
+    let fields = resolve_fields(profile, &fm, &[], true).unwrap().value;
     let mut package = Package::open(&template()).unwrap();
     let warnings = fill(
         &mut package,
         &Context {
-            profile: &profile,
+            profile,
             front_matter: &fm,
             authors: "",
             fields: &fields,
@@ -533,10 +531,48 @@ fn empty_values_warn_and_keep_the_template_text() {
         },
     )
     .unwrap();
-    assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].id, "TPL-01");
-    assert!(warnings[0].message.contains("field client has no value"));
-    assert!(texts(&package, "word/document.xml").contains(&"Client name".to_owned()));
+    (package, warnings)
+}
+
+#[test]
+fn empty_optional_fields_clear_their_placeholder_silently() {
+    let markdown = [
+        "client: ACME & Co\n",
+        "subtitle: Module facturation\n",
+        "version: \"1.2\"\n",
+    ]
+    .iter()
+    .fold(FRONT_MATTER.to_owned(), |md, line| md.replace(line, ""));
+    let (package, warnings) = filled_from(&profile(), &markdown);
+    assert_eq!(warnings, []);
+    let texts = texts(&package, "word/document.xml");
+    // `text:` keeps its label; `cc:` loses its placeholder; `prop:` is left as it is.
+    assert!(texts.contains(&"Version : ".to_owned()), "{texts:?}");
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t.contains("x.yz") || t.contains("Click here"))
+    );
+    assert!(texts.contains(&"Client name".to_owned()));
+    assert!(!part(&package, "word/document.xml").contains("showingPlcHdr"));
+}
+
+#[test]
+fn an_empty_required_field_keeps_its_template_text_with_a_warning() {
+    let mut profile = profile();
+    profile.fields["title"].required = true;
+    let (package, warnings) = filled_from(
+        &profile,
+        &FRONT_MATTER.replace("title: Spécifications\n", ""),
+    );
+    let ids: Vec<&str> = warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["TPL-01"]);
+    assert!(
+        warnings[0]
+            .message
+            .contains("required field title has no value")
+    );
+    assert!(texts(&package, "word/document.xml").contains(&"TITRE".to_owned()));
 }
 
 #[test]

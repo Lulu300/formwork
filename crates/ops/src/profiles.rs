@@ -15,14 +15,16 @@ pub fn inspect_template(path: &Path) -> Result<Output<Profile>, Error> {
 
 /// Creates a profile from a template: inspects it, names the proposal and installs it.
 ///
-/// A profile with the same id is replaced. Returns the saved profile and the
-/// inspection warnings.
+/// An installed profile with the same id fails with [`Error::ProfileExists`] unless
+/// `force` is set. Returns the saved profile and the inspection warnings.
 pub fn new_profile(
     store: &ProfileStore,
     template: &Path,
     id: &str,
     name: &str,
+    force: bool,
 ) -> Result<Output<Profile>, Error> {
+    ensure_new(store, id, force)?;
     let bytes = read(template)?;
     let Output {
         value: proposal,
@@ -40,26 +42,30 @@ pub fn new_profile(
 }
 
 /// Installs `profile` with the template file at `template`, e.g. a mapping edited after
-/// [`inspect_template`]. A profile with the same id is replaced. Returns the saved profile,
-/// whose `template` names the copy inside the package.
+/// [`inspect_template`]. An installed profile with the same id fails with
+/// [`Error::ProfileExists`] unless `force` is set. Returns the saved profile, whose
+/// `template` names the copy inside the package.
 pub fn save_profile(
     store: &ProfileStore,
     template: &Path,
     profile: Profile,
+    force: bool,
 ) -> Result<Profile, Error> {
+    ensure_new(store, &profile.id, force)?;
     install(store, template, read(template)?, profile)
 }
 
-/// Installs a `.formwork-profile` file and returns its profile. A profile with the same id
-/// is replaced.
-pub fn import_profile(store: &ProfileStore, file: &Path) -> Result<Profile, Error> {
+/// Installs a `.formwork-profile` file and returns its profile. An installed profile with
+/// the same id fails with [`Error::ProfileExists`] unless `force` is set.
+pub fn import_profile(store: &ProfileStore, file: &Path, force: bool) -> Result<Profile, Error> {
     let package = ProfilePackage::from_bytes(&read(file)?)?;
+    ensure_new(store, &package.profile.id, force)?;
     store.save(&package)?;
     Ok(package.profile)
 }
 
 /// Writes an installed profile to a `.formwork-profile` file. An existing file fails with
-/// an [`std::io::ErrorKind::AlreadyExists`] error unless `force` is set.
+/// [`Error::OutputExists`] unless `force` is set.
 pub fn export_profile(
     store: &ProfileStore,
     id: &str,
@@ -69,6 +75,15 @@ pub fn export_profile(
     let package = store.load(id)?;
     ensure_absent(out, force)?;
     write(out, &package.to_bytes()?)
+}
+
+/// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is
+/// set. The built-in `default` is not installed, so it can always be overridden.
+fn ensure_new(store: &ProfileStore, id: &str, force: bool) -> Result<(), Error> {
+    if !force && store.is_installed(id)? {
+        return Err(Error::ProfileExists(id.to_string()));
+    }
+    Ok(())
 }
 
 /// Saves `profile` with the template bytes, named `template.docx` or `template.dotx`

@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 
 use common::check_fixtures;
 use formwork_core::ProfilePackage;
-use formwork_core::profile::{Body, BodyStart, HistoryColumn, Profile, ProfileStore, Target};
+use formwork_core::profile::{
+    Body, BodyStart, FirstH1, HistoryColumn, Profile, ProfileStore, Target,
+};
 use formwork_docx::write::default_styles;
 use formwork_docx::{inspect, markdown_to_docx, parse_markdown};
 use quick_xml::Reader;
@@ -714,9 +716,11 @@ fn the_template_is_a_valid_package() {
 /// adding a style or numbering (TPL-15), and keeps the model in a round trip.
 #[test]
 fn fixtures_convert_with_the_default_profile() {
-    let package = ProfileStore::new(profile_dir().join("none"))
+    let mut package = ProfileStore::new(profile_dir().join("none"))
         .load("default")
         .expect("built-in default");
+    // A leading `# Title` would move to the front matter title (HDG-05): keep bodies whole.
+    package.profile.options.first_h1 = Some(FirstH1::Keep);
     check_fixtures(|fixture| {
         if fixture.category == "fmt" {
             return Ok(());

@@ -6,9 +6,7 @@ use std::time::SystemTime;
 use formwork_core::front_matter;
 use formwork_core::metadata::ProfileRef;
 use formwork_core::profile::FirstH1;
-use formwork_core::{
-    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
-};
+use formwork_core::{EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage};
 
 use super::fill::{self, Context};
 use super::learn::learn_styles;
@@ -42,14 +40,15 @@ pub(crate) fn markdown_to_docx(
         ..package.profile.clone()
     };
     let options = &profile.options;
-    let mut fm = with_explicit(&parsed, values);
+    let mut fm = parsed;
+    fm.apply_values(profile, values)?;
 
     let Output {
         value: mut blocks,
         warnings: parse_warnings,
     } = crate::parse_markdown(source);
     warnings.extend(parse_warnings);
-    first_h1(&mut blocks, &mut fm, options.first_h1, &mut warnings);
+    first_h1(&mut blocks, &mut fm, options.first_h1);
     let resolved = front_matter::resolve_fields(profile, &fm, values, allow_missing)?;
     warnings.extend(resolved.warnings);
 
@@ -124,7 +123,9 @@ pub(crate) fn markdown_to_docx(
         xml::splice(&document, vec![(at..at, body.xml)]).into_bytes(),
     );
 
-    let rendered = parsed.render();
+    // The resolved front matter, so explicit values and a title taken from the body
+    // come back on return.
+    let rendered = fm.render();
     let front_matter = rendered
         .strip_prefix("---\n")
         .and_then(|r| r.strip_suffix("---\n"))
@@ -151,48 +152,34 @@ pub(crate) fn markdown_to_docx(
     })
 }
 
-/// The front matter with explicit values for reserved text keys, which win (SPEC §6.2).
-fn with_explicit(fm: &FrontMatter, values: &[(String, String)]) -> FrontMatter {
-    let mut fm = fm.clone();
-    for (key, value) in values.iter().filter(|(_, v)| !v.trim().is_empty()) {
-        let value = Some(value.clone());
-        match key.as_str() {
-            "title" => fm.title = value,
-            "subtitle" => fm.subtitle = value,
-            "date" => fm.date = value,
-            "version" => fm.version = value,
-            "status" => fm.status = value,
-            "lang" => fm.lang = value,
-            "author" => fm.author = value.into_iter().collect(),
-            _ => {}
-        }
-    }
-    fm
-}
-
-/// Applies `first_h1` to a leading `# Title` (HDG-05). With `title`, the heading leaves
-/// the body and becomes the title when the front matter has none.
-fn first_h1(
-    blocks: &mut Vec<Block>,
-    fm: &mut FrontMatter,
-    option: Option<FirstH1>,
-    warnings: &mut Vec<Warning>,
-) {
-    let (Some(FirstH1::Title), Some(Block::Heading { level: 1, content })) =
-        (option, blocks.first())
-    else {
+/// Applies `first_h1` to a leading `# Heading` (HDG-05); unset means `title`.
+///
+/// - `title`: without a front matter title, the heading becomes the title and leaves the
+///   body; a heading equal to the title is a duplicate and leaves the body; a different
+///   heading stays.
+/// - `heading`: the heading stays, and becomes the title when there is none.
+/// - `keep`: nothing changes.
+fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) {
+    let Some(Block::Heading { level: 1, content }) = blocks.first() else {
         return;
     };
     let text = plain_text(content);
-    match &fm.title {
-        None => fm.title = Some(text),
-        Some(title) if *title != text => warnings.push(Warning::new(
-            "HDG-05",
-            format!("first heading {text:?} removed: the title is {title:?} (first_h1: title)"),
-        )),
-        Some(_) => {}
+    match option.unwrap_or(FirstH1::Title) {
+        FirstH1::Keep => {}
+        FirstH1::Heading => {
+            fm.title.get_or_insert(text);
+        }
+        FirstH1::Title => {
+            let redundant = fm
+                .title
+                .as_deref()
+                .is_none_or(|title| title.trim() == text.trim());
+            if redundant {
+                fm.title.get_or_insert(text);
+                blocks.remove(0);
+            }
+        }
     }
-    blocks.remove(0);
 }
 
 /// Removes manual numbers such as `1.2` from heading starts, since the template numbers
@@ -236,24 +223,63 @@ mod tests {
     use super::*;
     use crate::parse_markdown;
 
+    /// The title and the number of body blocks after `first_h1`.
+    fn after_first_h1(
+        markdown: &str,
+        title: Option<&str>,
+        option: Option<FirstH1>,
+    ) -> (Option<String>, usize) {
+        let mut blocks = parse_markdown(markdown).value;
+        let mut fm = FrontMatter {
+            title: title.map(Into::into),
+            ..FrontMatter::default()
+        };
+        first_h1(&mut blocks, &mut fm, option);
+        (fm.title, blocks.len())
+    }
+
     #[test]
-    fn hdg_05_first_h1_becomes_the_title() {
-        let mut blocks = parse_markdown("# My *title*\n\nText\n").value;
-        let mut fm = FrontMatter::default();
-        let mut warnings = Vec::new();
-        first_h1(&mut blocks, &mut fm, Some(FirstH1::Title), &mut warnings);
-        assert_eq!(fm.title.as_deref(), Some("My title"));
-        assert_eq!(blocks.len(), 1);
-        assert!(warnings.is_empty());
+    fn hdg_05_title_takes_the_heading_out_only_when_redundant() {
+        let doc = "# My *title*\n\nText\n";
+        for option in [None, Some(FirstH1::Title)] {
+            // No title: the heading becomes the title.
+            assert_eq!(
+                after_first_h1(doc, None, option),
+                (Some("My title".into()), 1)
+            );
+            // The same text: a duplicate, removed.
+            assert_eq!(
+                after_first_h1(doc, Some("My title"), option),
+                (Some("My title".into()), 1)
+            );
+            // A different heading stays in the body.
+            assert_eq!(
+                after_first_h1(doc, Some("Other"), option),
+                (Some("Other".into()), 2)
+            );
+        }
+        // Only a leading level-1 heading counts.
+        assert_eq!(after_first_h1("Text\n\n# H\n", None, None), (None, 2));
+        assert_eq!(after_first_h1("## H\n", None, None), (None, 1));
+    }
 
-        let mut blocks = parse_markdown("# Other\n").value;
-        first_h1(&mut blocks, &mut fm, Some(FirstH1::Title), &mut warnings);
-        assert!(blocks.is_empty());
-        assert_eq!(warnings[0].id, "HDG-05");
-
-        let mut blocks = parse_markdown("# Kept\n").value;
-        first_h1(&mut blocks, &mut fm, Some(FirstH1::Keep), &mut warnings);
-        assert_eq!(blocks.len(), 1);
+    #[test]
+    fn hdg_05_heading_keeps_the_heading_and_keep_changes_nothing() {
+        let doc = "# Heading\n\nText\n";
+        let heading = Some(FirstH1::Heading);
+        assert_eq!(
+            after_first_h1(doc, None, heading),
+            (Some("Heading".into()), 2)
+        );
+        assert_eq!(
+            after_first_h1(doc, Some("Heading"), heading),
+            (Some("Heading".into()), 2)
+        );
+        assert_eq!(after_first_h1(doc, None, Some(FirstH1::Keep)), (None, 2));
+        assert_eq!(
+            after_first_h1(doc, Some("Heading"), Some(FirstH1::Keep)),
+            (Some("Heading".into()), 2)
+        );
     }
 
     #[test]

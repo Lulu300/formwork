@@ -38,6 +38,35 @@ pub fn body_range(document_xml: &str, start: BodyStart) -> Result<Range<usize>, 
     locate_body(document_xml, start).map(|found| found.value)
 }
 
+/// The body to read from a document (DOCX → MD): as [`body_range`], but when the body
+/// start cannot be found, e.g. in a plain Word file, the whole body is read with a
+/// WRD-09 warning.
+pub(crate) fn read_range(
+    document_xml: &str,
+    start: BodyStart,
+) -> Result<Output<Range<usize>>, Error> {
+    let mut warnings = Vec::new();
+    let range = match start_range(document_xml, start, &mut warnings)? {
+        Some(range) => range,
+        None => {
+            warnings.push(Warning::new(
+                "WRD-09",
+                format!(
+                    "the document has {}; its whole body is read",
+                    missing_start(start)
+                ),
+            ));
+            // Any TPL-09 warning was given by the first pass.
+            start_range(document_xml, BodyStart::ReplaceAll, &mut Vec::new())?
+                .expect("the whole body is always found")
+        }
+    };
+    Ok(Output {
+        value: range,
+        warnings,
+    })
+}
+
 /// [`body_range`], with warnings: a [`BODY_BOOKMARK`] that ends before it starts is
 /// ignored (TPL-09), and a section break inside the range is lost (BRK-03).
 pub(crate) fn locate_body(
@@ -45,7 +74,8 @@ pub(crate) fn locate_body(
     start: BodyStart,
 ) -> Result<Output<Range<usize>>, Error> {
     let mut warnings = Vec::new();
-    let range = start_range(document_xml, start, &mut warnings)?;
+    let range = start_range(document_xml, start, &mut warnings)?
+        .ok_or_else(|| Error::Docx(format!("the template has {}", missing_start(start))))?;
     if document_xml[range.clone()].contains("<w:sectPr") {
         warnings.push(Warning::new(
             "BRK-03",
@@ -58,12 +88,23 @@ pub(crate) fn locate_body(
     })
 }
 
-/// The body range, before any check on its content.
+/// What is missing when `start` cannot be found, e.g. "no table of contents".
+fn missing_start(start: BodyStart) -> String {
+    match start {
+        BodyStart::Marker => format!(
+            "no body marker: a content control tagged {BODY_TAG} or a {BODY_TEXT} paragraph"
+        ),
+        BodyStart::AfterToc => "no table of contents for body.start after-toc".into(),
+        BodyStart::ReplaceAll => "no body".into(),
+    }
+}
+
+/// The body range, before any check on its content; `None` when `start` is not found.
 fn start_range(
     document_xml: &str,
     start: BodyStart,
     warnings: &mut Vec<Warning>,
-) -> Result<Range<usize>, Error> {
+) -> Result<Option<Range<usize>>, Error> {
     let root = xml::parse(document_xml)?;
     let body = root
         .find("w:body")
@@ -73,33 +114,24 @@ fn start_range(
         _ => body.inner.end,
     };
     match bookmark_range(body, document_xml) {
-        Some(range) if range.start <= range.end => return Ok(range),
+        Some(range) if range.start <= range.end => return Ok(Some(range)),
         Some(_) => warnings.push(Warning::new(
             "TPL-09",
             format!("the {BODY_BOOKMARK} bookmark ends before it starts; body.start used instead"),
         )),
         None => {}
     }
-    match start {
-        BodyStart::ReplaceAll => Ok(body.inner.start..end),
-        BodyStart::Marker => marker(body, document_xml)
-            .map(|block| block.span.clone())
-            .ok_or_else(|| {
-                Error::Docx(format!(
-                    "the template has no body marker: a content control tagged {BODY_TAG} or a {BODY_TEXT} paragraph"
-                ))
-            }),
-        BodyStart::AfterToc => {
-            let toc = toc::block_index(body, document_xml).ok_or_else(|| {
-                Error::Docx("the template has no table of contents for body.start after-toc".into())
-            })?;
+    Ok(match start {
+        BodyStart::ReplaceAll => Some(body.inner.start..end),
+        BodyStart::Marker => marker(body, document_xml).map(|block| block.span.clone()),
+        BodyStart::AfterToc => toc::block_index(body, document_xml).map(|toc| {
             let from = body
                 .children
                 .get(toc + 1)
                 .map_or(end, |block| block.span.start);
-            Ok(from.min(end)..end)
-        }
-    }
+            from.min(end)..end
+        }),
+    })
 }
 
 /// The body blocks spanned by the [`BODY_BOOKMARK`], bookmark included. The range is
@@ -171,6 +203,25 @@ mod tests {
         let range = body_range(&xml, BodyStart::Marker).unwrap();
         assert_eq!(&xml[range], paragraph(" {{body}} "));
         assert!(body_range(&document(""), BodyStart::Marker).is_err());
+    }
+
+    #[test]
+    fn wrd_09_a_missing_body_start_reads_the_whole_body() {
+        let xml = document(&format!("{}{}", paragraph("a"), paragraph("b")));
+        for start in [BodyStart::Marker, BodyStart::AfterToc] {
+            let found = read_range(&xml, start).unwrap();
+            assert_eq!(
+                found.value,
+                body_range(&xml, BodyStart::ReplaceAll).unwrap()
+            );
+            assert_eq!(found.warnings.len(), 1);
+            assert_eq!(found.warnings[0].id, "WRD-09");
+            assert!(!found.warnings[0].message.contains("template"));
+        }
+        let marked = document(&format!("{}{}", paragraph("a"), paragraph("{{body}}")));
+        let found = read_range(&marked, BodyStart::Marker).unwrap();
+        assert_eq!(&marked[found.value], paragraph("{{body}}"));
+        assert!(found.warnings.is_empty());
     }
 
     #[test]

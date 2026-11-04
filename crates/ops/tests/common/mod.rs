@@ -125,6 +125,11 @@ pub fn template() -> Vec<u8> {
     docx::minimal_docx(&body)
 }
 
+/// A plain Word file: no Formwork metadata, bookmark or body marker (WRD-09).
+pub fn plain_docx() -> Vec<u8> {
+    docx::minimal_docx("<w:p><w:r><w:t>Plain text.</w:t></w:r></w:p>")
+}
+
 /// The synthetic 1×1 PNG of the `IMG-02` fixture.
 pub fn pixel_png() -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

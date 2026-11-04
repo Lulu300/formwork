@@ -2,7 +2,6 @@
 //!
 //! Slow commands run off the main thread (`async`) so the window stays responsive.
 
-use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use formwork_ops::{ConvertRequest, Converted, Error, Form, Output, Profile, ProfileStore};
@@ -14,16 +13,40 @@ use tauri::State;
 pub struct CommandError {
     /// Readable explanation, in English like the engine messages.
     pub message: String,
+    /// What failed, so the window can ask or explain in its own language.
+    pub kind: ErrorKind,
+    /// The existing output file (`output_exists`) or profile id (`profile_exists`).
+    pub subject: Option<String>,
+}
+
+/// The failures the window handles itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorKind {
     /// The output file exists: the window asks before converting again with `force`.
-    pub already_exists: bool,
+    OutputExists,
+    /// The profile is installed: the window asks before importing again with `force`.
+    ProfileExists,
+    /// The request cannot run as asked, e.g. the output is the input file.
+    Usage,
+    /// Any other failure.
+    Other,
 }
 
 impl From<Error> for CommandError {
     fn from(error: Error) -> Self {
-        let already_exists = matches!(&error, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists);
+        let (kind, subject) = match &error {
+            Error::OutputExists(path) => {
+                (ErrorKind::OutputExists, Some(path.display().to_string()))
+            }
+            Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
+            Error::Usage(_) => (ErrorKind::Usage, None),
+            _ => (ErrorKind::Other, None),
+        };
         Self {
             message: error.to_string(),
-            already_exists,
+            kind,
+            subject,
         }
     }
 }
@@ -32,7 +55,8 @@ impl From<tauri_plugin_opener::Error> for CommandError {
     fn from(error: tauri_plugin_opener::Error) -> Self {
         Self {
             message: error.to_string(),
-            already_exists: false,
+            kind: ErrorKind::Other,
+            subject: None,
         }
     }
 }
@@ -49,13 +73,19 @@ pub fn list_profiles(store: State<'_, ProfileStore>) -> Result<Output<Vec<Profil
     Ok(store.list()?)
 }
 
-/// Installs a `.formwork-profile` file and returns its profile.
+/// Installs a `.formwork-profile` file and returns its profile. An installed profile with
+/// the same id is replaced only with `force`.
 #[tauri::command(async)]
 pub fn import_profile(
     store: State<'_, ProfileStore>,
     file: PathBuf,
+    force: Option<bool>,
 ) -> Result<Profile, CommandError> {
-    Ok(formwork_ops::import_profile(&store, &file)?)
+    Ok(formwork_ops::import_profile(
+        &store,
+        &file,
+        force.unwrap_or(false),
+    )?)
 }
 
 /// The metadata form of a Markdown file: `profile`, else the document's one.
@@ -66,6 +96,15 @@ pub fn form(
     profile: Option<String>,
 ) -> Result<Form, CommandError> {
     Ok(formwork_ops::form(&store, &input, profile.as_deref())?)
+}
+
+/// The path `convert` would write for `request`.
+#[tauri::command(async)]
+pub fn output_path(
+    store: State<'_, ProfileStore>,
+    request: ConvertRequest,
+) -> Result<PathBuf, CommandError> {
+    Ok(formwork_ops::output_path(&store, &request)?)
 }
 
 /// Converts a file and writes the result.

@@ -160,15 +160,58 @@ async fn convert_markdown_takes_values_and_reports_missing_fields() {
     )
     .await;
     assert!(
-        message.contains("already exists") && message.contains("force"),
+        message.contains("already exists") && message.contains("set force"),
         "{message}"
     );
-    ok(
+    let forced = ok(
         &client,
         "convert_markdown",
         json!({ "path": path(&input), "values": { "title": "Given" }, "output": path(&out), "force": true }),
     )
     .await;
+    // The MCP has no write-back.
+    assert!(forced.get("input_updated").is_none(), "{forced}");
+
+    // The values are embedded: they come back without a write-back.
+    let back = home.work().join("back.md");
+    ok(
+        &client,
+        "convert_docx",
+        json!({ "path": path(&out), "output": path(&back) }),
+    )
+    .await;
+    let text = std::fs::read_to_string(&back).unwrap();
+    assert!(text.starts_with("---\ntitle: Given\n"), "{text}");
+}
+
+#[tokio::test]
+async fn each_convert_tool_takes_its_own_input_type() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let markdown = home.write("spec.md", SPEC);
+    let docx = home.write("plain.docx", template());
+
+    let message = error(&client, "convert_markdown", json!({ "path": path(&docx) })).await;
+    assert!(
+        message.contains("plain.docx is already a Word document"),
+        "{message}"
+    );
+    let message = error(&client, "convert_docx", json!({ "path": path(&markdown) })).await;
+    assert!(message.contains("spec.md is already Markdown"), "{message}");
+    assert!(!home.work().join("plain.md").exists());
+    assert!(!home.work().join("Spec-V1.09.docx").exists());
+}
+
+#[tokio::test]
+async fn the_server_names_itself_formwork() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let info = client
+        .peer_info()
+        .and_then(|info| info.server_info.clone())
+        .expect("server info");
+    assert_eq!(info.name, "formwork");
+    assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
 }
 
 #[tokio::test]
@@ -272,6 +315,18 @@ async fn inspects_a_template_and_saves_profiles() {
     )
     .await;
     assert!(invalid.contains("invalid mapping"), "{invalid}");
+
+    // An installed profile is replaced only with `force`.
+    let arguments = json!({ "template": path(&template_path), "id": "proposed", "name": "Again" });
+    let refused = error(&client, "save_profile", arguments.clone()).await;
+    assert!(
+        refused.contains("profile proposed is already installed") && refused.contains("set force"),
+        "{refused}"
+    );
+    let mut forced = arguments;
+    forced["force"] = json!(true);
+    let saved = ok(&client, "save_profile", forced).await;
+    assert_eq!(saved["profile"]["name"], "Again");
 }
 
 #[tokio::test]

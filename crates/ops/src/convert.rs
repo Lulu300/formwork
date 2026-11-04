@@ -7,8 +7,8 @@ use formwork_core::{Error, Output, Profile, ProfilePackage, Warning, profile::Pr
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use crate::document::{apply_values, with_front_matter};
-use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write};
+use crate::document::with_front_matter;
+use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write, write_new};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 
 /// What to convert and how. Only `input` is required.
@@ -17,7 +17,7 @@ use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 pub struct ConvertRequest {
     /// The `.md` or `.docx` file to convert.
     pub input: PathBuf,
-    /// Output file. By default it sits next to the input; see [`convert`] for its name.
+    /// Output file. By default it sits next to the input; see [`output_path`] for its name.
     pub output: Option<PathBuf>,
     /// Output format. It defaults from the input and must be the other format.
     pub to: Option<Format>,
@@ -51,32 +51,113 @@ pub struct Converted {
 
 /// Converts a file and writes the result.
 ///
-/// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown. Any other input, or a
-///   `to` equal to the input format, fails with [`Error::Unsupported`].
+/// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown. Any other input is
+///   [`Error::Unsupported`]; a `to` equal to the input format is [`Error::Usage`].
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
 ///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
 ///   read with the default profile and a WRD-09 warning.
-/// - **Output.** Without `output`, the file sits next to the input. A DOCX is named by
-///   the profile `output_name` pattern, else after the input; Markdown is named after
-///   the input.
-/// - **Overwrite.** An existing output file, or a different existing image, fails with
-///   an [`std::io::ErrorKind::AlreadyExists`] error naming it, unless `force` is set.
-///   An output that is the input file fails with [`Error::Unsupported`], even with
-///   `force`. Nothing is written when a conversion fails.
+/// - **Output.** See [`output_path`].
+/// - **Overwrite.** An existing output file fails with [`Error::OutputExists`] unless
+///   `force` is set. An output that is the input file fails with [`Error::Usage`], even
+///   with `force`. Images are never replaced (SPEC §9): an image whose name is taken by a
+///   different file gets a new name. Nothing is written when a conversion fails.
 pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
+    match target_format(request)? {
+        Format::Docx => markdown_to_docx(store, request),
+        Format::Md => docx_to_markdown(store, request),
+    }
+}
+
+/// The path [`convert`] writes for `request`, e.g. for a save dialog.
+///
+/// `output` when given. Otherwise the file sits next to the input: a DOCX is named by the
+/// profile `output_name` pattern, filled from the front matter and the explicit values,
+/// else after the input; Markdown is named after the input.
+pub fn output_path(store: &ProfileStore, request: &ConvertRequest) -> Result<PathBuf, Error> {
+    match target_format(request)? {
+        Format::Docx => Ok(docx_job(store, request, &read_text(&request.input)?)?.output),
+        Format::Md => Ok(markdown_output(request)),
+    }
+}
+
+/// The output format of `request`: `to`, else the other format than the input's.
+fn target_format(request: &ConvertRequest) -> Result<Format, Error> {
     let from = format_of(&request.input)?;
-    let to = request.to.unwrap_or(match from {
+    let other = match from {
         Format::Md => Format::Docx,
         Format::Docx => Format::Md,
-    });
-    match (from, to) {
-        (Format::Md, Format::Docx) => markdown_to_docx(store, request),
-        (Format::Docx, Format::Md) => docx_to_markdown(store, request),
-        _ => Err(Error::Unsupported(format!(
-            "{} is already in the requested format",
-            request.input.display()
+    };
+    match request.to {
+        Some(to) if to == from => Err(Error::Usage(format!(
+            "{} is already {}; it converts to {}",
+            request.input.display(),
+            from.describe(),
+            other.describe()
         ))),
+        _ => Ok(other),
     }
+}
+
+/// An MD → DOCX conversion before it runs: what [`output_path`] and [`convert`] share.
+struct DocxJob<'a> {
+    package: ProfilePackage,
+    /// The front matter with the explicit values applied.
+    front_matter: FrontMatter,
+    /// The Markdown body, kept byte for byte by a write-back.
+    body: &'a str,
+    /// The explicit values changed the front matter.
+    changed: bool,
+    output: PathBuf,
+    warnings: Vec<Warning>,
+}
+
+/// Picks the profile of `markdown`, applies the explicit values and names the output.
+fn docx_job<'a>(
+    store: &ProfileStore,
+    request: &ConvertRequest,
+    markdown: &'a str,
+) -> Result<DocxJob<'a>, Error> {
+    // Parse warnings are left out: the conversion parses again and reports them.
+    let (mut front_matter, body) = front_matter::parse(markdown)?.value;
+    let package = store.load(chosen_profile(
+        request.profile.as_deref(),
+        front_matter.profile.as_deref(),
+    ))?;
+    let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
+    let mut warnings = Vec::new();
+    let output = match &request.output {
+        Some(output) => output.clone(),
+        None => {
+            let name = docx_name(
+                &package.profile,
+                &front_matter,
+                &request.input,
+                &mut warnings,
+            );
+            folder_of(&request.input).join(format!("{name}.docx"))
+        }
+    };
+    Ok(DocxJob {
+        package,
+        front_matter,
+        body,
+        changed,
+        output,
+        warnings,
+    })
+}
+
+/// The explicit values of `request`, in order.
+fn explicit_values(request: &ConvertRequest) -> Vec<(String, String)> {
+    request.values.clone().into_iter().collect()
+}
+
+/// The Markdown output of a DOCX → MD conversion: `output`, else the input renamed `.md`.
+fn markdown_output(request: &ConvertRequest) -> PathBuf {
+    request
+        .output
+        .clone()
+        .unwrap_or_else(|| request.input.with_extension("md"))
 }
 
 fn markdown_to_docx(
@@ -84,46 +165,30 @@ fn markdown_to_docx(
     request: &ConvertRequest,
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
-    // Parse warnings are left out: the conversion parses again and reports them.
-    let (mut front_matter, body) = front_matter::parse(&markdown)?.value;
-    let package = store.load(chosen_profile(
-        request.profile.as_deref(),
-        front_matter.profile.as_deref(),
-    ))?;
-    let profile = &package.profile;
-    let input_changed = apply_values(&mut front_matter, profile, &request.values)?;
+    let job = docx_job(store, request, &markdown)?;
+    ensure_output(&request.input, &job.output, request.force)?;
 
-    let mut warnings = Vec::new();
-    let output = match &request.output {
-        Some(output) => output.clone(),
-        None => {
-            let name = docx_name(profile, &front_matter, &request.input, &mut warnings);
-            folder_of(&request.input).join(format!("{name}.docx"))
-        }
-    };
-    ensure_output(&request.input, &output, request.force)?;
-
-    let values: Vec<_> = request.values.clone().into_iter().collect();
     let docx = formwork_docx::markdown_to_docx(
         &markdown,
         folder_of(&request.input),
-        &package,
-        &values,
+        &job.package,
+        &explicit_values(request),
         request.allow_missing,
     )?;
-    warnings.splice(0..0, docx.warnings);
-    write(&output, &docx.value)?;
+    let mut warnings = docx.warnings;
+    warnings.extend(job.warnings);
+    write(&job.output, &docx.value)?;
 
-    let input_updated = request.write_back && input_changed;
+    let input_updated = request.write_back && job.changed;
     if input_updated {
-        let rewritten = with_front_matter(&front_matter, body, &markdown);
+        let rewritten = with_front_matter(&job.front_matter, job.body, &markdown);
         write(&request.input, rewritten.as_bytes())?;
     }
     Ok(Output {
         value: Converted {
-            output,
+            output: job.output,
             images: Vec::new(),
-            profile: profile.id.clone(),
+            profile: job.package.profile.id,
             input_updated,
         },
         warnings,
@@ -139,33 +204,24 @@ fn docx_to_markdown(
         value: package,
         mut warnings,
     } = docx_profile(store, request.profile.as_deref(), &docx)?;
-    let output = request
-        .output
-        .clone()
-        .unwrap_or_else(|| request.input.with_extension("md"));
+    let output = markdown_output(request);
     ensure_output(&request.input, &output, request.force)?;
 
     let files = formwork_docx::docx_to_markdown(&docx, &package.profile, &output)?;
     warnings.extend(files.warnings);
     let folder = folder_of(&output);
+    // The placer already reused identical files and renamed taken names (SPEC §9).
     let mut images = Vec::new();
     for image in &files.value.images {
         let path = folder.join(&image.path);
-        // An identical file is reused (SPEC §9); a different one is never replaced silently.
-        if read(&path).is_ok_and(|existing| existing == image.data) {
-            continue;
-        }
-        ensure_absent(&path, request.force)?;
-        images.push((path, &image.data));
-    }
-    for (path, data) in &images {
-        write(path, data)?;
+        write_new(&path, &image.data)?;
+        images.push(path);
     }
     write(&output, files.value.markdown.as_bytes())?;
     Ok(Output {
         value: Converted {
             output,
-            images: images.into_iter().map(|(path, _)| path).collect(),
+            images,
             profile: package.profile.id,
             input_updated: false,
         },
@@ -174,11 +230,11 @@ fn docx_to_markdown(
 }
 
 /// Checks that `output` may be written: never the input file, whatever `force` says
-/// ([`Error::Unsupported`]), and not an existing file unless `force` is set.
+/// ([`Error::Usage`]), and not an existing file unless `force` is set.
 fn ensure_output(input: &Path, output: &Path, force: bool) -> Result<(), Error> {
     // Fails when either file is missing, and then they cannot be the same file.
     if same_file::is_same_file(input, output).unwrap_or(false) {
-        return Err(Error::Unsupported(format!(
+        return Err(Error::Usage(format!(
             "{} is the input file; choose another output",
             output.display()
         )));

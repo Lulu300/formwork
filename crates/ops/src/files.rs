@@ -1,7 +1,7 @@
 //! Reading and writing files, with errors that name the path.
 
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::fs::{self, OpenOptions};
+use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
 use formwork_core::Error;
@@ -20,22 +20,31 @@ pub(crate) fn read_text(path: &Path) -> Result<String, Error> {
 
 /// Writes a file, creating its folder when needed.
 pub(crate) fn write(path: &Path, data: &[u8]) -> Result<(), Error> {
-    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        fs::create_dir_all(dir).map_err(|e| named(e, dir))?;
-    }
+    create_folder(path)?;
     fs::write(path, data).map_err(|e| named(e, path))
 }
 
-/// Fails with an [`ErrorKind::AlreadyExists`] error naming `path` when it exists,
-/// unless `force` is set.
+/// Writes a new file, creating its folder when needed. An existing file is never
+/// replaced: it fails with [`Error::OutputExists`].
+pub(crate) fn write_new(path: &Path, data: &[u8]) -> Result<(), Error> {
+    create_folder(path)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| match e.kind() {
+            ErrorKind::AlreadyExists => Error::OutputExists(path.to_path_buf()),
+            _ => named(e, path),
+        })?;
+    file.write_all(data).map_err(|e| named(e, path))
+}
+
+/// Fails with [`Error::OutputExists`] when `path` exists, unless `force` is set.
 pub(crate) fn ensure_absent(path: &Path, force: bool) -> Result<(), Error> {
     if force || !path.exists() {
         return Ok(());
     }
-    Err(Error::Io(io::Error::new(
-        ErrorKind::AlreadyExists,
-        format!("{} already exists", path.display()),
-    )))
+    Err(Error::OutputExists(path.to_path_buf()))
 }
 
 /// The format of a file, from its extension: `.md` or `.markdown` is Markdown, `.docx` or
@@ -59,6 +68,14 @@ pub(crate) fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+
+/// Creates the folder of `path` when needed.
+fn create_folder(path: &Path) -> Result<(), Error> {
+    match path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => fs::create_dir_all(dir).map_err(|e| named(e, dir)),
+        None => Ok(()),
+    }
 }
 
 /// Adds the path to an I/O error message; the kind is kept.

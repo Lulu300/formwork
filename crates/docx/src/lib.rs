@@ -70,7 +70,10 @@ pub fn docx_to_markdown(
     let document = package
         .part_str(&part)
         .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
-    let range = template::body_range(document, profile.body.start)?;
+    let Output {
+        value: range,
+        mut warnings,
+    } = template::read_range(document, profile.body.start)?;
     // Options in the embedded front matter win over the profile, as when writing.
     let front_matter = metadata
         .as_ref()
@@ -98,7 +101,7 @@ pub fn docx_to_markdown(
         metadata.as_ref(),
         &mut placer,
     )?;
-    let mut warnings = body.warnings;
+    warnings.extend(body.warnings);
     let emitted = emit_markdown(&body.value);
     warnings.extend(emitted.warnings);
 

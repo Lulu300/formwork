@@ -34,6 +34,7 @@
   let allowMissing = $state(false);
   let writeBack = $state(true);
   let output = $state<string | null>(null);
+  let planned = $state<string | null>(null);
   let dragging = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -42,6 +43,42 @@
 
   const missing = $derived(form ? missingFields(form.fields, values) : []);
   const canConvert = $derived(input !== null && !busy && (missing.length === 0 || allowMissing));
+
+  /** What the Convert button runs, without `force`. */
+  const request = $derived<api.ConvertRequest | null>(
+    input
+      ? {
+          input,
+          output: output ?? undefined,
+          profile: profile || undefined,
+          values: format === "md" ? { ...values } : undefined,
+          allow_missing: allowMissing,
+          write_back: format === "md" && writeBack,
+        }
+      : null,
+  );
+
+  // The exact output path, from the same rules as the conversion; unknown while the
+  // input cannot be read. A stale answer is ignored.
+  $effect(() => {
+    const current = request;
+    if (!current) {
+      planned = null;
+      return;
+    }
+    let stale = false;
+    api.outputPath(current).then(
+      (path) => {
+        if (!stale) planned = path;
+      },
+      () => {
+        if (!stale) planned = null;
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  });
 
   // Bring a new result or error into view: they appear below the Convert button.
   $effect(() => {
@@ -65,12 +102,18 @@
     return () => unlisten.then((stop) => stop());
   });
 
+  /** The text shown for a failed command. */
+  function describe(failure: api.CommandError): string {
+    const key = failure.kind === "usage" ? "error.usage" : "error.prefix";
+    return t(key, { message: failure.message });
+  }
+
   /** Runs a command, showing its error instead of throwing. */
   async function attempt<T>(run: () => Promise<T>): Promise<T | undefined> {
     try {
       return await run();
     } catch (e) {
-      error = t("error.prefix", { message: api.errorMessage(e) });
+      error = describe(api.commandError(e));
       return undefined;
     }
   }
@@ -103,6 +146,7 @@
     input = path;
     format = kind;
     output = null;
+    planned = null;
     result = null;
     form = null;
     values = {};
@@ -134,7 +178,21 @@
       filters: [{ name: t("profile.filter"), extensions: ["formwork-profile"] }],
     });
     if (!file) return;
-    const imported = await attempt(() => api.importProfile(file));
+    const imported = await attempt(async () => {
+      try {
+        return await api.importProfile(file);
+      } catch (e) {
+        const failure = api.commandError(e);
+        if (failure.kind !== "profile_exists") throw e;
+        const replace = await ask(t("profile.replaceQuestion", { id: failure.subject ?? "" }), {
+          title: t("profile.replaceTitle"),
+          kind: "warning",
+          okLabel: t("overwrite.confirm"),
+          cancelLabel: t("overwrite.cancel"),
+        });
+        return replace ? api.importProfile(file, true) : undefined;
+      }
+    });
     if (!imported) return;
     await loadProfiles();
     profileNotes = [...profileNotes, t("profile.imported", { name: imported.name })];
@@ -145,38 +203,35 @@
     if (!input || !format) return;
     const to = outputFormat(format);
     const path = await save({
-      defaultPath: folderOf(input),
+      defaultPath: output ?? planned ?? folderOf(input),
       filters: [{ name: t(to === "docx" ? "output.docx" : "output.md"), extensions: extensions(to) }],
     });
     if (path) output = path;
   }
 
   async function convert(force = false) {
-    if (!input) return;
+    if (!request) return;
     error = null;
     result = null;
     busy = true;
     let replace = false;
     try {
-      result = await api.convert({
-        input,
-        output: output ?? undefined,
-        profile: profile || undefined,
-        values: format === "md" ? values : undefined,
-        allow_missing: allowMissing,
-        write_back: format === "md" && writeBack,
-        force,
-      });
+      result = await api.convert({ ...request, force });
     } catch (e) {
-      if (!force && api.isAlreadyExists(e)) {
-        replace = await ask(t("overwrite.question", { message: e.message }), {
-          title: t("overwrite.title"),
-          kind: "warning",
-          okLabel: t("overwrite.confirm"),
-          cancelLabel: t("overwrite.cancel"),
-        });
+      const failure = api.commandError(e);
+      if (!force && failure.kind === "output_exists" && failure.subject) {
+        const existing = failure.subject;
+        replace = await ask(
+          t("overwrite.question", { name: fileName(existing), folder: folderOf(existing) }),
+          {
+            title: t("overwrite.title"),
+            kind: "warning",
+            okLabel: t("overwrite.confirm"),
+            cancelLabel: t("overwrite.cancel"),
+          },
+        );
       } else {
-        error = t("error.prefix", { message: api.errorMessage(e) });
+        error = describe(failure);
       }
     } finally {
       busy = false;
@@ -211,6 +266,7 @@
       {input}
       format={outputFormat(format)}
       {output}
+      {planned}
       onchange={pickOutput}
       onreset={() => (output = null)}
     />

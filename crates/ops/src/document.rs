@@ -4,8 +4,7 @@ use std::path::Path;
 
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::version::{self, Bump};
-use formwork_core::{Error, Profile, Warning, profile::ProfileStore};
-use indexmap::IndexMap;
+use formwork_core::{Error, Warning, profile::ProfileStore};
 use serde::{Deserialize, Serialize};
 
 use crate::files::{format_of, read_text, write};
@@ -143,31 +142,6 @@ fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<St
         .find(|(key, field)| field.source.as_deref().unwrap_or(key) == "version")
         .and_then(|(_, field)| field.format.clone())
         .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string()))
-}
-
-/// Sets each explicit value on the front matter key its profile field reads.
-///
-/// Empty values and values equal to the current text are skipped, so an unchanged
-/// author list stays a list. Returns whether anything changed.
-pub(crate) fn apply_values(
-    front_matter: &mut FrontMatter,
-    profile: &Profile,
-    values: &IndexMap<String, String>,
-) -> Result<bool, Error> {
-    let mut changed = false;
-    for (key, value) in values {
-        let key = profile
-            .fields
-            .get(key)
-            .and_then(|field| field.source.as_deref())
-            .unwrap_or(key);
-        if value.trim().is_empty() || front_matter.text(key, profile).as_deref() == Some(value) {
-            continue;
-        }
-        front_matter.set(key, value)?;
-        changed = true;
-    }
-    Ok(changed)
 }
 
 /// `front_matter` rendered above `body`, which is kept byte for byte. The front matter

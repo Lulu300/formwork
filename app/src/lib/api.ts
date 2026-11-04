@@ -56,10 +56,16 @@ export interface ConvertRequest {
   write_back?: boolean;
 }
 
+/** What failed: the window asks or explains these in its own language (`ErrorKind`). */
+export type ErrorKind = "output_exists" | "profile_exists" | "usage" | "other";
+
 /** A failed command (`CommandError`). */
 export interface CommandError {
+  /** The engine message, in English. */
   message: string;
-  already_exists: boolean;
+  kind: ErrorKind;
+  /** The existing output file (`output_exists`) or profile id (`profile_exists`). */
+  subject: string | null;
 }
 
 /** The OS language tag, e.g. `fr-FR`; empty when unknown. */
@@ -68,12 +74,16 @@ export const locale = () => invoke<string>("locale");
 /** The installed profiles and the built-in `default`. */
 export const listProfiles = () => invoke<Output<Profile[]>>("list_profiles");
 
-/** Installs a `.formwork-profile` file. */
-export const importProfile = (file: string) => invoke<Profile>("import_profile", { file });
+/** Installs a `.formwork-profile` file; an installed profile with the same id is replaced only with `force`. */
+export const importProfile = (file: string, force = false) =>
+  invoke<Profile>("import_profile", { file, force });
 
 /** The metadata form of a Markdown file, for `profile` or the document's profile. */
 export const form = (input: string, profile?: string) =>
   invoke<Form>("form", { input, profile });
+
+/** The path `convert` would write for `request`. */
+export const outputPath = (request: ConvertRequest) => invoke<string>("output_path", { request });
 
 /** Converts a file and writes the result. */
 export const convert = (request: ConvertRequest) =>
@@ -85,17 +95,14 @@ export const openPath = (path: string) => invoke<void>("open_path", { path });
 /** Shows a file in the OS file manager. */
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
 
-/** Whether a rejected command reports an existing output file. */
-export function isAlreadyExists(error: unknown): error is CommandError {
-  return typeof error === "object" && error !== null && "already_exists" in error
-    ? (error as CommandError).already_exists
-    : false;
-}
-
-/** The readable message of a rejected command or any other error. */
-export function errorMessage(error: unknown): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
+/** A rejected command as a `CommandError`; any other error is of kind `other`. */
+export function commandError(error: unknown): CommandError {
+  if (typeof error === "object" && error !== null && "kind" in error && "message" in error) {
+    return error as CommandError;
   }
-  return String(error);
+  const message =
+    typeof error === "object" && error !== null && "message" in error
+      ? String((error as { message: unknown }).message)
+      : String(error);
+  return { message, kind: "other", subject: null };
 }

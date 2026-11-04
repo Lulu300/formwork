@@ -1,6 +1,6 @@
 <!-- Step 4: the output type and where the file goes. -->
 <script lang="ts">
-  import { type Format, folderOf } from "$lib/convert";
+  import { type Format, fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
 
   interface Props {
@@ -8,17 +8,21 @@
     format: Format;
     /** The output chosen with the save dialog; `null` for the default next to the input. */
     output: string | null;
+    /** The path the conversion will write, once known. */
+    planned: string | null;
     onchange: () => void;
     onreset: () => void;
   }
 
-  let { input, format, output, onchange, onreset }: Props = $props();
+  let { input, format, output, planned, onchange, onreset }: Props = $props();
 
   const where = $derived(
     output ??
-      t(format === "docx" ? "output.defaultDocx" : "output.defaultMd", {
-        folder: folderOf(input),
-      }),
+      (planned
+        ? t("output.planned", { name: fileName(planned), folder: folderOf(planned) })
+        : t(format === "docx" ? "output.defaultDocx" : "output.defaultMd", {
+            folder: folderOf(input),
+          })),
   );
 </script>
 

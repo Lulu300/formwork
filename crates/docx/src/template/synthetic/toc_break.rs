@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use formwork_core::profile::BodyStart;
+use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{document, part, profile, template_with};
@@ -22,6 +22,8 @@ fn package(edit: impl Fn(String) -> String, start: BodyStart) -> ProfilePackage 
     let mut profile: Profile = profile();
     profile.id = "toc-break".into();
     profile.body.start = start;
+    // The leading `# Introduction` stays a heading (HDG-05).
+    profile.options.first_h1 = Some(FirstH1::Keep);
     ProfilePackage { profile, template }
 }
 

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
-pub use convert::{ConvertRequest, Converted, convert};
+pub use convert::{ConvertRequest, Converted, convert, output_path};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, form};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, ProfileStore};
 pub use formwork_core::warning::Location;
@@ -34,6 +34,16 @@ pub enum Format {
     Docx,
     /// Markdown (`.md`).
     Md,
+}
+
+impl Format {
+    /// The format named for a message: "Markdown" or "a Word document".
+    fn describe(self) -> &'static str {
+        match self {
+            Format::Docx => "a Word document",
+            Format::Md => "Markdown",
+        }
+    }
 }
 
 /// The user's profile store: `$FORMWORK_HOME/profiles` when the variable is set, else

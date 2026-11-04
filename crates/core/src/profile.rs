@@ -201,7 +201,7 @@ pub enum StyleRole {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
-    /// What to do with a leading `# Title` (HDG-05).
+    /// What to do with a leading `# Heading`; `title` when unset (HDG-05).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_h1: Option<FirstH1>,
     /// Remove manual numbers like `1.2` from headings (HDG-04). Unset, they are removed
@@ -231,15 +231,17 @@ pub struct Options {
     pub page_break_after_toc: Option<bool>,
 }
 
-/// Handling of a first `# Heading` when the front matter also has a title (HDG-05).
+/// Handling of a leading `# Heading`, with or without a front matter title (HDG-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FirstH1 {
-    /// Remove it from the body; use it as the title if `title` is missing.
+    /// Remove it from the body only when keeping it would be redundant: without a title it
+    /// becomes the title; with the same text as the title it is a duplicate. A different
+    /// heading stays.
     Title,
-    /// Keep it as a heading in the body.
+    /// Keep it in the body, and use it as the title when there is none.
     Heading,
-    /// Leave the document as written.
+    /// Change nothing.
     Keep,
 }
 
@@ -481,6 +483,11 @@ impl ProfileStore {
             Err(e) => return Err(e.into()),
         };
         ProfilePackage::from_bytes(&bytes)
+    }
+
+    /// Whether a profile file with this id is installed. The built-in `default` alone is not.
+    pub fn is_installed(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.path_of(id)?.is_file())
     }
 
     /// Installs or replaces a profile.
@@ -872,6 +879,7 @@ options:
         let built_in = store.load("default").unwrap();
         assert_eq!(built_in.profile, listed[0]);
         assert_eq!(built_in.profile.body.start, BodyStart::Marker);
+        assert!(!store.is_installed("default").unwrap());
 
         let mut installed = package("default");
         installed.profile.name = "Company".into();
@@ -880,6 +888,7 @@ options:
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "Company");
         assert_eq!(store.load("default").unwrap(), installed);
+        assert!(store.is_installed("default").unwrap());
     }
 
     #[test]
