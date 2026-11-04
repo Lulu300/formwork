@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — waves A and B merged, macOS check pending** (phase 2 approved by the user on 2026-11-04 after FIX-1 to FIX-4). Wave A: WP-10 and WP-13; wave B: WP-11 and WP-12.
+Current phase: **3 — complete** (WP-10 to WP-13 merged with verifier PASS; Linux run 1436 and macOS run 1441 green on 9b518cc). Phase 4 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
