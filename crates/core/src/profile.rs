@@ -432,8 +432,9 @@ impl ProfileStore {
     /// profile with the id `default` replaces the built-in one.
     ///
     /// A package that cannot be read or parsed, or whose file name differs from its id
-    /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the other profiles stay available. A missing folder lists as empty; only an
-    /// existing folder that cannot be read is an error.
+    /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the
+    /// other profiles stay available. A missing folder lists as empty; only an existing
+    /// folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<Profile>>, Error> {
         let mut profiles = Vec::new();
         let mut warnings = Vec::new();

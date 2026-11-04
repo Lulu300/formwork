@@ -32,4 +32,4 @@ Current phase: **4 — in progress** (phase 3 approved by the user on 2026-11-04
 | ACCEPT-3 | done | report | CLI 16/16 and MCP 8/8 pass (C5 after FIX-6). Minor defects fixed in FIX-7. See ACCEPT-3-report.md |
 | FIX-7 | done | merged (verifier PASS round 1) | ACCEPT-3 minor defects (user-approved): readable field keys, minimal front matter edits |
 | WP-14 | in progress | wp/14-validation | V1 validation and full CI |
-| WP-15 | in progress | wp/15-cleanup | Internal API cleanup |
+| WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |
