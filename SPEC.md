@@ -38,8 +38,8 @@ All three call the same core library and offer the same features, unless noted o
 
 | | Content |
 |---|---|
-| **V1** | CommonMark + GFM ⇄ DOCX · GitHub alerts (callouts) · one profile · template injection (cover page, fields, version table) · TOC · syntax highlighting · embedded metadata · images · CLI + MCP · minimal app |
-| **V2** | Multiple profiles · template inspection + field mapping screen · profile import/export · PDF (Word, LibreOffice) · review file (comments, tracked changes) · source reuse |
+| **V1** | CommonMark + GFM ⇄ DOCX · GitHub alerts (callouts) · multiple profiles, created from a company template (`inspect`, `profile new`), shared as `.formwork-profile` files (import, export) · template injection (cover page, fields, version table) · version history (`version bump`) · TOC · syntax highlighting · embedded metadata · images · footnotes · `check` lint · CLI + MCP server (8 tools) · app with the Convert screen and profile import |
+| **V2** | App screens for profiles (list, new, mapping, export) and settings · PDF (Word, LibreOffice) · review file (comments, tracked changes) · source reuse |
 | **V3** | Math (LaTeX → native Word equations) · Mermaid diagrams · built-in PDF engine (Typst) |
 
 ## 5. Architecture

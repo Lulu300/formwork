@@ -1,24 +1,140 @@
 # Formwork
 
-Markdown to Office documents that follow your company templates. Local and offline, for people and AI agents.
+Formwork turns Markdown into Word documents that follow your company template, and turns the Word file back into Markdown. It runs on your computer, offline. People use the app, scripts use the CLI, and AI agents use the MCP server.
 
-- Markdown ⇄ DOCX with your Word template: cover page, fields, version table, TOC
-- PDF export (Word, LibreOffice, built-in engine)
-- Desktop app, CLI and MCP server
+Version 1 covers:
 
-Status: early design. See [SPEC.md](SPEC.md) and [docs/PITFALLS.md](docs/PITFALLS.md).
+- Markdown ⇄ DOCX, with cover page, fields, version table and table of contents filled from the Markdown front matter;
+- profiles: one Word template plus its settings, shared as a `.formwork-profile` file;
+- a CLI (`formwork`), an MCP server (`formwork mcp`) and a desktop app (Convert screen).
+
+## Install
+
+**macOS (app and CLI).**
+
+1. Download `Formwork-1.0.0-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
+2. Open it. The package is not signed, so macOS may block it the first time. Then either:
+   - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
+   - run `xattr -d com.apple.quarantine Formwork-1.0.0-macos-universal.pkg` in a terminal, then open the package again.
+3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
+
+**From source (developers).** You need a recent Rust toolchain.
+
+```sh
+cargo install --path crates/cli
+```
+
+This installs the CLI only, in `~/.cargo/bin`. If you have both versions, the first `formwork` on your `PATH` runs; check with `which -a formwork`. To remove the cargo one: `cargo uninstall formwork`.
+
+## Quick start
+
+Write `report.md`:
+
+```markdown
+---
+title: Billing module
+author: Jean Dupont
+date: 2026-10-20
+version: "1.0"
+---
+
+## Scope
+
+Some **bold** text, a list and a table.
+```
+
+**With the CLI**
+
+```sh
+formwork convert report.md        # writes report.docx next to it
+formwork convert report.docx -o back.md
+```
+
+Warnings are printed as `ID: message` and make the exit code `2`. An existing output file needs `--force`.
+
+**With the app.** Open Formwork, drop `report.md` on the window (or choose the file), check the profile and the fields, and click Convert. The result shows the path, with "Open" and "Show in folder". Drop a `.docx` to go back to Markdown.
+
+Both use the built-in `default` profile, a blank A4 template, unless the front matter names another profile.
+
+## Use your company template
+
+1. Look at what Formwork finds in your Word template:
+
+   ```sh
+   formwork inspect template.docx
+   ```
+
+   This prints the proposed `profile.yaml`: the fields found (title, version, date, owner...), where each one goes, and where the body starts.
+2. Create the profile:
+
+   ```sh
+   formwork profile new --from template.docx --id corp --name "Corporate report"
+   formwork profile show corp
+   ```
+
+   Check the fields in the output. To change them, edit the `profile.yaml` inside the exported package (see [the guide](docs/GUIDE.md#profiles)).
+3. Use it in a document with `profile: corp` in the front matter, or with `formwork convert report.md --profile corp`.
+4. Share it with a colleague:
+
+   ```sh
+   formwork profile export corp -o corp.formwork-profile
+   formwork profile import corp.formwork-profile
+   ```
+
+   The second command is for the colleague. In the app, use "Import a profile…".
+
+## Use with an AI agent
+
+The MCP server lets an agent convert files, check Markdown, list and create profiles, and bump versions. It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
+
+**Claude Code**
+
+```sh
+claude mcp add formwork -- /usr/local/bin/formwork mcp
+```
+
+**Claude Desktop.** Add this to `claude_desktop_config.json`, then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "formwork": {
+      "command": "/usr/local/bin/formwork",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+You can then ask: "Write a specification of the billing module and give it to me as a Word document with the `corp` profile." Paths given to the tools must be absolute.
+
+## Uninstall
+
+```sh
+sudo rm -rf /Applications/Formwork.app /usr/local/bin/formwork
+sudo pkgutil --forget io.github.lulu300.formwork
+```
+
+Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
+
+## More
+
+- [docs/GUIDE.md](docs/GUIDE.md): front matter, Markdown features, every command, profiles, warnings, known limits.
+- [CHANGELOG.md](CHANGELOG.md): what each version contains.
+- [SPEC.md](SPEC.md): the full specification. [docs/PITFALLS.md](docs/PITFALLS.md): the conversion traps and the rule for each.
 
 ## Layout
 
 ```
 crates/core/       format-neutral core: profiles, front matter, metadata, images
 crates/docx/       Markdown ⇄ DOCX
-crates/pdf/        PDF engines
+crates/ops/        file operations shared by the CLI, the MCP server and the app
 crates/cli/        `formwork` binary (CLI + MCP server)
+crates/pdf/        empty placeholder for V2
 app/               desktop app (Tauri 2 + SvelteKit)
 profiles/default/  blank template + default profile
 tests/fixtures/    conversion and round-trip fixtures
-docs/              pitfalls and other design notes
+docs/              guide, pitfalls and other design notes
 samples/           private real-world files (git-ignored)
 ```
 

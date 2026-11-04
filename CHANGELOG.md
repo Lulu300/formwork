@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.0] - unreleased
+
+### Added
+
+- Markdown ⇄ DOCX conversion (CommonMark and GitHub-flavored Markdown): headings, lists, task lists with clickable checkboxes, tables, code blocks with syntax colors, quotes, GitHub alerts, links, footnotes, images, page breaks and a table of contents.
+- Profiles: one Word template plus its settings. The built-in `default` profile, profiles created from a company template (`formwork inspect`, `formwork profile new`), and `.formwork-profile` files to share them (`profile export`, `profile import`).
+- Front matter that fills the cover page, the fields and the version table of the template, with per-document options under `formwork:`.
+- Version history: `formwork version bump` raises the version, adds a history entry and updates the date, keeping the layout of the front matter.
+- `formwork check`, which lists the conversion traps in a Markdown file without writing anything. Every warning carries a pitfall ID.
+- Metadata stored in each generated DOCX, so a document edited in Word comes back with its profile and front matter.
+- CLI `formwork` with `--json` output and exit code `2` for warnings.
+- MCP server (`formwork mcp`) with 8 tools and the `formwork://guide` resource, for AI agents.
+- Desktop app with the Convert screen (English and French, light and dark) and profile import.
+- macOS installer for the app and the CLI: one unsigned package for Apple Silicon and Intel Macs, macOS 11 or later.
+- User documentation: README and [docs/GUIDE.md](docs/GUIDE.md).
+
+### Known limitations
+
+- Field values edited in Word are not read back into the front matter.
+- The numbered heading chain is found by built-in heading names only.
+- A template with no body marker and no table of contents gets its whole body replaced.
+- Content controls bound to an external data source lose the binding when filled.
+- Merged cells are not supported.
+- No PDF export, no review file (comments, tracked changes) and no reuse of the original Markdown for unchanged blocks.
+- The app has no Profiles or Settings screen. Engine messages stay in English in the French interface.
+- The macOS package is unsigned.
