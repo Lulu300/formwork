@@ -7,6 +7,7 @@ use formwork_core::Profile;
 use formwork_core::profile::BodyStart;
 use formwork_core::{Error, Output, Warning, message};
 
+mod binding;
 mod checkbox;
 pub(crate) mod convert;
 mod fill;

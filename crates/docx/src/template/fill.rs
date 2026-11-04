@@ -8,6 +8,7 @@ use formwork_core::message::{self, Text};
 use formwork_core::profile::Target;
 use formwork_core::{Error, FrontMatter, Profile, Warning};
 
+use super::binding::Stores;
 use super::xml::{
     Edit, Element, cell_with_text, control_name, is_checkbox, loosen_row_height,
     paragraph_with_text, paragraphs, parse, run_with_text, splice,
@@ -86,9 +87,19 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
             Target::Text { .. } => continue,
             Target::ContentControl(name) => {
                 let style = package.find_style_id("Placeholder Text")?;
-                each_part(package, &parts, |xml| {
-                    fill_control(xml, name, &field.text, style.as_deref())
-                })?
+                let mut stores = Stores::load(package)?;
+                let found = each_part(package, &parts, |xml| {
+                    fill_control(
+                        xml,
+                        name,
+                        &field.text,
+                        style.as_deref(),
+                        &mut stores,
+                        &mut warnings,
+                    )
+                })?;
+                stores.save(package);
+                found
             }
             Target::Property(name) => {
                 props::set_property(package, name, &field.text)?;
@@ -272,12 +283,16 @@ pub(super) fn find_placeholders(text: &str, placeholders: &[&str]) -> Vec<(usize
 }
 
 /// Edits that set the text of every content control tagged or titled `name`.
-/// The placeholder look and any data binding are dropped, so Word shows the value.
+/// The placeholder look is dropped, so Word shows the value. A data binding stays, and
+/// the value goes into its node of `stores` too (TPL-19); a binding that cannot be
+/// written would show the old value again in Word, so it is dropped with a warning.
 fn fill_control(
     xml: &str,
     name: &str,
     value: &str,
     placeholder_style: Option<&str>,
+    stores: &mut Stores,
+    warnings: &mut Vec<Warning>,
 ) -> Result<Vec<Edit>, Error> {
     let root = parse(xml)?;
     let mut edits: Vec<Edit> = Vec::new();
@@ -300,10 +315,21 @@ fn fill_control(
                 .replace("<w:rPr></w:rPr>", ""),
             None => new,
         };
-        for drop in ["w:showingPlcHdr", "w:dataBinding"] {
-            if let Some(e) = pr.child(drop) {
-                edits.push((e.span.clone(), String::new()));
+        if let Some(binding) = pr.child("w:dataBinding") {
+            let written = match (
+                binding.attr(xml, "w:storeItemID"),
+                binding.attr(xml, "w:xpath"),
+            ) {
+                (Some(store), Some(xpath)) => stores.set(&store, &xpath, value),
+                _ => false,
+            };
+            if !written {
+                warnings.push(Warning::new(message::tpl_19_binding_dropped(name)));
+                edits.push((binding.span.clone(), String::new()));
             }
+        }
+        if let Some(e) = pr.child("w:showingPlcHdr") {
+            edits.push((e.span.clone(), String::new()));
         }
         edits.push((content.inner.clone(), new));
     }

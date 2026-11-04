@@ -466,6 +466,10 @@ catalog! {
         en: "the template TOC has an unusual layout; its entries are kept as they are",
         fr: "La table des matières du modèle a une mise en page inhabituelle ; ses entrées restent telles quelles",
     }
+    tpl_19_binding_dropped(name) "TPL-19.binding-dropped" {
+        en: "content control {name} is bound to data that could not be updated; the binding is removed so Word shows the new value",
+        fr: "Le contrôle de contenu {name} est lié à des données qui n’ont pas pu être mises à jour ; la liaison est supprimée pour que Word affiche la nouvelle valeur",
+    }
     tpl_15_style(name) "TPL-15.style" {
         en: "The template has no `{name}` style; the Formwork default is added",
         fr: "Le modèle n’a pas de style `{name}` ; celui de Formwork est ajouté",
