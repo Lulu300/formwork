@@ -1425,10 +1425,12 @@ name = "formwork-core"
 version = "0.1.0"
 dependencies = [
  "indexmap 2.14.2",
+ "regex",
  "serde",
  "serde-saphyr",
  "tempfile",
  "thiserror 2.0.21",
+ "unicode-normalization",
  "zip",
 ]
 
@@ -1437,6 +1439,7 @@ name = "formwork-docx"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "comrak",
  "formwork-core",
  "image",
@@ -1448,7 +1451,6 @@ dependencies = [
  "sha2",
  "syntect",
  "tempfile",
- "time",
  "unicode-normalization",
  "zip",
 ]

@@ -26,6 +26,7 @@ impl TestApp {
         let home = Home::new();
         let app = mock_builder()
             .manage(home.store())
+            .manage(formwork_app_lib::OpenablePaths::default())
             .invoke_handler(formwork_app_lib::handler())
             .build(mock_context(tauri::test::noop_assets()))
             .expect("mock app");
@@ -141,6 +142,27 @@ fn an_existing_output_is_refused_until_forced() {
         (&error["kind"], &error["subject"]),
         (&json!("usage"), &Value::Null)
     );
+}
+
+#[test]
+fn only_the_files_of_the_last_conversion_can_be_opened() {
+    let app = TestApp::new();
+    let stranger = app.home.write("other.txt", "private");
+    for cmd in ["open_path", "reveal_path"] {
+        let error = app
+            .invoke(cmd, json!({ "path": stranger }))
+            .expect_err("before any conversion");
+        assert_eq!(error["kind"], "usage", "{cmd}");
+    }
+
+    let input = app.home.write("spec.md", SPEC);
+    app.convert(json!({ "input": input })).expect("convert");
+    for cmd in ["open_path", "reveal_path"] {
+        let error = app
+            .invoke(cmd, json!({ "path": stranger }))
+            .expect_err("after a conversion");
+        assert_eq!(error["kind"], "usage", "{cmd}");
+    }
 }
 
 #[test]

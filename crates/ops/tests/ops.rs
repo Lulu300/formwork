@@ -337,6 +337,16 @@ fn check_file_reports_pitfalls_and_missing_files() {
 }
 
 #[test]
+fn check_markdown_lints_text_like_check_file() {
+    let ids: Vec<_> = formwork_ops::check_markdown("\n---\ntitle: A\n---\nBody\n")
+        .unwrap()
+        .iter()
+        .map(|w| w.id)
+        .collect();
+    assert_eq!(ids, ["FMT-03"]);
+}
+
+#[test]
 fn inspect_template_proposes_the_placeholders() {
     let home = Home::new();
     let path = home.write("template.docx", template());

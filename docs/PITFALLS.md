@@ -187,7 +187,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| PRF-01 | — | A corrupt or unreadable file in the profile store. | Skip it + warning. The other profiles stay available. |
+| PRF-01 | — | A corrupt or unreadable file in the profile store. | Skip it + warning. The other profiles stay available. A package whose file name differs from its `id` is a corrupt entry too: `load` finds files by id, so `list` skips it. |
 | PRF-02 | → | The profile's `output_name` uses a key with no value in the document (e.g. `{version}` without a version). | Name the output after the input file + warning. |
 
 ## TPL · Templates

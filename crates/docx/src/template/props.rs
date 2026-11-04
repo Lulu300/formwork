@@ -2,10 +2,9 @@
 
 use std::time::SystemTime;
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use formwork_core::{Error, FrontMatter};
 use quick_xml::escape::escape;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
 use crate::package::{Package, REL_BASE, REL_STYLES};
@@ -127,7 +126,7 @@ pub(crate) fn reset_core(
     authors: &str,
     now: SystemTime,
 ) -> Result<(), Error> {
-    let now = w3c_date(now)?;
+    let now = w3c_date(now);
     let created = match fm.date.as_deref().filter(|d| is_iso_date(d)) {
         Some(date) => format!("{date}T00:00:00Z"),
         None => now.clone(),
@@ -157,12 +156,8 @@ fn is_iso_date(text: &str) -> bool {
         })
 }
 
-fn w3c_date(now: SystemTime) -> Result<String, Error> {
-    OffsetDateTime::from(now)
-        .replace_nanosecond(0)
-        .map_err(|e| Error::Docx(e.to_string()))?
-        .format(&Rfc3339)
-        .map_err(|e| Error::Docx(e.to_string()))
+fn w3c_date(now: SystemTime) -> String {
+    DateTime::<Utc>::from(now).to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// Sets (or removes, for `None`) core property elements, creating the part if needed.
