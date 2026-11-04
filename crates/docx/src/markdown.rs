@@ -75,7 +75,7 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
 /// Lints a Markdown body for problems that parsing alone does not report.
 ///
 /// Warning lines are relative to `body`.
-pub fn lint(body: &str) -> Vec<Warning> {
+pub(crate) fn lint(body: &str) -> Vec<Warning> {
     let arena = Arena::new();
     let root = parse_document(&arena, body, &options());
     let mut warnings = Vec::new();

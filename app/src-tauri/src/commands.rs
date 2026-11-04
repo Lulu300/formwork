@@ -2,7 +2,8 @@
 //!
 //! Slow commands run off the main thread (`async`) so the window stays responsive.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use formwork_ops::{ConvertRequest, Converted, Error, Form, Output, Profile, ProfileStore};
 use serde::Serialize;
@@ -61,6 +62,33 @@ impl From<tauri_plugin_opener::Error> for CommandError {
     }
 }
 
+/// The files of the last conversion: the only paths the window may open or reveal, so a
+/// compromised webview cannot launch arbitrary files.
+#[derive(Debug, Default)]
+pub struct OpenablePaths(Mutex<Vec<PathBuf>>);
+
+impl OpenablePaths {
+    /// Replaces the openable files with the input and the outputs of a conversion.
+    fn remember(&self, input: PathBuf, converted: &Converted) {
+        let mut paths = vec![input, converted.output.clone()];
+        paths.extend(converted.images.iter().cloned());
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
+    }
+
+    /// Accepts the path of the last conversion; any other path is a command error.
+    fn check(&self, path: &Path) -> Result<(), CommandError> {
+        let paths = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if paths.iter().any(|known| known == path) {
+            return Ok(());
+        }
+        Err(CommandError {
+            message: format!("{} is not a file of the last conversion", path.display()),
+            kind: ErrorKind::Usage,
+            subject: None,
+        })
+    }
+}
+
 /// The OS language as a BCP 47 tag (`fr-FR`), empty when unknown.
 #[tauri::command]
 pub fn locale() -> String {
@@ -111,19 +139,50 @@ pub fn output_path(
 #[tauri::command(async)]
 pub fn convert(
     store: State<'_, ProfileStore>,
+    openable: State<'_, OpenablePaths>,
     request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
-    Ok(formwork_ops::convert(&store, &request)?)
+    let converted = formwork_ops::convert(&store, &request)?;
+    openable.remember(request.input, &converted.value);
+    Ok(converted)
 }
 
-/// Opens a file with its default app.
+/// Opens a file of the last conversion with its default app.
 #[tauri::command]
-pub fn open_path(path: PathBuf) -> Result<(), CommandError> {
+pub fn open_path(openable: State<'_, OpenablePaths>, path: PathBuf) -> Result<(), CommandError> {
+    openable.check(&path)?;
     Ok(tauri_plugin_opener::open_path(path, None::<&str>)?)
 }
 
-/// Shows a file in the OS file manager.
+/// Shows a file of the last conversion in the OS file manager.
 #[tauri::command]
-pub fn reveal_path(path: PathBuf) -> Result<(), CommandError> {
+pub fn reveal_path(openable: State<'_, OpenablePaths>, path: PathBuf) -> Result<(), CommandError> {
+    openable.check(&path)?;
     Ok(tauri_plugin_opener::reveal_item_in_dir(path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_files_of_the_last_conversion_are_openable() {
+        let openable = OpenablePaths::default();
+        assert!(openable.check(Path::new("/work/a.md")).is_err());
+
+        let converted = |output: &str| Converted {
+            output: output.into(),
+            images: vec!["/work/img/one.png".into()],
+            profile: "default".into(),
+            input_updated: false,
+        };
+        openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
+        for path in ["/work/a.md", "/work/a.docx", "/work/img/one.png"] {
+            assert!(openable.check(Path::new(path)).is_ok(), "{path}");
+        }
+        assert!(openable.check(Path::new("/etc/passwd")).is_err());
+
+        openable.remember("/work/b.md".into(), &converted("/work/b.docx"));
+        assert!(openable.check(Path::new("/work/a.docx")).is_err());
+    }
 }

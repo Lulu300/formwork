@@ -3,17 +3,20 @@
 
 use std::path::{Path, PathBuf};
 
-use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Warning};
+use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
 
-use crate::model::Block;
+pub use crate::emit::emit as emit_markdown;
+pub use crate::markdown::{check, parse as parse_markdown};
+// Public for the default profile generator test, which compares the generated styles.
+pub use crate::write::default_styles;
 
-pub mod emit;
-pub mod markdown;
+pub(crate) mod emit;
+pub(crate) mod markdown;
 pub mod model;
-pub mod package;
-pub mod read;
-pub mod template;
-pub mod write;
+pub(crate) mod package;
+pub(crate) mod read;
+pub(crate) mod template;
+pub(crate) mod write;
 
 /// The files produced by a DOCX → MD conversion. The caller writes them.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,26 +139,4 @@ pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
 /// are empty, for the caller to fill.
 pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     template::inspect::inspect(template)
-}
-
-/// Lower-case ASCII words joined with `-`, without accents, elided articles or stop words
-/// at either end: `Date d'applicabilité` gives `date-applicabilite` (SPEC §10). `inspect`
-/// names field keys this way; it also suits profile ids.
-pub fn slug(text: &str) -> String {
-    template::inspect::slug(text)
-}
-
-/// Lints Markdown against the pitfalls without producing output (`formwork check`).
-pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
-    markdown::check(markdown)
-}
-
-/// Parses a Markdown body, without front matter, into the document model.
-pub fn parse_markdown(body: &str) -> Output<Vec<Block>> {
-    markdown::parse(body)
-}
-
-/// Emits a canonical Markdown body, without front matter, from the document model (SPEC §8).
-pub fn emit_markdown(blocks: &[Block]) -> Output<String> {
-    emit::emit(blocks)
 }
