@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Linux run 1497 (with MSRV) and macOS run 1498 (with app checks) green on 9cf61bb). Results in docs/work/WP-14-results.md: every SPEC §15 target met (app memory measured as physical footprint, the user's choice; LibreOffice 91/91 on Linux CI and on the Mac; 102-page document under 0.1 s each way). V1 release work not started.
+Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Linux run 1497 (with MSRV) and macOS run 1498 (with app checks) green on 9cf61bb). Results in docs/work/WP-14-results.md: every SPEC §15 target met (app memory measured as physical footprint, the user's choice; LibreOffice 91/91 on Linux CI and on the Mac; 102-page document under 0.1 s each way). Phase 5 (V1 release): briefs WP-16 and WP-17 written; user choices: unsigned universal `.pkg` with app and CLI, Forgejo release.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -33,3 +33,5 @@ Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Li
 | FIX-7 | done | merged (verifier PASS round 1) | ACCEPT-3 minor defects (user-approved): readable field keys, minimal front matter edits |
 | WP-14 | done | merged | Verifier PASS round 1: LibreOffice check (91/91 in Linux CI), perf (about 0.1 s each way), app memory (RSS 201 MB, footprint 79 MB), samples check, MSRV and app checks in CI. Local macOS LibreOffice run: 91/91 |
 | WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |
+| WP-16 | ready | — | User docs (README, GUIDE, CHANGELOG, SPEC §4) |
+| WP-17 | ready | — | Version 1.0.0, icon, universal unsigned `.pkg`, package CI job, RELEASE.md |

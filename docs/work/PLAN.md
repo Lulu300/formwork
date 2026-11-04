@@ -31,8 +31,12 @@ Scope: V1 (SPEC §4). One agent builds each work package (WP) in its own worktre
 | 3 | WP-13 | Generated default template and profile | 08 | Sonnet |
 | 4 | WP-14 | V1 validation: LibreOffice, performance, real files, full CI (app, MSRV) | all | Opus |
 | 4 | WP-15 | Internal API cleanup from the phase 3 gate review | all | Sonnet |
+| 5 | WP-16 | User documentation: README, guide, changelog | 14, 15 | Sonnet |
+| 5 | WP-17 | Version 1.0.0, icon, universal macOS `.pkg` (app + CLI), package CI job, release checklist | 14, 15 | Opus |
 
 Phase 4 runs WP-14 and WP-15 in parallel: WP-14 owns CI, scripts and examples, WP-15 owns the crate sources.
+
+Phase 5 runs WP-16 and WP-17 in parallel: WP-16 owns the user docs, WP-17 the version, icon, packaging and CI. The phase gate is the user installing the package on their Mac. Then the coordinator tags `v1.0.0` and publishes the Forgejo release, after the user confirms.
 
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
@@ -118,7 +122,7 @@ Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At m
 
 | Model | Used for |
 |---|---|
-| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, their verifiers, phase gate reviews |
+| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, WP-17, their verifiers, phase gate reviews |
 | Sonnet | All other WPs and their verifiers |
 | Haiku | Boilerplate, first drafts of docs |
 
