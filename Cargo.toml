@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/docx", "crates/pdf", "crates/cli", "app/src-tauri"]
+members = ["crates/core", "crates/docx", "crates/pdf", "crates/ops", "crates/cli", "app/src-tauri"]
 # Plain `cargo build` / `cargo test` skip the desktop app; build it with `npm run tauri` in app/.
-default-members = ["crates/core", "crates/docx", "crates/pdf", "crates/cli"]
+default-members = ["crates/core", "crates/docx", "crates/pdf", "crates/ops", "crates/cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,8 +14,12 @@ license = "MIT OR Apache-2.0"
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-pdf = { path = "crates/pdf" }
+formwork-ops = { path = "crates/ops" }
 base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
 comrak = { version = "0.59", default-features = false }
+directories = "6"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 percent-encoding = "2"
