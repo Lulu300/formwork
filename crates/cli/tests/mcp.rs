@@ -95,6 +95,7 @@ async fn lists_the_tools_with_schemas() {
             "get_profile",
             "inspect_template",
             "list_profiles",
+            "remove_profile",
             "save_profile"
         ]
     );
@@ -511,10 +512,30 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(8),
+        Some(9),
         "{tools}"
     );
 
     drop(stdin);
     child.wait().expect("server exits when stdin closes");
+}
+
+#[tokio::test]
+async fn removes_a_profile() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let removed = ok(&client, "remove_profile", json!({ "id": "corp" })).await;
+    assert_eq!(removed["removed"], "corp");
+    assert_eq!(removed["warnings"], json!([]));
+    let missing = error(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert!(missing.contains("corp"), "{missing}");
+
+    // The installed default goes, the built-in one comes back and stays.
+    ok(&client, "remove_profile", json!({ "id": "default" })).await;
+    let shown = ok(&client, "get_profile", json!({ "id": "default" })).await;
+    assert_eq!(shown["profile"]["name"], "Default");
+    let built_in = error(&client, "remove_profile", json!({ "id": "default" })).await;
+    assert!(built_in.contains("built-in"), "{built_in}");
+    let unknown = error(&client, "remove_profile", json!({ "id": "nope" })).await;
+    assert!(unknown.contains("nope"), "{unknown}");
 }

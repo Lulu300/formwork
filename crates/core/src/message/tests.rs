@@ -129,6 +129,10 @@ fn english_texts_are_unchanged() {
         ),
         (usage_pdf_later(), "PDF export comes in V2"),
         (
+            usage_built_in_profile("default"),
+            "default is the built-in profile and cannot be removed; install a profile with this id to replace it",
+        ),
+        (
             usage_not_openable("/etc/passwd"),
             "/etc/passwd is not a file of the last conversion",
         ),

@@ -401,3 +401,37 @@ fn fixtures_round_trip_through_the_binary() {
         );
     }
 }
+
+#[test]
+fn profile_remove_deletes_a_profile_and_brings_back_the_built_in_default() {
+    let home = Home::new();
+    let removed = formwork(&home, &["profile", "remove", "corp"]);
+    assert_eq!((removed.code, removed.stdout.as_str()), (0, "corp\n"));
+    assert_eq!(formwork(&home, &["profile", "show", "corp"]).code, 1);
+    let unknown = formwork(&home, &["profile", "remove", "corp"]);
+    assert_eq!(unknown.code, 1);
+    assert!(unknown.stderr.contains("corp"), "{}", unknown.stderr);
+
+    // The installed `default` goes; replacing it without `--name` keeps the name.
+    assert_eq!(formwork(&home, &["profile", "remove", "default"]).code, 0);
+    assert_eq!(formwork(&home, &["profile", "show", "default"]).code, 0);
+    let again = formwork(&home, &["profile", "remove", "default"]);
+    assert_eq!(again.code, 1);
+    assert!(again.stderr.contains("built-in"), "{}", again.stderr);
+
+    home.write("Company Report.docx", template());
+    let new = formwork(
+        &home,
+        &[
+            "profile",
+            "new",
+            "--from",
+            "Company Report.docx",
+            "--id",
+            "default",
+            "--json",
+        ],
+    );
+    assert_ne!(new.code, 1, "{}", new.stderr);
+    assert_eq!(new.json()["value"]["name"], "Default");
+}

@@ -180,6 +180,10 @@ catalog! {
         en: "PDF export comes in V2",
         fr: "L’export PDF arrive en V2",
     }
+    usage_built_in_profile(id) "usage.built-in-profile" {
+        en: "{id} is the built-in profile and cannot be removed; install a profile with this id to replace it",
+        fr: "{id} est le profil intégré et ne peut pas être supprimé ; installez un profil avec cet identifiant pour le remplacer",
+    }
     usage_not_openable(path) "usage.not-openable" {
         en: "{path} is not a file of the last conversion",
         fr: "{path} ne fait pas partie de la dernière conversion",
