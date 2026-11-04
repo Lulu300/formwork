@@ -35,7 +35,7 @@ Current phase: **6 — V2 foundations, ready.** V1 released as 1.0.0 on 2026-11-
 | WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |
 | WP-16 | done | merged | Verifier PASS round 1: README (install, quick start, company template, MCP, uninstall), docs/GUIDE.md, CHANGELOG.md (1.0.0 unreleased), SPEC §4 rows. Backlog: a template without `styles.xml` is accepted by `profile new` then fails convert; `profile new --id default` takes the file name as profile name |
 | WP-17 | done | merged | Verifier PASS round 1, plus a CI fix (upload-artifact v3; v4 is unsupported on Forgejo): version 1.0.0 from the workspace only, Formwork icon, `scripts/package-macos.sh` (universal unsigned `.pkg`, ad hoc signed, `._*` AppleDouble entries stripped), dispatch-only `package` job (run 1520 green, artifact kept), docs/RELEASE.md. Icon to approve at the gate. Gate defect fixed by the coordinator (fix/pkg-modes): the CI runner's umask 077 made installed files root-only, so Finder could not open the app; payload modes are now normalized and checked |
-| WP-18 | ready | — | Windows CI job and cross-platform fixes (wave 1) |
-| WP-19 | ready | — | Message catalog, English and French (wave 1) |
+| WP-18 | in progress | wp/18-windows | Windows CI job and cross-platform fixes (wave 1) |
+| WP-19 | in progress | wp/19-messages | Message catalog, English and French (wave 1) |
 | WP-20 | ready | — | Template and profile items (wave 2, after WP-19) |
 | WP-21 | ready | — | Merged cells both ways, OOXML schema check (wave 2, after WP-18 and WP-19) |
