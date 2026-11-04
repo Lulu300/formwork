@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — complete** (WP-10 to WP-13 merged with verifier PASS; Linux run 1436 and macOS run 1441 green on 9b518cc). Phase 4 starts only after the user's approval.
+Current phase: **3 — complete** (WP-10 to WP-13 merged with verifier PASS; wave A: Linux run 1430 and macOS run 1445 green on 412dd6b; wave B: Linux run 1436 and macOS run 1441 green on 9b518cc). Phase 4 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
