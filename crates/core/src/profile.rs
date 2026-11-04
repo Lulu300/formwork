@@ -60,6 +60,9 @@ pub enum BodyStart {
     Marker,
     /// After the template TOC; sample content after it is removed (TPL-09).
     AfterToc,
+    /// At the first `Heading 1` paragraph, by built-in name or profile mapping; sample
+    /// content from there to the end is removed (TPL-09).
+    FirstHeading,
     /// Replaces the whole template body; only styles, headers and footers are kept.
     ReplaceAll,
 }

@@ -518,6 +518,10 @@ catalog! {
         en: "the document has no table of contents for body.start after-toc; its whole body is read",
         fr: "Le document n’a pas de table des matières pour body.start after-toc ; tout son corps est lu",
     }
+    wrd_09_no_heading() "WRD-09.no-heading" {
+        en: "the document has no Heading 1 paragraph for body.start first-heading; its whole body is read",
+        fr: "Le document n’a pas de paragraphe Titre 1 pour body.start first-heading ; tout son corps est lu",
+    }
     wrd_09_no_body() "WRD-09.no-body" {
         en: "the document has no body; its whole body is read",
         fr: "Le document n’a pas de corps ; tout son contenu est lu",

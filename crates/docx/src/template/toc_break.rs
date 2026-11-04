@@ -117,7 +117,7 @@ fn starts_page(
     styles: &Styles,
 ) -> Result<bool, Error> {
     let name = match block {
-        Block::Heading { level, .. } => heading_name(usize::from(*level)),
+        Block::Heading { level, .. } => heading_name(profile, usize::from(*level)),
         Block::Paragraph(_) => profile.style(StyleRole::Body).to_owned(),
         _ => return Ok(false),
     };

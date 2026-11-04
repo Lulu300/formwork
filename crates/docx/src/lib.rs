@@ -73,10 +73,11 @@ pub fn docx_to_markdown(
     let document = package
         .part_str(&part)
         .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+    let h1 = template::start_heading_ids(&package, profile)?;
     let Output {
         value: range,
         mut warnings,
-    } = template::read_range(document, profile.body.start)?;
+    } = template::read_range(document, profile.body.start, &h1)?;
     // Options in the embedded front matter win over the profile, as when writing.
     let front_matter = metadata
         .as_ref()

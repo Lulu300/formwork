@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use formwork_core::Profile;
 use formwork_core::profile::BodyStart;
 use formwork_core::{Error, Output, Warning, message};
 
@@ -20,6 +21,7 @@ pub(crate) mod toc_break;
 mod version_table;
 mod xml;
 
+use crate::package::Package;
 use xml::Element;
 
 /// Hidden bookmark that spans the body Formwork wrote, so DOCX → MD finds it again.
@@ -33,9 +35,25 @@ const BODY_TEXT: &str = "{{body}}";
 /// Byte range of the body elements inside `document_xml` (the main document part).
 ///
 /// The [`BODY_BOOKMARK`] range wins when present. Otherwise `start` decides
-/// (SPEC §6.1, TPL-09). The range never includes the final `w:sectPr`.
-pub fn body_range(document_xml: &str, start: BodyStart) -> Result<Range<usize>, Error> {
-    locate_body(document_xml, start).map(|found| found.value)
+/// (SPEC §6.1, TPL-09). `h1` holds the ids of the `Heading 1` styles, for `first-heading`.
+/// The range never includes the final `w:sectPr`.
+pub fn body_range(
+    document_xml: &str,
+    start: BodyStart,
+    h1: &[String],
+) -> Result<Range<usize>, Error> {
+    locate_body(document_xml, start, h1).map(|found| found.value)
+}
+
+/// Ids of the `Heading 1` styles of `package`, by the profile's mapping or the built-in
+/// name (HDG-02): the paragraphs `body.start: first-heading` looks for.
+pub(crate) fn heading_1_ids(package: &Package, profile: &Profile) -> Result<Vec<String>, Error> {
+    let mut ids = Vec::new();
+    for name in [headings::heading_name(profile, 1), "heading 1".to_owned()] {
+        ids.extend(package.find_style_id(&name)?);
+    }
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The body to read from a document (DOCX → MD): as [`body_range`], but when the body
@@ -44,18 +62,20 @@ pub fn body_range(document_xml: &str, start: BodyStart) -> Result<Range<usize>, 
 pub(crate) fn read_range(
     document_xml: &str,
     start: BodyStart,
+    h1: &[String],
 ) -> Result<Output<Range<usize>>, Error> {
     let mut warnings = Vec::new();
-    let range = match start_range(document_xml, start, &mut warnings)? {
+    let range = match start_range(document_xml, start, h1, &mut warnings)? {
         Some(range) => range,
         None => {
             warnings.push(Warning::new(match start {
                 BodyStart::Marker => message::wrd_09_no_marker(BODY_TAG, BODY_TEXT),
                 BodyStart::AfterToc => message::wrd_09_no_toc(),
+                BodyStart::FirstHeading => message::wrd_09_no_heading(),
                 BodyStart::ReplaceAll => message::wrd_09_no_body(),
             }));
             // Any TPL-09 warning was given by the first pass.
-            start_range(document_xml, BodyStart::ReplaceAll, &mut Vec::new())?
+            start_range(document_xml, BodyStart::ReplaceAll, h1, &mut Vec::new())?
                 .expect("the whole body is always found")
         }
     };
@@ -70,9 +90,10 @@ pub(crate) fn read_range(
 pub(crate) fn locate_body(
     document_xml: &str,
     start: BodyStart,
+    h1: &[String],
 ) -> Result<Output<Range<usize>>, Error> {
     let mut warnings = Vec::new();
-    let range = start_range(document_xml, start, &mut warnings)?
+    let range = start_range(document_xml, start, h1, &mut warnings)?
         .ok_or_else(|| Error::Docx(format!("the template has {}", missing_start(start))))?;
     if document_xml[range.clone()].contains("<w:sectPr") {
         warnings.push(Warning::new(message::brk_03_template_section()));
@@ -90,6 +111,7 @@ fn missing_start(start: BodyStart) -> String {
             "no body marker: a content control tagged {BODY_TAG} or a {BODY_TEXT} paragraph"
         ),
         BodyStart::AfterToc => "no table of contents for body.start after-toc".into(),
+        BodyStart::FirstHeading => "no Heading 1 paragraph for body.start first-heading".into(),
         BodyStart::ReplaceAll => "no body".into(),
     }
 }
@@ -98,6 +120,7 @@ fn missing_start(start: BodyStart) -> String {
 fn start_range(
     document_xml: &str,
     start: BodyStart,
+    h1: &[String],
     warnings: &mut Vec<Warning>,
 ) -> Result<Option<Range<usize>>, Error> {
     let root = xml::parse(document_xml)?;
@@ -123,7 +146,33 @@ fn start_range(
                 .map_or(end, |block| block.span.start);
             from.min(end)..end
         }),
+        BodyStart::FirstHeading => body
+            .children
+            .iter()
+            .find(|block| is_heading_1(block, document_xml, h1))
+            .map(|heading| heading.span.start.min(end)..end),
     })
+}
+
+/// [`heading_1_ids`] when the profile's `body.start` needs them, else none: a package
+/// without styles is fine for the other starts.
+pub(crate) fn start_heading_ids(
+    package: &Package,
+    profile: &Profile,
+) -> Result<Vec<String>, Error> {
+    match profile.body.start {
+        BodyStart::FirstHeading => heading_1_ids(package, profile),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// Whether `block` is a paragraph in one of the `Heading 1` styles `h1`.
+pub(crate) fn is_heading_1(block: &Element, xml: &str, h1: &[String]) -> bool {
+    block.name == "w:p"
+        && block
+            .child("w:pPr")
+            .and_then(|pr| pr.child_val(xml, "w:pStyle"))
+            .is_some_and(|style| h1.contains(&style))
 }
 
 /// The body blocks spanned by the [`BODY_BOOKMARK`], bookmark included. The range is
@@ -173,7 +222,7 @@ mod tests {
     fn tpl_09_after_toc_spans_the_sample_content_to_the_end() {
         let sample = format!("{}{}", paragraph("Titre 1"), paragraph("Texte normal"));
         let xml = document(&format!("{}{TOC}{sample}", paragraph("Cover")));
-        let range = body_range(&xml, BodyStart::AfterToc).unwrap();
+        let range = body_range(&xml, BodyStart::AfterToc, &[]).unwrap();
         assert_eq!(&xml[range], sample);
     }
 
@@ -181,37 +230,40 @@ mod tests {
     fn after_toc_finds_a_toc_field_without_control() {
         let field = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p><w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
         let xml = document(&format!("{field}{}", paragraph("Sample")));
-        let range = body_range(&xml, BodyStart::AfterToc).unwrap();
+        let range = body_range(&xml, BodyStart::AfterToc, &[]).unwrap();
         assert_eq!(&xml[range], paragraph("Sample"));
-        assert!(body_range(&document(&paragraph("x")), BodyStart::AfterToc).is_err());
+        assert!(body_range(&document(&paragraph("x")), BodyStart::AfterToc, &[]).is_err());
     }
 
     #[test]
     fn marker_is_a_tagged_control_or_a_body_paragraph() {
         let control = r#"<w:sdt><w:sdtPr><w:tag w:val="formwork:body"/></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>"#;
         let xml = document(&format!("{}{control}{}", paragraph("a"), paragraph("b")));
-        assert_eq!(&xml[body_range(&xml, BodyStart::Marker).unwrap()], control);
+        assert_eq!(
+            &xml[body_range(&xml, BodyStart::Marker, &[]).unwrap()],
+            control
+        );
         let xml = document(&format!("{}{}", paragraph("a"), paragraph(" {{body}} ")));
-        let range = body_range(&xml, BodyStart::Marker).unwrap();
+        let range = body_range(&xml, BodyStart::Marker, &[]).unwrap();
         assert_eq!(&xml[range], paragraph(" {{body}} "));
-        assert!(body_range(&document(""), BodyStart::Marker).is_err());
+        assert!(body_range(&document(""), BodyStart::Marker, &[]).is_err());
     }
 
     #[test]
     fn wrd_09_a_missing_body_start_reads_the_whole_body() {
         let xml = document(&format!("{}{}", paragraph("a"), paragraph("b")));
         for start in [BodyStart::Marker, BodyStart::AfterToc] {
-            let found = read_range(&xml, start).unwrap();
+            let found = read_range(&xml, start, &[]).unwrap();
             assert_eq!(
                 found.value,
-                body_range(&xml, BodyStart::ReplaceAll).unwrap()
+                body_range(&xml, BodyStart::ReplaceAll, &[]).unwrap()
             );
             assert_eq!(found.warnings.len(), 1);
             assert_eq!(found.warnings[0].id, "WRD-09");
             assert!(!found.warnings[0].message.contains("template"));
         }
         let marked = document(&format!("{}{}", paragraph("a"), paragraph("{{body}}")));
-        let found = read_range(&marked, BodyStart::Marker).unwrap();
+        let found = read_range(&marked, BodyStart::Marker, &[]).unwrap();
         assert_eq!(&marked[found.value], paragraph("{{body}}"));
         assert!(found.warnings.is_empty());
     }
@@ -219,7 +271,7 @@ mod tests {
     #[test]
     fn replace_all_spans_the_whole_body_but_the_section() {
         let xml = document(&paragraph("a"));
-        let range = body_range(&xml, BodyStart::ReplaceAll).unwrap();
+        let range = body_range(&xml, BodyStart::ReplaceAll, &[]).unwrap();
         assert_eq!(&xml[range], paragraph("a"));
     }
 
@@ -230,12 +282,15 @@ mod tests {
             paragraph("generated")
         );
         let xml = document(&format!("{TOC}{body}{}", paragraph("after")));
-        assert_eq!(&xml[body_range(&xml, BodyStart::AfterToc).unwrap()], body);
+        assert_eq!(
+            &xml[body_range(&xml, BodyStart::AfterToc, &[]).unwrap()],
+            body
+        );
         // Word may move the bookmark into the paragraphs it spans.
         let inside = r#"<w:p><w:bookmarkStart w:id="1" w:name="_FormworkBody"/><w:r><w:t>x</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>"#;
         let xml = document(&format!("{}{inside}", paragraph("cover")));
         assert_eq!(
-            &xml[body_range(&xml, BodyStart::ReplaceAll).unwrap()],
+            &xml[body_range(&xml, BodyStart::ReplaceAll, &[]).unwrap()],
             inside
         );
     }
@@ -246,10 +301,10 @@ mod tests {
             r#"<w:p><w:bookmarkEnd w:id="3"/></w:p>{}<w:p><w:bookmarkStart w:id="3" w:name="_FormworkBody"/></w:p>"#,
             paragraph("a")
         ));
-        let found = locate_body(&xml, BodyStart::ReplaceAll).unwrap();
+        let found = locate_body(&xml, BodyStart::ReplaceAll, &[]).unwrap();
         assert_eq!(
             found.value,
-            body_range(&xml, BodyStart::ReplaceAll).unwrap()
+            body_range(&xml, BodyStart::ReplaceAll, &[]).unwrap()
         );
         assert!(found.value.start < found.value.end);
         assert_eq!(found.warnings[0].id, "TPL-09");
@@ -259,12 +314,12 @@ mod tests {
     fn brk_03_a_removed_section_break_warns() {
         let section = r#"<w:p><w:pPr><w:sectPr><w:pgSz/></w:sectPr></w:pPr></w:p>"#;
         let xml = document(&format!("{TOC}{section}{}", paragraph("Sample")));
-        let found = locate_body(&xml, BodyStart::AfterToc).unwrap();
+        let found = locate_body(&xml, BodyStart::AfterToc, &[]).unwrap();
         let ids: Vec<&str> = found.warnings.iter().map(|w| w.id).collect();
         assert_eq!(ids, ["BRK-03"]);
         let xml = document(&format!("{TOC}{}", paragraph("Sample")));
         assert!(
-            locate_body(&xml, BodyStart::AfterToc)
+            locate_body(&xml, BodyStart::AfterToc, &[])
                 .unwrap()
                 .warnings
                 .is_empty()

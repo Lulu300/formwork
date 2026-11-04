@@ -156,7 +156,7 @@ fn hdg_08_deep_headings_continue_the_numbered_chain() {
             bookmark: String::new(),
         })
         .collect();
-    let numbers = heading_numbers(&output, &entries).unwrap();
+    let numbers = heading_numbers(&output, &profile_package(Vec::new()).profile, &entries).unwrap();
     assert_eq!(numbers[4].as_deref(), Some("1.1.1.1.1."));
     assert_eq!(numbers[5].as_deref(), Some("1.1.1.1.1.1."));
 
