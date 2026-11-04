@@ -5,15 +5,14 @@
 //! read and write only the absolute paths they are given.
 
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use formwork_ops::{BumpRequest, ConvertRequest, Error, Output, Profile, profile_store};
+use formwork_ops::{BumpRequest, ConvertRequest, Error, Format, Output, Profile, profile_store};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ServerCapabilities,
-    ServerConfig,
+    CallToolResult, Implementation, ListResourcesResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
+    ResourceContents, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
@@ -112,13 +111,15 @@ struct InspectTemplateArgs {
 struct SaveProfileArgs {
     /// Absolute path of the Word template (.docx or .dotx).
     template: String,
-    /// Profile id. An existing profile with this id is replaced.
+    /// Profile id. An installed profile with this id is replaced only with `force`.
     id: String,
     /// Display name.
     name: String,
     /// A profile as JSON: `body`, `fields`, `version_table`, `styles`, `options`, `output_name`.
     /// Start from the result of `inspect_template`. Default: the inspect proposal.
     mapping: Option<Value>,
+    /// Replace an installed profile with the same id.
+    force: Option<bool>,
 }
 
 /// Arguments of `bump_version`.
@@ -137,23 +138,22 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown file to DOCX with a profile. Returns the DOCX path and the warnings."
+        description = "Convert a Markdown (.md) file to DOCX with a profile. Returns the DOCX path and the warnings."
     )]
     fn convert_markdown(
         &self,
         Parameters(args): Parameters<ConvertMarkdownArgs>,
     ) -> Result<CallToolResult, String> {
-        let request = ConvertRequest {
+        convert(ConvertRequest {
             input: absolute(&args.path)?,
             output: args.output.as_deref().map(absolute).transpose()?,
+            to: Some(Format::Docx),
             profile: args.profile,
             values: args.values.unwrap_or_default().into_iter().collect(),
             allow_missing: args.allow_missing.unwrap_or(false),
             force: args.force.unwrap_or(false),
             ..ConvertRequest::default()
-        };
-        let converted = formwork_ops::convert(&profile_store(), &request).map_err(message)?;
-        Ok(reply(None, converted))
+        })
     }
 
     #[tool(
@@ -163,15 +163,14 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<ConvertDocxArgs>,
     ) -> Result<CallToolResult, String> {
-        let request = ConvertRequest {
+        convert(ConvertRequest {
             input: absolute(&args.path)?,
             output: args.output.as_deref().map(absolute).transpose()?,
+            to: Some(Format::Md),
             profile: args.profile,
             force: args.force.unwrap_or(false),
             ..ConvertRequest::default()
-        };
-        let converted = formwork_ops::convert(&profile_store(), &request).map_err(message)?;
-        Ok(reply(None, converted))
+        })
     }
 
     #[tool(
@@ -225,7 +224,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping. Without a mapping, the inspect proposal is saved. A profile with the same id is replaced."
+        description = "Install a profile from a Word template and a mapping. Without a mapping, the inspect proposal is saved. An installed profile with the same id is replaced only with force."
     )]
     fn save_profile(
         &self,
@@ -233,14 +232,16 @@ impl Formwork {
     ) -> Result<CallToolResult, String> {
         let template = absolute(&args.template)?;
         let store = profile_store();
+        let force = args.force.unwrap_or(false);
         let saved = match args.mapping {
-            None => formwork_ops::new_profile(&store, &template, &args.id, &args.name)
+            None => formwork_ops::new_profile(&store, &template, &args.id, &args.name, force)
                 .map_err(message)?,
             Some(mapping) => plain(
                 formwork_ops::save_profile(
                     &store,
                     &template,
                     mapped_profile(mapping, args.id, args.name)?,
+                    force,
                 )
                 .map_err(message)?,
             ),
@@ -276,6 +277,7 @@ impl ServerHandler for Formwork {
                 .enable_resources()
                 .build(),
         )
+        .with_server_info(Implementation::new("formwork", env!("CARGO_PKG_VERSION")))
         .with_instructions(INSTRUCTIONS)
     }
 
@@ -320,11 +322,24 @@ fn absolute(path: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// The tool error text for an ops error. An existing output file gets a hint.
+/// Runs a conversion. The reply leaves out `input_updated`: the MCP has no write-back.
+fn convert(request: ConvertRequest) -> Result<CallToolResult, String> {
+    let Output { value, warnings } =
+        formwork_ops::convert(&profile_store(), &request).map_err(message)?;
+    let mut value = serde_json::to_value(value).expect("results serialize to JSON");
+    if let Value::Object(fields) = &mut value {
+        fields.remove("input_updated");
+    }
+    Ok(reply(None, Output { value, warnings }))
+}
+
+/// The tool error text for an ops error. A file or profile that exists gets a hint.
 fn message(error: Error) -> String {
     let mut message = error.to_string();
-    if matches!(&error, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists) {
-        message.push_str(" (set force to overwrite)");
+    match error {
+        Error::OutputExists(_) => message.push_str(" (set force to overwrite)"),
+        Error::ProfileExists(_) => message.push_str(" (set force to replace it)"),
+        _ => {}
     }
     message
 }

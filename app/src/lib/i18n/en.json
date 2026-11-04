@@ -13,6 +13,8 @@
   "profile.import": "Import a profile…",
   "profile.filter": "Formwork profile",
   "profile.imported": "Profile “{name}” imported.",
+  "profile.replaceTitle": "Replace the profile?",
+  "profile.replaceQuestion": "A profile with the id “{id}” is already installed.\n\nReplace it?",
   "form.heading": "Document fields",
   "form.empty": "This profile has no fields to fill.",
   "form.required": "required",
@@ -32,6 +34,7 @@
   "output.md": "Markdown (.md)",
   "output.defaultDocx": "In {folder}, named by the profile.",
   "output.defaultMd": "In {folder}, named after the input.",
+  "output.planned": "{name}, in {folder}.",
   "output.change": "Change…",
   "output.reset": "Use the default",
   "convert.button": "Convert",
@@ -42,10 +45,11 @@
   "convert.open": "Open",
   "convert.reveal": "Show in folder",
   "overwrite.title": "Replace the file?",
-  "overwrite.question": "The output already exists:\n{message}\n\nReplace it?",
+  "overwrite.question": "{name} already exists in {folder}.\n\nReplace it?",
   "overwrite.confirm": "Replace",
   "overwrite.cancel": "Cancel",
   "warnings.heading": "Warnings ({count})",
   "warnings.line": "line {line}",
-  "error.prefix": "Error: {message}"
+  "error.prefix": "Error: {message}",
+  "error.usage": "This conversion cannot run as asked: {message}"
 }

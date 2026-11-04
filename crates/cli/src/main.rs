@@ -5,7 +5,6 @@
 
 mod mcp;
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -128,11 +127,17 @@ enum ProfileCommand {
         /// Display name. Default: the template file name.
         #[arg(long)]
         name: Option<String>,
+        /// Replace an installed profile with the same id.
+        #[arg(long)]
+        force: bool,
     },
     /// Install a .formwork-profile file.
     Import {
         /// Profile package.
         file: PathBuf,
+        /// Replace an installed profile with the same id.
+        #[arg(long)]
+        force: bool,
     },
     /// Write an installed profile to a .formwork-profile file.
     Export {
@@ -214,15 +219,20 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     .collect()
             }),
             ProfileCommand::Show { id } => report(json, plain(store.load(&id)?.profile), yaml),
-            ProfileCommand::New { from, id, name } => {
+            ProfileCommand::New {
+                from,
+                id,
+                name,
+                force,
+            } => {
                 let stem = file_stem(&from);
                 let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
                 let name = name.unwrap_or(stem);
-                let created = formwork_ops::new_profile(&store, &from, &id, &name)?;
+                let created = formwork_ops::new_profile(&store, &from, &id, &name, force)?;
                 report(json, created, |p| format!("{}\n", p.id))
             }
-            ProfileCommand::Import { file } => {
-                let profile = formwork_ops::import_profile(&store, &file)?;
+            ProfileCommand::Import { file, force } => {
+                let profile = formwork_ops::import_profile(&store, &file, force)?;
                 report(json, plain(profile), |p| format!("{}\n", p.id))
             }
             ProfileCommand::Export { id, output, force } => {
@@ -243,7 +253,7 @@ impl ConvertArgs {
             Some(To::Docx) => Some(Format::Docx),
             Some(To::Md) => Some(Format::Md),
             Some(To::Pdf) => {
-                return Err(Error::Unsupported("PDF export comes in V2".into()));
+                return Err(Error::Usage("PDF export comes in V2".into()));
             }
         };
         Ok(ConvertRequest {
@@ -283,10 +293,13 @@ fn report<T: Serialize>(
 }
 
 /// Prints an error, as `{"error": …}` with `--json`, and returns exit code `1`.
+/// A file or profile that exists gets a hint.
 fn fail(error: &Error, json: bool) -> ExitCode {
     let mut message = error.to_string();
-    if matches!(error, Error::Io(e) if e.kind() == ErrorKind::AlreadyExists) {
-        message.push_str(" (use --force to overwrite)");
+    match error {
+        Error::OutputExists(_) => message.push_str(" (use --force to overwrite)"),
+        Error::ProfileExists(_) => message.push_str(" (use --force to replace it)"),
+        _ => {}
     }
     if json {
         println!("{}", serde_json::json!({ "error": message }));

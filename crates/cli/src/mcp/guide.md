@@ -6,8 +6,9 @@ Formwork turns Markdown into a Word document that follows a company template, an
 
 1. `list_profiles` and pick the profile whose template fits. `get_profile` shows its fields (`required`, `disabled`, `format`).
 2. Write the Markdown file with a front matter block that fills the required fields.
-3. `check_markdown`, fix the warnings, then `convert_markdown`. Pass `values` for fields you do not want in the file.
-4. All paths must be absolute. Images are read relative to the Markdown file.
+3. `check_markdown`, fix the warnings, then `convert_markdown`. Pass `values` for fields you do not want in the file: they are stored in the DOCX and come back with `convert_docx`.
+4. `convert_markdown` takes a `.md` file and `convert_docx` a `.docx` file. Existing outputs and installed profiles are replaced only with `force`.
+5. All paths must be absolute. Images are read relative to the Markdown file.
 
 ## Supported syntax
 
@@ -57,13 +58,13 @@ formwork:                    # options for this document only
 
 - Reserved keys: `title`, `subtitle`, `author`, `date`, `version`, `status`, `lang`, `profile`, `toc`, `history`, `formwork`. Every other key is custom and is kept.
 - `history` rows: `version`, `date`, `author`, `changes`. Use `bump_version` to add one instead of editing by hand.
-- `formwork:` options: `first_h1` (`title`, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`.
-- A required field with no value stops the conversion and the error lists the missing keys. Give them in the front matter or in `values`.
+- `formwork:` options: `first_h1` (`title` by default, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`.
+- A required field with no value stops the conversion and the error lists the missing keys. Give them in the front matter or in `values`. An optional field with no value is left empty in Word.
 
 ## What to avoid
 
 - **Do not number headings by hand** (`## 1.2 Scope`). The template numbers them (HDG-04).
-- **Do not repeat the title.** A first `# Title` that duplicates the front matter `title` is removed or kept according to `first_h1` (HDG-05). Start the body at `##` when `title` is set.
+- **Do not repeat the title.** With `first_h1: title` (the default), a leading `# Title` becomes the title when the front matter has none, and is removed when it repeats `title`; a different heading stays (HDG-05). Either give `title` and start the body at `##`, or leave `title` out and start with `# Title`.
 - **Do not write your own table of contents.** Use `<!-- toc -->` (FLD-02).
 - **Do not use raw HTML** beyond the tags above. Other blocks keep only their text, with a warning (HTM-01).
 - **Do not nest deeply.** Word allows 9 list levels, and quotes only gain indentation (LST-03, QUO-01). Stop at three levels.

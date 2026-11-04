@@ -483,6 +483,11 @@ impl ProfileStore {
         ProfilePackage::from_bytes(&bytes)
     }
 
+    /// Whether a profile file with this id is installed. The built-in `default` alone is not.
+    pub fn is_installed(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.path_of(id)?.is_file())
+    }
+
     /// Installs or replaces a profile.
     pub fn save(&self, package: &ProfilePackage) -> Result<(), Error> {
         let path = self.path_of(&package.profile.id)?;
@@ -872,6 +877,7 @@ options:
         let built_in = store.load("default").unwrap();
         assert_eq!(built_in.profile, listed[0]);
         assert_eq!(built_in.profile.body.start, BodyStart::Marker);
+        assert!(!store.is_installed("default").unwrap());
 
         let mut installed = package("default");
         installed.profile.name = "Company".into();
@@ -880,6 +886,7 @@ options:
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "Company");
         assert_eq!(store.load("default").unwrap(), installed);
+        assert!(store.is_installed("default").unwrap());
     }
 
     #[test]

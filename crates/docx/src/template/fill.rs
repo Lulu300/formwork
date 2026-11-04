@@ -43,7 +43,11 @@ pub(crate) fn text_parts(package: &Package) -> Result<Vec<String>, Error> {
     Ok(parts)
 }
 
-/// Fills the template held by `package`. Fields with an empty value are left as they are.
+/// Fills the template held by `package`.
+///
+/// An optional field without a value clears its `cc:` or `text:` placeholder (a `text:`
+/// label stays) and leaves `prop:` and `choice:` targets as they are, silently. A required
+/// field without a value (`allow_missing`) keeps its template text, with a warning.
 pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, Error> {
     let mut warnings = Vec::new();
     let parts = text_parts(package)?;
@@ -56,18 +60,26 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
     }
     props::reset_core(package, cx.front_matter, cx.authors, cx.now)?;
     // `text:` fields go first: occurrences are counted on the template text (TPL-02).
+    // An empty field is cleared when optional; a required one keeps its template text.
+    let kept = |f: &ResolvedField| {
+        f.text.is_empty() && cx.profile.fields.get(&f.key).is_some_and(|f| f.required)
+    };
     let (text, others): (Vec<&ResolvedField>, Vec<&ResolvedField>) = cx
         .fields
         .iter()
         .partition(|f| matches!(f.target, Target::Text { .. }));
-    let found = fill_text(package, &parts, &text)?;
+    let found = fill_text(package, &parts, &text, |f| !kept(f))?;
     let mut missing: Vec<&ResolvedField> = text
         .iter()
         .zip(found)
         .filter(|(f, found)| !found && !f.text.is_empty())
         .map(|(f, _)| *f)
         .collect();
-    for field in others.into_iter().filter(|f| !f.text.is_empty()) {
+    let clears = |f: &ResolvedField| !kept(f) && matches!(f.target, Target::ContentControl(_));
+    for field in others
+        .into_iter()
+        .filter(|f| !f.text.is_empty() || clears(f))
+    {
         let found = match &field.target {
             // Filled above.
             Target::Text { .. } => continue,
@@ -106,7 +118,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
                 found || unknown
             }
         };
-        if !found {
+        if !found && !field.text.is_empty() {
             missing.push(field);
         }
     }
@@ -119,11 +131,11 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
             ),
         ));
     }
-    for field in cx.fields.iter().filter(|f| f.text.is_empty()) {
+    for field in cx.fields.iter().filter(|f| kept(f)) {
         warnings.push(Warning::new(
             pitfall(&field.target),
             format!(
-                "field {} has no value; {} keeps its template text",
+                "required field {} has no value; {} keeps its template text",
                 field.key, field.target
             ),
         ));
@@ -191,12 +203,14 @@ fn loosened_rows(xml: &str, edits: &[Edit]) -> Result<Vec<Edit>, Error> {
 
 /// Replaces the placeholders of `text:` fields across runs in body, headers and footers
 /// (TPL-01…TPL-04), in one pass so occurrences keep their template numbers (TPL-02).
-/// Each field takes its `#n` occurrence, or every other match without one; fields with
-/// an empty value leave their text as it is. Returns whether each field found its text.
+/// Each field takes its `#n` occurrence, or every other match without one; only the
+/// fields `fills` accepts replace their text, the others keep it. Returns whether each
+/// field found its text.
 fn fill_text(
     package: &mut Package,
     parts: &[String],
     fields: &[&ResolvedField],
+    fills: impl Fn(&ResolvedField) -> bool,
 ) -> Result<Vec<bool>, Error> {
     let target = |field: &ResolvedField| match &field.target {
         Target::Text {
@@ -230,7 +244,7 @@ fn fill_text(
                             .filter(mine)
                             .find(|&i| targets[i].1.is_none())
                     });
-                if let Some(i) = field.filter(|&i| !fields[i].text.is_empty()) {
+                if let Some(i) = field.filter(|&i| fills(fields[i])) {
                     found[i] = true;
                     replacements.push((at..at + placeholders[k].len(), fields[i].text.clone()));
                 }

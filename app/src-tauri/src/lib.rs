@@ -15,6 +15,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::list_profiles,
         commands::import_profile,
         commands::form,
+        commands::output_path,
         commands::convert,
         commands::open_path,
         commands::reveal_path,

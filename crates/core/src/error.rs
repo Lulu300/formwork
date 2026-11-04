@@ -1,5 +1,7 @@
 //! The error type shared by all Formwork crates.
 
+use std::path::PathBuf;
+
 /// A failure that stops a command. Recoverable problems are [`crate::Warning`]s instead.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -34,4 +36,18 @@ pub enum Error {
     /// The input format is not supported, e.g. a legacy `.doc` file (WRD-10).
     #[error("unsupported input: {0}")]
     Unsupported(String),
+
+    /// An output file already exists and the caller did not ask to replace it (`force`).
+    #[error("{} already exists", .0.display())]
+    OutputExists(PathBuf),
+
+    /// A profile with this id is installed and the caller did not ask to replace it (`force`).
+    #[error("profile {0} is already installed")]
+    ProfileExists(String),
+
+    /// The request cannot run as asked: the output is the input file, the input is already
+    /// in the requested format, the format comes in a later release, or a tool got the
+    /// wrong input type. Nothing was written.
+    #[error("{0}")]
+    Usage(String),
 }

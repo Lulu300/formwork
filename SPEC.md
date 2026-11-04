@@ -38,8 +38,8 @@ All three call the same core library and offer the same features, unless noted o
 
 | | Content |
 |---|---|
-| **V1** | CommonMark + GFM ⇄ DOCX · one profile · template injection (cover page, fields, version table) · TOC · syntax highlighting · embedded metadata · images · CLI + MCP · minimal app |
-| **V2** | Multiple profiles · template inspection + field mapping screen · profile import/export · PDF (Word, LibreOffice) · review file (comments, tracked changes) · GitHub alerts (callouts) · source reuse |
+| **V1** | CommonMark + GFM ⇄ DOCX · GitHub alerts (callouts) · one profile · template injection (cover page, fields, version table) · TOC · syntax highlighting · embedded metadata · images · CLI + MCP · minimal app |
+| **V2** | Multiple profiles · template inspection + field mapping screen · profile import/export · PDF (Word, LibreOffice) · review file (comments, tracked changes) · source reuse |
 | **V3** | Math (LaTeX → native Word equations) · Mermaid diagrams · built-in PDF engine (Typst) |
 
 ## 5. Architecture
@@ -74,6 +74,7 @@ Pandoc is used only in tests, as a reference. It is not shipped.
 ```
 crates/core/         format-neutral: profiles, metadata, front matter, images
 crates/docx/         Markdown ⇄ DOCX
+crates/ops/          file operations shared by the CLI, the MCP server and the app
 crates/pdf/          PDF engines
 crates/cli/          `formwork` binary (CLI + `mcp` subcommand)
 app/                 Tauri + Svelte desktop app
@@ -127,7 +128,7 @@ styles:                      # overrides only; defaults otherwise (see §7)
   table_text: "Texte tableau"
 
 options:
-  first_h1: title            # title | heading | keep   (see PITFALLS HDG-05)
+  first_h1: title            # title | heading | keep; title when unset (see PITFALLS HDG-05)
   strip_heading_numbers: true  # default: on when the template numbers its headings (HDG-04)
   date_format: "dd/MM/yyyy"
   code_theme: "InspiredGitHub"
@@ -147,6 +148,10 @@ Target syntax:
 | `choice:<label>` | Group of checkboxes next to a label. The option matching the value is checked, the others unchecked |
 
 Field keys: `source` reads another front matter key (default: the field key). `format` sets the date format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`). A version is always shown exactly as written. Its `format` (`x.yz`) only shapes the first version, when the document has none yet (`1.00`).
+
+**Empty fields.** An optional field without a value shows nothing: a `cc:` control loses its placeholder text and look, and a `text:` placeholder is removed while its label stays. `prop:` and `choice:` targets keep their template value. No warning. A required field without a value stops the conversion; with `--allow-missing`, it keeps its template text, with a warning (TPL-01, TPL-06).
+
+**First heading** (`first_h1`, HDG-05). Unset means `title`, which takes a leading `# Heading` out of the body only when keeping it would be redundant: without a front matter title, the heading becomes the title; with the same text as the title, it is a duplicate. A different heading stays in the body, without a warning. `heading` keeps the heading in the body and uses it as the title when there is none. `keep` changes nothing.
 
 **Body location** (`body.start`):
 
@@ -200,12 +205,12 @@ Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1
 |---|---|
 | Schema and tool version | Compatibility |
 | Profile id + hash | Pick the right profile on return |
-| Full front matter | Restore keys not visible in the document |
+| Full front matter, as resolved: explicit values and a title taken from the first heading included | Restore keys not visible in the document |
 | Source Markdown + per-block hash | Source reuse, change detection |
 | Image manifest (hash → original path, alt) | Restore image files (§9) |
 | Code block languages, Mermaid/LaTeX sources | Restore what Word cannot show |
 
-If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse.
+If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse. When the profile's body start (marker, TOC) cannot be found, the whole body is read, with a warning (WRD-09).
 
 ### 6.4 Review file (V2)
 
@@ -242,7 +247,7 @@ Please add the SLA figures here.
 | Bullet / ordered / nested lists | Template numbering, one instance per list | `List Bullet`, `List Number` |
 | Task list | Clickable checkbox content control at item start | list styles |
 | Blockquote | Quote | `Quote` |
-| Alert `> [!NOTE]` (V2) | Paragraphs with border and shading, first line is the type label | `Callout Note`… |
+| Alert `> [!NOTE]` | Paragraphs with border and shading, first line is the type label | `Callout Note`… |
 | Table | Table, repeated header row, alignment | template table style |
 | Link / `#anchor` | Hyperlink / internal bookmark | `Hyperlink` |
 | Image | Inline picture | — |
@@ -308,7 +313,7 @@ Rules:
 3. Placeholder text: `{{key}}`, `[Text in brackets]`, `XXX`, `TITRE`/`TITLE`, `x.yz`, `JJ/MM/AAAA`, `MM/AA`, `Prénom NOM`, in body, headers and footers. A name placeholder includes a following `et rôle`, `et fonction`, `et titre`, `and role`, `and title` or `and position`. The key comes from the label on the same line, else the cell on the left. A placeholder that fills its table cell takes the cell above it in the same grid column instead, when that cell has text, does not span the table, and its row has no placeholder (signature columns). A name without a label gets the key `name`
 4. Checkbox groups: `[ ]` / `[X]` or checkbox content controls next to a label
 5. Version table: a header row that looks like version / date / author / changes, in English or French, alone or inside a larger table. Sample rows below it give the row formatting and are removed
-6. Body start: a body marker, else the TOC, else the first heading
+6. Body start: a body marker, else the TOC, else (later) the first heading. Today a template with neither is proposed `replace-all`
 7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
 
 Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
@@ -340,35 +345,35 @@ formwork convert <file> [-o <out>] [--to docx|md] [--profile <id>]
 formwork check <file.md>                      # lint against PITFALLS, no output file
 formwork inspect <template.docx>              # detected fields, as proposed profile.yaml
 formwork version bump <file.md> -m "<changes>" [--major] [--author <name>]
-formwork profile list | show <id> | import <file>
-formwork profile new --from <template> [--id <id>] [--name <name>]
+formwork profile list | show <id> | import <file> [--force]
+formwork profile new --from <template> [--id <id>] [--name <name>] [--force]
 formwork profile export <id> [-o <file>] [--force]
 formwork mcp                                  # start MCP server on stdio
 ```
 
-- `--to` defaults from the input type: `.md` → docx, `.docx` → md. PDF comes in V2: `--to pdf` fails.
+- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. PDF comes in V2: `--to pdf` fails.
 - **Profile.** `--profile`, else the Markdown front matter `profile`, else the profile id embedded in the DOCX, else `default`. A DOCX whose profile is not installed is read with `default` + warning (WRD-09).
 - **Output.** Next to the input by default. A DOCX is named by the profile `output_name` (`{key}` filled from the front matter and `--set`; characters invalid in file names become `_`), else after the input. A pattern key without a value falls back to the input name + warning (PRF-02). Markdown is named after the input.
-- Existing output files require `--force`. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
+- Existing output files require `--force`; the error says so. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
 - `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
-- **Profile store.** Installed profiles live in `$FORMWORK_HOME/profiles` when `FORMWORK_HOME` is set, else in `profiles/` of the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). `profile new` and `profile import` replace a profile with the same id.
+- **Profile store.** Installed profiles live in `$FORMWORK_HOME/profiles` when `FORMWORK_HOME` is set, else in `profiles/` of the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). `profile new` and `profile import` refuse to replace an installed profile with the same id unless `--force` is set. The built-in `default` can always be overridden.
 
 The CLI, the MCP server and the app share one library of file operations (`formwork-ops`), so they pick profiles, name outputs and refuse overwrites the same way.
 
 ## 13. MCP server
 
-`formwork mcp` runs an MCP server on stdio (`rmcp`). Each tool calls `formwork-ops`, like the CLI. Results are JSON (text and structured content) with a `warnings` list of `{id, message, location?}`. Errors are tool errors carrying the ops message.
+`formwork mcp` runs an MCP server on stdio (`rmcp`), named `formwork` with the crate version. Each tool calls `formwork-ops`, like the CLI. Results are JSON (text and structured content) with a `warnings` list of `{id, message, location?}`. Errors are tool errors carrying the ops message; an existing output or profile adds a hint to set `force`.
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `convert_markdown` | `path`, `profile?`, `values?`, `output?`, `allow_missing?`, `force?` | MD → DOCX; returns `output`, `profile`, `input_updated` + warnings (PDF comes in V2) |
-| `convert_docx` | `path`, `profile?`, `output?`, `force?` | DOCX → MD; returns `output`, `images` + warnings |
+| `convert_markdown` | `path`, `profile?`, `values?`, `output?`, `allow_missing?`, `force?` | MD → DOCX of a `.md` file; returns `output`, `profile` + warnings (PDF comes in V2). `values` are embedded in the DOCX, not written to the Markdown |
+| `convert_docx` | `path`, `profile?`, `output?`, `force?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile` + warnings |
 | `check_markdown` | `path` or `markdown` | Lint a file or string, returns warnings |
 | `list_profiles` / `get_profile` | `id` | Profiles and their fields (target, required, disabled, format…) |
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
-| `save_profile` | `template`, `id`, `name`, `mapping?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal |
+| `save_profile` | `template`, `id`, `name`, `mapping?`, `force?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal. An installed profile with the same id is replaced only with `force` |
 | `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` |
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
@@ -387,9 +392,10 @@ Light and dark themes follow the OS. The UI is in English and French and follows
 
 **V1** ships the Convert screen and profile import:
 - **File.** Drop a `.md` or `.docx` on the window, or pick it with a dialog. Other files are refused with a message.
-- **Profile.** The installed profiles and `default`, preselected like the CLI (§12). A Word input can keep the profile embedded in the file. "Import a profile…" installs a `.formwork-profile` file.
+- **Profile.** The installed profiles and `default`, preselected like the CLI (§12). A Word input can keep the profile embedded in the file. "Import a profile…" installs a `.formwork-profile` file, and asks before replacing an installed profile.
 - **Fields** (Markdown input). The profile fields, prefilled from the front matter. Convert stays disabled while a required field is empty, unless the user allows missing fields. The values are written back to the front matter (toggle, on by default).
-- **Output.** DOCX for Markdown, Markdown for DOCX, next to the input by default (§12), or a path picked with a save dialog. An existing file is replaced only after the user confirms.
+- **Output.** DOCX for Markdown, Markdown for DOCX, next to the input by default (§12), or a path picked with a save dialog. The window shows the exact file name the conversion will write, and the save dialog starts from it. An existing file is replaced only after the user confirms.
+- **Errors.** An existing output or profile, and a request that cannot run, are explained in the UI language. Engine messages and warnings stay in English with their ID.
 - **Result.** The output path with "Open" and "Show in folder", and the warnings as `ID: message`.
 
 The Profiles and Settings screens, and PDF, come in V2.

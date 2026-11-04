@@ -7,7 +7,7 @@ use std::path::Path;
 
 use common::{Fixture, check_fixtures};
 use formwork_core::ProfilePackage;
-use formwork_core::profile::BodyStart;
+use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_docx::{docx_to_markdown, markdown_to_docx, parse_markdown};
 
 /// Fixtures whose model is expected to change, each with the pitfall rule that says so.
@@ -195,8 +195,11 @@ fn round_trip(fixture: &Fixture, package: &ProfilePackage) -> Result<(), String>
 
 /// A profile whose generated body replaces the whole body of a minimal template.
 fn profile_package() -> ProfilePackage {
+    let mut profile = common::profile("round-trip", "Round trip", BodyStart::ReplaceAll);
+    // A leading `# Title` would move to the front matter title (HDG-05): keep bodies whole.
+    profile.options.first_h1 = Some(FirstH1::Keep);
     ProfilePackage {
-        profile: common::profile("round-trip", "Round trip", BodyStart::ReplaceAll),
+        profile,
         template: common::minimal_docx("<w:p/>"),
     }
 }

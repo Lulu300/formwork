@@ -3,14 +3,14 @@
 mod common;
 
 use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 
-use common::{CORP, Home, pixel_png, template};
-use formwork_core::profile::Target;
+use common::{CORP, Home, pixel_png, plain_docx, template};
+use formwork_core::profile::{ProfileStore, Target};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
-    convert, export_profile, form, import_profile, inspect_template, new_profile, save_profile,
+    convert, export_profile, form, import_profile, inspect_template, new_profile, output_path,
+    save_profile,
 };
 
 fn request(input: &Path) -> ConvertRequest {
@@ -31,11 +31,15 @@ fn ids(output: &Output<Converted>) -> Vec<&str> {
 
 fn already_exists(result: Result<impl std::fmt::Debug, Error>, path: &Path) {
     match result {
-        Err(Error::Io(e)) => {
-            assert_eq!(e.kind(), ErrorKind::AlreadyExists);
-            assert!(e.to_string().contains(&path.display().to_string()), "{e}");
-        }
-        other => panic!("expected AlreadyExists, got {other:?}"),
+        Err(Error::OutputExists(existing)) => assert_eq!(existing, path),
+        other => panic!("expected OutputExists, got {other:?}"),
+    }
+}
+
+fn usage(result: Result<impl std::fmt::Debug, Error>, needle: &str) {
+    match result {
+        Err(Error::Usage(message)) => assert!(message.contains(needle), "{message}"),
+        other => panic!("expected Usage, got {other:?}"),
     }
 }
 
@@ -226,10 +230,7 @@ fn the_input_is_never_an_output_even_with_force() {
         same.output = Some(output);
         same.force = true;
         same.to = Some(Format::Docx);
-        match convert(&home.store(), &same) {
-            Err(Error::Unsupported(message)) => assert!(message.contains("same.md"), "{message}"),
-            other => panic!("expected Unsupported, got {other:?}"),
-        }
+        usage(convert(&home.store(), &same), "same.md is the input file");
     }
     assert_eq!(fs::read_to_string(&input).unwrap(), original);
 
@@ -238,10 +239,7 @@ fn the_input_is_never_an_output_even_with_force() {
     same.output = Some(docx.clone());
     same.force = true;
     same.to = Some(Format::Md);
-    assert!(matches!(
-        convert(&home.store(), &same),
-        Err(Error::Unsupported(_))
-    ));
+    usage(convert(&home.store(), &same), "is the input file");
     assert_eq!(fs::read(&docx).unwrap(), template());
 }
 
@@ -280,10 +278,12 @@ fn unsupported_inputs_and_directions_fail() {
     let input = home.write("doc.md", "Body\n");
     let mut same = request(&input);
     same.to = Some(Format::Md);
-    assert!(matches!(
-        convert(&home.store(), &same),
-        Err(Error::Unsupported(_))
-    ));
+    usage(convert(&home.store(), &same), "doc.md is already Markdown");
+    usage(output_path(&home.store(), &same), "already Markdown");
+    let docx = home.write("doc.docx", template());
+    let mut same = request(&docx);
+    same.to = Some(Format::Docx);
+    usage(convert(&home.store(), &same), "is already a Word document");
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn bump_version_rewrites_the_front_matter_only() {
 fn profiles_are_created_exported_and_imported() {
     let home = Home::new();
     let template_path = home.write("Company Template.docx", template());
-    let created = new_profile(&home.store(), &template_path, "company", "Company").unwrap();
+    let created = new_profile(&home.store(), &template_path, "company", "Company", false).unwrap();
     assert_eq!(created.value.id, "company");
     assert_eq!(created.value.template, "template.docx");
     assert_eq!(home.store().load("company").unwrap().profile, created.value);
@@ -417,7 +417,7 @@ fn profiles_are_created_exported_and_imported() {
     let mut edited = created.value.clone();
     edited.name = "Edited".into();
     let dotx = home.write("company.dotx", template());
-    let saved = save_profile(&home.store(), &dotx, edited).unwrap();
+    let saved = save_profile(&home.store(), &dotx, edited, true).unwrap();
     assert_eq!(saved.template, "template.dotx");
     assert_eq!(home.store().load("company").unwrap().profile.name, "Edited");
 
@@ -431,13 +431,121 @@ fn profiles_are_created_exported_and_imported() {
     ));
 
     let other = Home::new();
-    let imported = import_profile(&other.store(), &out).unwrap();
+    let imported = import_profile(&other.store(), &out, false).unwrap();
     assert_eq!(imported, saved);
     assert_eq!(other.store().load("company").unwrap().profile, saved);
 
     let junk = home.write("junk.formwork-profile", "not a zip");
     assert!(matches!(
-        import_profile(&home.store(), &junk),
+        import_profile(&home.store(), &junk, false),
         Err(Error::Profile(_))
     ));
+}
+
+#[test]
+fn installed_profiles_are_replaced_only_with_force() {
+    let home = Home::new();
+    let template_path = home.write("template.docx", template());
+    let store = home.store();
+    let exists = |result: Result<_, Error>| {
+        assert!(
+            matches!(&result, Err(Error::ProfileExists(id)) if id == CORP),
+            "{result:?}"
+        );
+    };
+    exists(new_profile(&store, &template_path, CORP, "New", false).map(|_| ()));
+    let corp = store.load(CORP).unwrap().profile;
+    exists(save_profile(&store, &template_path, corp.clone(), false).map(|_| ()));
+    let out = home.work().join("corp.formwork-profile");
+    export_profile(&store, CORP, &out, false).unwrap();
+    exists(import_profile(&store, &out, false).map(|_| ()));
+    assert_eq!(store.load(CORP).unwrap().profile.name, "Corporate");
+
+    new_profile(&store, &template_path, CORP, "New", true).unwrap();
+    assert_eq!(store.load(CORP).unwrap().profile.name, "New");
+    import_profile(&store, &out, true).unwrap();
+    assert_eq!(store.load(CORP).unwrap().profile.name, "Corporate");
+
+    // The built-in default is not installed: a first `default` needs no force.
+    let fresh = ProfileStore::new(home.root().join("fresh"));
+    new_profile(&fresh, &template_path, "default", "Mine", false).unwrap();
+    assert_eq!(fresh.load("default").unwrap().profile.name, "Mine");
+}
+
+#[test]
+fn wrd_09_a_plain_docx_converts_with_the_built_in_default() {
+    let home = Home::new();
+    let input = home.write("plain.docx", plain_docx());
+    // An empty store: the built-in default, whose body start is a marker.
+    let store = ProfileStore::new(home.root().join("empty"));
+    let out = convert(&store, &request(&input)).unwrap();
+    assert_eq!(out.value.profile, "default");
+    let markdown = fs::read_to_string(&out.value.output).unwrap();
+    assert_eq!(markdown, "Plain text.\n");
+    let wrd_09: Vec<_> = out.warnings.iter().filter(|w| w.id == "WRD-09").collect();
+    assert_eq!(wrd_09.len(), 1, "{:?}", out.warnings);
+    assert!(
+        !wrd_09[0].message.contains("template"),
+        "{}",
+        wrd_09[0].message
+    );
+}
+
+#[test]
+fn explicit_values_and_the_first_heading_come_back_from_the_docx() {
+    let home = Home::new();
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Old\nversion: \"1.0\"\nprofile: corp\n---\n\nBody\n",
+    );
+    let mut there = request(&input);
+    there.values.insert("title".into(), "New".into());
+    there.values.insert("client".into(), "ACME".into());
+    let docx = converted(&home, &there).value.output;
+    // Without `write_back`, the input keeps its values.
+    assert!(fs::read_to_string(&input).unwrap().contains("title: Old"));
+    let back = converted(&home, &request(&docx)).value.output;
+    let markdown = fs::read_to_string(back).unwrap();
+    assert!(markdown.starts_with("---\ntitle: New\n"), "{markdown}");
+    assert!(markdown.contains("client: ACME\n"), "{markdown}");
+
+    // `first_h1` unset means `title`: the heading becomes the title, and comes back as it.
+    let input = home.write(
+        "heading.md",
+        "---\nprofile: corp\n---\n# From heading\n\nBody\n",
+    );
+    let mut there = request(&input);
+    there.output = Some(home.work().join("from-heading.docx"));
+    let docx = converted(&home, &there).value.output;
+    let back = converted(&home, &request(&docx)).value.output;
+    let markdown = fs::read_to_string(back).unwrap();
+    assert!(
+        markdown.starts_with("---\ntitle: From heading\n"),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("# From heading"), "{markdown}");
+}
+
+#[test]
+fn output_path_is_the_path_convert_writes() {
+    let home = Home::new();
+    let input = home.write("spec.md", "---\ntitle: Spec\nprofile: corp\n---\nBody\n");
+    let mut there = request(&input);
+    there.values.insert("version".into(), "2.0".into());
+    let planned = output_path(&home.store(), &there).unwrap();
+    assert_eq!(planned, home.work().join("Spec-V2.0.docx"));
+    assert!(!planned.exists());
+    assert_eq!(converted(&home, &there).value.output, planned);
+
+    let back = request(&planned);
+    let planned = output_path(&home.store(), &back).unwrap();
+    assert_eq!(planned, home.work().join("Spec-V2.0.md"));
+    assert_eq!(converted(&home, &back).value.output, planned);
+
+    let mut chosen = request(&input);
+    chosen.output = Some(home.work().join("chosen.docx"));
+    assert_eq!(
+        output_path(&home.store(), &chosen).unwrap(),
+        home.work().join("chosen.docx")
+    );
 }

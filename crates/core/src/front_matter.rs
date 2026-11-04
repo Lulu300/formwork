@@ -391,6 +391,33 @@ impl FrontMatter {
         Ok(())
     }
 
+    /// Applies explicit values (`--set`, app form, MCP argument), which win over the front
+    /// matter (SPEC §6.2). A value keyed by a profile field sets the key the field reads
+    /// (its `source`); any other key is set as written, e.g. a custom key.
+    ///
+    /// Empty values and values equal to the current text are skipped, so an unchanged
+    /// author list stays a list. Returns whether anything changed.
+    pub fn apply_values(
+        &mut self,
+        profile: &Profile,
+        values: &[(String, String)],
+    ) -> Result<bool, Error> {
+        let mut changed = false;
+        for (key, value) in values {
+            let key = profile
+                .fields
+                .get(key)
+                .and_then(|field| field.source.as_deref())
+                .unwrap_or(key);
+            if value.trim().is_empty() || self.text(key, profile).as_deref() == Some(value) {
+                continue;
+            }
+            self.set(key, value)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
     /// The text a profile field reads from `key`, or `None` when it is empty.
     ///
     /// Lists are joined with the author separator of the document, else of the profile (FMT-06).
@@ -1092,6 +1119,36 @@ mod tests {
         let custom: Vec<_> = fm.custom.iter().map(|(key, _)| key.as_str()).collect();
         assert_eq!(custom, ["client", "team", "site"]);
         assert_eq!(fm.custom[0].1, Value::Scalar("New".into()));
+    }
+
+    #[test]
+    fn apply_values_follows_the_field_source_and_sets_custom_keys() {
+        let profile = profile(vec![
+            (
+                "issued",
+                field("Issued", |f| f.source = Some("date".into())),
+            ),
+            ("title", field("Title", |_| {})),
+        ]);
+        let mut fm = parsed("---\ntitle: Old\nauthor: [A, B]\n---\n").value.0;
+        let values: Vec<(String, String)> = [
+            ("issued", "2026-11-04"),
+            ("title", "New"),
+            ("client", "ACME"),
+            ("author", "A, B"),
+            ("subtitle", " "),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert!(fm.apply_values(&profile, &values).unwrap());
+        assert_eq!(fm.date.as_deref(), Some("2026-11-04"));
+        assert_eq!(fm.title.as_deref(), Some("New"));
+        assert_eq!(fm.custom, [("client".to_string(), text("ACME"))]);
+        // Unchanged and empty values are skipped: the list stays a list.
+        assert_eq!(fm.author, ["A", "B"]);
+        assert_eq!(fm.subtitle, None);
+        assert!(!fm.apply_values(&profile, &values).unwrap());
     }
 
     #[test]

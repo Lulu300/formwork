@@ -107,7 +107,7 @@ fn form_is_prefilled_and_a_missing_required_field_stops_the_conversion() {
         .expect_err("missing title");
     assert_eq!(
         error,
-        json!({ "message": "missing required fields: title", "already_exists": false })
+        json!({ "message": "missing required fields: title", "kind": "other", "subject": null })
     );
 
     let done = app
@@ -127,13 +127,33 @@ fn an_existing_output_is_refused_until_forced() {
     let error = app
         .convert(json!({ "input": input }))
         .expect_err("output exists");
-    assert_eq!(error["already_exists"], true);
+    assert_eq!(error["kind"], "output_exists");
     let output = app.home.work().join("Spec-V1.2.docx");
-    let message = error["message"].as_str().expect("message");
-    assert!(message.contains(&output.display().to_string()), "{message}");
+    assert_eq!(error["subject"], json!(output));
 
     app.convert(json!({ "input": input, "force": true }))
         .expect("forced");
+
+    let error = app
+        .convert(json!({ "input": input, "output": input, "force": true }))
+        .expect_err("output is the input");
+    assert_eq!(
+        (&error["kind"], &error["subject"]),
+        (&json!("usage"), &Value::Null)
+    );
+}
+
+#[test]
+fn the_output_path_is_known_before_converting() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let request = json!({ "input": input, "values": { "version": "2.0" } });
+    let planned = app
+        .invoke("output_path", json!({ "request": request }))
+        .expect("output path");
+    assert_eq!(planned, json!(app.home.work().join("Spec-V2.0.docx")));
+    let done = app.convert(request).expect("convert");
+    assert_eq!(done["value"]["output"], planned);
 }
 
 #[test]
@@ -166,4 +186,14 @@ fn an_imported_profile_is_listed() {
         .map(|p| p["id"].as_str())
         .collect();
     assert_eq!(ids, [Some("acme"), Some(CORP), Some("default")]);
+
+    let error = app
+        .invoke("import_profile", json!({ "file": file }))
+        .expect_err("already installed");
+    assert_eq!(
+        (&error["kind"], &error["subject"]),
+        (&json!("profile_exists"), &json!("acme"))
+    );
+    app.invoke("import_profile", json!({ "file": file, "force": true }))
+        .expect("replaced");
 }

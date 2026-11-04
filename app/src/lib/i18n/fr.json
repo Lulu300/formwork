@@ -13,6 +13,8 @@
   "profile.import": "Importer un profil…",
   "profile.filter": "Profil Formwork",
   "profile.imported": "Profil « {name} » importé.",
+  "profile.replaceTitle": "Remplacer le profil ?",
+  "profile.replaceQuestion": "Un profil avec l’identifiant « {id} » est déjà installé.\n\nLe remplacer ?",
   "form.heading": "Champs du document",
   "form.empty": "Ce profil n’a aucun champ à remplir.",
   "form.required": "obligatoire",
@@ -32,6 +34,7 @@
   "output.md": "Markdown (.md)",
   "output.defaultDocx": "Dans {folder}, nommé selon le profil.",
   "output.defaultMd": "Dans {folder}, nommé d’après le fichier d’entrée.",
+  "output.planned": "{name}, dans {folder}.",
   "output.change": "Modifier…",
   "output.reset": "Revenir au choix par défaut",
   "convert.button": "Convertir",
@@ -42,10 +45,11 @@
   "convert.open": "Ouvrir",
   "convert.reveal": "Afficher dans le dossier",
   "overwrite.title": "Remplacer le fichier ?",
-  "overwrite.question": "Le fichier de sortie existe déjà :\n{message}\n\nLe remplacer ?",
+  "overwrite.question": "{name} existe déjà dans {folder}.\n\nLe remplacer ?",
   "overwrite.confirm": "Remplacer",
   "overwrite.cancel": "Annuler",
   "warnings.heading": "Avertissements ({count})",
   "warnings.line": "ligne {line}",
-  "error.prefix": "Erreur : {message}"
+  "error.prefix": "Erreur : {message}",
+  "error.usage": "Cette conversion est impossible telle quelle : {message}"
 }

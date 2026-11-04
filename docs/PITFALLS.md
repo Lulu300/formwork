@@ -44,7 +44,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | HDG-02 | ← | Style IDs are localized (French Word: `Titre1`). | Match styles by built-in `w:name` (`heading 1`) or profile mapping, never by style ID alone. |
 | HDG-03 | ← | "Fake" headings: bold, bigger Normal text. | Stays a paragraph (bold kept). Not guessed. |
 | HDG-04 | → | Manual numbers ("1.2 Scope") plus template auto-numbering give "1.2 1.2 Scope". | Profile option `strip_heading_numbers`. Unset, it is on when the output has a numbered heading chain (HDG-08), off otherwise. |
-| HDG-05 | → | Agents start with `# Title` while front matter also has `title`. | Profile option `first_h1`: `title` (remove from body, use as title if missing), `heading`, `keep`. |
+| HDG-05 | → | Agents start with `# Title` while front matter also has `title`. | Option `first_h1`, `title` when unset. `title`: a leading `# Heading` leaves the body when it is not redundant to keep it: without a front matter title it becomes the title; with the same text as the title it is a duplicate. A different heading stays, silently. `heading`: the heading stays, and is the title when there is none. `keep`: no change. |
 | HDG-06 | ⇄ | Setext headings. A paragraph followed by `---` is an H2, not a rule. | Read setext. Emit ATX only. Always put a blank line before `---`. |
 | HDG-07 | ← | A heading that ends with `#`. | Escape the trailing `#`. |
 | HDG-08 | → | The template numbers `Heading 1`…`k` only. Deeper headings keep Word's leftover look, unnumbered. | Numbered heading chain: `Heading 1`…`k` numbered from one `numId` at levels 0…k−1, after style learning. A body heading N > k gets in the output the base style, paragraph and run properties of `Heading k`, `outlineLvl` N−1, level N−1 of the list when it exists and is not `none` (else `numId` 0), and the left indent of `Heading k` plus its step from `Heading k−1` per extra level. Missing styles are added. One warning per level, at conversion and in `inspect`. |
@@ -163,7 +163,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | WRD-06 | ← | Hidden text. | Formwork markers (HTML comments) restored. Other hidden text dropped + warning. |
 | WRD-07 | ← | Pasted content with foreign styles ("Normal (Web)", styles from other documents). | Treated as a normal paragraph. |
 | WRD-08 | ← | Embedded objects (Excel, OLE). | Fallback image, else dropped + warning. |
-| WRD-09 | ← | Files saved by LibreOffice or Google Docs lose the custom XML part. | Plain mode (SPEC §6.3). |
+| WRD-09 | ← | Files saved by LibreOffice or Google Docs lose the custom XML part. Plain Word files never had it. | Plain mode (SPEC §6.3). A body start (marker, TOC) that cannot be found means the whole body is read, with a warning. A profile id embedded in the file that is not installed means the default profile, with a warning. |
 | WRD-10 | ← | `.doc`, `.docm`, `.dotx`. | `.doc`: not supported. `.docm`: read, macros ignored. `.dotx`: accepted as a template. |
 
 ## FLD · Fields and TOC
@@ -194,7 +194,7 @@ Found in a real company template (`samples/`).
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| TPL-01 | → | Fields are plain placeholder text, not content controls (`TITRE`, `x.yz`, `JJ/MM/AAAA`). | `text:` targets. Match across runs, since Word may split a placeholder into several runs. |
+| TPL-01 | → | Fields are plain placeholder text, not content controls (`TITRE`, `x.yz`, `JJ/MM/AAAA`). | `text:` targets. Match across runs, since Word may split a placeholder into several runs. An optional field without a value removes its placeholder (a label stays), silently. |
 | TPL-02 | → | The same placeholder appears twice (`Prénom NOM et rôle` for owner and approver). | Occurrence index: `text:…#1`, `#2`. |
 | TPL-03 | → | Placeholder inside a label (`Version : x.yz`). | Replace only the placeholder, keep the label and its formatting. |
 | TPL-04 | → | Placeholders in headers and footers (`XX juin 2026`). | Search headers and footers too. |
