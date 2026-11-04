@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **2 — fix packs complete** (FIX-1, FIX-2 and FIX-3 merged with verifier PASS; FIX-3: Linux run 1397 and macOS run 1398 green on ca6f36c; demo regenerated for the user's review). Phase 3 starts only after the user's approval.
+Current phase: **2 — fix packs complete** (FIX-1 to FIX-4 merged with verifier PASS; FIX-4: Linux run 1412 and macOS run 1413 green on a4d3676; demo regenerated for the user's review). Phase 3 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -22,5 +22,6 @@ Current phase: **2 — fix packs complete** (FIX-1, FIX-2 and FIX-3 merged with 
 | FIX-1 | done | merged | Verifier PASS round 2. Also: front-matter options now reach the writer; no numbering learned into the default style (`strip_heading_numbers` default done in FIX-3) |
 | FIX-2 | done | merged | Verifier PASS round 6 (rounds 3–6 approved by the user; rounds 5–6 fixed by the coordinator): clickable task boxes, lists inside quotes, `thematic_break` option, read levels and indents bounded |
 | FIX-3 | done | merged | Verifier PASS round 2: deep headings extend the numbered heading chain (HDG-08), lighter default code styles, `strip_heading_numbers` on by default with a chain. Backlog: chain found by built-in heading names only (profile style mappings not followed) |
+| FIX-4 | done | merged | Verifier PASS round 2: body starts on a new page after the TOC (TPL-18, option `page_break_after_toc`, on by default; no double break). Note: an explicit `<!-- pagebreak -->` right after a TOC reads back as the added break (output equivalent) |
 | WP-10 – WP-13 | todo | — | |
 | WP-14 | todo | — | |
