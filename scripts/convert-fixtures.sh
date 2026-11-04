@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Writes the documents the DOCX validity checks open (SPEC §15): every fixture in
+# tests/fixtures/, converted with the built-in default profile (release CLI, throwaway
+# FORMWORK_HOME), plus the synthetic test templates and the documents made from them.
+#
+# Usage: scripts/convert-fixtures.sh <folder>
+# Writes `<name>.docx` files into <folder>. A conversion that fails is named on stderr
+# (`FAIL <name>: …`), and the script then exits with 1.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+folder=${1:?usage: scripts/convert-fixtures.sh <folder>}
+mkdir -p "$folder"
+FORMWORK_HOME=$(mktemp -d)
+export FORMWORK_HOME
+trap 'rm -rf "$FORMWORK_HOME"' EXIT
+
+echo "Building the release CLI and the templates example..."
+cargo build --quiet --release -p formwork --manifest-path "$root/Cargo.toml"
+formwork="$root/target/release/formwork"
+cargo run --quiet -p formwork-ops --example templates --manifest-path "$root/Cargo.toml" -- "$folder"
+
+failures=0
+for input in "$root"/tests/fixtures/*/*/input.md; do
+    name=$(basename "$(dirname "$input")")
+    status=0
+    # Fixtures have no front matter; the default profile requires a title.
+    "$formwork" convert "$input" -o "$folder/$name.docx" --set "title=$name" >/dev/null 2>&1 || status=$?
+    # Exit 2 is a conversion with warnings, which fixtures are written to trigger.
+    if [[ $status -ne 0 && $status -ne 2 ]]; then
+        echo "FAIL $name: formwork convert exited with $status" >&2
+        failures=$((failures + 1))
+    fi
+done
+[[ $failures -eq 0 ]]

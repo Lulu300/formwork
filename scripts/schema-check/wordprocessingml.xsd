@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The schema scripts/schema-check.sh validates against: the XML namespace attributes
+  (xml.xsd), then WordprocessingML (wml.xsd of ECMA-376 Part 4) and what it imports.
+  The script copies it next to the downloaded schemas.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    targetNamespace="urn:formwork:schema-check">
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
+  <xs:import namespace="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+      schemaLocation="wml.xsd"/>
+</xs:schema>

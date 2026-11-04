@@ -1,5 +1,5 @@
-# Linux: fmt, clippy, tests, the speed target and the LibreOffice check on every push and
-# pull request, plus a build with the minimum Rust version.
+# Linux: fmt, clippy, tests, the speed target, the LibreOffice check and the schema check on
+# every push and pull request, plus a build with the minimum Rust version.
 # macOS: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the user's Mac (started on demand).
 name: CI
@@ -51,13 +51,18 @@ jobs:
       # SPEC §15: a 100-page document converts in under 2 s.
       - name: Performance
         run: cargo run --release -p formwork-ops --example perf
-      - name: Install LibreOffice
+      # xmllint, xsltproc and unzip are for the schema check.
+      - name: Install LibreOffice and the XML tools
         run: |
           sudo=$([ "$(id -u)" -eq 0 ] || echo sudo)
           $sudo apt-get update -q
-          $sudo apt-get install -y -q --no-install-recommends libreoffice-writer-nogui
+          $sudo apt-get install -y -q --no-install-recommends libreoffice-writer-nogui \
+            libxml2-utils xsltproc unzip
       - name: LibreOffice check
         run: scripts/libreoffice-check.sh
+      # SPEC §15: the XML parts against the ECMA-376 Transitional schemas.
+      - name: Schema check
+        run: scripts/schema-check.sh
 
   msrv:
     if: github.event_name != 'workflow_dispatch'
