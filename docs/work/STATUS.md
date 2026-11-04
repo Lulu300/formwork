@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — complete** (WP-10 to WP-13 merged with verifier PASS; wave A: Linux run 1430 and macOS run 1445 green on 412dd6b; wave B: Linux run 1436 and macOS run 1441 green on 9b518cc). Phase 4 starts only after the user's approval.
+Current phase: **3 — gate in progress** (WP-10 to WP-13 merged with verifier PASS; wave A: Linux run 1430 and macOS run 1445 green on 412dd6b; wave B: Linux run 1436 and macOS run 1441 green on 9b518cc). Gate review: FIX FIRST (3 defects) → FIX-5, then acceptance tests ACCEPT-3. Phase 4 starts only after the user's approval.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -27,4 +27,6 @@ Current phase: **3 — complete** (WP-10 to WP-13 merged with verifier PASS; wav
 | WP-13 | done | merged | Verifier PASS round 2. Template not yet opened in Word or LibreOffice (phase gate, WP-14) |
 | WP-11 | done | merged | Verifier PASS round 1: `formwork mcp` (8 tools) and `formwork://guide` |
 | WP-12 | done | merged | Verifier PASS round 1: Convert screen (FR/EN, light/dark), profile import. Backlog: ops `output_path` so the app shows the exact output name; engine messages stay English in the French UI |
-| WP-14 | todo | — | |
+| FIX-5 | in progress | wp/fix5-gate | Phase 3 gate fixes (user-approved scope) |
+| ACCEPT-3 | ready | — | CLI and MCP acceptance tests, after FIX-5 |
+| WP-14 | todo | — | Also from the phase 3 gate review: build the app in CI, MSRV job, internal API cleanup (`pub(crate)` docx modules, `slug` in core, `ops::check_markdown`), one date crate, package file name vs profile id, limit app `open_path`/`reveal_path` |
