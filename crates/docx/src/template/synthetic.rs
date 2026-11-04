@@ -9,6 +9,7 @@ mod binding;
 mod first_heading;
 mod headings;
 mod look;
+mod no_styles;
 mod toc_break;
 
 use std::io::{Cursor, Write};

@@ -474,6 +474,10 @@ catalog! {
         en: "The template has no `{name}` style; the Formwork default is added",
         fr: "Le modèle n’a pas de style `{name}` ; celui de Formwork est ajouté",
     }
+    tpl_15_no_styles() "TPL-15.no-styles" {
+        en: "The template has no styles part; one made of the Formwork defaults is added",
+        fr: "Le modèle n’a pas de partie de styles ; une partie faite des styles par défaut de Formwork est ajoutée",
+    }
     tpl_15_numbered_list() "TPL-15.numbered-list" {
         en: "The template has no numbered list numbering; the Formwork default is added",
         fr: "Le modèle n’a pas de numérotation pour les listes numérotées ; celle de Formwork est ajoutée",

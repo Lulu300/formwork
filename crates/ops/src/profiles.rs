@@ -28,13 +28,18 @@ pub fn new_profile(
     let bytes = read(template)?;
     let Output {
         value: proposal,
-        warnings,
+        mut warnings,
     } = formwork_docx::inspect(&bytes)?;
     let profile = Profile {
         id: id.to_string(),
         name: name.to_string(),
         ..proposal
     };
+    let Output {
+        value: bytes,
+        warnings: styles,
+    } = formwork_docx::add_missing_styles(&bytes, &profile)?;
+    warnings.extend(styles);
     Ok(Output {
         value: install(store, template, bytes, profile)?,
         warnings,

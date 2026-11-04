@@ -18,7 +18,7 @@ use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
 use crate::write::plain_text;
-use crate::write::{BOOKMARK_ID, max_bookmark_id, visit_blocks, write_body};
+use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -56,6 +56,7 @@ pub(crate) fn markdown_to_docx(
     warnings.extend(resolved.warnings);
 
     let mut docx = Package::open(&package.template)?;
+    warnings.extend(ensure_styles_part(&mut docx, profile)?);
     let main = docx.main_document()?;
     let template = text_part(&docx, &main)?;
     let h1 = start_heading_ids(&docx, profile)?;

@@ -400,6 +400,10 @@ fn english_texts_are_unchanged() {
             "the template TOC has an unusual layout; its entries are kept as they are",
         ),
         (
+            tpl_15_no_styles(),
+            "The template has no styles part; one made of the Formwork defaults is added",
+        ),
+        (
             tpl_19_binding_dropped("subtitle"),
             "content control subtitle is bound to data that could not be updated; the binding is removed so Word shows the new value",
         ),

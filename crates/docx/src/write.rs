@@ -7,6 +7,7 @@ pub(crate) mod slug;
 mod styles;
 
 pub use self::styles::default_styles;
+pub(crate) use self::styles::ensure_styles_part;
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;

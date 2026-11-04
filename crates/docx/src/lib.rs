@@ -127,6 +127,21 @@ pub fn docx_to_markdown(
     })
 }
 
+/// Gives a template without a styles part one made of the Formwork defaults, for the
+/// profile styles `profile` names, with a TPL-15 warning. A template with styles is returned
+/// as it is.
+pub fn add_missing_styles(template: &[u8], profile: &Profile) -> Result<Output<Vec<u8>>, Error> {
+    let mut package = package::Package::open(template)?;
+    let warning = write::ensure_styles_part(&mut package, profile)?;
+    Ok(Output {
+        value: match warning {
+            Some(_) => package.save()?,
+            None => template.to_vec(),
+        },
+        warnings: warning.into_iter().collect(),
+    })
+}
+
 /// Reads the embedded metadata part, e.g. to pick the profile by id (SPEC §6.3).
 ///
 /// Returns `None` for a DOCX without the part (plain mode, WRD-09).
