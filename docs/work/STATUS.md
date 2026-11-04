@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — gate: acceptance tests done, user review pending** (WP-10 to WP-13 and FIX-5 to FIX-7 merged with verifier PASS; latest CI: Linux run 1480 and macOS run 1481 green on 0478490). ACCEPT-3 report in docs/work/ACCEPT-3-report.md. Phase 4 starts only after the user's approval.
+Current phase: **3 — approved by the user on 2026-11-04** (WP-10 to WP-13 and FIX-5 to FIX-7 merged with verifier PASS; ACCEPT-3 passed; latest CI: Linux run 1480 and macOS run 1481 green on 0478490). Phase 4 briefs next.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
