@@ -327,5 +327,6 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **A DOCX gives canonical Markdown.** Formwork rewrites the whole file in one style (`-` bullets, `**bold**`, pipe tables); it does not keep your original Markdown for unchanged blocks.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
 - **The app has the Convert screen only.** Create, export and edit profiles with the CLI. Messages from the conversion engine stay in English in the French interface.
+- **The app window can stay empty for a few seconds at launch**, mostly the first time, while macOS checks the unsigned app and the interface loads.
 - **No PDF export.** Export to PDF from Word.
 - **The macOS package is unsigned.** See the [README](../README.md#install) for the first opening. Windows and Linux builds are not packaged; build from source.

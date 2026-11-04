@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **5 — V1 release, user gate pending.** WP-16 and WP-17 merged with verifier PASS; macOS run 1520 (macos and package jobs, `.pkg` kept as artifact) green on wp/17-release. User choices: unsigned universal `.pkg` with app and CLI, Forgejo release. Next: the user installs the package and tests the app, CLI, MCP and a document in Word, and approves the icon; then the coordinator tags `v1.0.0` and publishes the Forgejo release after the user confirms. Phase 4 results: docs/work/WP-14-results.md.
+Current phase: **5 — V1 release, gate approved by the user** (CI-built package from run 1527 installed on the user's Mac: app converts MD → DOCX following the template and back). WP-16 and WP-17 merged with verifier PASS; Linux run 1526 and macOS run 1527 (macos and package jobs) green on 36cfb10. Note from the gate: the app shows an empty window for a few seconds on first launch; the user chose to handle it in the later design phase (listed as a known limitation). The user approved the icon and the publication. Next: date the CHANGELOG, tag `v1.0.0` and publish the Forgejo release once the user confirms. Phase 4 results: docs/work/WP-14-results.md.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|

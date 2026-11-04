@@ -2,7 +2,7 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-11-04
 
 ### Added
 
@@ -27,4 +27,5 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Merged cells are not supported.
 - No PDF export, no review file (comments, tracked changes) and no reuse of the original Markdown for unchanged blocks.
 - The app has no Profiles or Settings screen. Engine messages stay in English in the French interface.
+- The app window can stay empty for a few seconds at launch, mostly the first time.
 - The macOS package is unsigned.
