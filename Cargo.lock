@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "formwork"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "formwork-core",
@@ -1404,7 +1404,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "formwork-core",
  "formwork-docx",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "indexmap 2.14.2",
  "regex",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-docx"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1457,7 +1457,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-ops"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "directories",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-pdf"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "formwork-core",
 ]

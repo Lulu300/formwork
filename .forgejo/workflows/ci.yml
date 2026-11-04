@@ -1,7 +1,7 @@
 # Linux: fmt, clippy, tests, the speed target and the LibreOffice check on every push and
 # pull request, plus a build with the minimum Rust version.
-# macOS: engine and app checks on pull requests and manual runs, on the user's Mac
-# (started on demand).
+# macOS: engine and app checks on pull requests and manual runs, and the installer on
+# manual runs, on the user's Mac (started on demand).
 name: CI
 
 on:
@@ -11,6 +11,25 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Steps shared by the Mac jobs, which run them with `eval`.
+  # The Mac runner runs on the host, without Node: fetch the commit with git instead of
+  # actions/checkout. The step sets TOKEN to the job token.
+  MAC_CHECKOUT: |
+    git init -q .
+    auth=$(printf 'x-access-token:%s' "$TOKEN" | base64)
+    git -c http.extraHeader="Authorization: basic $auth" fetch -q --depth 1 \
+      "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+    git checkout -q --force FETCH_HEAD
+  # The runner's PATH lacks rustup's ~/.cargo/bin and the user's Node, installed with
+  # fnm. Nothing is installed here: a missing Node fails the job.
+  MAC_FIND_TOOLS: |
+    node_bin="$HOME/.local/share/fnm/aliases/default/bin"
+    if [ ! -x "$node_bin/node" ]; then
+      echo "::error::Node not found at $node_bin; install it with fnm (fnm default <version>)"
+      exit 1
+    fi
+    echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+    echo "$node_bin" >> "$GITHUB_PATH"
 
 jobs:
   linux:
@@ -60,28 +79,12 @@ jobs:
       run:
         shell: bash --noprofile --norc -e -o pipefail {0}
     steps:
-      # The Mac runner runs on the host, without Node: fetch the commit with git
-      # instead of actions/checkout.
       - name: Check out
         env:
           TOKEN: ${{ github.token }}
-        run: |
-          git init -q .
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64)
-          git -c http.extraHeader="Authorization: basic $auth" fetch -q --depth 1 \
-            "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
-          git checkout -q --force FETCH_HEAD
-      # The runner's PATH lacks rustup's ~/.cargo/bin and the user's Node, installed with
-      # fnm. Nothing is installed here: a missing Node fails the job.
+        run: eval "$MAC_CHECKOUT"
       - name: Find the tools
-        run: |
-          node_bin="$HOME/.local/share/fnm/aliases/default/bin"
-          if [ ! -x "$node_bin/node" ]; then
-            echo "::error::Node not found at $node_bin; install it with fnm (fnm default <version>)"
-            exit 1
-          fi
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "$node_bin" >> "$GITHUB_PATH"
+        run: eval "$MAC_FIND_TOOLS"
       - run: cargo test
       - name: App front end
         working-directory: app
@@ -91,3 +94,31 @@ jobs:
           npx vitest run
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
       - run: cargo test -p formwork-app
+
+  # The macOS installer (scripts/package-macos.sh), on manual runs only.
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-arm64
+    # A universal release build compiles everything twice, with LTO.
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash --noprofile --norc -e -o pipefail {0}
+    steps:
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: eval "$MAC_CHECKOUT"
+      - name: Find the tools
+        run: eval "$MAC_FIND_TOOLS"
+      - run: scripts/package-macos.sh
+      # A Node action: it runs once the tool lookup has put Node in PATH.
+      # v3, because Forgejo does not support the artifact protocol of v4.
+      - name: Keep the package
+        uses: actions/upload-artifact@v3
+        with:
+          name: formwork-macos-package
+          path: |
+            target/package/*.pkg
+            target/package/*.pkg.sha256
+          if-no-files-found: error
