@@ -5,16 +5,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use formwork_ops::{ConvertRequest, Converted, Error, Form, Output, Profile, ProfileStore};
+use formwork_ops::{
+    ConvertRequest, Converted, Error, Form, Language, Output, Profile, ProfileStore, message,
+};
 use serde::Serialize;
 use tauri::State;
 
 /// A failed command, as the window receives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandError {
-    /// Readable explanation, in English like the engine messages.
+    /// Readable explanation, in the UI language.
     pub message: String,
-    /// What failed, so the window can ask or explain in its own language.
+    /// What failed, so the window can ask before trying again.
     pub kind: ErrorKind,
     /// The existing output file (`output_exists`) or profile id (`profile_exists`).
     pub subject: Option<String>,
@@ -34,9 +36,10 @@ pub enum ErrorKind {
     Other,
 }
 
-impl From<Error> for CommandError {
-    fn from(error: Error) -> Self {
-        let (kind, subject) = match &error {
+impl CommandError {
+    /// `error` with its message in `language`.
+    fn new(error: &Error, language: Language) -> Self {
+        let (kind, subject) = match error {
             Error::OutputExists(path) => {
                 (ErrorKind::OutputExists, Some(path.display().to_string()))
             }
@@ -45,20 +48,40 @@ impl From<Error> for CommandError {
             _ => (ErrorKind::Other, None),
         };
         Self {
-            message: error.to_string(),
+            message: error.text().render(language),
             kind,
             subject,
         }
     }
-}
 
-impl From<tauri_plugin_opener::Error> for CommandError {
-    fn from(error: tauri_plugin_opener::Error) -> Self {
+    /// A file that the OS could not open or reveal, with its message in `language`.
+    fn open(error: tauri_plugin_opener::Error, language: Language) -> Self {
         Self {
-            message: error.to_string(),
+            message: message::error_open(error).render(language),
             kind: ErrorKind::Other,
             subject: None,
         }
+    }
+}
+
+/// The UI language: the commands return their warnings and errors in it.
+#[derive(Debug, Default)]
+pub struct UiLanguage(Mutex<Language>);
+
+impl UiLanguage {
+    fn get(&self) -> Language {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `result` as the window receives it: its error in the UI language.
+    fn value<T>(&self, result: Result<T, Error>) -> Result<T, CommandError> {
+        result.map_err(|error| CommandError::new(&error, self.get()))
+    }
+
+    /// `result` as the window receives it: its warnings and error in the UI language.
+    fn output<T>(&self, result: Result<Output<T>, Error>) -> Result<Output<T>, CommandError> {
+        let output = self.value(result)?;
+        Ok(output.in_language(self.get()))
     }
 }
 
@@ -75,17 +98,13 @@ impl OpenablePaths {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
     }
 
-    /// Accepts the path of the last conversion; any other path is a command error.
-    fn check(&self, path: &Path) -> Result<(), CommandError> {
+    /// Accepts the path of the last conversion; any other path is a usage error.
+    fn check(&self, path: &Path) -> Result<(), Error> {
         let paths = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if paths.iter().any(|known| known == path) {
             return Ok(());
         }
-        Err(CommandError {
-            message: format!("{} is not a file of the last conversion", path.display()),
-            kind: ErrorKind::Usage,
-            subject: None,
-        })
+        Err(Error::Usage(message::usage_not_openable(path.display())))
     }
 }
 
@@ -95,70 +114,93 @@ pub fn locale() -> String {
     sys_locale::get_locale().unwrap_or_default()
 }
 
+/// Sets the language of the messages the commands return.
+#[tauri::command]
+pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {
+    *ui.0.lock().unwrap_or_else(PoisonError::into_inner) = language;
+}
+
 /// The installed profiles and the built-in `default`, sorted by id.
 #[tauri::command(async)]
-pub fn list_profiles(store: State<'_, ProfileStore>) -> Result<Output<Vec<Profile>>, CommandError> {
-    Ok(store.list()?)
+pub fn list_profiles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+) -> Result<Output<Vec<Profile>>, CommandError> {
+    ui.output(store.list())
 }
 
 /// Installs a `.formwork-profile` file and returns its profile. An installed profile with
 /// the same id is replaced only with `force`.
 #[tauri::command(async)]
 pub fn import_profile(
+    ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     file: PathBuf,
     force: Option<bool>,
 ) -> Result<Profile, CommandError> {
-    Ok(formwork_ops::import_profile(
+    ui.value(formwork_ops::import_profile(
         &store,
         &file,
         force.unwrap_or(false),
-    )?)
+    ))
 }
 
 /// The metadata form of a Markdown file: `profile`, else the document's one.
 #[tauri::command(async)]
 pub fn form(
+    ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     input: PathBuf,
     profile: Option<String>,
 ) -> Result<Form, CommandError> {
-    Ok(formwork_ops::form(&store, &input, profile.as_deref())?)
+    ui.value(formwork_ops::form(&store, &input, profile.as_deref()))
 }
 
 /// The path `convert` would write for `request`.
 #[tauri::command(async)]
 pub fn output_path(
+    ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     request: ConvertRequest,
 ) -> Result<PathBuf, CommandError> {
-    Ok(formwork_ops::output_path(&store, &request)?)
+    ui.value(formwork_ops::output_path(&store, &request))
 }
 
 /// Converts a file and writes the result.
 #[tauri::command(async)]
 pub fn convert(
+    ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
     request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
-    let converted = formwork_ops::convert(&store, &request)?;
+    let converted = ui.output(formwork_ops::convert(&store, &request))?;
     openable.remember(request.input, &converted.value);
     Ok(converted)
 }
 
 /// Opens a file of the last conversion with its default app.
 #[tauri::command]
-pub fn open_path(openable: State<'_, OpenablePaths>, path: PathBuf) -> Result<(), CommandError> {
-    openable.check(&path)?;
-    Ok(tauri_plugin_opener::open_path(path, None::<&str>)?)
+pub fn open_path(
+    ui: State<'_, UiLanguage>,
+    openable: State<'_, OpenablePaths>,
+    path: PathBuf,
+) -> Result<(), CommandError> {
+    ui.value(openable.check(&path))?;
+    tauri_plugin_opener::open_path(path, None::<&str>)
+        .map_err(|error| CommandError::open(error, ui.get()))
 }
 
 /// Shows a file of the last conversion in the OS file manager.
 #[tauri::command]
-pub fn reveal_path(openable: State<'_, OpenablePaths>, path: PathBuf) -> Result<(), CommandError> {
-    openable.check(&path)?;
-    Ok(tauri_plugin_opener::reveal_item_in_dir(path)?)
+pub fn reveal_path(
+    ui: State<'_, UiLanguage>,
+    openable: State<'_, OpenablePaths>,
+    path: PathBuf,
+) -> Result<(), CommandError> {
+    ui.value(openable.check(&path))?;
+    tauri_plugin_opener::reveal_item_in_dir(path)
+        .map_err(|error| CommandError::open(error, ui.get()))
 }
 
 #[cfg(test)]

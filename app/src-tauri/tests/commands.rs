@@ -27,6 +27,7 @@ impl TestApp {
         let app = mock_builder()
             .manage(home.store())
             .manage(formwork_app_lib::OpenablePaths::default())
+            .manage(formwork_app_lib::UiLanguage::default())
             .invoke_handler(formwork_app_lib::handler())
             .build(mock_context(tauri::test::noop_assets()))
             .expect("mock app");
@@ -163,6 +164,45 @@ fn only_the_files_of_the_last_conversion_can_be_opened() {
             .expect_err("after a conversion");
         assert_eq!(error["kind"], "usage", "{cmd}");
     }
+}
+
+#[test]
+fn warnings_and_errors_come_in_the_ui_language_with_their_id() {
+    let app = TestApp::new();
+    let input = app
+        .home
+        .write("note.md", "# Note\n\nSee ![logo](missing.png).\n");
+
+    let english = app.convert(json!({ "input": input })).expect("convert");
+    let warning = &english["warnings"][0];
+    assert_eq!(warning["id"], "IMG-01");
+    assert_eq!(
+        warning["message"],
+        "Image `missing.png` not found; its alt text is kept"
+    );
+
+    app.invoke("set_language", json!({ "language": "fr" }))
+        .expect("set language");
+    let french = app
+        .convert(json!({ "input": input, "force": true }))
+        .expect("convert");
+    let warning = &french["warnings"][0];
+    assert_eq!(warning["id"], "IMG-01");
+    assert_eq!(warning["key"], "IMG-01.not-found");
+    assert_eq!(warning["args"], json!({ "src": "missing.png" }));
+    assert_eq!(
+        warning["message"],
+        "Image `missing.png` introuvable ; son texte de remplacement est gardé"
+    );
+
+    let error = app
+        .convert(json!({ "input": input, "output": input, "force": true }))
+        .expect_err("output is the input");
+    let expected = format!(
+        "{} est le fichier d’entrée ; choisissez une autre sortie",
+        input.display()
+    );
+    assert_eq!(error["message"], expected);
 }
 
 #[test]

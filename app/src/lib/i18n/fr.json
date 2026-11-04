@@ -50,6 +50,5 @@
   "overwrite.cancel": "Annuler",
   "warnings.heading": "Avertissements ({count})",
   "warnings.line": "ligne {line}",
-  "error.prefix": "Erreur : {message}",
-  "error.usage": "Cette conversion est impossible telle quelle : {message}"
+  "error.prefix": "Erreur : {message}"
 }

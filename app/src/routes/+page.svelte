@@ -86,8 +86,14 @@
   });
 
   onMount(() => {
-    api.locale().then((tag) => setLanguage(pickLanguage(tag)));
-    loadProfiles();
+    api
+      .locale()
+      .then((tag) => {
+        const language = pickLanguage(tag);
+        setLanguage(language);
+        return api.setLanguage(language);
+      })
+      .then(loadProfiles);
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "enter" || payload.type === "over") {
         dragging = true;
@@ -104,8 +110,7 @@
 
   /** The text shown for a failed command. */
   function describe(failure: api.CommandError): string {
-    const key = failure.kind === "usage" ? "error.usage" : "error.prefix";
-    return t(key, { message: failure.message });
+    return t("error.prefix", { message: failure.message });
   }
 
   /** Runs a command, showing its error instead of throwing. */

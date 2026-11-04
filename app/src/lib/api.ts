@@ -2,6 +2,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+import type { Language } from "./i18n";
+
 /** An installed profile; only the parts the window shows. */
 export interface Profile {
   id: string;
@@ -27,6 +29,7 @@ export interface Form {
 /** A non-fatal problem, identified by its pitfall ID. */
 export interface Warning {
   id: string;
+  /** The explanation, in the UI language. */
   message: string;
   location: { line: number } | { paragraph: { part: string; index: number } } | null;
 }
@@ -56,12 +59,12 @@ export interface ConvertRequest {
   write_back?: boolean;
 }
 
-/** What failed: the window asks or explains these in its own language (`ErrorKind`). */
+/** What failed: the window asks before retrying these (`ErrorKind`). */
 export type ErrorKind = "output_exists" | "profile_exists" | "usage" | "other";
 
 /** A failed command (`CommandError`). */
 export interface CommandError {
-  /** The engine message, in English. */
+  /** The engine message, in the UI language. */
   message: string;
   kind: ErrorKind;
   /** The existing output file (`output_exists`) or profile id (`profile_exists`). */
@@ -70,6 +73,9 @@ export interface CommandError {
 
 /** The OS language tag, e.g. `fr-FR`; empty when unknown. */
 export const locale = () => invoke<string>("locale");
+
+/** Sets the language of the warnings and errors the commands return. */
+export const setLanguage = (language: Language) => invoke<void>("set_language", { language });
 
 /** The installed profiles and the built-in `default`. */
 export const listProfiles = () => invoke<Output<Profile[]>>("list_profiles");

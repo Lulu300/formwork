@@ -5,7 +5,7 @@
 
 mod commands;
 
-pub use commands::OpenablePaths;
+pub use commands::{OpenablePaths, UiLanguage};
 
 use tauri::ipc::Invoke;
 use tauri::{Runtime, generate_handler};
@@ -14,6 +14,7 @@ use tauri::{Runtime, generate_handler};
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     generate_handler![
         commands::locale,
+        commands::set_language,
         commands::list_profiles,
         commands::import_profile,
         commands::form,
@@ -31,6 +32,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(formwork_ops::profile_store())
         .manage(OpenablePaths::default())
+        .manage(UiLanguage::default())
         .invoke_handler(handler())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
