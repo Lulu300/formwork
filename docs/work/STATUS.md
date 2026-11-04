@@ -25,6 +25,6 @@ Current phase: **3 — wave A merged, macOS check pending** (phase 2 approved by
 | FIX-4 | done | merged | Verifier PASS round 2: body starts on a new page after the TOC (TPL-18, option `page_break_after_toc`, on by default; no double break). Note: an explicit `<!-- pagebreak -->` right after a TOC reads back as the added break (output equivalent) |
 | WP-10 | done | merged | Verifier PASS round 2: `formwork-ops` (shared file operations) and CLI. Backlog: `profile import` replaces a same-id profile without asking |
 | WP-13 | done | merged | Verifier PASS round 2. Template not yet opened in Word or LibreOffice (phase gate, WP-14) |
-| WP-11 | ready | — | Wave B, after WP-10 |
+| WP-11 | done | merged | Verifier PASS round 1: `formwork mcp` (8 tools) and `formwork://guide` |
 | WP-12 | ready | — | Wave B, after WP-10 |
 | WP-14 | todo | — | |
