@@ -576,6 +576,38 @@ fn an_empty_required_field_keeps_its_template_text_with_a_warning() {
 }
 
 #[test]
+fn inspect_keys_drop_elisions_plurals_and_edge_stop_words() {
+    let labels = format!(
+        "{}{}",
+        table(
+            2,
+            &[
+                row(&[&p("Date d\u{2019}applicabilité"), &p("JJ/MM/AAAA")]),
+                row(&[&p("Approbateur(s)"), &p("[Nom]")]),
+                row(&[&p("Propriétaire du document"), &p("[Société]")]),
+                row(&[&p("The owner of"), &p("[Owner]")]),
+            ],
+        ),
+        p("Ce document est la propriété d'XXX"),
+    );
+    let document = document().replacen("<w:body>", &format!("<w:body>{labels}"), 1);
+    let profile = inspect(&template_with(&document)).unwrap().value;
+    for key in [
+        "date-applicabilite",
+        "approbateurs",
+        "proprietaire-du-document",
+        "owner",
+        "propriete",
+    ] {
+        assert!(
+            profile.fields.contains_key(key),
+            "{key}: {:?}",
+            profile.fields.keys()
+        );
+    }
+}
+
+#[test]
 fn inspect_skips_the_whole_body_for_replace_all() {
     let document = document();
     let toc_start = document.find("<w:sdt><w:sdtPr><w:docPartObj>").unwrap();

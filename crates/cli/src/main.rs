@@ -209,7 +209,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 author,
             };
             let version = formwork_ops::bump_version(&store, &file, &request)?;
-            report(json, plain(version), |v| format!("{v}\n"))
+            report(json, version, |v| format!("{v}\n"))
         }
         Command::Profile { command } => match command {
             ProfileCommand::List => report(json, store.list()?, |profiles| {

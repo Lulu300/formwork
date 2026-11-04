@@ -342,6 +342,7 @@ async fn bumps_the_version() {
     )
     .await;
     assert_eq!(minor["version"], "1.10");
+    assert_eq!(minor["warnings"], json!([]));
     let major = ok(
         &client,
         "bump_version",

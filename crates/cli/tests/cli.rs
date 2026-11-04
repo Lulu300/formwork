@@ -298,6 +298,15 @@ fn version_bump_prints_the_new_version() {
     let text = fs::read_to_string(input).unwrap();
     assert!(text.contains("changes: Big"), "{text}");
     assert!(text.ends_with("---\n\nBody\n"), "{text}");
+
+    // A front matter that cannot be patched is rewritten whole, with a warning.
+    home.write(
+        "flow.md",
+        "---\nversion: \"1.0\"\nhistory: [{ version: \"1.0\", date: 2026-01-01 }]\n---\n",
+    );
+    let run = formwork(&home, &["version", "bump", "flow.md", "-m", "Fix"]);
+    assert_eq!((run.code, run.stdout.as_str()), (2, "1.1\n"));
+    assert!(run.stderr.contains("FMT-09"), "{}", run.stderr);
 }
 
 #[test]

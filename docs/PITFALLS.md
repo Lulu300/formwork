@@ -151,6 +151,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | FMT-06 | → | `author` as a string or a list. | Accept both. A list is joined with `, ` (profile separator). |
 | FMT-07 | → | Dates in ISO format. | Displayed with the profile `date_format` and `lang`. |
 | FMT-08 | → | TOML front matter (`+++`). | Not supported + warning. |
+| FMT-09 | ← | Write-back or `version bump` rewrites the whole front matter: keys move, `history` style and comments are lost. | Patch only the changed keys' lines. A layout that cannot be patched safely (e.g. `history: [ … ]`) is rewritten whole + warning. |
 
 ## WRD · Content created in Word
 

@@ -1,6 +1,6 @@
 //! Front matter of a Markdown document and field value resolution (SPEC §6.2).
 
-use serde_saphyr::granit_parser::{Event, Parser, StrInput};
+use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrInput};
 
 use crate::profile::{Options, Profile, Target};
 use crate::warning::Location;
@@ -138,6 +138,224 @@ pub fn parse(markdown: &str) -> Result<Output<(FrontMatter, &str)>, Error> {
     })
 }
 
+/// Writes `front_matter` into `markdown` in place of its current front matter (SPEC §6.2).
+///
+/// Only the top-level keys whose value changes are rewritten. A changed key gets new value
+/// lines, keeping its end-of-line comment when the old and new values fit on one line. A
+/// new key goes at the end. New `history` entries follow the last one, in its flow
+/// (`- { … }`) or block style, and a new `history` is written in flow style. Every other
+/// line, comments and line endings included, stays byte for byte, and so does the body.
+/// When the layout cannot be patched safely, e.g. a `history` written as a flow sequence,
+/// the whole front matter is rendered again with an FMT-09 warning.
+pub fn update(markdown: &str, front_matter: &FrontMatter) -> Result<Output<String>, Error> {
+    let (old, body) = parse(markdown)?.value;
+    let head = &markdown[..markdown.len() - body.len()];
+    // A document without front matter has a head without line breaks: use the body's.
+    let source = if head.contains('\n') { head } else { markdown };
+    let eol = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let patched = patch(head, &old, front_matter, eol).map(|head| head + body);
+    if let Some(text) = patched.filter(|text| reads_as(text, front_matter, body)) {
+        return Ok(Output {
+            value: text,
+            warnings: Vec::new(),
+        });
+    }
+    Ok(Output {
+        value: with_eol(&front_matter.render(), eol) + body,
+        warnings: vec![Warning::new(
+            "FMT-09",
+            "the front matter layout cannot be updated in place; it was rewritten whole",
+        )],
+    })
+}
+
+/// Whether `text` parses to `front_matter` followed by `body`.
+fn reads_as(text: &str, front_matter: &FrontMatter, body: &str) -> bool {
+    parse(text).is_ok_and(|out| out.value.0 == *front_matter && out.value.1 == body)
+}
+
+/// `head`, the document up to and with the closing delimiter of its front matter (or its
+/// BOM when it has none), rewritten from `old` to `new` as [`update`] describes. `None`
+/// when its layout cannot be patched safely.
+fn patch(head: &str, old: &FrontMatter, new: &FrontMatter, eol: &str) -> Option<String> {
+    let (opening, yaml, closing) = match delimiters(head) {
+        Some((open, close)) => (
+            head[..open].to_string(),
+            &head[open..close],
+            head[close..].to_string(),
+        ),
+        None if *new == FrontMatter::default() => return Some(head.to_string()),
+        None => (format!("{head}---{eol}"), "", format!("---{eol}")),
+    };
+    let lines: Vec<&str> = yaml.split_inclusive('\n').collect();
+    let mut starts: Vec<(String, usize)> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let content = line.trim_end();
+        let continues = content.is_empty()
+            || content.starts_with([' ', '\t', '#'])
+            || content == "-"
+            || content.starts_with("- ");
+        if !continues {
+            starts.push((top_level_key(content)?, index));
+        }
+    }
+    // Patch only when every key was found on its own line, as the parser reads them.
+    let parsed: Vec<String> = match read_document(yaml).ok()? {
+        None => Vec::new(),
+        Some(Value::Map(entries)) => entries.into_iter().map(|(key, _)| key).collect(),
+        Some(_) => return None,
+    };
+    if !starts.iter().map(|(key, _)| key).eq(parsed.iter()) {
+        return None;
+    }
+
+    let old_blocks = old.blocks();
+    let new_blocks = new.blocks();
+    let yaml_of = |blocks: &[(String, String)], key: &str| {
+        blocks
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, yaml)| yaml.clone())
+    };
+    let mut out = opening;
+    out.push_str(&lines[..starts.first().map_or(lines.len(), |s| s.1)].concat());
+    for (n, (key, start)) in starts.iter().enumerate() {
+        let next = starts.get(n + 1).map_or(lines.len(), |s| s.1);
+        // Blank lines and comments after a value belong to what follows.
+        let end = (start + 1..next)
+            .rev()
+            .find(|&i| !is_gap(lines[i]))
+            .map_or(start + 1, |i| i + 1);
+        let value = &lines[*start..end];
+        let new_yaml = yaml_of(&new_blocks, key);
+        if key == "history" && old.history != new.history {
+            out.push_str(&history_patch(value, &old.history, &new.history, eol)?);
+        } else if new_yaml == yaml_of(&old_blocks, key) {
+            out.push_str(&value.concat());
+        } else {
+            out.push_str(&replaced(value, &new_yaml.unwrap_or_default(), eol));
+        }
+        out.push_str(&lines[end..next].concat());
+    }
+    for (key, yaml) in &new_blocks {
+        if !starts.iter().any(|(name, _)| name == key) {
+            let yaml = match key.as_str() {
+                "history" => history_block(&new.history, true),
+                _ => yaml.clone(),
+            };
+            out.push_str(&with_eol(&yaml, eol));
+        }
+    }
+    out.push_str(&closing);
+    Some(out)
+}
+
+/// The end of the opening `---` line and the start of the closing line in `head`, the
+/// document up to and with its closing delimiter. `None` when `head` holds no block.
+fn delimiters(head: &str) -> Option<(usize, usize)> {
+    let blank = |c: char| c == '\u{feff}' || c.is_whitespace();
+    let start = head.len() - head.trim_start_matches(blank).len();
+    let open = start + head[start..].find('\n')? + 1;
+    let close = head.strip_suffix('\n').unwrap_or(head).rfind('\n')? + 1;
+    (close >= open).then_some((open, close))
+}
+
+/// The key of a `key: value` line that starts at column 0, without its quotes.
+fn top_level_key(line: &str) -> Option<String> {
+    let (key, rest) = match line.chars().next()? {
+        quote @ ('"' | '\'') => {
+            let end = 1 + line[1..].find(quote)?;
+            (&line[1..end], line[end + 1..].trim_start())
+        }
+        _ => {
+            let (colon, _) = line.char_indices().find(|&(i, c)| {
+                c == ':' && (line[i + 1..].is_empty() || line[i + 1..].starts_with([' ', '\t']))
+            })?;
+            (line[..colon].trim_end(), &line[colon..])
+        }
+    };
+    let after = rest.strip_prefix(':')?;
+    (after.is_empty() || after.starts_with([' ', '\t'])).then(|| key.to_string())
+}
+
+/// A blank line or a comment line.
+fn is_gap(line: &str) -> bool {
+    let line = line.trim();
+    line.is_empty() || line.starts_with('#')
+}
+
+/// The new value lines of a key whose old value lines are `old`. A one-line value keeps
+/// the comment that ended the old one.
+fn replaced(old: &[&str], yaml: &str, eol: &str) -> String {
+    let yaml = with_eol(yaml, eol);
+    match (old, old.first().and_then(|line| trailing_comment(line))) {
+        ([_], Some(comment)) if yaml.lines().count() == 1 => {
+            format!("{}{comment}{eol}", yaml.trim_end())
+        }
+        _ => yaml,
+    }
+}
+
+/// The comment that ends a one-line `key: value`, with the spaces before it.
+fn trailing_comment(line: &str) -> Option<&str> {
+    let line = line.trim_end();
+    let value = read_document(line).ok()?;
+    let at = line
+        .match_indices('#')
+        .map(|(i, _)| i)
+        .filter(|&i| line[..i].ends_with([' ', '\t']))
+        .find(|&i| read_document(&line[..i]).ok().as_ref() == Some(&value))?;
+    Some(&line[line[..at].trim_end().len()..])
+}
+
+/// The `history` value lines `lines` with the entries that `new` adds after `old`, in
+/// the style and indentation of the last entry. `None` when `new` changes `old` or the
+/// entries are not a block sequence.
+fn history_patch(
+    lines: &[&str],
+    old: &[HistoryEntry],
+    new: &[HistoryEntry],
+    eol: &str,
+) -> Option<String> {
+    if old.is_empty() {
+        return Some(with_eol(&history_block(new, true), eol));
+    }
+    let added = new.strip_prefix(old)?;
+    let (key_line, rest) = lines.split_first()?;
+    let inline = key_line.trim_end().split_once(':')?.1.trim_start();
+    if !(inline.is_empty() || inline.starts_with('#')) {
+        return None;
+    }
+    let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
+    let dash = indent(rest.iter().find(|line| !is_gap(line))?);
+    let items: Vec<&str> = rest
+        .iter()
+        .filter(|line| indent(line) == dash && line[dash..].starts_with('-'))
+        .copied()
+        .collect();
+    let last = items.last()?;
+    if items.len() != old.len() {
+        return None;
+    }
+    let after_dash = last[dash + 1..].trim_end();
+    let flow = after_dash.trim_start().starts_with('{');
+    let keys = dash + 1 + after_dash.len() - after_dash.trim_start_matches(' ').len();
+    let mut out = lines.concat();
+    for entry in added {
+        out.push_str(&with_eol(&history_entry(entry, flow, dash, keys), eol));
+    }
+    Some(out)
+}
+
+/// `text` with its `\n` line endings replaced by `eol`.
+fn with_eol(text: &str, eol: &str) -> String {
+    text.replace('\n', eol)
+}
+
 /// Builds a [`FrontMatter`] from the YAML between the delimiters.
 fn from_yaml(yaml: &str, warnings: &mut Vec<Warning>) -> Result<FrontMatter, Error> {
     let entries = match read_document(yaml)? {
@@ -171,7 +389,10 @@ fn bad(message: impl std::fmt::Display) -> Error {
 
 /// Reads the first YAML document as a tree whose scalars keep their source text (FMT-01).
 fn read_document(yaml: &str) -> Result<Option<Value>, Error> {
-    let mut events = Parser::new_from_str(yaml);
+    // Another dependency may enable comment events through feature unification.
+    let mut options = ParserOptions::default();
+    options.set_emit_comments(false);
+    let mut events = Parser::new_from_str_with_options(yaml, options);
     loop {
         match next_event(&mut events)? {
             Some(Event::StreamStart | Event::DocumentStart(..)) => {}
@@ -323,44 +544,66 @@ impl FrontMatter {
     ///
     /// Reserved keys come first, then custom keys. Values are quoted when needed (FMT-02).
     pub fn render(&self) -> String {
-        let mut out = String::new();
-        push_text(&mut out, "title", self.title.as_deref());
-        push_text(&mut out, "subtitle", self.subtitle.as_deref());
-        match self.author.as_slice() {
-            [] => {}
-            [one] => push_text(&mut out, "author", Some(one)),
-            many => {
-                out.push_str("author:\n");
-                for author in many {
-                    out.push_str(&format!("  - {}\n", quote_if_needed(author)));
-                }
-            }
-        }
-        push_text(&mut out, "date", self.date.as_deref());
-        if let Some(version) = &self.version {
-            out.push_str(&format!("version: {}\n", quote(version)));
-        }
-        push_text(&mut out, "status", self.status.as_deref());
-        push_text(&mut out, "lang", self.lang.as_deref());
-        push_text(&mut out, "profile", self.profile.as_deref());
-        if let Some(toc) = self.toc {
-            out.push_str(&format!("toc: {toc}\n"));
-        }
-        self.render_history(&mut out);
-        if self.formwork != Options::default() {
-            out.push_str("formwork:\n");
-            let yaml = serde_saphyr::to_string(&self.formwork)
-                .expect("options hold only strings, bools and enums");
-            for line in yaml.lines() {
-                out.push_str(&format!("  {line}\n"));
-            }
-        }
-        write_map(&self.custom, 0, &mut out);
+        let out: String = self.blocks().into_iter().map(|(_, yaml)| yaml).collect();
         if out.is_empty() {
             out
         } else {
             format!("---\n{out}---\n")
         }
+    }
+
+    /// Each top-level key with its YAML lines, in [`render`](Self::render) order.
+    fn blocks(&self) -> Vec<(String, String)> {
+        let line = |key: &str, value: String| (key.to_string(), format!("{key}: {value}\n"));
+        let text = |key: &str, value: &Option<String>| {
+            value
+                .as_deref()
+                .map(|value| line(key, quote_if_needed(value)))
+        };
+        let author = match self.author.as_slice() {
+            [] => None,
+            [one] => Some(line("author", quote_if_needed(one))),
+            many => {
+                let mut yaml = "author:\n".to_string();
+                for author in many {
+                    yaml.push_str(&format!("  - {}\n", quote_if_needed(author)));
+                }
+                Some(("author".to_string(), yaml))
+            }
+        };
+        let formwork = (self.formwork != Options::default()).then(|| {
+            let options = serde_saphyr::to_string(&self.formwork)
+                .expect("options hold only strings, bools and enums");
+            let mut yaml = "formwork:\n".to_string();
+            for option in options.lines() {
+                yaml.push_str(&format!("  {option}\n"));
+            }
+            ("formwork".to_string(), yaml)
+        });
+        let history = (!self.history.is_empty())
+            .then(|| ("history".to_string(), history_block(&self.history, false)));
+        let mut blocks: Vec<(String, String)> = [
+            text("title", &self.title),
+            text("subtitle", &self.subtitle),
+            author,
+            text("date", &self.date),
+            self.version.as_deref().map(|v| line("version", quote(v))),
+            text("status", &self.status),
+            text("lang", &self.lang),
+            text("profile", &self.profile),
+            self.toc.map(|toc| line("toc", toc.to_string())),
+            history,
+            formwork,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for entry in &self.custom {
+            let mut yaml = String::new();
+            write_map(std::slice::from_ref(entry), 0, &mut yaml);
+            blocks.push((entry.0.clone(), yaml));
+        }
+        blocks
     }
 
     /// Sets a key to a single value, as an explicit value entered by the user (SPEC §6.2).
@@ -424,33 +667,54 @@ impl FrontMatter {
     pub fn text(&self, key: &str, profile: &Profile) -> Option<String> {
         text_of(self, key, author_separator(profile, self))
     }
-
-    fn render_history(&self, out: &mut String) {
-        if self.history.is_empty() {
-            return;
-        }
-        out.push_str("history:\n");
-        for entry in &self.history {
-            out.push_str(&format!(
-                "  - version: {}\n    date: {}\n",
-                quote(&entry.version),
-                quote_if_needed(&entry.date)
-            ));
-            if let Some(author) = &entry.author {
-                out.push_str(&format!("    author: {}\n", quote_if_needed(author)));
-            }
-            if let Some(changes) = &entry.changes {
-                out.push_str(&format!("    changes: {}\n", quote_if_needed(changes)));
-            }
-        }
-    }
 }
 
-/// Writes `key: value` when there is a value.
-fn push_text(out: &mut String, key: &str, value: Option<&str>) {
-    if let Some(value) = value {
-        out.push_str(&format!("{key}: {}\n", quote_if_needed(value)));
+/// `history:` with its entries, in flow style (`- { … }`) or block style.
+fn history_block(entries: &[HistoryEntry], flow: bool) -> String {
+    let mut yaml = "history:\n".to_string();
+    for entry in entries {
+        yaml.push_str(&history_entry(entry, flow, 2, 4));
     }
+    yaml
+}
+
+/// One `history` entry with its dash at `dash` spaces: a flow mapping on one line, or a
+/// block mapping whose keys start at `keys` spaces.
+fn history_entry(entry: &HistoryEntry, flow: bool, dash: usize, keys: usize) -> String {
+    // Commas and brackets end a plain scalar inside a flow mapping.
+    let value = |text: &str| {
+        if flow && text.contains([',', '[', ']', '{', '}']) {
+            quote(text)
+        } else {
+            quote_if_needed(text)
+        }
+    };
+    let mut fields = vec![
+        format!("version: {}", quote(&entry.version)),
+        format!("date: {}", value(&entry.date)),
+    ];
+    fields.extend(
+        entry
+            .author
+            .as_deref()
+            .map(|a| format!("author: {}", value(a))),
+    );
+    fields.extend(
+        entry
+            .changes
+            .as_deref()
+            .map(|c| format!("changes: {}", value(c))),
+    );
+    let pad = " ".repeat(dash);
+    if flow {
+        return format!("{pad}- {{ {} }}\n", fields.join(", "));
+    }
+    let gap = " ".repeat(keys.saturating_sub(dash + 1).max(1));
+    let mut yaml = format!("{pad}-{gap}{}\n", fields[0]);
+    for field in &fields[1..] {
+        yaml.push_str(&format!("{}{field}\n", " ".repeat(keys)));
+    }
+    yaml
 }
 
 /// Writes `entries` as a YAML block mapping indented by `indent` spaces.
@@ -904,6 +1168,12 @@ mod tests {
     }
 
     #[test]
+    fn comments_are_ignored() {
+        let (fm, _) = parsed("---\n# Cover\ntitle: A  # shown\n---\n").value;
+        assert_eq!(fm.title.as_deref(), Some("A"));
+    }
+
+    #[test]
     fn crlf_line_endings_are_understood() {
         let out = parsed("---\r\ntitle: A\r\n---\r\nBody\r\n");
         assert_eq!(out.value.0.title.as_deref(), Some("A"));
@@ -1054,6 +1324,97 @@ mod tests {
     #[test]
     fn empty_front_matter_renders_nothing() {
         assert_eq!(FrontMatter::default().render(), "");
+    }
+
+    /// `markdown` updated in place after `change` to its front matter.
+    fn updated(markdown: &str, change: impl FnOnce(&mut FrontMatter)) -> Output<String> {
+        let mut fm = parsed(markdown).value.0;
+        change(&mut fm);
+        let out = update(markdown, &fm).unwrap();
+        assert_eq!(parsed(&out.value).value.0, fm, "{}", out.value);
+        out
+    }
+
+    fn entry(version: &str, changes: &str) -> HistoryEntry {
+        HistoryEntry {
+            version: version.into(),
+            date: "2026-11-04".into(),
+            author: Some("Ann".into()),
+            changes: Some(changes.into()),
+        }
+    }
+
+    #[test]
+    fn update_changes_only_the_lines_of_changed_keys() {
+        let source = "---\n# Project\nclient: ACME\ntitle: Old   # shown on the cover\n\n# Dates\ndate: 2026-01-01\ntags: [a, b]\n---\nBody\n";
+        let out = updated(source, |fm| {
+            fm.title = Some("New: v2".into());
+            fm.set("client", "a # b").unwrap();
+        });
+        assert_eq!(
+            out.value,
+            "---\n# Project\nclient: \"a # b\"\ntitle: \"New: v2\"   # shown on the cover\n\n# Dates\ndate: 2026-01-01\ntags: [a, b]\n---\nBody\n"
+        );
+        assert!(out.warnings.is_empty());
+        assert_eq!(updated(source, |_| {}).value, source);
+    }
+
+    #[test]
+    fn update_appends_new_keys_and_a_flow_history() {
+        let out = updated("---\ntitle: T\n---\nBody", |fm| {
+            fm.version = Some("1.00".into());
+            fm.history.push(entry("1.00", "Création, v1"));
+            fm.set("site", "Lyon").unwrap();
+        });
+        assert_eq!(
+            out.value,
+            "---\ntitle: T\nversion: \"1.00\"\nhistory:\n  - { version: \"1.00\", date: 2026-11-04, author: Ann, changes: \"Création, v1\" }\nsite: Lyon\n---\nBody"
+        );
+        let out = updated("Body\n", |fm| fm.title = Some("T".into()));
+        assert_eq!(out.value, "---\ntitle: T\n---\nBody\n");
+        assert!(out.warnings.is_empty());
+    }
+
+    #[test]
+    fn update_appends_history_entries_in_their_style() {
+        let flow = "---\nhistory:\n    - { version: \"1.0\", date: 2026-09-01 }  # first\n# end\nnote: x\n---\n";
+        let out = updated(flow, |fm| fm.history.push(entry("1.1", "Fix")));
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n    - { version: \"1.0\", date: 2026-09-01 }  # first\n    - { version: \"1.1\", date: 2026-11-04, author: Ann, changes: Fix }\n# end\nnote: x\n---\n"
+        );
+        let block = "---\nhistory:\n- version: \"1.0\"\n  date: 2026-09-01\n---\n";
+        let out = updated(block, |fm| fm.history.push(entry("1.1", "Fix")));
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n- version: \"1.0\"\n  date: 2026-09-01\n- version: \"1.1\"\n  date: 2026-11-04\n  author: Ann\n  changes: Fix\n---\n"
+        );
+        assert!(out.warnings.is_empty());
+    }
+
+    #[test]
+    fn update_keeps_crlf_line_endings() {
+        let source = "---\r\ntitle: Old\r\nhistory:\r\n  - version: \"1.0\"\r\n    date: 2026-09-01\r\n---\r\nBody\r\n";
+        let out = updated(source, |fm| {
+            fm.title = Some("New".into());
+            fm.history.push(entry("1.1", "Fix"));
+        });
+        assert_eq!(
+            out.value,
+            "---\r\ntitle: New\r\nhistory:\r\n  - version: \"1.0\"\r\n    date: 2026-09-01\r\n  - version: \"1.1\"\r\n    date: 2026-11-04\r\n    author: Ann\r\n    changes: Fix\r\n---\r\nBody\r\n"
+        );
+    }
+
+    #[test]
+    fn fmt_09_unpatchable_layout_is_rewritten_whole_with_a_warning() {
+        let source = "---\nhistory: [{ version: \"1.0\", date: 2026-09-01 }]\nnote: x\n---\nBody\n";
+        let out = updated(source, |fm| fm.history.push(entry("1.1", "Fix")));
+        assert_eq!(out.warnings.len(), 1);
+        assert_eq!(out.warnings[0].id, "FMT-09");
+        assert!(out.value.ends_with("---\nBody\n"), "{}", out.value);
+        // Changing an existing entry is no append either.
+        let out = updated(source, |fm| fm.history[0].version = "0.9".into());
+        assert_eq!(out.warnings[0].id, "FMT-09");
     }
 
     fn field(

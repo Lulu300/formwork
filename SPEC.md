@@ -197,6 +197,8 @@ Reserved keys: `title subtitle author date version status lang profile toc histo
 
 **Values entered in the app** are written back to the Markdown front matter (toggle, on by default).
 
+**Write-back and `version bump` keep the user's layout.** They change only the lines of the keys they set: a changed value replaces its lines (a one-line value keeps its end-of-line comment), a new key goes at the end, and a new `history` entry follows the last one in the same style, flow `- { … }` or block. A new `history` is written in flow style. Key order, other values, comments, blank lines and line endings stay byte for byte. A layout that cannot be patched safely (e.g. `history: [ … ]`) is rewritten whole + warning (FMT-09).
+
 ### 6.3 Embedded metadata
 
 Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1`). Word keeps it on save.
@@ -316,12 +318,16 @@ Rules:
 6. Body start: a body marker, else the TOC, else (later) the first heading. Today a template with neither is proposed `replace-all`
 7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`). Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
 
+**Keys** come from the tag, property name or label: lower-case ASCII words joined with `-`, accents removed. French elided articles are dropped (`d'`, `l'`, `qu'`, `n'`, `s'`, `c'`, `j'`, `m'`, `t'`, straight or curly apostrophe), and a parenthesised plural joins its word (`Approbateur(s)` → `approbateurs`). Stop words are trimmed at the start and the end only (`le la les l de du des d un une et est sont the a an of and is are`): `Date d'applicabilité` → `date-applicabilite`, `est la propriété d'` → `propriete`, `Propriétaire du document` stays `proprietaire-du-document`. A label made only of stop words keeps them all. Known labels map to reserved keys (`Titre` → `title`). Two fields with the same key become `key`, `key-2`…, both reading `key`. Profile ids use the same rules.
+
 Detected fields are proposed as a mapping. In the app, the user confirms or edits it on the mapping screen. Agents can write it directly via MCP. Any field can be marked `required`, optional or `disabled`.
 
 **Version history** lives in front matter `history`. The `version bump` command (app button, CLI, MCP):
 - increments the last part of `version`, keeping the width the user wrote (`1.2` → `1.3`, `1.09` → `1.10`, `1.00` → `1.01`). `--major` increments the first part and resets the last one to zeros of the same width (`1.2` → `2.0`, `1.09` → `2.00`). Without a version, it starts from the field's format (`x.yz` → `1.00`);
 - appends an entry with date, author and the change note;
 - updates `date`.
+
+Only these lines change (§6.2).
 
 The version table is filled from `history` in the order set by the profile.
 
@@ -374,7 +380,7 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 | `list_profiles` / `get_profile` | `id` | Profiles and their fields (target, required, disabled, format…) |
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
 | `save_profile` | `template`, `id`, `name`, `mapping?`, `force?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal. An installed profile with the same id is replaced only with `force` |
-| `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` |
+| `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` + warnings |
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 
