@@ -383,7 +383,16 @@ All paths are local and must be absolute: a relative path is a tool error asking
 | **Profiles** | List · new from blank template · new from company template (inspect → mapping screen) · open template in Word · import / export |
 | **Settings** | Default profile · PDF engine · default output folder · UI language (EN, FR) |
 
-Light and dark themes follow the OS.
+Light and dark themes follow the OS. The UI is in English and French and follows the OS language, else English.
+
+**V1** ships the Convert screen and profile import:
+- **File.** Drop a `.md` or `.docx` on the window, or pick it with a dialog. Other files are refused with a message.
+- **Profile.** The installed profiles and `default`, preselected like the CLI (§12). A Word input can keep the profile embedded in the file. "Import a profile…" installs a `.formwork-profile` file.
+- **Fields** (Markdown input). The profile fields, prefilled from the front matter. Convert stays disabled while a required field is empty, unless the user allows missing fields. The values are written back to the front matter (toggle, on by default).
+- **Output.** DOCX for Markdown, Markdown for DOCX, next to the input by default (§12), or a path picked with a save dialog. An existing file is replaced only after the user confirms.
+- **Result.** The output path with "Open" and "Show in folder", and the warnings as `ID: message`.
+
+The Profiles and Settings screens, and PDF, come in V2.
 
 ## 15. Quality
 

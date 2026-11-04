@@ -1,10 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "Convert window: file drops, and the open, save and confirm dialogs",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "opener:default"
+    "core:event:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "dialog:allow-message"
   ]
 }
