@@ -1,0 +1,169 @@
+//! The app commands, called through Tauri's IPC as the window calls them, on a
+//! temporary Formwork home with synthetic profiles.
+
+#[path = "../../../crates/ops/tests/common/mod.rs"]
+mod common;
+
+use std::fs;
+
+use common::{CORP, Home, default_profile, template};
+use formwork_core::{Profile, ProfilePackage};
+use serde_json::{Value, json};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context};
+use tauri::webview::InvokeRequest;
+use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+/// The app on a temporary home, with its window.
+struct TestApp {
+    home: Home,
+    _app: App<MockRuntime>,
+    window: WebviewWindow<MockRuntime>,
+}
+
+impl TestApp {
+    fn new() -> Self {
+        let home = Home::new();
+        let app = mock_builder()
+            .manage(home.store())
+            .invoke_handler(formwork_app_lib::handler())
+            .build(mock_context(tauri::test::noop_assets()))
+            .expect("mock app");
+        let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("window");
+        Self {
+            home,
+            _app: app,
+            window,
+        }
+    }
+
+    /// Invokes a command with JSON arguments; the error is what the window receives.
+    fn invoke(&self, cmd: &str, args: Value) -> Result<Value, Value> {
+        let request = InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("url"),
+            body: InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.into(),
+        };
+        get_ipc_response(&self.window, request)
+            .map(|body| body.deserialize().expect("JSON response"))
+    }
+
+    fn convert(&self, request: Value) -> Result<Value, Value> {
+        self.invoke("convert", json!({ "request": request }))
+    }
+}
+
+const SPEC: &str =
+    "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\n---\n# Scope\n\nBody text.\n";
+
+#[test]
+fn markdown_converts_to_docx_and_back() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+
+    let docx = app.convert(json!({ "input": input })).expect("to DOCX");
+    let docx_path = app.home.work().join("Spec-V1.2.docx");
+    assert_eq!(docx["value"]["output"], json!(docx_path));
+    assert_eq!(docx["value"]["profile"], CORP);
+    assert!(docx_path.is_file());
+
+    let markdown = app
+        .convert(json!({ "input": docx_path }))
+        .expect("to Markdown");
+    let md_path = app.home.work().join("Spec-V1.2.md");
+    assert_eq!(markdown["value"]["output"], json!(md_path));
+    let text = fs::read_to_string(md_path).expect("Markdown output");
+    assert!(text.contains("title: Spec"), "{text}");
+    assert!(text.contains("Body text."), "{text}");
+}
+
+#[test]
+fn form_is_prefilled_and_a_missing_required_field_stops_the_conversion() {
+    let app = TestApp::new();
+    let input = app.home.write(
+        "draft.md",
+        "---\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
+    );
+
+    let form = app.invoke("form", json!({ "input": input })).expect("form");
+    assert_eq!(form["profile"], CORP);
+    let fields = form["fields"].as_array().expect("fields");
+    let keys: Vec<_> = fields.iter().map(|f| f["key"].as_str()).collect();
+    assert_eq!(keys, [Some("title"), Some("version"), Some("access")]);
+    assert_eq!(fields[0]["required"], true);
+    assert_eq!(fields[0]["value"], Value::Null);
+    assert_eq!(fields[1]["value"], "1.2");
+    assert_eq!(fields[2]["default"], "Internal");
+    assert_eq!(fields[2]["options"], json!(["Internal", "Public"]));
+
+    let error = app
+        .convert(json!({ "input": input }))
+        .expect_err("missing title");
+    assert_eq!(
+        error,
+        json!({ "message": "missing required fields: title", "already_exists": false })
+    );
+
+    let done = app
+        .convert(json!({ "input": input, "values": { "title": "Draft" }, "write_back": true }))
+        .expect("with the title");
+    assert_eq!(done["value"]["input_updated"], true);
+    let rewritten = fs::read_to_string(&input).expect("input");
+    assert!(rewritten.contains("title: Draft"), "{rewritten}");
+}
+
+#[test]
+fn an_existing_output_is_refused_until_forced() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    app.convert(json!({ "input": input })).expect("first run");
+
+    let error = app
+        .convert(json!({ "input": input }))
+        .expect_err("output exists");
+    assert_eq!(error["already_exists"], true);
+    let output = app.home.work().join("Spec-V1.2.docx");
+    let message = error["message"].as_str().expect("message");
+    assert!(message.contains(&output.display().to_string()), "{message}");
+
+    app.convert(json!({ "input": input, "force": true }))
+        .expect("forced");
+}
+
+#[test]
+fn an_imported_profile_is_listed() {
+    let app = TestApp::new();
+    let package = ProfilePackage {
+        profile: Profile {
+            id: "acme".into(),
+            name: "ACME report".into(),
+            ..default_profile()
+        },
+        template: template(),
+    };
+    let file = app.home.write(
+        "acme.formwork-profile",
+        package.to_bytes().expect("package"),
+    );
+
+    let imported = app
+        .invoke("import_profile", json!({ "file": file }))
+        .expect("import");
+    assert_eq!(imported["id"], "acme");
+    assert_eq!(imported["name"], "ACME report");
+
+    let listed = app.invoke("list_profiles", json!({})).expect("list");
+    let ids: Vec<_> = listed["value"]
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .map(|p| p["id"].as_str())
+        .collect();
+    assert_eq!(ids, [Some("acme"), Some(CORP), Some("default")]);
+}
