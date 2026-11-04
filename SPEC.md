@@ -134,6 +134,7 @@ options:
   thematic_break: rule       # rule | hidden   (see PITFALLS BRK-01)
   pdf_engine: auto           # auto | word | libreoffice | typst
   styles_from_samples: true  # styles take the look of the template samples (TPL-16)
+  page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
 ```
 
 Target syntax:
@@ -257,6 +258,8 @@ Please add the SLA figures here.
 Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
 
 **Headings and numbering.** When the template numbers `Heading 1`…`k` from one list (the numbered heading chain), deeper headings take the look of `Heading k`, the next levels of its list and an extrapolated indent (HDG-08), and manual numbers are stripped unless `strip_heading_numbers` is `false` (HDG-04).
+
+**Page break after the TOC.** Unless `page_break_after_toc` is `false`, the body starts on a new page after the template TOC or a body TOC, without doubling a break already there (TPL-18).
 
 **Default code look.** `Code Char` is monospace in a muted color, without shading. `Code Block` lines form one shaded box, padded, with space around it.
 

@@ -16,6 +16,7 @@ mod props;
 #[cfg(test)]
 mod synthetic;
 pub(crate) mod toc;
+pub(crate) mod toc_break;
 mod version_table;
 mod xml;
 

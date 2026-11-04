@@ -13,7 +13,7 @@ use formwork_core::{
 use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
-use super::{BODY_BOOKMARK, body_range, headings, locate_body, toc, xml};
+use super::{BODY_BOOKMARK, body_range, headings, locate_body, toc, toc_break, xml};
 use crate::markdown::has_manual_number;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
@@ -79,6 +79,10 @@ pub(crate) fn markdown_to_docx(
     }
     let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
+    if options.page_break_after_toc != Some(false) {
+        let template_toc = toc_break::follows_toc(&template, range.start)?;
+        toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
+    }
 
     let written = write_body(&blocks, &mut docx, profile, base_dir)?;
     warnings.extend(written.warnings);

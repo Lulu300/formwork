@@ -139,7 +139,7 @@ fn is_on(node: &Node) -> bool {
 }
 
 /// An `ST_OnOff` value; no value means on.
-fn on_off(value: Option<&str>) -> bool {
+pub(crate) fn on_off(value: Option<&str>) -> bool {
     !matches!(value, Some("0" | "false" | "off"))
 }
 

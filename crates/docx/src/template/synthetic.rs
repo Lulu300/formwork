@@ -7,6 +7,7 @@
 
 mod headings;
 mod look;
+mod toc_break;
 
 use std::io::{Cursor, Write};
 use std::path::Path;
