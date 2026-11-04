@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **3 — wave A merged, macOS check pending** (phase 2 approved by the user on 2026-11-04 after FIX-1 to FIX-4). Wave A: WP-10 and WP-13; wave B: WP-11 and WP-12.
+Current phase: **3 — waves A and B merged, macOS check pending** (phase 2 approved by the user on 2026-11-04 after FIX-1 to FIX-4). Wave A: WP-10 and WP-13; wave B: WP-11 and WP-12.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -26,5 +26,5 @@ Current phase: **3 — wave A merged, macOS check pending** (phase 2 approved by
 | WP-10 | done | merged | Verifier PASS round 2: `formwork-ops` (shared file operations) and CLI. Backlog: `profile import` replaces a same-id profile without asking |
 | WP-13 | done | merged | Verifier PASS round 2. Template not yet opened in Word or LibreOffice (phase gate, WP-14) |
 | WP-11 | done | merged | Verifier PASS round 1: `formwork mcp` (8 tools) and `formwork://guide` |
-| WP-12 | ready | — | Wave B, after WP-10 |
+| WP-12 | done | merged | Verifier PASS round 1: Convert screen (FR/EN, light/dark), profile import. Backlog: ops `output_path` so the app shows the exact output name; engine messages stay English in the French UI |
 | WP-14 | todo | — | |
