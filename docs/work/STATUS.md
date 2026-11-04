@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Linux run 1497 (with MSRV) and macOS run 1498 (with app checks) green on 9cf61bb). Results in docs/work/WP-14-results.md: every SPEC §15 target met (app memory measured as physical footprint, the user's choice; LibreOffice 91/91 on Linux CI and on the Mac; 102-page document under 0.1 s each way). Phase 5 (V1 release): briefs WP-16 and WP-17 written; user choices: unsigned universal `.pkg` with app and CLI, Forgejo release.
+Current phase: **5 — V1 release, user gate pending.** WP-16 and WP-17 merged with verifier PASS; macOS run 1520 (macos and package jobs, `.pkg` kept as artifact) green on wp/17-release. User choices: unsigned universal `.pkg` with app and CLI, Forgejo release. Next: the user installs the package and tests the app, CLI, MCP and a document in Word, and approves the icon; then the coordinator tags `v1.0.0` and publishes the Forgejo release after the user confirms. Phase 4 results: docs/work/WP-14-results.md.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -34,4 +34,4 @@ Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Li
 | WP-14 | done | merged | Verifier PASS round 1: LibreOffice check (91/91 in Linux CI), perf (about 0.1 s each way), app memory (RSS 201 MB, footprint 79 MB), samples check, MSRV and app checks in CI. Local macOS LibreOffice run: 91/91 |
 | WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |
 | WP-16 | done | merged | Verifier PASS round 1: README (install, quick start, company template, MCP, uninstall), docs/GUIDE.md, CHANGELOG.md (1.0.0 unreleased), SPEC §4 rows. Backlog: a template without `styles.xml` is accepted by `profile new` then fails convert; `profile new --id default` takes the file name as profile name |
-| WP-17 | in progress | wp/17-release | Version 1.0.0, icon, universal unsigned `.pkg`, package CI job, RELEASE.md |
+| WP-17 | done | merged | Verifier PASS round 1, plus a CI fix (upload-artifact v3; v4 is unsupported on Forgejo): version 1.0.0 from the workspace only, Formwork icon, `scripts/package-macos.sh` (universal unsigned `.pkg`, ad hoc signed, `._*` AppleDouble entries stripped), dispatch-only `package` job (run 1520 green, artifact kept), docs/RELEASE.md. Icon to approve at the gate |
