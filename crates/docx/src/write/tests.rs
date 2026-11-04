@@ -1196,7 +1196,7 @@ fn fld_01_toc_field_is_prefilled_with_headings() {
     assert_eq!(count(xml, r#"w:fldCharType="begin""#), 3);
     assert_eq!(count(xml, r#"w:fldCharType="end""#), 3);
     // The same entries without the field, for a template TOC (TPL-10).
-    let entries = toc_entries_xml(&package, &out.value.headings, 9).unwrap();
+    let entries = toc_entries_xml(&package, &profile(), &out.value.headings, 9).unwrap();
     well_formed(&format!(r#"<w:body xmlns:w="{W}">{entries}</w:body>"#));
     assert_eq!(count(&entries, "<w:p>"), 3);
     assert!(!entries.contains("TOC \\o"));

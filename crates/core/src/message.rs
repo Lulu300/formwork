@@ -180,6 +180,10 @@ catalog! {
         en: "PDF export comes in V2",
         fr: "L’export PDF arrive en V2",
     }
+    usage_built_in_profile(id) "usage.built-in-profile" {
+        en: "{id} is the built-in profile and cannot be removed; install a profile with this id to replace it",
+        fr: "{id} est le profil intégré et ne peut pas être supprimé ; installez un profil avec cet identifiant pour le remplacer",
+    }
     usage_not_openable(path) "usage.not-openable" {
         en: "{path} is not a file of the last conversion",
         fr: "{path} ne fait pas partie de la dernière conversion",
@@ -466,9 +470,17 @@ catalog! {
         en: "the template TOC has an unusual layout; its entries are kept as they are",
         fr: "La table des matières du modèle a une mise en page inhabituelle ; ses entrées restent telles quelles",
     }
+    tpl_19_binding_dropped(name) "TPL-19.binding-dropped" {
+        en: "content control {name} is bound to data that could not be updated; the binding is removed so Word shows the new value",
+        fr: "Le contrôle de contenu {name} est lié à des données qui n’ont pas pu être mises à jour ; la liaison est supprimée pour que Word affiche la nouvelle valeur",
+    }
     tpl_15_style(name) "TPL-15.style" {
         en: "The template has no `{name}` style; the Formwork default is added",
         fr: "Le modèle n’a pas de style `{name}` ; celui de Formwork est ajouté",
+    }
+    tpl_15_no_styles() "TPL-15.no-styles" {
+        en: "The template has no styles part; one made of the Formwork defaults is added",
+        fr: "Le modèle n’a pas de partie de styles ; une partie faite des styles par défaut de Formwork est ajoutée",
     }
     tpl_15_numbered_list() "TPL-15.numbered-list" {
         en: "The template has no numbered list numbering; the Formwork default is added",
@@ -517,6 +529,10 @@ catalog! {
     wrd_09_no_toc() "WRD-09.no-toc" {
         en: "the document has no table of contents for body.start after-toc; its whole body is read",
         fr: "Le document n’a pas de table des matières pour body.start after-toc ; tout son corps est lu",
+    }
+    wrd_09_no_heading() "WRD-09.no-heading" {
+        en: "the document has no Heading 1 paragraph for body.start first-heading; its whole body is read",
+        fr: "Le document n’a pas de paragraphe Titre 1 pour body.start first-heading ; tout son corps est lu",
     }
     wrd_09_no_body() "WRD-09.no-body" {
         en: "the document has no body; its whole body is read",

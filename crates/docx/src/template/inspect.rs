@@ -16,7 +16,8 @@ use super::xml::{
     Element, Paragraph, collapse, control_name, fields, is_checkbox, paragraphs, parse,
 };
 use super::{
-    BODY_TAG, BODY_TEXT, body_range, checkbox, headings, marker, props, toc, version_table,
+    BODY_TAG, BODY_TEXT, body_range, checkbox, heading_1_ids, headings, is_heading_1, marker,
+    props, toc, version_table,
 };
 use crate::package::Package;
 
@@ -65,22 +66,29 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         .ok_or_else(|| Error::Docx("the main document has no w:body".into()))?;
     // What filling replaces never counts: the sample body and version rows (step 5, 6).
     let mut skipped: Vec<Range<usize>> = Vec::new();
+    let h1 = heading_1_ids(&package, &profile)?;
     profile.body.start = if marker(body, &main_xml).is_some() {
         BodyStart::Marker
     } else if toc::block_index(body, &main_xml).is_some() {
         BodyStart::AfterToc
+    } else if body
+        .children
+        .iter()
+        .any(|block| is_heading_1(block, &main_xml, &h1))
+    {
+        BodyStart::FirstHeading
     } else {
         warnings.push(Warning::new(message::tpl_09_replace_all()));
         BodyStart::ReplaceAll
     };
-    let body_part = body_range(&main_xml, profile.body.start)?;
+    let body_part = body_range(&main_xml, profile.body.start, &h1)?;
     warnings.extend(learning_warning(learn_styles(
         &mut package,
         &main_xml,
         &body_part,
     )?));
-    if let Some(chain) = headings::chain(&package)? {
-        warnings.extend(headings::extend(&mut package, &chain, 1..=6)?);
+    if let Some(chain) = headings::chain(&package, &profile)? {
+        warnings.extend(headings::extend(&mut package, &profile, &chain, 1..=6)?);
     }
     if let Some((table, samples)) = detect_version_table(&main, &main_xml, &body_part) {
         profile.version_table = Some(table);

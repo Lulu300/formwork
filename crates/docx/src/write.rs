@@ -7,6 +7,7 @@ pub(crate) mod slug;
 mod styles;
 
 pub use self::styles::default_styles;
+pub(crate) use self::styles::ensure_styles_part;
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;
@@ -65,7 +66,7 @@ const KEEP_TOGETHER_LINES: usize = 10;
 /// Text width in twips when the document has no section properties: A4, 2.5 cm margins.
 const DEFAULT_TEXT_WIDTH: u32 = 9071;
 /// Heading roles by level.
-const HEADINGS: [StyleRole; 6] = [
+pub(crate) const HEADINGS: [StyleRole; 6] = [
     StyleRole::Heading1,
     StyleRole::Heading2,
     StyleRole::Heading3,
@@ -125,13 +126,14 @@ pub fn write_body(
 /// (TPL-16). Used for the template TOC (TPL-10).
 pub fn toc_entries_xml(
     package: &Package,
+    profile: &Profile,
     entries: &[TocEntry],
     depth: u8,
 ) -> Result<String, Error> {
     let styles = (1..=depth.min(9))
         .map(|level| package.find_style_id(&format!("TOC {level}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let numbers = crate::template::toc::heading_numbers(package, entries)?;
+    let numbers = crate::template::toc::heading_numbers(package, profile, entries)?;
     let entries: Vec<TocEntry> = entries
         .iter()
         .zip(numbers)

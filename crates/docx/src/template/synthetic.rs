@@ -5,8 +5,11 @@
 //! [`look`] holds a second template whose look comes from direct formatting, and
 //! [`headings`] one whose headings are numbered by their styles.
 
+mod binding;
+mod first_heading;
 mod headings;
 mod look;
+mod no_styles;
 mod toc_break;
 
 use std::io::{Cursor, Write};
@@ -426,7 +429,7 @@ fn tpl_10_toc_keeps_its_control_and_code_and_gets_new_entries() {
     let package = Package::open(&template()).unwrap();
     let document = part(&package, "word/document.xml");
     let mut warnings = Vec::new();
-    let xml = toc::rebuild(&document, &package, &headings(), &mut warnings)
+    let xml = toc::rebuild(&document, &package, &profile(), &headings(), &mut warnings)
         .unwrap()
         .unwrap();
     assert_eq!(warnings, []);
@@ -613,7 +616,9 @@ fn inspect_skips_the_whole_body_for_replace_all() {
     let toc_start = document.find("<w:sdt><w:sdtPr><w:docPartObj>").unwrap();
     let toc_end = toc_start + document[toc_start..].find("</w:sdt>").unwrap() + "</w:sdt>".len();
     let without_toc = format!("{}{}", &document[..toc_start], &document[toc_end..]);
-    let output = inspect(&template_with(&without_toc)).unwrap();
+    // Without a Heading 1 either, nothing marks where the body starts.
+    let without_heading = without_toc.replace(r#"w:val="Titre1""#, r#"w:val="Normal""#);
+    let output = inspect(&template_with(&without_heading)).unwrap();
     assert_eq!(output.value.body.start, BodyStart::ReplaceAll);
     assert_eq!(output.warnings[0].id, "TPL-09");
     let keys: Vec<&str> = output.value.fields.keys().map(String::as_str).collect();

@@ -5,12 +5,15 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{CORP, Home, pixel_png, plain_docx, template};
-use formwork_core::profile::{ProfileStore, Target};
+use common::{
+    CORP, Home, pixel_png, plain_docx, template, template_with_first_heading,
+    template_without_styles,
+};
+use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
     convert, export_profile, form, import_profile, inspect_template, new_profile, output_path,
-    save_profile,
+    profile_name, remove_profile, save_profile,
 };
 
 fn request(input: &Path) -> ConvertRequest {
@@ -575,4 +578,88 @@ fn output_path_is_the_path_convert_writes() {
         output_path(&home.store(), &chosen).unwrap(),
         home.work().join("chosen.docx")
     );
+}
+
+#[test]
+fn remove_profile_deletes_installed_profiles_and_brings_back_the_built_in_default() {
+    let home = Home::new();
+    let store = home.store();
+    remove_profile(&store, CORP).unwrap();
+    assert!(matches!(store.load(CORP), Err(Error::ProfileNotFound(_))));
+    assert!(matches!(
+        remove_profile(&store, CORP),
+        Err(Error::ProfileNotFound(id)) if id == CORP
+    ));
+
+    // The installed `default` goes; the built-in one is back, and cannot be removed.
+    let installed = store.load("default").unwrap().template;
+    remove_profile(&store, "default").unwrap();
+    let built_in = store.load("default").unwrap();
+    assert_ne!(built_in.template, installed);
+    assert_eq!(built_in.profile.name, "Default");
+    usage(remove_profile(&store, "default"), "built-in");
+    assert!(
+        store
+            .list()
+            .unwrap()
+            .value
+            .iter()
+            .any(|p| p.id == "default")
+    );
+}
+
+#[test]
+fn profile_names_come_from_the_option_then_the_built_in_id_then_the_file() {
+    assert_eq!(profile_name("corp", Some("Mine".into()), "Report"), "Mine");
+    assert_eq!(profile_name("corp", None, "Report"), "Report");
+    // Replacing the built-in default keeps its name.
+    assert_eq!(profile_name("default", None, "Report"), "Default");
+    assert_eq!(
+        profile_name("default", Some("Mine".into()), "Report"),
+        "Mine"
+    );
+}
+
+#[test]
+fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
+    let home = Home::new();
+    let path = home.write("bare.docx", template_without_styles());
+    let created = new_profile(&home.store(), &path, "bare", "Bare", false).unwrap();
+    assert!(created.warnings.iter().any(|w| w.id == "TPL-15"));
+    let stored = home.store().load("bare").unwrap().template;
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.is_ok_and(|n| n == "word/styles.xml"))
+    );
+    // The stored template has its styles: converting adds no warning for the part.
+    let input = home.write("doc.md", "---\ntitle: T\nprofile: bare\n---\n\n# Hi\n");
+    let output = converted(&home, &request(&input));
+    assert!(
+        output
+            .warnings
+            .iter()
+            .all(|w| !w.message.contains("styles part"))
+    );
+}
+
+#[test]
+fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there() {
+    let home = Home::new();
+    let path = home.write("headed.docx", template_with_first_heading());
+    let created = new_profile(&home.store(), &path, "headed", "Headed", false).unwrap();
+    assert_eq!(created.value.body.start, BodyStart::FirstHeading);
+    let input = home.write("doc.md", "---\ntitle: T\nprofile: headed\n---\n\n## Hi\n");
+    let output = converted(&home, &request(&input));
+    let docx = fs::read(&output.value.output).unwrap();
+    let mut document = String::new();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("word/document.xml").unwrap(),
+        &mut document,
+    )
+    .unwrap();
+    assert!(document.contains("Cover line") && document.contains("Hi"));
+    assert!(!document.contains("Sample"));
 }

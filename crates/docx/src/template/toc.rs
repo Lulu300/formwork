@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use formwork_core::{Error, Warning, message};
+use formwork_core::{Error, Profile, Warning, message};
 
-use super::headings::Indent;
+use super::headings::{Indent, heading_name};
 use super::props::related_part;
 use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
@@ -63,6 +63,7 @@ fn depth(instr: &str) -> u8 {
 pub(crate) fn rebuild(
     xml: &str,
     package: &Package,
+    profile: &Profile,
     headings: &[TocEntry],
     warnings: &mut Vec<Warning>,
 ) -> Result<Option<String>, Error> {
@@ -82,7 +83,7 @@ pub(crate) fn rebuild(
     };
     let code = format!("{}{separate}", &xml[field.begin.span.start..code_end]);
     let end = field.end.raw(xml);
-    let entries = toc_entries_xml(package, headings, depth(&field.instr))?;
+    let entries = toc_entries_xml(package, profile, headings, depth(&field.instr))?;
     let entries_root = parse(&entries)?;
     let paragraphs: Vec<&Element> = entries_root.children_named("w:p").collect();
     let toc = match (paragraphs.first(), paragraphs.last()) {
@@ -133,6 +134,7 @@ pub(crate) struct StyleList {
 /// another format than decimal counters (or `isLgl` ones): a TOC update fills it.
 pub(crate) fn heading_numbers(
     package: &Package,
+    profile: &Profile,
     headings: &[TocEntry],
 ) -> Result<Vec<Option<String>>, Error> {
     let mut numbers = vec![None; headings.len()];
@@ -147,7 +149,7 @@ pub(crate) fn heading_numbers(
     // Per heading level: its list (abstract numbering id), levels and level index.
     let mut lists = Vec::new();
     for level in 1..=9 {
-        let id = package.find_style_id(&format!("heading {level}"))?;
+        let id = package.find_style_id(&heading_name(profile, level))?;
         lists.push(
             id.and_then(|id| style_list(&styles, &styles_xml, &numbering, &numbering_xml, &id)),
         );

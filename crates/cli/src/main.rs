@@ -139,6 +139,11 @@ enum ProfileCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Delete an installed profile. Removing `default` brings back the built-in one.
+    Remove {
+        /// Profile id.
+        id: String,
+    },
     /// Write an installed profile to a .formwork-profile file.
     Export {
         /// Profile id.
@@ -227,9 +232,13 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             } => {
                 let stem = file_stem(&from);
                 let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
-                let name = name.unwrap_or(stem);
+                let name = formwork_ops::profile_name(&id, name, &stem);
                 let created = formwork_ops::new_profile(&store, &from, &id, &name, force)?;
                 report(json, created, |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Remove { id } => {
+                formwork_ops::remove_profile(&store, &id)?;
+                report(json, plain(id), |id| format!("{id}\n"))
             }
             ProfileCommand::Import { file, force } => {
                 let profile = formwork_ops::import_profile(&store, &file, force)?;

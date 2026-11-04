@@ -125,6 +125,56 @@ pub fn template() -> Vec<u8> {
     docx::minimal_docx(&body)
 }
 
+/// A copy of the DOCX `bytes` where `edit` changes the text of each part, or drops it
+/// when it gives `None`.
+fn rewrite_parts(bytes: Vec<u8>, edit: impl Fn(&str, String) -> Option<String>) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("DOCX");
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).expect("entry");
+        let name = file.name().expect("name").into_owned();
+        let mut data = String::new();
+        std::io::Read::read_to_string(&mut file, &mut data).expect("text part");
+        if let Some(data) = edit(&name, data) {
+            out.start_file(name, zip::write::SimpleFileOptions::default())
+                .expect("zip entry");
+            std::io::Write::write_all(&mut out, data.as_bytes()).expect("zip write");
+        }
+    }
+    out.finish().expect("zip finish").into_inner()
+}
+
+/// [`template`] without its styles part, as a hand-made file would be (TPL-15).
+pub fn template_without_styles() -> Vec<u8> {
+    rewrite_parts(template(), |name, data| {
+        match name {
+        "word/styles.xml" => None,
+        "word/_rels/document.xml.rels" => Some(data.replace(
+            r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#,
+            "",
+        )),
+        "[Content_Types].xml" => Some(data.replace(
+            r#"<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>"#,
+            "",
+        )),
+        _ => Some(data),
+    }
+    })
+}
+
+/// A template with a cover line, then sample content that starts at a `Heading 1`
+/// paragraph: no marker, no table of contents (TPL-09).
+pub fn template_with_first_heading() -> Vec<u8> {
+    let body = r#"<w:p><w:r><w:t>Cover line</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Titre1"/></w:pPr><w:r><w:t>Sample heading</w:t></w:r></w:p><w:p><w:r><w:t>Sample text</w:t></w:r></w:p>"#;
+    let heading = r#"<w:style w:type="paragraph" w:styleId="Titre1"><w:name w:val="heading 1"/></w:style></w:styles>"#;
+    rewrite_parts(docx::minimal_docx(body), |name, data| {
+        Some(match name {
+            "word/styles.xml" => data.replace("</w:styles>", heading),
+            _ => data,
+        })
+    })
+}
+
 /// A plain Word file: no Formwork metadata, bookmark or body marker (WRD-09).
 pub fn plain_docx() -> Vec<u8> {
     docx::minimal_docx("<w:p><w:r><w:t>Plain text.</w:t></w:r></w:p>")

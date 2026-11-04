@@ -9,6 +9,7 @@ Formwork turns Markdown into a Word document that follows a company template, an
 3. `check_markdown`, fix the warnings, then `convert_markdown`. Pass `values` for fields you do not want in the file: they are stored in the DOCX and come back with `convert_docx`.
 4. `convert_markdown` takes a `.md` file and `convert_docx` a `.docx` file. Existing outputs and installed profiles are replaced only with `force`.
 5. All paths must be absolute. Images are read relative to the Markdown file.
+6. To add a company template, `inspect_template` proposes the fields and where the body starts (`marker`, `after-toc`, `first-heading` or `replace-all`), and `save_profile` installs it. `remove_profile` deletes an installed profile; removing `default` brings back the built-in one.
 
 ## Supported syntax
 

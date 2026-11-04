@@ -17,6 +17,8 @@ const CODE_FONT: &str = "Consolas";
 const CODE_TEXT: &str = "A33A3A";
 /// Fill color of the default `Code Block` style.
 const CODE_FILL: &str = "F8F3E3";
+/// Namespace of WordprocessingML.
+const W_NAMESPACE: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /// Relationship type of the font table part.
 const REL_FONT_TABLE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
@@ -107,6 +109,31 @@ pub fn default_styles(profile: &Profile) -> Vec<String> {
         definition(key, &name, &name.replace(' ', ""), Some("Normal"))
     })
     .collect()
+}
+
+/// Gives a package without a styles part one made of the Formwork defaults named by
+/// `profile`, with a TPL-15 warning. A package that has a styles part is left as it is.
+pub(crate) fn ensure_styles_part(
+    package: &mut Package,
+    profile: &Profile,
+) -> Result<Option<Warning>, Error> {
+    if package.main_related(REL_STYLES)?.is_some() {
+        return Ok(None);
+    }
+    let normal = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>"#;
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W_NAMESPACE}">{normal}{}</w:styles>"#,
+        default_styles(profile).concat()
+    );
+    let main = package.main_document()?;
+    package.add_part(
+        "word/styles.xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+        &main,
+        REL_STYLES,
+        xml.into_bytes(),
+    )?;
+    Ok(Some(Warning::new(message::tpl_15_no_styles())))
 }
 
 /// Adds the Formwork definition of `key` under `name` and returns its new id.

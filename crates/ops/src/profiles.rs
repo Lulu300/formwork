@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use formwork_core::{Error, Output, Profile, ProfilePackage, profile::ProfileStore};
+use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore};
+use formwork_core::{Error, Output, Profile, ProfilePackage};
 
 use crate::files::{ensure_absent, read, write};
 
@@ -28,13 +29,18 @@ pub fn new_profile(
     let bytes = read(template)?;
     let Output {
         value: proposal,
-        warnings,
+        mut warnings,
     } = formwork_docx::inspect(&bytes)?;
     let profile = Profile {
         id: id.to_string(),
         name: name.to_string(),
         ..proposal
     };
+    let Output {
+        value: bytes,
+        warnings: styles,
+    } = formwork_docx::add_missing_styles(&bytes, &profile)?;
+    warnings.extend(styles);
     Ok(Output {
         value: install(store, template, bytes, profile)?,
         warnings,
@@ -75,6 +81,25 @@ pub fn export_profile(
     let package = store.load(id)?;
     ensure_absent(out, force)?;
     write(out, &package.to_bytes()?)
+}
+
+/// Deletes an installed profile (`formwork profile remove`). Removing `default` brings back
+/// the built-in one; the built-in itself cannot be removed ([`Error::Usage`]), and an
+/// unknown id fails with [`Error::ProfileNotFound`].
+pub fn remove_profile(store: &ProfileStore, id: &str) -> Result<(), Error> {
+    store.remove(id)
+}
+
+/// The display name of a new profile: the given one, else `Default` for the built-in id
+/// (a replacement keeps the name), else `stem`, the template file name without its extension.
+pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
+    name.unwrap_or_else(|| {
+        if id == DEFAULT_PROFILE_ID {
+            DEFAULT_PROFILE_NAME.to_owned()
+        } else {
+            stem.to_owned()
+        }
+    })
 }
 
 /// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is

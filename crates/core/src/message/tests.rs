@@ -129,6 +129,10 @@ fn english_texts_are_unchanged() {
         ),
         (usage_pdf_later(), "PDF export comes in V2"),
         (
+            usage_built_in_profile("default"),
+            "default is the built-in profile and cannot be removed; install a profile with this id to replace it",
+        ),
+        (
             usage_not_openable("/etc/passwd"),
             "/etc/passwd is not a file of the last conversion",
         ),
@@ -400,6 +404,14 @@ fn english_texts_are_unchanged() {
             "the template TOC has an unusual layout; its entries are kept as they are",
         ),
         (
+            tpl_15_no_styles(),
+            "The template has no styles part; one made of the Formwork defaults is added",
+        ),
+        (
+            tpl_19_binding_dropped("subtitle"),
+            "content control subtitle is bound to data that could not be updated; the binding is removed so Word shows the new value",
+        ),
+        (
             tpl_15_style("Quote"),
             "The template has no `Quote` style; the Formwork default is added",
         ),
@@ -444,6 +456,10 @@ fn english_texts_are_unchanged() {
         (
             wrd_09_no_toc(),
             "the document has no table of contents for body.start after-toc; its whole body is read",
+        ),
+        (
+            wrd_09_no_heading(),
+            "the document has no Heading 1 paragraph for body.start first-heading; its whole body is read",
         ),
         (
             wrd_09_no_body(),

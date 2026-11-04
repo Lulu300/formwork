@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use formwork_core::{Error, Warning, message};
+use formwork_core::{Error, Profile, Warning, message};
 use quick_xml::escape::escape;
 
 use super::learn::{PPR_ORDER, Property, STYLE_ORDER, children, merge};
@@ -11,6 +11,7 @@ use super::props::related_part;
 use super::toc::{Level, style_list};
 use super::xml::{Element, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
+use crate::write::HEADINGS;
 
 /// Deepest Markdown heading level.
 const MAX_HEADING: usize = 6;
@@ -63,14 +64,18 @@ impl Indent {
     }
 }
 
-/// The built-in name of the heading style of `level`.
-pub(super) fn heading_name(level: usize) -> String {
-    format!("heading {level}")
+/// The name of the heading style of `level`: the profile's mapping (HDG-02), else the
+/// built-in name.
+pub(crate) fn heading_name(profile: &Profile, level: usize) -> String {
+    match level.checked_sub(1).and_then(|i| HEADINGS.get(i)) {
+        Some(role) if profile.styles.contains_key(role) => profile.style(*role).to_owned(),
+        _ => format!("heading {level}"),
+    }
 }
 
 /// The numbered heading chain of `package`, after style learning. `None` when
 /// `heading 1` is not numbered.
-pub(crate) fn chain(package: &Package) -> Result<Option<Chain>, Error> {
+pub(crate) fn chain(package: &Package, profile: &Profile) -> Result<Option<Chain>, Error> {
     let (Some((_, styles_xml)), Some((_, numbering_xml))) = (
         related_part(package, REL_STYLES)?,
         related_part(package, REL_NUMBERING)?,
@@ -81,7 +86,7 @@ pub(crate) fn chain(package: &Package) -> Result<Option<Chain>, Error> {
     let numbering = parse(&numbering_xml)?;
     let mut chain: Option<Chain> = None;
     for ilvl in 0..MAX_HEADING {
-        let Some(id) = package.find_style_id(&heading_name(ilvl + 1))? else {
+        let Some(id) = package.find_style_id(&heading_name(profile, ilvl + 1))? else {
             break;
         };
         let Some(list) = style_list(&styles, &styles_xml, &numbering, &numbering_xml, &id)
@@ -109,6 +114,7 @@ pub(crate) fn chain(package: &Package) -> Result<Option<Chain>, Error> {
 /// missing from the template is added. Returns one warning per extended level.
 pub(crate) fn extend(
     package: &mut Package,
+    profile: &Profile,
     chain: &Chain,
     levels: impl IntoIterator<Item = u8>,
 ) -> Result<Vec<Warning>, Error> {
@@ -190,7 +196,7 @@ pub(crate) fn extend(
             );
         }
 
-        let name = heading_name(level);
+        let name = heading_name(profile, level);
         match package.find_style_id(&name)?.as_deref().and_then(find) {
             Some(target) => {
                 let kept = children(target, &xml)
@@ -214,7 +220,7 @@ pub(crate) fn extend(
                 ))?;
             }
         }
-        let model = heading_name(k);
+        let model = heading_name(profile, k);
         warnings.push(Warning::new(if numbered {
             message::hdg_08_numbered(name, model, level)
         } else {

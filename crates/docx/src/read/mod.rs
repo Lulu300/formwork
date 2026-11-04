@@ -12,7 +12,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning};
 
 use crate::model::{AlertKind, Block, Inline, List, ListItem, ListKind};
 use crate::package::{Package, Relationship};
-use crate::template::{body_range, toc_break};
+use crate::template::{body_range, start_heading_ids, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
 use crate::write::{CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
@@ -81,7 +81,11 @@ fn follows_template_toc(
     let Some(document) = package.part_str(&package.main_document()?) else {
         return Ok(false);
     };
-    match body_range(document, profile.body.start) {
+    match body_range(
+        document,
+        profile.body.start,
+        &start_heading_ids(package, profile)?,
+    ) {
         Ok(range) if document.get(range.clone()) == Some(body_xml) => {
             toc_break::follows_toc(document, range.start)
         }

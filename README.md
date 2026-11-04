@@ -81,11 +81,11 @@ Both use the built-in `default` profile, a blank A4 template, unless the front m
    formwork profile import corp.formwork-profile
    ```
 
-   The second command is for the colleague. In the app, use "Import a profile…".
+   The second command is for the colleague. In the app, use "Import a profile…". To delete a profile you no longer use, run `formwork profile remove corp`.
 
 ## Use with an AI agent
 
-The MCP server lets an agent convert files, check Markdown, list and create profiles, and bump versions. It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
+The MCP server lets an agent convert files, check Markdown, list, create and remove profiles, and bump versions. It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
 
 **Claude Code**
 

@@ -122,6 +122,13 @@ struct SaveProfileArgs {
     force: Option<bool>,
 }
 
+/// Arguments of `remove_profile`.
+#[derive(Deserialize, JsonSchema)]
+struct RemoveProfileArgs {
+    /// Id of the installed profile to delete.
+    id: String,
+}
+
 /// Arguments of `bump_version`.
 #[derive(Deserialize, JsonSchema)]
 struct BumpVersionArgs {
@@ -247,6 +254,17 @@ impl Formwork {
             ),
         };
         Ok(reply(Some("profile"), saved))
+    }
+
+    #[tool(
+        description = "Delete an installed profile. Removing default brings back the built-in one; the built-in profile itself cannot be removed."
+    )]
+    fn remove_profile(
+        &self,
+        Parameters(args): Parameters<RemoveProfileArgs>,
+    ) -> Result<CallToolResult, String> {
+        formwork_ops::remove_profile(&profile_store(), &args.id).map_err(message)?;
+        Ok(reply(Some("removed"), plain(args.id)))
     }
 
     #[tool(

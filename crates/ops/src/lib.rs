@@ -22,7 +22,10 @@ pub use formwork_core::profile::{DEFAULT_PROFILE_ID, ProfileStore};
 pub use formwork_core::slug::slug;
 pub use formwork_core::warning::Location;
 pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
-pub use profiles::{export_profile, import_profile, inspect_template, new_profile, save_profile};
+pub use profiles::{
+    export_profile, import_profile, inspect_template, new_profile, profile_name, remove_profile,
+    save_profile,
+};
 
 /// Environment variable that moves the Formwork folder, e.g. for tests or portable installs.
 pub const HOME_VARIABLE: &str = "FORMWORK_HOME";

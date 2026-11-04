@@ -11,12 +11,14 @@ use formwork_core::{EmbeddedMetadata, Error, FrontMatter, Output, Profile, Profi
 use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
-use super::{BODY_BOOKMARK, body_range, headings, locate_body, toc, toc_break, xml};
+use super::{
+    BODY_BOOKMARK, body_range, headings, locate_body, start_heading_ids, toc, toc_break, xml,
+};
 use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value, sha256_hex};
 use crate::write::plain_text;
-use crate::write::{BOOKMARK_ID, max_bookmark_id, visit_blocks, write_body};
+use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -54,9 +56,11 @@ pub(crate) fn markdown_to_docx(
     warnings.extend(resolved.warnings);
 
     let mut docx = Package::open(&package.template)?;
+    warnings.extend(ensure_styles_part(&mut docx, profile)?);
     let main = docx.main_document()?;
     let template = text_part(&docx, &main)?;
-    let located = locate_body(&template, profile.body.start)?;
+    let h1 = start_heading_ids(&docx, profile)?;
+    let located = locate_body(&template, profile.body.start, &h1)?;
     warnings.extend(located.warnings);
     let range = located.value;
     if options.styles_from_samples != Some(false) {
@@ -64,7 +68,7 @@ pub(crate) fn markdown_to_docx(
         learn_styles(&mut docx, &template, &range)?;
     }
     // The template numbers its headings when they form a chain (HDG-04, HDG-08).
-    let chain = headings::chain(&docx)?;
+    let chain = headings::chain(&docx, profile)?;
     if options.strip_heading_numbers.unwrap_or(chain.is_some()) {
         strip_heading_numbers(&mut blocks);
     }
@@ -75,7 +79,7 @@ pub(crate) fn markdown_to_docx(
                 levels.push(*level);
             }
         });
-        warnings.extend(headings::extend(&mut docx, chain, levels)?);
+        warnings.extend(headings::extend(&mut docx, profile, chain, levels)?);
     }
     let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
@@ -90,7 +94,7 @@ pub(crate) fn markdown_to_docx(
 
     // The body goes in last, so filling never touches generated text.
     let document = text_part(&docx, &main)?;
-    let range = body_range(&document, profile.body.start)?;
+    let range = body_range(&document, profile.body.start, &h1)?;
     let id = next_bookmark_id(&docx, &body.xml);
     let end_tag = format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
     let marks = format!(r#"<w:bookmarkStart w:id="{id}" w:name="{BODY_BOOKMARK}"/>{end_tag}"#);
@@ -113,7 +117,7 @@ pub(crate) fn markdown_to_docx(
     )?);
 
     let mut document = text_part(&docx, &main)?;
-    if let Some(rebuilt) = toc::rebuild(&document, &docx, &body.headings, &mut warnings)? {
+    if let Some(rebuilt) = toc::rebuild(&document, &docx, profile, &body.headings, &mut warnings)? {
         document = rebuilt;
     }
     let at = document
