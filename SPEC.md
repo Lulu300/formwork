@@ -160,7 +160,7 @@ Everything outside the body (cover page, info tables, signatures, version table,
 
 **Other template content:** custom XML parts from other tools (SharePoint content types) are kept untouched. Document properties that hold the template author's identity are reset from the front matter.
 
-**Default profile.** Formwork ships a blank template built with content controls for every standard field. Users open it in Word, apply their colors and fonts, and save it as a new profile.
+**Default profile.** Formwork ships a blank A4 template in `profiles/default/` (`template.docx` and `profile.yaml`), built into the binary as the profile `default`; an installed profile with that id replaces it. A code generator (`crates/docx/tests/default_profile.rs`) writes both files. The cover holds content controls tagged `title`, `subtitle`, `author`, `date`, `version` and `status`; the title also shows in the header. A version table (`Version | Date | Author | Changes`) and a `Table of Contents` content control (`\o "1-3"`) follow, then the body marker `formwork:body`. Every style role is defined natively, with numbered headings. Users open the template in Word, apply their colors and fonts, and save it as a new profile.
 
 ### 6.2 Front matter
 
