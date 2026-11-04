@@ -12,6 +12,7 @@ formwork-docx.workspace = true
 chrono.workspace = true
 directories.workspace = true
 indexmap.workspace = true
+same-file.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

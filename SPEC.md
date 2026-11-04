@@ -349,7 +349,7 @@ formwork mcp                                  # start MCP server on stdio
 - `--to` defaults from the input type: `.md` → docx, `.docx` → md. PDF comes in V2: `--to pdf` fails.
 - **Profile.** `--profile`, else the Markdown front matter `profile`, else the profile id embedded in the DOCX, else `default`. A DOCX whose profile is not installed is read with `default` + warning (WRD-09).
 - **Output.** Next to the input by default. A DOCX is named by the profile `output_name` (`{key}` filled from the front matter and `--set`; characters invalid in file names become `_`), else after the input. A pattern key without a value falls back to the input name + warning (PRF-02). Markdown is named after the input.
-- Existing output files require `--force`. An existing image with different content is never replaced (§9).
+- Existing output files require `--force`. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
 - `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.

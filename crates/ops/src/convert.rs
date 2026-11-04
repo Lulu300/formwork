@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::{apply_values, with_front_matter};
 use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write};
-use crate::{DEFAULT_PROFILE, Format, chosen_profile};
+use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 
 /// What to convert and how. Only `input` is required.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -21,7 +21,7 @@ pub struct ConvertRequest {
     pub output: Option<PathBuf>,
     /// Output format. It defaults from the input and must be the other format.
     pub to: Option<Format>,
-    /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE`].
+    /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
     pub profile: Option<String>,
     /// Explicit field values (`--set`, app form, MCP argument). They win over the
     /// front matter (SPEC §6.2). Markdown input only.
@@ -54,14 +54,15 @@ pub struct Converted {
 /// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown. Any other input, or a
 ///   `to` equal to the input format, fails with [`Error::Unsupported`].
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
-///   in the DOCX, else [`DEFAULT_PROFILE`]. A DOCX whose profile is not installed is
+///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
 ///   read with the default profile and a WRD-09 warning.
 /// - **Output.** Without `output`, the file sits next to the input. A DOCX is named by
 ///   the profile `output_name` pattern, else after the input; Markdown is named after
 ///   the input.
 /// - **Overwrite.** An existing output file, or a different existing image, fails with
 ///   an [`std::io::ErrorKind::AlreadyExists`] error naming it, unless `force` is set.
-///   Nothing is written when a conversion fails.
+///   An output that is the input file fails with [`Error::Unsupported`], even with
+///   `force`. Nothing is written when a conversion fails.
 pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
     let from = format_of(&request.input)?;
     let to = request.to.unwrap_or(match from {
@@ -100,7 +101,7 @@ fn markdown_to_docx(
             folder_of(&request.input).join(format!("{name}.docx"))
         }
     };
-    ensure_absent(&output, request.force)?;
+    ensure_output(&request.input, &output, request.force)?;
 
     let values: Vec<_> = request.values.clone().into_iter().collect();
     let docx = formwork_docx::markdown_to_docx(
@@ -142,7 +143,7 @@ fn docx_to_markdown(
         .output
         .clone()
         .unwrap_or_else(|| request.input.with_extension("md"));
-    ensure_absent(&output, request.force)?;
+    ensure_output(&request.input, &output, request.force)?;
 
     let files = formwork_docx::docx_to_markdown(&docx, &package.profile, &output)?;
     warnings.extend(files.warnings);
@@ -172,6 +173,19 @@ fn docx_to_markdown(
     })
 }
 
+/// Checks that `output` may be written: never the input file, whatever `force` says
+/// ([`Error::Unsupported`]), and not an existing file unless `force` is set.
+fn ensure_output(input: &Path, output: &Path, force: bool) -> Result<(), Error> {
+    // Fails when either file is missing, and then they cannot be the same file.
+    if same_file::is_same_file(input, output).unwrap_or(false) {
+        return Err(Error::Unsupported(format!(
+            "{} is the input file; choose another output",
+            output.display()
+        )));
+    }
+    ensure_absent(output, force)
+}
+
 /// The profile to read a DOCX with: `explicit`, else the embedded profile id, else the
 /// default. An embedded id that is not installed falls back to the default (WRD-09).
 fn docx_profile(
@@ -190,14 +204,14 @@ fn docx_profile(
                 warnings.push(Warning::new(
                     "WRD-09",
                     format!(
-                        "profile {id} is not installed; read with the {DEFAULT_PROFILE} profile"
+                        "profile {id} is not installed; read with the {DEFAULT_PROFILE_ID} profile"
                     ),
                 ));
-                store.load(DEFAULT_PROFILE)?
+                store.load(DEFAULT_PROFILE_ID)?
             }
             loaded => loaded?,
         },
-        (None, None) => store.load(DEFAULT_PROFILE)?,
+        (None, None) => store.load(DEFAULT_PROFILE_ID)?,
     };
     Ok(Output {
         value: package,

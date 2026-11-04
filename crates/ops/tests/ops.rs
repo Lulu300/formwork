@@ -217,6 +217,35 @@ fn write_back_sets_explicit_values_and_keeps_the_body() {
 }
 
 #[test]
+fn the_input_is_never_an_output_even_with_force() {
+    let home = Home::new();
+    let original = "---\ntitle: T\n---\nBody\n";
+    let input = home.write("same.md", original);
+    for output in [input.clone(), home.work().join("./same.md")] {
+        let mut same = request(&input);
+        same.output = Some(output);
+        same.force = true;
+        same.to = Some(Format::Docx);
+        match convert(&home.store(), &same) {
+            Err(Error::Unsupported(message)) => assert!(message.contains("same.md"), "{message}"),
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+    assert_eq!(fs::read_to_string(&input).unwrap(), original);
+
+    let docx = home.write("same.docx", template());
+    let mut same = request(&docx);
+    same.output = Some(docx.clone());
+    same.force = true;
+    same.to = Some(Format::Md);
+    assert!(matches!(
+        convert(&home.store(), &same),
+        Err(Error::Unsupported(_))
+    ));
+    assert_eq!(fs::read(&docx).unwrap(), template());
+}
+
+#[test]
 fn missing_required_fields_fail_and_write_nothing() {
     let home = Home::new();
     let input = home.write("doc.md", "---\nprofile: corp\n---\nBody\n");
@@ -358,6 +387,15 @@ fn bump_version_rewrites_the_front_matter_only() {
     };
     assert_eq!(bump_version(&home.store(), &first, &bump).unwrap(), "1.00");
     assert!(fs::read_to_string(&first).unwrap().contains("author: Eve"));
+
+    // A document with a version needs no profile, even one that is not installed.
+    let foreign = home.write("foreign.md", "---\nversion: \"2.0\"\nprofile: gone\n---\n");
+    assert_eq!(bump_version(&home.store(), &foreign, &bump).unwrap(), "2.1");
+    let first_foreign = home.write("first-foreign.md", "---\nprofile: gone\n---\n");
+    assert!(matches!(
+        bump_version(&home.store(), &first_foreign, &bump),
+        Err(Error::ProfileNotFound(id)) if id == "gone"
+    ));
 
     let bad = home.write("bad.md", "---\nversion: v1\n---\n");
     assert!(matches!(

@@ -69,6 +69,20 @@ fn convert_writes_the_named_output_and_reports_it() {
 }
 
 #[test]
+fn convert_never_writes_over_its_input() {
+    let home = Home::new();
+    let input = home.write("same.md", SPEC);
+    let run = formwork(&home, &["convert", "same.md", "-o", "same.md", "--force"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("same.md is the input file"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(fs::read_to_string(input).unwrap(), SPEC);
+}
+
+#[test]
 fn convert_sets_values_and_writes_them_back() {
     let home = Home::new();
     let input = home.write("spec.md", SPEC);

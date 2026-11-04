@@ -25,6 +25,7 @@ indexmap = { version = "2", features = ["serde"] }
 percent-encoding = "2"
 quick-xml = "0.38"
 regex = "1"
+same-file = "1"
 resvg = { version = "0.49", default-features = false, features = ["system-fonts", "text"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"

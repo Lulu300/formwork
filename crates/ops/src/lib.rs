@@ -17,12 +17,11 @@ use serde::{Deserialize, Serialize};
 
 pub use convert::{ConvertRequest, Converted, convert};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, form};
+pub use formwork_core::profile::{DEFAULT_PROFILE_ID, ProfileStore};
 pub use formwork_core::warning::Location;
-pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning, profile::ProfileStore};
+pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
+pub use formwork_docx::slug;
 pub use profiles::{export_profile, import_profile, inspect_template, new_profile, save_profile};
-
-/// Id of the profile used when neither the caller nor the document names one.
-pub const DEFAULT_PROFILE: &str = "default";
 
 /// Environment variable that moves the Formwork folder, e.g. for tests or portable installs.
 pub const HOME_VARIABLE: &str = "FORMWORK_HOME";
@@ -53,7 +52,7 @@ pub fn profile_store() -> ProfileStore {
 }
 
 /// Picks the profile of a Markdown document: the caller's choice, else the front matter
-/// `profile`, else [`DEFAULT_PROFILE`].
+/// `profile`, else [`DEFAULT_PROFILE_ID`].
 fn chosen_profile<'a>(explicit: Option<&'a str>, front_matter: Option<&'a str>) -> &'a str {
-    explicit.or(front_matter).unwrap_or(DEFAULT_PROFILE)
+    explicit.or(front_matter).unwrap_or(DEFAULT_PROFILE_ID)
 }

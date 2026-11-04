@@ -208,7 +208,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             ProfileCommand::Show { id } => report(json, plain(store.load(&id)?.profile), yaml),
             ProfileCommand::New { from, id, name } => {
                 let stem = file_stem(&from);
-                let id = id.unwrap_or_else(|| profile_id(&stem));
+                let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
                 let name = name.unwrap_or(stem);
                 let created = formwork_ops::new_profile(&store, &from, &id, &name)?;
                 report(json, created, |p| format!("{}\n", p.id))
@@ -322,15 +322,6 @@ fn yaml(profile: &Profile) -> String {
 fn file_stem(path: &Path) -> String {
     path.file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
-}
-
-/// A profile id from a file name: lowercase letters and digits joined by `-`.
-fn profile_id(name: &str) -> String {
-    name.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 /// Parses `--set key=value`.

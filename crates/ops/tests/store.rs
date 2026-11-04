@@ -10,7 +10,6 @@ fn the_store_lives_in_formwork_home() {
     // SAFETY: this binary runs a single test, so no other thread reads the environment.
     unsafe { std::env::set_var(HOME_VARIABLE, home.path()) };
     let store = profile_store();
-    assert!(store.list().unwrap().value.is_empty());
     store
         .save(&ProfilePackage {
             profile: common::corp_profile(),
@@ -18,4 +17,6 @@ fn the_store_lives_in_formwork_home() {
         })
         .unwrap();
     assert!(home.path().join("profiles/corp.formwork-profile").is_file());
+    let listed = profile_store().list().unwrap().value;
+    assert!(listed.iter().any(|p| p.id == common::CORP));
 }

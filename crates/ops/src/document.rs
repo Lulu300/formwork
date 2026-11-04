@@ -94,8 +94,9 @@ pub fn check_file(path: &Path) -> Result<Vec<Warning>, Error> {
 
 /// Bumps the version of a Markdown file and returns the new version (SPEC §10).
 ///
-/// The first version takes the format of the profile `version` field (the front matter
-/// profile, else the default one), `x.yz` when it has none. The author is
+/// Without a current version, the first one takes the format of the profile `version`
+/// field (the front matter profile, else the default one), `x.yz` when it has none; the
+/// profile is loaded only then. The author is
 /// `request.author`, else the first front matter author. The date is today's local
 /// date. Only the front matter is rewritten: the body is kept byte for byte.
 pub fn bump_version(
@@ -105,15 +106,11 @@ pub fn bump_version(
 ) -> Result<String, Error> {
     let markdown = read_text(path)?;
     let (mut front_matter, body) = front_matter::parse(&markdown)?.value;
-    let profile = store
-        .load(chosen_profile(None, front_matter.profile.as_deref()))?
-        .profile;
-    let format = profile
-        .fields
-        .iter()
-        .find(|(key, field)| field.source.as_deref().unwrap_or(key) == "version")
-        .and_then(|(_, field)| field.format.clone())
-        .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string());
+    // The format only shapes the first version: a document that has one needs no profile.
+    let format = match front_matter.version.as_deref() {
+        Some(version) if !version.is_empty() => String::new(),
+        _ => version_format(store, &front_matter)?,
+    };
     let author = request
         .author
         .clone()
@@ -133,6 +130,19 @@ pub fn bump_version(
         with_front_matter(&front_matter, body, &markdown).as_bytes(),
     )?;
     Ok(front_matter.version.unwrap_or_default())
+}
+
+/// The format of the version field of the document's profile, `x.yz` when it has none.
+fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<String, Error> {
+    let profile = store
+        .load(chosen_profile(None, front_matter.profile.as_deref()))?
+        .profile;
+    Ok(profile
+        .fields
+        .iter()
+        .find(|(key, field)| field.source.as_deref().unwrap_or(key) == "version")
+        .and_then(|(_, field)| field.format.clone())
+        .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string()))
 }
 
 /// Sets each explicit value on the front matter key its profile field reads.

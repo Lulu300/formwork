@@ -135,6 +135,12 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     template::inspect::inspect(template)
 }
 
+/// Lower-case ASCII words joined with `-`, accents removed: `Date d'applicabilité` gives
+/// `date-d-applicabilite`. `inspect` names field keys this way; it also suits profile ids.
+pub fn slug(text: &str) -> String {
+    template::inspect::slug(text)
+}
+
 /// Lints Markdown against the pitfalls without producing output (`formwork check`).
 pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
     markdown::check(markdown)
