@@ -33,5 +33,5 @@ Current phase: **4 — complete** (WP-14 and WP-15 merged with verifier PASS; Li
 | FIX-7 | done | merged (verifier PASS round 1) | ACCEPT-3 minor defects (user-approved): readable field keys, minimal front matter edits |
 | WP-14 | done | merged | Verifier PASS round 1: LibreOffice check (91/91 in Linux CI), perf (about 0.1 s each way), app memory (RSS 201 MB, footprint 79 MB), samples check, MSRV and app checks in CI. Local macOS LibreOffice run: 91/91 |
 | WP-15 | done | merged | Verifier PASS round 1: docx modules pub(crate), slug in core, ops::check_markdown, chrono only, PRF-01 for misnamed packages, app opens only the last conversion files |
-| WP-16 | ready | — | User docs (README, GUIDE, CHANGELOG, SPEC §4) |
-| WP-17 | ready | — | Version 1.0.0, icon, universal unsigned `.pkg`, package CI job, RELEASE.md |
+| WP-16 | done | merged | Verifier PASS round 1: README (install, quick start, company template, MCP, uninstall), docs/GUIDE.md, CHANGELOG.md (1.0.0 unreleased), SPEC §4 rows. Backlog: a template without `styles.xml` is accepted by `profile new` then fails convert; `profile new --id default` takes the file name as profile name |
+| WP-17 | in progress | wp/17-release | Version 1.0.0, icon, universal unsigned `.pkg`, package CI job, RELEASE.md |
