@@ -7,7 +7,6 @@ use formwork_core::{Error, Output, Profile, ProfilePackage, Warning, profile::Pr
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use crate::document::with_front_matter;
 use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write, write_new};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 
@@ -99,12 +98,10 @@ fn target_format(request: &ConvertRequest) -> Result<Format, Error> {
 }
 
 /// An MD → DOCX conversion before it runs: what [`output_path`] and [`convert`] share.
-struct DocxJob<'a> {
+struct DocxJob {
     package: ProfilePackage,
     /// The front matter with the explicit values applied.
     front_matter: FrontMatter,
-    /// The Markdown body, kept byte for byte by a write-back.
-    body: &'a str,
     /// The explicit values changed the front matter.
     changed: bool,
     output: PathBuf,
@@ -112,13 +109,13 @@ struct DocxJob<'a> {
 }
 
 /// Picks the profile of `markdown`, applies the explicit values and names the output.
-fn docx_job<'a>(
+fn docx_job(
     store: &ProfileStore,
     request: &ConvertRequest,
-    markdown: &'a str,
-) -> Result<DocxJob<'a>, Error> {
+    markdown: &str,
+) -> Result<DocxJob, Error> {
     // Parse warnings are left out: the conversion parses again and reports them.
-    let (mut front_matter, body) = front_matter::parse(markdown)?.value;
+    let (mut front_matter, _) = front_matter::parse(markdown)?.value;
     let package = store.load(chosen_profile(
         request.profile.as_deref(),
         front_matter.profile.as_deref(),
@@ -140,7 +137,6 @@ fn docx_job<'a>(
     Ok(DocxJob {
         package,
         front_matter,
-        body,
         changed,
         output,
         warnings,
@@ -181,8 +177,9 @@ fn markdown_to_docx(
 
     let input_updated = request.write_back && job.changed;
     if input_updated {
-        let rewritten = with_front_matter(&job.front_matter, job.body, &markdown);
-        write(&request.input, rewritten.as_bytes())?;
+        let rewritten = front_matter::update(&markdown, &job.front_matter)?;
+        warnings.extend(rewritten.warnings);
+        write(&request.input, rewritten.value.as_bytes())?;
     }
     Ok(Output {
         value: Converted {

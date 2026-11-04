@@ -197,6 +197,8 @@ Reserved keys: `title subtitle author date version status lang profile toc histo
 
 **Values entered in the app** are written back to the Markdown front matter (toggle, on by default).
 
+**Write-back and `version bump` keep the user's layout.** They change only the lines of the keys they set: a changed value replaces its lines (a one-line value keeps its end-of-line comment), a new key goes at the end, and a new `history` entry follows the last one in the same style, flow `- { … }` or block. A new `history` is written in flow style. Key order, other values, comments, blank lines and line endings stay byte for byte. A layout that cannot be patched safely (e.g. `history: [ … ]`) is rewritten whole + warning (FMT-09).
+
 ### 6.3 Embedded metadata
 
 Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1`). Word keeps it on save.
@@ -325,6 +327,8 @@ Detected fields are proposed as a mapping. In the app, the user confirms or edit
 - appends an entry with date, author and the change note;
 - updates `date`.
 
+Only these lines change (§6.2).
+
 The version table is filled from `history` in the order set by the profile.
 
 ## 11. PDF (V2)
@@ -376,7 +380,7 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 | `list_profiles` / `get_profile` | `id` | Profiles and their fields (target, required, disabled, format…) |
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
 | `save_profile` | `template`, `id`, `name`, `mapping?`, `force?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal. An installed profile with the same id is replaced only with `force` |
-| `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` |
+| `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` + warnings |
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 

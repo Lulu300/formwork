@@ -193,11 +193,12 @@ fn docx_to_markdown_writes_images_and_never_replaces_a_different_one() {
 }
 
 #[test]
-fn write_back_sets_explicit_values_and_keeps_the_body() {
+fn write_back_changes_only_the_written_keys() {
     let home = Home::new();
     let body = "\n# Heading  \r\n\nText with trailing spaces   \r\n\n<!-- toc -->\r\n";
-    let original =
-        format!("---\r\ntitle: Old\r\nprofile: corp\r\nversion: \"1.0\"\r\n---\r\n{body}");
+    let original = format!(
+        "---\r\n# Cover\r\nprofile: corp\r\ntitle: Old  # main title\r\nversion: \"1.0\"\r\n---\r\n{body}"
+    );
     let input = home.write("doc.md", &original);
 
     let mut without = request(&input);
@@ -211,13 +212,12 @@ fn write_back_sets_explicit_values_and_keeps_the_body() {
     with.output = Some(home.work().join("second.docx"));
     with.values.insert("client".into(), "ACME".into());
     assert!(converted(&home, &with).value.input_updated);
-    let rewritten = fs::read_to_string(&input).unwrap();
-    assert!(rewritten.ends_with(body), "{rewritten:?}");
-    assert!(
-        rewritten.starts_with("---\r\ntitle: New\r\n"),
-        "{rewritten:?}"
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        format!(
+            "---\r\n# Cover\r\nprofile: corp\r\ntitle: New  # main title\r\nversion: \"1.0\"\r\nclient: ACME\r\n---\r\n{body}"
+        )
     );
-    assert!(rewritten.contains("client: ACME\r\n"), "{rewritten:?}");
 }
 
 #[test]
@@ -357,26 +357,32 @@ fn inspect_template_proposes_the_placeholders() {
 }
 
 #[test]
-fn bump_version_rewrites_the_front_matter_only() {
+fn bump_version_changes_only_version_date_and_history() {
     let home = Home::new();
     let body = "\nBody  with  spaces\n\n- item\n";
-    let input = home.write(
-        "doc.md",
-        format!("---\nauthor: [Ann, Bob]\nversion: \"1.09\"\nprofile: corp\n---\n{body}"),
+    let original = format!(
+        "---\nclient: ACME   # customer\nauthor: [Ann, Bob]\nversion: \"1.09\"  # always quoted\ndate: 2026-01-01\nhistory:\n  - {{ version: \"1.09\", date: 2026-01-01 }}\n# keep me\nprofile: corp\n---\n{body}"
     );
+    let input = home.write("doc.md", &original);
     let bump = BumpRequest {
         changes: "Fix typos".into(),
         ..BumpRequest::default()
     };
-    assert_eq!(bump_version(&home.store(), &input, &bump).unwrap(), "1.10");
+    let bumped = bump_version(&home.store(), &input, &bump).unwrap();
+    assert_eq!(bumped.value, "1.10");
+    assert!(bumped.warnings.is_empty());
     let text = fs::read_to_string(&input).unwrap();
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    assert!(text.ends_with(body), "{text}");
-    assert!(text.contains(&format!("date: {today}\n")), "{text}");
-    assert!(
-        text.contains("author: Ann\n    changes: Fix typos\n"),
-        "{text}"
+    // Line diff: `version` and `date` change, one history entry is added after the last
+    // one, and every other line stays.
+    let mut expected: Vec<String> = original.lines().map(str::to_owned).collect();
+    expected[3] = "version: \"1.10\"  # always quoted".into();
+    expected[4] = format!("date: {today}");
+    expected.insert(
+        7,
+        format!("  - {{ version: \"1.10\", date: {today}, author: Ann, changes: Fix typos }}"),
     );
+    assert_eq!(text.lines().collect::<Vec<_>>(), expected);
 
     // The first version follows the profile format; an explicit author wins.
     let first = home.write("first.md", "---\nprofile: corp\n---\nBody\n");
@@ -385,12 +391,23 @@ fn bump_version_rewrites_the_front_matter_only() {
         author: Some("Eve".into()),
         major: false,
     };
-    assert_eq!(bump_version(&home.store(), &first, &bump).unwrap(), "1.00");
-    assert!(fs::read_to_string(&first).unwrap().contains("author: Eve"));
+    assert_eq!(
+        bump_version(&home.store(), &first, &bump).unwrap().value,
+        "1.00"
+    );
+    assert_eq!(
+        fs::read_to_string(&first).unwrap(),
+        format!(
+            "---\nprofile: corp\ndate: {today}\nversion: \"1.00\"\nhistory:\n  - {{ version: \"1.00\", date: {today}, author: Eve, changes: Creation }}\n---\nBody\n"
+        )
+    );
 
     // A document with a version needs no profile, even one that is not installed.
     let foreign = home.write("foreign.md", "---\nversion: \"2.0\"\nprofile: gone\n---\n");
-    assert_eq!(bump_version(&home.store(), &foreign, &bump).unwrap(), "2.1");
+    assert_eq!(
+        bump_version(&home.store(), &foreign, &bump).unwrap().value,
+        "2.1"
+    );
     let first_foreign = home.write("first-foreign.md", "---\nprofile: gone\n---\n");
     assert!(matches!(
         bump_version(&home.store(), &first_foreign, &bump),

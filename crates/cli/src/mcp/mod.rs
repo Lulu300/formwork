@@ -264,7 +264,7 @@ impl Formwork {
         let version =
             formwork_ops::bump_version(&profile_store(), &absolute(&args.path)?, &request)
                 .map_err(message)?;
-        Ok(reply(Some("version"), plain(version)))
+        Ok(reply(Some("version"), version))
     }
 }
 
