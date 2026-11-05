@@ -10,6 +10,7 @@ mod first_heading;
 mod headings;
 mod look;
 mod no_styles;
+mod read_back;
 mod toc_break;
 
 use std::io::{Cursor, Write};
@@ -262,7 +263,8 @@ fn filled() -> Package {
             now: now(),
         },
     )
-    .unwrap();
+    .unwrap()
+    .warnings;
     assert_eq!(warnings, []);
     package
 }
@@ -513,7 +515,8 @@ fn missing_targets_warn() {
             now: now(),
         },
     )
-    .unwrap();
+    .unwrap()
+    .warnings;
     let ids: Vec<&str> = warnings.iter().map(|w| w.id).collect();
     assert_eq!(ids, ["TPL-01"]);
 }
@@ -533,7 +536,8 @@ fn filled_from(profile: &Profile, markdown: &str) -> (Package, Vec<Warning>) {
             now: now(),
         },
     )
-    .unwrap();
+    .unwrap()
+    .warnings;
     (package, warnings)
 }
 

@@ -12,7 +12,8 @@ use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
 use super::{
-    BODY_BOOKMARK, body_range, headings, locate_body, start_heading_ids, toc, toc_break, xml,
+    BODY_BOOKMARK, body_range, headings, locate_body, read_back, start_heading_ids, toc, toc_break,
+    xml,
 };
 use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
@@ -105,7 +106,7 @@ pub(crate) fn markdown_to_docx(
 
     let separator = options.author_separator.as_deref().unwrap_or(", ");
     let authors = fm.author.join(separator);
-    warnings.extend(fill::fill(
+    let filled = fill::fill(
         &mut docx,
         &Context {
             profile,
@@ -114,7 +115,8 @@ pub(crate) fn markdown_to_docx(
             fields: &resolved.value,
             now,
         },
-    )?);
+    )?;
+    warnings.extend(filled.warnings);
 
     let mut document = text_part(&docx, &main)?;
     if let Some(rebuilt) = toc::rebuild(&document, &docx, profile, &body.headings, &mut warnings)? {
@@ -123,10 +125,20 @@ pub(crate) fn markdown_to_docx(
     let at = document
         .find(&end_tag)
         .ok_or_else(|| Error::Docx("the body bookmark was lost while filling".into()))?;
-    docx.set_part(
-        &main,
-        xml::splice(&document, vec![(at..at, body.xml)]).into_bytes(),
-    );
+    let document = xml::splice(&document, vec![(at..at, body.xml)]);
+    let range = body_range(&document, profile.body.start, &h1)?;
+    docx.set_part(&main, document.into_bytes());
+    // Recorded from the finished document, as DOCX → MD will read it.
+    let fields = read_back::record(
+        &docx,
+        profile,
+        &fm,
+        &resolved.value,
+        filled.value,
+        separator,
+        range,
+    )?;
+    warnings.extend(fields.warnings);
 
     // The resolved front matter, so explicit values and a title taken from the body
     // come back on return.
@@ -149,6 +161,7 @@ pub(crate) fn markdown_to_docx(
         images: body.images,
         code_languages: body.code_languages,
         bookmarks: body.bookmarks,
+        fields: fields.value,
         ..EmbeddedMetadata::default()
     })?;
     Ok(Output {

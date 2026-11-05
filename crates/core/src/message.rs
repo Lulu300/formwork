@@ -554,6 +554,42 @@ catalog! {
         en: "profile {id} is not installed; read with the {default} profile",
         fr: "Le profil {id} n’est pas installé ; lecture avec le profil {default}",
     }
+    wrd_11_changed(field, key, old, new) "WRD-11.changed" {
+        en: "field {field} was changed in Word: {key} goes from {old} to {new}",
+        fr: "Le champ {field} a été modifié dans Word : {key} passe de {old} à {new}",
+    }
+    wrd_11_emptied(field, key, old) "WRD-11.emptied" {
+        en: "field {field} was emptied in Word: {key} ({old}) is removed",
+        fr: "Le champ {field} a été vidé dans Word : {key} ({old}) est retiré",
+    }
+    wrd_11_not_found(field, target) "WRD-11.not-found" {
+        en: "field {field} is not read back: {target} was not found",
+        fr: "Le champ {field} n’est pas relu : {target} est introuvable",
+    }
+    wrd_11_text_not_found(field, target) "WRD-11.text-not-found" {
+        en: "field {field} is not read back: the text around {target} was not found",
+        fr: "Le champ {field} n’est pas relu : le texte autour de {target} est introuvable",
+    }
+    wrd_11_ambiguous(field, target) "WRD-11.ambiguous" {
+        en: "field {field} is not read back: the text around {target} fits several places",
+        fr: "Le champ {field} n’est pas relu : le texte autour de {target} correspond à plusieurs endroits",
+    }
+    wrd_11_no_option(field, target) "WRD-11.no-option" {
+        en: "field {field} is not read back: no option of {target} is checked",
+        fr: "Le champ {field} n’est pas relu : aucune option de {target} n’est cochée",
+    }
+    wrd_11_several_options(field, target) "WRD-11.several-options" {
+        en: "field {field} is not read back: several options of {target} are checked",
+        fr: "Le champ {field} n’est pas relu : plusieurs options de {target} sont cochées",
+    }
+    wrd_11_bad_date(field, value, format) "WRD-11.bad-date" {
+        en: "field {field} is not read back: {value} is not a date in the format {format}; the embedded value is kept",
+        fr: "Le champ {field} n’est pas relu : {value} n’est pas une date au format {format} ; la valeur enregistrée est gardée",
+    }
+    wrd_11_untraceable(field, target) "WRD-11.untraceable" {
+        en: "field {field}: {target} cannot be found again in the generated document, so a change made to it in Word will not be read back",
+        fr: "Champ {field} : {target} est introuvable dans le document généré ; une modification faite dans Word ne sera donc pas relue",
+    }
 }
 
 #[cfg(test)]

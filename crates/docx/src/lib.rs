@@ -105,7 +105,7 @@ pub fn docx_to_markdown(
     let mut placer = read::ImagePlacer::new(markdown_path, manifest);
     let body = read::read_body(
         &package,
-        &document[range],
+        &document[range.clone()],
         profile,
         metadata.as_ref(),
         &mut placer,
@@ -117,7 +117,18 @@ pub fn docx_to_markdown(
     let mut markdown = String::new();
     if let Some(parsed) = parsed {
         warnings.extend(parsed.warnings);
-        markdown = parsed.value.0.render();
+        let mut front_matter = parsed.value.0;
+        // Field values edited in Word win (WRD-11).
+        if let Some(metadata) = &metadata {
+            warnings.extend(template::read_back::read_back(
+                &package,
+                &metadata.fields,
+                range,
+                &mut front_matter,
+                profile,
+            )?);
+        }
+        markdown = front_matter.render();
     }
     if !markdown.is_empty() && !emitted.value.is_empty() {
         markdown.push('\n');
