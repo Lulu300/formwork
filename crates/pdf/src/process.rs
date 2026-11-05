@@ -1,0 +1,145 @@
+//! Running an engine: one export at a time per engine (PDF-04), each within a time limit
+//! (PDF-05).
+
+use std::env;
+use std::fs::{self, File};
+use std::io;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use formwork_core::Error;
+
+use crate::Engine;
+
+/// The time limit of one engine run (SPEC §11).
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Waits until no other export uses `engine`, in this process or another one. The lock
+/// holds until the returned file is dropped.
+///
+/// The lock file stays in the temp folder: removing it would let two processes lock two
+/// different files of the same name.
+pub(crate) fn lock(engine: Engine) -> Result<File, Error> {
+    let name = format!("formwork-pdf-{}.lock", engine.to_string().to_lowercase());
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(env::temp_dir().join(name))?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// How an engine run ended.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Run {
+    /// The engine exited by itself, with its console output.
+    Exited { success: bool, output: String },
+    /// The engine ran past the limit and was killed.
+    TimedOut,
+}
+
+/// Runs `command` within `limit`, with its console output in `log`. On timeout, the
+/// command and every process it started are killed.
+pub(crate) fn run(mut command: Command, log: &Path, limit: Duration) -> io::Result<Run> {
+    let file = File::create(log)?;
+    command
+        .stdin(Stdio::null())
+        .stdout(file.try_clone()?)
+        .stderr(file);
+    // Its own process group, so that a timeout also kills what it started (soffice.bin).
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn()?;
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let output = String::from_utf8_lossy(&fs::read(log)?).trim().to_string();
+            return Ok(Run::Exited {
+                success: status.success(),
+                output,
+            });
+        }
+        if Instant::now() >= deadline {
+            kill_tree(&mut child);
+            return Ok(Run::TimedOut);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Kills `child` and the processes it started. Failures are ignored: the process may
+/// have ended in the meantime.
+fn kill_tree(child: &mut Child) {
+    let pid = child.id().to_string();
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{pid}")])
+        .stderr(Stdio::null())
+        .status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shell command line: `sh -c` on Unix, `cmd /C` on Windows.
+    fn shell(line: &str) -> Command {
+        let (shell, flag) = if cfg!(windows) {
+            ("cmd", "/C")
+        } else {
+            ("sh", "-c")
+        };
+        let mut command = Command::new(shell);
+        command.args([flag, line]);
+        command
+    }
+
+    #[test]
+    fn run_returns_the_status_and_the_console_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log.txt");
+        let run = run(shell("echo engine said no&& exit 3"), &log, TIMEOUT).unwrap();
+        assert_eq!(
+            run,
+            Run::Exited {
+                success: false,
+                output: "engine said no".into()
+            }
+        );
+    }
+
+    #[test]
+    fn run_kills_an_engine_that_takes_too_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log.txt");
+        let hang = if cfg!(windows) {
+            "ping -n 30 127.0.0.1"
+        } else {
+            "sleep 30"
+        };
+        let start = Instant::now();
+        let run = run(shell(hang), &log, Duration::from_millis(300)).unwrap();
+        assert_eq!(run, Run::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_lock_is_held_until_dropped() {
+        let held = lock(Engine::LibreOffice).unwrap();
+        let other = File::open(env::temp_dir().join("formwork-pdf-libreoffice.lock")).unwrap();
+        assert!(other.try_lock().is_err());
+        drop(held);
+        other.try_lock().unwrap();
+    }
+}

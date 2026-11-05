@@ -1,2 +1,137 @@
-//! PDF export through the engine chain: Microsoft Word, LibreOffice, Typst.
-//! See SPEC.md §11.
+//! PDF export through the engine chain: Microsoft Word, then LibreOffice. Typst comes in
+//! V3. See SPEC.md §11 and the `PDF` pitfalls in docs/PITFALLS.md.
+
+use std::fmt;
+use std::path::Path;
+
+use formwork_core::message;
+use formwork_core::profile::PdfEngine;
+use formwork_core::{Error, Output};
+
+mod libreoffice;
+mod process;
+mod word;
+#[cfg(any(target_os = "macos", test))]
+mod word_macos;
+#[cfg(any(windows, test))]
+mod word_windows;
+mod workspace;
+
+/// A PDF engine Formwork can drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// Microsoft Word: COM on Windows, JXA on macOS.
+    Word,
+    /// LibreOffice, run headless.
+    LibreOffice,
+}
+
+impl fmt::Display for Engine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Engine::Word => "Word",
+            Engine::LibreOffice => "LibreOffice",
+        })
+    }
+}
+
+/// The engines found on this computer, in the order `auto` tries them.
+pub fn available() -> Vec<Engine> {
+    let mut engines = Vec::new();
+    if word::is_installed() {
+        engines.push(Engine::Word);
+    }
+    if libreoffice::find().is_some() {
+        engines.push(Engine::LibreOffice);
+    }
+    engines
+}
+
+/// Exports `docx` to `pdf` with the engine `choice` names, replacing `pdf` if it exists.
+///
+/// Returns the engine used. Only one export runs at a time per engine, across processes,
+/// and each run stops after 120 s. Nothing is left behind in the temp folder.
+pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
+    let engine = choose(choice, &available())?;
+    let _lock = process::lock(engine)?;
+    match engine {
+        Engine::Word => word::export(docx, pdf)?,
+        Engine::LibreOffice => libreoffice::export(docx, pdf)?,
+    }
+    Ok(Output {
+        value: engine,
+        warnings: Vec::new(),
+    })
+}
+
+/// The engine to use for `choice`, given the engines found on this computer.
+fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
+    let named = match choice {
+        PdfEngine::Auto => {
+            return available
+                .first()
+                .copied()
+                .ok_or_else(|| Error::Pdf(message::pdf_no_engine()));
+        }
+        PdfEngine::Typst => return Err(Error::Unsupported(message::unsupported_typst())),
+        PdfEngine::Word => Engine::Word,
+        PdfEngine::Libreoffice => Engine::LibreOffice,
+    };
+    if available.contains(&named) {
+        Ok(named)
+    } else {
+        Err(Error::Pdf(message::pdf_not_found(named)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(result: Result<Engine, Error>) -> &'static str {
+        match result.unwrap_err() {
+            Error::Pdf(text) | Error::Unsupported(text) => text.key(),
+            error => panic!("unexpected error {error:?}"),
+        }
+    }
+
+    #[test]
+    fn auto_takes_word_first_then_libreoffice() {
+        let both = [Engine::Word, Engine::LibreOffice];
+        assert_eq!(choose(PdfEngine::Auto, &both).unwrap(), Engine::Word);
+        let libreoffice = [Engine::LibreOffice];
+        assert_eq!(
+            choose(PdfEngine::Auto, &libreoffice).unwrap(),
+            Engine::LibreOffice
+        );
+    }
+
+    #[test]
+    fn auto_without_any_engine_names_the_engines_and_libreoffice() {
+        let error = choose(PdfEngine::Auto, &[]).unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("Microsoft Word and LibreOffice"), "{text}");
+        assert!(text.contains("install LibreOffice"), "{text}");
+    }
+
+    #[test]
+    fn a_named_engine_must_be_available() {
+        let both = [Engine::Word, Engine::LibreOffice];
+        assert_eq!(
+            choose(PdfEngine::Libreoffice, &both).unwrap(),
+            Engine::LibreOffice
+        );
+        assert_eq!(choose(PdfEngine::Word, &both).unwrap(), Engine::Word);
+        let error = choose(PdfEngine::Word, &[Engine::LibreOffice]);
+        assert_eq!(key(error), "pdf.not-found");
+        assert_eq!(key(choose(PdfEngine::Libreoffice, &[])), "pdf.not-found");
+    }
+
+    #[test]
+    fn typst_comes_later() {
+        assert_eq!(
+            key(choose(PdfEngine::Typst, &[Engine::LibreOffice])),
+            "unsupported.typst"
+        );
+    }
+}

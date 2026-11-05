@@ -1,0 +1,69 @@
+//! Word exports, opt-in with `FORMWORK_TEST_WORD=1`: they open Word, and on macOS the
+//! first run shows the Automation prompt. CI never sets it. Alone in its test binary: it
+//! points the temp folder at a private one, to see what the export leaves behind.
+
+mod common;
+
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use formwork_core::profile::PdfEngine;
+use formwork_pdf::{Engine, available, export};
+
+#[test]
+fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
+    if std::env::var_os("FORMWORK_TEST_WORD").is_none_or(|v| v != "1") {
+        eprintln!("skipped: set FORMWORK_TEST_WORD=1 to run the Word tests (they open Word)");
+        return;
+    }
+    if !available().contains(&Engine::Word) {
+        eprintln!("skipped: Microsoft Word not found");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    // SAFETY: this binary runs a single test, so no other thread reads the environment.
+    unsafe {
+        for variable in ["TMPDIR", "TMP", "TEMP"] {
+            std::env::set_var(variable, temp.path());
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let docx = common::toc_docx(dir.path());
+    let pdf = dir.path().join("toc.pdf");
+    let was_running = word_running();
+
+    let start = Instant::now();
+    let output = export(&docx, &pdf, PdfEngine::Word).unwrap();
+    eprintln!("Word export took {:.1} s", start.elapsed().as_secs_f64());
+    assert_eq!(output.value, Engine::Word);
+    let checked = common::check::check(&pdf, true).unwrap();
+    assert_eq!(checked.toc_entries, common::HEADINGS.len());
+    assert_eq!(common::formwork_temp_entries(), Vec::<String>::new());
+
+    if !was_running {
+        // Word quits on its own after the export; give it a moment.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while word_running() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(200));
+        }
+        assert!(!word_running(), "Word is still running after the export");
+    }
+}
+
+/// Whether a Word process runs now.
+fn word_running() -> bool {
+    if cfg!(windows) {
+        let output = Command::new("tasklist")
+            .args(["/NH", "/FI", "IMAGENAME eq WINWORD.EXE"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).contains("WINWORD.EXE")
+    } else {
+        let output = Command::new("pgrep")
+            .args(["-x", "Microsoft Word"])
+            .output()
+            .unwrap();
+        output.status.success()
+    }
+}

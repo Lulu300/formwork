@@ -8,3 +8,13 @@ license.workspace = true
 
 [dependencies]
 formwork-core.workspace = true
+base64.workspace = true
+percent-encoding.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+formwork-docx.workspace = true
+lopdf.workspace = true
+regex.workspace = true
+zip.workspace = true
