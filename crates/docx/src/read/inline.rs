@@ -636,7 +636,13 @@ impl Reader<'_> {
         let mut fmt = 0;
         if !self.in_code && !code && !hidden {
             fmt = self.run_format(rpr, style_id);
-            self.warn_dropped(rpr);
+            // Word formats marks without text too (comment and note references): nothing is lost there.
+            if run
+                .elements()
+                .any(|c| c.name == "w:sym" || (c.name == "w:t" && !c.text().trim().is_empty()))
+            {
+                self.warn_dropped(rpr);
+            }
         }
         let leaf = |text: String| match (hidden, code) {
             (true, _) => Leaf::Hidden(text),
