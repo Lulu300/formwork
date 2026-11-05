@@ -1,4 +1,4 @@
-# Linux: fmt, clippy, tests, the speed target, the LibreOffice check and the schema check on
+# Linux: fmt, clippy, tests, the speed target, the LibreOffice, schema and PDF checks on
 # every push and pull request, plus a build with the minimum Rust version.
 # macOS: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the user's Mac (started on demand).
@@ -64,6 +64,11 @@ jobs:
       # SPEC §15: the XML parts against the ECMA-376 Transitional schemas.
       - name: Schema check
         run: scripts/schema-check.sh
+      # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
+      - name: PDF engine tests
+        run: cargo test -p formwork-pdf --test libreoffice
+      - name: PDF check
+        run: scripts/pdf-check.sh
 
   msrv:
     if: github.event_name != 'workflow_dispatch'
@@ -92,6 +97,9 @@ jobs:
       - name: Find the tools
         run: eval "$MAC_FIND_TOOLS"
       - run: cargo test
+      # SPEC §11: the LibreOffice PDF engine. The Word tests are opt-in and stay off here.
+      - name: PDF check
+        run: scripts/pdf-check.sh
       - name: App front end
         working-directory: app
         run: |
