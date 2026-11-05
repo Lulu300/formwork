@@ -282,7 +282,7 @@ fn fits_tight(content: &[Block]) -> bool {
 }
 
 /// Prefixes the first line with `first` and indents the others with `rest`.
-fn indent_item(first: &str, rest: &str, text: &str) -> String {
+pub(crate) fn indent_item(first: &str, rest: &str, text: &str) -> String {
     if text.is_empty() {
         return first.trim_end().to_string();
     }

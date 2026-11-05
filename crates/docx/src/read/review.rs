@@ -7,7 +7,7 @@ use formwork_core::Error;
 
 use super::xml::{self, Node};
 use super::{plain_text, styles};
-use crate::emit::emit;
+use crate::emit::{emit, indent_item};
 use crate::model::{Block, Inline};
 use crate::package::{Package, REL_BASE};
 use crate::template::xml::collapse;
@@ -102,18 +102,8 @@ impl Comment {
             let label = join_present(&["Reply", &reply.author]);
             // Later paragraphs stay in the list item.
             let text = paragraphs(&reply.lines);
-            let indented: Vec<String> = text
-                .trim_end()
-                .lines()
-                .map(|line| {
-                    if line.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  {line}")
-                    }
-                })
-                .collect();
-            let _ = writeln!(out, "- {label}: {}", indented.join("\n").trim_start());
+            let item = indent_item(&format!("- {label}: "), "  ", text.trim_end());
+            let _ = writeln!(out, "{item}");
         }
     }
 }
