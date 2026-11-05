@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **6 — complete** (WP-18 to WP-21 merged with verifier PASS; on f2d0e77: Linux run 1587, macOS run 1589 (macos and package jobs) and Windows run 1588 all green; 482 tests). V1 released as 1.0.0 on 2026-11-04. V2 scope in SPEC draft 0.3 (§4); phases 7–10 in PLAN.md. **Phase 7 (Word round trip) in progress**: WP-22, WP-23 and WP-24 run in parallel. Windows runner: label `windows`, Node and Rust installed, no Word or LibreOffice yet.
+Current phase: **7 — gate** (WP-22 to WP-24 merged with verifier PASS; on 292b2ec: Linux run 1654, macOS run 1656 (macos and package jobs) and Windows run 1655 all green; 529 tests). Gate: the user edits a converted document in Word and converts it back. V1 released as 1.0.0 on 2026-11-04. V2 scope in SPEC draft 0.3 (§4); phases 8–10 in PLAN.md. Windows runner: label `windows`, Node and Rust installed, no Word or LibreOffice yet.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
