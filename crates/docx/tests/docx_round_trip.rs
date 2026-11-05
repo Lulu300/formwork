@@ -76,6 +76,62 @@ fn inserted_deleted_and_moved_blocks_leave_the_others_as_written() {
     );
 }
 
+/// A definition before the first block stays where it was.
+#[test]
+fn a_leading_definition_comes_back_in_place() {
+    let package = profile_package();
+    let markdown = "[top]: https://example.com\n\nSee [it][top]\nwrapped.\n\nOther\npara.\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+}
+
+/// Next to an edited block, a block that uses a footnote or a link reference keeps its
+/// text, and the definitions it uses come with it: in place when the text around them
+/// is kept, else after the body.
+#[test]
+fn blocks_with_references_keep_their_text_next_to_an_edit() {
+    let footnote = edited(
+        "Para with a note[^n] and\na wrap.\n\nChange me.\n\n[^n]: The note.\n",
+        |xml| xml.replace(">Change me.<", ">Changed me.<"),
+    );
+    assert_eq!(
+        footnote.value.markdown,
+        "Para with a note[^n] and\na wrap.\n\nChanged me.\n\n[^n]: The note.\n"
+    );
+    let link = edited(
+        "See [the site][s]\nhere.\n\nChange me.\n\n[s]: https://example.com\n",
+        |xml| xml.replace(">Change me.<", ">Changed me.<"),
+    );
+    assert_eq!(
+        link.value.markdown,
+        "See [the site][s]\nhere.\n\nChanged me.\n\n[s]: https://example.com\n"
+    );
+    let in_place = edited(
+        "See [it][s]\nhere.\n\n[s]: https://example.com\n\nAlso\nkept.\n\nChange me.\n",
+        |xml| xml.replace(">Change me.<", ">Changed me.<"),
+    );
+    assert_eq!(
+        in_place.value.markdown,
+        "See [it][s]\nhere.\n\n[s]: https://example.com\n\nAlso\nkept.\n\nChanged me.\n"
+    );
+}
+
+/// An edited list next to an unchanged nested quote: the quote comes back nested, and
+/// no QUO-01 warning says otherwise.
+#[test]
+fn quo_01_no_warning_when_the_flattened_quote_is_restored() {
+    let back = edited("* aaa\n* ccc\n\n> outer\n>\n> > inner\n", |xml| {
+        xml.replace(">ccc<", ">ddd<")
+    });
+    assert_eq!(
+        back.value.markdown,
+        "- aaa\n- ddd\n\n> outer\n>\n> > inner\n"
+    );
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
 /// A first heading moved to the title leaves the body, and the rest keeps its source,
 /// footnote and link definitions included (HDG-05).
 #[test]

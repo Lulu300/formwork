@@ -35,8 +35,8 @@ pub(crate) struct SourceNode {
     pub(crate) range: Range<usize>,
     /// The blocks the node gives. Definitions and empty comments give none.
     pub(crate) blocks: Vec<Block>,
-    /// Whether the node is a footnote definition.
-    pub(crate) footnote: bool,
+    /// The label of a footnote definition, without `^`.
+    pub(crate) footnote: Option<String>,
 }
 
 /// Parses a Markdown body as [`parse`] does, keeping the blocks of each top-level node
@@ -70,7 +70,10 @@ pub(crate) fn parse_sourced(body: &str) -> Output<Vec<SourceNode>> {
             SourceNode {
                 range: line_range(body, &line_starts, data.sourcepos),
                 blocks,
-                footnote: matches!(data.value, NodeValue::FootnoteDefinition(_)),
+                footnote: match &data.value {
+                    NodeValue::FootnoteDefinition(def) => Some(def.name.clone()),
+                    _ => None,
+                },
             }
         })
         .collect();
