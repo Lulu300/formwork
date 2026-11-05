@@ -77,7 +77,7 @@ fn locate(
 /// Exports `docx` to `pdf` with LibreOffice.
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     let soffice = find().ok_or_else(|| Error::Pdf(message::pdf_not_found(Engine::LibreOffice)))?;
-    let workspace = Workspace::new(&env::temp_dir())?;
+    let workspace = Workspace::new(&env::temp_dir(), Engine::LibreOffice)?;
     workspace.copy_in(docx)?;
     let profile = workspace.path().join("profile");
     let status = workspace.path().join("status.txt");
@@ -120,12 +120,7 @@ fn run(
 }
 
 fn failed(detail: &str) -> Error {
-    let detail = if detail.trim().is_empty() {
-        "soffice stopped without a message"
-    } else {
-        detail.trim()
-    };
-    Error::Pdf(message::pdf_failed(Engine::LibreOffice, detail))
+    crate::failed(Engine::LibreOffice, detail)
 }
 
 /// The options every run takes: the private profile, no window, no recovery prompt.
@@ -326,17 +321,5 @@ mod tests {
         assert!(update < store);
         assert!(MODULE.contains("StarDesktop.terminate()"));
         assert!(LIBRARY.contains(r#"library:name="Formwork""#));
-    }
-
-    #[test]
-    fn a_failure_without_a_message_still_says_something() {
-        assert_eq!(
-            failed("  ").to_string(),
-            "LibreOffice could not export the PDF: soffice stopped without a message"
-        );
-        assert_eq!(
-            failed("Basic error 1\n").to_string(),
-            "LibreOffice could not export the PDF: Basic error 1"
-        );
     }
 }

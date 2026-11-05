@@ -5,7 +5,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
-use formwork_core::{Error, message};
+use formwork_core::Error;
 
 use crate::Engine;
 
@@ -17,7 +17,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     use crate::process::{self, Run};
     use crate::workspace::Workspace;
 
-    let workspace = Workspace::new(&std::env::temp_dir())?;
+    let workspace = Workspace::new(&std::env::temp_dir(), Engine::Word)?;
     workspace.copy_in(docx)?;
     let mut command = Command::new("powershell.exe");
     command.args(powershell_args(&script(
@@ -26,7 +26,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     )));
     match process::run(command, &workspace.log(), process::TIMEOUT)? {
         Run::Exited { success: true, .. } => workspace.deliver(pdf, Engine::Word),
-        Run::Exited { output, .. } => Err(failed(&output)),
+        Run::Exited { output, .. } => Err(script_error(&output)),
         Run::TimedOut => {
             // The Word instance runs outside the PowerShell process tree: stop it by its id.
             let log = std::fs::read_to_string(workspace.log()).unwrap_or_default();
@@ -37,7 +37,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
                     .stderr(Stdio::null())
                     .status();
             }
-            Err(Error::Pdf(message::pdf_timeout(
+            Err(Error::Pdf(formwork_core::message::pdf_timeout(
                 Engine::Word,
                 process::TIMEOUT.as_secs(),
             )))
@@ -104,9 +104,18 @@ fn powershell_args(script: &str) -> Vec<String> {
     ]
 }
 
-/// A path as a single-quoted PowerShell string.
+/// A path as a single-quoted PowerShell string. PowerShell reads ' ‘ ’ ‚ ‛ all as single
+/// quotes, so each one is doubled.
 fn quote(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', "''"))
+    let mut quoted = String::from("'");
+    for c in path.to_string_lossy().chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    quoted
 }
 
 /// The ids of the Word instances the script reported.
@@ -116,14 +125,13 @@ fn word_pids(log: &str) -> Vec<u32> {
         .collect()
 }
 
-fn failed(detail: &str) -> Error {
-    let detail = detail.trim();
-    let detail = if detail.is_empty() {
-        "PowerShell stopped without a message"
-    } else {
-        detail
-    };
-    Error::Pdf(message::pdf_failed(Engine::Word, detail))
+/// The error of a failed script: its output without the instance id lines.
+fn script_error(output: &str) -> Error {
+    let message: Vec<&str> = output
+        .lines()
+        .filter(|line| !line.trim().starts_with(PID_LINE))
+        .collect();
+    crate::failed(Engine::Word, &message.join("\n"))
 }
 
 #[cfg(test)]
@@ -152,10 +160,16 @@ mod tests {
     }
 
     #[test]
-    fn quotes_in_paths_are_doubled() {
+    fn every_kind_of_single_quote_in_paths_is_doubled() {
         assert_eq!(
             quote(Path::new(r"C:\O'Neil\a.docx")),
             r"'C:\O''Neil\a.docx'"
+        );
+        assert_eq!(
+            quote(Path::new(
+                "C:\\Users\\D\u{2019}Souza\\\u{2018}a\u{201A}b\u{201B}.docx"
+            )),
+            "'C:\\Users\\D\u{2019}\u{2019}Souza\\\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}.docx'"
         );
     }
 
@@ -181,14 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_carries_the_powershell_message() {
+    fn a_failure_carries_the_powershell_message_without_the_instance_ids() {
         assert_eq!(
-            failed("Exception calling \"Open\"\r\n").to_string(),
+            script_error("formwork-word-pid 4120\r\nException calling \"Open\"\r\n").to_string(),
             "Word could not export the PDF: Exception calling \"Open\""
         );
         assert_eq!(
-            failed("").to_string(),
-            "Word could not export the PDF: PowerShell stopped without a message"
+            script_error("formwork-word-pid 4120\r\n").to_string(),
+            "Word could not export the PDF: the engine stopped without a message"
         );
     }
 }

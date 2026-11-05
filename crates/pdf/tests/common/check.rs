@@ -27,23 +27,38 @@ pub fn check(pdf: &Path, toc: bool) -> Result<Checked, String> {
         .map(|&number| document.extract_text(&[number]))
         .collect::<Result<Vec<String>, _>>()
         .map_err(|e| format!("text cannot be read: {e}"))?;
+    Ok(Checked {
+        pages: pages.len(),
+        toc_entries: check_pages(&pages, toc)?,
+    })
+}
+
+/// The checks of [`check`] on the text of each page. Returns the number of TOC entries.
+///
+/// The TOC page also shows every title, so an entry must point to another page.
+pub fn check_pages(pages: &[String], toc: bool) -> Result<usize, String> {
     if pages.iter().all(|text| text.trim().is_empty()) {
         return Err("no text".into());
     }
-
-    let toc_text = pages
+    let Some((toc_index, toc_text)) = pages
         .iter()
-        .find_map(|text| text.find(TOC_HEADING).map(|start| &text[start..]));
-    let entries = match toc_text {
-        Some(text) => toc_entries(text)?,
-        None => Vec::new(),
+        .enumerate()
+        .find_map(|(index, text)| Some((index, &text[text.find(TOC_HEADING)?..])))
+    else {
+        return if toc {
+            Err("no table of contents".into())
+        } else {
+            Ok(0)
+        };
     };
+    let entries = toc_entries(toc_text)?;
     if toc && entries.is_empty() {
         return Err("no table of contents entries".into());
     }
     for (title, page) in &entries {
         let shown = page
             .checked_sub(1)
+            .filter(|&index| index != toc_index)
             .and_then(|index| pages.get(index))
             .is_some_and(|text| text.contains(title.as_str()));
         if !shown {
@@ -52,10 +67,7 @@ pub fn check(pdf: &Path, toc: bool) -> Result<Checked, String> {
             ));
         }
     }
-    Ok(Checked {
-        pages: pages.len(),
-        toc_entries: entries.len(),
-    })
+    Ok(entries.len())
 }
 
 /// The `(title, page)` entries of a table of contents: a title, a dot leader, then the

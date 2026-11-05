@@ -19,7 +19,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
 
     let folder = work_folder();
     std::fs::create_dir_all(&folder)?;
-    let workspace = Workspace::new(&folder)?;
+    let workspace = Workspace::new(&folder, Engine::Word)?;
     workspace.copy_in(docx)?;
     // Quit Word at the end only if Formwork started it.
     let quit = !is_running();
@@ -144,12 +144,10 @@ fn script_error(output: &str) -> Error {
     if output.contains("-1743") {
         return Error::Pdf(message::pdf_automation());
     }
-    let detail = output.trim().trim_start_matches("execution error: ");
-    failed(if detail.is_empty() {
-        "osascript stopped without a message"
-    } else {
-        detail
-    })
+    crate::failed(
+        Engine::Word,
+        output.trim().trim_start_matches("execution error: "),
+    )
 }
 
 /// The error of a run past the time limit. Word may be showing its "Grant File Access"
@@ -157,10 +155,6 @@ fn script_error(output: &str) -> Error {
 fn timeout(folder: &Path) -> Error {
     let seconds = crate::process::TIMEOUT.as_secs();
     Error::Pdf(message::pdf_word_timeout(seconds, folder.display()))
-}
-
-fn failed(detail: &str) -> Error {
-    Error::Pdf(message::pdf_failed(Engine::Word, detail))
 }
 
 #[cfg(test)]
@@ -243,7 +237,7 @@ mod tests {
         );
         assert_eq!(
             script_error("").to_string(),
-            "Word could not export the PDF: osascript stopped without a message"
+            "Word could not export the PDF: the engine stopped without a message"
         );
     }
 }

@@ -35,6 +35,16 @@ impl fmt::Display for Engine {
     }
 }
 
+impl Engine {
+    /// The engine in file names: `word` or `libreoffice`.
+    fn id(self) -> &'static str {
+        match self {
+            Engine::Word => "word",
+            Engine::LibreOffice => "libreoffice",
+        }
+    }
+}
+
 /// The engines found on this computer, in the order `auto` tries them.
 pub fn available() -> Vec<Engine> {
     let mut engines = Vec::new();
@@ -62,6 +72,17 @@ pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engin
         value: engine,
         warnings: Vec::new(),
     })
+}
+
+/// The error of `engine` failing with `detail`, its message or console output.
+fn failed(engine: Engine, detail: &str) -> Error {
+    let detail = detail.trim();
+    let detail = if detail.is_empty() {
+        "the engine stopped without a message"
+    } else {
+        detail
+    };
+    Error::Pdf(message::pdf_failed(engine, detail))
 }
 
 /// The engine to use for `choice`, given the engines found on this computer.
@@ -125,6 +146,18 @@ mod tests {
         let error = choose(PdfEngine::Word, &[Engine::LibreOffice]);
         assert_eq!(key(error), "pdf.not-found");
         assert_eq!(key(choose(PdfEngine::Libreoffice, &[])), "pdf.not-found");
+    }
+
+    #[test]
+    fn a_failure_keeps_the_message_or_says_there_was_none() {
+        assert_eq!(
+            failed(Engine::LibreOffice, " Basic error 1\n").to_string(),
+            "LibreOffice could not export the PDF: Basic error 1"
+        );
+        assert_eq!(
+            failed(Engine::Word, "  ").to_string(),
+            "Word could not export the PDF: the engine stopped without a message"
+        );
     }
 
     #[test]

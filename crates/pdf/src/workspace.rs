@@ -4,22 +4,29 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use formwork_core::{Error, message};
+use formwork_core::Error;
 use tempfile::TempDir;
 
 use crate::Engine;
 
-/// A `formwork-` folder that holds a copy of the DOCX, the PDF the engine writes, and the
-/// engine's own files. The engine never touches the user's folders.
+/// A `formwork-pdf-<engine>-` folder that holds a copy of the DOCX, the PDF the engine
+/// writes, and the engine's own files. The engine never touches the user's folders.
 pub(crate) struct Workspace {
     dir: TempDir,
 }
 
 impl Workspace {
-    /// A new, empty folder in `parent`.
-    pub(crate) fn new(parent: &Path) -> io::Result<Self> {
+    /// A new, empty folder in `parent`. The caller holds the engine's lock, so the folders
+    /// of `engine` already in `parent` belong to a run that was killed: they are removed.
+    pub(crate) fn new(parent: &Path, engine: Engine) -> io::Result<Self> {
+        let prefix = format!("formwork-pdf-{}-", engine.id());
+        for entry in fs::read_dir(parent)?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
         let dir = tempfile::Builder::new()
-            .prefix("formwork-")
+            .prefix(&prefix)
             .tempdir_in(parent)?;
         Ok(Self { dir })
     }
@@ -53,12 +60,9 @@ impl Workspace {
     pub(crate) fn deliver(&self, pdf: &Path, engine: Engine) -> Result<(), Error> {
         let output = self.output();
         if !fs::metadata(&output).is_ok_and(|m| m.len() > 0) {
-            return Err(Error::Pdf(message::pdf_failed(
-                engine,
-                "no PDF was written",
-            )));
+            return Err(crate::failed(engine, "no PDF was written"));
         }
-        // A rename fails across volumes, e.g. from Word's container to another disk.
+        // A rename fails across volumes, e.g. from the work folder to another disk.
         if fs::rename(&output, pdf).is_err() {
             fs::copy(&output, pdf)?;
         }
@@ -75,10 +79,10 @@ mod tests {
         let parent = tempfile::tempdir().unwrap();
         let docx = parent.path().join("a.docx");
         fs::write(&docx, "docx").unwrap();
-        let workspace = Workspace::new(parent.path()).unwrap();
+        let workspace = Workspace::new(parent.path(), Engine::LibreOffice).unwrap();
         workspace.copy_in(&docx).unwrap();
         let name = workspace.path().file_name().unwrap().to_string_lossy();
-        assert!(name.starts_with("formwork-"), "{name}");
+        assert!(name.starts_with("formwork-pdf-libreoffice-"), "{name}");
         assert_eq!(fs::read(workspace.input()).unwrap(), b"docx");
 
         let folder = workspace.path().to_path_buf();
@@ -87,9 +91,24 @@ mod tests {
     }
 
     #[test]
+    fn a_new_folder_removes_what_a_killed_run_of_the_engine_left() {
+        let parent = tempfile::tempdir().unwrap();
+        let killed = parent.path().join("formwork-pdf-libreoffice-x1");
+        let other_engine = parent.path().join("formwork-pdf-word-x2");
+        let lock = parent.path().join("formwork-pdf-libreoffice.lock");
+        fs::create_dir_all(killed.join("profile")).unwrap();
+        fs::create_dir(&other_engine).unwrap();
+        fs::write(&lock, "").unwrap();
+
+        let workspace = Workspace::new(parent.path(), Engine::LibreOffice).unwrap();
+        assert!(!killed.exists());
+        assert!(other_engine.exists() && lock.exists() && workspace.path().exists());
+    }
+
+    #[test]
     fn deliver_moves_the_pdf_or_fails_without_one() {
         let parent = tempfile::tempdir().unwrap();
-        let workspace = Workspace::new(parent.path()).unwrap();
+        let workspace = Workspace::new(parent.path(), Engine::LibreOffice).unwrap();
         let pdf = parent.path().join("a.pdf");
 
         let error = workspace.deliver(&pdf, Engine::LibreOffice).unwrap_err();

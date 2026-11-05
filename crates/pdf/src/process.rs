@@ -22,7 +22,7 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(120);
 /// The lock file stays in the temp folder: removing it would let two processes lock two
 /// different files of the same name.
 pub(crate) fn lock(engine: Engine) -> Result<File, Error> {
-    let name = format!("formwork-pdf-{}.lock", engine.to_string().to_lowercase());
+    let name = format!("formwork-pdf-{}.lock", engine.id());
     let file = File::options()
         .create(true)
         .truncate(false)
@@ -49,9 +49,6 @@ pub(crate) fn run(mut command: Command, log: &Path, limit: Duration) -> io::Resu
         .stdin(Stdio::null())
         .stdout(file.try_clone()?)
         .stderr(file);
-    // Its own process group, so that a timeout also kills what it started (soffice.bin).
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn()?;
     let deadline = Instant::now() + limit;
     loop {
@@ -72,21 +69,46 @@ pub(crate) fn run(mut command: Command, log: &Path, limit: Duration) -> io::Resu
 
 /// Kills `child` and the processes it started. Failures are ignored: the process may
 /// have ended in the meantime.
+///
+/// The engine stays in Formwork's process group, so that Ctrl-C in a terminal stops it
+/// too. Its descendants (soffice.bin) are found from the process tree instead.
 fn kill_tree(child: &mut Child) {
-    let pid = child.id().to_string();
     #[cfg(unix)]
-    let _ = Command::new("kill")
-        .args(["-s", "KILL", "--", &format!("-{pid}")])
-        .stderr(Stdio::null())
-        .status();
+    {
+        // All of them first: a killed parent hands its children to init.
+        let pids: Vec<String> = descendants(child.id()).iter().map(u32::to_string).collect();
+        if !pids.is_empty() {
+            let _ = Command::new("kill")
+                .args(["-s", "KILL"])
+                .args(&pids)
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
     #[cfg(windows)]
     let _ = Command::new("taskkill")
-        .args(["/T", "/F", "/PID", &pid])
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// The children of `pid`, their children, and so on.
+#[cfg(unix)]
+fn descendants(pid: u32) -> Vec<u32> {
+    let Ok(output) = Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .flat_map(|child| std::iter::once(child).chain(descendants(child)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -132,6 +154,35 @@ mod tests {
         let run = run(shell(hang), &log, Duration::from_millis(300)).unwrap();
         assert_eq!(run, Run::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_also_kills_the_processes_the_engine_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log.txt");
+        let run = run(
+            shell("sleep 31 & echo $!; wait"),
+            &log,
+            Duration::from_millis(500),
+        )
+        .unwrap();
+        assert_eq!(run, Run::TimedOut);
+        let grandchild = fs::read_to_string(&log).unwrap().trim().to_string();
+        let alive = || {
+            Command::new("kill")
+                .args(["-0", &grandchild])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        // A killed process stays a zombie until init reaps it.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!alive(), "process {grandchild} still runs");
     }
 
     #[test]
