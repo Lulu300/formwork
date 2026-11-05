@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **6 — V2 foundations, ready.** V1 released as 1.0.0 on 2026-11-04 (tag `v1.0.0`, Forgejo release with the macOS package). V2 scope in SPEC draft 0.3 (§4), approved by the user; phases 6–10 in PLAN.md. Phase 6 briefs written: wave 1 WP-18 and WP-19, wave 2 WP-20 and WP-21. Windows runner: label `windows`, Node installed, no Word yet (licenses later).
+Current phase: **6 — complete** (WP-18 to WP-21 merged with verifier PASS; on f2d0e77: Linux run 1587, macOS run 1589 (macos and package jobs) and Windows run 1588 all green; 482 tests). V1 released as 1.0.0 on 2026-11-04. V2 scope in SPEC draft 0.3 (§4); phases 7–10 in PLAN.md. Phase 7 (Word round trip) not started: its briefs come next. Windows runner: label `windows`, Node and Rust installed, no Word or LibreOffice yet.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
