@@ -84,20 +84,35 @@ fn osascript(script: &str) -> std::process::Command {
     command
 }
 
-/// The start of every script: Word, the export folder, and `cleanUp`, which closes the
-/// documents of that folder without saving and quits Word when `quit` is set and no other
-/// document is open.
+/// The start of every script: Word, the export folder, `docs` (Word's open documents; it
+/// returns null rather than an empty list when none is open), and `cleanUp`.
+///
+/// `cleanUp` closes the documents of the folder without saving, then quits Word when
+/// `quit` is set and no other document is open. It never throws, so that it cannot hide
+/// the export's own result, and each step runs even if the one before failed. It returns
+/// whether every step worked.
 fn prelude(folder: &Path, quit: bool) -> String {
     format!(
         r#"const word = Application("com.microsoft.Word");
 const folder = {folder};
 const quit = {quit};
+const docs = () => word.documents() || [];
 function cleanUp() {{
-    if (!word.running()) return;
-    for (const doc of word.documents()) {{
-        if (doc.posixFullName().startsWith(folder)) doc.close({{ saving: "no" }});
+    let ok = true;
+    try {{
+        if (!word.running()) return ok;
+        for (const doc of docs()) {{
+            if (doc.posixFullName().startsWith(folder)) doc.close({{ saving: "no" }});
+        }}
+    }} catch (e) {{
+        ok = false;
     }}
-    if (quit && word.documents().length === 0) word.quit({{ saving: "no" }});
+    try {{
+        if (quit && word.running() && docs().length === 0) word.quit({{ saving: "no" }});
+    }} catch (e) {{
+        ok = false;
+    }}
+    return ok;
 }}
 "#,
         folder = js_string(folder),
@@ -105,20 +120,23 @@ function cleanUp() {{
 }
 
 /// The export script: open the copy with alerts off, update every field and table of
-/// contents (PDF-03), save as PDF, then clean up even on failure.
+/// contents (PDF-03), save as PDF, then clean up even on failure. Only the export's own
+/// error fails the script: restoring the alerts and cleaning up never throw.
 fn export_script(folder: &Path, input: &Path, output: &Path, quit: bool) -> String {
     format!(
         r#"{prelude}const alerts = word.displayAlerts();
 word.displayAlerts = "alerts none";
 try {{
     word.open(Path({input}));
-    const doc = word.documents().find((d) => d.posixFullName() === {input});
+    const doc = docs().find((d) => d.posixFullName() === {input});
     if (!doc) throw new Error("Word did not open the document");
     for (const field of doc.fields()) word.updateField(field);
     for (const toc of doc.tablesOfContents()) word.update(toc);
     word.saveAs(doc, {{ fileName: {output}, fileFormat: "format PDF" }});
 }} finally {{
-    if (word.running()) word.displayAlerts = alerts;
+    try {{
+        if (word.running()) word.displayAlerts = alerts;
+    }} catch (e) {{}}
     cleanUp();
 }}
 "#,
@@ -128,9 +146,13 @@ try {{
     )
 }
 
-/// The script run after a timeout: clean up only.
+/// The script run after a timeout: clean up only. It fails when a step failed, so that
+/// Formwork then stops a Word it started.
 fn clean_up_script(folder: &Path, quit: bool) -> String {
-    format!("{}cleanUp();\n", prelude(folder, quit))
+    format!(
+        "{}if (!cleanUp()) throw new Error(\"Word could not be cleaned up\");\n",
+        prelude(folder, quit)
+    )
 }
 
 /// A path as a JavaScript string literal.
@@ -183,7 +205,94 @@ mod tests {
         assert!(fields < tocs && tocs < save && save < finally);
         assert!(script[finally..].contains("cleanUp();"));
         assert!(script.contains(r#"doc.close({ saving: "no" })"#));
-        assert!(script.contains("if (quit && word.documents().length === 0)"));
+        // Word gives null, not an empty list, when no document is open.
+        assert!(script.contains("const docs = () => word.documents() || [];"));
+        assert!(script.contains("docs().find("));
+        assert!(script.contains("if (quit && word.running() && docs().length === 0)"));
+        assert!(!script.contains("word.documents()."));
+    }
+
+    /// Runs `script` in `osascript` with `fake` in place of Word: Word is never contacted.
+    /// Returns whether the script succeeded, and what it printed.
+    #[cfg(target_os = "macos")]
+    fn run_with_fake_word(fake: &str, script: &str) -> (bool, String) {
+        let script = script.replace(r#"Application("com.microsoft.Word")"#, "fakeWord");
+        let output = std::process::Command::new("osascript")
+            .args(["-l", "JavaScript", "-e", &format!("{fake}\n{script}")])
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).trim().to_string()
+            + String::from_utf8_lossy(&output.stderr).trim();
+        (output.status.success(), printed)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn clean_up_quits_word_when_it_lists_no_documents_as_null() {
+        let fake = r#"let events = [];
+const fakeWord = {
+    running: () => true,
+    documents: () => null,
+    quit: () => events.push("quit"),
+};"#;
+        let script = format!(
+            "{}cleanUp() + ' ' + events.join(',');",
+            prelude(Path::new("/f"), true)
+        );
+        assert_eq!(
+            run_with_fake_word(fake, &script),
+            (true, "true quit".into())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_close_still_quits_and_never_hides_a_successful_export() {
+        let fake = r#"let events = [];
+let open = [];
+const doc = {
+    posixFullName: () => "/f/input.docx",
+    fields: () => [],
+    tablesOfContents: () => [],
+    close: () => { throw new Error("close failed"); },
+};
+const fakeWord = {
+    running: () => true,
+    displayAlerts: () => "alerts all",
+    open: () => open.push(doc),
+    documents: () => (open.length ? open : null),
+    saveAs: () => events.push("saved"),
+    quit: () => events.push("quit"),
+};"#;
+        // The document stays listed after the failed close, so Word is not quit.
+        let script = format!(
+            "{}events.join(',');",
+            export_script(
+                Path::new("/f"),
+                Path::new("/f/input.docx"),
+                Path::new("/f/output.pdf"),
+                true
+            )
+        );
+        assert_eq!(run_with_fake_word(fake, &script), (true, "saved".into()));
+
+        // After a timeout, a failed step fails the script, so that Formwork stops Word.
+        open_and_fail_clean_up(fake);
+    }
+
+    /// The clean-up script fails when closing the document fails.
+    #[cfg(target_os = "macos")]
+    fn open_and_fail_clean_up(fake: &str) {
+        let script = format!(
+            "fakeWord.open();\n{}",
+            clean_up_script(Path::new("/f"), true)
+        );
+        let (ok, printed) = run_with_fake_word(fake, &script);
+        assert!(!ok);
+        assert!(
+            printed.contains("Word could not be cleaned up"),
+            "{printed}"
+        );
     }
 
     #[test]
@@ -202,7 +311,11 @@ mod tests {
     #[test]
     fn the_clean_up_script_only_cleans_up() {
         let script = clean_up_script(Path::new("/c/formwork-1"), false);
-        assert!(script.ends_with("}\ncleanUp();\n"));
+        assert!(
+            script.ends_with(
+                "}\nif (!cleanUp()) throw new Error(\"Word could not be cleaned up\");\n"
+            )
+        );
         assert!(!script.contains("saveAs"));
     }
 
