@@ -98,17 +98,25 @@ fn kill_tree(child: &mut Child) {
 /// The children of `pid`, their children, and so on.
 #[cfg(unix)]
 fn descendants(pid: u32) -> Vec<u32> {
-    let Ok(output) = Command::new("pgrep")
-        .args(["-P", &pid.to_string()])
-        .output()
-    else {
+    let Ok(output) = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output() else {
         return Vec::new();
     };
-    String::from_utf8_lossy(&output.stdout)
+    let processes: Vec<(u32, u32)> = String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter_map(|line| line.trim().parse().ok())
-        .flat_map(|child| std::iter::once(child).chain(descendants(child)))
-        .collect()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace().map(str::parse);
+            Some((fields.next()?.ok()?, fields.next()?.ok()?))
+        })
+        .collect();
+    let mut found = vec![pid];
+    let mut next = 0;
+    while next < found.len() {
+        let parent = found[next];
+        found.extend(processes.iter().filter(|p| p.1 == parent).map(|p| p.0));
+        next += 1;
+    }
+    found.remove(0);
+    found
 }
 
 #[cfg(test)]
@@ -169,15 +177,16 @@ mod tests {
         .unwrap();
         assert_eq!(run, Run::TimedOut);
         let grandchild = fs::read_to_string(&log).unwrap().trim().to_string();
+        // A killed process stays a zombie (`Z`) until init reaps it, which a container's
+        // first process may never do: a zombie counts as stopped.
         let alive = || {
-            Command::new("kill")
-                .args(["-0", &grandchild])
-                .stderr(Stdio::null())
-                .status()
-                .unwrap()
-                .success()
+            let output = Command::new("ps")
+                .args(["-o", "stat=", "-p", &grandchild])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            !state.is_empty() && !state.starts_with('Z')
         };
-        // A killed process stays a zombie until init reaps it.
         let deadline = Instant::now() + Duration::from_secs(5);
         while alive() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
