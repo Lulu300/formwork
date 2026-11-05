@@ -15,7 +15,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | INL-06 | ← | Word splits one word into several identical runs (spell check, revision IDs). | Normalize runs before emitting. |
 | INL-07 | ⇄ | Inline code that contains backticks. | Use a longer backtick fence. Pad with a space if the content starts or ends with a backtick. |
 | INL-08 | ← | Word has no "inline code". | Only `Code Char` becomes code. Fallback heuristic: a run fully in a monospace font. |
-| INL-09 | ← | Bold or italic inside inline code. | Drop the formatting, keep the text. |
+| INL-09 | ⇄ | Bold or italic inside inline code. | Drop the formatting, keep the text. → Inside `<kbd>`, or `<code>` in an HTML table cell, with a warning. |
 | INL-10 | ⇄ | Formatting inside link text. | Keep it: `[**x**](url)`. |
 | INL-11 | ← | Underline, sub and superscript have no Markdown syntax. | Emit `<u>`, `<sub>`, `<sup>`. Drop colors, highlight, font and size (warning). |
 | INL-12 | → | GFM accepts `~x~` and `~~x~~`. | Read both. Emit `~~`. |
@@ -92,7 +92,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | TBL-06 | ← | Manual column widths. | Dropped. Autofit to text width. |
 | TBL-07 | → | Header lost after a page break. | Mark the header row as repeating. |
 | TBL-08 | → | A body row has more cells than the header: GFM drops the extra cells. | Keep them. The table gets as many columns as its longest row: the header and shorter rows get empty cells, new columns the default alignment. One warning per table. |
-| TBL-09 | ⇄ | Merged cells: GFM has no syntax for them. | HTML `<table>`: `rowspan` ↔ `w:vMerge`, `colspan` ↔ `w:gridSpan`, leading rows in `<thead>` or of `<th>` cells ↔ repeating header rows, `align` or `text-align` ↔ cell alignment, inline tags ↔ formatting. ← A merged table becomes HTML without warning, in one form: a `<tr>` per line, `<th>` header rows, only `rowspan`, `colspan` and `align`, rows filled to the table width with empty cells, whitespace collapsed. → A span that overlaps a cell or passes the last row is shortened. |
+| TBL-09 | ⇄ | Merged cells: GFM has no syntax for them. | HTML `<table>`: `rowspan` ↔ `w:vMerge`, `colspan` ↔ `w:gridSpan`, leading rows in `<thead>` or of `<th>` cells ↔ repeating header rows, `align` or `text-align` ↔ cell alignment, inline tags ↔ formatting. ← A merged table becomes HTML without warning, in one form: a `<tr>` per line, `<th>` header rows, only `rowspan`, `colspan` and `align`, rows filled to the table width with empty cells, whitespace collapsed. → A span that overlaps a cell or passes the last row is shortened + warning (one per table). |
 
 ## QUO · Quotes and callouts
 

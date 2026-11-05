@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use comrak::nodes::{AstNode, NodeValue, TableAlignment};
 use comrak::{Arena, Options, parse_document};
+use formwork_core::message::Text;
 use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Warning, front_matter, message};
 
@@ -209,11 +210,150 @@ fn is_link_list<'a>(node: &'a AstNode<'a>) -> bool {
 /// emitter's fallback when delimiters would not parse (INL-04).
 const PAIRED_TAGS: [&str; 7] = ["strong", "em", "del", "u", "sub", "sup", "kbd"];
 
+/// Inline HTML tags paired into formatting, code or links: the open tags of one inline
+/// container, shared by Markdown paragraphs and HTML table cells (HTM-01, INL-09). `L` is
+/// where a tag was found, given back with the warnings about it.
+pub(crate) struct TagStack<L> {
+    /// The tags this container pairs; the caller handles the others.
+    paired: &'static [&'static str],
+    open: Vec<OpenTag<L>>,
+    root: Vec<Inline>,
+    warnings: Vec<(Text, L)>,
+}
+
 /// An inline container being filled between a start tag and its end tag.
-struct OpenTag {
+struct OpenTag<L> {
     name: String,
-    line: Location,
+    attributes: Vec<(String, String)>,
+    at: L,
     content: Vec<Inline>,
+}
+
+impl<L> TagStack<L> {
+    /// An empty container that pairs the tags in `paired`.
+    pub(crate) fn new(paired: &'static [&'static str]) -> Self {
+        Self {
+            paired,
+            open: Vec::new(),
+            root: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Whether `name` is a tag this container pairs.
+    pub(crate) fn pairs(&self, name: &str) -> bool {
+        self.paired.contains(&name)
+    }
+
+    /// The inline list being filled: the innermost open tag, else the root.
+    pub(crate) fn sink(&mut self) -> &mut Vec<Inline> {
+        match self.open.last_mut() {
+            Some(tag) => &mut tag.content,
+            None => &mut self.root,
+        }
+    }
+
+    /// Adds an inline where content goes now.
+    pub(crate) fn push(&mut self, inline: Inline) {
+        push_inline(self.sink(), inline);
+    }
+
+    /// Opens the paired tag `name`, found at `at`.
+    pub(crate) fn open(&mut self, name: &str, attributes: Vec<(String, String)>, at: L) {
+        self.open.push(OpenTag {
+            name: name.to_owned(),
+            attributes,
+            at,
+            content: Vec::new(),
+        });
+    }
+
+    /// Closes the innermost open tag `name`. False when none is open.
+    pub(crate) fn close(&mut self, name: &str) -> bool {
+        if !self.open.iter().any(|tag| tag.name == name) {
+            return false;
+        }
+        // Tags opened inside the one being closed have no end tag: keep their content.
+        while let Some(tag) = self.open.pop() {
+            if tag.name == name {
+                for inline in self.wrap(tag) {
+                    self.push(inline);
+                }
+                break;
+            }
+            self.unpaired(tag);
+        }
+        true
+    }
+
+    /// The warnings raised since the last call, each with where its tag was found.
+    pub(crate) fn take_warnings(&mut self) -> Vec<(Text, L)> {
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// The content and the last warnings. Start tags without an end tag keep their
+    /// content, with a warning each.
+    pub(crate) fn finish(mut self) -> (Vec<Inline>, Vec<(Text, L)>) {
+        while let Some(tag) = self.open.pop() {
+            self.unpaired(tag);
+        }
+        (self.root, self.warnings)
+    }
+
+    /// Keeps the content of a tag that has no end tag, with a warning.
+    fn unpaired(&mut self, tag: OpenTag<L>) {
+        self.warnings
+            .push((message::htm_01_unclosed(&tag.name), tag.at));
+        for inline in tag.content {
+            self.push(inline);
+        }
+    }
+
+    /// The inlines a closed tag gives. `kbd` and `code` become code, keeping their text
+    /// only, with a warning when that drops formatting (INL-09). An `a` without `href`
+    /// gives its content.
+    fn wrap(&mut self, tag: OpenTag<L>) -> Vec<Inline> {
+        let content = tag.content;
+        let inline = match tag.name.as_str() {
+            "strong" | "b" => Inline::Strong(content),
+            "em" | "i" => Inline::Emphasis(content),
+            "del" | "s" | "strike" => Inline::Strikethrough(content),
+            "u" => Inline::Underline(content),
+            "sub" => Inline::Subscript(content),
+            "sup" => Inline::Superscript(content),
+            "kbd" | "code" => {
+                if content
+                    .iter()
+                    .any(|i| !matches!(i, Inline::Text(_) | Inline::Code(_)))
+                {
+                    let text = if tag.name == "kbd" {
+                        message::inl_09_kbd()
+                    } else {
+                        message::inl_09_code()
+                    };
+                    self.warnings.push((text, tag.at));
+                }
+                Inline::Code(inlines_text(&content))
+            }
+            _ => match attribute(&tag.attributes, "href") {
+                Some(url) => Inline::Link {
+                    url: url.to_owned(),
+                    title: attribute(&tag.attributes, "title").map(str::to_owned),
+                    content,
+                },
+                None => return content,
+            },
+        };
+        vec![inline]
+    }
+}
+
+/// The value of an HTML attribute.
+pub(crate) fn attribute<'a>(attributes: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    attributes
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
 }
 
 /// Walks the comrak tree and builds the model, collecting warnings.
@@ -436,13 +576,12 @@ impl<'a> Converter<'a> {
     /// Converts the children of an inline container, pairing the start and end tags
     /// of `PAIRED_TAGS`.
     fn inlines(&mut self, parent: &'a AstNode<'a>) -> Vec<Inline> {
-        let mut open: Vec<OpenTag> = Vec::new();
-        let mut root = Vec::new();
+        let mut tags = TagStack::new(&PAIRED_TAGS);
         for node in parent.children() {
             let value = node.data.borrow().value.clone();
             let inline = match value {
                 NodeValue::HtmlInline(html) => {
-                    self.html_inline(&html, line_of(node), &mut open, &mut root);
+                    self.html_inline(&html, line_of(node), &mut tags);
                     continue;
                 }
                 NodeValue::Text(text) => Inline::Text(text.to_string()),
@@ -470,70 +609,50 @@ impl<'a> Converter<'a> {
                 }
                 _ => continue,
             };
-            push_inline(sink(&mut open, &mut root), inline);
+            tags.push(inline);
         }
-        // Start tags without an end tag: keep their content.
-        while let Some(tag) = open.pop() {
-            self.warn_unpaired(&tag.name, tag.line);
-            let target = sink(&mut open, &mut root);
-            for inline in tag.content {
-                push_inline(target, inline);
-            }
-        }
+        let (root, warnings) = tags.finish();
+        self.tag_warnings(warnings);
         root
     }
 
     /// Handles one inline HTML tag or comment.
-    fn html_inline(
-        &mut self,
-        html: &str,
-        line: Location,
-        open: &mut Vec<OpenTag>,
-        root: &mut Vec<Inline>,
-    ) {
+    fn html_inline(&mut self, html: &str, line: Location, tags: &mut TagStack<Location>) {
         let html = html.trim();
         if let Some(comment) = single_comment(html) {
             if comment.eq_ignore_ascii_case("pagebreak") {
                 self.warnings
                     .push(Warning::new(message::brk_02_inline_marker()).at(line));
             }
-            push_inline(sink(open, root), Inline::Comment(comment.to_string()));
+            tags.push(Inline::Comment(comment.to_string()));
             return;
         }
         let (closing, name) = tag_name(html);
-        match (closing, name.as_str()) {
-            (false, "br") => push_inline(sink(open, root), Inline::LineBreak),
-            (false, name) if PAIRED_TAGS.contains(&name) => open.push(OpenTag {
-                name: name.to_string(),
-                line,
-                content: Vec::new(),
-            }),
-            (true, name)
-                if PAIRED_TAGS.contains(&name) && open.iter().any(|tag| tag.name == name) =>
-            {
-                // Tags opened inside the one being closed have no end tag: keep their content.
-                while let Some(tag) = open.pop() {
-                    if tag.name == name {
-                        let inline = self.wrap(&tag.name, tag.content, tag.line);
-                        push_inline(sink(open, root), inline);
-                        break;
-                    }
-                    self.warn_unpaired(&tag.name, tag.line);
-                    let target = sink(open, root);
-                    for inline in tag.content {
-                        push_inline(target, inline);
-                    }
-                }
+        let handled = match (closing, name.as_str()) {
+            (false, "br") => {
+                tags.push(Inline::LineBreak);
+                true
             }
-            _ => self
-                .warnings
-                .push(Warning::new(message::htm_01_tag(html)).at(line)),
+            (false, name) if tags.pairs(name) => {
+                tags.open(name, Vec::new(), line.clone());
+                true
+            }
+            (true, name) => tags.pairs(name) && tags.close(name),
+            _ => false,
+        };
+        let warnings = tags.take_warnings();
+        self.tag_warnings(warnings);
+        if !handled {
+            self.warnings
+                .push(Warning::new(message::htm_01_tag(html)).at(line));
         }
     }
 
-    fn warn_unpaired(&mut self, name: &str, line: Location) {
-        self.warnings
-            .push(Warning::new(message::htm_01_unclosed(name)).at(line));
+    /// Adds the warnings of a [`TagStack`], at the line of their tag.
+    fn tag_warnings(&mut self, warnings: Vec<(Text, Location)>) {
+        for (text, line) in warnings {
+            self.warnings.push(Warning::new(text).at(line));
+        }
     }
 
     /// Maps an alert type; an unknown one becomes a note (QUO-04).
@@ -548,28 +667,6 @@ impl<'a> Converter<'a> {
                 self.warnings
                     .push(Warning::new(message::quo_04_unknown_type(name)).at(line));
                 AlertKind::Note
-            }
-        }
-    }
-
-    /// Wraps content in the inline node of an HTML tag; `kbd` becomes code (INL-09).
-    fn wrap(&mut self, tag: &str, content: Vec<Inline>, line: Location) -> Inline {
-        match tag {
-            "strong" => Inline::Strong(content),
-            "em" => Inline::Emphasis(content),
-            "del" => Inline::Strikethrough(content),
-            "u" => Inline::Underline(content),
-            "sub" => Inline::Subscript(content),
-            "sup" => Inline::Superscript(content),
-            _ => {
-                if content
-                    .iter()
-                    .any(|i| !matches!(i, Inline::Text(_) | Inline::Code(_)))
-                {
-                    self.warnings
-                        .push(Warning::new(message::inl_09_kbd()).at(line));
-                }
-                Inline::Code(inlines_text(&content))
             }
         }
     }
@@ -648,11 +745,6 @@ fn split_row(row: &str) -> Vec<&str> {
 /// Whether a paragraph is only `\newpage` (BRK-02).
 fn is_newpage(content: &[Inline]) -> bool {
     matches!(content, [Inline::Text(text)] if text.trim() == "\\newpage")
-}
-
-/// The inline list currently being filled: the innermost open tag, else the root.
-fn sink<'b>(open: &'b mut [OpenTag], root: &'b mut Vec<Inline>) -> &'b mut Vec<Inline> {
-    open.last_mut().map_or(root, |tag| &mut tag.content)
 }
 
 /// The text of an HTML comment, trimmed, when `html` is exactly one comment.
@@ -1204,6 +1296,8 @@ mod tests {
                 "HTM-01.attribute",
                 "HTM-01.tag",
                 "HTM-01.tag",
+                // `rowspan=2` in a one-row table.
+                "TBL-09.span",
                 "HTM-01.html",
                 "HTM-01.html"
             ]

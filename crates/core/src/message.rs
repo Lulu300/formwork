@@ -342,6 +342,10 @@ catalog! {
         en: "formatting may change when this Markdown is read back: {markdown}",
         fr: "La mise en forme peut changer à la relecture de ce Markdown : {markdown}",
     }
+    inl_09_code() "INL-09.code" {
+        en: "Formatting inside <code> is dropped; its text is kept",
+        fr: "La mise en forme dans <code> est supprimée ; son texte est gardé",
+    }
     inl_09_kbd() "INL-09.kbd" {
         en: "Formatting inside <kbd> is dropped; its text is kept",
         fr: "La mise en forme dans <kbd> est supprimée ; son texte est gardé",
@@ -437,6 +441,10 @@ catalog! {
     tbl_08_extra_cells(columns) "TBL-08.extra-cells" {
         en: "A row has more cells than the header; the table gets {columns} columns",
         fr: "Une ligne a plus de cellules que l’en-tête ; le tableau aura {columns} colonnes",
+    }
+    tbl_09_span() "TBL-09.span" {
+        en: "A cell span overlaps another cell or passes the last row; it is shortened",
+        fr: "Une fusion de cellules chevauche une autre cellule ou dépasse la dernière ligne ; elle est raccourcie",
     }
     tpl_01_not_found(target, key) "TPL-01.not-found" {
         en: "{target} not found in the template; field {key} not filled",

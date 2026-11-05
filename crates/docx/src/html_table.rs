@@ -14,7 +14,7 @@ use formwork_core::message::{self, Text};
 use regex::{Captures, Regex};
 
 use crate::emit::comment;
-use crate::markdown::inlines_text;
+use crate::markdown::{TagStack, attribute};
 use crate::model::{Alignment, Inline, Table, push_inline};
 use crate::read::canonical_inlines;
 
@@ -22,8 +22,11 @@ use crate::read::canonical_inlines;
 const MAX_COLSPAN: usize = 1000;
 const MAX_ROWSPAN: usize = 65534;
 
-/// Inline tags read as formatting or links inside a cell.
-const PAIRED_TAGS: [&str; 13] = [
+/// `rowspan="0"`: the cell spans the rows to the end of the table.
+const TO_LAST_ROW: usize = usize::MAX;
+
+/// Inline tags read as formatting, code or links inside a cell.
+const CELL_TAGS: [&str; 13] = [
     "strong", "b", "em", "i", "del", "s", "strike", "u", "sub", "sup", "code", "kbd", "a",
 ];
 
@@ -497,14 +500,6 @@ fn decode_entity(entity: &str) -> String {
         .unwrap_or_else(|| entity.to_owned())
 }
 
-/// The value of an attribute.
-fn attribute<'a>(attributes: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    attributes
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.as_str())
-}
-
 /// The alignment an `align` value or a `text-align` property names.
 fn parse_alignment(value: &str) -> Option<Alignment> {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -637,7 +632,7 @@ impl Parser {
     /// Where inline content goes: the current cell, else the stray content.
     fn sink(&mut self) -> &mut Vec<Inline> {
         match &mut self.cell {
-            Some(cell) => cell.sink(),
+            Some(cell) => cell.tags.sink(),
             None => &mut self.stray,
         }
     }
@@ -686,28 +681,37 @@ impl Parser {
             .iter()
             .take_while(|row| !row.cells.is_empty() && (row.in_head || row.th_only))
             .count();
-        let table = HtmlTable {
+        let mut table = HtmlTable {
             rows: self.rows.into_iter().map(|row| row.cells).collect(),
             header_rows,
         };
+        let spans: Vec<Vec<_>> = table
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|c| (c.rows, c.columns)).collect())
+            .collect();
+        table.layout();
+        // A row span to the last row is no shortening.
+        let shortened = spans.iter().zip(&table.rows).any(|(spans, row)| {
+            spans.iter().zip(row).any(|(&(rows, columns), cell)| {
+                (rows != TO_LAST_ROW && rows != cell.rows) || columns != cell.columns
+            })
+        });
+        if shortened {
+            self.warnings.push(message::tbl_09_span());
+        }
         let mut stray = self.stray;
         collapse_spaces(&mut stray, &mut false);
         Some((table, canonical_inlines(&stray), self.warnings))
     }
 }
 
-/// An inline tag open in a cell.
-struct OpenTag {
-    name: String,
-    attributes: Vec<(String, String)>,
-    content: Vec<Inline>,
-}
-
 /// Reads the content of one cell.
 struct CellParser {
     th: bool,
+    /// The cell, its content still in `tags`.
     cell: HtmlCell,
-    open: Vec<OpenTag>,
+    tags: TagStack<()>,
 }
 
 impl CellParser {
@@ -719,10 +723,12 @@ impl CellParser {
             let count = value.trim().parse::<usize>().ok();
             match name.as_str() {
                 "colspan" => cell.columns = count.unwrap_or(1).clamp(1, MAX_COLSPAN),
-                // `rowspan="0"` spans the rows to the end of the table.
                 "rowspan" => {
-                    cell.rows = count.map_or(1, |n| if n == 0 { MAX_ROWSPAN } else { n });
-                    cell.rows = cell.rows.min(MAX_ROWSPAN);
+                    cell.rows = match count {
+                        Some(0) => TO_LAST_ROW,
+                        Some(rows) => rows.min(MAX_ROWSPAN),
+                        None => 1,
+                    };
                 }
                 "align" | "style" => {
                     let align = if name == "align" {
@@ -741,20 +747,8 @@ impl CellParser {
         Self {
             th: tag == "th",
             cell,
-            open: Vec::new(),
+            tags: TagStack::new(&CELL_TAGS),
         }
-    }
-
-    /// The inline list being filled: the innermost open tag, else the cell.
-    fn sink(&mut self) -> &mut Vec<Inline> {
-        match self.open.last_mut() {
-            Some(tag) => &mut tag.content,
-            None => &mut self.cell.content,
-        }
-    }
-
-    fn push(&mut self, inline: Inline) {
-        push_inline(self.sink(), inline);
     }
 
     /// Handles a start tag inside the cell.
@@ -770,7 +764,7 @@ impl CellParser {
             "img" => &["src", "alt", "title"],
             _ => &[],
         };
-        let known = matches!(name, "br" | "p" | "img") || PAIRED_TAGS.contains(&name);
+        let known = matches!(name, "br" | "p" | "img") || self.tags.pairs(name);
         if !known {
             warnings.push(message::htm_01_tag(source));
             return;
@@ -781,23 +775,19 @@ impl CellParser {
             }
         }
         match name {
-            "br" => self.push(Inline::LineBreak),
+            "br" => self.tags.push(Inline::LineBreak),
             // Paragraphs of a cell are lines (TBL-02).
             "p" => {
-                if !self.sink().is_empty() {
-                    self.push(Inline::LineBreak);
+                if !self.tags.sink().is_empty() {
+                    self.tags.push(Inline::LineBreak);
                 }
             }
-            "img" => self.push(Inline::Image {
+            "img" => self.tags.push(Inline::Image {
                 src: attribute(attributes, "src").unwrap_or_default().to_owned(),
                 alt: attribute(attributes, "alt").unwrap_or_default().to_owned(),
                 title: attribute(attributes, "title").map(str::to_owned),
             }),
-            _ => self.open.push(OpenTag {
-                name: name.to_owned(),
-                attributes: attributes.to_vec(),
-                content: Vec::new(),
-            }),
+            _ => self.tags.open(name, attributes.to_vec(), ()),
         }
     }
 
@@ -806,63 +796,21 @@ impl CellParser {
         if name == "p" {
             return;
         }
-        if !self.open.iter().any(|tag| tag.name == name) {
+        if !self.tags.close(name) {
             warnings.push(message::htm_01_tag(source));
-            return;
         }
-        // Tags opened inside the one being closed have no end tag: keep their content.
-        while let Some(tag) = self.open.pop() {
-            let closed = tag.name == name;
-            if !closed {
-                warnings.push(message::htm_01_unclosed(&tag.name));
-            }
-            for inline in close(tag, closed) {
-                self.push(inline);
-            }
-            if closed {
-                break;
-            }
-        }
+        warnings.extend(self.tags.take_warnings().into_iter().map(|(text, ())| text));
     }
 
     /// The cell, its open tags closed.
-    fn finish(mut self, warnings: &mut Vec<Text>) -> HtmlCell {
-        while let Some(tag) = self.open.pop() {
-            warnings.push(message::htm_01_unclosed(&tag.name));
-            for inline in close(tag, false) {
-                self.push(inline);
-            }
+    fn finish(self, warnings: &mut Vec<Text>) -> HtmlCell {
+        let (content, last) = self.tags.finish();
+        warnings.extend(last.into_iter().map(|(text, ())| text));
+        HtmlCell {
+            content,
+            ..self.cell
         }
-        self.cell
     }
-}
-
-/// The inlines an inline tag gives: its formatting around its content when it was
-/// `closed`, else its content alone. `code` and `kbd` keep their text only.
-fn close(tag: OpenTag, closed: bool) -> Vec<Inline> {
-    let content = tag.content;
-    if !closed {
-        return content;
-    }
-    let inline = match tag.name.as_str() {
-        "strong" | "b" => Inline::Strong(content),
-        "em" | "i" => Inline::Emphasis(content),
-        "del" | "s" | "strike" => Inline::Strikethrough(content),
-        "u" => Inline::Underline(content),
-        "sub" => Inline::Subscript(content),
-        "sup" => Inline::Superscript(content),
-        "code" | "kbd" => Inline::Code(inlines_text(&content)),
-        _ => match attribute(&tag.attributes, "href") {
-            Some(url) => Inline::Link {
-                url: url.to_owned(),
-                title: attribute(&tag.attributes, "title").map(str::to_owned),
-                content,
-            },
-            // An anchor without a target is its text.
-            None => return content,
-        },
-    };
-    vec![inline]
 }
 
 #[cfg(test)]
@@ -965,6 +913,29 @@ mod tests {
             parsed.table.into_html(),
             "<table>\n<tr><td>a b in ner</td><td>c</td></tr>\n</table>"
         );
+    }
+
+    #[test]
+    fn tbl_09_shortened_spans_warn_once_per_table() {
+        let (_, warnings) = canonical(
+            "<table><tr><td rowspan=9>a</td><td rowspan=2>b</td></tr><tr><td colspan=3>c</td></tr></table>",
+        );
+        assert_eq!(warnings, ["TBL-09.span"]);
+        // `rowspan="0"` spans to the last row on purpose.
+        let (html, warnings) =
+            canonical("<table><tr><td rowspan=0>a</td><td>b</td></tr><tr><td>c</td></tr></table>");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(html.contains(r#"<td rowspan="2">a</td>"#));
+    }
+
+    #[test]
+    fn inl_09_code_in_a_cell_keeps_its_text_and_warns() {
+        let (html, warnings) = canonical(concat!(
+            "<table><tr><td><code><a href=\"https://x.org\">link</a> <b>bold</b></code> ",
+            "<kbd>Ctrl</kbd></td></tr></table>"
+        ));
+        assert_eq!(warnings, ["INL-09.code"]);
+        assert!(html.contains("<td><code>link bold</code> <code>Ctrl</code></td>"));
     }
 
     #[test]

@@ -284,6 +284,10 @@ fn english_texts_are_unchanged() {
             "formatting may change when this Markdown is read back: **a**b",
         ),
         (
+            inl_09_code(),
+            "Formatting inside <code> is dropped; its text is kept",
+        ),
+        (
             inl_09_kbd(),
             "Formatting inside <kbd> is dropped; its text is kept",
         ),
@@ -370,6 +374,10 @@ fn english_texts_are_unchanged() {
         (
             tbl_08_extra_cells(3),
             "A row has more cells than the header; the table gets 3 columns",
+        ),
+        (
+            tbl_09_span(),
+            "A cell span overlaps another cell or passes the last row; it is shortened",
         ),
         (
             tpl_01_not_found("placeholder:[Title]", "title"),
