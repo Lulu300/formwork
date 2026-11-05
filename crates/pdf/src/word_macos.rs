@@ -169,11 +169,11 @@ mod tests {
 
     #[test]
     fn the_export_script_updates_fields_before_saving_and_always_cleans_up() {
-        let folder = Path::new("/c/tmp/formwork-1");
+        // Whole paths, not `join`: Windows would join with `\` and the test runs everywhere.
         let script = export_script(
-            folder,
-            &folder.join("input.docx"),
-            &folder.join("output.pdf"),
+            Path::new("/c/tmp/formwork-1"),
+            Path::new("/c/tmp/formwork-1/input.docx"),
+            Path::new("/c/tmp/formwork-1/output.pdf"),
             true,
         );
         assert!(script.contains(r#"const folder = "/c/tmp/formwork-1";"#));
