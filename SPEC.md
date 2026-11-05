@@ -226,6 +226,7 @@ Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1
 | Profile id + hash | Pick the right profile on return |
 | Full front matter, as resolved: explicit values and a title taken from the first heading included | Restore keys not visible in the document |
 | Source Markdown + per-block hash | Source reuse, change detection |
+| Field record (V2): key, target, text written, format, and the template text around each `text:` placeholder | Read back field values edited in Word (§8), without the template |
 | Image manifest (hash → original path, alt) | Restore image files (§9) |
 | Code block languages, Mermaid/LaTeX sources | Restore what Word cannot show |
 

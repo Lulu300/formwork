@@ -37,7 +37,9 @@ Scope: V1 (phases 0–5, released as 1.0.0) and V2 (phases 6–10), as in SPEC �
 | 6 | WP-19 | Message catalog: warnings and errors by key, English and French | V1 | Opus |
 | 6 | WP-20 | Template and profile items: first-heading body start, bound content controls, heading chain through mappings, templates without styles, `profile remove`, `default` name | 19 | Sonnet |
 | 6 | WP-21 | Merged table cells both ways, OOXML schema check in CI | 18, 19 | Opus |
-| 7 | — | Word round trip: source reuse, field values read back, review file | 6 | — |
+| 7 | WP-22 | Source reuse: unchanged blocks come back as their original Markdown | 6 | Opus |
+| 7 | WP-23 | Field values edited in Word read back into the front matter | 6 | Opus |
+| 7 | WP-24 | Review file: comments and tracked changes, through CLI, MCP and app | 6 | Sonnet |
 | 8 | — | PDF engines (Word on macOS and Windows, LibreOffice) through CLI, MCP and app | 6 | — |
 | 9 | — | App Profiles and Settings screens, French engine messages, Convert outputs | 7, 8 | — |
 | 10 | — | Windows and Linux installers, V2 validation, release 2.0.0 | 9 | — |
@@ -48,6 +50,8 @@ Phase 5 runs WP-16 and WP-17 in parallel: WP-16 owns the user docs, WP-17 the ve
 
 
 Phase 6 runs in two waves: WP-18 and WP-19 in parallel, then WP-20 and WP-21 in parallel. WP-19 changes how every warning is built, so WP-20 and WP-21 add their warnings through the catalog. Briefs for phases 7–10 are written at the end of the previous phase.
+
+Phase 7 runs WP-22, WP-23 and WP-24 in parallel. All three change `docx_to_markdown`, and WP-22 and WP-23 both change `EmbeddedMetadata`: the coordinator resolves these conflicts at merge. The phase gate is the user editing a converted document in Word on their Mac (a paragraph, a field value, a comment and a tracked change) and converting it back.
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
 WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Markdown). That settles the inline formatting pitfalls in phase 1.
