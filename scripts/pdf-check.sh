@@ -11,7 +11,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-work=$(mktemp -d -t formwork-XXXXXX)
+work=$(mktemp -d "${TMPDIR:-/tmp}/formwork-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 "$root/scripts/convert-fixtures.sh" "$work"
