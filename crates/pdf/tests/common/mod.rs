@@ -57,10 +57,13 @@ pub fn broken_docx(dir: &Path) -> PathBuf {
     path
 }
 
-/// The `formwork-` entries of the temp folder, to check that an export leaves none.
-pub fn formwork_temp_entries() -> Vec<String> {
-    std::fs::read_dir(std::env::temp_dir())
-        .unwrap()
+/// The `formwork-` entries of `folder` (lock files aside), to check that an export leaves
+/// none. A missing folder has none.
+pub fn formwork_entries(folder: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| name.starts_with("formwork-") && !name.ends_with(".lock"))

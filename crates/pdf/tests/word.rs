@@ -23,6 +23,7 @@ fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
     }
     let temp = tempfile::tempdir().unwrap();
     // SAFETY: this binary runs a single test, so no other thread reads the environment.
+    // FORMWORK_HOME stays as it is: Word keeps its file access grant for the real folder.
     unsafe {
         for variable in ["TMPDIR", "TMP", "TEMP"] {
             std::env::set_var(variable, temp.path());
@@ -34,21 +35,34 @@ fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
     let was_running = word_running();
 
     let start = Instant::now();
-    let output = export(&docx, &pdf, PdfEngine::Word).unwrap();
+    let output = export(&docx, &pdf, PdfEngine::Word);
     eprintln!("Word export took {:.1} s", start.elapsed().as_secs_f64());
-    assert_eq!(output.value, Engine::Word);
-    let checked = common::check::check(&pdf, true).unwrap();
-    assert_eq!(checked.toc_entries, common::HEADINGS.len());
-    assert_eq!(common::formwork_temp_entries(), Vec::<String>::new());
-
     if !was_running {
         // Word quits on its own after the export; give it a moment.
         let deadline = Instant::now() + Duration::from_secs(15);
         while word_running() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(200));
         }
-        assert!(!word_running(), "Word is still running after the export");
     }
+    let running = word_running();
+    eprintln!("Word was running before: {was_running}; running after: {running}");
+    let work_folder = formwork_core::home::formwork_home().join("word-export");
+    let left = common::formwork_entries(&work_folder);
+    eprintln!("left in {}: {left:?}", work_folder.display());
+
+    let output = output.unwrap();
+    assert_eq!(output.value, Engine::Word);
+    let checked = common::check::check(&pdf, true).unwrap();
+    assert_eq!(checked.toc_entries, common::HEADINGS.len());
+    assert_eq!(left, Vec::<String>::new());
+    assert_eq!(
+        common::formwork_entries(&std::env::temp_dir()),
+        Vec::<String>::new()
+    );
+    assert!(
+        was_running || !running,
+        "Word is still running after the export"
+    );
 }
 
 /// Whether a Word process runs now.

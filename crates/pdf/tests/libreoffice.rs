@@ -29,7 +29,10 @@ fn libreoffice_exports_a_pdf_with_toc_page_numbers_and_leaves_nothing_behind() {
     let checked = common::check::check(&pdf, true).unwrap();
     assert_eq!(checked.toc_entries, common::HEADINGS.len());
     assert!(checked.pages > common::HEADINGS.len());
-    assert_eq!(common::formwork_temp_entries(), Vec::<String>::new());
+    assert_eq!(
+        common::formwork_entries(&std::env::temp_dir()),
+        Vec::<String>::new()
+    );
 
     let broken = common::broken_docx(dir.path());
     let error = export(
@@ -44,5 +47,8 @@ fn libreoffice_exports_a_pdf_with_toc_page_numbers_and_leaves_nothing_behind() {
         "LibreOffice could not export the PDF: the document cannot be opened"
     );
     assert!(!dir.path().join("broken.pdf").exists());
-    assert_eq!(common::formwork_temp_entries(), Vec::<String>::new());
+    assert_eq!(
+        common::formwork_entries(&std::env::temp_dir()),
+        Vec::<String>::new()
+    );
 }

@@ -233,17 +233,17 @@ Found in a real company template (`samples/`).
 | ENC-02 | ← | Line endings. | Keep the original line endings when the source is known, else LF. |
 | ENC-03 | → | Tabs in list indentation. | A tab counts as 4 columns (CommonMark). |
 | ENC-04 | ⇄ | macOS stores file names in Unicode NFD (`é` = `e` + accent). | Compare paths in NFC. |
-| ENC-05 | → | Word for Mac is sandboxed and can only write in its own container. | Moved to PDF-01. |
+| ENC-05 | → | Word for Mac is sandboxed. | Moved to PDF-01. |
 
 ## PDF · PDF export
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| PDF-01 | → | Word for Mac is sandboxed: it can only write in its own container, and macOS asks the user before another app writes there. | Copy the DOCX into a `formwork-` folder in Word's temp folder (`~/Library/Containers/com.microsoft.Word/Data/tmp`), export there, then move the PDF out. A refused access is an error that says how to allow it. |
+| PDF-01 | → | Word for Mac is sandboxed. Other apps cannot write in its container, and Word asks before it opens or writes a file elsewhere. | Copy the DOCX into a `formwork-` folder of `word-export` in the Formwork folder; Word opens it from a file reference and saves the PDF next to it, then Formwork moves the PDF out. Word shows its "Grant File Access" dialog for that folder on the first export only. |
 | PDF-02 | → | The first Word export on macOS shows the Automation prompt. A refusal is Apple event error -1743. | Error that names System Settings › Privacy & Security › Automation. |
 | PDF-03 | → | Opening a DOCX does not update its fields: the pre-filled TOC (FLD-01) has no page numbers in the PDF. | Word: update every field and TOC before export. LibreOffice: a Basic macro in the private profile updates every index twice (the second pass sees the pages of the updated TOC), then exports. |
 | PDF-04 | → | Two LibreOffice runs on one user profile clash: the second hands its work to the first, or fails. | Each run has its own profile (`-env:UserInstallation`) in a `formwork-` temp folder, removed afterwards. One export at a time per engine, across processes: lock file `formwork-pdf-<engine>.lock` in the temp folder. |
-| PDF-05 | → | An engine can hang on a broken file or a dialog. | Word alerts are off. Each run stops after 120 s: the engine and the processes it started are killed. Word: Formwork's document is closed, and Word is quit if Formwork started it and no other document is open. |
+| PDF-05 | → | An engine can hang on a broken file or a dialog, such as Word's first "Grant File Access". | Word alerts are off. Each export stops after 120 s: the engine and the processes it started are killed. Word: Formwork's document is closed, and Word is quit if Formwork started it and no other document is open. A Word timeout says that Word may be waiting for access to the work folder. |
 
 ## MTH · Math (V3)
 

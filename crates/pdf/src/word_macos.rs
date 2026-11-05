@@ -1,6 +1,7 @@
-//! Word on macOS, scripted with JXA through `osascript`. Word is sandboxed, so the export
-//! runs in a folder of its container (PDF-01). The first run asks the user to let the
-//! calling app control Word (PDF-02).
+//! Word on macOS, scripted with JXA through `osascript`. Word is sandboxed and Formwork
+//! cannot write in Word's container, so Word reads and writes in a work folder of
+//! Formwork that the user grants it once (PDF-01). The first run also asks the user to let
+//! the calling app control Word (PDF-02).
 
 use std::path::Path;
 
@@ -16,10 +17,9 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     use crate::process::{self, Run};
     use crate::workspace::Workspace;
 
-    let folder = container().ok_or_else(|| failed("HOME is not set"))?;
-    let workspace = std::fs::create_dir_all(&folder)
-        .and_then(|()| Workspace::new(&folder))
-        .map_err(|e| Error::Pdf(message::pdf_word_folder(folder.display(), e)))?;
+    let folder = work_folder();
+    std::fs::create_dir_all(&folder)?;
+    let workspace = Workspace::new(&folder)?;
     workspace.copy_in(docx)?;
     // Quit Word at the end only if Formwork started it.
     let quit = !is_running();
@@ -44,10 +44,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
                     .args(["-KILL", "-x", PROCESS])
                     .status();
             }
-            Err(Error::Pdf(message::pdf_timeout(
-                Engine::Word,
-                process::TIMEOUT.as_secs(),
-            )))
+            Err(timeout(&folder))
         }
     }
 }
@@ -72,11 +69,11 @@ fn is_running() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// The temp folder of Word's container: the one place where Word can write (PDF-01).
+/// The folder where Word reads the DOCX and writes the PDF: `word-export` in the
+/// Formwork folder. The user grants Word access to it once (PDF-01).
 #[cfg(target_os = "macos")]
-fn container() -> Option<std::path::PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(Path::new(&home).join("Library/Containers/com.microsoft.Word/Data/tmp"))
+fn work_folder() -> std::path::PathBuf {
+    formwork_core::home::formwork_home().join("word-export")
 }
 
 /// `osascript` running a JXA script.
@@ -155,6 +152,13 @@ fn script_error(output: &str) -> Error {
     })
 }
 
+/// The error of a run past the time limit. Word may be showing its "Grant File Access"
+/// dialog for `folder`, which it does on the first export (PDF-01).
+fn timeout(folder: &Path) -> Error {
+    let seconds = crate::process::TIMEOUT.as_secs();
+    Error::Pdf(message::pdf_word_timeout(seconds, folder.display()))
+}
+
 fn failed(detail: &str) -> Error {
     Error::Pdf(message::pdf_failed(Engine::Word, detail))
 }
@@ -206,6 +210,15 @@ mod tests {
         let script = clean_up_script(Path::new("/c/formwork-1"), false);
         assert!(script.ends_with("}\ncleanUp();\n"));
         assert!(!script.contains("saveAs"));
+    }
+
+    #[test]
+    fn a_timeout_says_word_may_wait_for_file_access() {
+        let text = timeout(Path::new("/u/Formwork/word-export")).to_string();
+        assert_eq!(
+            text,
+            "Word did not finish the PDF within 120 s and was stopped; it may be waiting for access to /u/Formwork/word-export: grant it in Word, then try again"
+        );
     }
 
     #[test]
