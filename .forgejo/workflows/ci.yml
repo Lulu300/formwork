@@ -128,3 +128,5 @@ jobs:
             target/package/*.pkg
             target/package/*.pkg.sha256
           if-no-files-found: error
+          # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
+          retention-days: 14

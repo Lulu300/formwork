@@ -31,7 +31,7 @@ cd app && npm run check        # only if app/ changed
 - All four commands pass.
 - Every acceptance criterion of your brief is met.
 - You changed only the paths your brief lists under "Owns". To change anything else, ask the coordinator first.
-- Your report has at most 15 lines: what changed, test results, open points.
+- Your report has at most 15 lines: what changed, test results, open points, and what you cleaned up (see Disk hygiene).
 
 ## Work packages
 
@@ -39,6 +39,34 @@ cd app && npm run check        # only if app/ changed
 - One work package = one branch `wp/xx-<slug>`, in its own git worktree.
 - Public types and function signatures defined in WP-00 are contracts. Change them only with the coordinator's approval.
 - Commit messages: `<scope>: <imperative summary>`, e.g. `docx: restart numbering for each list`.
+
+## Disk hygiene
+
+These rules cover this project only. Agents must clean up after themselves so that the user's disk does not fill up.
+
+- **Name what you create.** Anything you create outside the repo starts with `formwork-`:
+  - Docker images, containers, volumes and networks;
+  - temporary folders (`mktemp -d -t formwork-XXXX`);
+  - CI artifacts.
+
+  Never touch a resource without this prefix: it belongs to another project.
+- **Keep temporary files in known places.**
+  - Use your session scratchpad, or a `mktemp` folder that the script removes on exit (`trap 'rm -rf "$work"' EXIT`).
+  - Tests use `tempfile`.
+  - Build in the `target/` of your own worktree, never in an extra `CARGO_TARGET_DIR`.
+- **Clean up when your task ends**, whether it is a work package, a verification or a check. Remove what you created and no longer need:
+  - your worktree, with its `target/`;
+  - merged branches, local and remote;
+  - copies, downloads and unpacked archives;
+  - Docker resources;
+  - test installs.
+- **Report it.** Your report lists what you removed and what you kept, with the path and size of each kept item.
+- **At the end of each phase**, the coordinator runs `cargo clean` in the main checkout and deletes CI artifacts that are no longer needed.
+- **Never delete:**
+  - the user's installs and profiles (`/Applications/Formwork.app`, `/usr/local/bin/formwork`, the Formwork config folder);
+  - `samples/`;
+  - shared caches (`~/.cargo`, npm);
+  - anything that belongs to another project, such as other jobs' folders on the Mac CI runner.
 
 ## Private files
 
