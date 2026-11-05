@@ -11,6 +11,7 @@ pub use crate::markdown::{check, parse as parse_markdown};
 pub use crate::write::default_styles;
 
 pub(crate) mod emit;
+pub(crate) mod html_table;
 pub(crate) mod markdown;
 pub mod model;
 pub(crate) mod package;

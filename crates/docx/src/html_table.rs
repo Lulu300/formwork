@@ -13,8 +13,8 @@ use comrak::{Arena, Options, parse_document};
 use formwork_core::message::{self, Text};
 use regex::{Captures, Regex};
 
-use super::inlines_text;
 use crate::emit::comment;
+use crate::markdown::inlines_text;
 use crate::model::{Alignment, Inline, Table, push_inline};
 use crate::read::canonical_inlines;
 

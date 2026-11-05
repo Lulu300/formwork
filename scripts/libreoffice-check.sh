@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Checks that Formwork documents open in LibreOffice (SPEC §15, DOCX validity).
 #
-# Converts every fixture in tests/fixtures/ to DOCX with the built-in default profile
-# (release CLI, throwaway FORMWORK_HOME), writes the two synthetic test templates, then
-# opens each DOCX with `soffice --headless --convert-to pdf`. A file fails on a conversion
-# error, a non-zero soffice exit, a missing or empty PDF, or a timeout. Every failure is
-# named; the script exits with 1 when there is at least one.
+# Converts every fixture and writes the synthetic test templates
+# (scripts/convert-fixtures.sh), then opens each DOCX with
+# `soffice --headless --convert-to pdf`. A file fails on a conversion error, a non-zero
+# soffice exit, a missing or empty PDF, or a timeout. Every failure is named; the script
+# exits with 1 when there is at least one.
 #
 # Usage: scripts/libreoffice-check.sh
 # Environment: SOFFICE (path of soffice, else found on PATH or in the macOS app bundle),
@@ -44,13 +44,7 @@ with_timeout() {
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export FORMWORK_HOME="$work/home"
-mkdir -p "$work/docx" "$work/pdf"
-
-echo "Building the release CLI and the templates example..."
-cargo build --quiet --release -p formwork --manifest-path "$root/Cargo.toml"
-formwork="$root/target/release/formwork"
-cargo run --quiet -p formwork-ops --example templates --manifest-path "$root/Cargo.toml" -- "$work/docx"
+mkdir -p "$work/pdf"
 
 failures=0
 fail() {
@@ -58,16 +52,10 @@ fail() {
     failures=$((failures + 1))
 }
 
-for input in "$root"/tests/fixtures/*/*/input.md; do
-    name=$(basename "$(dirname "$input")")
-    status=0
-    # Fixtures have no front matter; the default profile requires a title.
-    "$formwork" convert "$input" -o "$work/docx/$name.docx" --set "title=$name" >/dev/null 2>&1 || status=$?
-    # Exit 2 is a conversion with warnings, which fixtures are written to trigger.
-    if [[ $status -ne 0 && $status -ne 2 ]]; then
-        fail "$name" "formwork convert exited with $status"
-    fi
-done
+# A failed conversion is named by the script; the documents it wrote are still opened.
+if ! "$root/scripts/convert-fixtures.sh" "$work/docx"; then
+    failures=$((failures + 1))
+fi
 
 count=0
 opened=0

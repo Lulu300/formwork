@@ -6,7 +6,7 @@ use formwork_core::message;
 
 use super::Reader;
 use super::xml::Node;
-use crate::markdown::html_table::{HtmlCell, HtmlTable};
+use crate::html_table::{HtmlCell, HtmlTable};
 use crate::model::{Alignment, Block, Cell, Inline, Table};
 
 /// Alignments in the order `column_alignment` counts them.

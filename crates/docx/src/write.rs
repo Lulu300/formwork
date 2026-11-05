@@ -31,7 +31,7 @@ use self::styles::{StyleKey, Styles};
 use self::xml::{
     HANGING, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run, text_run,
 };
-use crate::markdown::html_table::{self, HtmlTable, alignment_name};
+use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
 use crate::model::{AlertKind, Block, Inline, List, ListKind};
 use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};

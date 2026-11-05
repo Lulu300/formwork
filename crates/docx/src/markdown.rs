@@ -13,7 +13,7 @@ use crate::model::{
     AlertKind, Alignment, Block, Cell, Inline, List, ListItem, ListKind, Table, push_inline,
 };
 
-pub(crate) mod html_table;
+use crate::html_table;
 
 /// Parses a Markdown body, without front matter, into the document model.
 ///
@@ -606,7 +606,7 @@ impl<'a> Converter<'a> {
 }
 
 /// Text content of inlines, formatting dropped.
-fn inlines_text(inlines: &[Inline]) -> String {
+pub(crate) fn inlines_text(inlines: &[Inline]) -> String {
     inlines
         .iter()
         .map(|inline| match inline {
