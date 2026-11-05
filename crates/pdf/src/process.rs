@@ -140,6 +140,8 @@ mod tests {
         let other = File::open(env::temp_dir().join("formwork-pdf-libreoffice.lock")).unwrap();
         assert!(other.try_lock().is_err());
         drop(held);
-        other.try_lock().unwrap();
+        // Waits rather than tries: a process another test starts at this moment holds a
+        // copy of the descriptor until it runs its program.
+        other.lock().unwrap();
     }
 }
