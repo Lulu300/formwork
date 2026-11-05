@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **6 — complete** (WP-18 to WP-21 merged with verifier PASS; on f2d0e77: Linux run 1587, macOS run 1589 (macos and package jobs) and Windows run 1588 all green; 482 tests). V1 released as 1.0.0 on 2026-11-04. V2 scope in SPEC draft 0.3 (§4); phases 7–10 in PLAN.md. Phase 7 (Word round trip): briefs WP-22 to WP-24 written, not started. Windows runner: label `windows`, Node and Rust installed, no Word or LibreOffice yet.
+Current phase: **6 — complete** (WP-18 to WP-21 merged with verifier PASS; on f2d0e77: Linux run 1587, macOS run 1589 (macos and package jobs) and Windows run 1588 all green; 482 tests). V1 released as 1.0.0 on 2026-11-04. V2 scope in SPEC draft 0.3 (§4); phases 7–10 in PLAN.md. **Phase 7 (Word round trip) in progress**: WP-22, WP-23 and WP-24 run in parallel. Windows runner: label `windows`, Node and Rust installed, no Word or LibreOffice yet.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -39,6 +39,6 @@ Current phase: **6 — complete** (WP-18 to WP-21 merged with verifier PASS; on 
 | WP-19 | done | merged | Verifier PASS round 2 (round 2 test runs redone by the coordinator after a full disk): catalog of 103 messages, EN and FR, keyed and typed; CLI/MCP output unchanged, JSON adds `key`/`args`; app shows warnings and errors in the UI language. Note: error details from YAML, zip and I/O stay in English inside French texts |
 | WP-20 | done | merged | Verifier PASS round 1: `body.start: first-heading` (and inspect proposes it), bound content controls keep `w:dataBinding` and update the bound XML (TPL-19 when it cannot), heading chain through profile mappings, styles part added to templates without one (TPL-15), `Default` name kept, `profile remove` in ops/CLI/MCP (9 tools). Note: a bound node with child elements drops its binding (TPL-19) |
 | WP-21 | done | merged | Verifier PASS round 2: HTML tables with `rowspan`/`colspan` ⇄ Word merged cells (TBL-09), one tag stack shared with inline HTML, `scripts/schema-check.sh` (ECMA-376 WML XSDs, pinned download; 0 of 472 parts fail) in the Linux job, `convert-fixtures.sh` shared with the LibreOffice check |
-| WP-22 | ready | — | Source reuse |
-| WP-23 | ready | — | Field values edited in Word |
-| WP-24 | ready | — | Review file |
+| WP-22 | in progress | wp/22-source-reuse | Source reuse (Opus) |
+| WP-23 | in progress | wp/23-field-read-back | Field values edited in Word (Opus) |
+| WP-24 | in progress | wp/24-review-file | Review file (Sonnet) |
