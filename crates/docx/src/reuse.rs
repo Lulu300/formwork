@@ -131,7 +131,7 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
             continue;
         }
         // What Word cannot hold reads back as another block of the same kind, with no
-        // more text (QUO-01, IMG-08). Only a kind found once on each side of the
+        // text the source lacks (QUO-01, IMG-08). Only a kind found once on each side of the
         // changed run pairs: a block split in two, or two merged, is no match.
         let (old_blocks, new_blocks) = (&source[old_range.clone()], &read[new_range.clone()]);
         for (old, block) in old_blocks.iter().enumerate() {
@@ -139,7 +139,7 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
             let mut matches = new_blocks.iter().enumerate().filter(|(_, b)| same_kind(b));
             if let (Some((new_index, read_block)), None) = (matches.next(), matches.next())
                 && old_blocks.iter().filter(same_kind).count() == 1
-                && letters(block).contains(&letters(read_block))
+                && is_subsequence(&letters(read_block), &letters(block))
             {
                 paired[old_range.start + old].clone_from(&new[new_range.start + new_index]);
             }
@@ -155,6 +155,12 @@ fn letters(block: &Block) -> String {
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect()
+}
+
+/// Whether the characters of `part` appear in `whole`, in order.
+fn is_subsequence(part: &str, whole: &str) -> bool {
+    let mut rest = whole.chars();
+    part.chars().all(|c| rest.any(|w| w == c))
 }
 
 /// The index pairs of the equal elements of two sequences, aligned in order.
@@ -634,6 +640,9 @@ mod tests {
         let paired = read_back_hashes(&source, &read);
         assert_eq!(paired[..2], hashes(&read));
         assert_eq!(paired[2], "");
+        // Text lost from the middle of a block still pairs.
+        assert!(is_subsequence("seeitherenote", "seeitttherenote"));
+        assert!(!is_subsequence("ab", "ba"));
         // Two quotes read back as one: neither is that block.
         let source = parse("> a\n\n> b\n").value;
         let read = parse("> a\n>\n> b\n").value;

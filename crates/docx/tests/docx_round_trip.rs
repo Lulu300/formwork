@@ -118,6 +118,31 @@ fn blocks_with_references_keep_their_text_next_to_an_edit() {
     );
 }
 
+/// Link titles read back from the tooltip: unchanged blocks keep their text, inline or
+/// reference form, and an edited block keeps its title in canonical form.
+#[test]
+fn link_titles_come_back() {
+    let package = profile_package();
+    for markdown in [
+        "See [the site](https://example.com \"T\")\nhere.\n",
+        "See [the site][s]\nhere.\n\n[s]: https://example.com \"T\"\n",
+    ] {
+        let docx =
+            markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+    }
+    let changed = edited(
+        "Change [the site](https://example.com \"T\") here.\n",
+        |xml| xml.replace(">Change <", ">Changed <"),
+    );
+    assert_eq!(
+        changed.value.markdown,
+        "Changed [the site](https://example.com \"T\") here.\n"
+    );
+}
+
 /// An edited list next to an unchanged nested quote: the quote comes back nested, and
 /// no QUO-01 warning says otherwise.
 #[test]

@@ -508,14 +508,18 @@ impl Reader<'_> {
         let mut inner = Vec::new();
         self.walk(link, &mut inner);
         self.link_depth -= 1;
-        self.push_link(url, link.attr("w:anchor").map(str::to_owned), inner, out);
+        let anchor = link.attr("w:anchor").map(str::to_owned);
+        let title = link.attr("w:tooltip").map(str::to_owned);
+        self.push_link(url, anchor, title, inner, out);
     }
 
-    /// Wraps atoms in a link. An anchor that is not a heading gives plain text (LNK-01).
+    /// Wraps atoms in a link, with its title from the tooltip. An anchor that is not a
+    /// heading gives plain text (LNK-01).
     fn push_link(
         &mut self,
         url: Option<String>,
         anchor: Option<String>,
+        title: Option<String>,
         inner: Vec<Atom>,
         out: &mut Vec<Atom>,
     ) {
@@ -536,7 +540,7 @@ impl Reader<'_> {
                 let content = nest(inner);
                 let link = Inline::Link {
                     url,
-                    title: None,
+                    title,
                     content,
                 };
                 self.push(
@@ -591,7 +595,9 @@ impl Reader<'_> {
             return;
         };
         match field.kind() {
-            FieldKind::Hyperlink { url, anchor } => self.push_link(url, anchor, field.result, out),
+            FieldKind::Hyperlink { url, anchor } => {
+                self.push_link(url, anchor, None, field.result, out)
+            }
             FieldKind::Reference(name) => match self.anchor_slug(&name) {
                 Some(slug) if !field.result.is_empty() => {
                     let link = Inline::Link {
