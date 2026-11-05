@@ -339,6 +339,7 @@ fn warning_line(warning: &Warning) -> String {
 /// The written paths, one per line.
 fn written(converted: &Converted) -> String {
     std::iter::once(&converted.output)
+        .chain(&converted.review)
         .chain(&converted.images)
         .map(|path| format!("{}\n", path.display()))
         .collect()

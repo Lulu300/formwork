@@ -455,7 +455,6 @@ fn english_texts_are_unchanged() {
             txt_09_symbol(),
             "a symbol character without a Unicode equivalent was dropped",
         ),
-        (wrd_02_comments(), "comments were removed"),
         (
             wrd_03_text_box(),
             "text box content was moved into the text as paragraphs",

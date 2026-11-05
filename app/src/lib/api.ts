@@ -44,6 +44,7 @@ export interface Output<T> {
 export interface Converted {
   output: string;
   images: string[];
+  review: string | null;
   profile: string;
   input_updated: boolean;
 }

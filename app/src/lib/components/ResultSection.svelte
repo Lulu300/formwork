@@ -26,6 +26,9 @@
   {#if converted.images.length > 0}
     <p>{t("convert.images", { count: converted.images.length })}</p>
   {/if}
+  {#if converted.review}
+    <p>{t("convert.review", { path: converted.review })}</p>
+  {/if}
   {#if converted.input_updated}
     <p>{t("convert.inputUpdated", { name: fileName(input) })}</p>
   {/if}
