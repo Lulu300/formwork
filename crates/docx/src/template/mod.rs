@@ -20,7 +20,7 @@ mod synthetic;
 pub(crate) mod toc;
 pub(crate) mod toc_break;
 mod version_table;
-mod xml;
+pub(crate) mod xml;
 
 use crate::package::Package;
 use xml::Element;

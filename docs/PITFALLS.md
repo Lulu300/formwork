@@ -158,7 +158,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| WRD-01 | ← | Tracked changes. | Insertions accepted, deletions removed, moves resolved. Logged in the review file, which lists the text of each change by type (insert, delete, move, format). No warning, since nothing is lost. |
+| WRD-01 | ← | Tracked changes. | Insertions accepted, deletions removed, moves resolved. Logged in the review file, which lists the text of each change by type (insert, delete, move, format; table, row, cell and section property changes count as format, a section change without text). No warning, since nothing is lost. |
 | WRD-02 | ← | Comments. | Removed from the body. Logged in the review file with author, date, anchor text, replies and resolved state. No warning, since nothing is lost. |
 | WRD-03 | ← | Text boxes and shapes with text. | Text becomes paragraphs at the anchor position + warning. |
 | WRD-04 | ← | Content controls in the body. | Unwrapped, content kept. |

@@ -7,7 +7,10 @@ use formwork_core::Error;
 
 use super::xml::{self, Node};
 use super::{plain_text, styles};
+use crate::emit::emit;
+use crate::model::{Block, Inline};
 use crate::package::{Package, REL_BASE};
+use crate::template::xml::collapse;
 
 const REL_COMMENTS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
@@ -72,7 +75,11 @@ impl Review {
                     change.kind,
                     cell(&change.author),
                     change.date,
-                    cell(&format!("\"{}\"", change.text))
+                    if change.text.is_empty() {
+                        String::new()
+                    } else {
+                        cell(&format!("\"{}\"", change.text))
+                    }
                 );
             }
         }
@@ -87,16 +94,39 @@ impl Comment {
         let _ = writeln!(out, "### {heading}{resolved}");
         if !self.anchor.is_empty() {
             // The blank line keeps the comment text out of the blockquote.
-            let _ = writeln!(out, "> {}\n", self.anchor);
+            let anchor = paragraphs(std::slice::from_ref(&self.anchor));
+            let _ = writeln!(out, "> {}\n", anchor.trim_end());
         }
-        for line in &self.lines {
-            let _ = writeln!(out, "{line}");
-        }
+        out.push_str(&paragraphs(&self.lines));
         for reply in &self.replies {
             let label = join_present(&["Reply", &reply.author]);
-            let _ = writeln!(out, "- {label}: {}", reply.lines.join("\n  "));
+            // Later paragraphs stay in the list item.
+            let text = paragraphs(&reply.lines);
+            let indented: Vec<String> = text
+                .trim_end()
+                .lines()
+                .map(|line| {
+                    if line.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  {line}")
+                    }
+                })
+                .collect();
+            let _ = writeln!(out, "- {label}: {}", indented.join("\n").trim_start());
         }
     }
+}
+
+/// Plain-text paragraphs as Markdown paragraphs, escaped like body text, apart by a blank line.
+fn paragraphs(lines: &[String]) -> String {
+    let blocks: Vec<Block> = lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| Block::Paragraph(vec![Inline::Text(line.to_owned())]))
+        .collect();
+    emit(&blocks).value
 }
 
 /// Joins the non-empty parts with ` · `.
@@ -199,11 +229,23 @@ fn comments(
         })
         .collect();
     let known: HashSet<&str> = found.iter().filter_map(|(_, id)| *id).collect();
-    let parent_of = |para_id: Option<&str>| {
-        para_id
-            .and_then(|id| threads.get(id))
+    let parent_of = |para_id: &str| {
+        threads
+            .get(para_id)
             .and_then(|(parent, _)| *parent)
             .filter(|parent| known.contains(parent))
+    };
+    // The root of a reply chain: a reply to a reply goes under the first comment of its
+    // thread. A comment that is a root, or sits in a loop of replies, is listed itself.
+    let root_of = |para_id: Option<&str>| {
+        let mut current = para_id?;
+        for _ in 0..known.len() {
+            match parent_of(current) {
+                Some(parent) => current = parent,
+                None => return (Some(current) != para_id).then(|| current.to_owned()),
+            }
+        }
+        None
     };
     let build = |node: &Node, para_id: Option<&str>| Comment {
         author: node.attr("w:author").unwrap_or_default().to_owned(),
@@ -224,17 +266,14 @@ fn comments(
 
     let mut tops: Vec<(Option<&str>, &Node, Comment)> = found
         .iter()
-        .filter(|(_, para_id)| parent_of(*para_id).is_none())
+        .filter(|(_, para_id)| root_of(*para_id).is_none())
         .map(|(node, para_id)| (*para_id, *node, build(node, *para_id)))
         .collect();
     for (node, para_id) in &found {
-        if let Some(parent) = parent_of(*para_id)
-            && let Some((.., top)) = tops.iter_mut().find(|(id, ..)| *id == Some(parent))
+        if let Some(root) = root_of(*para_id)
+            && let Some((.., top)) = tops.iter_mut().find(|(id, ..)| *id == Some(root.as_str()))
         {
-            // The thread is resolved as a whole.
-            let mut reply = build(node, *para_id);
-            reply.resolved = top.resolved;
-            top.replies.push(reply);
+            top.replies.push(build(node, *para_id));
         }
     }
     let rank = |node: &Node| {
@@ -275,6 +314,10 @@ struct Walker {
 impl Walker {
     fn walk<'a>(&mut self, node: &'a Node, path: &mut Vec<&'a Node>) {
         for child in node.elements() {
+            // The reader skips the fallback of an alternate content too (WRD-03).
+            if child.name == "mc:Fallback" {
+                continue;
+            }
             self.enter(child, path);
             let hides = usize::from(matches!(child.name.as_str(), "w:del" | "w:moveFrom"));
             self.deleted += hides;
@@ -321,6 +364,10 @@ impl Walker {
             "w:rPrChange" => self.record_format(node, path, "w:r"),
             "w:pPrChange" => self.record_format(node, path, "w:p"),
             "w:tcPrChange" => self.record_format(node, path, "w:tc"),
+            "w:trPrChange" => self.record_format(node, path, "w:tr"),
+            "w:tblPrChange" => self.record_format(node, path, "w:tbl"),
+            // A section has no text to show.
+            "w:sectPrChange" => self.push("format", node, String::new()),
             _ => {}
         }
     }
@@ -336,20 +383,26 @@ impl Walker {
     fn close_ranges(&mut self) {
         self.anchors.extend(self.open.drain());
         for anchor in self.anchors.values_mut() {
-            *anchor = anchor.split_whitespace().collect::<Vec<_>>().join(" ");
+            *anchor = collapse(anchor);
         }
     }
 
+    /// Lists a change that carries text; markers without text (paragraph marks, rows,
+    /// cells) are not listed.
     fn record(&mut self, kind: &'static str, node: &Node, text: String) {
         let text = text.trim().to_owned();
         if !text.is_empty() {
-            self.changes.push(Change {
-                kind,
-                author: node.attr("w:author").unwrap_or_default().to_owned(),
-                date: day(node.attr("w:date")),
-                text,
-            });
+            self.push(kind, node, text);
         }
+    }
+
+    fn push(&mut self, kind: &'static str, node: &Node, text: String) {
+        self.changes.push(Change {
+            kind,
+            author: node.attr("w:author").unwrap_or_default().to_owned(),
+            date: day(node.attr("w:date")),
+            text,
+        });
     }
 
     /// A move is one row: its two sides share a range name, else their position.
@@ -389,9 +442,19 @@ impl Walker {
             .take_while(|n| target == "w:p" || n.name != "w:p")
             .find(|n| n.name == target);
         if let Some(owner) = owner {
-            self.record("format", node, plain_text(owner));
+            self.record("format", node, owner_text(owner));
         }
     }
+}
+
+/// The text of a run, paragraph, cell, row or table, its paragraphs apart by a space.
+fn owner_text(owner: &Node) -> String {
+    let paragraphs = owner.descendants("w:p", &["mc:Fallback"]);
+    if paragraphs.is_empty() {
+        return collapse(&plain_text(owner));
+    }
+    let texts: Vec<String> = paragraphs.into_iter().map(plain_text).collect();
+    collapse(&texts.join(" "))
 }
 
 fn side_of(name: &str) -> &'static str {

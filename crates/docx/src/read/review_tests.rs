@@ -163,6 +163,7 @@ extracted: 2026-10-29T14:03:00
 > one two three
 
 Line one
+
 Line two
 ### C2 · B · 2026-10-21
 Point
@@ -251,4 +252,133 @@ fn a_source_name_that_yaml_would_misread_is_quoted() {
     );
     assert!(render_as(&package, "a: b.docx").contains("\nsource: \"a: b.docx\"\n"));
     assert!(render_as(&package, "report v2.docx").contains("\nsource: report v2.docx\n"));
+}
+
+fn extended_part(entries: &str) -> Extra {
+    (
+        "commentsExtended.xml",
+        format!("<w15:commentsEx {NS}>{entries}</w15:commentsEx>"),
+        EXT_REL.into(),
+    )
+}
+
+#[test]
+fn wrd_02_a_reply_to_a_reply_goes_under_the_root_of_its_thread() {
+    let body = format!(
+        r#"<w:p><w:commentRangeStart w:id="0"/>{}<w:commentRangeEnd w:id="0"/></w:p>"#,
+        run("text")
+    );
+    let comments = [
+        comment(0, "A", "AA", "Question"),
+        comment(1, "B", "BB", "First answer"),
+        comment(2, "C", "CC", "Answer to the answer"),
+    ]
+    .concat();
+    let extended = extended_part(
+        r#"<w15:commentEx w15:paraId="AA"/><w15:commentEx w15:paraId="BB" w15:paraIdParent="AA"/><w15:commentEx w15:paraId="CC" w15:paraIdParent="BB"/>"#,
+    );
+    let text = render(&package(&body, &[comments_part(&comments), extended]));
+    assert_eq!(
+        text,
+        "---
+source: report.docx
+extracted: 2026-10-29T14:03:00
+---
+## Comments
+### C1 · A · 2026-10-20
+> text
+
+Question
+- Reply · B: First answer
+- Reply · C: Answer to the answer
+"
+    );
+}
+
+#[test]
+fn wrd_03_the_fallback_of_a_text_box_is_not_read_twice() {
+    let boxed = format!(
+        r#"<w:p><w:commentRangeStart w:id="0"/>{}<w:ins w:id="1" w:author="A">{}</w:ins><w:commentRangeEnd w:id="0"/></w:p>"#,
+        run("before "),
+        run("boxed")
+    );
+    let body = format!(
+        "<w:p><w:r><mc:AlternateContent><mc:Choice>{boxed}</mc:Choice><mc:Fallback>{boxed}</mc:Fallback></mc:AlternateContent></w:r></w:p>"
+    );
+    let text = render(&package(
+        &body,
+        &[comments_part(&comment(0, "A", "AA", "Note"))],
+    ));
+    assert!(text.contains("> before boxed\n"), "{text}");
+    assert_eq!(text.matches("| insert |").count(), 1, "{text}");
+}
+
+#[test]
+fn comment_text_is_escaped_and_its_paragraphs_are_apart() {
+    let body = format!(
+        r#"<w:p><w:commentRangeStart w:id="0"/>{}<w:commentRangeEnd w:id="0"/></w:p>"#,
+        run("# anchor")
+    );
+    let two = |id: u32, para_id: &str, first: &str, second: &str| {
+        format!(
+            r#"<w:comment w:id="{id}" w:author="A" w:date="2026-10-20T09:30:00Z"><w:p>{}</w:p><w:p w14:paraId="{para_id}">{}</w:p></w:comment>"#,
+            run(first),
+            run(second)
+        )
+    };
+    let comments = [
+        two(0, "AA", "# not a heading", "- not a list"),
+        two(1, "BB", "1. nor this", "last"),
+    ]
+    .concat();
+    let extended = extended_part(
+        r#"<w15:commentEx w15:paraId="AA"/><w15:commentEx w15:paraId="BB" w15:paraIdParent="AA"/>"#,
+    );
+    assert_eq!(
+        render(&package(&body, &[comments_part(&comments), extended])),
+        r"---
+source: report.docx
+extracted: 2026-10-29T14:03:00
+---
+## Comments
+### C1 · A · 2026-10-20
+> \# anchor
+
+\# not a heading
+
+\- not a list
+- Reply · A: 1\. nor this
+
+  last
+"
+    );
+}
+
+#[test]
+fn wrd_01_table_row_and_section_property_changes_are_format_rows() {
+    let change = |name: &str, id: u32| {
+        format!(r#"<w:{name} w:id="{id}" w:author="Lea" w:date="2026-10-23T08:00:00Z"/>"#)
+    };
+    let body = format!(
+        r#"<w:tbl><w:tblPr>{}</w:tblPr><w:tr><w:trPr>{}</w:trPr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{}</w:p></w:tc></w:tr></w:tbl><w:p><w:pPr><w:sectPr>{}</w:sectPr></w:pPr></w:p>"#,
+        change("tblPrChange", 1),
+        change("trPrChange", 2),
+        run("Name"),
+        run("Role"),
+        change("sectPrChange", 3)
+    );
+    assert_eq!(
+        render(&package(&body, &[])),
+        r#"---
+source: report.docx
+extracted: 2026-10-29T14:03:00
+---
+## Tracked changes (accepted)
+| # | Type | Author | Date | Text |
+|---|---|---|---|---|
+| 1 | format | Lea | 2026-10-23 | "Name Role" |
+| 2 | format | Lea | 2026-10-23 | "Name Role" |
+| 3 | format | Lea | 2026-10-23 |  |
+"#
+    );
 }

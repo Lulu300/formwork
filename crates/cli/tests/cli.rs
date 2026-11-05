@@ -160,7 +160,7 @@ fn docx_to_markdown_prints_and_reports_the_review_file() {
     let review = home.work().join("report.review.md");
 
     let run = formwork(&home, &["convert", "report.docx"]);
-    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
     assert!(run.stdout.contains("report.review.md"), "{}", run.stdout);
     assert!(review.is_file());
@@ -199,7 +199,7 @@ fn a_basic_conversion_with_the_built_in_default_exits_with_0() {
     // are cleared silently.
     home.write("notes.md", "# Notes\n\nBody\n");
     let run = formwork(&home, &["convert", "notes.md"]);
-    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     let back = formwork(&home, &["convert", "notes.docx", "-o", "back.md"]);
     assert_eq!(back.code, 0, "{}", back.stderr);
