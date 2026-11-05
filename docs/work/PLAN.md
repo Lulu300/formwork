@@ -40,8 +40,9 @@ Scope: V1 (phases 0–5, released as 1.0.0) and V2 (phases 6–10), as in SPEC �
 | 7 | WP-22 | Source reuse: unchanged blocks come back as their original Markdown | 6 | Opus |
 | 7 | WP-23 | Field values edited in Word read back into the front matter | 6 | Opus |
 | 7 | WP-24 | Review file: comments and tracked changes, through CLI, MCP and app | 6 | Sonnet |
-| 8 | — | PDF engines (Word on macOS and Windows, LibreOffice) through CLI, MCP and app | 6 | — |
-| 9 | — | App Profiles and Settings screens, French engine messages, Convert outputs | 7, 8 | — |
+| 8 | WP-25 | PDF engines: Word (macOS JXA, Windows COM) and LibreOffice, timeout and locks, PDF check in CI | 6 | Opus |
+| 8 | WP-26 | PDF through ops, the CLI (`--to …,pdf`, `--pdf-engine`) and MCP (`formats`, `pdf_engine`) | 25 | Sonnet |
+| 9 | — | App Profiles and Settings screens, French engine messages, Convert outputs (PDF included) | 7, 8 | — |
 | 10 | — | Windows and Linux installers, V2 validation, release 2.0.0 | 9 | — |
 
 Phase 4 runs WP-14 and WP-15 in parallel: WP-14 owns CI, scripts and examples, WP-15 owns the crate sources.
@@ -52,6 +53,8 @@ Phase 5 runs WP-16 and WP-17 in parallel: WP-16 owns the user docs, WP-17 the ve
 Phase 6 runs in two waves: WP-18 and WP-19 in parallel, then WP-20 and WP-21 in parallel. WP-19 changes how every warning is built, so WP-20 and WP-21 add their warnings through the catalog. Briefs for phases 7–10 are written at the end of the previous phase.
 
 Phase 7 runs WP-22, WP-23 and WP-24 in parallel. All three change `docx_to_markdown`, and WP-22 and WP-23 both change `EmbeddedMetadata`: the coordinator resolves these conflicts at merge. The phase gate is the user editing a converted document in Word on their Mac (a paragraph, a field value, a comment and a tracked change) and converting it back.
+
+Phase 8 runs WP-25 and then WP-26, which builds on the `formwork-pdf` API. Word integration tests are opt-in (`FORMWORK_TEST_WORD=1`), so that CI never drives Word on the user's Mac. The phase gate is the user exporting a document to PDF with Word and with LibreOffice on their Mac.
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
 WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Markdown). That settles the inline formatting pitfalls in phase 1.
