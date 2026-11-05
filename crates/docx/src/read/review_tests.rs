@@ -125,10 +125,12 @@ extracted: 2026-10-29T14:03:00
 ## Comments
 ### C1 · Marie Martin · 2026-10-20
 > first
+
 Please add the SLA figures.
 - Reply · Jean Dupont: Done in v1.3.
 ### C2 · Jean Dupont · 2026-10-22 (resolved)
 > second
+
 Fixed
 "
     );
@@ -159,6 +161,7 @@ extracted: 2026-10-29T14:03:00
 ## Comments
 ### C1 · A · 2026-10-20
 > one two three
+
 Line one
 Line two
 ### C2 · B · 2026-10-21
@@ -226,6 +229,7 @@ extracted: 2026-10-29T14:03:00
 ## Comments
 ### C1 · A · 2026-10-20
 > text
+
 Check
 
 ## Tracked changes (accepted)

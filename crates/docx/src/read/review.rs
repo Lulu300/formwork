@@ -86,7 +86,8 @@ impl Comment {
         let resolved = if self.resolved { " (resolved)" } else { "" };
         let _ = writeln!(out, "### {heading}{resolved}");
         if !self.anchor.is_empty() {
-            let _ = writeln!(out, "> {}", self.anchor);
+            // The blank line keeps the comment text out of the blockquote.
+            let _ = writeln!(out, "> {}\n", self.anchor);
         }
         for line in &self.lines {
             let _ = writeln!(out, "{line}");
