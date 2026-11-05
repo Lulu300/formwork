@@ -6,9 +6,11 @@ use std::time::SystemTime;
 use formwork_core::front_matter::ResolvedField;
 use formwork_core::message::{self, Text};
 use formwork_core::profile::Target;
-use formwork_core::{Error, FrontMatter, Profile, Warning};
+use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
 use super::binding::Stores;
+use super::inspect::label_above;
+use super::read_back::{self, Occurrence, Placed};
 use super::xml::{
     Edit, Element, cell_with_text, control_name, is_checkbox, loosen_row_height,
     paragraph_with_text, paragraphs, parse, run_with_text, splice,
@@ -45,12 +47,13 @@ pub(crate) fn text_parts(package: &Package) -> Result<Vec<String>, Error> {
     Ok(parts)
 }
 
-/// Fills the template held by `package`.
+/// Fills the template held by `package`. Returns the `text:` occurrences it filled, for
+/// the field record (WRD-11).
 ///
 /// An optional field without a value clears its `cc:` or `text:` placeholder (a `text:`
 /// label stays) and leaves `prop:` and `choice:` targets as they are, silently. A required
 /// field without a value (`allow_missing`) keeps its template text, with a warning.
-pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, Error> {
+pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occurrence>>, Error> {
     let mut warnings = Vec::new();
     let parts = text_parts(package)?;
     let main = &parts[0];
@@ -70,7 +73,9 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
         .fields
         .iter()
         .partition(|f| matches!(f.target, Target::Text { .. }));
-    let found = fill_text(package, &parts, &text, |f| !kept(f))?;
+    let (found, placed) = fill_text(package, &parts, &text, |f| !kept(f))?;
+    // Recorded now: filling content controls next may change their paragraphs.
+    let occurrences = read_back::occurrences(package, &text, placed)?;
     let mut missing: Vec<&ResolvedField> = text
         .iter()
         .zip(found)
@@ -88,7 +93,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
             Target::ContentControl(name) => {
                 let style = package.find_style_id("Placeholder Text")?;
                 let mut stores = Stores::load(package)?;
-                let found = each_part(package, &parts, |xml| {
+                let found = each_part(package, &parts, |_, xml| {
                     fill_control(
                         xml,
                         name,
@@ -103,7 +108,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
             }
             Target::Property(name) => {
                 props::set_property(package, name, &field.text)?;
-                each_part(package, &parts, |xml| {
+                each_part(package, &parts, |_, xml| {
                     props::refresh_fields(xml, name, &field.text)
                 })?;
                 true
@@ -115,7 +120,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
                     .get(&field.key)
                     .map_or(&[][..], |f| f.options.as_slice());
                 let mut unknown = false;
-                let found = each_part(package, &parts, |xml| {
+                let found = each_part(package, &parts, |_, xml| {
                     fill_choice(xml, label, &field.text, options, &mut unknown)
                 })?;
                 if unknown {
@@ -140,7 +145,10 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Vec<Warning>, 
     if let Some(lang) = &cx.front_matter.lang {
         props::set_language(package, lang)?;
     }
-    Ok(warnings)
+    Ok(Output {
+        value: occurrences,
+        warnings,
+    })
 }
 
 /// The warning for a field whose target is missing: TPL-06 for a check box choice, else TPL-01.
@@ -172,17 +180,17 @@ fn edit_part(
     Ok(())
 }
 
-/// Applies the edits `edit` finds in each part, and loosens the height of the table rows
-/// they touch (TPL-17). Returns whether any part had edits.
+/// Applies the edits `edit` finds in each part, given its name and text, and loosens the
+/// height of the table rows they touch (TPL-17). Returns whether any part had edits.
 fn each_part(
     package: &mut Package,
     parts: &[String],
-    mut edit: impl FnMut(&str) -> Result<Vec<Edit>, Error>,
+    mut edit: impl FnMut(&str, &str) -> Result<Vec<Edit>, Error>,
 ) -> Result<bool, Error> {
     let mut found = false;
     for part in parts {
         let xml = props::text_part(package, part)?;
-        let mut edits = edit(&xml)?;
+        let mut edits = edit(part, &xml)?;
         if !edits.is_empty() {
             found = true;
             edits.extend(loosened_rows(&xml, &edits)?);
@@ -210,13 +218,13 @@ fn loosened_rows(xml: &str, edits: &[Edit]) -> Result<Vec<Edit>, Error> {
 /// (TPL-01…TPL-04), in one pass so occurrences keep their template numbers (TPL-02).
 /// Each field takes its `#n` occurrence, or every other match without one; only the
 /// fields `fills` accepts replace their text, the others keep it. Returns whether each
-/// field found its text.
+/// field found its text, and where each matched occurrence now sits, for read-back.
 fn fill_text(
     package: &mut Package,
     parts: &[String],
     fields: &[&ResolvedField],
     fills: impl Fn(&ResolvedField) -> bool,
-) -> Result<Vec<bool>, Error> {
+) -> Result<(Vec<bool>, Vec<Placed>), Error> {
     let target = |field: &ResolvedField| match &field.target {
         Target::Text {
             placeholder,
@@ -233,14 +241,18 @@ fn fill_text(
     }
     let mut seen = vec![0; placeholders.len()];
     let mut found = vec![false; fields.len()];
-    each_part(package, parts, |xml| {
+    let mut placed = Vec::new();
+    each_part(package, parts, |part, xml| {
         let root = parse(xml)?;
         let mut edits = Vec::new();
-        for paragraph in paragraphs(&root, xml) {
+        for (index, paragraph) in paragraphs(&root, xml).iter().enumerate() {
             let mut replacements = Vec::new();
+            // Bytes added to the paragraph text by the replacements before the current one.
+            let (mut grown, mut shrunk) = (0, 0);
             for (at, k) in find_placeholders(&paragraph.text, &placeholders) {
                 seen[k] += 1;
-                let mine = |i: &usize| targets[*i].0 == placeholders[k];
+                let placeholder = placeholders[k];
+                let mine = |i: &usize| targets[*i].0 == placeholder;
                 let field = (0..fields.len())
                     .filter(mine)
                     .find(|&i| targets[i].1 == Some(seen[k]))
@@ -249,16 +261,32 @@ fn fill_text(
                             .filter(mine)
                             .find(|&i| targets[i].1.is_none())
                     });
-                if let Some(i) = field.filter(|&i| fills(fields[i])) {
+                let Some(i) = field else {
+                    continue;
+                };
+                let shown = if fills(fields[i]) {
                     found[i] = true;
-                    replacements.push((at..at + placeholders[k].len(), fields[i].text.clone()));
-                }
+                    replacements.push((at..at + placeholder.len(), fields[i].text.clone()));
+                    fields[i].text.as_str()
+                } else {
+                    placeholder
+                };
+                let start = at + grown - shrunk;
+                placed.push(Placed {
+                    field: i,
+                    part: part.to_owned(),
+                    paragraph: index,
+                    value: start..start + shown.len(),
+                    above: label_above(&root, xml, paragraph, placeholder).is_some(),
+                });
+                grown += shown.len();
+                shrunk += placeholder.len();
             }
             edits.extend(paragraph.replace(&replacements));
         }
         Ok(edits)
     })?;
-    Ok(found)
+    Ok((found, placed))
 }
 
 /// Where the placeholders occur in `text`, as (offset, placeholder index), scanning left
@@ -383,6 +411,6 @@ fn fill_choice(
 }
 
 /// Equal once trimmed, ignoring case.
-fn same_text(a: &str, b: &str) -> bool {
+pub(super) fn same_text(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
