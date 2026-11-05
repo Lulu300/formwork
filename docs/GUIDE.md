@@ -170,6 +170,8 @@ formwork convert report.docx -o report.md
 
 The command prints the path of the file it wrote. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
 
+**Round trip.** A DOCX made by Formwork gives back your Markdown. Each block left unchanged in Word (a heading, a paragraph, or a whole list, table or quote) comes back exactly as you wrote it: line wrapping, `*` bullets, nested quotes and remote images included. Moving a block, or adding or deleting others, does not count as a change. A block you changed or added in Word is written in canonical Markdown (`-` bullets, `**bold**`, one line per paragraph). A Word file not made by Formwork gives canonical Markdown throughout.
+
 **Review file.** When the DOCX has comments or tracked changes, the command also writes `<name>.review.md` next to the Markdown and prints its path. It lists each comment with its author, date, the text it is anchored to and its replies (`(resolved)` when closed), then each tracked change (insert, delete, move, format). The changes are already accepted in the Markdown; the comments are not written into it, and the next Markdown to DOCX conversion does not recreate them. An existing review file is replaced only with `--force`. A DOCX with neither gives no review file, and an older one is left alone.
 
 ### check
@@ -356,7 +358,7 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **Templates with no body marker, no table of contents and no `Heading 1` paragraph** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
 - **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
-- **A DOCX gives canonical Markdown.** Formwork rewrites the whole file in one style (`-` bullets, `**bold**`, pipe tables); it does not keep your original Markdown for unchanged blocks.
+- **A block changed in Word comes back as canonical Markdown, whole.** Change one item and the whole list is rewritten in one style. When kept text would read differently next to an edited block (for example, a footnote label used both by a kept block and by an edited one), the whole body is canonical, with a TXT-05 warning. A DOCX made by Formwork 1.0.0 keeps the text of unchanged blocks, but not nested quotes or remote images.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
 - **The app has the Convert screen only.** Create, export and edit profiles with the CLI.
 - **The app window can stay empty for a few seconds at launch**, mostly the first time, while macOS checks the unsigned app and the interface loads.

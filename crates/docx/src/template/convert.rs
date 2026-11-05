@@ -157,13 +157,13 @@ pub(crate) fn markdown_to_docx(
         }),
         front_matter,
         source: source.to_owned(),
-        block_hashes: Vec::new(),
         images: body.images,
         code_languages: body.code_languages,
         bookmarks: body.bookmarks,
         fields: fields.value,
         ..EmbeddedMetadata::default()
     })?;
+    crate::reuse::add_block_hashes(&mut docx, profile, base_dir)?;
     Ok(Output {
         value: docx.save()?,
         warnings,

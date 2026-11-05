@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Warnings and engine errors in French in the app, from one English and French message catalog. CLI and MCP output stay in English; `--json` and MCP warnings gain `key` and `args`.
+- DOCX → Markdown gives back the original Markdown of every block left unchanged in Word, byte for byte: line wrapping, bullet style, nested quotes and remote images are kept. Changed and new blocks are canonical Markdown.
 - DOCX to Markdown writes `<name>.review.md` with the comments and tracked changes of the Word file; the CLI, MCP `convert_docx` (`review`) and the app list it with the outputs.
 - Field values edited in Word (title, version, dates, checkboxes, properties) come back into the front matter, with a `WRD-11` warning per change.
 

@@ -1,23 +1,17 @@
-//! End to end: every Markdown fixture goes Markdown → DOCX → Markdown and keeps its model.
+//! End to end: every Markdown fixture goes Markdown → DOCX → Markdown and keeps its
+//! body byte for byte (source reuse, SPEC §8), also once the DOCX is edited.
 
 mod common;
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
+use std::ops::Range;
 use std::path::Path;
 
 use common::{Fixture, check_fixtures};
-use formwork_core::ProfilePackage;
 use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_core::warning::Location;
-use formwork_docx::{check, docx_to_markdown, markdown_to_docx, parse_markdown};
-
-/// Fixtures whose model is expected to change, each with the pitfall rule that says so.
-const LOSSY: &[(&str, &str)] = &[
-    // Word has no nested quotes: they are flattened with a warning.
-    ("QUO-01-nested-quotes", "QUO-01"),
-    // Remote images are not fetched: their alt text stays.
-    ("IMG-08-remote-url", "IMG-08"),
-];
+use formwork_core::{Output, ProfilePackage};
+use formwork_docx::{MarkdownFiles, check, docx_to_markdown, markdown_to_docx, parse_markdown};
 
 /// Front matter fixtures test the front matter, not the body conversion.
 const SKIPPED_CATEGORIES: &[&str] = &["fmt"];
@@ -26,37 +20,197 @@ const SKIPPED_CATEGORIES: &[&str] = &["fmt"];
 fn markdown_fixtures_survive_a_docx_round_trip() {
     let package = profile_package();
     check_fixtures(|fixture| {
-        if SKIPPED_CATEGORIES.contains(&fixture.category.as_str()) || is_lossy(fixture) {
+        if SKIPPED_CATEGORIES.contains(&fixture.category.as_str()) {
             return Ok(());
         }
         round_trip(fixture, &package)
     });
 }
 
-/// The lossy fixtures still convert both ways, and warn with their rule on the way
-/// the loss happens: there (IMG-08) or back (QUO-01).
+/// An edited paragraph comes back canonical, and its neighbours keep their source text
+/// byte for byte: hard wraps (TXT-05), `*` bullets, a nested quote (QUO-01) and a
+/// remote image (IMG-08).
 #[test]
-fn lossy_fixtures_warn_with_their_rule() {
-    let package = profile_package();
-    check_fixtures(|fixture| {
-        let Some((_, id)) = LOSSY
-            .iter()
-            .find(|(name, _)| fixture.name.starts_with(name))
-        else {
-            return Ok(());
-        };
-        let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
-        let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true)
-            .map_err(|e| e.to_string())?;
-        let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
-            .map_err(|e| e.to_string())?;
-        let warnings: Vec<_> = docx.warnings.iter().chain(&back.warnings).collect();
-        if warnings.iter().any(|warning| warning.id == *id) {
-            Ok(())
-        } else {
-            Err(format!("expected a {id} warning, got {warnings:?}"))
-        }
+fn an_edited_block_comes_back_canonical_and_its_neighbours_as_written() {
+    let markdown = "Text wrapped\nby hand.\n\n* one\n* two\n\nChange __this__.\n\n\
+                    > outer\n>\n> > inner\n\n![Remote](https://example.com/a.png)\n";
+    let back = edited(markdown, |xml| xml.replace(">Change <", ">Changed <"));
+    assert_eq!(
+        back.value.markdown,
+        "Text wrapped\nby hand.\n\n* one\n* two\n\nChanged **this**.\n\n\
+         > outer\n>\n> > inner\n\n![Remote](https://example.com/a.png)\n"
+    );
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
+/// Inserted, deleted and moved blocks do not shift the others, which keep their source.
+#[test]
+fn inserted_deleted_and_moved_blocks_leave_the_others_as_written() {
+    let markdown = "First\nblock.\n\nSecond\nblock.\n\nThird\nblock.\n\nFourth\nblock.\n";
+    let inserted = edited(markdown, |xml| {
+        let at = paragraph(&xml, "Third block.").start;
+        let new = "<w:p><w:r><w:t>New block.</w:t></w:r></w:p>";
+        format!("{}{new}{}", &xml[..at], &xml[at..])
     });
+    assert_eq!(
+        inserted.value.markdown,
+        "First\nblock.\n\nSecond\nblock.\n\nNew block.\n\nThird\nblock.\n\nFourth\nblock.\n"
+    );
+    let deleted = edited(markdown, |xml| {
+        let second = paragraph(&xml, "Second block.");
+        format!("{}{}", &xml[..second.start], &xml[second.end..])
+    });
+    assert_eq!(
+        deleted.value.markdown,
+        "First\nblock.\n\nThird\nblock.\n\nFourth\nblock.\n"
+    );
+    let moved = edited(markdown, |xml| {
+        let fourth = paragraph(&xml, "Fourth block.");
+        let rest = format!("{}{}", &xml[..fourth.start], &xml[fourth.end..]);
+        let at = paragraph(&rest, "First block.").start;
+        format!("{}{}{}", &rest[..at], &xml[fourth], &rest[at..])
+    });
+    assert_eq!(
+        moved.value.markdown,
+        "Fourth\nblock.\n\nFirst\nblock.\n\nSecond\nblock.\n\nThird\nblock.\n"
+    );
+}
+
+/// A definition before the first block stays where it was.
+#[test]
+fn a_leading_definition_comes_back_in_place() {
+    let package = profile_package();
+    let markdown = "[top]: https://example.com\n\nSee [it][top]\nwrapped.\n\nOther\npara.\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+}
+
+/// Next to an edited block, a block that uses a footnote or a link reference keeps its
+/// text, and the definitions it uses come with it: in place when the text around them
+/// is kept, else after the body.
+#[test]
+fn blocks_with_references_keep_their_text_next_to_an_edit() {
+    let footnote = edited(
+        "Para with a note[^n] and\na wrap.\n\nChange me.\n\n[^n]: The note.\n",
+        |xml| xml.replace(">Change me.<", ">Changed me.<"),
+    );
+    assert_eq!(
+        footnote.value.markdown,
+        "Para with a note[^n] and\na wrap.\n\nChanged me.\n\n[^n]: The note.\n"
+    );
+    let link = edited(
+        "See [the site][s]\nhere.\n\nChange me.\n\n[s]: https://example.com\n",
+        |xml| xml.replace(">Change me.<", ">Changed me.<"),
+    );
+    assert_eq!(
+        link.value.markdown,
+        "See [the site][s]\nhere.\n\nChanged me.\n\n[s]: https://example.com\n"
+    );
+    let in_place = edited(
+        "See [it][s]\nhere.\n\n[s]: https://example.com\n\nAlso\nkept.\n\nChange me.\n",
+        |xml| xml.replace(">Change me.<", ">Changed me.<"),
+    );
+    assert_eq!(
+        in_place.value.markdown,
+        "See [it][s]\nhere.\n\n[s]: https://example.com\n\nAlso\nkept.\n\nChanged me.\n"
+    );
+}
+
+/// Link titles read back from the tooltip: unchanged blocks keep their text, inline or
+/// reference form, and an edited block keeps its title in canonical form.
+#[test]
+fn link_titles_come_back() {
+    let package = profile_package();
+    for markdown in [
+        "See [the site](https://example.com \"T\")\nhere.\n",
+        "See [the site][s]\nhere.\n\n[s]: https://example.com \"T\"\n",
+    ] {
+        let docx =
+            markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+    }
+    let changed = edited(
+        "Change [the site](https://example.com \"T\") here.\n",
+        |xml| xml.replace(">Change <", ">Changed <"),
+    );
+    assert_eq!(
+        changed.value.markdown,
+        "Changed [the site](https://example.com \"T\") here.\n"
+    );
+}
+
+/// A link in a footnote uses the relationships of the footnotes part: it stays a link,
+/// even without source reuse.
+#[test]
+fn a_link_in_a_footnote_reads_back_as_a_link() {
+    let package = profile_package();
+    let markdown = "Text[^1].\n\n[^1]: Note with [f](https://example.com/f \"F\").\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
+        .expect("DOCX → MD");
+    assert_eq!(
+        parse_markdown(&back.value.markdown).value,
+        parse_markdown(markdown).value,
+        "{}",
+        back.value.markdown
+    );
+}
+
+/// An edited list next to an unchanged nested quote: the quote comes back nested, and
+/// no QUO-01 warning says otherwise.
+#[test]
+fn quo_01_no_warning_when_the_flattened_quote_is_restored() {
+    let back = edited("* aaa\n* ccc\n\n> outer\n>\n> > inner\n", |xml| {
+        xml.replace(">ccc<", ">ddd<")
+    });
+    assert_eq!(
+        back.value.markdown,
+        "- aaa\n- ddd\n\n> outer\n>\n> > inner\n"
+    );
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
+/// A first heading moved to the title leaves the body, and the rest keeps its source,
+/// footnote and link definitions included (HDG-05).
+#[test]
+fn a_heading_moved_to_the_title_leaves_the_rest_as_written() {
+    let mut package = profile_package();
+    package.profile.options.first_h1 = None;
+    let markdown = "# Title\n\nText\nwrapped.[^1] See [it][ref].\n\n[^1]: Note.\n\n[ref]: https://example.com\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(
+        back.value.markdown,
+        "---\ntitle: Title\n---\n\nText\nwrapped.[^1] See [it][ref].\n\n[^1]: Note.\n\n[ref]: https://example.com\n"
+    );
+}
+
+/// A file written by 1.0.0 has no block hashes: blocks Word holds as they are still
+/// reuse their source, and a nested quote comes back flattened (QUO-01).
+#[test]
+fn a_1_0_0_metadata_part_still_converts() {
+    let package = profile_package();
+    let markdown = "Text wrapped\nby hand.\n\n> outer\n>\n> > inner\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let hashes = regex::Regex::new(r"&quot;block_hashes&quot;:\[[^\]]*\]").expect("regex");
+    let old = edit_parts(&docx.value, |_, xml| {
+        hashes
+            .replace(&xml, "&quot;block_hashes&quot;:[]")
+            .into_owned()
+    });
+    assert_ne!(old, docx.value, "no block hashes to remove");
+    let back = docx_to_markdown(&old, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(
+        back.value.markdown,
+        "Text wrapped\nby hand.\n\n> outer\n>\n> inner\n"
+    );
+    let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["QUO-01"]);
 }
 
 /// Code and quote bookmarks in footnotes never share an id with the body ones,
@@ -94,15 +248,16 @@ fn bookmark_ids_are_unique_across_the_document_and_its_footnotes() {
     assert_eq!(unique.len(), ids.len(), "{names:?} have ids {ids:?}");
 }
 
-/// A quote inside a list item is not restored yet; the warning names that loss (QUO-02),
-/// not nested quotes (QUO-01). A top-level quote after a list is told apart from it.
+/// Without source reuse, a quote inside a list item is not restored; the warning names
+/// that loss (QUO-02), not nested quotes (QUO-01). A top-level quote after a list is told
+/// apart from it.
 #[test]
 fn a_quote_inside_a_list_item_warns_with_quo_02() {
     let package = profile_package();
     let warnings = |markdown: &str| {
         let docx =
             markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
-        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+        let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
             .expect("DOCX → MD");
         back.warnings.iter().map(|w| w.id).collect::<Vec<_>>()
     };
@@ -111,6 +266,17 @@ fn a_quote_inside_a_list_item_warns_with_quo_02() {
     assert!(warnings("- x\n\n> a\n").is_empty());
     assert_eq!(warnings("- x\n\n> > b\n>\n> c\n"), ["QUO-01"]);
     assert_eq!(warnings("- x\n\n> a\n>\n> > b\n"), ["QUO-01"]);
+    // Read back split around its quote, the list is no unchanged block: source reuse
+    // gives what plain mode gives, with nothing twice.
+    let docx = markdown_to_docx("- a\n\n  > q\n- b\n", Path::new("."), &package, &[], true)
+        .expect("MD → DOCX");
+    let read = |docx: &[u8]| {
+        docx_to_markdown(docx, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD")
+            .value
+            .markdown
+    };
+    assert_eq!(read(&docx.value), read(&plain(&docx.value)));
 }
 
 /// Task boxes are clickable controls that read back as tasks (LST-06), a list in a quote
@@ -142,7 +308,8 @@ fn task_boxes_quoted_lists_and_hidden_breaks_round_trip() {
     );
 }
 
-/// A quote nested in a quote still warns with QUO-01 when the quote holds lists (QUO-02).
+/// Without source reuse, a quote nested in a quote still warns with QUO-01 when the quote
+/// holds lists (QUO-02).
 #[test]
 fn nested_quotes_around_lists_warn_with_quo_01() {
     let package = profile_package();
@@ -154,7 +321,7 @@ fn nested_quotes_around_lists_warn_with_quo_01() {
     ] {
         let docx =
             markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
-        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+        let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
             .expect("DOCX → MD");
         let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
         assert_eq!(ids, ["QUO-01"], "{markdown:?}");
@@ -199,31 +366,32 @@ fn convert_keeps_extra_cells_and_warns_at_the_lines_check_gives() {
     assert_eq!(checked, converted);
 }
 
-fn is_lossy(fixture: &Fixture) -> bool {
-    LOSSY.iter().any(|(name, _)| fixture.name.starts_with(name))
-}
-
 fn round_trip(fixture: &Fixture, package: &ProfilePackage) -> Result<(), String> {
     let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
     let docx = markdown_to_docx(&source, &fixture.dir, package, &[], true)
         .map_err(|e| format!("MD → DOCX failed: {e}"))?;
     let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
         .map_err(|e| format!("DOCX → MD failed: {e}"))?;
-    let before = parse_markdown(&source).value;
-    let after = parse_markdown(&back.value.markdown).value;
     // Every image is still next to the Markdown: none needs writing (SPEC §9).
     let written: Vec<_> = back.value.images.iter().map(|i| &i.path).collect();
     if !written.is_empty() {
         return Err(format!("images to write again: {written:?}"));
     }
+    let before = body(&source)?;
+    let after = body(&back.value.markdown)?;
     if before == after {
         Ok(())
     } else {
         Err(format!(
-            "model changed\nback:\n{}\nbefore: {before:#?}\nafter: {after:#?}",
-            back.value.markdown
+            "body changed\nback:\n{after:?}\nbefore:\n{before:?}"
         ))
     }
+}
+
+/// The body of a Markdown document, after its front matter.
+fn body(markdown: &str) -> Result<String, String> {
+    let parsed = formwork_core::front_matter::parse(markdown).map_err(|e| e.to_string())?;
+    Ok(parsed.value.1.to_owned())
 }
 
 /// A profile whose generated body replaces the whole body of a minimal template.
@@ -235,4 +403,55 @@ fn profile_package() -> ProfilePackage {
         profile,
         template: common::minimal_docx("<w:p/>"),
     }
+}
+
+/// Converts `markdown` to DOCX, edits the main document XML with `edit`, as Word would
+/// save a change, and converts the result back.
+fn edited(markdown: &str, edit: impl Fn(String) -> String) -> Output<MarkdownFiles> {
+    let package = profile_package();
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let changed = edit_parts(&docx.value, |name, xml| {
+        if name == "word/document.xml" {
+            edit(xml)
+        } else {
+            xml
+        }
+    });
+    assert_ne!(changed, docx.value, "the edit changed nothing");
+    docx_to_markdown(&changed, &package.profile, Path::new("back.md")).expect("DOCX → MD")
+}
+
+/// The DOCX without its Formwork metadata, as a plain Word file (WRD-09).
+fn plain(docx: &[u8]) -> Vec<u8> {
+    edit_parts(docx, |_, xml| {
+        xml.replace("urn:formwork:v1", "urn:example:other")
+    })
+}
+
+/// The DOCX with each UTF-8 part replaced by what `edit` gives for its name and text.
+fn edit_parts(docx: &[u8], edit: impl Fn(&str, String) -> String) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(docx)).expect("zip");
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).expect("zip entry");
+        let name = file.name().expect("entry name").into_owned();
+        let mut data = Vec::new();
+        file.read_to_end(&mut data).expect("zip read");
+        let data = match String::from_utf8(data) {
+            Ok(text) => edit(&name, text).into_bytes(),
+            Err(binary) => binary.into_bytes(),
+        };
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .expect("zip entry");
+        out.write_all(&data).expect("zip write");
+    }
+    out.finish().expect("zip finish").into_inner()
+}
+
+/// The range of the `<w:p>` element of `xml` that holds `text`.
+fn paragraph(xml: &str, text: &str) -> Range<usize> {
+    let at = xml.find(text).expect("text in the document");
+    let start = xml[..at].rfind("<w:p>").expect("paragraph start");
+    let end = at + xml[at..].find("</w:p>").expect("paragraph end") + "</w:p>".len();
+    start..end
 }

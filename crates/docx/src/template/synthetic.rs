@@ -716,5 +716,5 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     assert!(metadata.front_matter.starts_with("title: Spécifications\n"));
     assert!(!metadata.front_matter.contains("---"));
     assert!(metadata.source.starts_with("\n# Introduction"));
-    assert!(metadata.block_hashes.is_empty());
+    assert!(metadata.block_hashes.iter().any(|hash| hash.len() == 64));
 }

@@ -989,6 +989,27 @@ fn lnk_04_and_05_external_links_keep_formatting_and_odd_urls() {
     assert_eq!(md(&p(link)), "[**site**](<https://example.org/a b>)\n");
 }
 
+/// A tooltip is the link title, on one line; an empty one is no title.
+#[test]
+fn link_titles_come_from_tooltips_on_one_line() {
+    let title = |tooltip: &str| {
+        let link = format!(
+            r#"<w:hyperlink r:id="rId4" w:tooltip="{tooltip}"><w:r><w:t>site</w:t></w:r></w:hyperlink>"#
+        );
+        match &read(&p(&link)).value[..] {
+            [Block::Paragraph(inlines)] => match &inlines[..] {
+                [Inline::Link { title, .. }] => title.clone(),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(title("Tip"), Some("Tip".into()));
+    assert_eq!(title(" cell&#10;&#10;tip\t"), Some("cell tip".into()));
+    assert_eq!(title(""), None);
+    assert_eq!(title(" &#10; "), None);
+}
+
 #[test]
 fn lnk_06_ref_fields_link_to_headings_else_keep_text() {
     let heading = format!(

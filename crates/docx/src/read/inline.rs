@@ -508,14 +508,22 @@ impl Reader<'_> {
         let mut inner = Vec::new();
         self.walk(link, &mut inner);
         self.link_depth -= 1;
-        self.push_link(url, link.attr("w:anchor").map(str::to_owned), inner, out);
+        let anchor = link.attr("w:anchor").map(str::to_owned);
+        // A tooltip is one line of text: line breaks would end the Markdown title.
+        let title = link
+            .attr("w:tooltip")
+            .map(|tip| tip.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|tip| !tip.is_empty());
+        self.push_link(url, anchor, title, inner, out);
     }
 
-    /// Wraps atoms in a link. An anchor that is not a heading gives plain text (LNK-01).
+    /// Wraps atoms in a link, with its title from the tooltip. An anchor that is not a
+    /// heading gives plain text (LNK-01).
     fn push_link(
         &mut self,
         url: Option<String>,
         anchor: Option<String>,
+        title: Option<String>,
         inner: Vec<Atom>,
         out: &mut Vec<Atom>,
     ) {
@@ -536,7 +544,7 @@ impl Reader<'_> {
                 let content = nest(inner);
                 let link = Inline::Link {
                     url,
-                    title: None,
+                    title,
                     content,
                 };
                 self.push(
@@ -591,7 +599,9 @@ impl Reader<'_> {
             return;
         };
         match field.kind() {
-            FieldKind::Hyperlink { url, anchor } => self.push_link(url, anchor, field.result, out),
+            FieldKind::Hyperlink { url, anchor } => {
+                self.push_link(url, anchor, None, field.result, out)
+            }
             FieldKind::Reference(name) => match self.anchor_slug(&name) {
                 Some(slug) if !field.result.is_empty() => {
                     let link = Inline::Link {
@@ -866,6 +876,9 @@ impl Reader<'_> {
         }
         let note = self.notes.get(&format!("{prefix}{id}"))?.clone();
         self.note_depth += 1;
+        // Links and images of a note use the relationships of its own part.
+        let own_rels = self.note_rels.remove(prefix).unwrap_or_default();
+        let body_rels = std::mem::replace(&mut self.rels, own_rels);
         let saved = (
             std::mem::take(&mut self.fields),
             self.location.take(),
@@ -885,6 +898,8 @@ impl Reader<'_> {
             self.toc_here,
             self.open_code,
         ) = saved;
+        let own_rels = std::mem::replace(&mut self.rels, body_rels);
+        self.note_rels.insert(prefix.to_owned(), own_rels);
         self.note_depth -= 1;
         Some(blocks).filter(|b| !b.is_empty())
     }

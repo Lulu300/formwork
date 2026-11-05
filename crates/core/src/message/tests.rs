@@ -452,6 +452,10 @@ fn english_texts_are_unchanged() {
             "sample paragraphs restyle heading 1 in generated documents (styles_from_samples); sample numbering 99 is not defined and is left out",
         ),
         (
+            txt_05_not_reused(),
+            "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
+        ),
+        (
             txt_09_symbol(),
             "a symbol character without a Unicode equivalent was dropped",
         ),

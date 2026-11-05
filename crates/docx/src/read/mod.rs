@@ -141,9 +141,12 @@ struct Reader<'a> {
     numbering: Numbering,
     metadata: Option<&'a EmbeddedMetadata>,
     images: &'a mut ImagePlacer,
+    /// Relationships of the part being read, by id: the main document, or a notes part.
     rels: HashMap<String, Relationship>,
     part: String,
     notes: HashMap<String, Node>,
+    /// Relationships of the footnotes (`f`) and endnotes (`e`) parts, by id.
+    note_rels: HashMap<String, HashMap<String, Relationship>>,
     /// Word bookmark name → heading slug, derived from the headings (LNK-01).
     heading_targets: HashMap<String, String>,
     warnings: Vec<Warning>,
@@ -174,16 +177,23 @@ impl<'a> Reader<'a> {
         images: &'a mut ImagePlacer,
     ) -> Result<Self, Error> {
         let part = package.main_document()?;
-        let rels = package
-            .relationships(&part)?
-            .into_iter()
-            .map(|r| (r.id.clone(), r))
-            .collect();
+        let by_id = |source: &str| -> Result<HashMap<String, Relationship>, Error> {
+            Ok(package
+                .relationships(source)?
+                .into_iter()
+                .map(|r| (r.id.clone(), r))
+                .collect())
+        };
+        let rels = by_id(&part)?;
         let mut notes = HashMap::new();
+        let mut note_rels = HashMap::new();
         for (rel_type, prefix, tag) in [
             (REL_FOOTNOTES, "f", "w:footnote"),
             (REL_ENDNOTES, "e", "w:endnote"),
         ] {
+            if let Some(name) = package.main_related(rel_type)? {
+                note_rels.insert(prefix.to_owned(), by_id(&name)?);
+            }
             if let Some(root) = styles::related_part(package, rel_type)? {
                 for note in root.elements().filter(|n| n.name == tag) {
                     if let Some(id) = note.attr("w:id") {
@@ -201,6 +211,7 @@ impl<'a> Reader<'a> {
             rels,
             part,
             notes,
+            note_rels,
             heading_targets: HashMap::new(),
             warnings: Vec::new(),
             warned: HashSet::new(),
