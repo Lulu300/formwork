@@ -451,12 +451,14 @@ fn content_types() -> String {
     )
 }
 
-/// A zip with the parts in the given order, stored and dated 1980-01-01 so that the same
-/// parts always give the same bytes.
+/// A zip with the parts in the given order, stored, dated 1980-01-01 and marked as made on
+/// Unix (the zip crate marks it with the current OS) so that the same parts always give the
+/// same bytes.
 fn zip_of(parts: &[(&str, String)]) -> Vec<u8> {
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
-        .last_modified_time(zip::DateTime::default());
+        .last_modified_time(zip::DateTime::default())
+        .system(zip::System::Unix);
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, data) in parts {
         zip.start_file(*name, options).expect("zip entry");

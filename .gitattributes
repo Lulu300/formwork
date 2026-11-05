@@ -1,0 +1,3 @@
+# Check out text files with LF on every OS, whatever core.autocrlf says (Git for Windows
+# sets it to true): tests compare fixtures and expected outputs byte for byte.
+* text=auto eol=lf

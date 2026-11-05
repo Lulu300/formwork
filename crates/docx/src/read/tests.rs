@@ -1267,20 +1267,17 @@ fn image_placement_follows_the_manifest_and_never_overwrites() {
         "doc_assets/image-001.jpeg"
     );
     assert_eq!(placer.place("word/media/a.png", b"same"), "img/same.png");
-    let written: Vec<_> = placer
-        .into_files()
-        .into_iter()
-        .map(|f| f.path.to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(
-        written,
-        [
-            "img/new.png",
-            "doc_assets/far-2.png",
-            "doc_assets/abs.png",
-            "doc_assets/image-001.jpeg"
-        ]
-    );
+    // File paths use the OS separator; compare them as paths.
+    let written: Vec<_> = placer.into_files().into_iter().map(|f| f.path).collect();
+    let expected: Vec<_> = [
+        "img/new.png",
+        "doc_assets/far-2.png",
+        "doc_assets/abs.png",
+        "doc_assets/image-001.jpeg",
+    ]
+    .map(std::path::PathBuf::from)
+    .into();
+    assert_eq!(written, expected);
 }
 
 #[test]
