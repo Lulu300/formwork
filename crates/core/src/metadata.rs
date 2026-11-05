@@ -23,7 +23,9 @@ pub struct EmbeddedMetadata {
     pub front_matter: String,
     /// The source Markdown body.
     pub source: String,
-    /// Hash of each top-level block of `source`, in order, for change detection.
+    /// For each block of `source`, in order, the hash of the model it reads back as from
+    /// the generated DOCX; empty when Word holds no such block. DOCX → MD reuses the
+    /// source text of the blocks whose hash it reads again (source reuse, SPEC §8).
     pub block_hashes: Vec<String>,
     /// One entry per distinct embedded image (SPEC §9).
     pub images: Vec<ImageEntry>,

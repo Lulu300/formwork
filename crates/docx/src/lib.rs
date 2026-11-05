@@ -16,6 +16,7 @@ pub(crate) mod markdown;
 pub mod model;
 pub(crate) mod package;
 pub(crate) mod read;
+pub(crate) mod reuse;
 pub(crate) mod template;
 pub(crate) mod write;
 
@@ -70,15 +71,6 @@ pub fn docx_to_markdown(
 ) -> Result<Output<MarkdownFiles>, Error> {
     let package = package::Package::open(docx)?;
     let metadata = package.metadata()?;
-    let part = package.main_document()?;
-    let document = package
-        .part_str(&part)
-        .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
-    let h1 = template::start_heading_ids(&package, profile)?;
-    let Output {
-        value: range,
-        mut warnings,
-    } = template::read_range(document, profile.body.start, &h1)?;
     // Options in the embedded front matter win over the profile, as when writing.
     let front_matter = metadata
         .as_ref()
@@ -99,31 +91,50 @@ pub fn docx_to_markdown(
         .as_ref()
         .map_or_else(Vec::new, |m| m.images.clone());
     let mut placer = read::ImagePlacer::new(markdown_path, manifest);
-    let body = read::read_body(
-        &package,
-        &document[range],
-        profile,
-        metadata.as_ref(),
-        &mut placer,
-    )?;
-    warnings.extend(body.warnings);
-    let emitted = emit_markdown(&body.value);
-    warnings.extend(emitted.warnings);
+    let body = read_body(&package, profile, metadata.as_ref(), &mut placer)?;
+    let Output {
+        value: emitted,
+        mut warnings,
+    } = reuse::emit_body(body, metadata.as_ref());
 
     let mut markdown = String::new();
     if let Some(parsed) = parsed {
         warnings.extend(parsed.warnings);
         markdown = parsed.value.0.render();
     }
-    if !markdown.is_empty() && !emitted.value.is_empty() {
+    if !markdown.is_empty() && !emitted.is_empty() {
         markdown.push('\n');
     }
-    markdown.push_str(&emitted.value);
+    markdown.push_str(&emitted);
     Ok(Output {
         value: MarkdownFiles {
             markdown,
             images: placer.into_files(),
         },
+        warnings,
+    })
+}
+
+/// Reads the body blocks of a DOCX, between the body bounds of the profile (SPEC §8).
+pub(crate) fn read_body(
+    package: &package::Package,
+    profile: &Profile,
+    metadata: Option<&EmbeddedMetadata>,
+    placer: &mut read::ImagePlacer,
+) -> Result<Output<Vec<model::Block>>, Error> {
+    let part = package.main_document()?;
+    let document = package
+        .part_str(&part)
+        .ok_or_else(|| Error::Docx(format!("{part} is missing")))?;
+    let h1 = template::start_heading_ids(package, profile)?;
+    let Output {
+        value: range,
+        mut warnings,
+    } = template::read_range(document, profile.body.start, &h1)?;
+    let body = read::read_body(package, &document[range], profile, metadata, placer)?;
+    warnings.extend(body.warnings);
+    Ok(Output {
+        value: body.value,
         warnings,
     })
 }

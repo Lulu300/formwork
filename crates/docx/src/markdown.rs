@@ -3,8 +3,9 @@
 //! Also holds the Markdown lint behind `formwork check`.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
-use comrak::nodes::{AstNode, NodeValue, TableAlignment};
+use comrak::nodes::{AstNode, NodeValue, Sourcepos, TableAlignment};
 use comrak::{Arena, Options, parse_document};
 use formwork_core::message::Text;
 use formwork_core::warning::Location;
@@ -20,6 +21,27 @@ use crate::html_table;
 ///
 /// Warning lines are relative to `body`.
 pub fn parse(body: &str) -> Output<Vec<Block>> {
+    let Output { value, warnings } = parse_sourced(body);
+    Output {
+        value: value.into_iter().flat_map(|node| node.blocks).collect(),
+        warnings,
+    }
+}
+
+/// A top-level node of a Markdown body: the blocks it gives and where its text is,
+/// for source reuse (SPEC §8).
+pub(crate) struct SourceNode {
+    /// Byte range of the node's whole lines in the body, without trailing white space.
+    pub(crate) range: Range<usize>,
+    /// The blocks the node gives. Definitions and empty comments give none.
+    pub(crate) blocks: Vec<Block>,
+    /// Whether the node is a footnote definition.
+    pub(crate) footnote: bool,
+}
+
+/// Parses a Markdown body as [`parse`] does, keeping the blocks of each top-level node
+/// together with the node's source text range.
+pub(crate) fn parse_sourced(body: &str) -> Output<Vec<SourceNode>> {
     let arena = Arena::new();
     let root = parse_document(&arena, body, &options());
     let mut converter = Converter {
@@ -36,12 +58,35 @@ pub fn parse(body: &str) -> Output<Vec<Block>> {
         open_footnotes: Vec::new(),
         referenced_footnotes: HashSet::new(),
     };
-    let value = converter.blocks(root);
+    let line_starts: Vec<usize> = std::iter::once(0)
+        .chain(body.match_indices('\n').map(|(at, _)| at + 1))
+        .collect();
+    let value = root
+        .children()
+        .map(|node| {
+            let mut blocks = Vec::new();
+            converter.block(node, &mut blocks);
+            let data = node.data.borrow();
+            SourceNode {
+                range: line_range(body, &line_starts, data.sourcepos),
+                blocks,
+                footnote: matches!(data.value, NodeValue::FootnoteDefinition(_)),
+            }
+        })
+        .collect();
     converter.warn_unreferenced_footnotes();
     Output {
         value,
         warnings: converter.warnings,
     }
+}
+
+/// The byte range of the whole lines a node spans, without trailing white space.
+fn line_range(body: &str, line_starts: &[usize], position: Sourcepos) -> Range<usize> {
+    let start_of = |line: usize| line_starts.get(line.saturating_sub(1)).copied();
+    let start = start_of(position.start.line).unwrap_or(body.len());
+    let end = start_of(position.end.line + 1).map_or(body.len(), |next| next.max(start));
+    start..start + body[start..end].trim_end().len()
 }
 
 /// Lints Markdown, front matter included, against the pitfalls (`formwork check`).

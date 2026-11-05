@@ -28,7 +28,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | TXT-02 | ← | Line-start triggers: `#`, `>`, `-`, `+`, `*`, `1.`, `1)`, `===`, `---`, 4-space indent. | Escape the trigger, or strip the leading indent. |
 | TXT-03 | ← | `<tag>` or `&amp;` in text would parse as HTML or an entity. | Escape `<` and `&` when needed. |
 | TXT-04 | ⇄ | A newline inside a Markdown paragraph is a space. A hard break is not. | Hard break ↔ `w:br`. Emit `\` + newline, never trailing spaces (editors strip them). |
-| TXT-05 | ← | Hard-wrapped paragraphs come back as one long line. | One line per paragraph. Source reuse (V2) keeps the original wrapping of unchanged blocks. |
+| TXT-05 | ← | Hard-wrapped paragraphs come back as one long line. | One line per changed or new paragraph. Source reuse (V2) gives back unchanged blocks as written, wrapping included. When reused text would change meaning next to an edited block, the whole body is canonical + warning. |
 | TXT-06 | ⇄ | Non-breaking spaces (U+00A0, U+202F) in French typography: `« »`, `:`, `?`. | Keep the characters. Never turn them into plain spaces or `&nbsp;`. |
 | TXT-07 | ⇄ | Word autocorrect: curly quotes, dashes, ellipsis. | Keep the Unicode as is. No "smart typography" in either direction. |
 | TXT-08 | ← | Tab characters in normal paragraphs. | Convert to a space. In code blocks, keep them. |
@@ -98,7 +98,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning (V2 source reuse restores unchanged quotes). |
+| QUO-01 | ⇄ | Word has no nested quotes. | Nesting level → indentation. ← flattened + warning. Source reuse (V2) restores an unchanged quote, without the warning. |
 | QUO-02 | ⇄ | Lists or code inside a quote. | Code keeps its style and gets the quote indentation. List paragraphs use the `Quote` style with the list numbering and the quote indentation. ← inside a quote range, a `Quote` paragraph with `w:numPr` is a list item. Nested quotes (depth > 1) are written half an indent step deeper, so they never share a list continuation's indent. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item gets a `_FormworkListQuote<n>` bookmark instead. ← it is not restored yet: read by its styles + warning. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
@@ -136,7 +136,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | IMG-05 | ⇄ | Alt text and title. | ↔ `docPr` `descr` and `title`. |
 | IMG-06 | ← | Template images (logo, cover, headers). | Never extracted. |
 | IMG-07 | → | Same image used twice. | Embed once (by hash). |
-| IMG-08 | → | Remote URLs. | Not fetched (offline). Alt text + warning. |
+| IMG-08 | → | Remote URLs. | Not fetched (offline). Alt text + warning. ← source reuse (V2) restores the Markdown image of an unchanged block. |
 | IMG-09 | ← | Charts, SmartArt, shapes. | Fallback image if the file has one, else dropped + warning. |
 | IMG-10 | → | Path case differs from the file on disk (`Logo.png` vs `logo.png`). | Works on macOS/Windows, fails on Linux: resolve case-insensitively + warning. |
 

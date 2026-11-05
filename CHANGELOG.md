@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Warnings and engine errors in French in the app, from one English and French message catalog. CLI and MCP output stay in English; `--json` and MCP warnings gain `key` and `args`.
+- DOCX → Markdown gives back the original Markdown of every block left unchanged in Word, byte for byte: line wrapping, bullet style, nested quotes and remote images are kept. Changed and new blocks are canonical Markdown.
 
 ## [1.0.0] - 2026-11-04
 

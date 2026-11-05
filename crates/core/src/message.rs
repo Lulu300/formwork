@@ -518,6 +518,10 @@ catalog! {
         en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples); sample numbering {numbering} is not defined and is left out",
         fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
     }
+    txt_05_not_reused() "TXT-05.not-reused" {
+        en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
+        fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",
+    }
     txt_09_symbol() "TXT-09.symbol" {
         en: "a symbol character without a Unicode equivalent was dropped",
         fr: "Un caractère de symbole sans équivalent Unicode a été supprimé",
