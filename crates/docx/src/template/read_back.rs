@@ -41,7 +41,9 @@ pub(crate) struct Occurrence {
     key: String,
     /// The text the occurrence shows: the value, or the placeholder a required field kept.
     shown: String,
-    place: TextOccurrence,
+    /// Where it sits; `None` when its paragraph cannot be found again by its surroundings,
+    /// e.g. a placeholder in the table of contents.
+    place: Option<TextOccurrence>,
 }
 
 /// What a document shows for a field at one place, or why it cannot be read.
@@ -60,7 +62,13 @@ pub(super) fn occurrences(
         let xml = &props::text_part(package, &placed.part)?;
         let root = parse(xml)?;
         let paragraphs = paragraphs(&root, xml);
+        let key = fields[placed.field].key.clone();
         let Some(paragraph) = paragraphs.get(placed.paragraph) else {
+            out.push(Occurrence {
+                key,
+                shown: String::new(),
+                place: None,
+            });
             continue;
         };
         let text = &paragraph.text;
@@ -78,15 +86,15 @@ pub(super) fn occurrences(
         }
         // Filling left no generated body yet, so only the TOC is set aside.
         let fitting = fitting(&root, xml, &paragraphs, None, &place);
-        let Some(index) = fitting.iter().position(|(i, _)| *i == placed.paragraph) else {
-            continue;
-        };
-        place.index = index + 1;
-        place.count = fitting.len();
+        let index = fitting.iter().position(|(i, _)| *i == placed.paragraph);
         out.push(Occurrence {
-            key: fields[placed.field].key.clone(),
+            key,
             shown: text[placed.value].trim().to_owned(),
-            place,
+            place: index.map(|index| TextOccurrence {
+                index: index + 1,
+                count: fitting.len(),
+                ..place
+            }),
         });
     }
     Ok(out)
@@ -122,14 +130,15 @@ pub(crate) fn record(
             .or(config.format.as_deref())
             .map(str::to_owned);
         let mine: Vec<&Occurrence> = occurrences.iter().filter(|o| o.key == field.key).collect();
+        let placed: Vec<&Occurrence> = mine.iter().copied().filter(|o| o.place.is_some()).collect();
         let mut record = FieldRecord {
             key: field.key.clone(),
             source,
             target: field.target.clone(),
-            text: mine.first().map(|o| o.shown.clone()).unwrap_or_default(),
+            text: placed.first().map(|o| o.shown.clone()).unwrap_or_default(),
             format,
             separator: list.then(|| separator.to_owned()),
-            occurrences: mine.iter().map(|o| o.place.clone()).collect(),
+            occurrences: placed.iter().filter_map(|o| o.place.clone()).collect(),
         };
         let readings = document.read(&record)?;
         if let Target::Text { .. } = record.target {
@@ -141,7 +150,8 @@ pub(crate) fn record(
                 .iter()
                 .zip(readings)
                 .partition(read_again);
-            if !lost.is_empty() {
+            // Placed but not found again, at filling or in the finished document.
+            if !lost.is_empty() || placed.len() < mine.len() {
                 warnings.push(Warning::new(message::wrd_11_untraceable(
                     &record.key,
                     &record.target,
@@ -259,17 +269,30 @@ fn set(
         };
         front_matter.set(key, &date)?;
     } else if let Some(separator) = &record.separator {
-        let items = value
-            .split(separator.trim())
-            .map(str::trim)
-            .filter(|item| !item.is_empty())
-            .map(str::to_owned)
-            .collect();
-        front_matter.set_list(key, items)?;
+        front_matter.set_list(key, split_list(value, separator))?;
     } else {
         front_matter.set(key, value)?;
     }
     Ok(Ok(()))
+}
+
+/// The items of a list read back, split with the `separator` it was joined with (FMT-06)
+/// and trimmed. A separator made of punctuation only also matches without its spaces
+/// (`, ` matches `,`); one with letters (` and `) must match as written, so that names
+/// holding those letters stay whole.
+fn split_list(value: &str, separator: &str) -> Vec<String> {
+    let trimmed = separator.trim();
+    let pattern = if trimmed.is_empty() || trimmed.chars().any(char::is_alphabetic) {
+        separator
+    } else {
+        trimmed
+    };
+    value
+        .split(pattern)
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The parts fields are read from (main document, headers, footers), with the generated
@@ -447,5 +470,20 @@ fn label_of(
             .unwrap_or_default()
     } else {
         label(paragraphs, index, 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_list;
+
+    #[test]
+    fn fmt_06_lists_split_with_their_separator() {
+        let and = split_list("Alexandre Martin and Paul Durand", " and ");
+        assert_eq!(and, ["Alexandre Martin", "Paul Durand"]);
+        let comma = split_list("Jean Dupont,Marie Martin ,  Paul Durand", ", ");
+        assert_eq!(comma, ["Jean Dupont", "Marie Martin", "Paul Durand"]);
+        let slash = split_list("Jean Dupont / Marie Martin", " / ");
+        assert_eq!(slash, ["Jean Dupont", "Marie Martin"]);
     }
 }

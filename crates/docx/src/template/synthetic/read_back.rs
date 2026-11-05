@@ -6,6 +6,7 @@ use std::path::Path;
 
 use formwork_core::front_matter::{self, Value};
 use formwork_core::metadata::TextOccurrence;
+use formwork_core::profile::{Field, Target};
 use formwork_core::{FrontMatter, Profile, ProfilePackage, Warning};
 
 use super::{FRONT_MATTER, document, p, part, row, table, template_with};
@@ -394,4 +395,27 @@ fn wrd_11_an_emptied_value_removes_its_key() {
     let (fm, warnings) = back(&docx, &package.profile);
     assert_eq!(text(&fm, "classification"), None);
     assert_eq!(keys(&warnings), ["WRD-11.emptied"]);
+}
+
+#[test]
+fn wrd_11_a_value_placed_where_it_cannot_be_found_again_warns() {
+    let mut package = profile_package();
+    // A placeholder in the table of contents, which read-back never searches.
+    let target = Target::Text {
+        placeholder: "Sample entry 1".into(),
+        occurrence: None,
+    };
+    let field = Field {
+        target: Some(target),
+        ..Field::default()
+    };
+    package.profile.fields.insert("entry".into(), field);
+    let markdown = markdown().replace(
+        "classification: Interne\n",
+        "classification: Interne\nentry: Intro\n",
+    );
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    assert_eq!(keys(&output.warnings), ["WRD-11.untraceable"]);
+    let fields = read_metadata(&output.value).unwrap().unwrap().fields;
+    assert!(fields.iter().all(|f| f.key != "entry"));
 }

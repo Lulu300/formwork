@@ -132,3 +132,30 @@ fn wrd_11_a_deleted_control_is_not_read_back() {
         "field status is not read back: cc:status was not found"
     );
 }
+
+#[test]
+fn fmt_06_wrd_11_authors_split_with_a_word_separator() {
+    let package = default_profile();
+    let markdown = MARKDOWN
+        .replace("Jean Dupont", "Alexandre Martin")
+        .replace("Marie Martin", "Paul Durand")
+        .replace(
+            "status: Draft\n",
+            "status: Draft\nformwork:\n  author_separator: \" and \"\n",
+        );
+    let docx = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let docx = edited(
+        &docx.value,
+        &[(
+            "word/document.xml",
+            ">Alexandre Martin and Paul Durand<",
+            ">Alexandre Martin and Claire Durand<",
+        )],
+    );
+    let (back, warnings) = back(&docx, &package);
+    assert!(
+        back.contains("author:\n  - Alexandre Martin\n  - Claire Durand\n"),
+        "{back}"
+    );
+    assert_eq!(warnings.len(), 1);
+}
