@@ -31,8 +31,9 @@ pub enum Error {
     /// A DOCX file or template cannot be read as an Office Open XML package.
     Docx(String),
 
-    /// The input format is not supported, e.g. a legacy `.doc` file (WRD-10). The message
-    /// is an `unsupported.*` catalog entry.
+    /// The input format is not supported, e.g. a legacy `.doc` file (WRD-10), or a feature
+    /// comes in a later release, e.g. the Typst PDF engine. The message is an
+    /// `unsupported.*` catalog entry.
     Unsupported(Text),
 
     /// An output file already exists and the caller did not ask to replace it (`force`).
@@ -45,6 +46,10 @@ pub enum Error {
     /// in the requested format, the format comes in a later release, or a tool got the
     /// wrong input type. Nothing was written. The message is a `usage.*` catalog entry.
     Usage(Text),
+
+    /// A PDF engine is missing, is not allowed to run, timed out or failed (SPEC §11).
+    /// Nothing was written. The message is a `pdf.*` catalog entry.
+    Pdf(Text),
 }
 
 impl Error {
@@ -60,7 +65,7 @@ impl Error {
             Error::Docx(detail) => message::error_docx(detail),
             Error::OutputExists(path) => message::error_output_exists(path.display()),
             Error::ProfileExists(id) => message::error_profile_exists(id),
-            Error::Unsupported(text) | Error::Usage(text) => text.clone(),
+            Error::Unsupported(text) | Error::Usage(text) | Error::Pdf(text) => text.clone(),
         }
     }
 }
