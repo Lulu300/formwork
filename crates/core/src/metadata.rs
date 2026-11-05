@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::profile::Target;
+
 /// Namespace of the custom XML part that carries [`EmbeddedMetadata`].
 pub const NAMESPACE: &str = "urn:formwork:v1";
 
@@ -33,6 +35,9 @@ pub struct EmbeddedMetadata {
     pub code_languages: Vec<Option<String>>,
     /// Heading slug to Word bookmark name, for internal links (LNK-01).
     pub bookmarks: Vec<Bookmark>,
+    /// One entry per filled field, to read values edited in Word back (V2, WRD-11).
+    /// Empty in files written by 1.0.0.
+    pub fields: Vec<FieldRecord>,
     /// Source of each Mermaid diagram, in document order (V3, MER-01).
     pub mermaid: Vec<String>,
     /// LaTeX source of each equation, in document order (V3, MTH-02).
@@ -66,4 +71,50 @@ pub struct Bookmark {
     pub slug: String,
     /// Sanitized Word bookmark name.
     pub name: String,
+}
+
+/// A field filled at MD → DOCX, with what reading its value back from Word needs:
+/// no profile or template is used then (SPEC §8, WRD-09, WRD-11).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldRecord {
+    /// Field key in the profile.
+    pub key: String,
+    /// Front matter key the field reads (`source`).
+    pub source: String,
+    /// Where the value went.
+    pub target: Target,
+    /// What the generated document shows for the field: the text written, or for a
+    /// `choice:` target the checked options, one per line.
+    pub text: String,
+    /// Date format (`dd MMMM yyyy`) or version format (`x.yz`) the text was written with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// Separator a list value was joined with (FMT-06); `None` for a single value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator: Option<String>,
+    /// Where each filled occurrence of a `text:` placeholder sits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrences: Vec<TextOccurrence>,
+}
+
+/// One filled occurrence of a `text:` placeholder, found again by the text around it
+/// (WRD-11).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextOccurrence {
+    /// Part that holds it, e.g. `word/footer1.xml`.
+    pub part: String,
+    /// Paragraph text before the value, e.g. `Version : `.
+    pub before: String,
+    /// Paragraph text after the value.
+    pub after: String,
+    /// When the value fills its paragraph: the label `inspect` gives it, from the cell on
+    /// its left or the cell above.
+    pub label: String,
+    /// The label comes from the cell above.
+    pub above: bool,
+    /// 1-based position among the paragraphs of the part with the same surrounding text.
+    pub index: usize,
+    /// How many paragraphs of the part have that surrounding text.
+    pub count: usize,
 }

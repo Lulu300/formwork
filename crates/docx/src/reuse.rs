@@ -38,7 +38,9 @@ pub(crate) fn add_block_hashes(
         return Ok(());
     };
     let mut placer = ImagePlacer::new(&base_dir.join("source.md"), metadata.images.clone());
-    let read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?.value;
+    let read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?
+        .0
+        .value;
     metadata.block_hashes = read_back_hashes(&parse(&metadata.source).value, &read);
     docx.set_metadata(&metadata)
 }

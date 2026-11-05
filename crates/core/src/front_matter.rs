@@ -3,7 +3,7 @@
 use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrInput};
 
 use crate::message;
-use crate::profile::{Options, Profile, Target};
+use crate::profile::{Field, Options, Profile, Target};
 use crate::warning::Location;
 use crate::{Error, Output, Warning};
 
@@ -617,6 +617,39 @@ impl FrontMatter {
         Ok(())
     }
 
+    /// Sets a key to a list, e.g. authors read back from Word (FMT-06). `author` takes the
+    /// list, a custom key becomes a YAML list; another reserved key takes the items joined
+    /// with `, `, as [`set`](Self::set) does.
+    pub fn set_list(&mut self, key: &str, items: Vec<String>) -> Result<(), Error> {
+        if key == "author" {
+            self.author = items;
+            return Ok(());
+        }
+        self.set(key, &items.join(", "))?;
+        if let Some((_, value)) = self.custom.iter_mut().find(|(name, _)| name == key) {
+            *value = Value::List(items.into_iter().map(Value::Scalar).collect());
+        }
+        Ok(())
+    }
+
+    /// Removes a key, e.g. a field emptied in Word. A missing key is fine.
+    pub fn remove(&mut self, key: &str) {
+        match key {
+            "title" => self.title = None,
+            "subtitle" => self.subtitle = None,
+            "author" => self.author.clear(),
+            "date" => self.date = None,
+            "version" => self.version = None,
+            "status" => self.status = None,
+            "lang" => self.lang = None,
+            "profile" => self.profile = None,
+            "toc" => self.toc = None,
+            "history" => self.history.clear(),
+            "formwork" => self.formwork = Options::default(),
+            _ => self.custom.retain(|(name, _)| name != key),
+        }
+    }
+
     /// Applies explicit values (`--set`, app form, MCP argument), which win over the front
     /// matter (SPEC §6.2). A value keyed by a profile field sets the key the field reads
     /// (its `source`); any other key is set as written, e.g. a custom key.
@@ -799,12 +832,6 @@ pub fn resolve_fields(
     allow_missing: bool,
 ) -> Result<Output<Vec<ResolvedField>>, Error> {
     let separator = author_separator(profile, front_matter);
-    let date_format = front_matter
-        .formwork
-        .date_format
-        .as_deref()
-        .or(profile.options.date_format.as_deref());
-
     let mut resolved = Vec::new();
     let mut warnings = Vec::new();
     let mut missing = Vec::new();
@@ -824,15 +851,9 @@ pub fn resolve_fields(
         if value.trim().is_empty() && field.required {
             missing.push(key.clone());
         }
-        let format = field.format.as_deref();
-        let text = match source {
-            "date" => {
-                format_date_value(&value, format.or(date_format), front_matter, &mut warnings)
-            }
-            _ if format.is_some_and(is_date_format) => {
-                format_date_value(&value, format, front_matter, &mut warnings)
-            }
-            _ => value,
+        let text = match field_date_format(profile, front_matter, field, source) {
+            Some(format) => format_date_value(&value, format, front_matter, &mut warnings),
+            None => value,
         };
         resolved.push(ResolvedField {
             key: key.clone(),
@@ -890,19 +911,36 @@ fn text_of(fm: &FrontMatter, key: &str, separator: &str) -> Option<String> {
 }
 
 /// Date formats contain `d` or `M`; version formats (`x.yz`) do not.
-fn is_date_format(format: &str) -> bool {
+pub fn is_date_format(format: &str) -> bool {
     format.contains(['d', 'M'])
+}
+
+/// The date format a field shows its `source` key with, or `None` when it shows no date:
+/// its own date `format`, else for the `date` key the document or profile `date_format`.
+pub fn field_date_format<'a>(
+    profile: &'a Profile,
+    front_matter: &'a FrontMatter,
+    field: &'a Field,
+    source: &str,
+) -> Option<&'a str> {
+    let format = field.format.as_deref();
+    match source {
+        "date" => format
+            .or(front_matter.formwork.date_format.as_deref())
+            .or(profile.options.date_format.as_deref()),
+        _ => format.filter(|f| is_date_format(f)),
+    }
 }
 
 fn format_date_value(
     value: &str,
-    format: Option<&str>,
+    format: &str,
     fm: &FrontMatter,
     warnings: &mut Vec<Warning>,
 ) -> String {
-    let Some(format) = format.filter(|_| !value.is_empty()) else {
+    if value.is_empty() {
         return value.to_string();
-    };
+    }
     let date = format_date(value, format, fm.lang.as_deref());
     warnings.extend(date.warnings);
     date.value
@@ -991,26 +1029,96 @@ fn apply_date_format(iso: &str, format: &str, months: &[&str; 12]) -> Option<Str
         .filter(|d| (1..=31).contains(d))?;
 
     let mut out = String::new();
+    for part in date_parts(format) {
+        match part {
+            DatePart::Literal(c) => out.push(c),
+            DatePart::Run('d', 2) => out.push_str(&format!("{day:02}")),
+            DatePart::Run('M', 2) => out.push_str(&format!("{month:02}")),
+            DatePart::Run('M', 4) => out.push_str(months[month - 1]),
+            DatePart::Run('y', 2) => out.push_str(&format!("{:02}", year % 100)),
+            DatePart::Run('y', 4) => out.push_str(&format!("{year:04}")),
+            DatePart::Run(..) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// Reads a date shown with a format such as `dd MMMM yyyy` back to ISO `YYYY-MM-DD`, as
+/// [`format_date`] wrote it: month names follow `lang` (English when it has none) and
+/// ignore case, a space matches any whitespace, and a day or month may have one digit
+/// (SPEC §8). `None` when `text` does not fit the format or is not a real date.
+pub fn parse_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
+    let months = month_names(lang).unwrap_or(&MONTHS_EN);
+    let mut rest = text.trim();
+    let (mut year, mut month, mut day) = (None, None, None);
+    for part in date_parts(format.trim()) {
+        match part {
+            DatePart::Literal(c) if c.is_whitespace() => rest = rest.trim_start(),
+            DatePart::Literal(c) => rest = rest.strip_prefix(c)?,
+            DatePart::Run('d', 2) => day = Some(digits(&mut rest, 1, 2)?),
+            DatePart::Run('M', 2) => month = Some(digits(&mut rest, 1, 2)?),
+            DatePart::Run('M', 4) => {
+                let (index, len) = months.iter().enumerate().find_map(|(i, name)| {
+                    let len = rest
+                        .char_indices()
+                        .nth(name.chars().count())
+                        .map_or(rest.len(), |(at, _)| at);
+                    (rest[..len].to_lowercase() == name.to_lowercase()).then_some((i, len))
+                })?;
+                month = Some(index as u32 + 1);
+                rest = &rest[len..];
+            }
+            DatePart::Run('y', 2) => year = Some(2000 + digits(&mut rest, 2, 2)?),
+            DatePart::Run('y', 4) => year = Some(digits(&mut rest, 4, 4)?),
+            DatePart::Run(..) => return None,
+        }
+    }
+    let (year, month, day) = (year?, month?, day?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (rest.is_empty() && (1..=days).contains(&day)).then(|| format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// One piece of a date format: a run of a format letter such as `MMMM`, or another character.
+enum DatePart {
+    Run(char, usize),
+    Literal(char),
+}
+
+/// The pieces of a date format, in order. Format letters are `d`, `M` and `y`.
+fn date_parts(format: &str) -> Vec<DatePart> {
+    let mut parts = Vec::new();
     let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
         if !matches!(c, 'd' | 'M' | 'y') {
-            out.push(c);
+            parts.push(DatePart::Literal(c));
             continue;
         }
         let mut run = 1;
         while chars.next_if_eq(&c).is_some() {
             run += 1;
         }
-        match (c, run) {
-            ('d', 2) => out.push_str(&format!("{day:02}")),
-            ('M', 2) => out.push_str(&format!("{month:02}")),
-            ('M', 4) => out.push_str(months[month - 1]),
-            ('y', 2) => out.push_str(&format!("{:02}", year % 100)),
-            ('y', 4) => out.push_str(&format!("{year:04}")),
-            _ => return None,
-        }
+        parts.push(DatePart::Run(c, run));
     }
-    Some(out)
+    parts
+}
+
+/// Takes `min` to `max` ASCII digits from the start of `rest`, as a number.
+fn digits(rest: &mut &str, min: usize, max: usize) -> Option<u32> {
+    let len = rest
+        .bytes()
+        .take(max)
+        .take_while(u8::is_ascii_digit)
+        .count();
+    let number = rest[..len].parse().ok().filter(|_| len >= min)?;
+    *rest = &rest[len..];
+    Some(number)
 }
 
 #[cfg(test)]
@@ -1728,5 +1836,60 @@ mod tests {
         let out = format_date("soon", "dd/MM/yyyy", None);
         assert_eq!(out.value, "soon");
         assert_eq!(out.warnings[0].id, "FMT-07");
+    }
+
+    #[test]
+    fn wrd_11_parse_date_reverses_format_date() {
+        let fr = Some("fr-FR");
+        for (text, format, lang) in [
+            ("12 juin 2026", "dd MMMM yyyy", fr),
+            ("12 JUIN 2026", "dd MMMM yyyy", fr),
+            ("12\u{a0}juin  2026", "dd MMMM yyyy", fr),
+            ("12/06/2026", "dd/MM/yyyy", None),
+            ("12/6/26", "dd/MM/yy", None),
+            ("June 12, 2026", "MMMM dd, yyyy", None),
+        ] {
+            let iso = parse_date(text, format, lang);
+            assert_eq!(iso.as_deref(), Some("2026-06-12"), "{text}");
+        }
+        for (text, format) in [
+            ("1er juin 2026", "dd MMMM yyyy"),
+            ("31/02/2026", "dd/MM/yyyy"),
+            ("12/06/2026 x", "dd/MM/yyyy"),
+            ("12 juin 2026", "dd/MM/yyyy"),
+            // No day: not a full date.
+            ("06/26", "MM/yy"),
+        ] {
+            assert_eq!(parse_date(text, format, fr), None, "{text}");
+        }
+        assert_eq!(
+            parse_date("29 février 2028", "dd MMMM yyyy", fr).as_deref(),
+            Some("2028-02-29")
+        );
+        // Every date `format_date` writes reads back.
+        let date = format_date("2026-12-01", "dd MMMM yyyy", fr).value;
+        assert_eq!(
+            parse_date(&date, "dd MMMM yyyy", fr).as_deref(),
+            Some("2026-12-01")
+        );
+    }
+
+    #[test]
+    fn wrd_11_set_list_and_remove() {
+        let (mut fm, _) = parsed("---\nauthor: A\ntags: [x]\ntitle: T\n---\n").value;
+        fm.set_list("author", vec!["A".into(), "B".into()]).unwrap();
+        fm.set_list("tags", vec!["y".into(), "z".into()]).unwrap();
+        fm.set_list("title", vec!["U".into(), "V".into()]).unwrap();
+        assert_eq!(fm.author, ["A", "B"]);
+        assert_eq!(
+            fm.custom[0],
+            ("tags".to_string(), Value::List(vec![text("y"), text("z")]))
+        );
+        assert_eq!(fm.title.as_deref(), Some("U, V"));
+        fm.remove("title");
+        fm.remove("tags");
+        fm.remove("author");
+        fm.remove("missing");
+        assert_eq!(fm, FrontMatter::default());
     }
 }

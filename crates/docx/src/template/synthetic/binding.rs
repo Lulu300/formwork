@@ -7,8 +7,8 @@ use formwork_core::ProfilePackage;
 
 use super::{FRONT_MATTER, document, part, template_with};
 use crate::inspect;
-use crate::markdown_to_docx;
 use crate::package::{Package, REL_BASE, REL_CUSTOM_XML};
+use crate::{docx_to_markdown, markdown_to_docx};
 
 const STORE_ID: &str = "{0F0F0F0F-1111-4222-8333-444455556666}";
 const ITEM: &str = "customXml/item2.xml";
@@ -76,4 +76,24 @@ fn tpl_19_a_binding_to_a_missing_store_is_dropped_with_a_warning() {
     let document = part(&package, "word/document.xml");
     assert!(!document.contains("w:dataBinding") && document.contains("Module facturation"));
     assert_eq!(part(&package, ITEM), BOUND_ITEM);
+}
+
+#[test]
+fn tpl_19_wrd_11_a_bound_control_is_read_back_from_its_text() {
+    let template = template(STORE_ID);
+    let profile = inspect(&template).unwrap().value;
+    let package = ProfilePackage { profile, template };
+    let markdown = format!("{FRONT_MATTER}\nText.\n");
+    let docx = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let mut edited = Package::open(&docx.value).unwrap();
+    let document =
+        part(&edited, "word/document.xml").replacen(">Module facturation<", ">Module paiement<", 1);
+    edited.set_part("word/document.xml", document.into_bytes());
+    // The bound node still holds the old value: the control text wins.
+    let back = docx_to_markdown(&edited.save().unwrap(), &package.profile, Path::new("b.md"));
+    let markdown = back.unwrap().value.markdown;
+    assert!(
+        markdown.contains("subtitle: Module paiement\n"),
+        "{markdown}"
+    );
 }

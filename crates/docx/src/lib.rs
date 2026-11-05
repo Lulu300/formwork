@@ -1,6 +1,7 @@
 //! Markdown ⇄ DOCX conversion: template injection, DOCX reading and
 //! canonical Markdown output. See SPEC.md §7, §8 and docs/PITFALLS.md.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
@@ -91,7 +92,7 @@ pub fn docx_to_markdown(
         .as_ref()
         .map_or_else(Vec::new, |m| m.images.clone());
     let mut placer = read::ImagePlacer::new(markdown_path, manifest);
-    let body = read_body(&package, profile, metadata.as_ref(), &mut placer)?;
+    let (body, range) = read_body(&package, profile, metadata.as_ref(), &mut placer)?;
     let Output {
         value: emitted,
         mut warnings,
@@ -100,7 +101,18 @@ pub fn docx_to_markdown(
     let mut markdown = String::new();
     if let Some(parsed) = parsed {
         warnings.extend(parsed.warnings);
-        markdown = parsed.value.0.render();
+        let mut front_matter = parsed.value.0;
+        // Field values edited in Word win (WRD-11).
+        if let Some(metadata) = &metadata {
+            warnings.extend(template::read_back::read_back(
+                &package,
+                &metadata.fields,
+                range,
+                &mut front_matter,
+                profile,
+            )?);
+        }
+        markdown = front_matter.render();
     }
     if !markdown.is_empty() && !emitted.is_empty() {
         markdown.push('\n');
@@ -116,12 +128,13 @@ pub fn docx_to_markdown(
 }
 
 /// Reads the body blocks of a DOCX, between the body bounds of the profile (SPEC §8).
+/// Also gives the byte range of the body in the main document part.
 pub(crate) fn read_body(
     package: &package::Package,
     profile: &Profile,
     metadata: Option<&EmbeddedMetadata>,
     placer: &mut read::ImagePlacer,
-) -> Result<Output<Vec<model::Block>>, Error> {
+) -> Result<(Output<Vec<model::Block>>, Range<usize>), Error> {
     let part = package.main_document()?;
     let document = package
         .part_str(&part)
@@ -131,12 +144,13 @@ pub(crate) fn read_body(
         value: range,
         mut warnings,
     } = template::read_range(document, profile.body.start, &h1)?;
-    let body = read::read_body(package, &document[range], profile, metadata, placer)?;
+    let body = read::read_body(package, &document[range.clone()], profile, metadata, placer)?;
     warnings.extend(body.warnings);
-    Ok(Output {
+    let blocks = Output {
         value: body.value,
         warnings,
-    })
+    };
+    Ok((blocks, range))
 }
 
 /// Gives a template without a styles part one made of the Formwork defaults, for the

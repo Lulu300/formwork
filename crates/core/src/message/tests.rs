@@ -489,6 +489,42 @@ fn english_texts_are_unchanged() {
             wrd_09_profile_missing("corp", "default"),
             "profile corp is not installed; read with the default profile",
         ),
+        (
+            wrd_11_changed("version", "version", r#""1.2""#, r#""1.3""#),
+            r#"field version was changed in Word: version goes from "1.2" to "1.3""#,
+        ),
+        (
+            wrd_11_emptied("status", "status", r#""Draft""#),
+            r#"field status was emptied in Word: status ("Draft") is removed"#,
+        ),
+        (
+            wrd_11_not_found("title", "cc:title"),
+            "field title is not read back: cc:title was not found",
+        ),
+        (
+            wrd_11_text_not_found("version", "text:x.yz"),
+            "field version is not read back: the text around text:x.yz was not found",
+        ),
+        (
+            wrd_11_ambiguous("date", "text:JJ/MM/AAAA"),
+            "field date is not read back: the text around text:JJ/MM/AAAA fits several places",
+        ),
+        (
+            wrd_11_no_option("access", "choice:Access"),
+            "field access is not read back: no option of choice:Access is checked",
+        ),
+        (
+            wrd_11_several_options("access", "choice:Access"),
+            "field access is not read back: several options of choice:Access are checked",
+        ),
+        (
+            wrd_11_bad_date("date", r#""soon""#, "dd/MM/yyyy"),
+            r#"field date is not read back: "soon" is not a date in the format dd/MM/yyyy; the embedded value is kept"#,
+        ),
+        (
+            wrd_11_untraceable("title", "text:TITRE"),
+            "field title: text:TITRE cannot be found again in the generated document, so a change made to it in Word will not be read back",
+        ),
     ];
 
     let checked: BTreeSet<&str> = cases.iter().map(|(text, _)| text.key()).collect();

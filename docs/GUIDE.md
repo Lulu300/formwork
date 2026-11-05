@@ -50,6 +50,23 @@ Other keys:
 
 A required field with no value stops the conversion and the error names the missing keys. Give the value in the front matter or with `--set key=value`. With `--allow-missing` the conversion goes on and the template text stays in place, with a warning. An optional field without a value is left empty in Word.
 
+### Fields edited in Word
+
+When someone changes a field directly in Word (the title on the cover page, the version next to its label, a date in the header, a checkbox, a document property), converting the DOCX back to Markdown puts the new value into the front matter, with a `WRD-11` warning that names the key, the old value and the new one:
+
+```
+WRD-11: field version was changed in Word: version goes from "1.2" to "1.3"
+```
+
+- A date is read with the format of its field and the `lang` of the document, so `12 juin 2026` gives `2026-06-12`.
+- An author list is split again with the separator it was joined with.
+- A field emptied in Word removes its key from the front matter.
+- When a field shows in several places, the first place that differs wins.
+
+A field is not read back when Formwork cannot find it again: a content control was deleted, the label around a placeholder (`Version : `) was changed too, several boxes of a choice are checked. A warning gives the reason, and the front matter keeps the value it had. The version table is never read back: `history` stays as it is in the front matter. Disabled fields are not read back either.
+
+Fields are read back only from a DOCX that holds the field record Formwork now stores in it. A DOCX made by Formwork 1.0, a plain Word file, or a file saved by LibreOffice or Google Docs (which drop the data Formwork stores in the file) gives the front matter it had, without a warning.
+
 ### Options
 
 Options go under `formwork:` in the front matter. They override the options of the profile.
@@ -335,7 +352,7 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 
 ## Known limitations
 
-- **Field values edited in Word are not read back.** When you convert a DOCX to Markdown, the front matter comes from the data stored in the file when it was generated. If someone changes the title or the version directly on the cover page in Word, the change does not reach the Markdown. Edit the body in Word, and the fields in the front matter.
+- **Field values edited in Word are not read back from a DOCX made by Formwork 1.0**, nor from the version table. See [Fields edited in Word](#fields-edited-in-word).
 - **Templates with no body marker, no table of contents and no `Heading 1` paragraph** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
 - **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.

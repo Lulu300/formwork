@@ -362,7 +362,7 @@ fn is_name(placeholder: &str) -> bool {
 /// The label of a placeholder that is the whole text of its table cell, taken from the
 /// cell above it in the same grid column, as in signature columns. The row above must
 /// hold no placeholder, and that cell must have text and not span the table width.
-fn label_above(
+pub(super) fn label_above(
     root: &Element,
     xml: &str,
     paragraph: &Paragraph,
@@ -373,6 +373,21 @@ fn label_above(
     if collapse(&cell.plain_text(xml)) != placeholder {
         return None;
     }
+    let (label, above) = cell_above(root, xml, at)?;
+    let free = !version_table::cell_texts(above, xml)
+        .iter()
+        .any(|t| PLACEHOLDER.is_match(t));
+    free.then_some(label)
+}
+
+/// The label in the cell above the table cell holding byte `at`, in the same grid column,
+/// with the row of that cell. The cell must have text and not span the table width.
+pub(super) fn cell_above<'a>(
+    root: &'a Element,
+    xml: &str,
+    at: usize,
+) -> Option<(String, &'a Element)> {
+    let cell = root.enclosing("w:tc", at)?;
     let row = root.enclosing("w:tr", at)?;
     let table = root.enclosing("w:tbl", at)?;
     let rows: Vec<&Element> = table.children_named("w:tr").collect();
@@ -394,10 +409,7 @@ fn label_above(
         .unwrap_or_else(|| cells.last().map_or(0, |(span, _)| span.end));
     let (span, above_cell) = cells.into_iter().find(|(span, _)| span.contains(&column))?;
     let text = collapse(&above_cell.plain_text(xml));
-    let free = !version_table::cell_texts(above, xml)
-        .iter()
-        .any(|t| PLACEHOLDER.is_match(t));
-    (!text.is_empty() && free && span.len() < width).then(|| clean_label(&text))
+    (!text.is_empty() && span.len() < width).then(|| (clean_label(&text), above))
 }
 
 /// The cells of a row with the grid columns each one covers (`w:gridBefore`, `w:gridSpan`).
@@ -420,7 +432,7 @@ fn grid_cells<'a>(row: &'a Element, xml: &str) -> Vec<(Range<usize>, &'a Element
 
 /// The label of the text at `at` in paragraph `index`: the end of the same line before it,
 /// else the nearest non-empty cell on its left.
-fn label(paragraphs: &[Paragraph], index: usize, at: usize) -> String {
+pub(super) fn label(paragraphs: &[Paragraph], index: usize, at: usize) -> String {
     let paragraph = &paragraphs[index];
     let before = clean_label(&paragraph.text[..at]);
     if !before.is_empty() {

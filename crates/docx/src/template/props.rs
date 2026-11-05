@@ -219,9 +219,44 @@ fn set_core(package: &mut Package, values: &[(&str, Option<String>)]) -> Result<
     Ok(())
 }
 
+/// The value of a core property (`Title`, `Status`…) or a custom property, as the package
+/// holds it; `None` when it is not set.
+pub(crate) fn property(package: &Package, name: &str) -> Result<Option<String>, Error> {
+    let core = core_entry(name);
+    let rel_type = match core {
+        Some(_) => REL_CORE.to_owned(),
+        None => rel_custom(),
+    };
+    let Some(rel) = package
+        .relationships_of_type("", &rel_type)?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let xml = text_part(package, &rel.target)?;
+    let root = parse(&xml)?;
+    let Some(properties) = root.children.first() else {
+        return Ok(None);
+    };
+    let value = match core {
+        Some((_, element, _)) => properties.child(element),
+        None => properties
+            .children_named("property")
+            .find(|p| p.attr(&xml, "name").as_deref() == Some(name))
+            .and_then(|p| p.children.first()),
+    };
+    Ok(value.map(|v| v.text(&xml)))
+}
+
+/// Relationship type of the custom properties part.
+fn rel_custom() -> String {
+    format!("{REL_BASE}/custom-properties")
+}
+
 /// Sets a custom text property, creating the property or the part if needed.
 fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Error> {
-    let rel_custom = format!("{REL_BASE}/custom-properties");
+    let rel_custom = rel_custom();
     let part = match package.relationships_of_type("", &rel_custom)?.first() {
         Some(rel) => rel.target.clone(),
         None => {
