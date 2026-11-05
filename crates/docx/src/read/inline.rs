@@ -509,7 +509,11 @@ impl Reader<'_> {
         self.walk(link, &mut inner);
         self.link_depth -= 1;
         let anchor = link.attr("w:anchor").map(str::to_owned);
-        let title = link.attr("w:tooltip").map(str::to_owned);
+        // A tooltip is one line of text: line breaks would end the Markdown title.
+        let title = link
+            .attr("w:tooltip")
+            .map(|tip| tip.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|tip| !tip.is_empty());
         self.push_link(url, anchor, title, inner, out);
     }
 
@@ -872,6 +876,9 @@ impl Reader<'_> {
         }
         let note = self.notes.get(&format!("{prefix}{id}"))?.clone();
         self.note_depth += 1;
+        // Links and images of a note use the relationships of its own part.
+        let own_rels = self.note_rels.remove(prefix).unwrap_or_default();
+        let body_rels = std::mem::replace(&mut self.rels, own_rels);
         let saved = (
             std::mem::take(&mut self.fields),
             self.location.take(),
@@ -891,6 +898,8 @@ impl Reader<'_> {
             self.toc_here,
             self.open_code,
         ) = saved;
+        let own_rels = std::mem::replace(&mut self.rels, body_rels);
+        self.note_rels.insert(prefix.to_owned(), own_rels);
         self.note_depth -= 1;
         Some(blocks).filter(|b| !b.is_empty())
     }

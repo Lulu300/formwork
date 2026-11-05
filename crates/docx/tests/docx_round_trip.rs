@@ -143,6 +143,23 @@ fn link_titles_come_back() {
     );
 }
 
+/// A link in a footnote uses the relationships of the footnotes part: it stays a link,
+/// even without source reuse.
+#[test]
+fn a_link_in_a_footnote_reads_back_as_a_link() {
+    let package = profile_package();
+    let markdown = "Text[^1].\n\n[^1]: Note with [f](https://example.com/f \"F\").\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
+        .expect("DOCX → MD");
+    assert_eq!(
+        parse_markdown(&back.value.markdown).value,
+        parse_markdown(markdown).value,
+        "{}",
+        back.value.markdown
+    );
+}
+
 /// An edited list next to an unchanged nested quote: the quote comes back nested, and
 /// no QUO-01 warning says otherwise.
 #[test]
