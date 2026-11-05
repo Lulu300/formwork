@@ -210,6 +210,10 @@ fn english_texts_are_unchanged() {
             hdg_08_unnumbered("heading 4", "heading 3", 4),
             "heading 4 takes the look of heading 3 without number: level 4 of its list is missing or unnumbered",
         ),
+        (
+            htm_01_attribute("td", "class"),
+            "HTML attribute `class` of <td> is not supported; it is dropped",
+        ),
         (htm_01_block(), "An HTML block is written as plain text"),
         (
             htm_01_html(),
@@ -278,6 +282,10 @@ fn english_texts_are_unchanged() {
         (
             inl_04_round_trip("**a**b"),
             "formatting may change when this Markdown is read back: **a**b",
+        ),
+        (
+            inl_09_code(),
+            "Formatting inside <code> is dropped; its text is kept",
         ),
         (
             inl_09_kbd(),
@@ -352,8 +360,12 @@ fn english_texts_are_unchanged() {
             "Unknown alert type `DANGER` becomes a NOTE",
         ),
         (
+            tbl_01_footnote(),
+            "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
+        ),
+        (
             tbl_01_html(),
-            "a table with merged or nested cells, or lists in cells, was kept as HTML",
+            "a table with nested tables or lists in its cells was kept as HTML; those cells keep their text only",
         ),
         (
             tbl_04_no_header(),
@@ -362,6 +374,10 @@ fn english_texts_are_unchanged() {
         (
             tbl_08_extra_cells(3),
             "A row has more cells than the header; the table gets 3 columns",
+        ),
+        (
+            tbl_09_span(),
+            "A cell span overlaps another cell or passes the last row; it is shortened",
         ),
         (
             tpl_01_not_found("placeholder:[Title]", "title"),

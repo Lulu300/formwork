@@ -44,7 +44,9 @@ pub enum Block {
     Toc,
     /// Any other HTML comment, without `<!--` and `-->` ↔ hidden text (HTM-02).
     Comment(String),
-    /// Raw HTML emitted as is: only for Word content GFM cannot express (TBL-01).
+    /// Raw HTML emitted as is: only for content GFM cannot express. A table with merged
+    /// cells, written in Markdown or read from Word, is held in its canonical HTML form
+    /// (TBL-09); a Word table with nested tables or lists in cells too (TBL-01).
     Html(String),
     /// Display math `$$…$$`, LaTeX source (V3).
     Math(String),

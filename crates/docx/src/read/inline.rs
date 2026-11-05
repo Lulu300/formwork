@@ -1014,6 +1014,53 @@ pub(super) fn trim_edges(content: &mut Vec<Inline>) {
 
 // ---- Building nested inlines from flat runs ----
 
+/// Inlines in the form this reader gives back for the runs Formwork writes from them:
+/// formats nested by [`nest`], edge spaces outside formats, the content trimmed. The cells
+/// of an HTML table are stored in this form, so that a table reads back equal (TBL-09).
+pub(crate) fn canonical(inlines: &[Inline]) -> Vec<Inline> {
+    let mut atoms = Vec::new();
+    flatten(inlines, 0, &mut atoms);
+    let mut content = nest(atoms);
+    trim_edges(&mut content);
+    content
+}
+
+/// Turns inlines into atoms with the formats that apply to them, as runs give them.
+/// Code, links, pictures, comments and notes carry no format, as the reader reads them.
+fn flatten(inlines: &[Inline], fmt: u8, out: &mut Vec<Atom>) {
+    for inline in inlines {
+        let atom = |fmt, leaf| Atom { fmt, leaf };
+        match inline {
+            Inline::Emphasis(content) => flatten(content, fmt | ITALIC, out),
+            Inline::Strong(content) => flatten(content, fmt | BOLD, out),
+            Inline::Strikethrough(content) => flatten(content, fmt | STRIKE, out),
+            Inline::Underline(content) => flatten(content, fmt | UNDERLINE, out),
+            Inline::Subscript(content) => flatten(content, fmt | SUBSCRIPT, out),
+            Inline::Superscript(content) => flatten(content, fmt | SUPERSCRIPT, out),
+            Inline::Text(text) => out.push(atom(fmt, Leaf::Text(text.clone()))),
+            Inline::Code(code) => out.push(atom(0, Leaf::Code(code.clone()))),
+            Inline::LineBreak => out.push(atom(fmt, Leaf::Inline(Inline::LineBreak))),
+            Inline::Link {
+                url,
+                title,
+                content,
+            } => {
+                let mut inner = Vec::new();
+                flatten(content, fmt, &mut inner);
+                let link = Inline::Link {
+                    url: url.clone(),
+                    title: title.clone(),
+                    content: nest(inner),
+                };
+                out.push(atom(0, Leaf::Inline(link)));
+            }
+            Inline::Image { .. } | Inline::Comment(_) | Inline::Footnote(_) | Inline::Math(_) => {
+                out.push(atom(0, Leaf::Inline(inline.clone())));
+            }
+        }
+    }
+}
+
 /// Rebuilds nesting from flat formatted atoms: the longest span of one format
 /// becomes the outer element, then the rest is nested inside and around it (INL-01).
 fn nest(mut atoms: Vec<Atom>) -> Vec<Inline> {

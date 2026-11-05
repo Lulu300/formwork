@@ -266,6 +266,10 @@ catalog! {
         en: "{name} takes the look of {model} without number: level {level} of its list is missing or unnumbered",
         fr: "{name} prend l’apparence de {model} sans numéro : le niveau {level} de sa liste manque ou n’est pas numéroté",
     }
+    htm_01_attribute(tag, attribute) "HTM-01.attribute" {
+        en: "HTML attribute `{attribute}` of <{tag}> is not supported; it is dropped",
+        fr: "L’attribut HTML `{attribute}` de <{tag}> n’est pas pris en charge ; il est supprimé",
+    }
     htm_01_block() "HTM-01.block" {
         en: "An HTML block is written as plain text",
         fr: "Un bloc HTML est écrit en texte simple",
@@ -337,6 +341,10 @@ catalog! {
     inl_04_round_trip(markdown) "INL-04.round-trip" {
         en: "formatting may change when this Markdown is read back: {markdown}",
         fr: "La mise en forme peut changer à la relecture de ce Markdown : {markdown}",
+    }
+    inl_09_code() "INL-09.code" {
+        en: "Formatting inside <code> is dropped; its text is kept",
+        fr: "La mise en forme dans <code> est supprimée ; son texte est gardé",
     }
     inl_09_kbd() "INL-09.kbd" {
         en: "Formatting inside <kbd> is dropped; its text is kept",
@@ -418,9 +426,13 @@ catalog! {
         en: "Unknown alert type `{name}` becomes a NOTE",
         fr: "Le type d’alerte inconnu `{name}` devient NOTE",
     }
+    tbl_01_footnote() "TBL-01.footnote" {
+        en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
+        fr: "Une note de bas de page dans un tableau gardé en HTML est supprimée : un tableau HTML ne peut pas contenir de notes",
+    }
     tbl_01_html() "TBL-01.html" {
-        en: "a table with merged or nested cells, or lists in cells, was kept as HTML",
-        fr: "Un tableau avec des cellules fusionnées ou imbriquées, ou des listes dans ses cellules, a été gardé en HTML",
+        en: "a table with nested tables or lists in its cells was kept as HTML; those cells keep their text only",
+        fr: "Un tableau avec des tableaux imbriqués ou des listes dans ses cellules a été gardé en HTML ; ces cellules ne gardent que leur texte",
     }
     tbl_04_no_header() "TBL-04.no-header" {
         en: "a table without a header row uses its first row as header",
@@ -429,6 +441,10 @@ catalog! {
     tbl_08_extra_cells(columns) "TBL-08.extra-cells" {
         en: "A row has more cells than the header; the table gets {columns} columns",
         fr: "Une ligne a plus de cellules que l’en-tête ; le tableau aura {columns} colonnes",
+    }
+    tbl_09_span() "TBL-09.span" {
+        en: "A cell span overlaps another cell or passes the last row; it is shortened",
+        fr: "Une fusion de cellules chevauche une autre cellule ou dépasse la dernière ligne ; elle est raccourcie",
     }
     tpl_01_not_found(target, key) "TPL-01.not-found" {
         en: "{target} not found in the template; field {key} not filled",

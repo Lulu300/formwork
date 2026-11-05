@@ -831,30 +831,65 @@ fn tbl_04_first_row_becomes_the_header() {
 }
 
 #[test]
-fn tbl_01_merged_nested_and_list_cells_become_html() {
+fn tbl_09_merged_cells_become_an_html_table_without_warning() {
     let merged = format!(
         r#"<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>{}</w:tc></w:tr>"#,
         p(&r("wide &amp; merged"))
     );
     let out = read(&table(&[row(&["a", "b"], true), merged]));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let [Block::Html(html)] = out.value.as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        html,
+        "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td colspan=\"2\">wide &amp; merged</td></tr>\n</table>"
+    );
+}
+
+#[test]
+fn tbl_09_vertical_merges_become_row_spans() {
+    let cell = |merge: &str, text: &str| {
+        format!(r#"<w:tc><w:tcPr>{merge}</w:tcPr>{}</w:tc>"#, p(&r(text)))
+    };
+    let rows = [
+        format!(
+            "<w:tr>{}{}</w:tr>",
+            cell(r#"<w:vMerge w:val="restart"/>"#, "tall"),
+            cell("", "b")
+        ),
+        format!("<w:tr>{}{}</w:tr>", cell("<w:vMerge/>", ""), cell("", "c")),
+        // Text left in a continued cell joins the merged cell.
+        format!(
+            "<w:tr>{}{}</w:tr>",
+            cell(r#"<w:vMerge w:val="continue"/>"#, "more"),
+            cell("", "d")
+        ),
+    ];
+    let out = read(&table(&rows));
+    let [Block::Html(html)] = out.value.as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        html,
+        "<table>\n<tr><td rowspan=\"3\">tall<br>more</td><td>b</td></tr>\n<tr><td>c</td></tr>\n<tr><td>d</td></tr>\n</table>"
+    );
+}
+
+#[test]
+fn tbl_01_nested_tables_and_lists_keep_their_text_in_html() {
+    let nested = format!("<w:tr><w:tc>{}</w:tc></w:tr>", table(&[row(&["x"], false)]));
+    let out = read(&table(&[nested]));
     assert_eq!(
         out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
         ["TBL-01"]
     );
-    let [Block::Html(html)] = out.value.as_slice() else {
-        panic!()
-    };
-    assert!(
-        html.contains("<th>a</th>") && html.contains("<td colspan=\"2\">wide &amp; merged</td>")
-    );
-
-    let nested = format!("<w:tr><w:tc>{}</w:tc></w:tr>", table(&[row(&["x"], false)]));
-    assert!(matches!(&read(&table(&[nested])).value[0], Block::Html(_)));
+    assert!(matches!(&out.value[0], Block::Html(html) if html.contains("<td>x</td>")));
 
     let with_list = format!("<w:tr><w:tc>{}</w:tc></w:tr>", li(4, 0, "item"));
     assert!(matches!(
         &read(&table(&[with_list])).value[0],
-        Block::Html(_)
+        Block::Html(html) if html.contains("<td>item</td>")
     ));
 }
 
