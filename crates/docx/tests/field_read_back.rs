@@ -1,0 +1,134 @@
+//! Field values edited in Word and read back into the front matter (WRD-11), with the
+//! built-in default profile, whose fields are content controls.
+
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
+
+use formwork_core::profile::ProfileStore;
+use formwork_core::{ProfilePackage, Warning};
+use formwork_docx::{docx_to_markdown, markdown_to_docx};
+
+const MARKDOWN: &str = r#"---
+title: Rapport
+author:
+  - Jean Dupont
+  - Marie Martin
+date: 2026-10-20
+version: "1.2"
+status: Draft
+---
+
+Text.
+"#;
+
+fn default_profile() -> ProfilePackage {
+    let none = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-profiles");
+    ProfileStore::new(none)
+        .load("default")
+        .expect("built-in default")
+}
+
+/// `docx` with `old` replaced by `new` once in each listed part, as if typed in Word.
+fn edited(docx: &[u8], edits: &[(&str, &str, &str)]) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(docx)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let name = file.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        file.read_to_end(&mut data).unwrap();
+        for (part, old, new) in edits.iter().filter(|(part, ..)| *part == name) {
+            let text = String::from_utf8(data).unwrap();
+            assert!(text.contains(old), "{old} not in {part}");
+            data = text.replacen(old, new, 1).into_bytes();
+        }
+        out.start_file(name.as_str(), zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// The Markdown back from `docx`, and its WRD-11 warnings.
+fn back(docx: &[u8], package: &ProfilePackage) -> (String, Vec<Warning>) {
+    let output = docx_to_markdown(docx, &package.profile, Path::new("back.md")).unwrap();
+    let warnings = output
+        .warnings
+        .into_iter()
+        .filter(|w| w.id == "WRD-11")
+        .collect();
+    (output.value.markdown, warnings)
+}
+
+#[test]
+fn wrd_11_content_controls_edited_in_word_go_to_the_front_matter() {
+    let package = default_profile();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false).unwrap();
+    let (unedited, warnings) = back(&docx.value, &package);
+    assert_eq!(
+        unedited, MARKDOWN,
+        "an unedited document reads back as written"
+    );
+    assert_eq!(warnings, []);
+
+    let main = "word/document.xml";
+    let docx = edited(
+        &docx.value,
+        &[
+            // The cover title differs; the header still shows the old one.
+            (main, ">Rapport<", ">Rapport final<"),
+            (
+                main,
+                ">Jean Dupont, Marie Martin<",
+                ">Jean Dupont, Paul Durand<",
+            ),
+            (main, ">20/10/2026<", ">12/06/2026<"),
+            (main, ">1.2<", ">1.3<"),
+            (main, ">Draft<", "><"),
+        ],
+    );
+    let (markdown, warnings) = back(&docx, &package);
+    let expected = MARKDOWN
+        .replace("title: Rapport\n", "title: Rapport final\n")
+        .replace("Marie Martin", "Paul Durand")
+        .replace("2026-10-20", "2026-06-12")
+        .replace("\"1.2\"", "\"1.3\"")
+        .replace("status: Draft\n", "");
+    assert_eq!(markdown, expected);
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(
+        keys,
+        [
+            "WRD-11.changed",
+            "WRD-11.changed",
+            "WRD-11.changed",
+            "WRD-11.changed",
+            "WRD-11.emptied"
+        ]
+    );
+    assert_eq!(
+        warnings[1].message,
+        r#"field author was changed in Word: author goes from "Jean Dupont, Marie Martin" to "Jean Dupont, Paul Durand""#
+    );
+}
+
+#[test]
+fn wrd_11_a_deleted_control_is_not_read_back() {
+    let package = default_profile();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false).unwrap();
+    let docx = edited(
+        &docx.value,
+        &[(
+            "word/document.xml",
+            r#"<w:alias w:val="status"/><w:tag w:val="status"/>"#,
+            r#"<w:alias w:val="gone"/><w:tag w:val="gone"/>"#,
+        )],
+    );
+    let (markdown, warnings) = back(&docx, &package);
+    assert_eq!(markdown, MARKDOWN);
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(
+        warnings[0].message,
+        "field status is not read back: cc:status was not found"
+    );
+}
