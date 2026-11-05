@@ -305,6 +305,19 @@ fn inl_11_underline_sub_sup_kept_and_colors_warned_once() {
     );
 }
 
+#[test]
+fn inl_11_formatting_on_marks_without_text_is_not_warned() {
+    // Word gives comment reference marks direct formatting; they hold no text.
+    let mark = r#"<w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="Arial"/></w:rPr><w:commentReference w:id="1"/></w:r>"#;
+    let body = p(&format!(
+        r#"<w:commentRangeStart w:id="1"/>{}<w:commentRangeEnd w:id="1"/>{mark}"#,
+        r("text")
+    ));
+    let out = read(&body);
+    assert_eq!(emit_markdown(&out.value).value, "text\n");
+    assert!(out.warnings.is_empty());
+}
+
 // ---- Text ----
 
 #[test]

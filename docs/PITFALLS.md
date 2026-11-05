@@ -17,7 +17,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | INL-08 | ← | Word has no "inline code". | Only `Code Char` becomes code. Fallback heuristic: a run fully in a monospace font. |
 | INL-09 | ⇄ | Bold or italic inside inline code. | Drop the formatting, keep the text. → Inside `<kbd>`, or `<code>` in an HTML table cell, with a warning. |
 | INL-10 | ⇄ | Formatting inside link text. | Keep it: `[**x**](url)`. |
-| INL-11 | ← | Underline, sub and superscript have no Markdown syntax. | Emit `<u>`, `<sub>`, `<sup>`. Drop colors, highlight, font and size (warning). |
+| INL-11 | ← | Underline, sub and superscript have no Markdown syntax. | Emit `<u>`, `<sub>`, `<sup>`. Drop colors, highlight, font and size (warning). Marks without text, such as comment and note references, raise no warning. |
 | INL-12 | → | GFM accepts `~x~` and `~~x~~`. | Read both. Emit `~~`. |
 
 ## TXT · Text and escaping
