@@ -40,6 +40,7 @@
   "convert.busy": "Converting…",
   "convert.done": "Saved to {path}",
   "convert.images": "Images saved: {count}",
+  "convert.review": "Review file: {path}",
   "convert.inputUpdated": "The values were saved to {name}.",
   "convert.open": "Open",
   "convert.reveal": "Show in folder",

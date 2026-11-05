@@ -180,6 +180,13 @@ pub fn plain_docx() -> Vec<u8> {
     docx::minimal_docx("<w:p><w:r><w:t>Plain text.</w:t></w:r></w:p>")
 }
 
+/// A Word file with one tracked insertion, so that its conversion gives a review file.
+pub fn reviewed_docx() -> Vec<u8> {
+    docx::minimal_docx(
+        r#"<w:p><w:r><w:t xml:space="preserve">Plain </w:t></w:r><w:ins w:id="1" w:author="Marie Martin" w:date="2026-10-20T08:00:00Z"><w:r><w:t>added</w:t></w:r></w:ins></w:p>"#,
+    )
+}
+
 /// The synthetic 1×1 PNG of the `IMG-02` fixture.
 pub fn pixel_png() -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

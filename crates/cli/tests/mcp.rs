@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
-use common::{Home, template};
+use common::{Home, reviewed_docx, template};
 use formwork_core::FrontMatter;
 use formwork_core::front_matter::HistoryEntry;
 use formwork_core::profile::{FirstH1, Options, PdfEngine, ThematicBreak};
@@ -113,6 +113,18 @@ async fn lists_the_tools_with_schemas() {
 }
 
 #[tokio::test]
+async fn convert_docx_returns_the_review_file() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("report.docx", reviewed_docx());
+
+    let md = ok(&client, "convert_docx", json!({ "path": path(&input) })).await;
+    let review = home.work().join("report.review.md");
+    assert_eq!(md["review"], path(&review));
+    assert!(review.is_file());
+}
+
+#[tokio::test]
 async fn converts_markdown_then_docx() {
     let home = Home::new();
     let client = connect(&home).await;
@@ -134,6 +146,7 @@ async fn converts_markdown_then_docx() {
     .await;
     assert_eq!(md["output"], path(&back));
     assert_eq!(md["images"], json!([]));
+    assert_eq!(md["review"], Value::Null);
     assert!(std::fs::read_to_string(&back).unwrap().contains("Body"));
 }
 

@@ -172,6 +172,8 @@ The command prints the path of the file it wrote. Images found in a DOCX go to a
 
 **Round trip.** A DOCX made by Formwork gives back your Markdown. Each block left unchanged in Word (a heading, a paragraph, or a whole list, table or quote) comes back exactly as you wrote it: line wrapping, `*` bullets, nested quotes and remote images included. Moving a block, or adding or deleting others, does not count as a change. A block you changed or added in Word is written in canonical Markdown (`-` bullets, `**bold**`, one line per paragraph). A Word file not made by Formwork gives canonical Markdown throughout.
 
+**Review file.** When the DOCX has comments or tracked changes, the command also writes `<name>.review.md` next to the Markdown and prints its path. It lists each comment with its author, date, the text it is anchored to and its replies (`(resolved)` when closed), then each tracked change (insert, delete, move, format). The changes are already accepted in the Markdown; the comments are not written into it, and the next Markdown to DOCX conversion does not recreate them. An existing review file is replaced only with `--force`. A DOCX with neither gives no review file, and an older one is left alone.
+
 ### check
 
 Lints a Markdown file against the known conversion traps. Nothing is written.

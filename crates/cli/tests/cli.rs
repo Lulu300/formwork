@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use common::{Home, template};
+use common::{Home, reviewed_docx, template};
 use formwork_docx::parse_markdown;
 use serde_json::Value;
 
@@ -151,6 +151,22 @@ fn a_request_that_cannot_run_exits_with_1() {
         run.json()["error"],
         "spec.md is already Markdown; it converts to a Word document"
     );
+}
+
+#[test]
+fn docx_to_markdown_prints_and_reports_the_review_file() {
+    let home = Home::new();
+    home.write("report.docx", reviewed_docx());
+    let review = home.work().join("report.review.md");
+
+    let run = formwork(&home, &["convert", "report.docx"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
+    assert!(run.stdout.contains("report.review.md"), "{}", run.stdout);
+    assert!(review.is_file());
+
+    let json = formwork(&home, &["convert", "report.docx", "--force", "--json"]);
+    assert_eq!(json.json()["value"]["review"], "report.review.md");
 }
 
 #[test]

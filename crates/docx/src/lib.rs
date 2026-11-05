@@ -8,6 +8,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
 
 pub use crate::emit::emit as emit_markdown;
 pub use crate::markdown::{check, parse as parse_markdown};
+pub use crate::read::Review;
 // Public for the default profile generator test, which compares the generated styles.
 pub use crate::write::default_styles;
 
@@ -28,6 +29,9 @@ pub struct MarkdownFiles {
     pub markdown: String,
     /// Images to write, excluding identical files and unchanged originals already on disk (SPEC §9).
     pub images: Vec<ImageFile>,
+    /// The comments and tracked changes of the DOCX, for `<name>.review.md` (SPEC §6.4).
+    /// `None` when it has neither.
+    pub review: Option<Review>,
 }
 
 /// An image extracted from a DOCX.
@@ -122,6 +126,7 @@ pub fn docx_to_markdown(
         value: MarkdownFiles {
             markdown,
             images: placer.into_files(),
+            review: read::read_review(&package)?,
         },
         warnings,
     })

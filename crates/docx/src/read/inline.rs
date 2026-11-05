@@ -707,9 +707,6 @@ impl Reader<'_> {
                         );
                     }
                 }
-                "w:commentReference" => {
-                    self.warn_once(message::wrd_02_comments());
-                }
                 "w:drawing" | "w:pict" | "w:object" | "mc:AlternateContent" => {
                     flush(self, &mut text);
                     self.drawing_like(child, out);

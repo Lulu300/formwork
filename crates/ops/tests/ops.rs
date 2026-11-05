@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use common::{
-    CORP, Home, pixel_png, plain_docx, template, template_with_first_heading,
+    CORP, Home, pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
     template_without_styles,
 };
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
@@ -193,6 +193,58 @@ fn docx_to_markdown_writes_images_and_never_replaces_a_different_one() {
     back.force = true;
     assert!(converted(&home, &back).value.images.is_empty());
     assert_eq!(fs::read(&image).unwrap(), b"edited on disk");
+}
+
+#[test]
+fn comments_and_tracked_changes_give_a_review_file_next_to_the_markdown() {
+    let home = Home::new();
+    let plain = home.write("plain.docx", plain_docx());
+    let out = converted(&home, &request(&plain));
+    assert_eq!(out.value.review, None);
+    assert!(!home.work().join("plain.review.md").exists());
+
+    let input = home.write("report.docx", reviewed_docx());
+    let mut to = request(&input);
+    to.output = Some(home.work().join("out/notes.md"));
+    let out = converted(&home, &to);
+    let review = home.work().join("out/notes.review.md");
+    assert_eq!(out.value.review, Some(review.clone()));
+    assert!(!ids(&out).contains(&"WRD-01"));
+    let text = fs::read_to_string(&review).unwrap();
+    assert!(text.starts_with("---\nsource: report.docx\nextracted: 20"));
+    assert!(text.contains("| 1 | insert | Marie Martin | 2026-10-20 | \"added\" |"));
+    // The Markdown body is the accepted text.
+    assert!(
+        fs::read_to_string(home.work().join("out/notes.md"))
+            .unwrap()
+            .contains("Plain added")
+    );
+}
+
+#[test]
+fn an_existing_review_file_is_replaced_only_with_force_and_nothing_is_written_before() {
+    let home = Home::new();
+    let input = home.write("report.docx", reviewed_docx());
+    let review = home.write("report.review.md", "keep me");
+
+    already_exists(convert(&home.store(), &request(&input)), &review);
+    assert_eq!(fs::read(&review).unwrap(), b"keep me");
+    assert!(!home.work().join("report.md").exists());
+
+    let mut forced = request(&input);
+    forced.force = true;
+    converted(&home, &forced);
+    assert_ne!(fs::read(&review).unwrap(), b"keep me");
+}
+
+#[test]
+fn an_older_review_file_is_left_alone_when_the_docx_has_no_review() {
+    let home = Home::new();
+    let input = home.write("report.docx", plain_docx());
+    let review = home.write("report.review.md", "old");
+    let out = converted(&home, &request(&input));
+    assert_eq!(out.value.review, None);
+    assert_eq!(fs::read(&review).unwrap(), b"old");
 }
 
 #[test]
