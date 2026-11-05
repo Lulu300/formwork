@@ -1094,7 +1094,7 @@ fn wrd_01_tracked_changes_are_resolved() {
 }
 
 #[test]
-fn wrd_02_comments_are_removed_with_one_warning() {
+fn wrd_02_comments_are_removed_without_a_warning() {
     let anchored = |id: u32| {
         p(&format!(
             r#"<w:commentRangeStart w:id="{id}"/>{}<w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r>"#,
@@ -1103,10 +1103,8 @@ fn wrd_02_comments_are_removed_with_one_warning() {
     };
     let out = read(&[anchored(1), anchored(2)].concat());
     assert_eq!(emit_markdown(&out.value).value, "text\n\ntext\n");
-    assert_eq!(
-        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
-        ["WRD-02"]
-    );
+    // The review file records them (SPEC §6.4).
+    assert!(out.warnings.is_empty());
 }
 
 #[test]

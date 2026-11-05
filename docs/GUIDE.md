@@ -153,6 +153,8 @@ formwork convert report.docx -o report.md
 
 The command prints the path of the file it wrote. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
 
+**Review file.** When the DOCX has comments or tracked changes, the command also writes `<name>.review.md` next to the Markdown and prints its path. It lists each comment with its author, date, the text it is anchored to and its replies (`(resolved)` when closed), then each tracked change (insert, delete, move, format). The changes are already accepted in the Markdown; the comments are not written into it, and the next Markdown to DOCX conversion does not recreate them. An existing review file is replaced only with `--force`. A DOCX with neither gives no review file, and an older one is left alone.
+
 ### check
 
 Lints a Markdown file against the known conversion traps. Nothing is written.

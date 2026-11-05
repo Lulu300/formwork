@@ -19,16 +19,21 @@ use crate::write::{CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
 
 mod images;
 mod inline;
+mod review;
 mod styles;
 mod table;
 mod xml;
 
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod tests;
 
 pub use images::ImagePlacer;
 use inline::Field;
 pub(crate) use inline::{canonical as canonical_inlines, on_off};
+pub use review::Review;
+pub(crate) use review::read as read_review;
 pub(crate) use styles::Styles;
 use styles::{Numbering, Role};
 use xml::Node;
@@ -655,7 +660,7 @@ fn flat_text(inlines: &[Inline]) -> String {
 }
 
 /// The visible text of a node, with insertions kept and deletions dropped (WRD-01).
-fn plain_text(node: &Node) -> String {
+pub(super) fn plain_text(node: &Node) -> String {
     let mut text = String::new();
     for child in node.elements() {
         match child.name.as_str() {

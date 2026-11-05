@@ -43,6 +43,9 @@ pub struct Converted {
     /// Images written next to the Markdown output (DOCX → MD), in document order.
     /// Images already on disk with the same content are not rewritten and not listed.
     pub images: Vec<PathBuf>,
+    /// The review file with the comments and tracked changes of the DOCX (DOCX → MD, SPEC §6.4).
+    /// `None` when the DOCX has neither.
+    pub review: Option<PathBuf>,
     /// Id of the profile used.
     pub profile: String,
     /// The input front matter was rewritten with the explicit values (`write_back`).
@@ -61,6 +64,10 @@ pub struct Converted {
 ///   `force` is set. An output that is the input file fails with [`Error::Usage`], even
 ///   with `force`. Images are never replaced (SPEC §9): an image whose name is taken by a
 ///   different file gets a new name. Nothing is written when a conversion fails.
+/// - **Review file.** A DOCX with comments or tracked changes also gives
+///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). It follows the same
+///   overwrite rule, checked before anything is written. Without comments or changes no
+///   review file is made and an older one is left alone.
 pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
     match target_format(request)? {
         Format::Docx => markdown_to_docx(store, request),
@@ -184,6 +191,7 @@ fn markdown_to_docx(
         value: Converted {
             output: job.output,
             images: Vec::new(),
+            review: None,
             profile: job.package.profile.id,
             input_updated,
         },
@@ -205,6 +213,19 @@ fn docx_to_markdown(
 
     let files = formwork_docx::docx_to_markdown(&docx, &package.profile, &output)?;
     warnings.extend(files.warnings);
+    let review = files.value.review.as_ref().map(|review| {
+        let source = request
+            .input
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        (
+            output.with_extension("review.md"),
+            review.render(&source, &local_time()),
+        )
+    });
+    if let Some((path, _)) = &review {
+        ensure_absent(path, request.force)?;
+    }
     let folder = folder_of(&output);
     // The placer already reused identical files and renamed taken names (SPEC §9).
     let mut images = Vec::new();
@@ -214,15 +235,24 @@ fn docx_to_markdown(
         images.push(path);
     }
     write(&output, files.value.markdown.as_bytes())?;
+    if let Some((path, text)) = &review {
+        write(path, text.as_bytes())?;
+    }
     Ok(Output {
         value: Converted {
             output,
             images,
+            review: review.map(|(path, _)| path),
             profile: package.profile.id,
             input_updated: false,
         },
         warnings,
     })
+}
+
+/// The local time to the second, without offset, as the review file states it.
+fn local_time() -> String {
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
 /// Checks that `output` may be written: never the input file, whatever `force` says

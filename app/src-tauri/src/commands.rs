@@ -91,6 +91,7 @@ impl OpenablePaths {
     /// Replaces the openable files with the input and the outputs of a conversion.
     fn remember(&self, input: PathBuf, converted: &Converted) {
         let mut paths = vec![input, converted.output.clone()];
+        paths.extend(converted.review.iter().cloned());
         paths.extend(converted.images.iter().cloned());
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
     }
@@ -212,11 +213,17 @@ mod tests {
         let converted = |output: &str| Converted {
             output: output.into(),
             images: vec!["/work/img/one.png".into()],
+            review: Some("/work/a.review.md".into()),
             profile: "default".into(),
             input_updated: false,
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
-        for path in ["/work/a.md", "/work/a.docx", "/work/img/one.png"] {
+        for path in [
+            "/work/a.md",
+            "/work/a.docx",
+            "/work/a.review.md",
+            "/work/img/one.png",
+        ] {
             assert!(openable.check(Path::new(path)).is_ok(), "{path}");
         }
         assert!(openable.check(Path::new("/etc/passwd")).is_err());

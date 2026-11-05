@@ -522,10 +522,6 @@ catalog! {
         en: "a symbol character without a Unicode equivalent was dropped",
         fr: "Un caractère de symbole sans équivalent Unicode a été supprimé",
     }
-    wrd_02_comments() "WRD-02.comments" {
-        en: "comments were removed",
-        fr: "Les commentaires ont été retirés",
-    }
     wrd_03_text_box() "WRD-03.text-box" {
         en: "text box content was moved into the text as paragraphs",
         fr: "Le contenu des zones de texte a été déplacé dans le texte, en paragraphes",

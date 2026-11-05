@@ -164,7 +164,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Convert a DOCX file to Markdown. Returns the Markdown path, the image paths and the warnings."
+        description = "Convert a DOCX file to Markdown. Returns the Markdown path, the image paths, the review file path when the DOCX has comments or tracked changes, and the warnings."
     )]
     fn convert_docx(
         &self,
