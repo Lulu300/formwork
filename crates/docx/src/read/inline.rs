@@ -639,7 +639,7 @@ impl Reader<'_> {
             // Word formats marks without text too (comment and note references): nothing is lost there.
             if run
                 .elements()
-                .any(|c| c.name == "w:t" && !c.text().trim().is_empty())
+                .any(|c| c.name == "w:sym" || (c.name == "w:t" && !c.text().trim().is_empty()))
             {
                 self.warn_dropped(rpr);
             }
