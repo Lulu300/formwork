@@ -180,9 +180,9 @@ catalog! {
         en: "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",
         fr: "Formwork n’a pas le droit de piloter Microsoft Word ; autorisez l’application qui le lance (Terminal, Formwork…) dans Réglages Système › Confidentialité et sécurité › Automatisation",
     }
-    pdf_word_folder(path, error) "pdf.word-folder" {
-        en: "Formwork cannot write in the folder of Microsoft Word {path} ({error}); allow the app that runs it to access data from other apps when macOS asks, or give it Full Disk Access in System Settings › Privacy & Security",
-        fr: "Formwork ne peut pas écrire dans le dossier de Microsoft Word {path} ({error}) ; autorisez l’application qui le lance à accéder aux données d’autres apps quand macOS le demande, ou donnez-lui l’accès complet au disque dans Réglages Système › Confidentialité et sécurité",
+    pdf_word_timeout(seconds, folder) "pdf.word-timeout" {
+        en: "Word did not finish the PDF within {seconds} s and was stopped; it may be waiting for access to {folder}: grant it in Word, then try again",
+        fr: "Word n’a pas terminé le PDF en {seconds} s et a été arrêté ; il attend peut-être l’accès à {folder} : accordez-le dans Word, puis réessayez",
     }
     pdf_timeout(engine, seconds) "pdf.timeout" {
         en: "{engine} did not finish the PDF within {seconds} s and was stopped",

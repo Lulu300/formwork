@@ -1533,6 +1533,7 @@ dependencies = [
 name = "formwork-core"
 version = "1.0.0"
 dependencies = [
+ "directories",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -1569,7 +1570,6 @@ name = "formwork-ops"
 version = "1.0.0"
 dependencies = [
  "chrono",
- "directories",
  "formwork-core",
  "formwork-docx",
  "indexmap 2.14.2",

@@ -129,8 +129,8 @@ fn english_texts_are_unchanged() {
             "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",
         ),
         (
-            pdf_word_folder("/w/tmp", "denied"),
-            "Formwork cannot write in the folder of Microsoft Word /w/tmp (denied); allow the app that runs it to access data from other apps when macOS asks, or give it Full Disk Access in System Settings › Privacy & Security",
+            pdf_word_timeout(120, "/u/Formwork/word-export"),
+            "Word did not finish the PDF within 120 s and was stopped; it may be waiting for access to /u/Formwork/word-export: grant it in Word, then try again",
         ),
         (
             pdf_timeout("LibreOffice", 120),
