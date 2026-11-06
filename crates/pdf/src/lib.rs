@@ -36,8 +36,8 @@ impl fmt::Display for Engine {
 }
 
 impl Engine {
-    /// The engine in file names: `word` or `libreoffice`.
-    fn id(self) -> &'static str {
+    /// The engine in file names and results: `word` or `libreoffice`.
+    pub fn id(self) -> &'static str {
         match self {
             Engine::Word => "word",
             Engine::LibreOffice => "libreoffice",

@@ -24,6 +24,9 @@ tokio.workspace = true
 # Tests compare Markdown through the document model.
 formwork-docx.workspace = true
 formwork-core.workspace = true
+formwork-pdf.workspace = true
+lopdf.workspace = true
+regex.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-child-process"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros"] }

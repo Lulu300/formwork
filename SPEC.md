@@ -398,7 +398,7 @@ formwork profile export <id> [-o <file>] [--force]
 formwork mcp                                  # start MCP server on stdio
 ```
 
-- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). With several outputs, `-o` names the DOCX, and the PDF takes the same name with `.pdf`.
+- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). `-o` names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, the extension of `-o` must match the file it names (`.docx`, `.md` or `.pdf`), else the command fails before writing anything.
 - **Profile names.** `profile new` takes the name from `--name`, else from the template file name. Replacing the built-in `default` without `--name` keeps the name `Default` (V2).
 - **Templates without styles** (no `styles.xml` part) get a styles part made of the Formwork defaults, at `profile new` and at conversion, with a warning (V2). In V1 the conversion failed.
 - `profile remove <id>` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed (V2).
@@ -407,6 +407,7 @@ formwork mcp                                  # start MCP server on stdio
 - Existing output files require `--force`; the error says so. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
 - `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
 - DOCX → MD also writes `<name>.review.md` when the DOCX has comments or tracked changes (§6.4).
+- **PDF result (V2).** The plain output lists each path, and the PDF line ends with its engine, e.g. `report.pdf (libreoffice)`. In JSON, the `convert` value keeps `output` (the DOCX or Markdown file; the PDF when only a PDF is asked for) and gains `pdf` (its path) and `pdf_engine` (`word` or `libreoffice`) only when a PDF is written, so results without PDF are unchanged. `--force` and the existing-file check apply to every output and are checked before anything is written; the PDF is exported first, so a failed export writes nothing.
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
 - **Profile store.** Installed profiles live in `$FORMWORK_HOME/profiles` when `FORMWORK_HOME` is set, else in `profiles/` of the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). `profile new` and `profile import` refuse to replace an installed profile with the same id unless `--force` is set. The built-in `default` can always be overridden.
@@ -419,8 +420,8 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `convert_markdown` | `path`, `profile?`, `values?`, `output?`, `allow_missing?`, `force?` | MD → DOCX of a `.md` file; returns `output`, `profile` + warnings (PDF comes in V2). `values` are embedded in the DOCX, not written to the Markdown |
-| `convert_docx` | `path`, `profile?`, `output?`, `force?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile` + warnings |
+| `convert_markdown` | `path`, `profile?`, `values?`, `output?`, `allow_missing?`, `force?`, `formats?`, `pdf_engine?` | MD → DOCX of a `.md` file; returns `output`, `profile` + warnings (V2: also `pdf` and `pdf_engine`). `values` are embedded in the DOCX, not written to the Markdown |
+| `convert_docx` | `path`, `profile?`, `output?`, `force?`, `formats?`, `pdf_engine?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile` + warnings |
 | `check_markdown` | `path` or `markdown` | Lint a file or string, returns warnings |
 | `list_profiles` / `get_profile` | `id` | Profiles and their fields (target, required, disabled, format…) |
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
@@ -429,8 +430,8 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 | `remove_profile` (V2) | `id` | Same as CLI `profile remove` |
 
 V2 changes to the V1 tools:
-- `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?`, and returns every output written.
-- `convert_docx` takes `formats?` (`["md"]` by default, or `["pdf"]`), and returns the `review` file when one is written.
+- `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?` (`auto`, `word`, `libreoffice`), and returns every output written: `output` (the DOCX, or the PDF when only a PDF is asked for) and, with a PDF, `pdf` and `pdf_engine`.
+- `convert_docx` takes `formats?` (`["md"]` by default, or `["pdf"]`, or `["md", "pdf"]`) and `pdf_engine?`, and returns the same fields, with the `images` and the `review` file when one is written.
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 

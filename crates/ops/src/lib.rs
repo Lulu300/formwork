@@ -15,7 +15,7 @@ pub use convert::{ConvertRequest, Converted, convert, output_path};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use formwork_core::home::HOME_VARIABLE;
 pub use formwork_core::message::{self, Language};
-pub use formwork_core::profile::{DEFAULT_PROFILE_ID, ProfileStore};
+pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 pub use formwork_core::slug::slug;
 pub use formwork_core::warning::Location;
 pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
@@ -32,6 +32,8 @@ pub enum Format {
     Docx,
     /// Markdown (`.md`).
     Md,
+    /// PDF, exported from a Word document (SPEC §11). Only an output format.
+    Pdf,
 }
 
 /// The user's profile store: `profiles/` in the Formwork folder

@@ -216,6 +216,8 @@ mod tests {
             review: Some("/work/a.review.md".into()),
             profile: "default".into(),
             input_updated: false,
+            pdf: None,
+            pdf_engine: None,
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
         for path in [

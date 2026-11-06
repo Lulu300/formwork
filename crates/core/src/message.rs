@@ -206,9 +206,9 @@ catalog! {
         en: "{path} is the input file; choose another output",
         fr: "{path} est le fichier d’entrée ; choisissez une autre sortie",
     }
-    usage_pdf_later() "usage.pdf-later" {
-        en: "PDF export comes in V2",
-        fr: "L’export PDF arrive en V2",
+    usage_output_extension(path, extension) "usage.output-extension" {
+        en: "{path} must end in .{extension} to hold the file it names",
+        fr: "{path} doit se terminer par .{extension} pour contenir le fichier qu’il désigne",
     }
     usage_built_in_profile(id) "usage.built-in-profile" {
         en: "{id} is the built-in profile and cannot be removed; install a profile with this id to replace it",

@@ -150,25 +150,31 @@ Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
 ### convert
 
-Markdown to DOCX, or DOCX to Markdown. The direction comes from the input file. PDF is not available in V1.
+Markdown to DOCX, or DOCX to Markdown, and either to PDF. Without `--to`, the direction comes from the input file.
 
 ```sh
 formwork convert report.md
 formwork convert report.md --profile corp -o out/report.docx
 formwork convert report.md --set status=Approved --set version=2.0 --write-back
 formwork convert report.docx -o report.md
+formwork convert report.md --to pdf
+formwork convert report.md --to docx,pdf --pdf-engine libreoffice
 ```
 
 | Option | Meaning |
 |---|---|
-| `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. |
+| `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. It names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, its extension must match the file it names (`.docx`, `.md` or `.pdf`). |
+| `--to <formats>` | Comma-separated: `docx`, `md`, `pdf`. A Markdown file gives `docx`, `pdf` or both; a Word file gives `md`, `pdf` or both. Default: `docx` from Markdown, `md` from Word. A format equal to the input type is an error. |
+| `--pdf-engine <engine>` | `auto`, `word` or `libreoffice`. Default: the `formwork: pdf_engine` option of the document, else the profile option, else `auto`. A named engine that is not installed is an error. |
 | `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |
 | `--set key=value` | A field value that wins over the front matter. Repeat it for several fields. |
 | `--allow-missing` | Convert even if required fields are empty. |
 | `--write-back` | Write the `--set` values into the Markdown front matter. The body is not touched. |
 | `--force` | Overwrite existing output files. The input file is never overwritten. |
 
-The command prints the path of the file it wrote. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
+The command prints the path of each file it wrote; the PDF line ends with the engine that made it, e.g. `report.pdf (libreoffice)`. With `--json`, the result has `output` (the DOCX or Markdown, or the PDF when only a PDF is asked for) and, for a PDF, `pdf` and `pdf_engine`.
+
+**PDF.** A Markdown file goes through a DOCX first. That DOCX is kept only with `--to docx,pdf`; otherwise it lives in a temporary folder and is removed. A Word file converts directly. The PDF is exported before anything is written, so a failed export (no engine, a timeout, the engine's own error) leaves no DOCX, Markdown, image or review file behind. `--force` and the existing-file check apply to every output, and are checked before the conversion starts. The PDF is named like the document it comes from, with `.pdf`: from Markdown after the DOCX name (the profile `output_name`), from Word after the input. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
 
 **Round trip.** A DOCX made by Formwork gives back your Markdown. Each block left unchanged in Word (a heading, a paragraph, or a whole list, table or quote) comes back exactly as you wrote it: line wrapping, `*` bullets, nested quotes and remote images included. Moving a block, or adding or deleting others, does not count as a change. A block you changed or added in Word is written in canonical Markdown (`-` bullets, `**bold**`, one line per paragraph). A Word file not made by Formwork gives canonical Markdown throughout.
 
@@ -219,7 +225,7 @@ formwork profile remove corp                             # delete an installed p
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile`, `remove_profile` and `bump_version`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). `convert_markdown` and `convert_docx` take `formats` (`["docx"]` or `["pdf"]` or both, `["md"]` or `["pdf"]` or both) and `pdf_engine`. Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile`, `remove_profile` and `bump_version`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
 
 ## Version history
 
@@ -362,5 +368,5 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
 - **The app has the Convert screen only.** Create, export and edit profiles with the CLI.
 - **The app window can stay empty for a few seconds at launch**, mostly the first time, while macOS checks the unsigned app and the interface loads.
-- **No PDF export.** Export to PDF from Word.
+- **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet.
 - **The macOS package is unsigned.** See the [README](../README.md#install) for the first opening. Windows and Linux builds are not packaged; build from source.

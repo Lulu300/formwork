@@ -47,6 +47,9 @@ export interface Converted {
   review: string | null;
   profile: string;
   input_updated: boolean;
+  /** Present when a PDF was written (phase 9 adds the checkbox). */
+  pdf?: string;
+  pdf_engine?: string;
 }
 
 /** What to convert (`formwork_ops::ConvertRequest`). Omitted parts take the ops defaults. */
