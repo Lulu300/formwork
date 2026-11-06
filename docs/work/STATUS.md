@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **7 — complete** (WP-22 to WP-24 and FIX-8 merged with verifier PASS; on 292b2ec: Linux run 1654, macOS run 1656 (macos and package jobs) and Windows run 1655 all green; FIX-8 Linux run 1678; 530 tests). Gate approved by the user on 2026-11-05 after editing a converted document in Word (paragraph, list item, title, comment with reply, tracked insert). V1 released as 1.0.0 on 2026-11-04. V2 scope in SPEC draft 0.3 (§4); phases 8–10 in PLAN.md. **Phase 8 (PDF) at the gate**: WP-25 and WP-26 merged; the user exports a document to PDF with Word and LibreOffice. Windows runner: label `windows`, Node, Rust and LibreOffice installed, no Word yet.
+Current phase: **8 — complete** (WP-25 and WP-26 merged with verifier PASS; CI green on Linux, macOS and Windows, with the PDF check through LibreOffice on all three; 583 tests). Gate approved by the user on 2026-11-06: a document exported to PDF with Word and with LibreOffice on their Mac, TOC page numbers right, Word quit on its own. Phases 1–7 and V1 (1.0.0, 2026-11-04) are done; phases 9–10 in PLAN.md. Phase 9 (app screens) not started: its briefs come next. Windows runner: label `windows`, Node, Rust and LibreOffice installed, no Word yet.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
