@@ -45,3 +45,15 @@ fn entries_without_page_numbers_fail() {
     assert_eq!(check_pages(&no_toc, false), Ok(0));
     assert!(check_pages(&no_toc, true).is_err());
 }
+
+#[test]
+fn a_leader_broken_over_several_lines_still_reads_its_page_number() {
+    // The text of a TOC exported by Word on macOS.
+    let word = pages(&[
+        "Cover",
+        "Table of Contents \n \n1.\n \nAlpha \n \n.......\n.......\n....\n \n3\n \n2.\n \nBravo\n \n.......\n.......\n..\n \n4\n",
+        "1. Alpha",
+        "2. Bravo",
+    ]);
+    assert_eq!(check_pages(&word, true), Ok(2));
+}

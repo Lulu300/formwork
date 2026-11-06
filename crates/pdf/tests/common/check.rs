@@ -71,9 +71,10 @@ pub fn check_pages(pages: &[String], toc: bool) -> Result<usize, String> {
 }
 
 /// The `(title, page)` entries of a table of contents: a title, a dot leader, then the
-/// page number. An entry without a number is an error.
+/// page number. Word's PDFs break a long leader over several lines of text. An entry
+/// without a number is an error.
 fn toc_entries(text: &str) -> Result<Vec<(String, usize)>, String> {
-    let entry = Regex::new(r"([^\s.][^\n]*?)\s*\.{3,}\s*(\d+)?").expect("valid regex");
+    let entry = Regex::new(r"([^\s.][^\n]*?)\s*\.{3,}[.\s]*(\d+)?").expect("valid regex");
     entry
         .captures_iter(text)
         .map(|caps| {
