@@ -19,6 +19,8 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
 
     let folder = work_folder();
     std::fs::create_dir_all(&folder)?;
+    // Word reports the resolved path of its documents, so compare with that one.
+    let folder = folder.canonicalize()?;
     let workspace = Workspace::new(&folder, Engine::Word)?;
     workspace.copy_in(docx)?;
     // Quit Word at the end only if Formwork started it.
@@ -103,7 +105,7 @@ function cleanUp() {{
     try {{
         if (!word.running()) return ok;
         for (const doc of docs()) {{
-            if (doc.posixFullName().startsWith(folder)) doc.close({{ saving: "no" }});
+            if (doc.posixFullName().startsWith(folder + "/")) doc.close({{ saving: "no" }});
         }}
     }} catch (e) {{
         ok = false;
