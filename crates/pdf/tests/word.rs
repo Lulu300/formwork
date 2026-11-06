@@ -21,6 +21,8 @@ fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
         eprintln!("skipped: Microsoft Word not found");
         return;
     }
+    // A PDF that fails the check is kept here, outside the private temp folder below.
+    let kept = std::env::temp_dir().join("formwork-word-test.pdf");
     let temp = tempfile::tempdir().unwrap();
     // SAFETY: this binary runs a single test, so no other thread reads the environment.
     // FORMWORK_HOME stays as it is: Word keeps its file access grant for the real folder.
@@ -52,7 +54,18 @@ fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
 
     let output = output.unwrap();
     assert_eq!(output.value, Engine::Word);
-    let checked = common::check::check(&pdf, true).unwrap();
+    let checked = match common::check::check(&pdf, true) {
+        Ok(checked) => {
+            let _ = std::fs::remove_file(&kept);
+            checked
+        }
+        Err(problem) => {
+            std::fs::copy(&pdf, &kept).unwrap();
+            eprintln!("PDF kept for a look: {}", kept.display());
+            eprintln!("TOC page text: {:?}", toc_page_text(&pdf));
+            panic!("{problem}");
+        }
+    };
     assert_eq!(checked.toc_entries, common::HEADINGS.len());
     assert_eq!(left, Vec::<String>::new());
     assert_eq!(
@@ -63,6 +76,16 @@ fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
         was_running || !running,
         "Word is still running after the export"
     );
+}
+
+/// The text that the check reads on the page holding the table of contents, to see why it failed.
+fn toc_page_text(pdf: &std::path::Path) -> Option<String> {
+    let document = lopdf::Document::load(pdf).ok()?;
+    document
+        .get_pages()
+        .keys()
+        .filter_map(|&number| document.extract_text(&[number]).ok())
+        .find(|text| text.contains("Table of Contents"))
 }
 
 /// Whether a Word process runs now.

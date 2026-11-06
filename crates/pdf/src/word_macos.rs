@@ -84,8 +84,8 @@ fn osascript(script: &str) -> std::process::Command {
     command
 }
 
-/// The start of every script: Word, the export folder, `docs` (Word's open documents; it
-/// returns null rather than an empty list when none is open), and `cleanUp`.
+/// The start of every script: Word, the export folder, `list` (Word gives null rather than
+/// an empty list for an empty collection), `docs` (Word's open documents), and `cleanUp`.
 ///
 /// `cleanUp` closes the documents of the folder without saving, then quits Word when
 /// `quit` is set and no other document is open. It never throws, so that it cannot hide
@@ -96,7 +96,8 @@ fn prelude(folder: &Path, quit: bool) -> String {
         r#"const word = Application("com.microsoft.Word");
 const folder = {folder};
 const quit = {quit};
-const docs = () => word.documents() || [];
+const list = (items) => items || [];
+const docs = () => list(word.documents());
 function cleanUp() {{
     let ok = true;
     try {{
@@ -122,6 +123,10 @@ function cleanUp() {{
 /// The export script: open the copy with alerts off, update every field and table of
 /// contents (PDF-03), save as PDF, then clean up even on failure. Only the export's own
 /// error fails the script: restoring the alerts and cleaning up never throw.
+///
+/// Page numbers need a layout: the script repaginates, updates the fields, rebuilds each
+/// table of contents, repaginates again, then refreshes the page numbers of each table.
+/// Word lists an empty collection as null, so every list goes through `list`.
 fn export_script(folder: &Path, input: &Path, output: &Path, quit: bool) -> String {
     format!(
         r#"{prelude}const alerts = word.displayAlerts();
@@ -130,8 +135,11 @@ try {{
     word.open(Path({input}));
     const doc = docs().find((d) => d.posixFullName() === {input});
     if (!doc) throw new Error("Word did not open the document");
-    for (const field of doc.fields()) word.updateField(field);
-    for (const toc of doc.tablesOfContents()) word.update(toc);
+    word.repaginate(doc);
+    for (const field of list(doc.fields())) word.updateField(field);
+    for (const toc of list(doc.tablesOfContents())) word.update(toc);
+    word.repaginate(doc);
+    for (const toc of list(doc.tablesOfContents())) word.updatePageNumbers(toc);
     word.saveAs(doc, {{ fileName: {output}, fileFormat: "format PDF" }});
 }} finally {{
     try {{
@@ -196,20 +204,33 @@ mod tests {
         assert!(script.contains("const quit = true;"));
         assert!(script.contains(r#"word.open(Path("/c/tmp/formwork-1/input.docx"));"#));
         assert!(script.contains(r#"word.displayAlerts = "alerts none";"#));
-        let fields = script.find("word.updateField(field)").unwrap();
-        let tocs = script.find("word.update(toc)").unwrap();
-        let save = script
-            .find(r#"fileName: "/c/tmp/formwork-1/output.pdf", fileFormat: "format PDF""#)
-            .unwrap();
+        // Layout, fields, tables of contents, layout again, page numbers, then the PDF.
+        let steps = [
+            "word.repaginate(doc);",
+            "for (const field of list(doc.fields())) word.updateField(field);",
+            "for (const toc of list(doc.tablesOfContents())) word.update(toc);",
+            "word.repaginate(doc);",
+            "for (const toc of list(doc.tablesOfContents())) word.updatePageNumbers(toc);",
+            r#"fileName: "/c/tmp/formwork-1/output.pdf", fileFormat: "format PDF""#,
+            "} finally {",
+        ];
+        let mut rest = script.as_str();
+        for step in steps {
+            let at = rest
+                .find(step)
+                .unwrap_or_else(|| panic!("{step} missing or out of order"));
+            rest = &rest[at + step.len()..];
+        }
         let finally = script.find("} finally {").unwrap();
-        assert!(fields < tocs && tocs < save && save < finally);
         assert!(script[finally..].contains("cleanUp();"));
         assert!(script.contains(r#"doc.close({ saving: "no" })"#));
         // Word gives null, not an empty list, when no document is open.
-        assert!(script.contains("const docs = () => word.documents() || [];"));
+        assert!(script.contains("const list = (items) => items || [];"));
+        assert!(script.contains("const docs = () => list(word.documents());"));
         assert!(script.contains("docs().find("));
         assert!(script.contains("if (quit && word.running() && docs().length === 0)"));
         assert!(!script.contains("word.documents()."));
+        assert!(!script.contains("of doc."));
     }
 
     /// Runs `script` in `osascript` with `fake` in place of Word: Word is never contacted.
@@ -252,8 +273,8 @@ const fakeWord = {
 let open = [];
 const doc = {
     posixFullName: () => "/f/input.docx",
-    fields: () => [],
-    tablesOfContents: () => [],
+    fields: () => null,
+    tablesOfContents: () => null,
     close: () => { throw new Error("close failed"); },
 };
 const fakeWord = {
@@ -261,6 +282,7 @@ const fakeWord = {
     displayAlerts: () => "alerts all",
     open: () => open.push(doc),
     documents: () => (open.length ? open : null),
+    repaginate: () => events.push("repaginated"),
     saveAs: () => events.push("saved"),
     quit: () => events.push("quit"),
 };"#;
@@ -274,7 +296,10 @@ const fakeWord = {
                 true
             )
         );
-        assert_eq!(run_with_fake_word(fake, &script), (true, "saved".into()));
+        assert_eq!(
+            run_with_fake_word(fake, &script),
+            (true, "repaginated,repaginated,saved".into())
+        );
 
         // After a timeout, a failed step fails the script, so that Formwork stops Word.
         open_and_fail_clean_up(fake);
