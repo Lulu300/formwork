@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
-use common::{Home, reviewed_docx, template};
+use common::{Home, plain_docx, reviewed_docx, template};
 use formwork_core::FrontMatter;
 use formwork_core::front_matter::HistoryEntry;
 use formwork_core::profile::{FirstH1, Options, PdfEngine, ThematicBreak};
@@ -551,4 +551,188 @@ async fn removes_a_profile() {
     assert!(built_in.contains("built-in"), "{built_in}");
     let unknown = error(&client, "remove_profile", json!({ "id": "nope" })).await;
     assert!(unknown.contains("nope"), "{unknown}");
+}
+
+/// Splits a table row into its cells.
+fn cells(row: &str) -> Vec<&str> {
+    row.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(str::trim)
+        .collect()
+}
+
+/// The words in backticks.
+fn code_words(cell: &str) -> Vec<&str> {
+    cell.split('`').skip(1).step_by(2).collect()
+}
+
+/// The tool table of SPEC §13 lists the tools the server has, with their arguments, and the
+/// guide names each one.
+#[tokio::test]
+async fn the_tools_match_spec_13_and_the_guide() {
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../SPEC.md"))
+        .expect("SPEC.md");
+    let section = spec
+        .split("## 13. MCP server")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## 14.").next())
+        .expect("SPEC section 13");
+    let mut specified = BTreeMap::new();
+    for row in section.lines().filter(|line| line.starts_with("| `")) {
+        let cells = cells(row);
+        let names = code_words(cells[0]);
+        // A row for several tools has no arguments of its own to compare.
+        let arguments = (names.len() == 1).then(|| {
+            let mut words: Vec<String> = code_words(cells[1])
+                .iter()
+                .map(|word| word.trim_end_matches('?').to_string())
+                .collect();
+            words.sort();
+            words
+        });
+        for name in names {
+            specified.insert(name.to_string(), arguments.clone());
+        }
+    }
+
+    let home = Home::new();
+    let client = connect(&home).await;
+    let tools = client.list_all_tools().await.expect("tools");
+    let guide = guide_text(&client).await;
+    let mut served: Vec<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
+    served.sort();
+    let expected: Vec<String> = specified.keys().cloned().collect();
+    assert_eq!(served, expected, "the tools and SPEC §13 differ");
+    for tool in &tools {
+        assert!(
+            guide.contains(&format!("`{}`", tool.name)),
+            "the guide misses {}",
+            tool.name
+        );
+        let Some(Some(arguments)) = specified.get(tool.name.as_ref()) else {
+            continue;
+        };
+        let schema = Value::Object(tool.input_schema.as_ref().clone());
+        let mut properties: Vec<String> = schema["properties"]
+            .as_object()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default();
+        properties.sort();
+        assert_eq!(&properties, arguments, "arguments of {}", tool.name);
+    }
+}
+
+#[tokio::test]
+async fn convert_markdown_writes_the_pdf_that_formats_asks_for() {
+    if !common::libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+    let docx = home.work().join("Spec-V1.09.docx");
+    let pdf = home.work().join("Spec-V1.09.pdf");
+
+    let both = ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&input), "formats": ["docx", "pdf"], "pdf_engine": "libreoffice" }),
+    )
+    .await;
+    assert_eq!(both["output"], path(&docx));
+    assert_eq!(both["pdf"], path(&pdf));
+    assert_eq!(both["pdf_engine"], "libreoffice");
+    assert!(docx.is_file() && pdf.is_file());
+
+    let message = error(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&input), "formats": ["pdf"], "pdf_engine": "libreoffice" }),
+    )
+    .await;
+    assert!(
+        message.contains("already exists") && message.contains("force"),
+        "{message}"
+    );
+
+    let only = ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&input), "formats": ["pdf"], "pdf_engine": "libreoffice", "force": true }),
+    )
+    .await;
+    assert_eq!(only["output"], path(&pdf));
+    assert_eq!(only["pdf"], path(&pdf));
+}
+
+#[tokio::test]
+async fn convert_docx_writes_the_pdf_that_formats_asks_for() {
+    if !common::libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("report.docx", plain_docx());
+
+    let both = ok(
+        &client,
+        "convert_docx",
+        json!({ "path": path(&input), "formats": ["md", "pdf"], "pdf_engine": "libreoffice" }),
+    )
+    .await;
+    assert_eq!(both["output"], path(&home.work().join("report.md")));
+    assert_eq!(both["pdf"], path(&home.work().join("report.pdf")));
+    assert_eq!(both["pdf_engine"], "libreoffice");
+}
+
+#[tokio::test]
+async fn formats_and_engines_are_checked() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let markdown = home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let docx = home.write("plain.docx", plain_docx());
+
+    // A format of the other tool, or an engine that does not exist, is refused.
+    for (tool, input, extra) in [
+        ("convert_markdown", &markdown, json!({ "formats": ["md"] })),
+        (
+            "convert_markdown",
+            &markdown,
+            json!({ "pdf_engine": "typst" }),
+        ),
+        ("convert_docx", &docx, json!({ "formats": ["docx"] })),
+    ] {
+        let Value::Object(mut arguments) = extra else {
+            unreachable!()
+        };
+        arguments.insert("path".into(), path(input).into());
+        let result = client
+            .call_tool(CallToolRequestParams::new(tool.to_string()).with_arguments(arguments))
+            .await;
+        // The arguments fail to parse: a protocol error or a tool error, never a success.
+        if let Ok(reply) = result {
+            assert_eq!(reply.is_error, Some(true), "{tool}");
+        }
+    }
+
+    // An engine that fails stops the whole request: no DOCX is left behind.
+    let message = error(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&markdown), "formats": ["docx", "pdf"] }),
+    )
+    .await;
+    assert!(message.contains("Typst"), "{message}");
+    assert!(!home.work().join("doc.docx").exists());
+
+    // An empty `formats` still means the default format.
+    let default = ok(
+        &client,
+        "convert_docx",
+        json!({ "path": path(&docx), "formats": [] }),
+    )
+    .await;
+    assert_eq!(default["output"], path(&home.work().join("plain.md")));
+    assert!(default.get("pdf").is_none());
 }

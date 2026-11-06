@@ -206,10 +206,6 @@ catalog! {
         en: "{path} is the input file; choose another output",
         fr: "{path} est le fichier d’entrée ; choisissez une autre sortie",
     }
-    usage_pdf_later() "usage.pdf-later" {
-        en: "PDF export comes in V2",
-        fr: "L’export PDF arrive en V2",
-    }
     usage_built_in_profile(id) "usage.built-in-profile" {
         en: "{id} is the built-in profile and cannot be removed; install a profile with this id to replace it",
         fr: "{id} est le profil intégré et ne peut pas être supprimé ; installez un profil avec cet identifiant pour le remplacer",

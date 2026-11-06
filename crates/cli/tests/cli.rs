@@ -2,12 +2,14 @@
 
 #[path = "../../ops/tests/common/mod.rs"]
 mod common;
+#[path = "../../pdf/tests/common/check.rs"]
+mod pdf_check;
 
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use common::{Home, reviewed_docx, template};
+use common::{Home, libreoffice_available, plain_docx, reviewed_docx, template};
 use formwork_docx::parse_markdown;
 use serde_json::Value;
 
@@ -129,16 +131,132 @@ fn missing_required_fields_exit_with_1() {
 }
 
 #[test]
-fn pdf_is_not_in_v1() {
+fn convert_writes_the_docx_and_the_pdf_and_names_the_engine() {
+    if !libreoffice_available() {
+        return;
+    }
     let home = Home::new();
     home.write("spec.md", SPEC);
-    let run = formwork(&home, &["convert", "spec.md", "--to", "pdf"]);
-    assert_eq!(run.code, 1);
-    assert!(
-        run.stderr.contains("PDF export comes in V2"),
-        "{}",
-        run.stderr
+    let args = [
+        "convert",
+        "spec.md",
+        "--to",
+        "docx,pdf",
+        "--pdf-engine",
+        "libreoffice",
+    ];
+    let run = formwork(&home, &args);
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "./Spec-V1.09.docx\n./Spec-V1.09.pdf (libreoffice)\n"
     );
+    assert!(home.work().join("Spec-V1.09.pdf").is_file());
+
+    let again = formwork(&home, &["convert", "spec.md", "--to", "pdf", "--json"]);
+    assert_eq!(again.code, 1);
+    assert!(again.json()["error"].as_str().unwrap().contains("--force"));
+
+    let json = formwork(&home, &[&args[..], &["--force", "--json"]].concat()).json();
+    assert_eq!(json["value"]["output"], "./Spec-V1.09.docx");
+    assert_eq!(json["value"]["pdf"], "./Spec-V1.09.pdf");
+    assert_eq!(json["value"]["pdf_engine"], "libreoffice");
+}
+
+#[test]
+fn a_word_file_converts_to_pdf_without_a_markdown_file() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    home.write("report.docx", plain_docx());
+    let run = formwork(
+        &home,
+        &[
+            "convert",
+            "report.docx",
+            "--to",
+            "pdf",
+            "--pdf-engine",
+            "libreoffice",
+        ],
+    );
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.stdout, "report.pdf (libreoffice)\n");
+    assert!(!home.work().join("report.md").exists());
+}
+
+/// A PDF made from Markdown with the built-in default profile has text and a table of
+/// contents with the right page numbers (FLD-01, PDF-03).
+#[test]
+fn the_pdf_of_a_markdown_file_has_text_and_toc_page_numbers() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let work = home.path().join("work");
+    let paragraph = "Synthetic text for the PDF test. ".repeat(40);
+    let mut markdown = String::from("---\ntitle: PDF test\ntoc: true\n---\n\n");
+    for heading in ["Alpha", "Bravo", "Charlie", "Delta"] {
+        markdown.push_str(&format!("# {heading}\n\n{paragraph}\n\n{paragraph}\n\n"));
+    }
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join("doc.md"), markdown).unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_formwork"))
+        .args([
+            "convert",
+            "doc.md",
+            "--to",
+            "docx,pdf",
+            "--pdf-engine",
+            "libreoffice",
+        ])
+        .current_dir(&work)
+        .env("FORMWORK_HOME", home.path())
+        .status()
+        .unwrap();
+    assert!(status.success() || status.code() == Some(2));
+    assert!(work.join("doc.docx").is_file());
+    let checked = pdf_check::check(&work.join("doc.pdf"), true).unwrap();
+    assert_eq!(checked.toc_entries, 4);
+    assert!(checked.pages > 4);
+}
+
+#[test]
+fn convert_arguments_are_checked() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    home.write("doc.docx", template());
+    for args in [
+        &["convert", "spec.md", "--to", "html"][..],
+        &["convert", "spec.md", "--pdf-engine", "typst"],
+        &["convert", "spec.md", "--to", "md"],
+        &["convert", "spec.md", "--to", "pdf,md"],
+        &["convert", "doc.docx", "--to", "docx,pdf"],
+    ] {
+        let run = formwork(&home, args);
+        assert_eq!(run.code, 1, "{args:?}: {}", run.stderr);
+        assert!(!run.stderr.is_empty());
+    }
+    let run = formwork(&home, &["convert", "spec.md", "--to", "md", "--json"]);
+    assert!(
+        run.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("already Markdown"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn a_failed_pdf_export_exits_with_1_and_writes_nothing() {
+    let home = Home::new();
+    home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
+    assert_eq!(run.code, 1);
+    assert!(run.stderr.contains("Typst"), "{}", run.stderr);
+    assert!(!home.work().join("doc.docx").exists());
 }
 
 #[test]

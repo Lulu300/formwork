@@ -11,6 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - DOCX to Markdown writes `<name>.review.md` with the comments and tracked changes of the Word file; the CLI, MCP `convert_docx` (`review`) and the app list it with the outputs.
 - Field values edited in Word (title, version, dates, checkboxes, properties) come back into the front matter, with a `WRD-11` warning per change.
 - PDF engines (`formwork-pdf`): a DOCX exports to PDF with Microsoft Word (macOS, Windows) or LibreOffice, with the page numbers of the table of contents updated.
+- `formwork convert --to pdf` (also `--to docx,pdf`, and from a Word file), `--pdf-engine`, and MCP `formats` and `pdf_engine` write PDFs; the result states the engine used.
 
 ## [1.0.0] - 2026-11-04
 

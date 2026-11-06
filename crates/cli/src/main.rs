@@ -10,8 +10,8 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Converted, Error, Format, Location, Output, Profile, Warning,
-    message, profile_store,
+    BumpRequest, ConvertRequest, Converted, Error, Format, Location, Output, PdfEngine, Profile,
+    Warning, profile_store,
 };
 use serde::Serialize;
 
@@ -58,12 +58,16 @@ enum Command {
 struct ConvertArgs {
     /// Input file: .md gives DOCX, .docx gives Markdown.
     file: PathBuf,
-    /// Output file. Default: next to the input, named by the profile.
+    /// Output file. With a document and a PDF it names the document; the PDF takes its name.
+    /// Default: next to the input, named by the profile.
     #[arg(short, long)]
     output: Option<PathBuf>,
-    /// Output format. Default: from the input type.
+    /// Output formats, comma separated: docx, md, pdf. Default: from the input type.
+    #[arg(long, value_enum, value_delimiter = ',')]
+    to: Vec<To>,
+    /// PDF engine. Default: the document's `pdf_engine`, else the profile's, else auto.
     #[arg(long, value_enum)]
-    to: Option<To>,
+    pdf_engine: Option<Engine>,
     /// Profile id. Default: the document's profile, else `default`.
     #[arg(long)]
     profile: Option<String>,
@@ -81,12 +85,20 @@ struct ConvertArgs {
     write_back: bool,
 }
 
-/// `--to` values. PDF is accepted only to explain that it comes later.
+/// `--to` values.
 #[derive(Clone, Copy, ValueEnum)]
 enum To {
     Docx,
     Md,
     Pdf,
+}
+
+/// `--pdf-engine` values.
+#[derive(Clone, Copy, ValueEnum)]
+enum Engine {
+    Auto,
+    Word,
+    Libreoffice,
 }
 
 #[derive(Subcommand)]
@@ -182,7 +194,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {
-            let output = formwork_ops::convert(&store, &args.request()?)?;
+            let output = formwork_ops::convert(&store, &args.request())?;
             report(json, output, written)
         }
         Command::Check { file } => {
@@ -255,26 +267,31 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
 }
 
 impl ConvertArgs {
-    /// The ops request; `--to pdf` fails until V2.
-    fn request(self) -> Result<ConvertRequest, Error> {
-        let to = match self.to {
-            None => None,
-            Some(To::Docx) => Some(Format::Docx),
-            Some(To::Md) => Some(Format::Md),
-            Some(To::Pdf) => {
-                return Err(Error::Usage(message::usage_pdf_later()));
-            }
-        };
-        Ok(ConvertRequest {
+    /// The ops request.
+    fn request(self) -> ConvertRequest {
+        ConvertRequest {
             input: self.file,
             output: self.output,
-            to,
+            to: self
+                .to
+                .into_iter()
+                .map(|to| match to {
+                    To::Docx => Format::Docx,
+                    To::Md => Format::Md,
+                    To::Pdf => Format::Pdf,
+                })
+                .collect(),
             profile: self.profile,
+            pdf_engine: self.pdf_engine.map(|engine| match engine {
+                Engine::Auto => PdfEngine::Auto,
+                Engine::Word => PdfEngine::Word,
+                Engine::Libreoffice => PdfEngine::Libreoffice,
+            }),
             values: self.values.into_iter().collect(),
             allow_missing: self.allow_missing,
             force: self.force,
             write_back: self.write_back,
-        })
+        }
     }
 }
 
@@ -336,12 +353,20 @@ fn warning_line(warning: &Warning) -> String {
     format!("{}: {}{location}", warning.id, warning.message)
 }
 
-/// The written paths, one per line.
+/// The written paths, one per line. The PDF line names its engine.
 fn written(converted: &Converted) -> String {
+    let pdf = converted.pdf.iter().filter(|pdf| **pdf != converted.output);
     std::iter::once(&converted.output)
+        .chain(pdf)
         .chain(&converted.review)
         .chain(&converted.images)
-        .map(|path| format!("{}\n", path.display()))
+        .map(|path| {
+            let engine = match (&converted.pdf, &converted.pdf_engine) {
+                (Some(pdf), Some(engine)) if pdf == path => format!(" ({engine})"),
+                _ => String::new(),
+            };
+            format!("{}{engine}\n", path.display())
+        })
         .collect()
 }
 

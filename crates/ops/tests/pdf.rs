@@ -1,0 +1,298 @@
+//! `convert` to PDF on real files (SPEC §11, §12). Tests that export name LibreOffice and
+//! skip without it; the others stop before any engine runs, with a failure that needs none
+//! (the Typst engine is not available yet) or an output that already exists.
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+
+use common::{
+    CORP, Home, default_profile, libreoffice_available, plain_docx, reviewed_docx, template,
+};
+use formwork_core::ProfilePackage;
+use formwork_ops::{
+    ConvertRequest, Converted, Error, Format, Output, PdfEngine, convert, output_path,
+};
+
+const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nprofile: corp\n---\n\nBody\n";
+
+/// A request for `input` with `to`, naming LibreOffice.
+fn request(input: &Path, to: &[Format]) -> ConvertRequest {
+    ConvertRequest {
+        input: input.to_path_buf(),
+        to: to.to_vec(),
+        pdf_engine: Some(PdfEngine::Libreoffice),
+        allow_missing: true,
+        ..ConvertRequest::default()
+    }
+}
+
+/// The names of the files in the work folder, sorted.
+fn files(home: &Home) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(home.work())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn is_pdf(path: &Path) -> bool {
+    fs::read(path).is_ok_and(|bytes| bytes.starts_with(b"%PDF"))
+}
+
+fn unsupported(result: Result<Output<Converted>, Error>) {
+    assert!(
+        matches!(result, Err(Error::Unsupported(_))),
+        "expected the Typst engine to be refused, got {result:?}"
+    );
+}
+
+/// An installed profile `typst-profile` whose PDF engine option is Typst.
+fn install_typst_profile(home: &Home) {
+    let mut profile = default_profile();
+    profile.id = "typst-profile".into();
+    profile.options.pdf_engine = Some(PdfEngine::Typst);
+    home.store()
+        .save(&ProfilePackage {
+            profile,
+            template: template(),
+        })
+        .unwrap();
+}
+
+#[test]
+fn markdown_gives_only_the_pdf_when_only_a_pdf_is_asked_for() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let store = home.store();
+    let asked = request(&input, &[Format::Pdf]);
+
+    let pdf = home.work().join("Spec-V1.09.pdf");
+    assert_eq!(output_path(&store, &asked).unwrap(), pdf);
+    let out = convert(&store, &asked).unwrap();
+    assert_eq!(out.value.output, pdf);
+    assert_eq!(out.value.pdf, Some(pdf.clone()));
+    assert_eq!(out.value.pdf_engine.as_deref(), Some("libreoffice"));
+    assert!(is_pdf(&pdf));
+    // The DOCX stayed in a temporary folder, which is gone.
+    assert_eq!(files(&home), ["Spec-V1.09.pdf", "spec.md"]);
+
+    match convert(&store, &asked) {
+        Err(Error::OutputExists(existing)) => assert_eq!(existing, pdf),
+        other => panic!("expected OutputExists, got {other:?}"),
+    }
+    let mut forced = asked;
+    forced.force = true;
+    convert(&store, &forced).unwrap();
+}
+
+#[test]
+fn markdown_gives_the_docx_and_the_pdf_with_the_same_name() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let store = home.store();
+
+    let both = request(&input, &[Format::Docx, Format::Pdf]);
+    let out = convert(&store, &both).unwrap();
+    assert_eq!(out.value.output, home.work().join("Spec-V1.09.docx"));
+    assert_eq!(out.value.pdf, Some(home.work().join("Spec-V1.09.pdf")));
+    assert_eq!(
+        files(&home),
+        ["Spec-V1.09.docx", "Spec-V1.09.pdf", "spec.md"]
+    );
+
+    // `-o` names the DOCX; the PDF takes its name.
+    let mut named = request(&input, &[Format::Pdf, Format::Docx]);
+    named.output = Some(home.work().join("out/report.docx"));
+    let out = convert(&store, &named).unwrap();
+    assert_eq!(out.value.output, home.work().join("out/report.docx"));
+    assert_eq!(out.value.pdf, Some(home.work().join("out/report.pdf")));
+    assert!(is_pdf(&home.work().join("out/report.pdf")));
+
+    // `-o` names the PDF when it is the only output.
+    let mut only = request(&input, &[Format::Pdf]);
+    only.output = Some(home.work().join("out/only.pdf"));
+    let out = convert(&store, &only).unwrap();
+    assert_eq!(out.value.output, home.work().join("out/only.pdf"));
+    assert_eq!(out.value.pdf, Some(out.value.output.clone()));
+}
+
+#[test]
+fn word_files_give_markdown_the_pdf_or_both() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let input = home.write("report.docx", plain_docx());
+    let store = home.store();
+
+    let pdf_only = convert(&store, &request(&input, &[Format::Pdf])).unwrap();
+    assert_eq!(pdf_only.value.output, home.work().join("report.pdf"));
+    assert_eq!(pdf_only.value.pdf_engine.as_deref(), Some("libreoffice"));
+    assert_eq!(files(&home), ["report.docx", "report.pdf"]);
+
+    let mut both = request(&input, &[Format::Md, Format::Pdf]);
+    both.output = Some(home.work().join("back.md"));
+    let out = convert(&store, &both).unwrap();
+    assert_eq!(out.value.output, home.work().join("back.md"));
+    assert_eq!(out.value.pdf, Some(home.work().join("back.pdf")));
+    assert!(is_pdf(&home.work().join("back.pdf")));
+    assert!(
+        fs::read_to_string(home.work().join("back.md"))
+            .unwrap()
+            .contains("Plain text.")
+    );
+}
+
+#[test]
+fn every_output_is_checked_before_anything_is_written() {
+    let home = Home::new();
+    let store = home.store();
+    let input = home.write("spec.md", SPEC);
+    let pdf = home.write("Spec-V1.09.pdf", "old");
+    let both = request(&input, &[Format::Docx, Format::Pdf]);
+    match convert(&store, &both) {
+        Err(Error::OutputExists(existing)) => assert_eq!(existing, pdf),
+        other => panic!("expected OutputExists, got {other:?}"),
+    }
+    assert_eq!(files(&home), ["Spec-V1.09.pdf", "spec.md"]);
+
+    // The review file counts too.
+    let docx = home.write("report.docx", reviewed_docx());
+    let review = home.write("report.review.md", "old");
+    match convert(&store, &request(&docx, &[Format::Md, Format::Pdf])) {
+        Err(Error::OutputExists(existing)) => assert_eq!(existing, review),
+        other => panic!("expected OutputExists, got {other:?}"),
+    }
+    assert!(!home.work().join("report.md").exists());
+    assert!(!home.work().join("report.pdf").exists());
+}
+
+#[test]
+fn a_format_equal_to_the_input_type_fails_even_next_to_pdf() {
+    let home = Home::new();
+    let markdown = home.write("a.md", "Body\n");
+    let docx = home.write("a.docx", template());
+    for (input, to) in [(&markdown, Format::Md), (&docx, Format::Docx)] {
+        let result = convert(&home.store(), &request(input, &[Format::Pdf, to]));
+        assert!(matches!(result, Err(Error::Usage(_))), "{result:?}");
+    }
+}
+
+#[test]
+fn a_failed_export_writes_nothing() {
+    let home = Home::new();
+    let store = home.store();
+    let typst = "---\nformwork:\n  pdf_engine: typst\n---\nBody\n";
+    let input = home.write("doc.md", typst);
+    let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
+    asked.pdf_engine = None;
+    unsupported(convert(&store, &asked));
+    assert_eq!(files(&home), ["doc.md"]);
+
+    // From Word: the engine named in the front matter embedded in the DOCX.
+    let mut docx = request(&input, &[Format::Docx]);
+    docx.pdf_engine = None;
+    convert(&store, &docx).unwrap();
+    let mut back = request(&home.work().join("doc.docx"), &[Format::Md, Format::Pdf]);
+    back.pdf_engine = None;
+    back.output = Some(home.work().join("back.md"));
+    unsupported(convert(&store, &back));
+    assert_eq!(files(&home), ["doc.docx", "doc.md"]);
+}
+
+/// The result of a request that names LibreOffice over a Typst setting: it exports with
+/// LibreOffice, or fails because LibreOffice is missing, never with Typst.
+fn libreoffice_or_missing(result: Result<Output<Converted>, Error>) {
+    if formwork_pdf::available().contains(&formwork_pdf::Engine::LibreOffice) {
+        assert_eq!(
+            result.unwrap().value.pdf_engine.as_deref(),
+            Some("libreoffice")
+        );
+    } else {
+        assert!(matches!(result, Err(Error::Pdf(_))), "{result:?}");
+    }
+}
+
+#[test]
+fn the_engine_comes_from_the_request_then_the_document_then_the_profile() {
+    let home = Home::new();
+    install_typst_profile(&home);
+    let store = home.store();
+    let typst_document = "---\nformwork:\n  pdf_engine: typst\n---\nBody\n";
+    let typst_profile = "---\nprofile: typst-profile\n---\nBody\n";
+    let libreoffice_document =
+        "---\nprofile: typst-profile\nformwork:\n  pdf_engine: libreoffice\n---\nBody\n";
+    let no_request = |input: &Path| ConvertRequest {
+        pdf_engine: None,
+        ..request(input, &[Format::Pdf])
+    };
+
+    // The document's option, then the profile's.
+    let input = home.write("document.md", typst_document);
+    unsupported(convert(&store, &no_request(&input)));
+    let input = home.write("profile.md", typst_profile);
+    unsupported(convert(&store, &no_request(&input)));
+
+    // The request beats the document; the document beats the profile.
+    let input = home.write("document.md", typst_document);
+    libreoffice_or_missing(convert(&store, &request(&input, &[Format::Pdf])));
+    let input = home.write("both.md", libreoffice_document);
+    libreoffice_or_missing(convert(&store, &no_request(&input)));
+
+    // The same order for a DOCX that embeds its front matter.
+    let docx = ConvertRequest {
+        pdf_engine: None,
+        ..request(&home.write("embedded.md", typst_document), &[Format::Docx])
+    };
+    convert(&store, &docx).unwrap();
+    let embedded = home.work().join("embedded.docx");
+    unsupported(convert(&store, &no_request(&embedded)));
+    let named = ConvertRequest {
+        force: true,
+        ..request(&embedded, &[Format::Pdf])
+    };
+    libreoffice_or_missing(convert(&store, &named));
+}
+
+#[test]
+fn a_named_engine_that_is_not_installed_is_an_error() {
+    if formwork_pdf::available().contains(&formwork_pdf::Engine::Word) {
+        eprintln!("skipped: Word is installed");
+        return;
+    }
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
+    asked.pdf_engine = Some(PdfEngine::Word);
+    let error = convert(&home.store(), &asked).unwrap_err();
+    assert!(matches!(error, Error::Pdf(_)), "{error:?}");
+    assert_eq!(files(&home), ["spec.md"]);
+}
+
+#[test]
+fn a_result_without_a_pdf_has_no_pdf_fields() {
+    let home = Home::new();
+    let input = home.write("spec.md", SPEC);
+    let out = convert(&home.store(), &request(&input, &[])).unwrap();
+    let json = serde_json::to_value(&out.value).unwrap();
+    let keys: Vec<&str> = json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        ["images", "input_updated", "output", "profile", "review"]
+    );
+    assert_eq!(out.value.profile, CORP);
+}

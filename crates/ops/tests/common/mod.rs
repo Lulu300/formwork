@@ -187,6 +187,16 @@ pub fn reviewed_docx() -> Vec<u8> {
     )
 }
 
+/// Whether LibreOffice is installed, which the PDF tests need. Tests that export always
+/// name LibreOffice: `auto` would pick Word on a computer that has it.
+pub fn libreoffice_available() -> bool {
+    let found = formwork_pdf::available().contains(&formwork_pdf::Engine::LibreOffice);
+    if !found {
+        eprintln!("skipped: LibreOffice not found (set SOFFICE or install it)");
+    }
+    found
+}
+
 /// The synthetic 1×1 PNG of the `IMG-02` fixture.
 pub fn pixel_png() -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

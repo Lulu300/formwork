@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
-use formwork_core::{Error, Output, Profile, ProfilePackage, Warning, profile::ProfileStore};
+use formwork_core::profile::{Options, PdfEngine, ProfileStore};
+use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
+use formwork_pdf::Engine;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -18,11 +20,16 @@ pub struct ConvertRequest {
     /// The `.md` or `.docx` file to convert.
     pub input: PathBuf,
     /// Output file. By default it sits next to the input; see [`output_path`] for its name.
+    /// With a document and a PDF, it names the document and the PDF takes its name.
     pub output: Option<PathBuf>,
-    /// Output format. It defaults from the input and must be the other format.
-    pub to: Option<Format>,
+    /// Output formats. Empty: the other format than the input's. A format equal to the
+    /// input's is an error; [`Format::Pdf`] comes from both input types.
+    pub to: Vec<Format>,
     /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
     pub profile: Option<String>,
+    /// PDF engine. By default the document's `formwork: pdf_engine`, else the profile's,
+    /// else [`PdfEngine::Auto`].
+    pub pdf_engine: Option<PdfEngine>,
     /// Explicit field values (`--set`, app form, MCP argument). They win over the
     /// front matter (SPEC §6.2). Markdown input only.
     pub values: IndexMap<String, String>,
@@ -38,7 +45,8 @@ pub struct ConvertRequest {
 /// What a conversion wrote.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Converted {
-    /// The converted document.
+    /// The converted document: the DOCX or Markdown file, or the PDF when only a PDF was
+    /// asked for.
     pub output: PathBuf,
     /// Images written next to the Markdown output (DOCX → MD), in document order.
     /// Images already on disk with the same content are not rewritten and not listed.
@@ -50,28 +58,40 @@ pub struct Converted {
     pub profile: String,
     /// The input front matter was rewritten with the explicit values (`write_back`).
     pub input_updated: bool,
+    /// The PDF, when one was asked for. Left out of the JSON otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdf: Option<PathBuf>,
+    /// The engine that exported the PDF: `word` or `libreoffice`. Left out with `pdf`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdf_engine: Option<String>,
 }
 
 /// Converts a file and writes the result.
 ///
-/// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown. Any other input is
-///   [`Error::Unsupported`]; a `to` equal to the input format is [`Error::Usage`].
+/// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown, and either gives a PDF.
+///   Any other input is [`Error::Unsupported`]; a `to` that holds the input format is
+///   [`Error::Usage`].
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
 ///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
 ///   read with the default profile and a WRD-09 warning.
 /// - **Output.** See [`output_path`].
+/// - **PDF.** Markdown goes through a DOCX in a temporary folder, which is kept as the
+///   output only when the DOCX was asked for. The engine is `pdf_engine`, else the
+///   document's, else the profile's, else auto (SPEC §11).
 /// - **Overwrite.** An existing output file fails with [`Error::OutputExists`] unless
 ///   `force` is set. An output that is the input file fails with [`Error::Usage`], even
 ///   with `force`. Images are never replaced (SPEC §9): an image whose name is taken by a
-///   different file gets a new name. Nothing is written when a conversion fails.
+///   different file gets a new name. Every output is checked, and the PDF is exported,
+///   before anything is written, so a failed conversion writes nothing.
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). It follows the same
-///   overwrite rule, checked before anything is written. Without comments or changes no
-///   review file is made and an older one is left alone.
+///   overwrite rule. Without comments or changes no review file is made and an older one
+///   is left alone.
 pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
-    match target_format(request)? {
-        Format::Docx => markdown_to_docx(store, request),
-        Format::Md => docx_to_markdown(store, request),
+    let plan = Plan::of(request)?;
+    match plan.from {
+        Format::Md => markdown_to_docx(store, request, &plan),
+        _ => docx_to_markdown(store, request, &plan),
     }
 }
 
@@ -79,28 +99,112 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
 ///
 /// `output` when given. Otherwise the file sits next to the input: a DOCX is named by the
 /// profile `output_name` pattern, filled from the front matter and the explicit values,
-/// else after the input; Markdown is named after the input.
+/// else after the input; Markdown is named after the input. A PDF takes the name the
+/// document would have, with `.pdf`. With a document and a PDF, it is the document's path.
 pub fn output_path(store: &ProfileStore, request: &ConvertRequest) -> Result<PathBuf, Error> {
-    match target_format(request)? {
-        Format::Docx => Ok(docx_job(store, request, &read_text(&request.input)?)?.output),
-        Format::Md => Ok(markdown_output(request)),
+    let plan = Plan::of(request)?;
+    let document = match plan.from {
+        Format::Md => docx_job(store, request, &read_text(&request.input)?)?.output,
+        _ => markdown_output(request),
+    };
+    Ok(plan.main_output(request, document))
+}
+
+/// What a request asks for, given the input type.
+struct Plan {
+    /// The input format: Markdown or Docx.
+    from: Format,
+    /// The other document format is an output (DOCX from Markdown, Markdown from DOCX).
+    document: bool,
+    /// A PDF is an output.
+    pdf: bool,
+}
+
+impl Plan {
+    fn of(request: &ConvertRequest) -> Result<Plan, Error> {
+        let from = format_of(&request.input)?;
+        if request.to.contains(&from) {
+            return Err(Error::Usage(match from {
+                Format::Md => message::usage_already_markdown(request.input.display()),
+                _ => message::usage_already_docx(request.input.display()),
+            }));
+        }
+        Ok(Plan {
+            from,
+            document: request.to.is_empty() || request.to.iter().any(|to| *to != Format::Pdf),
+            pdf: request.to.contains(&Format::Pdf),
+        })
+    }
+
+    /// The PDF path, given the path the document has or would have. `output` names the
+    /// PDF itself only when the PDF is the sole output.
+    fn pdf_path(&self, request: &ConvertRequest, document: &Path) -> Option<PathBuf> {
+        self.pdf.then(|| match &request.output {
+            Some(output) if !self.document => output.clone(),
+            _ => document.with_extension("pdf"),
+        })
+    }
+
+    /// The path of the first output: the document, else the PDF.
+    fn main_output(&self, request: &ConvertRequest, document: PathBuf) -> PathBuf {
+        if self.document {
+            document
+        } else {
+            self.pdf_path(request, &document)
+                .expect("a PDF is asked for")
+        }
     }
 }
 
-/// The output format of `request`: `to`, else the other format than the input's.
-fn target_format(request: &ConvertRequest) -> Result<Format, Error> {
-    let from = format_of(&request.input)?;
-    let other = match from {
-        Format::Md => Format::Docx,
-        Format::Docx => Format::Md,
-    };
-    match request.to {
-        Some(to) if to == from => Err(Error::Usage(match from {
-            Format::Md => message::usage_already_markdown(request.input.display()),
-            Format::Docx => message::usage_already_docx(request.input.display()),
-        })),
-        _ => Ok(other),
+/// The engine to export with: the request, else the document's options, else the
+/// profile's, else auto.
+fn engine_choice(request: &ConvertRequest, document: &Options, profile: &Options) -> PdfEngine {
+    request
+        .pdf_engine
+        .or(document.pdf_engine)
+        .or(profile.pdf_engine)
+        .unwrap_or(PdfEngine::Auto)
+}
+
+/// A PDF exported but not yet written.
+struct Exported {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    engine: Engine,
+}
+
+/// Exports `docx` to a PDF in a temporary folder and reads it back, so that nothing is
+/// written at the final path until every output of the conversion succeeded.
+fn export_pdf(
+    docx: &Path,
+    path: PathBuf,
+    choice: PdfEngine,
+    warnings: &mut Vec<Warning>,
+) -> Result<Exported, Error> {
+    let work = temp_folder()?;
+    let pdf = work.path().join("export.pdf");
+    let engine = formwork_pdf::export(docx, &pdf, choice)?;
+    warnings.extend(engine.warnings);
+    Ok(Exported {
+        path,
+        bytes: read(&pdf)?,
+        engine: engine.value,
+    })
+}
+
+/// A temporary folder that is removed when dropped.
+fn temp_folder() -> Result<tempfile::TempDir, Error> {
+    Ok(tempfile::Builder::new().prefix("formwork-").tempdir()?)
+}
+
+/// Writes the exported PDF, if any, and tells it in `converted`.
+fn write_pdf(exported: Option<&Exported>, converted: &mut Converted) -> Result<(), Error> {
+    if let Some(pdf) = exported {
+        write(&pdf.path, &pdf.bytes)?;
+        converted.pdf = Some(pdf.path.clone());
+        converted.pdf_engine = Some(pdf.engine.to_string().to_lowercase());
     }
+    Ok(())
 }
 
 /// An MD → DOCX conversion before it runs: what [`output_path`] and [`convert`] share.
@@ -165,10 +269,17 @@ fn markdown_output(request: &ConvertRequest) -> PathBuf {
 fn markdown_to_docx(
     store: &ProfileStore,
     request: &ConvertRequest,
+    plan: &Plan,
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
     let job = docx_job(store, request, &markdown)?;
-    ensure_output(&request.input, &job.output, request.force)?;
+    let pdf_path = plan.pdf_path(request, &job.output);
+    if plan.document {
+        ensure_output(&request.input, &job.output, request.force)?;
+    }
+    if let Some(path) = &pdf_path {
+        ensure_output(&request.input, path, request.force)?;
+    }
 
     let docx = formwork_docx::markdown_to_docx(
         &markdown,
@@ -179,7 +290,23 @@ fn markdown_to_docx(
     )?;
     let mut warnings = docx.warnings;
     warnings.extend(job.warnings);
-    write(&job.output, &docx.value)?;
+    let exported = match pdf_path {
+        Some(path) => {
+            let work = temp_folder()?;
+            let source = work.path().join("document.docx");
+            write(&source, &docx.value)?;
+            let choice = engine_choice(
+                request,
+                &job.front_matter.formwork,
+                &job.package.profile.options,
+            );
+            Some(export_pdf(&source, path, choice, &mut warnings)?)
+        }
+        None => None,
+    };
+    if plan.document {
+        write(&job.output, &docx.value)?;
+    }
 
     let input_updated = request.write_back && job.changed;
     if input_updated {
@@ -187,21 +314,33 @@ fn markdown_to_docx(
         warnings.extend(rewritten.warnings);
         write(&request.input, rewritten.value.as_bytes())?;
     }
+    let mut converted = Converted {
+        output: plan.main_output(request, job.output),
+        images: Vec::new(),
+        review: None,
+        profile: job.package.profile.id,
+        input_updated,
+        pdf: None,
+        pdf_engine: None,
+    };
+    write_pdf(exported.as_ref(), &mut converted)?;
     Ok(Output {
-        value: Converted {
-            output: job.output,
-            images: Vec::new(),
-            review: None,
-            profile: job.package.profile.id,
-            input_updated,
-        },
+        value: converted,
         warnings,
     })
+}
+
+/// The Markdown files of a DOCX, ready to write.
+struct MarkdownFiles {
+    files: formwork_docx::MarkdownFiles,
+    /// The review file and its text, when the DOCX has comments or tracked changes.
+    review: Option<(PathBuf, String)>,
 }
 
 fn docx_to_markdown(
     store: &ProfileStore,
     request: &ConvertRequest,
+    plan: &Plan,
 ) -> Result<Output<Converted>, Error> {
     let docx = read(&request.input)?;
     let Output {
@@ -209,9 +348,54 @@ fn docx_to_markdown(
         mut warnings,
     } = docx_profile(store, request.profile.as_deref(), &docx)?;
     let output = markdown_output(request);
-    ensure_output(&request.input, &output, request.force)?;
+    let pdf_path = plan.pdf_path(request, &output);
+    if plan.document {
+        ensure_output(&request.input, &output, request.force)?;
+    }
+    if let Some(path) = &pdf_path {
+        ensure_output(&request.input, path, request.force)?;
+    }
 
-    let files = formwork_docx::docx_to_markdown(&docx, &package.profile, &output)?;
+    let markdown = plan
+        .document
+        .then(|| markdown_files(request, &docx, &package, &output, &mut warnings))
+        .transpose()?;
+    let exported = match pdf_path {
+        Some(path) => {
+            let choice = engine_choice(request, &embedded_options(&docx), &package.profile.options);
+            Some(export_pdf(&request.input, path, choice, &mut warnings)?)
+        }
+        None => None,
+    };
+
+    let mut converted = Converted {
+        output: plan.main_output(request, output.clone()),
+        images: Vec::new(),
+        review: None,
+        profile: package.profile.id,
+        input_updated: false,
+        pdf: None,
+        pdf_engine: None,
+    };
+    if let Some(markdown) = &markdown {
+        write_markdown(markdown, &output, &mut converted)?;
+    }
+    write_pdf(exported.as_ref(), &mut converted)?;
+    Ok(Output {
+        value: converted,
+        warnings,
+    })
+}
+
+/// Converts the DOCX to Markdown and checks that the review file may be written.
+fn markdown_files(
+    request: &ConvertRequest,
+    docx: &[u8],
+    package: &ProfilePackage,
+    output: &Path,
+    warnings: &mut Vec<Warning>,
+) -> Result<MarkdownFiles, Error> {
+    let files = formwork_docx::docx_to_markdown(docx, &package.profile, output)?;
     warnings.extend(files.warnings);
     let review = files.value.review.as_ref().map(|review| {
         let source = request
@@ -226,28 +410,44 @@ fn docx_to_markdown(
     if let Some((path, _)) = &review {
         ensure_absent(path, request.force)?;
     }
-    let folder = folder_of(&output);
+    Ok(MarkdownFiles {
+        files: files.value,
+        review,
+    })
+}
+
+/// Writes the Markdown, its images and its review file, and tells them in `converted`.
+fn write_markdown(
+    markdown: &MarkdownFiles,
+    output: &Path,
+    converted: &mut Converted,
+) -> Result<(), Error> {
+    let folder = folder_of(output);
     // The placer already reused identical files and renamed taken names (SPEC §9).
-    let mut images = Vec::new();
-    for image in &files.value.images {
+    for image in &markdown.files.images {
         let path = folder.join(&image.path);
         write_new(&path, &image.data)?;
-        images.push(path);
+        converted.images.push(path);
     }
-    write(&output, files.value.markdown.as_bytes())?;
-    if let Some((path, text)) = &review {
+    write(output, markdown.files.markdown.as_bytes())?;
+    if let Some((path, text)) = &markdown.review {
         write(path, text.as_bytes())?;
+        converted.review = Some(path.clone());
     }
-    Ok(Output {
-        value: Converted {
-            output,
-            images,
-            review: review.map(|(path, _)| path),
-            profile: package.profile.id,
-            input_updated: false,
-        },
-        warnings,
-    })
+    Ok(())
+}
+
+/// The `formwork:` options embedded in a DOCX; none when it has no readable front matter.
+fn embedded_options(docx: &[u8]) -> Options {
+    formwork_docx::read_metadata(docx)
+        .ok()
+        .flatten()
+        .and_then(|metadata| {
+            let markdown = format!("---\n{}\n---\n", metadata.front_matter);
+            let parsed = front_matter::parse(&markdown).ok()?;
+            Some(parsed.value.0.formwork)
+        })
+        .unwrap_or_default()
 }
 
 /// The local time to the second, without offset, as the review file states it.

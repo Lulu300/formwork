@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use formwork_ops::{BumpRequest, ConvertRequest, Error, Format, Output, Profile, profile_store};
+use formwork_ops::{
+    BumpRequest, ConvertRequest, Error, Format, Output, PdfEngine, Profile, profile_store,
+};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
     CallToolResult, Implementation, ListResourcesResult, PaginatedRequestParams,
@@ -66,8 +68,66 @@ struct ConvertMarkdownArgs {
     output: Option<String>,
     /// Convert even when required fields are empty.
     allow_missing: Option<bool>,
-    /// Overwrite an existing output file.
+    /// Overwrite existing output files.
     force: Option<bool>,
+    /// Files to write: `["docx"]` (default), `["pdf"]` or `["docx", "pdf"]`.
+    formats: Option<Vec<MarkdownFormat>>,
+    /// PDF engine. Default: the `formwork: pdf_engine` front matter option, else the
+    /// profile's, else `auto`.
+    pdf_engine: Option<EngineName>,
+}
+
+/// A file `convert_markdown` writes.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum MarkdownFormat {
+    Docx,
+    Pdf,
+}
+
+/// A file `convert_docx` writes.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum DocxFormat {
+    Md,
+    Pdf,
+}
+
+/// A PDF engine: `auto` takes the first one found.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum EngineName {
+    Auto,
+    Word,
+    Libreoffice,
+}
+
+impl From<MarkdownFormat> for Format {
+    fn from(format: MarkdownFormat) -> Format {
+        match format {
+            MarkdownFormat::Docx => Format::Docx,
+            MarkdownFormat::Pdf => Format::Pdf,
+        }
+    }
+}
+
+impl From<DocxFormat> for Format {
+    fn from(format: DocxFormat) -> Format {
+        match format {
+            DocxFormat::Md => Format::Md,
+            DocxFormat::Pdf => Format::Pdf,
+        }
+    }
+}
+
+impl From<EngineName> for PdfEngine {
+    fn from(engine: EngineName) -> PdfEngine {
+        match engine {
+            EngineName::Auto => PdfEngine::Auto,
+            EngineName::Word => PdfEngine::Word,
+            EngineName::Libreoffice => PdfEngine::Libreoffice,
+        }
+    }
 }
 
 /// Arguments of `convert_docx`.
@@ -81,6 +141,11 @@ struct ConvertDocxArgs {
     output: Option<String>,
     /// Overwrite existing output files.
     force: Option<bool>,
+    /// Files to write: `["md"]` (default), `["pdf"]` or `["md", "pdf"]`.
+    formats: Option<Vec<DocxFormat>>,
+    /// PDF engine. Default: the `formwork: pdf_engine` option embedded in the DOCX, else the
+    /// profile's, else `auto`.
+    pdf_engine: Option<EngineName>,
 }
 
 /// Arguments of `check_markdown`: exactly one of the two fields.
@@ -145,7 +210,7 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX with a profile. Returns the DOCX path and the warnings."
+        description = "Convert a Markdown (.md) file to DOCX, PDF or both (formats) with a profile. Returns output (the DOCX, or the PDF when only a PDF is asked for), pdf and pdf_engine (the engine that exported it) when a PDF is written, and the warnings."
     )]
     fn convert_markdown(
         &self,
@@ -154,8 +219,9 @@ impl Formwork {
         convert(ConvertRequest {
             input: absolute(&args.path)?,
             output: args.output.as_deref().map(absolute).transpose()?,
-            to: Some(Format::Docx),
+            to: formats(args.formats, Format::Docx),
             profile: args.profile,
+            pdf_engine: args.pdf_engine.map(PdfEngine::from),
             values: args.values.unwrap_or_default().into_iter().collect(),
             allow_missing: args.allow_missing.unwrap_or(false),
             force: args.force.unwrap_or(false),
@@ -164,7 +230,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Convert a DOCX file to Markdown. Returns the Markdown path, the image paths, the review file path when the DOCX has comments or tracked changes, and the warnings."
+        description = "Convert a DOCX file to Markdown, PDF or both (formats). Returns output (the Markdown, or the PDF when only a PDF is asked for), the image paths, the review file path when the DOCX has comments or tracked changes, pdf and pdf_engine when a PDF is written, and the warnings."
     )]
     fn convert_docx(
         &self,
@@ -173,8 +239,9 @@ impl Formwork {
         convert(ConvertRequest {
             input: absolute(&args.path)?,
             output: args.output.as_deref().map(absolute).transpose()?,
-            to: Some(Format::Md),
+            to: formats(args.formats, Format::Md),
             profile: args.profile,
+            pdf_engine: args.pdf_engine.map(PdfEngine::from),
             force: args.force.unwrap_or(false),
             ..ConvertRequest::default()
         })
@@ -337,6 +404,14 @@ fn absolute(path: &str) -> Result<PathBuf, String> {
             "{}: the path is relative; give an absolute path",
             path.display()
         ))
+    }
+}
+
+/// The formats asked for; `default` when the argument is missing or empty.
+fn formats<F: Into<Format>>(formats: Option<Vec<F>>, default: Format) -> Vec<Format> {
+    match formats.unwrap_or_default() {
+        asked if asked.is_empty() => vec![default],
+        asked => asked.into_iter().map(Into::into).collect(),
     }
 }
 

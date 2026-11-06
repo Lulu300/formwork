@@ -48,6 +48,7 @@ Some **bold** text, a list and a table.
 ```sh
 formwork convert report.md        # writes report.docx next to it
 formwork convert report.docx -o back.md
+formwork convert report.md --to docx,pdf   # also a PDF, with Word or LibreOffice
 ```
 
 Warnings are printed as `ID: message` and make the exit code `2`. An existing output file needs `--force`.
@@ -130,7 +131,7 @@ crates/core/       format-neutral core: profiles, front matter, metadata, images
 crates/docx/       Markdown ⇄ DOCX
 crates/ops/        file operations shared by the CLI, the MCP server and the app
 crates/cli/        `formwork` binary (CLI + MCP server)
-crates/pdf/        empty placeholder for V2
+crates/pdf/        PDF export through Word or LibreOffice
 app/               desktop app (Tauri 2 + SvelteKit)
 profiles/default/  blank template + default profile
 tests/fixtures/    conversion and round-trip fixtures

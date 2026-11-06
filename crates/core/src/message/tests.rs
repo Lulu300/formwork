@@ -152,7 +152,6 @@ fn english_texts_are_unchanged() {
             usage_output_is_input("/w/a.md"),
             "/w/a.md is the input file; choose another output",
         ),
-        (usage_pdf_later(), "PDF export comes in V2"),
         (
             usage_built_in_profile("default"),
             "default is the built-in profile and cannot be removed; install a profile with this id to replace it",

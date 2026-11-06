@@ -284,7 +284,7 @@ fn the_input_is_never_an_output_even_with_force() {
         let mut same = request(&input);
         same.output = Some(output);
         same.force = true;
-        same.to = Some(Format::Docx);
+        same.to = vec![Format::Docx];
         usage(convert(&home.store(), &same), "same.md is the input file");
     }
     assert_eq!(fs::read_to_string(&input).unwrap(), original);
@@ -293,7 +293,7 @@ fn the_input_is_never_an_output_even_with_force() {
     let mut same = request(&docx);
     same.output = Some(docx.clone());
     same.force = true;
-    same.to = Some(Format::Md);
+    same.to = vec![Format::Md];
     usage(convert(&home.store(), &same), "is the input file");
     assert_eq!(fs::read(&docx).unwrap(), template());
 }
@@ -332,12 +332,12 @@ fn unsupported_inputs_and_directions_fail() {
     }
     let input = home.write("doc.md", "Body\n");
     let mut same = request(&input);
-    same.to = Some(Format::Md);
+    same.to = vec![Format::Md];
     usage(convert(&home.store(), &same), "doc.md is already Markdown");
     usage(output_path(&home.store(), &same), "already Markdown");
     let docx = home.write("doc.docx", template());
     let mut same = request(&docx);
-    same.to = Some(Format::Docx);
+    same.to = vec![Format::Docx];
     usage(convert(&home.store(), &same), "is already a Word document");
 }
 
