@@ -64,7 +64,9 @@ struct ConvertMarkdownArgs {
     profile: Option<String>,
     /// Field values that win over the front matter, by profile field key.
     values: Option<BTreeMap<String, String>>,
-    /// Absolute path of the DOCX to write. Default: next to the Markdown, named by the profile.
+    /// Absolute path of the DOCX to write, or of the PDF when `formats` is `["pdf"]`. A PDF next to
+    /// the DOCX takes its name. With a PDF the extension must match (`.docx` or `.pdf`).
+    /// Default: next to the Markdown, named by the profile.
     output: Option<String>,
     /// Convert even when required fields are empty.
     allow_missing: Option<bool>,
@@ -137,7 +139,9 @@ struct ConvertDocxArgs {
     path: String,
     /// Profile id. Default: the profile embedded in the DOCX, else `default`.
     profile: Option<String>,
-    /// Absolute path of the Markdown to write. Default: next to the DOCX.
+    /// Absolute path of the Markdown to write, or of the PDF when `formats` is `["pdf"]`. A PDF next
+    /// to the Markdown takes its name. With a PDF the extension must match (`.md` or `.pdf`).
+    /// Default: next to the DOCX.
     output: Option<String>,
     /// Overwrite existing output files.
     force: Option<bool>,

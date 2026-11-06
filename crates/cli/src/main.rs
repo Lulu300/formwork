@@ -58,7 +58,8 @@ enum Command {
 struct ConvertArgs {
     /// Input file: .md gives DOCX, .docx gives Markdown.
     file: PathBuf,
-    /// Output file. With a document and a PDF it names the document; the PDF takes its name.
+    /// Output file. It names the document when one is asked for, else the PDF; a PDF next to a
+    /// document takes its name. With a PDF the extension must match (.docx, .md or .pdf).
     /// Default: next to the input, named by the profile.
     #[arg(short, long)]
     output: Option<PathBuf>,

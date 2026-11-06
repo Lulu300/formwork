@@ -147,9 +147,15 @@ fn convert_writes_the_docx_and_the_pdf_and_names_the_engine() {
     ];
     let run = formwork(&home, &args);
     assert_ne!(run.code, 1, "{}", run.stderr);
+    // A path built from the work folder prints with the platform separator.
+    let here = |name: &str| Path::new(".").join(name).display().to_string();
     assert_eq!(
         run.stdout,
-        "./Spec-V1.09.docx\n./Spec-V1.09.pdf (libreoffice)\n"
+        format!(
+            "{}\n{} (libreoffice)\n",
+            here("Spec-V1.09.docx"),
+            here("Spec-V1.09.pdf")
+        )
     );
     assert!(home.work().join("Spec-V1.09.pdf").is_file());
 
@@ -158,8 +164,8 @@ fn convert_writes_the_docx_and_the_pdf_and_names_the_engine() {
     assert!(again.json()["error"].as_str().unwrap().contains("--force"));
 
     let json = formwork(&home, &[&args[..], &["--force", "--json"]].concat()).json();
-    assert_eq!(json["value"]["output"], "./Spec-V1.09.docx");
-    assert_eq!(json["value"]["pdf"], "./Spec-V1.09.pdf");
+    assert_eq!(json["value"]["output"], here("Spec-V1.09.docx"));
+    assert_eq!(json["value"]["pdf"], here("Spec-V1.09.pdf"));
     assert_eq!(json["value"]["pdf_engine"], "libreoffice");
 }
 
@@ -233,6 +239,8 @@ fn convert_arguments_are_checked() {
         &["convert", "spec.md", "--to", "md"],
         &["convert", "spec.md", "--to", "pdf,md"],
         &["convert", "doc.docx", "--to", "docx,pdf"],
+        &["convert", "spec.md", "--to", "docx,pdf", "-o", "x.pdf"],
+        &["convert", "spec.md", "--to", "pdf", "-o", "x.docx"],
     ] {
         let run = formwork(&home, args);
         assert_eq!(run.code, 1, "{args:?}: {}", run.stderr);

@@ -20,7 +20,8 @@ pub struct ConvertRequest {
     /// The `.md` or `.docx` file to convert.
     pub input: PathBuf,
     /// Output file. By default it sits next to the input; see [`output_path`] for its name.
-    /// With a document and a PDF, it names the document and the PDF takes its name.
+    /// It names the document (DOCX or Markdown) when one is asked for, else the PDF; a PDF
+    /// next to a document takes its name. With a PDF its extension must match ([`Error::Usage`]).
     pub output: Option<PathBuf>,
     /// Output formats. Empty: the other format than the input's. A format equal to the
     /// input's is an error; [`Format::Pdf`] comes from both input types.
@@ -107,7 +108,7 @@ pub fn output_path(store: &ProfileStore, request: &ConvertRequest) -> Result<Pat
         Format::Md => docx_job(store, request, &read_text(&request.input)?)?.output,
         _ => markdown_output(request),
     };
-    Ok(plan.main_output(request, document))
+    Ok(plan.paths(request, &document)?.main().to_path_buf())
 }
 
 /// What a request asks for, given the input type.
@@ -136,24 +137,82 @@ impl Plan {
         })
     }
 
-    /// The PDF path, given the path the document has or would have. `output` names the
-    /// PDF itself only when the PDF is the sole output.
-    fn pdf_path(&self, request: &ConvertRequest, document: &Path) -> Option<PathBuf> {
-        self.pdf.then(|| match &request.output {
-            Some(output) if !self.document => output.clone(),
-            _ => document.with_extension("pdf"),
+    /// The paths of the outputs, given the path the document has when `output` is not set.
+    ///
+    /// `output` names the document when one is asked for, and the PDF otherwise; with a PDF,
+    /// its extension must match the format it names. The PDF next to a document takes the
+    /// document's name.
+    fn paths(&self, request: &ConvertRequest, default_document: &Path) -> Result<Paths, Error> {
+        let named = request.output.as_deref();
+        if let (true, Some(output)) = (self.pdf, named) {
+            let accepted: &[&str] = match (self.document, self.from) {
+                (false, _) => &["pdf"],
+                (true, Format::Md) => &["docx"],
+                (true, _) => &["md", "markdown"],
+            };
+            ensure_extension(output, accepted)?;
+        }
+        let document = named.unwrap_or(default_document);
+        Ok(Paths {
+            document: self.document.then(|| document.to_path_buf()),
+            pdf: self.pdf.then(|| match named {
+                Some(output) if !self.document => output.to_path_buf(),
+                _ => document.with_extension("pdf"),
+            }),
         })
     }
+}
 
-    /// The path of the first output: the document, else the PDF.
-    fn main_output(&self, request: &ConvertRequest, document: PathBuf) -> PathBuf {
-        if self.document {
-            document
-        } else {
-            self.pdf_path(request, &document)
-                .expect("a PDF is asked for")
+/// The files a conversion writes.
+struct Paths {
+    document: Option<PathBuf>,
+    pdf: Option<PathBuf>,
+}
+
+impl Paths {
+    /// The first output: the document, else the PDF.
+    fn main(&self) -> &Path {
+        self.document
+            .as_ref()
+            .or(self.pdf.as_ref())
+            .expect("a conversion has an output")
+    }
+
+    /// Checks every output before anything is written (see [`ensure_output`]).
+    fn check(&self, input: &Path, force: bool) -> Result<(), Error> {
+        for path in self.document.iter().chain(&self.pdf) {
+            ensure_output(input, path, force)?;
+        }
+        Ok(())
+    }
+
+    /// The result before the writers fill it in.
+    fn converted(&self, profile: String, input_updated: bool) -> Converted {
+        Converted {
+            output: self.main().to_path_buf(),
+            images: Vec::new(),
+            review: None,
+            profile,
+            input_updated,
+            pdf: None,
+            pdf_engine: None,
         }
     }
+}
+
+/// Fails with [`Error::Usage`] unless `path` ends in one of the `accepted` extensions
+/// (the first is the one the message names).
+fn ensure_extension(path: &Path, accepted: &[&str]) -> Result<(), Error> {
+    let extension = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase());
+    if extension.is_some_and(|ext| accepted.contains(&ext.as_str())) {
+        return Ok(());
+    }
+    Err(Error::Usage(message::usage_output_extension(
+        path.display(),
+        accepted[0],
+    )))
 }
 
 /// The engine to export with: the request, else the document's options, else the
@@ -202,7 +261,7 @@ fn write_pdf(exported: Option<&Exported>, converted: &mut Converted) -> Result<(
     if let Some(pdf) = exported {
         write(&pdf.path, &pdf.bytes)?;
         converted.pdf = Some(pdf.path.clone());
-        converted.pdf_engine = Some(pdf.engine.to_string().to_lowercase());
+        converted.pdf_engine = Some(pdf.engine.id().to_string());
     }
     Ok(())
 }
@@ -273,13 +332,8 @@ fn markdown_to_docx(
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
     let job = docx_job(store, request, &markdown)?;
-    let pdf_path = plan.pdf_path(request, &job.output);
-    if plan.document {
-        ensure_output(&request.input, &job.output, request.force)?;
-    }
-    if let Some(path) = &pdf_path {
-        ensure_output(&request.input, path, request.force)?;
-    }
+    let paths = plan.paths(request, &job.output)?;
+    paths.check(&request.input, request.force)?;
 
     let docx = formwork_docx::markdown_to_docx(
         &markdown,
@@ -290,7 +344,7 @@ fn markdown_to_docx(
     )?;
     let mut warnings = docx.warnings;
     warnings.extend(job.warnings);
-    let exported = match pdf_path {
+    let exported = match &paths.pdf {
         Some(path) => {
             let work = temp_folder()?;
             let source = work.path().join("document.docx");
@@ -300,12 +354,12 @@ fn markdown_to_docx(
                 &job.front_matter.formwork,
                 &job.package.profile.options,
             );
-            Some(export_pdf(&source, path, choice, &mut warnings)?)
+            Some(export_pdf(&source, path.clone(), choice, &mut warnings)?)
         }
         None => None,
     };
-    if plan.document {
-        write(&job.output, &docx.value)?;
+    if let Some(path) = &paths.document {
+        write(path, &docx.value)?;
     }
 
     let input_updated = request.write_back && job.changed;
@@ -314,15 +368,7 @@ fn markdown_to_docx(
         warnings.extend(rewritten.warnings);
         write(&request.input, rewritten.value.as_bytes())?;
     }
-    let mut converted = Converted {
-        output: plan.main_output(request, job.output),
-        images: Vec::new(),
-        review: None,
-        profile: job.package.profile.id,
-        input_updated,
-        pdf: None,
-        pdf_engine: None,
-    };
+    let mut converted = paths.converted(job.package.profile.id, input_updated);
     write_pdf(exported.as_ref(), &mut converted)?;
     Ok(Output {
         value: converted,
@@ -348,37 +394,30 @@ fn docx_to_markdown(
         mut warnings,
     } = docx_profile(store, request.profile.as_deref(), &docx)?;
     let output = markdown_output(request);
-    let pdf_path = plan.pdf_path(request, &output);
-    if plan.document {
-        ensure_output(&request.input, &output, request.force)?;
-    }
-    if let Some(path) = &pdf_path {
-        ensure_output(&request.input, path, request.force)?;
-    }
+    let paths = plan.paths(request, &output)?;
+    paths.check(&request.input, request.force)?;
 
-    let markdown = plan
+    let markdown = paths
         .document
-        .then(|| markdown_files(request, &docx, &package, &output, &mut warnings))
+        .as_deref()
+        .map(|path| markdown_files(request, &docx, &package, path, &mut warnings))
         .transpose()?;
-    let exported = match pdf_path {
+    let exported = match &paths.pdf {
         Some(path) => {
             let choice = engine_choice(request, &embedded_options(&docx), &package.profile.options);
-            Some(export_pdf(&request.input, path, choice, &mut warnings)?)
+            Some(export_pdf(
+                &request.input,
+                path.clone(),
+                choice,
+                &mut warnings,
+            )?)
         }
         None => None,
     };
 
-    let mut converted = Converted {
-        output: plan.main_output(request, output.clone()),
-        images: Vec::new(),
-        review: None,
-        profile: package.profile.id,
-        input_updated: false,
-        pdf: None,
-        pdf_engine: None,
-    };
-    if let Some(markdown) = &markdown {
-        write_markdown(markdown, &output, &mut converted)?;
+    let mut converted = paths.converted(package.profile.id, false);
+    if let (Some(markdown), Some(path)) = (&markdown, &paths.document) {
+        write_markdown(markdown, path, &mut converted)?;
     }
     write_pdf(exported.as_ref(), &mut converted)?;
     Ok(Output {

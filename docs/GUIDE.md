@@ -163,7 +163,7 @@ formwork convert report.md --to docx,pdf --pdf-engine libreoffice
 
 | Option | Meaning |
 |---|---|
-| `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. With a document and a PDF, it names the document and the PDF takes the same name with `.pdf`. |
+| `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. It names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, its extension must match the file it names (`.docx`, `.md` or `.pdf`). |
 | `--to <formats>` | Comma-separated: `docx`, `md`, `pdf`. A Markdown file gives `docx`, `pdf` or both; a Word file gives `md`, `pdf` or both. Default: `docx` from Markdown, `md` from Word. A format equal to the input type is an error. |
 | `--pdf-engine <engine>` | `auto`, `word` or `libreoffice`. Default: the `formwork: pdf_engine` option of the document, else the profile option, else `auto`. A named engine that is not installed is an error. |
 | `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |

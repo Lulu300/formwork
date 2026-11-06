@@ -398,7 +398,7 @@ formwork profile export <id> [-o <file>] [--force]
 formwork mcp                                  # start MCP server on stdio
 ```
 
-- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). With several outputs, `-o` names the DOCX, and the PDF takes the same name with `.pdf`.
+- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). `-o` names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, the extension of `-o` must match the file it names (`.docx`, `.md` or `.pdf`), else the command fails before writing anything.
 - **Profile names.** `profile new` takes the name from `--name`, else from the template file name. Replacing the built-in `default` without `--name` keeps the name `Default` (V2).
 - **Templates without styles** (no `styles.xml` part) get a styles part made of the Formwork defaults, at `profile new` and at conversion, with a warning (V2). In V1 the conversion failed.
 - `profile remove <id>` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed (V2).

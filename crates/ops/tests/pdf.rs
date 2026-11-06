@@ -296,3 +296,34 @@ fn a_result_without_a_pdf_has_no_pdf_fields() {
     );
     assert_eq!(out.value.profile, CORP);
 }
+
+#[test]
+fn output_names_the_document_else_the_pdf_and_must_match_its_extension() {
+    let home = Home::new();
+    let store = home.store();
+    let markdown = home.write("spec.md", SPEC);
+    let word = home.write("report.docx", plain_docx());
+    // Each of these would write the document and then overwrite it with the PDF, or write
+    // a PDF under a name that is not one: they fail before anything is written.
+    for (input, to, output) in [
+        (&markdown, vec![Format::Docx, Format::Pdf], "x.pdf"),
+        (&markdown, vec![Format::Docx, Format::Pdf], "x.md"),
+        (&markdown, vec![Format::Pdf], "z.docx"),
+        (&word, vec![Format::Md, Format::Pdf], "y.pdf"),
+        (&word, vec![Format::Md, Format::Pdf], "y.docx"),
+        (&word, vec![Format::Pdf], "z.md"),
+    ] {
+        let mut asked = request(input, &to);
+        asked.output = Some(home.work().join(output));
+        let result = convert(&store, &asked);
+        assert!(
+            matches!(result, Err(Error::Usage(_))),
+            "{output}: {result:?}"
+        );
+        assert!(
+            matches!(output_path(&store, &asked), Err(Error::Usage(_))),
+            "{output}"
+        );
+    }
+    assert_eq!(files(&home), ["report.docx", "spec.md"]);
+}
