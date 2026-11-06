@@ -1,0 +1,30 @@
+//! The Microsoft Word engine of this OS: JXA on macOS, COM on Windows, none elsewhere.
+
+use std::path::Path;
+
+use formwork_core::Error;
+
+/// Whether Word is installed on this computer.
+pub(crate) fn is_installed() -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::word_macos::is_installed();
+    #[cfg(windows)]
+    return crate::word_windows::is_installed();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    return false;
+}
+
+/// Exports `docx` to `pdf` with Word.
+pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
+    #[cfg(target_os = "macos")]
+    return crate::word_macos::export(docx, pdf);
+    #[cfg(windows)]
+    return crate::word_windows::export(docx, pdf);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (docx, pdf);
+        Err(Error::Pdf(formwork_core::message::pdf_not_found(
+            crate::Engine::Word,
+        )))
+    }
+}

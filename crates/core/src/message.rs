@@ -162,6 +162,36 @@ catalog! {
         en: "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
         fr: "Fichier non pris en charge : ancien fichier .doc ou document chiffré ; enregistrez-le en .docx non chiffré",
     }
+    unsupported_typst() "unsupported.typst" {
+        en: "the Typst PDF engine comes in V3",
+        fr: "Le moteur PDF Typst arrive en V3",
+    }
+
+    // ---- `Error::Pdf`: PDF engines (SPEC §11) ----
+    pdf_not_found(engine) "pdf.not-found" {
+        en: "PDF engine {engine} not found on this computer; choose another engine or auto",
+        fr: "Moteur PDF {engine} introuvable sur cet ordinateur ; choisissez un autre moteur ou auto",
+    }
+    pdf_no_engine() "pdf.no-engine" {
+        en: "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from libreoffice.org, or set SOFFICE to its soffice program",
+        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word et LibreOffice ; installez LibreOffice depuis libreoffice.org, ou indiquez son programme soffice dans SOFFICE",
+    }
+    pdf_automation() "pdf.automation" {
+        en: "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",
+        fr: "Formwork n’a pas le droit de piloter Microsoft Word ; autorisez l’application qui le lance (Terminal, Formwork…) dans Réglages Système › Confidentialité et sécurité › Automatisation",
+    }
+    pdf_word_timeout(seconds, folder) "pdf.word-timeout" {
+        en: "Word did not finish the PDF within {seconds} s and was stopped; it may be waiting for access to {folder}: grant it in Word, then try again",
+        fr: "Word n’a pas terminé le PDF en {seconds} s et a été arrêté ; il attend peut-être l’accès à {folder} : accordez-le dans Word, puis réessayez",
+    }
+    pdf_timeout(engine, seconds) "pdf.timeout" {
+        en: "{engine} did not finish the PDF within {seconds} s and was stopped",
+        fr: "{engine} n’a pas terminé le PDF en {seconds} s et a été arrêté",
+    }
+    pdf_failed(engine, detail) "pdf.failed" {
+        en: "{engine} could not export the PDF: {detail}",
+        fr: "{engine} n’a pas pu exporter le PDF : {detail}",
+    }
 
     // ---- `Error::Usage`: requests that cannot run as asked ----
     usage_already_markdown(path) "usage.already-markdown" {

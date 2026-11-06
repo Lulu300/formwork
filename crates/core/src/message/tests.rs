@@ -41,7 +41,7 @@ fn warning_keys_start_with_a_known_pitfall_id() {
     for message in CATALOG {
         let (prefix, name) = message.key.split_once('.').expect("key has a dot");
         assert!(!name.is_empty(), "{}", message.key);
-        if ["error", "unsupported", "usage"].contains(&prefix) {
+        if ["error", "unsupported", "usage", "pdf"].contains(&prefix) {
             continue;
         }
         assert!(id.is_match(prefix), "{}: not a pitfall ID", message.key);
@@ -114,6 +114,31 @@ fn english_texts_are_unchanged() {
         (
             unsupported_legacy(),
             "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
+        ),
+        (unsupported_typst(), "the Typst PDF engine comes in V3"),
+        (
+            Error::Pdf(pdf_not_found("Word")).text(),
+            "PDF engine Word not found on this computer; choose another engine or auto",
+        ),
+        (
+            pdf_no_engine(),
+            "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from libreoffice.org, or set SOFFICE to its soffice program",
+        ),
+        (
+            pdf_automation(),
+            "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",
+        ),
+        (
+            pdf_word_timeout(120, "/u/Formwork/word-export"),
+            "Word did not finish the PDF within 120 s and was stopped; it may be waiting for access to /u/Formwork/word-export: grant it in Word, then try again",
+        ),
+        (
+            pdf_timeout("LibreOffice", 120),
+            "LibreOffice did not finish the PDF within 120 s and was stopped",
+        ),
+        (
+            pdf_failed("LibreOffice", "bad file"),
+            "LibreOffice could not export the PDF: bad file",
         ),
         (
             usage_already_markdown("/w/a.md"),

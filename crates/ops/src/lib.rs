@@ -9,14 +9,11 @@ mod document;
 mod files;
 mod profiles;
 
-use std::env;
-use std::path::PathBuf;
-
-use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 pub use convert::{ConvertRequest, Converted, convert, output_path};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
+pub use formwork_core::home::HOME_VARIABLE;
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, ProfileStore};
 pub use formwork_core::slug::slug;
@@ -26,9 +23,6 @@ pub use profiles::{
     export_profile, import_profile, inspect_template, new_profile, profile_name, remove_profile,
     save_profile,
 };
-
-/// Environment variable that moves the Formwork folder, e.g. for tests or portable installs.
-pub const HOME_VARIABLE: &str = "FORMWORK_HOME";
 
 /// A document format Formwork converts to or from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,19 +34,11 @@ pub enum Format {
     Md,
 }
 
-/// The user's profile store: `$FORMWORK_HOME/profiles` when the variable is set, else
-/// `profiles/` in the OS config folder of the app `Formwork` (for example
-/// `~/Library/Application Support/Formwork/profiles` on macOS). Without a home folder,
-/// `.formwork/profiles` in the current folder.
+/// The user's profile store: `profiles/` in the Formwork folder
+/// ([`formwork_core::home::formwork_home`]), for example
+/// `~/Library/Application Support/Formwork/profiles` on macOS.
 pub fn profile_store() -> ProfileStore {
-    let home = match env::var_os(HOME_VARIABLE).filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => ProjectDirs::from("", "", "Formwork").map_or_else(
-            || PathBuf::from(".formwork"),
-            |dirs| dirs.config_dir().into(),
-        ),
-    };
-    ProfileStore::new(home.join("profiles"))
+    ProfileStore::new(formwork_core::home::formwork_home().join("profiles"))
 }
 
 /// Picks the profile of a Markdown document: the caller's choice, else the front matter
