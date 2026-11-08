@@ -106,9 +106,9 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
 /// DOCX input depend on its content and are not listed.
 ///
 /// `output` names the document when one is asked for, else the PDF. Otherwise the files sit
-/// in `output_dir`, else next to the input: a DOCX is named by the profile `output_name` pattern, filled from the
-/// front matter and the explicit values, else after the input; Markdown is named after the
-/// input. A PDF takes the name the document has, with `.pdf`.
+/// in `output_dir`, else next to the input: a DOCX is named by the profile `output_name`
+/// pattern, filled from the front matter and the explicit values, else after the input;
+/// Markdown is named after the input. A PDF takes the name the document has, with `.pdf`.
 pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {
     let plan = Plan::of(request)?;
     let document = match plan.from {

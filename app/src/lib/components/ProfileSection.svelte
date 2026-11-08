@@ -9,7 +9,7 @@
     selected: string;
     /** The profile the document names, offered as "From the document"; `null` when it names none. */
     fromDocument: string | null;
-    /** Profile problems, the preselection note or the import confirmation. */
+    /** Profile problems (PRF-01) or the import confirmation. */
     notes: string[];
     onselect: (id: string) => void;
     onimport: () => void;
