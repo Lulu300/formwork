@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **8 — complete** (WP-25 and WP-26 merged with verifier PASS; CI green on Linux, macOS and Windows, with the PDF check through LibreOffice on all three; 583 tests). Gate approved by the user on 2026-11-06: a document exported to PDF with Word and with LibreOffice on their Mac, TOC page numbers right, Word quit on its own. Phases 1–7 and V1 (1.0.0, 2026-11-04) are done; phases 9–10 in PLAN.md. Phase 9 (app screens) not started: its briefs come next. Windows runner: label `windows`, Node, Rust and LibreOffice installed, no Word yet.
+Current phase: **8 — complete** (WP-25 and WP-26 merged with verifier PASS; CI green on Linux, macOS and Windows, with the PDF check through LibreOffice on all three; 583 tests). Gate approved by the user on 2026-11-06: a document exported to PDF with Word and with LibreOffice on their Mac, TOC page numbers right, Word quit on its own. Phases 1–7 and V1 (1.0.0, 2026-11-04) are done; phases 9–10 in PLAN.md. Phase 9 (app screens): briefs WP-27 and WP-28 written; final logo and slate app icon merged (17f0cf1). Windows runner: label `windows`, Node, Rust and LibreOffice installed, no Word yet.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
@@ -45,3 +45,5 @@ Current phase: **8 — complete** (WP-25 and WP-26 merged with verifier PASS; CI
 | FIX-8 | done | merged | Gate defect, fixed by the coordinator, verifier PASS: no INL-11 warning for formatting on runs without text (Word formats comment reference marks); formatted symbols still warn |
 | WP-25 | done | merged | Verifier round 2 FIX (TOC check misread Word's split leaders; symlinked work folder), both fixed and checked by the coordinator. `formwork-pdf`: Word (macOS JXA through a `word-export` folder Word is granted once; Windows COM through PowerShell, not run until Word is on the VM) and LibreOffice (private profile, Basic macro that updates indexes); 120 s timeout, cross-process lock, no leftovers. Word on the user's Mac: 11.8 s, TOC page numbers right, Word quit. CI: Linux 1765, Windows 1766, macOS 1767 (PDF check 6/6 with LibreOffice on all three) |
 | WP-26 | done | merged | Verifier PASS round 2: `--to docx|md|pdf[,…]` and `--pdf-engine` in the CLI, `formats` and `pdf_engine` in MCP; engine order request → document → profile → auto; `-o` names the document, else the PDF, with a matching extension (`usage.output-extension`); results add `pdf` and `pdf_engine` only when a PDF is written; nothing written when an export fails. CI: Linux 1773, macOS 1775, Windows 1774 |
+| WP-27 | ready | — | App shell, Settings screen, Convert outputs (PDF) |
+| WP-28 | ready | — | Profiles screen and mapping screen; starts after WP-27 is merged |
