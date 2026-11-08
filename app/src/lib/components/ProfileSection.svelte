@@ -5,11 +5,11 @@
 
   interface Props {
     profiles: Profile[];
-    /** Id of the chosen profile; empty to let the document choose. */
+    /** Id of the chosen profile; empty for the profile the document names. */
     selected: string;
-    /** Offer "From the document" (Word input: the profile embedded in the file). */
-    fromDocument: boolean;
-    /** Profile problems or the import confirmation. */
+    /** The profile the document names, offered as "From the document"; `null` when it names none. */
+    fromDocument: string | null;
+    /** Profile problems (PRF-01) or the import confirmation. */
     notes: string[];
     onselect: (id: string) => void;
     onimport: () => void;
@@ -27,8 +27,8 @@
       value={selected}
       onchange={(event) => onselect(event.currentTarget.value)}
     >
-      {#if fromDocument}
-        <option value="">{t("profile.fromDocument")}</option>
+      {#if fromDocument !== null}
+        <option value="">{t("profile.fromDocument", { id: fromDocument })}</option>
       {/if}
       {#each profiles as profile (profile.id)}
         <option value={profile.id}>{profile.name} ({profile.id})</option>

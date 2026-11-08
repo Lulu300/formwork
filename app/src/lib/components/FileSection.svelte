@@ -8,11 +8,13 @@
     path: string | null;
     /** A file is being dragged over the window. */
     dragging: boolean;
+    /** The file cannot change now (a conversion runs). */
+    disabled: boolean;
     /** Opens the file dialog. */
     onchoose: () => void;
   }
 
-  let { path, dragging, onchoose }: Props = $props();
+  let { path, dragging, disabled, onchoose }: Props = $props();
 </script>
 
 <section aria-labelledby="file-heading">
@@ -24,7 +26,7 @@
     {:else}
       <p>{t("file.drop")}</p>
     {/if}
-    <button type="button" onclick={onchoose}>
+    <button type="button" {disabled} onclick={onchoose}>
       {path ? t("file.change") : t("file.choose")}
     </button>
   </div>

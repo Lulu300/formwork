@@ -12,8 +12,8 @@ use common::{
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
-    convert, export_profile, form, import_profile, inspect_template, new_profile, output_path,
-    profile_name, remove_profile, save_profile,
+    convert, document_profile, export_profile, form, import_profile, inspect_template, new_profile,
+    output_paths, profile_name, remove_profile, save_profile,
 };
 
 fn request(input: &Path) -> ConvertRequest {
@@ -334,7 +334,7 @@ fn unsupported_inputs_and_directions_fail() {
     let mut same = request(&input);
     same.to = vec![Format::Md];
     usage(convert(&home.store(), &same), "doc.md is already Markdown");
-    usage(output_path(&home.store(), &same), "already Markdown");
+    usage(output_paths(&home.store(), &same), "already Markdown");
     let docx = home.write("doc.docx", template());
     let mut same = request(&docx);
     same.to = vec![Format::Docx];
@@ -609,27 +609,150 @@ fn explicit_values_and_the_first_heading_come_back_from_the_docx() {
 }
 
 #[test]
-fn output_path_is_the_path_convert_writes() {
+fn output_paths_are_the_paths_convert_writes() {
     let home = Home::new();
     let input = home.write("spec.md", "---\ntitle: Spec\nprofile: corp\n---\nBody\n");
     let mut there = request(&input);
     there.values.insert("version".into(), "2.0".into());
-    let planned = output_path(&home.store(), &there).unwrap();
-    assert_eq!(planned, home.work().join("Spec-V2.0.docx"));
-    assert!(!planned.exists());
-    assert_eq!(converted(&home, &there).value.output, planned);
+    let planned = output_paths(&home.store(), &there).unwrap();
+    assert_eq!(planned, [home.work().join("Spec-V2.0.docx")]);
+    assert!(!planned[0].exists());
+    assert_eq!(converted(&home, &there).value.output, planned[0]);
 
-    let back = request(&planned);
-    let planned = output_path(&home.store(), &back).unwrap();
-    assert_eq!(planned, home.work().join("Spec-V2.0.md"));
-    assert_eq!(converted(&home, &back).value.output, planned);
+    let back = request(&planned[0]);
+    let planned = output_paths(&home.store(), &back).unwrap();
+    assert_eq!(planned, [home.work().join("Spec-V2.0.md")]);
+    assert_eq!(converted(&home, &back).value.output, planned[0]);
+}
 
-    let mut chosen = request(&input);
-    chosen.output = Some(home.work().join("chosen.docx"));
-    assert_eq!(
-        output_path(&home.store(), &chosen).unwrap(),
-        home.work().join("chosen.docx")
+#[test]
+fn output_paths_list_the_document_then_the_pdf_for_every_format_choice() {
+    let home = Home::new();
+    let markdown = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
     );
+    let word = home.write("report.docx", plain_docx());
+    let (docx, md, pdf) = (Format::Docx, Format::Md, Format::Pdf);
+    // The input, the formats asked for, the output named, and the files expected.
+    type Case<'a> = (&'a Path, Vec<Format>, Option<&'a str>, &'a [&'a str]);
+    let cases: [Case; 16] = [
+        (&markdown, vec![], None, &["Spec-V1.2.docx"]),
+        (&markdown, vec![docx], None, &["Spec-V1.2.docx"]),
+        (&markdown, vec![pdf], None, &["Spec-V1.2.pdf"]),
+        (
+            &markdown,
+            vec![pdf, docx],
+            None,
+            &["Spec-V1.2.docx", "Spec-V1.2.pdf"],
+        ),
+        (&markdown, vec![], Some("out/a.docx"), &["out/a.docx"]),
+        (&markdown, vec![docx], Some("out/a.docx"), &["out/a.docx"]),
+        (&markdown, vec![pdf], Some("out/a.pdf"), &["out/a.pdf"]),
+        (
+            &markdown,
+            vec![docx, pdf],
+            Some("out/a.docx"),
+            &["out/a.docx", "out/a.pdf"],
+        ),
+        (&word, vec![], None, &["report.md"]),
+        (&word, vec![md], None, &["report.md"]),
+        (&word, vec![pdf], None, &["report.pdf"]),
+        (&word, vec![pdf, md], None, &["report.md", "report.pdf"]),
+        (&word, vec![], Some("out/b.md"), &["out/b.md"]),
+        (&word, vec![md], Some("out/b.md"), &["out/b.md"]),
+        (&word, vec![pdf], Some("out/b.pdf"), &["out/b.pdf"]),
+        (
+            &word,
+            vec![md, pdf],
+            Some("out/b.md"),
+            &["out/b.md", "out/b.pdf"],
+        ),
+    ];
+    for (input, to, output, expected) in cases {
+        let mut asked = request(input);
+        asked.to = to.clone();
+        asked.output = output.map(|name| home.work().join(name));
+        let expected: Vec<_> = expected.iter().map(|name| home.work().join(name)).collect();
+        assert_eq!(
+            output_paths(&home.store(), &asked).unwrap(),
+            expected,
+            "{input:?} {to:?} {output:?}"
+        );
+    }
+}
+
+#[test]
+fn output_dir_moves_the_default_outputs_and_keeps_their_names_and_warnings() {
+    let home = Home::new();
+    let store = home.store();
+    let folder = home.root().join("chosen");
+    let markdown = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
+    );
+    let mut asked = request(&markdown);
+    asked.to = vec![Format::Docx, Format::Pdf];
+    asked.output_dir = Some(folder.clone());
+    assert_eq!(
+        output_paths(&store, &asked).unwrap(),
+        [folder.join("Spec-V1.2.docx"), folder.join("Spec-V1.2.pdf")]
+    );
+
+    // A pattern key without a value names the file after the input, and says so (PRF-02).
+    let unversioned = home.write("draft.md", "---\ntitle: Draft\nprofile: corp\n---\nBody\n");
+    let mut asked = request(&unversioned);
+    asked.output_dir = Some(folder.clone());
+    let out = converted(&home, &asked);
+    assert_eq!(out.value.output, folder.join("draft.docx"));
+    assert!(ids(&out).contains(&"PRF-02"), "{:?}", ids(&out));
+
+    let word = home.write("report.docx", plain_docx());
+    let mut asked = request(&word);
+    asked.output_dir = Some(folder.clone());
+    assert_eq!(
+        converted(&home, &asked).value.output,
+        folder.join("report.md")
+    );
+
+    // `output` wins.
+    asked.output = Some(home.work().join("named.md"));
+    assert_eq!(
+        output_paths(&store, &asked).unwrap(),
+        [home.work().join("named.md")]
+    );
+    assert_eq!(
+        converted(&home, &asked).value.output,
+        home.work().join("named.md")
+    );
+}
+
+#[test]
+fn document_profile_is_the_profile_the_document_names() {
+    let home = Home::new();
+    let named = home.write("named.md", "---\nprofile: corp\n---\nBody\n");
+    assert_eq!(document_profile(&named).unwrap().as_deref(), Some(CORP));
+    let unnamed = home.write("unnamed.md", "---\ntitle: Notes\n---\nBody\n");
+    assert_eq!(document_profile(&unnamed).unwrap(), None);
+    // Not installed: still the name the document gives, without falling back.
+    let elsewhere = home.write("elsewhere.md", "---\nprofile: gone\n---\nBody\n");
+    assert_eq!(
+        document_profile(&elsewhere).unwrap().as_deref(),
+        Some("gone")
+    );
+
+    let mut to_word = request(&named);
+    to_word.values.insert("title".into(), "Named".into());
+    let docx = converted(&home, &to_word).value.output;
+    assert_eq!(document_profile(&docx).unwrap().as_deref(), Some(CORP));
+    let plain = home.write("plain.docx", plain_docx());
+    assert_eq!(document_profile(&plain).unwrap(), None);
+
+    let text = home.write("notes.txt", "text");
+    assert!(matches!(
+        document_profile(&text),
+        Err(Error::Unsupported(_))
+    ));
 }
 
 #[test]

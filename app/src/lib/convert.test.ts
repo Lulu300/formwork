@@ -1,7 +1,112 @@
 import { describe, expect, it } from "vitest";
 
-import type { FormField } from "./api";
-import { folderOf, inputFormat, missingFields, outputFormat, prefill } from "./convert";
+import type { Converted, FormField } from "./api";
+import {
+  DEFAULT_OUTPUTS,
+  folderOf,
+  inputFormat,
+  missingFields,
+  newestOnly,
+  outputFormat,
+  outputFormats,
+  outputTarget,
+  prefill,
+  preselectProfile,
+  resultFiles,
+  toggleOutput,
+} from "./convert";
+
+describe("output check boxes", () => {
+  it("start with the document only", () => {
+    expect(outputFormats("md", DEFAULT_OUTPUTS)).toEqual(["docx"]);
+    expect(outputFormats("docx", DEFAULT_OUTPUTS)).toEqual(["md"]);
+  });
+
+  it("list the document first, then the PDF", () => {
+    const both = toggleOutput(DEFAULT_OUTPUTS, "pdf", true);
+    expect(outputFormats("md", both)).toEqual(["docx", "pdf"]);
+    expect(outputFormats("docx", both)).toEqual(["md", "pdf"]);
+    const pdf = toggleOutput(both, "document", false);
+    expect(outputFormats("md", pdf)).toEqual(["pdf"]);
+  });
+
+  it("keep at least one box checked", () => {
+    expect(toggleOutput(DEFAULT_OUTPUTS, "document", false)).toEqual(DEFAULT_OUTPUTS);
+    const pdf = { document: false, pdf: true };
+    expect(toggleOutput(pdf, "pdf", false)).toEqual(pdf);
+  });
+});
+
+describe("profile preselection", () => {
+  const installed = ["corp", "default", "memo"];
+
+  it("lets the conversion take the profile the document names, installed or not", () => {
+    expect(preselectProfile("corp", "memo", installed)).toBe("");
+    expect(preselectProfile("gone", "memo", installed)).toBe("");
+  });
+
+  it("falls back to the Settings default, then to default", () => {
+    expect(preselectProfile(null, "memo", installed)).toBe("memo");
+    expect(preselectProfile(null, null, installed)).toBe("default");
+    expect(preselectProfile(null, "gone", installed)).toBe("default");
+  });
+});
+
+describe("output folder", () => {
+  it("writes next to the input without a Settings folder", () => {
+    expect(outputTarget(null, null)).toEqual({});
+  });
+
+  it("lets ops name the files in the Settings folder", () => {
+    expect(outputTarget(null, "/out")).toEqual({ output_dir: "/out" });
+  });
+
+  it("keeps a path picked with the save dialog", () => {
+    expect(outputTarget("/docs/x.docx", "/out")).toEqual({ output: "/docs/x.docx" });
+  });
+});
+
+describe("stale answers", () => {
+  it("keeps only the answer to the newest request", () => {
+    const guard = newestOnly();
+    const first = guard.start();
+    expect(first()).toBe(true);
+    const second = guard.start();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+  });
+});
+
+describe("result files", () => {
+  const converted = (extra: Partial<Converted>): Converted => ({
+    output: "/docs/a.md",
+    images: [],
+    review: null,
+    profile: "default",
+    input_updated: false,
+    ...extra,
+  });
+
+  it("lists the document, the PDF with its engine, the review file and the images", () => {
+    const all = converted({
+      pdf: "/docs/a.pdf",
+      pdf_engine: "libreoffice",
+      review: "/docs/a.review.md",
+      images: ["/docs/img/one.png"],
+    });
+    expect(resultFiles(all)).toEqual([
+      { kind: "document", path: "/docs/a.md" },
+      { kind: "pdf", path: "/docs/a.pdf", engine: "libreoffice" },
+      { kind: "review", path: "/docs/a.review.md" },
+      { kind: "image", path: "/docs/img/one.png" },
+    ]);
+  });
+
+  it("lists a PDF asked for alone once", () => {
+    const pdf = converted({ output: "/docs/a.pdf", pdf: "/docs/a.pdf", pdf_engine: "word" });
+    expect(resultFiles(pdf)).toEqual([{ kind: "pdf", path: "/docs/a.pdf", engine: "word" }]);
+  });
+});
 
 function field(key: string, extra: Partial<FormField> = {}): FormField {
   return { key, required: false, value: null, format: null, default: null, options: [], ...extra };

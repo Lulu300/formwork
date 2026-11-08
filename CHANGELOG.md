@@ -12,6 +12,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Field values edited in Word (title, version, dates, checkboxes, properties) come back into the front matter, with a `WRD-11` warning per change.
 - PDF engines (`formwork-pdf`): a DOCX exports to PDF with Microsoft Word (macOS, Windows) or LibreOffice, with the page numbers of the table of contents updated.
 - `formwork convert --to pdf` (also `--to docx,pdf`, and from a Word file), `--pdf-engine`, and MCP `formats` and `pdf_engine` write PDFs; the result states the engine used.
+- The app has Convert, Profiles and Settings tabs. Settings (default profile, PDF engine, output folder, language) are saved in `settings.json`, and the Convert screen writes PDFs and lists every file it writes.
 
 ## [1.0.0] - 2026-11-04
 

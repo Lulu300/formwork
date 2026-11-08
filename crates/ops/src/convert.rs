@@ -19,10 +19,15 @@ use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 pub struct ConvertRequest {
     /// The `.md` or `.docx` file to convert.
     pub input: PathBuf,
-    /// Output file. By default it sits next to the input; see [`output_path`] for its name.
-    /// It names the document (DOCX or Markdown) when one is asked for, else the PDF; a PDF
-    /// next to a document takes its name. With a PDF its extension must match ([`Error::Usage`]).
+    /// Output file. By default it sits in `output_dir`, else next to the input; see
+    /// [`output_paths`] for its name. It names the document (DOCX or Markdown) when one is
+    /// asked for, else the PDF; a PDF next to a document takes its name. With a PDF its
+    /// extension must match ([`Error::Usage`]).
     pub output: Option<PathBuf>,
+    /// Folder for the outputs when `output` is not set, instead of the input's folder. The
+    /// names stay the default ones, with their warnings (PRF-02). The app's Settings folder;
+    /// the CLI and the MCP server do not set it.
+    pub output_dir: Option<PathBuf>,
     /// Output formats. Empty: the other format than the input's. A format equal to the
     /// input's is an error; [`Format::Pdf`] comes from both input types.
     pub to: Vec<Format>,
@@ -75,7 +80,7 @@ pub struct Converted {
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
 ///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
 ///   read with the default profile and a WRD-09 warning.
-/// - **Output.** See [`output_path`].
+/// - **Output.** See [`output_paths`].
 /// - **PDF.** Markdown goes through a DOCX in a temporary folder, which is kept as the
 ///   output only when the DOCX was asked for. The engine is `pdf_engine`, else the
 ///   document's, else the profile's, else auto (SPEC §11).
@@ -96,19 +101,42 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
     }
 }
 
-/// The path [`convert`] writes for `request`, e.g. for a save dialog.
+/// The files [`convert`] writes for `request`, the document first, then the PDF, e.g. to
+/// show them before converting or to start a save dialog. The review file and images of a
+/// DOCX input depend on its content and are not listed.
 ///
-/// `output` when given. Otherwise the file sits next to the input: a DOCX is named by the
-/// profile `output_name` pattern, filled from the front matter and the explicit values,
-/// else after the input; Markdown is named after the input. A PDF takes the name the
-/// document would have, with `.pdf`. With a document and a PDF, it is the document's path.
-pub fn output_path(store: &ProfileStore, request: &ConvertRequest) -> Result<PathBuf, Error> {
+/// `output` names the document when one is asked for, else the PDF. Otherwise the files sit
+/// in `output_dir`, else next to the input: a DOCX is named by the profile `output_name`
+/// pattern, filled from the front matter and the explicit values, else after the input;
+/// Markdown is named after the input. A PDF takes the name the document has, with `.pdf`.
+pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {
     let plan = Plan::of(request)?;
     let document = match plan.from {
         Format::Md => docx_job(store, request, &read_text(&request.input)?)?.output,
         _ => markdown_output(request),
     };
-    Ok(plan.paths(request, &document)?.main().to_path_buf())
+    let paths = plan.paths(request, &document)?;
+    Ok(paths.document.into_iter().chain(paths.pdf).collect())
+}
+
+/// The profile `input` names: the front matter `profile` of a Markdown file, or the profile
+/// id embedded in a DOCX. `None` when it names none; there is no fallback, and the profile
+/// may not be installed.
+pub fn document_profile(input: &Path) -> Result<Option<String>, Error> {
+    match format_of(input)? {
+        Format::Md => {
+            let (front_matter, _) = front_matter::parse(&read_text(input)?)?.value;
+            Ok(front_matter.profile)
+        }
+        _ => embedded_profile(&read(input)?),
+    }
+}
+
+/// The profile id embedded in a DOCX, if any.
+fn embedded_profile(docx: &[u8]) -> Result<Option<String>, Error> {
+    Ok(formwork_docx::read_metadata(docx)?
+        .and_then(|metadata| metadata.profile)
+        .map(|profile| profile.id))
 }
 
 /// What a request asks for, given the input type.
@@ -266,7 +294,7 @@ fn write_pdf(exported: Option<&Exported>, converted: &mut Converted) -> Result<(
     Ok(())
 }
 
-/// An MD → DOCX conversion before it runs: what [`output_path`] and [`convert`] share.
+/// An MD → DOCX conversion before it runs: what [`output_paths`] and [`convert`] share.
 struct DocxJob {
     package: ProfilePackage,
     /// The front matter with the explicit values applied.
@@ -300,7 +328,11 @@ fn docx_job(
                 &request.input,
                 &mut warnings,
             );
-            folder_of(&request.input).join(format!("{name}.docx"))
+            let folder = match &request.output_dir {
+                Some(folder) => folder,
+                None => folder_of(&request.input),
+            };
+            folder.join(format!("{name}.docx"))
         }
     };
     Ok(DocxJob {
@@ -317,12 +349,17 @@ fn explicit_values(request: &ConvertRequest) -> Vec<(String, String)> {
     request.values.clone().into_iter().collect()
 }
 
-/// The Markdown output of a DOCX → MD conversion: `output`, else the input renamed `.md`.
+/// The Markdown output of a DOCX → MD conversion: `output`, else the input renamed `.md`,
+/// moved into `output_dir` when it is set.
 fn markdown_output(request: &ConvertRequest) -> PathBuf {
-    request
-        .output
-        .clone()
-        .unwrap_or_else(|| request.input.with_extension("md"))
+    if let Some(output) = &request.output {
+        return output.clone();
+    }
+    let renamed = request.input.with_extension("md");
+    match &request.output_dir {
+        Some(folder) => folder.join(renamed.file_name().unwrap_or_default()),
+        None => renamed,
+    }
 }
 
 fn markdown_to_docx(
@@ -514,10 +551,7 @@ fn docx_profile(
     docx: &[u8],
 ) -> Result<Output<ProfilePackage>, Error> {
     let mut warnings = Vec::new();
-    let embedded = formwork_docx::read_metadata(docx)?
-        .and_then(|metadata| metadata.profile)
-        .map(|profile| profile.id);
-    let package = match (explicit, embedded) {
+    let package = match (explicit, embedded_profile(docx)?) {
         (Some(id), _) => store.load(id)?,
         (None, Some(id)) => match store.load(&id) {
             Err(Error::ProfileNotFound(_)) => {

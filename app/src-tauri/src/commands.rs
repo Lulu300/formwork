@@ -11,6 +11,8 @@ use formwork_ops::{
 use serde::Serialize;
 use tauri::State;
 
+use crate::settings::{LoadedSettings, Settings, SettingsFile};
+
 /// A failed command, as the window receives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandError {
@@ -91,6 +93,7 @@ impl OpenablePaths {
     /// Replaces the openable files with the input and the outputs of a conversion.
     fn remember(&self, input: PathBuf, converted: &Converted) {
         let mut paths = vec![input, converted.output.clone()];
+        paths.extend(converted.pdf.iter().cloned());
         paths.extend(converted.review.iter().cloned());
         paths.extend(converted.images.iter().cloned());
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
@@ -154,14 +157,49 @@ pub fn form(
     ui.value(formwork_ops::form(&store, &input, profile.as_deref()))
 }
 
-/// The path `convert` would write for `request`.
+/// The profile the document names, installed or not; `None` when it names none.
 #[tauri::command(async)]
-pub fn output_path(
+pub fn document_profile(
+    ui: State<'_, UiLanguage>,
+    input: PathBuf,
+) -> Result<Option<String>, CommandError> {
+    ui.value(formwork_ops::document_profile(&input))
+}
+
+/// The files `convert` would write for `request`: the document, then the PDF.
+#[tauri::command(async)]
+pub fn output_paths(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     request: ConvertRequest,
-) -> Result<PathBuf, CommandError> {
-    ui.value(formwork_ops::output_path(&store, &request))
+) -> Result<Vec<PathBuf>, CommandError> {
+    ui.value(formwork_ops::output_paths(&store, &request))
+}
+
+/// The PDF engines found on this computer (`word`, `libreoffice`), in the order `auto`
+/// tries them. Looked up on each call, so a newly installed engine shows up.
+#[tauri::command(async)]
+pub fn pdf_engines() -> Vec<&'static str> {
+    formwork_pdf::available()
+        .into_iter()
+        .map(formwork_pdf::Engine::id)
+        .collect()
+}
+
+/// The app settings, with what loading them found.
+#[tauri::command(async)]
+pub fn settings(file: State<'_, SettingsFile>, store: State<'_, ProfileStore>) -> LoadedSettings {
+    file.load(&store)
+}
+
+/// Saves the app settings, replacing the file.
+#[tauri::command(async)]
+pub fn save_settings(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    settings: Settings,
+) -> Result<(), CommandError> {
+    ui.value(file.save(&settings))
 }
 
 /// Converts a file and writes the result.
@@ -216,13 +254,14 @@ mod tests {
             review: Some("/work/a.review.md".into()),
             profile: "default".into(),
             input_updated: false,
-            pdf: None,
-            pdf_engine: None,
+            pdf: Some("/work/a.pdf".into()),
+            pdf_engine: Some("libreoffice".into()),
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
         for path in [
             "/work/a.md",
             "/work/a.docx",
+            "/work/a.pdf",
             "/work/a.review.md",
             "/work/img/one.png",
         ] {

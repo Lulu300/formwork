@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+import type { Format } from "./convert";
 import type { Language } from "./i18n";
 
 /** An installed profile; only the parts the window shows. */
@@ -47,20 +48,54 @@ export interface Converted {
   review: string | null;
   profile: string;
   input_updated: boolean;
-  /** Present when a PDF was written (phase 9 adds the checkbox). */
+  /** The PDF, when one was written. */
   pdf?: string;
-  pdf_engine?: string;
+  /** The engine that wrote the PDF. */
+  pdf_engine?: PdfEngine;
 }
+
+/** A PDF engine Formwork can drive (`formwork_pdf::Engine::id`). */
+export type PdfEngine = "word" | "libreoffice";
 
 /** What to convert (`formwork_ops::ConvertRequest`). Omitted parts take the ops defaults. */
 export interface ConvertRequest {
   input: string;
+  /** Names the document when one is asked for, else the PDF. */
   output?: string;
+  /** Folder for the default outputs when `output` is not set; their names stay the default ones. */
+  output_dir?: string;
+  /** The formats to write; empty or omitted: the other document format. */
+  to?: Format[];
+  /** Omitted: the document's engine, else the profile's, else auto. */
+  pdf_engine?: PdfEngine;
   profile?: string;
   values?: Record<string, string>;
   allow_missing?: boolean;
   force?: boolean;
   write_back?: boolean;
+}
+
+/** The app settings (`settings::Settings`); `null` is the default of each. */
+export interface Settings {
+  /** Profile preselected when the document names none; `null` for `default`. */
+  default_profile: string | null;
+  /** `null` for auto: the document and the profile decide. */
+  pdf_engine: PdfEngine | null;
+  /** Folder the outputs go to; `null` for next to the input. */
+  output_folder: string | null;
+  /** `null` to follow the OS. */
+  language: Language | null;
+}
+
+/** The settings and what loading them found (`settings::LoadedSettings`). */
+export interface LoadedSettings {
+  settings: Settings;
+  /** The settings file. */
+  file: string;
+  /** The file could not be read: the defaults are in effect until the next change. */
+  unreadable: boolean;
+  /** The default profile the file names, which is not installed any more. */
+  missing_profile: string | null;
 }
 
 /** What failed: the window asks before retrying an existing output or profile (`ErrorKind`). */
@@ -92,8 +127,13 @@ export const importProfile = (file: string, force = false) =>
 export const form = (input: string, profile?: string) =>
   invoke<Form>("form", { input, profile });
 
-/** The path `convert` would write for `request`. */
-export const outputPath = (request: ConvertRequest) => invoke<string>("output_path", { request });
+/** The profile the document names, installed or not; `null` when it names none. */
+export const documentProfile = (input: string) =>
+  invoke<string | null>("document_profile", { input });
+
+/** The files `convert` would write for `request`: the document, then the PDF. */
+export const outputPaths = (request: ConvertRequest) =>
+  invoke<string[]>("output_paths", { request });
 
 /** Converts a file and writes the result. */
 export const convert = (request: ConvertRequest) =>
@@ -104,6 +144,15 @@ export const openPath = (path: string) => invoke<void>("open_path", { path });
 
 /** Shows a file in the OS file manager. */
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
+
+/** The PDF engines found on this computer, looked up again on each call. */
+export const pdfEngines = () => invoke<PdfEngine[]>("pdf_engines");
+
+/** The app settings from `settings.json` in the Formwork folder. */
+export const settings = () => invoke<LoadedSettings>("settings");
+
+/** Saves the app settings, replacing the file. */
+export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
 
 /** A rejected command as a `CommandError`; any other error is of kind `other`. */
 export function commandError(error: unknown): CommandError {

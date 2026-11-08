@@ -20,7 +20,7 @@ describe("pickLanguage", () => {
 describe("translate", () => {
   it("fills placeholders and keeps unknown ones", () => {
     expect(translate("fr", "warnings.heading", { count: 2 })).toBe("Avertissements (2)");
-    expect(translate("en", "convert.done")).toBe("Saved to {path}");
+    expect(translate("en", "output.planned", { name: "a.pdf" })).toBe("a.pdf, in {folder}.");
   });
 
   it("has the same strings in every language", () => {

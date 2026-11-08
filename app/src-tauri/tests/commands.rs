@@ -6,7 +6,7 @@ mod common;
 
 use std::fs;
 
-use common::{CORP, Home, default_profile, template};
+use common::{CORP, Home, default_profile, libreoffice_available, plain_docx, template};
 use formwork_core::{Profile, ProfilePackage};
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
@@ -36,6 +36,7 @@ impl TestApp {
             .manage(home.store())
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
+            .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
             .invoke_handler(formwork_app_lib::handler())
             .build(mock_context(tauri::test::noop_assets()))
             .expect("mock app");
@@ -227,7 +228,7 @@ fn warnings_and_errors_come_in_the_ui_language_with_their_id() {
     // The window shows this refusal for a file it cannot convert.
     let notes = app.home.write("notes.txt", "text");
     let error = app
-        .invoke("output_path", json!({ "request": { "input": notes } }))
+        .invoke("output_paths", json!({ "request": { "input": notes } }))
         .expect_err("unsupported file");
     let expected = format!(
         "Fichier non pris en charge : {} ; choisissez un fichier .md ou .docx",
@@ -237,16 +238,169 @@ fn warnings_and_errors_come_in_the_ui_language_with_their_id() {
 }
 
 #[test]
-fn the_output_path_is_known_before_converting() {
+fn the_output_paths_are_known_before_converting() {
     let app = TestApp::new();
     let input = app.home.write("spec.md", SPEC);
     let request = json!({ "input": input, "values": { "version": "2.0" } });
     let planned = app
-        .invoke("output_path", json!({ "request": request }))
-        .expect("output path");
-    assert_eq!(planned, json!(app.home.work().join("Spec-V2.0.docx")));
+        .invoke("output_paths", json!({ "request": request }))
+        .expect("output paths");
+    assert_eq!(planned, json!([app.home.work().join("Spec-V2.0.docx")]));
     let done = app.convert(request).expect("convert");
-    assert_eq!(done["value"]["output"], planned);
+    assert_eq!(done["value"]["output"], planned[0]);
+
+    let both = json!({ "input": input, "to": ["docx", "pdf"] });
+    let planned = app
+        .invoke("output_paths", json!({ "request": both }))
+        .expect("output paths");
+    let work = app.home.work();
+    assert_eq!(
+        planned,
+        json!([work.join("Spec-V1.2.docx"), work.join("Spec-V1.2.pdf")])
+    );
+
+    // The Settings folder: the same names, in that folder.
+    let folder = app.home.root().join("out");
+    let moved = json!({ "input": input, "to": ["pdf"], "output_dir": folder });
+    let planned = app
+        .invoke("output_paths", json!({ "request": moved }))
+        .expect("output paths");
+    assert_eq!(planned, json!([folder.join("Spec-V1.2.pdf")]));
+}
+
+#[test]
+fn the_document_names_its_profile_or_none() {
+    let app = TestApp::new();
+    let named = app.home.write("spec.md", SPEC);
+    let profile = app
+        .invoke("document_profile", json!({ "input": named }))
+        .expect("Markdown");
+    assert_eq!(profile, CORP);
+    let plain = app.home.write("plain.docx", plain_docx());
+    let profile = app
+        .invoke("document_profile", json!({ "input": plain }))
+        .expect("DOCX");
+    assert_eq!(profile, Value::Null);
+}
+
+#[test]
+fn markdown_converts_to_docx_and_pdf() {
+    if !libreoffice_available() {
+        return;
+    }
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let done = app
+        .convert(json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "libreoffice" }))
+        .expect("DOCX and PDF");
+    let pdf = app.home.work().join("Spec-V1.2.pdf");
+    assert_eq!(
+        done["value"]["output"],
+        json!(app.home.work().join("Spec-V1.2.docx"))
+    );
+    assert_eq!(done["value"]["pdf"], json!(pdf));
+    assert_eq!(done["value"]["pdf_engine"], "libreoffice");
+    assert!(fs::read(pdf).expect("PDF").starts_with(b"%PDF"));
+}
+
+#[test]
+fn pdf_engines_are_the_ones_found_here() {
+    let app = TestApp::new();
+    let engines = app.invoke("pdf_engines", json!({})).expect("engines");
+    let expected: Vec<_> = formwork_pdf::available()
+        .into_iter()
+        .map(formwork_pdf::Engine::id)
+        .collect();
+    assert_eq!(engines, json!(expected));
+}
+
+#[test]
+fn settings_are_the_defaults_without_a_file() {
+    let app = TestApp::new();
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(
+        loaded,
+        json!({
+            "settings": {
+                "default_profile": null,
+                "pdf_engine": null,
+                "output_folder": null,
+                "language": null
+            },
+            "file": app.home.root().join("settings.json"),
+            "unreadable": false,
+            "missing_profile": null
+        })
+    );
+}
+
+#[test]
+fn settings_are_saved_and_read_back() {
+    let app = TestApp::new();
+    let folder = app.home.work().join("out");
+    let settings = json!({
+        "default_profile": CORP,
+        "pdf_engine": "libreoffice",
+        "output_folder": folder,
+        "language": "fr"
+    });
+    app.invoke("save_settings", json!({ "settings": settings }))
+        .expect("save");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"], settings);
+    assert_eq!(loaded["unreadable"], false);
+
+    // Saving again replaces the file and leaves no temporary file behind.
+    let auto = json!({ "default_profile": null, "pdf_engine": null, "output_folder": null, "language": null });
+    app.invoke("save_settings", json!({ "settings": auto }))
+        .expect("save");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"], auto);
+    let names: Vec<_> = fs::read_dir(app.home.root())
+        .expect("home")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_string_lossy().starts_with("formwork-settings")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn an_unreadable_settings_file_gives_the_defaults_until_the_next_change() {
+    let app = TestApp::new();
+    let file = app.home.root().join("settings.json");
+    fs::write(&file, "{ not json").expect("broken file");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["unreadable"], true);
+    assert_eq!(loaded["settings"]["language"], Value::Null);
+
+    let settings = json!({ "default_profile": null, "pdf_engine": "word", "output_folder": null, "language": "en" });
+    app.invoke("save_settings", json!({ "settings": settings }))
+        .expect("save");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["unreadable"], false);
+    assert_eq!(loaded["settings"], settings);
+}
+
+#[test]
+fn a_default_profile_that_is_gone_falls_back_to_default() {
+    let app = TestApp::new();
+    let file = app.home.root().join("settings.json");
+    fs::write(&file, r#"{ "default_profile": "gone", "language": "fr" }"#).expect("settings");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["missing_profile"], "gone");
+    assert_eq!(loaded["settings"]["default_profile"], Value::Null);
+    assert_eq!(loaded["settings"]["language"], "fr");
+
+    for kept in [CORP, "default"] {
+        fs::write(&file, json!({ "default_profile": kept }).to_string()).expect("settings");
+        let loaded = app.invoke("settings", json!({})).expect("settings");
+        assert_eq!(loaded["missing_profile"], Value::Null, "{kept}");
+        assert_eq!(loaded["settings"]["default_profile"], kept);
+    }
 }
 
 #[test]
