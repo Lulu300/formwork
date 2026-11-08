@@ -249,7 +249,8 @@
 
 <main>
   <header>
-    <h1>Formwork</h1>
+    <!-- The logo follows the OS theme by itself (a media query inside the SVG). -->
+    <h1><img src="/brand/logo.svg" alt="Formwork" width="122" height="32" /></h1>
     <p>{t("app.tagline")}</p>
   </header>
 
@@ -309,7 +310,7 @@
 
   header h1 {
     margin: 0;
-    font-size: 1.5rem;
+    line-height: 0;
   }
 
   header p {
