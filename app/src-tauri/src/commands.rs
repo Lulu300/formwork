@@ -84,8 +84,8 @@ impl UiLanguage {
     }
 }
 
-/// The files of the last conversion: the only paths the window may open or reveal, so a
-/// compromised webview cannot launch arbitrary files.
+/// The files of the last conversion and the last template written to open: the only paths
+/// the window may open or reveal, so a compromised webview cannot launch arbitrary files.
 #[derive(Debug, Default)]
 pub struct OpenablePaths(Mutex<Vec<PathBuf>>);
 
@@ -99,7 +99,15 @@ impl OpenablePaths {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
     }
 
-    /// Accepts the path of the last conversion; any other path is an [`Error::Usage`].
+    /// Adds a written template to the openable files, keeping the others.
+    fn allow(&self, path: PathBuf) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path);
+    }
+
+    /// Accepts the path of the last conversion or template; any other path is an [`Error::Usage`].
     fn check(&self, path: &Path) -> Result<(), Error> {
         let paths = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if paths.iter().any(|known| known == path) {
@@ -144,6 +152,155 @@ pub fn import_profile(
         &file,
         force.unwrap_or(false),
     ))
+}
+
+/// Whether a profile file is installed; the built-in `default` alone is not.
+#[tauri::command(async)]
+pub fn is_installed(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+) -> Result<bool, CommandError> {
+    ui.value(store.is_installed(&id))
+}
+
+/// A readable profile id for a label, e.g. a profile name or a template file name.
+#[tauri::command]
+pub fn slug(text: String) -> String {
+    formwork_ops::slug(&text)
+}
+
+/// Detects the fields, version table and body start of a template; the proposed profile
+/// has an empty id, name and template.
+#[tauri::command(async)]
+pub fn inspect_template(
+    ui: State<'_, UiLanguage>,
+    file: PathBuf,
+) -> Result<Output<Profile>, CommandError> {
+    ui.output(formwork_ops::inspect_template(&file))
+}
+
+/// Installs a copy of the built-in `default` profile under a new id. An empty name is
+/// the id, or `Default` for the built-in id. An installed profile with the same id is
+/// replaced only with `force`.
+#[tauri::command(async)]
+pub fn new_blank_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    name: Option<String>,
+    force: Option<bool>,
+) -> Result<Profile, CommandError> {
+    let name = formwork_ops::profile_name(&id, name.filter(|n| !n.trim().is_empty()), &id);
+    ui.value(formwork_ops::new_blank_profile(
+        &store,
+        &id,
+        &name,
+        force.unwrap_or(false),
+    ))
+}
+
+/// Installs the profile the mapping screen edited after `inspect_template`, with the
+/// template file it inspected. An installed profile with the same id is replaced only with
+/// `force`.
+#[tauri::command(async)]
+pub fn save_new_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    profile: serde_json::Value,
+    file: PathBuf,
+    force: Option<bool>,
+) -> Result<Profile, CommandError> {
+    let profile = ui.value(edited_profile(profile))?;
+    ui.value(formwork_ops::save_profile(
+        &store,
+        &file,
+        profile,
+        force.unwrap_or(false),
+    ))
+}
+
+/// Saves the profile the mapping screen edited, with the template it already has.
+#[tauri::command(async)]
+pub fn update_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    profile: serde_json::Value,
+) -> Result<Profile, CommandError> {
+    let profile = ui.value(edited_profile(profile))?;
+    ui.value(formwork_ops::update_profile(&store, profile))
+}
+
+/// Gives an installed profile another template file and keeps its mapping. Returns the
+/// saved profile and the warnings of inspecting the new template.
+#[tauri::command(async)]
+pub fn replace_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    file: PathBuf,
+) -> Result<Output<Profile>, CommandError> {
+    let inspected = ui.output(formwork_ops::inspect_template(&file))?;
+    let current = ui.value(store.load(&id))?;
+    let saved = ui.value(formwork_ops::save_profile(
+        &store,
+        &file,
+        current.profile,
+        true,
+    ))?;
+    Ok(Output {
+        value: saved,
+        warnings: inspected.warnings,
+    })
+}
+
+/// Writes an installed profile to a `.formwork-profile` file. An existing file is replaced
+/// only with `force`.
+#[tauri::command(async)]
+pub fn export_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    out: PathBuf,
+    force: Option<bool>,
+) -> Result<(), CommandError> {
+    ui.value(formwork_ops::export_profile(
+        &store,
+        &id,
+        &out,
+        force.unwrap_or(false),
+    ))
+}
+
+/// Writes the template of a profile to open it in Word, and allows the window to open that
+/// file. An existing file is replaced only with `force`.
+#[tauri::command(async)]
+pub fn export_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    openable: State<'_, OpenablePaths>,
+    id: String,
+    out: PathBuf,
+    force: Option<bool>,
+) -> Result<(), CommandError> {
+    ui.value(formwork_ops::export_template(
+        &store,
+        &id,
+        &out,
+        force.unwrap_or(false),
+    ))?;
+    openable.allow(out);
+    Ok(())
+}
+
+/// Deletes an installed profile; removing `default` brings back the built-in one.
+#[tauri::command(async)]
+pub fn remove_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+) -> Result<(), CommandError> {
+    ui.value(formwork_ops::remove_profile(&store, &id))
 }
 
 /// The metadata form of a Markdown file: `profile`, else the document's one.
@@ -239,6 +396,17 @@ pub fn reveal_path(
         .map_err(|error| CommandError::open(error, ui.get()))
 }
 
+/// The profile the window sends: parsed here, so a bad target is an ops error in the UI
+/// language. An empty name becomes the id (or `Default` for the built-in id).
+fn edited_profile(value: serde_json::Value) -> Result<Profile, Error> {
+    let mut profile: Profile =
+        serde_json::from_value(value).map_err(|e| Error::Profile(e.to_string()))?;
+    if profile.name.trim().is_empty() {
+        profile.name = formwork_ops::profile_name(&profile.id, None, &profile.id);
+    }
+    Ok(profile)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +439,13 @@ mod tests {
 
         openable.remember("/work/b.md".into(), &converted("/work/b.docx"));
         assert!(openable.check(Path::new("/work/a.docx")).is_err());
+    }
+
+    #[test]
+    fn a_written_template_is_openable_next_to_the_conversion_files_and_nothing_else() {
+        let openable = OpenablePaths::default();
+        openable.allow("/work/corp.docx".into());
+        assert!(openable.check(Path::new("/work/corp.docx")).is_ok());
+        assert!(openable.check(Path::new("/work/other.docx")).is_err());
     }
 }
