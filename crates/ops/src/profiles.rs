@@ -1,8 +1,10 @@
 //! Template inspection and profile files: new, save, import, export (SPEC §6.1, §10).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore};
+use formwork_core::profile::{
+    DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, built_in_default,
+};
 use formwork_core::{Error, Output, Profile, ProfilePackage};
 
 use crate::files::{ensure_absent, read, write};
@@ -58,7 +60,45 @@ pub fn save_profile(
     force: bool,
 ) -> Result<Profile, Error> {
     ensure_new(store, &profile.id, force)?;
+    check_fields(&profile)?;
     install(store, template, read(template)?, profile)
+}
+
+/// Installs a copy of the built-in `default` profile (its template and fields) under a new
+/// `id` and `name`. An installed profile with the same id fails with
+/// [`Error::ProfileExists`] unless `force` is set. Returns the saved profile.
+pub fn new_blank_profile(
+    store: &ProfileStore,
+    id: &str,
+    name: &str,
+    force: bool,
+) -> Result<Profile, Error> {
+    ensure_new(store, id, force)?;
+    let ProfilePackage { profile, template } = built_in_default()?;
+    let source = PathBuf::from(&profile.template);
+    let profile = Profile {
+        id: id.to_string(),
+        name: name.to_string(),
+        ..profile
+    };
+    install(store, &source, template, profile)
+}
+
+/// Saves an edited installed profile with the template it already has. The profile must
+/// keep its id; an unknown id fails with [`Error::ProfileNotFound`]. The built-in `default`
+/// is installed by its first edit. Returns the saved profile.
+pub fn update_profile(store: &ProfileStore, profile: Profile) -> Result<Profile, Error> {
+    check_fields(&profile)?;
+    let current = store.load(&profile.id)?;
+    let package = ProfilePackage {
+        profile: Profile {
+            template: current.profile.template,
+            ..profile
+        },
+        template: current.template,
+    };
+    store.save(&package)?;
+    Ok(package.profile)
 }
 
 /// Installs a `.formwork-profile` file and returns its profile. An installed profile with
@@ -81,6 +121,19 @@ pub fn export_profile(
     let package = store.load(id)?;
     ensure_absent(out, force)?;
     write(out, &package.to_bytes()?)
+}
+
+/// Writes the template of a profile to a file, to open it in Word. An existing file fails
+/// with [`Error::OutputExists`] unless `force` is set.
+pub fn export_template(
+    store: &ProfileStore,
+    id: &str,
+    out: &Path,
+    force: bool,
+) -> Result<(), Error> {
+    let package = store.load(id)?;
+    ensure_absent(out, force)?;
+    write(out, &package.template)
 }
 
 /// Deletes an installed profile (`formwork profile remove`). Removing `default` brings back
@@ -107,6 +160,20 @@ pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
 fn ensure_new(store: &ProfileStore, id: &str, force: bool) -> Result<(), Error> {
     if !force && store.is_installed(id)? {
         return Err(Error::ProfileExists(id.to_string()));
+    }
+    Ok(())
+}
+
+/// Fails with [`Error::Profile`] on a field without a key, or without a target unless it is
+/// disabled (SPEC §6.1).
+fn check_fields(profile: &Profile) -> Result<(), Error> {
+    for (key, field) in &profile.fields {
+        if key.trim().is_empty() {
+            return Err(Error::Profile("a field has an empty key".into()));
+        }
+        if field.target.is_none() && !field.disabled {
+            return Err(Error::Profile(format!("field {key:?} has no target")));
+        }
     }
     Ok(())
 }
