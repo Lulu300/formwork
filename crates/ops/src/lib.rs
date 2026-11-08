@@ -20,8 +20,8 @@ pub use formwork_core::slug::slug;
 pub use formwork_core::warning::Location;
 pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
 pub use profiles::{
-    export_profile, import_profile, inspect_template, new_profile, profile_name, remove_profile,
-    save_profile,
+    export_profile, export_template, import_profile, inspect_template, new_blank_profile,
+    new_profile, profile_name, remove_profile, save_profile, update_profile,
 };
 
 /// A document format Formwork converts to or from.

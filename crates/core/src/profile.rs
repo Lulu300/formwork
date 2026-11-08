@@ -409,7 +409,7 @@ impl ProfilePackage {
 }
 
 /// The profile built into Formwork: a blank template with a content control per field.
-fn built_in_default() -> Result<ProfilePackage, Error> {
+pub fn built_in_default() -> Result<ProfilePackage, Error> {
     let profile = serde_saphyr::from_slice(DEFAULT_PROFILE)
         .map_err(|e| Error::Profile(format!("built-in {PROFILE_YAML}: {e}")))?;
     Ok(ProfilePackage {

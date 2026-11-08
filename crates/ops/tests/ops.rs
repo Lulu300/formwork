@@ -9,11 +9,13 @@ use common::{
     CORP, Home, pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
     template_without_styles,
 };
+use formwork_core::Profile;
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
-    convert, document_profile, export_profile, form, import_profile, inspect_template, new_profile,
-    output_paths, profile_name, remove_profile, save_profile,
+    convert, document_profile, export_profile, export_template, form, import_profile,
+    inspect_template, new_blank_profile, new_profile, output_paths, profile_name, remove_profile,
+    save_profile, update_profile,
 };
 
 fn request(input: &Path) -> ConvertRequest {
@@ -499,7 +501,9 @@ fn profiles_are_created_exported_and_imported() {
     let mut edited = created.value.clone();
     edited.name = "Edited".into();
     let dotx = home.write("company.dotx", template());
-    let saved = save_profile(&home.store(), &dotx, edited, true).unwrap();
+    let saved = save_profile(&home.store(), &dotx, edited, true)
+        .unwrap()
+        .value;
     assert_eq!(saved.template, "template.dotx");
     assert_eq!(home.store().load("company").unwrap().profile.name, "Edited");
 
@@ -820,6 +824,41 @@ fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
 }
 
 #[test]
+fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
+    let home = Home::new();
+    let path = home.write("bare.docx", template_without_styles());
+    let proposal = inspect_template(&path).unwrap().value;
+    let profile = Profile {
+        id: "bare".into(),
+        name: "Bare".into(),
+        ..proposal
+    };
+    let saved = save_profile(&home.store(), &path, profile, false).unwrap();
+    assert!(saved.warnings.iter().any(|w| w.id == "TPL-15"));
+    let stored = home.store().load("bare").unwrap().template;
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.is_ok_and(|n| n == "word/styles.xml"))
+    );
+
+    // A template that has its styles raises no warning.
+    let plain = home.write("plain.docx", template());
+    let profile = Profile {
+        id: "plain".into(),
+        name: "Plain".into(),
+        ..inspect_template(&plain).unwrap().value
+    };
+    assert!(
+        save_profile(&home.store(), &plain, profile, false)
+            .unwrap()
+            .warnings
+            .is_empty()
+    );
+}
+
+#[test]
 fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there() {
     let home = Home::new();
     let path = home.write("headed.docx", template_with_first_heading());
@@ -837,4 +876,130 @@ fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there()
     .unwrap();
     assert!(document.contains("Cover line") && document.contains("Hi"));
     assert!(!document.contains("Sample"));
+}
+
+#[test]
+fn a_blank_profile_is_a_copy_of_the_built_in_default_under_a_new_id() {
+    let home = Home::new();
+    let store = ProfileStore::new(home.root().join("fresh"));
+    let built_in = store.load("default").unwrap();
+
+    let created = new_blank_profile(&store, "memo", "Memo", false).unwrap();
+    assert_eq!(
+        (created.id.as_str(), created.name.as_str()),
+        ("memo", "Memo")
+    );
+    assert_eq!(created.fields, built_in.profile.fields);
+    let stored = store.load("memo").unwrap();
+    assert_eq!(stored.template, built_in.template);
+    assert_eq!(stored.profile, created);
+    assert!(!store.is_installed("default").unwrap());
+
+    assert!(matches!(
+        new_blank_profile(&store, "memo", "Other", false),
+        Err(Error::ProfileExists(id)) if id == "memo"
+    ));
+    new_blank_profile(&store, "memo", "Other", true).unwrap();
+    assert_eq!(store.load("memo").unwrap().profile.name, "Other");
+
+    // Replacing the built-in default keeps its name when the caller leaves it empty.
+    let name = profile_name("default", None, "default");
+    let replaced = new_blank_profile(&store, "default", &name, false).unwrap();
+    assert_eq!(replaced.name, "Default");
+    assert!(store.is_installed("default").unwrap());
+}
+
+#[test]
+fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
+    let home = Home::new();
+    let store = home.store();
+    let template_path = home.write("company.dotx", template());
+    let mut created = new_profile(&store, &template_path, "company", "Company", false)
+        .unwrap()
+        .value;
+    created.options.date_format = Some("dd/MM/yyyy".into());
+    save_profile(&store, &template_path, created.clone(), true).unwrap();
+    let before = store.load("company").unwrap();
+
+    let mut edited = created.clone();
+    edited.name = "Edited".into();
+    edited.template = "ignored.docx".into();
+    edited.fields.shift_remove("title");
+    let saved = update_profile(&store, edited.clone()).unwrap();
+
+    assert_eq!(saved.template, "template.dotx");
+    let after = store.load("company").unwrap();
+    assert_eq!(after.template, before.template);
+    assert_eq!(after.profile, saved);
+    assert_eq!(after.profile.name, "Edited");
+    assert_eq!(after.profile.options, created.options);
+    assert_eq!(after.profile.body, created.body);
+    assert_eq!(after.profile.version_table, created.version_table);
+    assert_eq!(after.profile.styles, created.styles);
+    assert!(!after.profile.fields.contains_key("title"));
+
+    let mut unknown = edited;
+    unknown.id = "nope".into();
+    assert!(matches!(
+        update_profile(&store, unknown),
+        Err(Error::ProfileNotFound(_))
+    ));
+}
+
+#[test]
+fn update_profile_installs_the_built_in_default_on_its_first_edit() {
+    let store = ProfileStore::new(Home::new().root().join("fresh"));
+    let mut default = store.load("default").unwrap().profile;
+    default.output_name = Some("{title}".into());
+    update_profile(&store, default).unwrap();
+    assert!(store.is_installed("default").unwrap());
+    assert_eq!(
+        store
+            .load("default")
+            .unwrap()
+            .profile
+            .output_name
+            .as_deref(),
+        Some("{title}")
+    );
+}
+
+#[test]
+fn invalid_fields_are_refused_and_nothing_is_saved() {
+    let home = Home::new();
+    let store = home.store();
+    let corp = store.load(CORP).unwrap().profile;
+
+    let mut empty_key = corp.clone();
+    let title = empty_key.fields["title"].clone();
+    empty_key.fields.insert(" ".into(), title);
+    let mut no_target = corp.clone();
+    no_target.fields.get_mut("title").unwrap().target = None;
+
+    for bad in [empty_key, no_target] {
+        let result = update_profile(&store, bad.clone());
+        assert!(matches!(result, Err(Error::Profile(_))), "{result:?}");
+        let path = home.write("t.docx", template());
+        let result = save_profile(&store, &path, bad, true);
+        assert!(matches!(result, Err(Error::Profile(_))), "{result:?}");
+    }
+    assert_eq!(store.load(CORP).unwrap().profile, corp);
+}
+
+#[test]
+fn a_template_is_exported_unless_the_file_exists() {
+    let home = Home::new();
+    let store = home.store();
+    let out = home.work().join("shared/corp.docx");
+    export_template(&store, CORP, &out, false).unwrap();
+    assert_eq!(fs::read(&out).unwrap(), store.load(CORP).unwrap().template);
+
+    already_exists(export_template(&store, CORP, &out, false), &out);
+    fs::write(&out, "old").unwrap();
+    export_template(&store, CORP, &out, true).unwrap();
+    assert_ne!(fs::read(&out).unwrap(), b"old");
+    assert!(matches!(
+        export_template(&store, "nope", &home.work().join("x.docx"), false),
+        Err(Error::ProfileNotFound(_))
+    ));
 }

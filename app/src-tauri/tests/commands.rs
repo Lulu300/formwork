@@ -444,3 +444,293 @@ fn an_imported_profile_is_listed() {
     app.invoke("import_profile", json!({ "file": file, "force": true }))
         .expect("replaced");
 }
+
+/// The profile `id` as the window gets it from the list.
+fn listed(app: &TestApp, id: &str) -> Value {
+    let listed = app.invoke("list_profiles", json!({})).expect("list");
+    listed["value"]
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap_or_else(|| panic!("{id} is not listed"))
+        .clone()
+}
+
+fn message(error: &Value) -> &str {
+    error["message"].as_str().expect("message")
+}
+
+#[test]
+fn the_list_carries_the_fields_and_tells_whether_default_is_installed() {
+    let app = TestApp::new();
+    let corp = listed(&app, CORP);
+    let keys: Vec<_> = corp["fields"].as_object().expect("fields").keys().collect();
+    assert_eq!(keys, ["title", "version", "access", "status"]);
+    assert_eq!(corp["fields"]["title"]["target"], "text:TITRE");
+    assert_eq!(corp["fields"]["status"]["disabled"], true);
+
+    let installed = |id: &str| {
+        app.invoke("is_installed", json!({ "id": id }))
+            .expect("check")
+    };
+    assert_eq!(
+        (installed(CORP), installed("nope")),
+        (json!(true), json!(false))
+    );
+    app.invoke("remove_profile", json!({ "id": "default" }))
+        .expect("remove");
+    assert_eq!(installed("default"), json!(false));
+    assert_eq!(listed(&app, "default")["name"], "Default");
+}
+
+#[test]
+fn a_blank_profile_is_installed_under_a_new_id_and_name() {
+    let app = TestApp::new();
+    let created = app
+        .invoke("new_blank_profile", json!({ "id": "memo", "name": "Memo" }))
+        .expect("blank");
+    assert_eq!(
+        (&created["id"], &created["name"]),
+        (&json!("memo"), &json!("Memo"))
+    );
+    assert!(
+        !listed(&app, "memo")["fields"]
+            .as_object()
+            .expect("fields")
+            .is_empty()
+    );
+
+    let error = app
+        .invoke(
+            "new_blank_profile",
+            json!({ "id": "memo", "name": "Other" }),
+        )
+        .expect_err("taken");
+    assert_eq!(
+        (&error["kind"], &error["subject"]),
+        (&json!("profile_exists"), &json!("memo"))
+    );
+    app.invoke(
+        "new_blank_profile",
+        json!({ "id": "memo", "name": "Other", "force": true }),
+    )
+    .expect("replaced");
+    assert_eq!(listed(&app, "memo")["name"], "Other");
+
+    // An empty name takes the id; replacing `default` keeps `Default`.
+    let by_id = app
+        .invoke("new_blank_profile", json!({ "id": "plain", "name": " " }))
+        .expect("blank");
+    assert_eq!(by_id["name"], "plain");
+    let default = app
+        .invoke(
+            "new_blank_profile",
+            json!({ "id": "default", "force": true }),
+        )
+        .expect("blank");
+    assert_eq!(default["name"], "Default");
+}
+
+#[test]
+fn a_profile_from_a_template_is_inspected_edited_and_installed() {
+    let app = TestApp::new();
+    let file = app.home.write("Company.dotx", template());
+    let inspected = app
+        .invoke("inspect_template", json!({ "file": file }))
+        .expect("inspect");
+    let mut profile = inspected["value"].clone();
+    assert_eq!(profile["id"], "");
+    profile["id"] = json!("company");
+    profile["name"] = json!("");
+    profile["fields"]["owner"] = json!({ "target": "prop:Owner", "required": true });
+
+    let bad = |target: &str| {
+        let mut bad = profile.clone();
+        bad["fields"]["owner"]["target"] = json!(target);
+        app.invoke("save_new_profile", json!({ "profile": bad, "file": file }))
+            .expect_err("bad target")
+    };
+    assert!(message(&bad("owner")).contains("no `<kind>:` prefix"));
+    assert!(message(&bad("")).contains("target"));
+    assert!(app.home.store().load("company").is_err());
+
+    let saved = app
+        .invoke(
+            "save_new_profile",
+            json!({ "profile": profile, "file": file }),
+        )
+        .expect("save");
+    assert_eq!(saved["warnings"], json!([]));
+    let saved = &saved["value"];
+    assert_eq!(saved["name"], "company");
+    assert_eq!(saved["template"], "template.dotx");
+    let stored = app.home.store().load("company").expect("installed").profile;
+    let keys: Vec<_> = stored.fields.keys().map(String::as_str).collect();
+    assert_eq!(keys.last(), Some(&"owner"));
+    assert!(stored.fields["owner"].required);
+
+    let error = app
+        .invoke(
+            "save_new_profile",
+            json!({ "profile": profile, "file": file }),
+        )
+        .expect_err("taken");
+    assert_eq!(error["kind"], "profile_exists");
+}
+
+#[test]
+fn an_edited_profile_keeps_its_template_and_the_order_of_its_fields() {
+    let app = TestApp::new();
+    let before = app.home.store().load(CORP).expect("corp");
+    let mut profile = listed(&app, CORP);
+    profile["name"] = json!("Renamed");
+    profile["output_name"] = json!("{title}");
+    profile["template"] = json!("ignored.docx");
+    profile["fields"]["access"]["options"] = json!(["Internal", "Public", "Secret"]);
+    app.invoke("update_profile", json!({ "profile": profile }))
+        .expect("update");
+
+    let after = app.home.store().load(CORP).expect("corp");
+    assert_eq!(after.template, before.template);
+    assert_eq!(after.profile.template, before.profile.template);
+    assert_eq!(after.profile.name, "Renamed");
+    assert_eq!(after.profile.fields["access"].options.len(), 3);
+    let keys: Vec<_> = after.profile.fields.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["title", "version", "access", "status"]);
+
+    profile["fields"]["title"]["target"] = json!("nowhere:x");
+    let error = app
+        .invoke("update_profile", json!({ "profile": profile }))
+        .expect_err("bad target");
+    assert!(message(&error).contains("unknown kind"));
+    assert_eq!(
+        app.home.store().load(CORP).expect("corp").profile.name,
+        "Renamed"
+    );
+}
+
+#[test]
+fn replacing_the_template_keeps_the_mapping() {
+    let app = TestApp::new();
+    let before = app.home.store().load(CORP).expect("corp").profile;
+    let file = app.home.write("new.dotx", plain_docx());
+    let replaced = app
+        .invoke("replace_template", json!({ "id": CORP, "file": file }))
+        .expect("replace");
+    assert_eq!(replaced["value"]["template"], "template.dotx");
+
+    let after = app.home.store().load(CORP).expect("corp");
+    assert_eq!(after.template, fs::read(&file).expect("file"));
+    assert_eq!(
+        Profile {
+            template: before.template.clone(),
+            ..after.profile
+        },
+        before
+    );
+
+    let junk = app.home.write("junk.docx", "not a zip");
+    app.invoke("replace_template", json!({ "id": CORP, "file": junk }))
+        .expect_err("not a Word file");
+    let kept = app.home.store().load(CORP).expect("corp").template;
+    assert_eq!(kept, fs::read(&file).expect("file"));
+}
+
+#[test]
+fn profiles_and_templates_are_exported_until_the_file_exists() {
+    let app = TestApp::new();
+    for (cmd, name) in [
+        ("export_profile", "corp.formwork-profile"),
+        ("export_template", "corp.docx"),
+    ] {
+        let out = app.home.work().join(name);
+        app.invoke(cmd, json!({ "id": CORP, "out": out }))
+            .expect(cmd);
+        assert!(out.is_file(), "{cmd}");
+        let error = app
+            .invoke(cmd, json!({ "id": CORP, "out": out }))
+            .expect_err("exists");
+        assert_eq!(
+            (&error["kind"], &error["subject"]),
+            (&json!("output_exists"), &json!(out.display().to_string())),
+            "{cmd}"
+        );
+        app.invoke(cmd, json!({ "id": CORP, "out": out, "force": true }))
+            .expect(cmd);
+    }
+    let package = fs::read(app.home.work().join("corp.formwork-profile")).expect("package");
+    assert_eq!(
+        ProfilePackage::from_bytes(&package)
+            .expect("package")
+            .profile
+            .id,
+        CORP
+    );
+    let template = fs::read(app.home.work().join("corp.docx")).expect("template");
+    assert_eq!(
+        template,
+        app.home.store().load(CORP).expect("corp").template
+    );
+}
+
+#[test]
+fn removing_default_brings_the_built_in_one_back_and_it_cannot_be_removed() {
+    let app = TestApp::new();
+    app.invoke("remove_profile", json!({ "id": CORP }))
+        .expect("remove");
+    assert!(!app.home.store().is_installed(CORP).expect("check"));
+    let error = app
+        .invoke("remove_profile", json!({ "id": CORP }))
+        .expect_err("gone");
+    assert_eq!(error["kind"], "other");
+
+    app.invoke("remove_profile", json!({ "id": "default" }))
+        .expect("remove");
+    assert_eq!(listed(&app, "default")["name"], "Default");
+    let error = app
+        .invoke("remove_profile", json!({ "id": "default" }))
+        .expect_err("built-in");
+    assert!(message(&error).contains("built-in"));
+}
+
+#[test]
+fn a_profile_id_is_proposed_from_a_label() {
+    let app = TestApp::new();
+    let id = app
+        .invoke("slug", json!({ "text": "Rapport d'activité" }))
+        .expect("slug");
+    assert_eq!(id, "rapport-activite");
+}
+
+#[test]
+fn a_template_without_styles_is_installed_and_replaced_with_its_warning() {
+    let app = TestApp::new();
+    let bare = app
+        .home
+        .write("bare.docx", common::template_without_styles());
+    let mut profile = app
+        .invoke("inspect_template", json!({ "file": bare }))
+        .expect("inspect")["value"]
+        .clone();
+    profile["id"] = json!("bare");
+    profile["name"] = json!("Bare");
+    let saved = app
+        .invoke(
+            "save_new_profile",
+            json!({ "profile": profile, "file": bare }),
+        )
+        .expect("save");
+    assert_eq!(saved["warnings"][0]["id"], "TPL-15");
+
+    let replaced = app
+        .invoke("replace_template", json!({ "id": CORP, "file": bare }))
+        .expect("replace");
+    let ids: Vec<_> = replaced["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|w| &w["id"])
+        .collect();
+    assert!(ids.contains(&&json!("TPL-15")), "{ids:?}");
+}

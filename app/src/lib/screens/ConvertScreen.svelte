@@ -1,7 +1,7 @@
 <!-- The Convert screen (SPEC §14): file → profile → fields → outputs → convert. -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { ask, open, save } from "@tauri-apps/plugin-dialog";
+  import { open, save } from "@tauri-apps/plugin-dialog";
   import { onMount } from "svelte";
 
   import * as api from "$lib/api";
@@ -16,7 +16,6 @@
     INPUT_EXTENSIONS,
     type Outputs,
     extensions,
-    fileName,
     folderOf,
     inputFormat,
     missingFields,
@@ -28,9 +27,10 @@
     preselectProfile,
     toggleOutput,
   } from "$lib/convert";
+  import { writeOrAsk } from "$lib/dialogs";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import { profileList, reloadProfiles } from "$lib/profiles.svelte";
+  import { importProfileFile, profileList } from "$lib/profiles.svelte";
   import { appSettings } from "$lib/settings.svelte";
 
   interface Props {
@@ -215,29 +215,8 @@
 
   async function importProfile() {
     error = null;
-    const file = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: t("profile.filter"), extensions: ["formwork-profile"] }],
-    });
-    if (!file) return;
-    const imported = await attempt(async () => {
-      try {
-        return await api.importProfile(file);
-      } catch (e) {
-        const failure = api.commandError(e);
-        if (failure.kind !== "profile_exists") throw e;
-        const replace = await ask(t("profile.replaceQuestion", { id: failure.subject ?? "" }), {
-          title: t("profile.replaceTitle"),
-          kind: "warning",
-          okLabel: t("overwrite.confirm"),
-          cancelLabel: t("overwrite.cancel"),
-        });
-        return replace ? api.importProfile(file, true) : undefined;
-      }
-    });
+    const imported = await attempt(importProfileFile);
     if (!imported) return;
-    await attempt(reloadProfiles);
     if (input) await selectProfile(imported.id);
     profileNote = { key: "profile.imported", params: { name: imported.name } };
   }
@@ -282,23 +261,8 @@
    * same request and `force`; `null` when the user declines.
    */
   async function convertOrAsk(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
-    try {
-      return await api.convert(asked);
-    } catch (e) {
-      const failure = api.commandError(e);
-      if (failure.kind !== "output_exists" || !failure.subject) throw e;
-      const existing = failure.subject;
-      const replace = await ask(
-        t("overwrite.question", { name: fileName(existing), folder: folderOf(existing) }),
-        {
-          title: t("overwrite.title"),
-          kind: "warning",
-          okLabel: t("overwrite.confirm"),
-          cancelLabel: t("overwrite.cancel"),
-        },
-      );
-      return replace ? api.convert({ ...asked, force: true }) : null;
-    }
+    const written = await writeOrAsk((force) => api.convert(force ? { ...asked, force } : asked));
+    return written?.value ?? null;
   }
 </script>
 

@@ -314,15 +314,13 @@ impl Formwork {
         let saved = match args.mapping {
             None => formwork_ops::new_profile(&store, &template, &args.id, &args.name, force)
                 .map_err(message)?,
-            Some(mapping) => plain(
-                formwork_ops::save_profile(
-                    &store,
-                    &template,
-                    mapped_profile(mapping, args.id, args.name)?,
-                    force,
-                )
-                .map_err(message)?,
-            ),
+            Some(mapping) => formwork_ops::save_profile(
+                &store,
+                &template,
+                mapped_profile(mapping, args.id, args.name)?,
+                force,
+            )
+            .map_err(message)?,
         };
         Ok(reply(Some("profile"), saved))
     }

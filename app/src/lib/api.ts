@@ -5,10 +5,36 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Format } from "./convert";
 import type { Language } from "./i18n";
 
-/** An installed profile; only the parts the window shows. */
+/** One field of a profile (`formwork_core::profile::Field`); unset parts are absent. */
+export interface ProfileField {
+  /** Place in the template, e.g. `text:TITRE`; absent only for a disabled field. */
+  target?: string;
+  /** Front matter key to read, when it differs from the field key. */
+  source?: string;
+  required?: boolean;
+  format?: string;
+  /** Allowed values of a `choice:` target. */
+  options?: string[];
+  default?: string;
+  disabled?: boolean;
+}
+
+/**
+ * A profile (`formwork_core::profile::Profile`). The window edits the parts above `body`;
+ * the body start, version table, styles and options travel back unchanged.
+ */
 export interface Profile {
   id: string;
   name: string;
+  /** File name of the template inside the package, `.docx` or `.dotx`. */
+  template: string;
+  output_name?: string;
+  /** In `profile.yaml` order. */
+  fields: Record<string, ProfileField>;
+  body: unknown;
+  version_table?: unknown;
+  styles?: unknown;
+  options?: unknown;
 }
 
 /** One field of the metadata form (`formwork_ops::FormField`). */
@@ -119,6 +145,42 @@ export const setLanguage = (language: Language) => invoke<void>("set_language", 
 /** The installed profiles and the built-in `default`. */
 export const listProfiles = () => invoke<Output<Profile[]>>("list_profiles");
 
+/** Whether a profile file is installed; the built-in `default` alone is not. */
+export const isInstalled = (id: string) => invoke<boolean>("is_installed", { id });
+
+/** A readable profile id for a label, e.g. a profile name or a template file name. */
+export const slug = (text: string) => invoke<string>("slug", { text });
+
+/** Detects the fields of a template; the proposed profile has an empty id, name and template. */
+export const inspectTemplate = (file: string) =>
+  invoke<Output<Profile>>("inspect_template", { file });
+
+/** Installs a copy of the built-in `default` under a new id; an empty name takes the id. */
+export const newBlankProfile = (id: string, name: string, force = false) =>
+  invoke<Profile>("new_blank_profile", { id, name, force });
+
+/** Installs the profile edited after `inspectTemplate`, with the template it inspected. */
+export const saveNewProfile = (profile: Profile, file: string, force = false) =>
+  invoke<Output<Profile>>("save_new_profile", { profile, file, force });
+
+/** Saves an edited installed profile with the template it already has. */
+export const updateProfile = (profile: Profile) => invoke<Profile>("update_profile", { profile });
+
+/** Gives an installed profile another template and keeps its mapping. */
+export const replaceTemplate = (id: string, file: string) =>
+  invoke<Output<Profile>>("replace_template", { id, file });
+
+/** Writes a profile to a `.formwork-profile` file; an existing file is replaced only with `force`. */
+export const exportProfile = (id: string, out: string, force = false) =>
+  invoke<void>("export_profile", { id, out, force });
+
+/** Writes the template of a profile to a file the window may then open; see `exportProfile` for `force`. */
+export const exportTemplate = (id: string, out: string, force = false) =>
+  invoke<void>("export_template", { id, out, force });
+
+/** Deletes an installed profile; removing `default` brings the built-in one back. */
+export const removeProfile = (id: string) => invoke<void>("remove_profile", { id });
+
 /** Installs a `.formwork-profile` file; an installed profile with the same id is replaced only with `force`. */
 export const importProfile = (file: string, force = false) =>
   invoke<Profile>("import_profile", { file, force });
@@ -139,7 +201,7 @@ export const outputPaths = (request: ConvertRequest) =>
 export const convert = (request: ConvertRequest) =>
   invoke<Output<Converted>>("convert", { request });
 
-/** Opens a file with its default app. */
+/** Opens a file of the last conversion, or the last template written, with its default app. */
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 
 /** Shows a file in the OS file manager. */
