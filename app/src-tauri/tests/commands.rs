@@ -258,6 +258,14 @@ fn the_output_paths_are_known_before_converting() {
         planned,
         json!([work.join("Spec-V1.2.docx"), work.join("Spec-V1.2.pdf")])
     );
+
+    // The Settings folder: the same names, in that folder.
+    let folder = app.home.root().join("out");
+    let moved = json!({ "input": input, "to": ["pdf"], "output_dir": folder });
+    let planned = app
+        .invoke("output_paths", json!({ "request": moved }))
+        .expect("output paths");
+    assert_eq!(planned, json!([folder.join("Spec-V1.2.pdf")]));
 }
 
 #[test]

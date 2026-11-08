@@ -1,5 +1,5 @@
 // Convert screen logic that does not touch the UI: input and output types, required fields,
-// profile preselection, output folder and the result list.
+// profile preselection, output folder, stale answers and the result list.
 
 import type { Converted, FormField, PdfEngine } from "./api";
 
@@ -57,38 +57,44 @@ export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[]
   return formats;
 }
 
-/** The profile chosen for a new input, and the profile the document names that is not installed. */
-export interface Preselection {
-  profile: string;
-  missing: string | null;
-}
-
 /**
- * The profile to preselect: the one the document names, else the Settings default profile,
- * else `default`. A named profile that is not in `installed` is skipped and reported.
+ * The profile to preselect: `""` when the document names one, so that the conversion
+ * picks it as the CLI does (with its warnings when it is not installed); else the Settings
+ * default profile when it is in `installed`; else `default`.
  */
 export function preselectProfile(
   named: string | null,
   defaultProfile: string | null,
   installed: string[],
-): Preselection {
-  const usable = (id: string | null): id is string => id !== null && installed.includes(id);
-  const fallback = usable(defaultProfile) ? defaultProfile : "default";
+): string {
+  if (named !== null) return "";
+  return defaultProfile !== null && installed.includes(defaultProfile) ? defaultProfile : "default";
+}
+
+/**
+ * Where the outputs go: the path picked with the save dialog, else the Settings folder
+ * (ops names the files there, with its warnings), else next to the input (neither set).
+ */
+export function outputTarget(
+  picked: string | null,
+  folder: string | null,
+): { output?: string; output_dir?: string } {
+  if (picked) return { output: picked };
+  return folder ? { output_dir: folder } : {};
+}
+
+/**
+ * A guard against stale answers: each call to `start` begins a new request and returns a
+ * check that stays true only until the next `start`.
+ */
+export function newestOnly(): { start: () => () => boolean } {
+  let latest = 0;
   return {
-    profile: usable(named) ? named : fallback,
-    missing: named !== null && !usable(named) ? named : null,
+    start() {
+      const mine = ++latest;
+      return () => mine === latest;
+    },
   };
-}
-
-/** The `paths` ops computes next to the input, moved into `folder` with the same names; unchanged without a folder. */
-export function inFolder(paths: string[], folder: string | null): string[] {
-  return folder ? paths.map((path) => joinPath(folder, fileName(path))) : paths;
-}
-
-/** `name` inside `folder`, with the separator the folder uses. */
-export function joinPath(folder: string, name: string): string {
-  const separator = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
-  return folder.endsWith(separator) ? folder + name : folder + separator + name;
 }
 
 /** The name of each PDF engine, as the UI shows it. */

@@ -62,6 +62,8 @@ export interface ConvertRequest {
   input: string;
   /** Names the document when one is asked for, else the PDF. */
   output?: string;
+  /** Folder for the default outputs when `output` is not set; their names stay the default ones. */
+  output_dir?: string;
   /** The formats to write; empty or omitted: the other document format. */
   to?: Format[];
   /** Omitted: the document's engine, else the profile's, else auto. */

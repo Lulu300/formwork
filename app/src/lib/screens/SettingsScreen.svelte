@@ -20,6 +20,8 @@
   /** The engines found on this computer; `null` while looking. */
   let engines = $state<api.PdfEngine[] | null>(null);
   let error = $state<string | null>(null);
+  /** Changes when a save fails, so the controls are drawn again from the settings in effect. */
+  let revision = $state(0);
 
   const settings = $derived(appSettings.settings);
   // `default` is what "Built-in default" stands for.
@@ -41,10 +43,18 @@
     error = t("error.prefix", { message: api.commandError(failure).message });
   }
 
-  /** Saves a change; a failure is shown, and the screen keeps the settings in effect. */
+  /**
+   * Saves a change. On failure the error is shown, and the controls go back to the settings
+   * in effect, which the failed change left untouched.
+   */
   async function change(update: Partial<api.Settings>) {
     error = null;
-    await changeSettings(update).catch(show);
+    try {
+      await changeSettings(update);
+    } catch (failure) {
+      show(failure);
+      revision += 1;
+    }
   }
 
   async function pickFolder() {
@@ -61,99 +71,102 @@
   <p class="error" role="status">{t("settings.unreadable", { path: appSettings.file })}</p>
 {/if}
 
-<section aria-labelledby="default-profile-heading">
-  <h2 id="default-profile-heading">{t("settings.profileHeading")}</h2>
-  <div class="row">
-    <label for="default-profile">{t("settings.profileLabel")}</label>
-    <select
-      id="default-profile"
-      value={settings.default_profile ?? ""}
-      onchange={(event) => change({ default_profile: event.currentTarget.value || null })}
-    >
-      <option value="">{t("settings.builtInDefault")}</option>
-      {#each profiles as profile (profile.id)}
-        <option value={profile.id}>{profile.name} ({profile.id})</option>
-      {/each}
-    </select>
-  </div>
-  {#if appSettings.missing_profile}
-    <p class="note" role="status">
-      {t("settings.profileGone", { id: appSettings.missing_profile })}
-    </p>
-  {/if}
-  <p class="note">{t("settings.profileHelp")}</p>
-</section>
+{#key revision}
+  <section aria-labelledby="default-profile-heading">
+    <h2 id="default-profile-heading">{t("settings.profileHeading")}</h2>
+    <div class="row">
+      <label for="default-profile">{t("settings.profileLabel")}</label>
+      <select
+        id="default-profile"
+        value={settings.default_profile ?? ""}
+        onchange={(event) => change({ default_profile: event.currentTarget.value || null })}
+      >
+        <option value="">{t("settings.builtInDefault")}</option>
+        {#each profiles as profile (profile.id)}
+          <option value={profile.id}>{profile.name} ({profile.id})</option>
+        {/each}
+      </select>
+    </div>
+    {#if appSettings.missing_profile}
+      <p class="note" role="status">
+        {t("settings.profileGone", { id: appSettings.missing_profile })}
+      </p>
+    {/if}
+    <p class="note">{t("settings.profileHelp")}</p>
+  </section>
 
-<section aria-labelledby="pdf-engine-heading">
-  <h2 id="pdf-engine-heading">{t("settings.engineHeading")}</h2>
-  <fieldset>
-    <legend class="note">{t("settings.engineHelp")}</legend>
-    <label class="check">
-      <input
-        type="radio"
-        name="pdf-engine"
-        checked={settings.pdf_engine === null}
-        onchange={() => change({ pdf_engine: null })}
-      />
-      {t("settings.engineAuto")}
-    </label>
-    {#each ENGINES as engine (engine)}
-      {@const found = engines?.includes(engine) ?? false}
+  <section aria-labelledby="pdf-engine-heading">
+    <h2 id="pdf-engine-heading">{t("settings.engineHeading")}</h2>
+    <fieldset>
+      <legend class="note">{t("settings.engineHelp")}</legend>
       <label class="check">
         <input
           type="radio"
           name="pdf-engine"
-          checked={settings.pdf_engine === engine}
-          disabled={!found}
-          onchange={() => change({ pdf_engine: engine })}
+          checked={settings.pdf_engine === null}
+          onchange={() => change({ pdf_engine: null })}
         />
-        {ENGINE_NAMES[engine]}
-        <span class="state">
-          {engines === null
-            ? t("settings.engineLooking")
-            : t(found ? "settings.engineFound" : "settings.engineMissing")}
-        </span>
+        {t("settings.engineAuto")}
       </label>
-    {/each}
-  </fieldset>
-</section>
+      {#each ENGINES as engine (engine)}
+        {@const found = engines?.includes(engine) ?? false}
+        <label class="check">
+          <input
+            type="radio"
+            name="pdf-engine"
+            checked={settings.pdf_engine === engine}
+            disabled={!found}
+            onchange={() => change({ pdf_engine: engine })}
+          />
+          {ENGINE_NAMES[engine]}
+          <span class="state">
+            {engines === null
+              ? t("settings.engineLooking")
+              : t(found ? "settings.engineFound" : "settings.engineMissing")}
+          </span>
+        </label>
+      {/each}
+    </fieldset>
+  </section>
 
-<section aria-labelledby="output-folder-heading">
-  <h2 id="output-folder-heading">{t("settings.folderHeading")}</h2>
-  <p class="path" id="output-folder">
-    {settings.output_folder
-      ? t("settings.folderChosen", { folder: settings.output_folder })
-      : t("settings.folderNextToInput")}
-  </p>
-  <div class="row">
-    <button type="button" onclick={pickFolder} aria-describedby="output-folder">
-      {t("settings.folderChoose")}
-    </button>
-    {#if settings.output_folder}
-      <button type="button" onclick={() => change({ output_folder: null })}>
-        {t("settings.folderReset")}
+  <section aria-labelledby="output-folder-heading">
+    <h2 id="output-folder-heading">{t("settings.folderHeading")}</h2>
+    <p class="path" id="output-folder">
+      {settings.output_folder
+        ? t("settings.folderChosen", { folder: settings.output_folder })
+        : t("settings.folderNextToInput")}
+    </p>
+    <div class="row">
+      <button type="button" onclick={pickFolder} aria-describedby="output-folder">
+        {t("settings.folderChoose")}
       </button>
-    {/if}
-  </div>
-</section>
+      {#if settings.output_folder}
+        <button type="button" onclick={() => change({ output_folder: null })}>
+          {t("settings.folderReset")}
+        </button>
+      {/if}
+    </div>
+  </section>
 
-<section aria-labelledby="language-heading">
-  <h2 id="language-heading">{t("settings.languageHeading")}</h2>
-  <div class="row">
-    <label for="language">{t("settings.languageLabel")}</label>
-    <select
-      id="language"
-      value={settings.language ?? ""}
-      onchange={(event) =>
-        change({ language: (event.currentTarget.value || null) as api.Settings["language"] })}
-    >
-      <option value="">{t("settings.languageSystem")}</option>
-      <!-- Each language is named in itself. -->
-      <option value="en">English</option>
-      <option value="fr">Français</option>
-    </select>
-  </div>
-</section>
+  <section aria-labelledby="language-heading">
+    <h2 id="language-heading">{t("settings.languageHeading")}</h2>
+    <div class="row">
+      <label for="language">{t("settings.languageLabel")}</label>
+      <select
+        id="language"
+        value={settings.language ?? ""}
+        onchange={(event) =>
+          change({ language: (event.currentTarget.value || null) as api.Settings["language"] })}
+      >
+        <option value="">{t("settings.languageSystem")}</option>
+        <!-- Each language is named in itself. -->
+        <option value="en">English</option>
+        <option value="fr">Français</option>
+      </select>
+    </div>
+  </section>
+
+{/key}
 
 <div aria-live="polite">
   {#if error}

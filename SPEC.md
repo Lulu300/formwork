@@ -464,7 +464,7 @@ Light and dark themes follow the OS. The UI is in English and French and follows
 - **Settings**, stored in `settings.json` in the Formwork config folder (§12). They apply to the app only, and the CLI and MCP never read them:
   - default profile, used when the document names none;
   - PDF engine (`auto`, Word, LibreOffice), with the engines found on this computer;
-  - default output folder: next to the input, or a chosen folder;
+  - default output folder: next to the input, or a chosen folder where the outputs keep the names (and warnings) of §12; a path picked with the save dialog still wins;
   - UI language: system, English or French.
 - **French engine messages.** Each warning and engine error has a message per language, chosen by its ID, with the same values filled in. The app shows them in the UI language, with the ID. The CLI and MCP stay in English.
 

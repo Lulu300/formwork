@@ -18,11 +18,12 @@
     extensions,
     fileName,
     folderOf,
-    inFolder,
     inputFormat,
     missingFields,
+    newestOnly,
     outputFormat,
     outputFormats,
+    outputTarget,
     prefill,
     preselectProfile,
     toggleOutput,
@@ -43,7 +44,10 @@
 
   let input = $state<string | null>(null);
   let format = $state<DocumentFormat | null>(null);
+  /** The chosen profile id; empty to let the conversion take the document's. */
   let profile = $state("");
+  /** The profile the document names, installed or not. */
+  let named = $state<string | null>(null);
   /** A note under the profile, kept as a message so that it follows the UI language. */
   let profileNote = $state<{ key: MessageKey; params: Record<string, string> } | null>(null);
   let form = $state<api.Form | null>(null);
@@ -56,10 +60,16 @@
   /** The files the conversion will write. */
   let planned = $state<string[]>([]);
   let dragging = $state(false);
+  /** A conversion runs: the file cannot change until it ends. */
   let busy = $state(false);
+  /** The running conversion exports a PDF. */
+  let exporting = $state(false);
   let error = $state<string | null>(null);
-  let result = $state<api.Output<api.Converted> | null>(null);
+  /** The last conversion, with the file it converted. */
+  let result = $state<{ input: string; output: api.Output<api.Converted> } | null>(null);
   let feedback = $state<HTMLElement>();
+  /** Drops the answers about a file or profile that is no longer the chosen one. */
+  const loads = newestOnly();
 
   const folder = $derived(appSettings.settings.output_folder);
   const missing = $derived(form ? missingFields(form.fields, values) : []);
@@ -94,7 +104,7 @@
       return;
     }
     let stale = false;
-    outputsOf(current, chosen, into).then(
+    api.outputPaths({ ...current, ...outputTarget(chosen, into) }).then(
       (paths) => {
         if (!stale) planned = paths;
       },
@@ -119,7 +129,8 @@
         return;
       }
       dragging = false;
-      if (payload.type === "drop") {
+      // The file cannot change while a conversion runs.
+      if (payload.type === "drop" && !busy) {
         onshow();
         if (payload.paths.length === 1) choose(payload.paths[0]);
         else error = t("file.oneAtATime");
@@ -128,48 +139,44 @@
     return () => unlisten.then((stop) => stop());
   });
 
-  /**
-   * The files `current` writes: in the picked output's folder, else in the Settings folder
-   * with the names ops computes, else next to the input.
-   */
-  async function outputsOf(
-    current: api.ConvertRequest,
-    chosen: string | null,
-    into: string | null,
-  ): Promise<string[]> {
-    if (chosen) return api.outputPaths({ ...current, output: chosen });
-    return inFolder(await api.outputPaths(current), into);
-  }
-
   /** The text shown for a failed command. */
   function describe(failure: api.CommandError): string {
     return t("error.prefix", { message: failure.message });
   }
 
-  /** Runs a command, showing its error instead of throwing. */
-  async function attempt<T>(run: () => Promise<T>): Promise<T | undefined> {
+  /**
+   * Runs a command, showing its error instead of throwing. When `fresh` turns false meanwhile,
+   * the answer is stale: its error is not shown.
+   */
+  async function attempt<T>(
+    run: () => Promise<T>,
+    fresh: () => boolean = () => true,
+  ): Promise<T | undefined> {
     try {
       return await run();
     } catch (e) {
-      error = describe(api.commandError(e));
+      if (fresh()) error = describe(api.commandError(e));
       return undefined;
     }
   }
 
-  /** Loads the form of the Markdown input for the chosen profile. */
-  async function loadForm() {
+  /** Loads the form of the Markdown input for the chosen profile, unless `fresh` turns false. */
+  async function loadForm(fresh: () => boolean) {
     if (!input) return;
-    const loaded = await attempt(() => api.form(input!, profile));
+    const loaded = await attempt(() => api.form(input!, profile || undefined), fresh);
+    if (!fresh()) return;
     form = loaded ?? null;
     if (loaded) values = prefill(loaded.fields, values);
   }
 
   async function choose(path: string) {
+    if (busy) return;
     error = null;
+    const fresh = loads.start();
     const kind = inputFormat(path);
     if (!kind) {
       // The engine refuses the file and says why, in the UI language.
-      await attempt(() => api.outputPaths({ input: path }));
+      await attempt(() => api.outputPaths({ input: path }), fresh);
       return;
     }
     input = path;
@@ -179,14 +186,14 @@
     result = null;
     form = null;
     values = {};
-    const named = (await attempt(() => api.documentProfile(path))) ?? null;
+    profileNote = null;
+    named = null;
+    const document = (await attempt(() => api.documentProfile(path), fresh)) ?? null;
+    if (!fresh()) return;
+    named = document;
     const installed = profileList.profiles.map((p) => p.id);
-    const chosen = preselectProfile(named, appSettings.settings.default_profile, installed);
-    profile = chosen.profile;
-    profileNote = chosen.missing
-      ? { key: "profile.notInstalled", params: { id: chosen.missing, used: chosen.profile } }
-      : null;
-    if (kind === "md") await loadForm();
+    profile = preselectProfile(document, appSettings.settings.default_profile, installed);
+    if (kind === "md") await loadForm(fresh);
   }
 
   async function pickFile() {
@@ -203,7 +210,7 @@
     profile = id;
     profileNote = null;
     result = null;
-    if (format === "md") await loadForm();
+    if (format === "md") await loadForm(loads.start());
   }
 
   async function importProfile() {
@@ -252,45 +259,56 @@
     if (path) picked = path;
   }
 
-  async function convert(force = false) {
+  async function convert() {
     if (!request) return;
+    // Taken once: what changes on the screen meanwhile does not apply to this conversion.
+    const asked: api.ConvertRequest = { ...request, ...outputTarget(picked, folder) };
     error = null;
     result = null;
     busy = true;
-    let replace = false;
+    exporting = asked.to?.includes("pdf") ?? false;
     try {
-      // Computed again, so a click before the file list is shown writes where it says.
-      const output = picked ?? (folder ? (await outputsOf(request, null, folder))[0] : undefined);
-      result = await api.convert({ ...request, output, force });
+      const output = await convertOrAsk(asked);
+      if (output) result = { input: asked.input, output };
     } catch (e) {
-      const failure = api.commandError(e);
-      if (!force && failure.kind === "output_exists" && failure.subject) {
-        const existing = failure.subject;
-        replace = await ask(
-          t("overwrite.question", { name: fileName(existing), folder: folderOf(existing) }),
-          {
-            title: t("overwrite.title"),
-            kind: "warning",
-            okLabel: t("overwrite.confirm"),
-            cancelLabel: t("overwrite.cancel"),
-          },
-        );
-      } else {
-        error = describe(failure);
-      }
+      error = describe(api.commandError(e));
     } finally {
       busy = false;
     }
-    if (replace) await convert(true);
+  }
+
+  /**
+   * Converts `asked`. An existing output is replaced only after the user confirms, with the
+   * same request and `force`; `null` when the user declines.
+   */
+  async function convertOrAsk(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
+    try {
+      return await api.convert(asked);
+    } catch (e) {
+      const failure = api.commandError(e);
+      if (failure.kind !== "output_exists" || !failure.subject) throw e;
+      const existing = failure.subject;
+      const replace = await ask(
+        t("overwrite.question", { name: fileName(existing), folder: folderOf(existing) }),
+        {
+          title: t("overwrite.title"),
+          kind: "warning",
+          okLabel: t("overwrite.confirm"),
+          cancelLabel: t("overwrite.cancel"),
+        },
+      );
+      return replace ? api.convert({ ...asked, force: true }) : null;
+    }
   }
 </script>
 
-<FileSection path={input} dragging={dragging && active} onchoose={pickFile} />
+<FileSection path={input} dragging={dragging && active && !busy} disabled={busy} onchoose={pickFile} />
 
 {#if input && format}
   <ProfileSection
     profiles={profileList.profiles}
     selected={profile}
+    fromDocument={named}
     {notes}
     onselect={selectProfile}
     onimport={importProfile}
@@ -314,7 +332,7 @@
   <div class="actions">
     {#if busy}
       <progress aria-label={t("convert.busy")}></progress>
-      <span class="busy" role="status">{t(outputs.pdf ? "convert.busyPdf" : "convert.busy")}</span>
+      <span class="busy" role="status">{t(exporting ? "convert.busyPdf" : "convert.busy")}</span>
     {/if}
     <button type="button" class="primary" disabled={!canConvert} onclick={() => convert()}>
       {t("convert.button")}
@@ -326,10 +344,10 @@
   {#if error}
     <p class="error" role="alert">{error}</p>
   {/if}
-  {#if result && input}
+  {#if result}
     <ResultSection
-      {result}
-      {input}
+      result={result.output}
+      input={result.input}
       onopen={(path) => attempt(() => api.openPath(path))}
       onreveal={(path) => attempt(() => api.revealPath(path))}
     />

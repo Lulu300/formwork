@@ -4,12 +4,12 @@ import type { Converted, FormField } from "./api";
 import {
   DEFAULT_OUTPUTS,
   folderOf,
-  inFolder,
   inputFormat,
-  joinPath,
   missingFields,
+  newestOnly,
   outputFormat,
   outputFormats,
+  outputTarget,
   prefill,
   preselectProfile,
   resultFiles,
@@ -40,38 +40,40 @@ describe("output check boxes", () => {
 describe("profile preselection", () => {
   const installed = ["corp", "default", "memo"];
 
-  it("takes the profile the document names", () => {
-    expect(preselectProfile("corp", "memo", installed)).toEqual({ profile: "corp", missing: null });
+  it("lets the conversion take the profile the document names, installed or not", () => {
+    expect(preselectProfile("corp", "memo", installed)).toBe("");
+    expect(preselectProfile("gone", "memo", installed)).toBe("");
   });
 
   it("falls back to the Settings default, then to default", () => {
-    expect(preselectProfile(null, "memo", installed)).toEqual({ profile: "memo", missing: null });
-    expect(preselectProfile(null, null, installed)).toEqual({ profile: "default", missing: null });
-    expect(preselectProfile(null, "gone", installed)).toEqual({ profile: "default", missing: null });
-  });
-
-  it("reports a named profile that is not installed", () => {
-    expect(preselectProfile("gone", "memo", installed)).toEqual({ profile: "memo", missing: "gone" });
-    expect(preselectProfile("gone", null, installed)).toEqual({ profile: "default", missing: "gone" });
+    expect(preselectProfile(null, "memo", installed)).toBe("memo");
+    expect(preselectProfile(null, null, installed)).toBe("default");
+    expect(preselectProfile(null, "gone", installed)).toBe("default");
   });
 });
 
 describe("output folder", () => {
-  const next = ["/docs/Spec-V1.2.docx", "/docs/Spec-V1.2.pdf"];
-
-  it("keeps the files next to the input without a Settings folder", () => {
-    expect(inFolder(next, null)).toEqual(next);
+  it("writes next to the input without a Settings folder", () => {
+    expect(outputTarget(null, null)).toEqual({});
   });
 
-  it("moves the files into the Settings folder with the names ops computes", () => {
-    expect(inFolder(next, "/out")).toEqual(["/out/Spec-V1.2.docx", "/out/Spec-V1.2.pdf"]);
-    expect(inFolder(["C:\\docs\\a.md"], "D:\\out\\")).toEqual(["D:\\out\\a.md"]);
+  it("lets ops name the files in the Settings folder", () => {
+    expect(outputTarget(null, "/out")).toEqual({ output_dir: "/out" });
   });
 
-  it("joins with the separator of the folder", () => {
-    expect(joinPath("/out/", "a.pdf")).toBe("/out/a.pdf");
-    expect(joinPath("D:\\out", "a.pdf")).toBe("D:\\out\\a.pdf");
-    expect(joinPath("D:/out", "a.pdf")).toBe("D:/out/a.pdf");
+  it("keeps a path picked with the save dialog", () => {
+    expect(outputTarget("/docs/x.docx", "/out")).toEqual({ output: "/docs/x.docx" });
+  });
+});
+
+describe("stale answers", () => {
+  it("keeps only the answer to the newest request", () => {
+    const guard = newestOnly();
+    const first = guard.start();
+    expect(first()).toBe(true);
+    const second = guard.start();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
   });
 });
 

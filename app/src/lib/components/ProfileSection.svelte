@@ -5,15 +5,17 @@
 
   interface Props {
     profiles: Profile[];
-    /** Id of the chosen profile. */
+    /** Id of the chosen profile; empty for the profile the document names. */
     selected: string;
+    /** The profile the document names, offered as "From the document"; `null` when it names none. */
+    fromDocument: string | null;
     /** Profile problems, the preselection note or the import confirmation. */
     notes: string[];
     onselect: (id: string) => void;
     onimport: () => void;
   }
 
-  let { profiles, selected, notes, onselect, onimport }: Props = $props();
+  let { profiles, selected, fromDocument, notes, onselect, onimport }: Props = $props();
 </script>
 
 <section aria-labelledby="profile-heading">
@@ -25,6 +27,9 @@
       value={selected}
       onchange={(event) => onselect(event.currentTarget.value)}
     >
+      {#if fromDocument !== null}
+        <option value="">{t("profile.fromDocument", { id: fromDocument })}</option>
+      {/if}
       {#each profiles as profile (profile.id)}
         <option value={profile.id}>{profile.name} ({profile.id})</option>
       {/each}
