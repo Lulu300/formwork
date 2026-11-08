@@ -12,7 +12,7 @@ use common::{
 };
 use formwork_core::ProfilePackage;
 use formwork_ops::{
-    ConvertRequest, Converted, Error, Format, Output, PdfEngine, convert, output_path,
+    ConvertRequest, Converted, Error, Format, Output, PdfEngine, convert, output_paths,
 };
 
 const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nprofile: corp\n---\n\nBody\n";
@@ -73,7 +73,10 @@ fn markdown_gives_only_the_pdf_when_only_a_pdf_is_asked_for() {
     let asked = request(&input, &[Format::Pdf]);
 
     let pdf = home.work().join("Spec-V1.09.pdf");
-    assert_eq!(output_path(&store, &asked).unwrap(), pdf);
+    assert_eq!(
+        output_paths(&store, &asked).unwrap(),
+        std::slice::from_ref(&pdf)
+    );
     let out = convert(&store, &asked).unwrap();
     assert_eq!(out.value.output, pdf);
     assert_eq!(out.value.pdf, Some(pdf.clone()));
@@ -321,7 +324,7 @@ fn output_names_the_document_else_the_pdf_and_must_match_its_extension() {
             "{output}: {result:?}"
         );
         assert!(
-            matches!(output_path(&store, &asked), Err(Error::Usage(_))),
+            matches!(output_paths(&store, &asked), Err(Error::Usage(_))),
             "{output}"
         );
     }

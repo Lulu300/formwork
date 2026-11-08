@@ -11,7 +11,7 @@ mod profiles;
 
 use serde::{Deserialize, Serialize};
 
-pub use convert::{ConvertRequest, Converted, convert, output_path};
+pub use convert::{ConvertRequest, Converted, convert, document_profile, output_paths};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use formwork_core::home::HOME_VARIABLE;
 pub use formwork_core::message::{self, Language};
