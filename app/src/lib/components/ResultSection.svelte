@@ -1,7 +1,7 @@
-<!-- Step 5: what the conversion wrote, and its warnings as `ID: message`. -->
+<!-- Step 5: every file the conversion wrote, and its warnings as `ID: message`. -->
 <script lang="ts">
   import type { Converted, Output, Warning } from "$lib/api";
-  import { fileName } from "$lib/convert";
+  import { ENGINE_NAMES, type ResultFile, fileName, resultFiles } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
 
   interface Props {
@@ -14,6 +14,22 @@
   let { result, input, onopen, onreveal }: Props = $props();
 
   const converted = $derived(result.value);
+  const files = $derived(resultFiles(converted));
+
+  function label(file: ResultFile): string {
+    switch (file.kind) {
+      case "document":
+        return t("result.document");
+      case "pdf":
+        return file.engine
+          ? t("result.pdfWith", { engine: ENGINE_NAMES[file.engine] })
+          : t("result.pdf");
+      case "review":
+        return t("result.review");
+      case "image":
+        return t("result.image");
+    }
+  }
 
   function where(warning: Warning): string {
     const location = warning.location;
@@ -22,20 +38,21 @@
 </script>
 
 <section class="result">
-  <p class="done">{t("convert.done", { path: converted.output })}</p>
-  {#if converted.images.length > 0}
-    <p>{t("convert.images", { count: converted.images.length })}</p>
-  {/if}
-  {#if converted.review}
-    <p>{t("convert.review", { path: converted.review })}</p>
-  {/if}
+  <p class="done">{t("result.heading", { count: files.length })}</p>
+  <ul class="files">
+    {#each files as file (file.path)}
+      <li>
+        <p><span class="kind">{label(file)}</span> {file.path}</p>
+        <div class="row">
+          <button type="button" onclick={() => onopen(file.path)}>{t("convert.open")}</button>
+          <button type="button" onclick={() => onreveal(file.path)}>{t("convert.reveal")}</button>
+        </div>
+      </li>
+    {/each}
+  </ul>
   {#if converted.input_updated}
     <p>{t("convert.inputUpdated", { name: fileName(input) })}</p>
   {/if}
-  <div class="row">
-    <button type="button" onclick={() => onopen(converted.output)}>{t("convert.open")}</button>
-    <button type="button" onclick={() => onreveal(converted.output)}>{t("convert.reveal")}</button>
-  </div>
 
   {#if result.warnings.length > 0}
     <h3>{t("warnings.heading", { count: result.warnings.length })}</h3>
@@ -54,6 +71,20 @@
   }
 
   .done {
+    font-weight: 600;
+  }
+
+  .files {
+    margin: 0 0 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .files li + li {
+    margin-top: 0.75rem;
+  }
+
+  .kind {
     font-weight: 600;
   }
 

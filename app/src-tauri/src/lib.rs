@@ -1,11 +1,15 @@
-//! The Formwork desktop app: one Convert window (SPEC §14) over `formwork-ops`.
+//! The Formwork desktop app: the Convert, Profiles and Settings screens (SPEC §14) over
+//! `formwork-ops`.
 //!
 //! The commands only forward to `formwork-ops`, so the app picks profiles, names
-//! outputs and refuses overwrites exactly like the CLI and the MCP server.
+//! outputs and refuses overwrites exactly like the CLI and the MCP server. Only the
+//! settings are the app's own.
 
 mod commands;
+mod settings;
 
 pub use commands::{OpenablePaths, UiLanguage};
+pub use settings::{LoadedSettings, Settings, SettingsFile};
 
 use tauri::ipc::Invoke;
 use tauri::{Runtime, generate_handler};
@@ -18,19 +22,26 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::list_profiles,
         commands::import_profile,
         commands::form,
-        commands::output_path,
+        commands::document_profile,
+        commands::output_paths,
         commands::convert,
         commands::open_path,
         commands::reveal_path,
+        commands::pdf_engines,
+        commands::settings,
+        commands::save_settings,
     ]
 }
 
-/// Starts the app with the user's profile store.
+/// Starts the app with the user's profile store and settings.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(formwork_ops::profile_store())
+        .manage(SettingsFile::in_folder(
+            &formwork_core::home::formwork_home(),
+        ))
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
         .invoke_handler(handler())

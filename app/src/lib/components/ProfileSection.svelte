@@ -5,17 +5,15 @@
 
   interface Props {
     profiles: Profile[];
-    /** Id of the chosen profile; empty to let the document choose. */
+    /** Id of the chosen profile. */
     selected: string;
-    /** Offer "From the document" (Word input: the profile embedded in the file). */
-    fromDocument: boolean;
-    /** Profile problems or the import confirmation. */
+    /** Profile problems, the preselection note or the import confirmation. */
     notes: string[];
     onselect: (id: string) => void;
     onimport: () => void;
   }
 
-  let { profiles, selected, fromDocument, notes, onselect, onimport }: Props = $props();
+  let { profiles, selected, notes, onselect, onimport }: Props = $props();
 </script>
 
 <section aria-labelledby="profile-heading">
@@ -27,9 +25,6 @@
       value={selected}
       onchange={(event) => onselect(event.currentTarget.value)}
     >
-      {#if fromDocument}
-        <option value="">{t("profile.fromDocument")}</option>
-      {/if}
       {#each profiles as profile (profile.id)}
         <option value={profile.id}>{profile.name} ({profile.id})</option>
       {/each}

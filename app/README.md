@@ -16,9 +16,15 @@ front end the app embeds.
 
 - `src-tauri/src/commands.rs`: thin commands over `formwork-ops`. The app adds no file
   or conversion logic.
+- `src-tauri/src/settings.rs`: the app settings, `settings.json` in the Formwork folder.
+  The CLI and the MCP server never read them.
+- `src/routes/+page.svelte`: the shell, with the Convert, Profiles and Settings tabs
+  (`src/lib/screens/`). The screens stay mounted, so a tab keeps its state.
+- `src/lib/profiles.svelte.ts` and `src/lib/settings.svelte.ts`: the profile list and the
+  settings, shared by the screens.
 - `src/lib/i18n/`: UI strings, one JSON file per language (`en`, `fr`). Components read
   them through `t`; no string is written in a component.
 - `src/lib/convert.ts`: Convert screen logic without UI (input and output types,
-  required fields).
+  required fields, profile preselection, output folder, result files).
 
 The app makes no network calls: system fonts, a strict CSP, no update check.
