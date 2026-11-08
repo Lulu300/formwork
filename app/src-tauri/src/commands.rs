@@ -84,33 +84,50 @@ impl UiLanguage {
     }
 }
 
-/// The files of the last conversion and the last template written to open: the only paths
-/// the window may open or reveal, so a compromised webview cannot launch arbitrary files.
+/// The files the window may open or reveal, so a compromised webview cannot launch
+/// arbitrary files: those of the last conversion, and the newest template written to open.
 #[derive(Debug, Default)]
-pub struct OpenablePaths(Mutex<Vec<PathBuf>>);
+pub struct OpenablePaths(Mutex<Openable>);
+
+/// What [`OpenablePaths`] holds.
+#[derive(Debug, Default)]
+struct Openable {
+    conversion: Vec<PathBuf>,
+    template: Option<PathBuf>,
+}
 
 impl OpenablePaths {
-    /// Replaces the openable files with the input and the outputs of a conversion.
+    /// Replaces the openable files of a conversion with its input and outputs; the template
+    /// stays.
     fn remember(&self, input: PathBuf, converted: &Converted) {
         let mut paths = vec![input, converted.output.clone()];
         paths.extend(converted.pdf.iter().cloned());
         paths.extend(converted.review.iter().cloned());
         paths.extend(converted.images.iter().cloned());
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = paths;
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .conversion = paths;
     }
 
-    /// Adds a written template to the openable files, keeping the others.
+    /// Makes a written template the openable one, in place of the previous template.
     fn allow(&self, path: PathBuf) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(path);
+            .template = Some(path);
     }
 
-    /// Accepts the path of the last conversion or template; any other path is an [`Error::Usage`].
+    /// Accepts a file of the last conversion or the newest template; any other path is an
+    /// [`Error::Usage`].
     fn check(&self, path: &Path) -> Result<(), Error> {
-        let paths = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if paths.iter().any(|known| known == path) {
+        let openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if openable
+            .conversion
+            .iter()
+            .chain(&openable.template)
+            .any(|known| known == path)
+        {
             return Ok(());
         }
         Err(Error::Usage(message::usage_not_openable(path.display())))
@@ -202,7 +219,7 @@ pub fn new_blank_profile(
 
 /// Installs the profile the mapping screen edited after `inspect_template`, with the
 /// template file it inspected. An installed profile with the same id is replaced only with
-/// `force`.
+/// `force`. Returns the saved profile and the warnings of installing the template.
 #[tauri::command(async)]
 pub fn save_new_profile(
     ui: State<'_, UiLanguage>,
@@ -210,9 +227,9 @@ pub fn save_new_profile(
     profile: serde_json::Value,
     file: PathBuf,
     force: Option<bool>,
-) -> Result<Profile, CommandError> {
+) -> Result<Output<Profile>, CommandError> {
     let profile = ui.value(edited_profile(profile))?;
-    ui.value(formwork_ops::save_profile(
+    ui.output(formwork_ops::save_profile(
         &store,
         &file,
         profile,
@@ -232,7 +249,7 @@ pub fn update_profile(
 }
 
 /// Gives an installed profile another template file and keeps its mapping. Returns the
-/// saved profile and the warnings of inspecting the new template.
+/// saved profile and the warnings of inspecting and installing the new template.
 #[tauri::command(async)]
 pub fn replace_template(
     ui: State<'_, UiLanguage>,
@@ -242,16 +259,14 @@ pub fn replace_template(
 ) -> Result<Output<Profile>, CommandError> {
     let inspected = ui.output(formwork_ops::inspect_template(&file))?;
     let current = ui.value(store.load(&id))?;
-    let saved = ui.value(formwork_ops::save_profile(
+    let mut saved = ui.output(formwork_ops::save_profile(
         &store,
         &file,
         current.profile,
         true,
     ))?;
-    Ok(Output {
-        value: saved,
-        warnings: inspected.warnings,
-    })
+    saved.warnings.splice(0..0, inspected.warnings);
+    Ok(saved)
 }
 
 /// Writes an installed profile to a `.formwork-profile` file. An existing file is replaced
@@ -442,10 +457,26 @@ mod tests {
     }
 
     #[test]
-    fn a_written_template_is_openable_next_to_the_conversion_files_and_nothing_else() {
+    fn only_the_newest_written_template_is_openable_next_to_the_conversion_files() {
         let openable = OpenablePaths::default();
         openable.allow("/work/corp.docx".into());
         assert!(openable.check(Path::new("/work/corp.docx")).is_ok());
         assert!(openable.check(Path::new("/work/other.docx")).is_err());
+
+        // A new template replaces the previous one; a conversion keeps the template.
+        openable.allow("/work/memo.dotx".into());
+        assert!(openable.check(Path::new("/work/corp.docx")).is_err());
+        let converted = Converted {
+            output: "/work/a.docx".into(),
+            images: vec![],
+            review: None,
+            profile: "default".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+        };
+        openable.remember("/work/a.md".into(), &converted);
+        assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());
+        assert!(openable.check(Path::new("/work/a.docx")).is_ok());
     }
 }

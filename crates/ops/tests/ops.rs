@@ -9,6 +9,7 @@ use common::{
     CORP, Home, pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
     template_without_styles,
 };
+use formwork_core::Profile;
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
@@ -500,7 +501,9 @@ fn profiles_are_created_exported_and_imported() {
     let mut edited = created.value.clone();
     edited.name = "Edited".into();
     let dotx = home.write("company.dotx", template());
-    let saved = save_profile(&home.store(), &dotx, edited, true).unwrap();
+    let saved = save_profile(&home.store(), &dotx, edited, true)
+        .unwrap()
+        .value;
     assert_eq!(saved.template, "template.dotx");
     assert_eq!(home.store().load("company").unwrap().profile.name, "Edited");
 
@@ -817,6 +820,41 @@ fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
             .warnings
             .iter()
             .all(|w| !w.message.contains("styles part"))
+    );
+}
+
+#[test]
+fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
+    let home = Home::new();
+    let path = home.write("bare.docx", template_without_styles());
+    let proposal = inspect_template(&path).unwrap().value;
+    let profile = Profile {
+        id: "bare".into(),
+        name: "Bare".into(),
+        ..proposal
+    };
+    let saved = save_profile(&home.store(), &path, profile, false).unwrap();
+    assert!(saved.warnings.iter().any(|w| w.id == "TPL-15"));
+    let stored = home.store().load("bare").unwrap().template;
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.is_ok_and(|n| n == "word/styles.xml"))
+    );
+
+    // A template that has its styles raises no warning.
+    let plain = home.write("plain.docx", template());
+    let profile = Profile {
+        id: "plain".into(),
+        name: "Plain".into(),
+        ..inspect_template(&plain).unwrap().value
+    };
+    assert!(
+        save_profile(&home.store(), &plain, profile, false)
+            .unwrap()
+            .warnings
+            .is_empty()
     );
 }
 

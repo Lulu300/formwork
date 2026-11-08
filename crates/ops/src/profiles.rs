@@ -39,29 +39,30 @@ pub fn new_profile(
         ..proposal
     };
     let Output {
-        value: bytes,
+        value: profile,
         warnings: styles,
-    } = formwork_docx::add_missing_styles(&bytes, &profile)?;
+    } = install_with_styles(store, template, bytes, profile)?;
     warnings.extend(styles);
     Ok(Output {
-        value: install(store, template, bytes, profile)?,
+        value: profile,
         warnings,
     })
 }
 
 /// Installs `profile` with the template file at `template`, e.g. a mapping edited after
 /// [`inspect_template`]. An installed profile with the same id fails with
-/// [`Error::ProfileExists`] unless `force` is set. Returns the saved profile, whose
-/// `template` names the copy inside the package.
+/// [`Error::ProfileExists`] unless `force` is set. A template without styles gets them, with
+/// a TPL-15 warning, as in [`new_profile`]. Returns the saved profile, whose `template` names
+/// the copy inside the package, and the warnings.
 pub fn save_profile(
     store: &ProfileStore,
     template: &Path,
     profile: Profile,
     force: bool,
-) -> Result<Profile, Error> {
+) -> Result<Output<Profile>, Error> {
     ensure_new(store, &profile.id, force)?;
     check_fields(&profile)?;
-    install(store, template, read(template)?, profile)
+    install_with_styles(store, template, read(template)?, profile)
 }
 
 /// Installs a copy of the built-in `default` profile (its template and fields) under a new
@@ -176,6 +177,23 @@ fn check_fields(profile: &Profile) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Like [`install`], after adding the styles a template without any lacks (TPL-15).
+fn install_with_styles(
+    store: &ProfileStore,
+    source: &Path,
+    template: Vec<u8>,
+    profile: Profile,
+) -> Result<Output<Profile>, Error> {
+    let Output {
+        value: template,
+        warnings,
+    } = formwork_docx::add_missing_styles(&template, &profile)?;
+    Ok(Output {
+        value: install(store, source, template, profile)?,
+        warnings,
+    })
 }
 
 /// Saves `profile` with the template bytes, named `template.docx` or `template.dotx`

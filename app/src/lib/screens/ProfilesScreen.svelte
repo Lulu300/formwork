@@ -5,6 +5,7 @@
 
   import * as api from "$lib/api";
   import MappingForm from "$lib/components/MappingForm.svelte";
+  import WarningList from "$lib/components/WarningList.svelte";
   import { newestOnly } from "$lib/convert";
   import { confirm, installOrAsk, writeOrAsk } from "$lib/dialogs";
   import { t } from "$lib/i18n/current.svelte";
@@ -25,6 +26,8 @@
   let idTyped = false;
   let error = $state<string | null>(null);
   let note = $state<string | null>(null);
+  /** The warnings of the last profile installed from a template. */
+  let warnings = $state<api.Warning[]>([]);
   let busy = $state(false);
   const proposals = newestOnly();
 
@@ -32,6 +35,7 @@
   async function attempt(action: () => Promise<void>) {
     error = null;
     note = null;
+    warnings = [];
     busy = true;
     try {
       await action();
@@ -49,11 +53,13 @@
   }
 
   /** The mapping screen closed: after a save the list says what happened. */
-  function closed(saved: api.Profile | null) {
+  function closed(saved: api.Output<api.Profile> | null) {
     const was = mapping;
     mapping = null;
+    warnings = saved?.warnings ?? [];
     if (saved) {
-      note = t(was?.file === null ? "profiles.saved" : "profiles.created", { name: saved.name });
+      const key = was?.file === null ? "profiles.saved" : "profiles.created";
+      note = t(key, { name: saved.value.name });
     }
   }
 
@@ -237,6 +243,7 @@
   {#if note}
     <p class="help" role="status">{note}</p>
   {/if}
+  <WarningList {warnings} />
 {/if}
 
 <style>

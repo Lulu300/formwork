@@ -561,6 +561,8 @@ fn a_profile_from_a_template_is_inspected_edited_and_installed() {
             json!({ "profile": profile, "file": file }),
         )
         .expect("save");
+    assert_eq!(saved["warnings"], json!([]));
+    let saved = &saved["value"];
     assert_eq!(saved["name"], "company");
     assert_eq!(saved["template"], "template.dotx");
     let stored = app.home.store().load("company").expect("installed").profile;
@@ -699,4 +701,36 @@ fn a_profile_id_is_proposed_from_a_label() {
         .invoke("slug", json!({ "text": "Rapport d'activité" }))
         .expect("slug");
     assert_eq!(id, "rapport-activite");
+}
+
+#[test]
+fn a_template_without_styles_is_installed_and_replaced_with_its_warning() {
+    let app = TestApp::new();
+    let bare = app
+        .home
+        .write("bare.docx", common::template_without_styles());
+    let mut profile = app
+        .invoke("inspect_template", json!({ "file": bare }))
+        .expect("inspect")["value"]
+        .clone();
+    profile["id"] = json!("bare");
+    profile["name"] = json!("Bare");
+    let saved = app
+        .invoke(
+            "save_new_profile",
+            json!({ "profile": profile, "file": bare }),
+        )
+        .expect("save");
+    assert_eq!(saved["warnings"][0]["id"], "TPL-15");
+
+    let replaced = app
+        .invoke("replace_template", json!({ "id": CORP, "file": bare }))
+        .expect("replace");
+    let ids: Vec<_> = replaced["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|w| &w["id"])
+        .collect();
+    assert!(ids.contains(&&json!("TPL-15")), "{ids:?}");
 }

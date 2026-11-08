@@ -161,7 +161,7 @@ export const newBlankProfile = (id: string, name: string, force = false) =>
 
 /** Installs the profile edited after `inspectTemplate`, with the template it inspected. */
 export const saveNewProfile = (profile: Profile, file: string, force = false) =>
-  invoke<Profile>("save_new_profile", { profile, file, force });
+  invoke<Output<Profile>>("save_new_profile", { profile, file, force });
 
 /** Saves an edited installed profile with the template it already has. */
 export const updateProfile = (profile: Profile) => invoke<Profile>("update_profile", { profile });

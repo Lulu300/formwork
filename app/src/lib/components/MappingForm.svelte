@@ -19,8 +19,8 @@
     file: string | null;
     /** The inspection warnings of the template. */
     warnings: api.Warning[];
-    /** The profile was saved, or the user cancelled (`null`). */
-    ondone: (saved: api.Profile | null) => void;
+    /** The profile was saved, with the warnings of installing a new one, or the user cancelled (`null`). */
+    ondone: (saved: api.Output<api.Profile> | null) => void;
   }
 
   let { profile, file, warnings: inspected, ondone }: Props = $props();
@@ -69,7 +69,7 @@
         return;
       }
       const saved = installed
-        ? await api.updateProfile(edited.profile)
+        ? { value: await api.updateProfile(edited.profile), warnings: [] }
         : await installOrAsk((force) => api.saveNewProfile(edited.profile, file!, force));
       if (!saved) return;
       await reloadProfiles();

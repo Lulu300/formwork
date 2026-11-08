@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
-use common::{Home, plain_docx, reviewed_docx, template};
+use common::{Home, plain_docx, reviewed_docx, template, template_without_styles};
 use formwork_core::FrontMatter;
 use formwork_core::front_matter::HistoryEntry;
 use formwork_core::profile::{FirstH1, Options, PdfEngine, ThematicBreak};
@@ -321,6 +321,16 @@ async fn inspects_a_template_and_saves_profiles() {
     assert_eq!(saved["profile"]["name"], "Mapped");
     let shown = ok(&client, "get_profile", json!({ "id": "mapped" })).await;
     assert_eq!(shown["profile"]["output_name"], "{title}");
+
+    // A template without styles gets them, and the TPL-15 warning is in `warnings`.
+    let bare = home.write("bare.docx", template_without_styles());
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "template": path(&bare), "id": "bare", "name": "Bare", "mapping": { "body": { "start": "replace-all" } } }),
+    )
+    .await;
+    assert_eq!(saved["warnings"][0]["id"], "TPL-15");
 
     let invalid = error(
         &client,
