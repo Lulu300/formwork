@@ -19,10 +19,15 @@ use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
 pub struct ConvertRequest {
     /// The `.md` or `.docx` file to convert.
     pub input: PathBuf,
-    /// Output file. By default it sits next to the input; see [`output_paths`] for its name.
-    /// It names the document (DOCX or Markdown) when one is asked for, else the PDF; a PDF
-    /// next to a document takes its name. With a PDF its extension must match ([`Error::Usage`]).
+    /// Output file. By default it sits in `output_dir`, else next to the input; see
+    /// [`output_paths`] for its name. It names the document (DOCX or Markdown) when one is
+    /// asked for, else the PDF; a PDF next to a document takes its name. With a PDF its
+    /// extension must match ([`Error::Usage`]).
     pub output: Option<PathBuf>,
+    /// Folder for the outputs when `output` is not set, instead of the input's folder. The
+    /// names stay the default ones, with their warnings (PRF-02). The app's Settings folder;
+    /// the CLI and the MCP server do not set it.
+    pub output_dir: Option<PathBuf>,
     /// Output formats. Empty: the other format than the input's. A format equal to the
     /// input's is an error; [`Format::Pdf`] comes from both input types.
     pub to: Vec<Format>,
@@ -101,7 +106,7 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
 /// DOCX input depend on its content and are not listed.
 ///
 /// `output` names the document when one is asked for, else the PDF. Otherwise the files sit
-/// next to the input: a DOCX is named by the profile `output_name` pattern, filled from the
+/// in `output_dir`, else next to the input: a DOCX is named by the profile `output_name` pattern, filled from the
 /// front matter and the explicit values, else after the input; Markdown is named after the
 /// input. A PDF takes the name the document has, with `.pdf`.
 pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {
@@ -323,7 +328,11 @@ fn docx_job(
                 &request.input,
                 &mut warnings,
             );
-            folder_of(&request.input).join(format!("{name}.docx"))
+            let folder = match &request.output_dir {
+                Some(folder) => folder,
+                None => folder_of(&request.input),
+            };
+            folder.join(format!("{name}.docx"))
         }
     };
     Ok(DocxJob {
@@ -340,12 +349,17 @@ fn explicit_values(request: &ConvertRequest) -> Vec<(String, String)> {
     request.values.clone().into_iter().collect()
 }
 
-/// The Markdown output of a DOCX → MD conversion: `output`, else the input renamed `.md`.
+/// The Markdown output of a DOCX → MD conversion: `output`, else the input renamed `.md`,
+/// moved into `output_dir` when it is set.
 fn markdown_output(request: &ConvertRequest) -> PathBuf {
-    request
-        .output
-        .clone()
-        .unwrap_or_else(|| request.input.with_extension("md"))
+    if let Some(output) = &request.output {
+        return output.clone();
+    }
+    let renamed = request.input.with_extension("md");
+    match &request.output_dir {
+        Some(folder) => folder.join(renamed.file_name().unwrap_or_default()),
+        None => renamed,
+    }
 }
 
 fn markdown_to_docx(

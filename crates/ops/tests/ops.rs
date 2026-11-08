@@ -683,6 +683,51 @@ fn output_paths_list_the_document_then_the_pdf_for_every_format_choice() {
 }
 
 #[test]
+fn output_dir_moves_the_default_outputs_and_keeps_their_names_and_warnings() {
+    let home = Home::new();
+    let store = home.store();
+    let folder = home.root().join("chosen");
+    let markdown = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
+    );
+    let mut asked = request(&markdown);
+    asked.to = vec![Format::Docx, Format::Pdf];
+    asked.output_dir = Some(folder.clone());
+    assert_eq!(
+        output_paths(&store, &asked).unwrap(),
+        [folder.join("Spec-V1.2.docx"), folder.join("Spec-V1.2.pdf")]
+    );
+
+    // A pattern key without a value names the file after the input, and says so (PRF-02).
+    let unversioned = home.write("draft.md", "---\ntitle: Draft\nprofile: corp\n---\nBody\n");
+    let mut asked = request(&unversioned);
+    asked.output_dir = Some(folder.clone());
+    let out = converted(&home, &asked);
+    assert_eq!(out.value.output, folder.join("draft.docx"));
+    assert!(ids(&out).contains(&"PRF-02"), "{:?}", ids(&out));
+
+    let word = home.write("report.docx", plain_docx());
+    let mut asked = request(&word);
+    asked.output_dir = Some(folder.clone());
+    assert_eq!(
+        converted(&home, &asked).value.output,
+        folder.join("report.md")
+    );
+
+    // `output` wins.
+    asked.output = Some(home.work().join("named.md"));
+    assert_eq!(
+        output_paths(&store, &asked).unwrap(),
+        [home.work().join("named.md")]
+    );
+    assert_eq!(
+        converted(&home, &asked).value.output,
+        home.work().join("named.md")
+    );
+}
+
+#[test]
 fn document_profile_is_the_profile_the_document_names() {
     let home = Home::new();
     let named = home.write("named.md", "---\nprofile: corp\n---\nBody\n");

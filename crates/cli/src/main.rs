@@ -273,6 +273,7 @@ impl ConvertArgs {
         ConvertRequest {
             input: self.file,
             output: self.output,
+            output_dir: None,
             to: self
                 .to
                 .into_iter()
