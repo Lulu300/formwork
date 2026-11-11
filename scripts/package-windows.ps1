@@ -18,7 +18,9 @@ Set-Location $root
 
 # Runs a program and stops the script when it fails.
 function Invoke-Checked {
-    $program, $arguments = $args
+    # Always an array: splatting a single string would pass its characters.
+    $program = $args[0]
+    $arguments = @($args | Select-Object -Skip 1)
     & $program @arguments
     if ($LASTEXITCODE -ne 0) {
         throw "$program failed with exit code $LASTEXITCODE"
@@ -27,6 +29,9 @@ function Invoke-Checked {
 
 # Fails when a program loads the Visual C++ runtime DLLs, which a clean Windows lacks.
 function Assert-StaticRuntime($program) {
+    if (-not (Test-Path $program)) {
+        throw "$program is missing"
+    }
     $dlls = Invoke-Checked $dumpbin /nologo /dependents $program |
         Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
     "$(Split-Path -Leaf $program) loads: $($dlls -join ', ')"
