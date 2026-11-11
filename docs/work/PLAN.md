@@ -44,7 +44,9 @@ Scope: V1 (phases 0–5, released as 1.0.0) and V2 (phases 6–10), as in SPEC �
 | 8 | WP-26 | PDF through ops, the CLI (`--to …,pdf`, `--pdf-engine`) and MCP (`formats`, `pdf_engine`) | 25 | Sonnet |
 | 9 | WP-27 | App shell (Convert, Profiles, Settings tabs), Settings screen, Convert outputs (PDF included) | 7, 8 | Opus |
 | 9 | WP-28 | Profiles screen and mapping screen: new (blank, company template), edit, open in Word, export, import, remove | 27 | Sonnet |
-| 10 | — | Windows and Linux installers, V2 validation, release 2.0.0 | 9 | — |
+| 10 | WP-29 | Windows installer: per-user setup with the CLI on `PATH`, `package` job with install check | 9 | Opus |
+| 10 | WP-30 | Linux `.deb` and CLI `.tar.gz`, app checks on Linux, `linux.yml` with `package` job | 9 | Sonnet |
+| 10 | WP-31 | V2 validation on three OSes, README, GUIDE, RELEASE.md, CHANGELOG, version 2.0.0 | 29, 30 | Sonnet |
 
 Phase 4 runs WP-14 and WP-15 in parallel: WP-14 owns CI, scripts and examples, WP-15 owns the crate sources.
 
@@ -58,6 +60,8 @@ Phase 7 runs WP-22, WP-23 and WP-24 in parallel. All three change `docx_to_markd
 Phase 8 runs WP-25 and then WP-26, which builds on the `formwork-pdf` API. Word integration tests are opt-in (`FORMWORK_TEST_WORD=1`), so that CI never drives Word on the user's Mac. The phase gate is the user exporting a document to PDF with Word and with LibreOffice on their Mac.
 
 Phase 9 runs WP-27 and then WP-28, which builds on the shell and the shared profile list of WP-27. The French engine messages were done in phase 6 (WP-19). The final logo and app icon were added by the coordinator before WP-27. The phase gate is the user installing the app from the `package` job on their Mac: a profile made from a company template, the Settings, and a Markdown file converted to DOCX and PDF from the app (Word and LibreOffice).
+
+Phase 10 runs WP-29 and WP-30 in parallel, then WP-31. WP-29 owns `bundle.windows` and `windows.yml`, WP-30 owns `bundle.linux` and a new `linux.yml`; both add their OS to README, RELEASE.md and CHANGELOG, and the coordinator resolves those conflicts at merge. The user approved that the Windows `package` job installs Formwork in the runner account and uninstalls it on each run. The PDF through Word on Windows stays untested in 2.0.0 (user decision). The phase gate is the user installing the 2.0.0 packages: the `.pkg` on their Mac, the setup file on the Windows VM and the `.deb` on a Linux VM, both through remote desktop. Then the coordinator tags `v2.0.0` and publishes the release, after the user confirms.
 
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
@@ -143,7 +147,7 @@ Report: `PASS`, or `FIX` with numbered items (`file:line` and the problem). At m
 
 | Model | Used for |
 |---|---|
-| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, WP-17, WP-18, WP-19, WP-21, their verifiers, phase gate reviews |
+| Opus | WP-00, WP-04, WP-07, WP-08, WP-10, WP-12, WP-14, WP-17, WP-18, WP-19, WP-21, WP-29, their verifiers, phase gate reviews |
 | Sonnet | All other WPs and their verifiers |
 | Haiku | Boilerplate, first drafts of docs |
 
