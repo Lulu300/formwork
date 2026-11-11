@@ -1,12 +1,12 @@
 ; Hooks of the Windows installer (Tauri NSIS, `bundle.windows.nsis.installerHooks`).
 ; They refuse systems older than Windows 10 x64, install the `formwork` CLI in the `bin`
-; folder of the install folder and put that folder, alone, on the user PATH. The app's
-; Formwork.exe stays off PATH: Windows names ignore case, so it would shadow the CLI.
+; folder of the install folder and put that folder, alone, on the user PATH. The install
+; folder, which holds the app's executable, stays off PATH: an app named Formwork.exe would
+; shadow the CLI, since Windows names ignore case.
 
 !include WinVer.nsh
 
-; The CLI that scripts/package-windows.ps1 builds before the app. Its own target folder
-; keeps it apart from the app's Formwork.exe, which would overwrite it in target\release.
+; The CLI that scripts/package-windows.ps1 builds, in its own target folder.
 !define FORMWORK_CLI "${__FILEDIR__}\..\..\..\target\x86_64-pc-windows-msvc\release\formwork.exe"
 !define FORMWORK_USER_PATH_SCRIPT "${__FILEDIR__}\user-path.ps1"
 

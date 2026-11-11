@@ -71,10 +71,12 @@ $version = (Invoke-Checked cargo pkgid -p formwork) -replace '.*@', ''
 $out = Join-Path $root 'target\package'
 $name = "Formwork-$version-windows-x64-setup.exe"
 $setup = Join-Path $out $name
-# The CLI has its own target folder: the app build writes target\release\Formwork.exe,
-# and Windows names ignore case. installer/hooks.nsh reads the CLI from there.
+# The CLI has its own target folder, apart from the app build in target\release: should the
+# app binary ever be named Formwork.exe, it would overwrite formwork.exe, since Windows names
+# ignore case. installer/hooks.nsh reads the CLI from there.
 $cli = Join-Path $root "target\$target\release\formwork.exe"
-$app = Join-Path $root 'target\release\Formwork.exe'
+# Tauri keeps the Cargo binary name, and the setup file installs it under that name.
+$app = Join-Path $root 'target\release\formwork-app.exe'
 
 Write-Host "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
@@ -110,9 +112,8 @@ if ($sevenZip) {
     $files = Invoke-Checked $sevenZip l -ba -slt $setup |
         Where-Object { $_ -like 'Path = *' } | ForEach-Object { $_.Substring(7) }
     "setup file contents: $($files -join ', ')"
-    # Case-sensitive: the app is Formwork.exe, the CLI bin\formwork.exe.
-    foreach ($file in 'Formwork.exe', 'bin\formwork.exe') {
-        if (-not ($files | Where-Object { $_ -ceq $file -or $_ -clike "*\$file" })) {
+    foreach ($file in (Split-Path -Leaf $app), 'bin\formwork.exe') {
+        if (-not ($files | Where-Object { $_ -eq $file -or $_ -like "*\$file" })) {
             throw "$file is missing from the setup file"
         }
     }

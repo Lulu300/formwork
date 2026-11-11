@@ -140,8 +140,10 @@ jobs:
             $entries = @((Get-UserPath) -split ';' | Where-Object { $_ -eq $bin })
             if ($entries.Count -ne 1) { throw "the user PATH has $($entries.Count) entries for $bin" }
             "user PATH entry: $bin"
-            if (-not (Test-Path "$installDir\Formwork.exe")) { throw "the app is missing from $installDir" }
-            "app: $installDir\Formwork.exe"
+            # Tauri records the name of the app's executable in the uninstall key.
+            $app = Join-Path $installDir $installed.MainBinaryName
+            if (-not (Test-Path $app)) { throw "the app $app is missing" }
+            "app: $app"
 
             # A new terminal reads PATH from the registry: the machine entries, then the user ones.
             $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
