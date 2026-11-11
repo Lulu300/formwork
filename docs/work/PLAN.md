@@ -58,6 +58,7 @@ Phase 7 runs WP-22, WP-23 and WP-24 in parallel. All three change `docx_to_markd
 Phase 8 runs WP-25 and then WP-26, which builds on the `formwork-pdf` API. Word integration tests are opt-in (`FORMWORK_TEST_WORD=1`), so that CI never drives Word on the user's Mac. The phase gate is the user exporting a document to PDF with Word and with LibreOffice on their Mac.
 
 Phase 9 runs WP-27 and then WP-28, which builds on the shell and the shared profile list of WP-27. The French engine messages were done in phase 6 (WP-19). The final logo and app icon were added by the coordinator before WP-27. The phase gate is the user installing the app from the `package` job on their Mac: a profile made from a company template, the Settings, and a Markdown file converted to DOCX and PDF from the app (Word and LibreOffice).
+
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
 WP-03 and WP-04 are tested together, without any DOCX (Markdown → model → Markdown). That settles the inline formatting pitfalls in phase 1.
