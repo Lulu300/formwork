@@ -1,5 +1,5 @@
-# Windows: engine and app checks on pull requests and manual runs, on the Windows VM
-# (runner label `windows`). A separate file from ci.yml, so a manual run starts only the
+# Windows: engine and app checks on pull requests and manual runs, and the installer on
+# manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so a manual run starts only the
 # Windows jobs and never queues jobs for the Mac runner, which is started on demand.
 name: Windows
 
@@ -68,3 +68,125 @@ jobs:
         run: npx vitest run
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
       - run: cargo test -p formwork-app
+
+  # SPEC §4: builds the setup file, installs it silently in the runner account (the user
+  # approved it), checks the install and uninstalls it. Manual runs only.
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows
+    # Two cold release builds with LTO: the CLI, then the app.
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/package-windows.ps1
+      # v3, because Forgejo does not support the artifact protocol of v4.
+      - name: Keep the setup file
+        uses: actions/upload-artifact@v3
+        with:
+          name: formwork-windows-package
+          path: |
+            target/package/*-setup.exe
+            target/package/*-setup.exe.sha256
+          if-no-files-found: error
+          # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
+          retention-days: 14
+      # Uninstalls in `finally`, so a failed check leaves nothing installed. The conversion
+      # uses a temporary FORMWORK_HOME: the runner account's own profiles stay untouched.
+      - name: Install check
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item target/package/*-setup.exe).FullName
+          $version = (Get-Item $setup).VersionInfo.ProductVersion
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Formwork'
+          $profiles = Join-Path $env:APPDATA 'Formwork'
+          $webView2 = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+
+          # The raw user PATH, %VARIABLES% unexpanded, or $null when there is none.
+          function Get-UserPath {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+            try { $key.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') } finally { $key.Close() }
+          }
+          # Every file of the runner account's Formwork folder, with its date.
+          function Get-Profiles {
+            Get-ChildItem -Recurse -Force $profiles -ErrorAction SilentlyContinue |
+              ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks)" } | Out-String
+          }
+          # Runs a setup or uninstall program silently and waits for it.
+          function Invoke-Silent($program) {
+            $process = Start-Process $program -ArgumentList '/S' -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$program exited with code $($process.ExitCode)" }
+          }
+
+          if (Test-Path $uninstallKey) { throw 'Formwork is already installed in the runner account' }
+          # Without WebView2 the setup file would install it: nothing but Formwork may be installed.
+          $hasWebView2 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$webView2",
+            "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$webView2" |
+            Where-Object { (Get-ItemProperty $_ -ErrorAction SilentlyContinue).pv }
+          if (-not $hasWebView2) { throw 'WebView2 is missing on the runner: the setup file would install it' }
+          $pathBefore = Get-UserPath
+          $profilesBefore = Get-Profiles
+          $work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "formwork-$(New-Guid)")
+          try {
+            Invoke-Silent $setup
+            # Again, over the first install, as an upgrade would.
+            Invoke-Silent $setup
+            $installed = Get-ItemProperty $uninstallKey
+            $installDir = $installed.InstallLocation.Trim('"')
+            $bin = Join-Path $installDir 'bin'
+            "installed: $installDir"
+            $entries = @((Get-UserPath) -split ';' | Where-Object { $_ -eq $bin })
+            if ($entries.Count -ne 1) { throw "the user PATH has $($entries.Count) entries for $bin" }
+            "user PATH entry: $bin"
+            if (-not (Test-Path "$installDir\Formwork.exe")) { throw "the app is missing from $installDir" }
+            "app: $installDir\Formwork.exe"
+
+            # A new terminal reads PATH from the registry: the machine entries, then the user ones.
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+              [Environment]::GetEnvironmentVariable('Path', 'User')
+            $found = @(where.exe formwork)
+            if ($found.Count -ne 1 -or $found[0] -ne "$bin\formwork.exe") {
+              throw "formwork resolves to: $($found -join ', ')"
+            }
+            $cliVersion = cmd /c 'formwork --version'
+            if ($LASTEXITCODE -ne 0 -or $cliVersion -ne "formwork $version") {
+              throw "formwork --version printed '$cliVersion'"
+            }
+            "formwork --version (new process): $cliVersion"
+
+            $env:FORMWORK_HOME = Join-Path $work 'home'
+            $docx = Join-Path $work 'out.docx'
+            formwork convert tests/fixtures/tbl/TBL-05-alignment/input.md -o $docx
+            # 2 means converted with warnings.
+            if ($LASTEXITCODE -notin 0, 2) { throw "formwork convert exited with code $LASTEXITCODE" }
+            $magic = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($docx), 0, 2)
+            if ($magic -ne 'PK') { throw "$docx is not a DOCX file" }
+            "formwork convert: $((Get-Item $docx).Length) bytes of DOCX"
+          } finally {
+            Remove-Item -Recurse -Force $work
+            if (Test-Path $uninstallKey) {
+              $uninstaller = (Get-ItemProperty $uninstallKey).UninstallString.Trim('"')
+              Invoke-Silent $uninstaller
+              # The uninstaller runs a copy of itself from the temp folder and may return first.
+              $deadline = (Get-Date).AddMinutes(2)
+              while ((Test-Path $uninstaller) -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+            }
+          }
+
+          $shortcuts = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs') |
+            ForEach-Object { Join-Path $_ 'Formwork.lnk' }
+          foreach ($path in @($installDir, $uninstallKey) + $shortcuts) {
+            if (Test-Path $path) { throw "$path is still there after the uninstall" }
+          }
+          'uninstalled: the install folder, its registry key and its shortcuts are gone'
+          if ((Get-UserPath) -cne $pathBefore) { throw 'the uninstall changed the rest of the user PATH' }
+          'user PATH: the entry is gone, the rest is as before the install'
+          if ((Get-Profiles) -cne $profilesBefore) { throw "the uninstall changed $profiles" }
+          "profiles in ${profiles}: unchanged"
+          # Tauri keeps the install folder in this key for the next install: the runner forgets it.
+          $remembered = "HKCU:\Software\$($installed.Publisher)\Formwork"
+          if (Test-Path $remembered) { Remove-Item -Recurse $remembered }
+          # The step ends with the last program's exit code, and `formwork convert` may exit with 2.
+          exit 0
