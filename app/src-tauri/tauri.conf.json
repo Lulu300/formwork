@@ -25,6 +25,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Lulu300",
+    "shortDescription": "Markdown to Word documents that follow company templates",
+    "longDescription": "Formwork converts Markdown to Word documents that follow your company templates, and back. It comes with a command-line tool and a desktop app.",
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",
@@ -37,6 +40,13 @@
       "nsis": {
         "headerImage": "installer/nsis-header.bmp",
         "sidebarImage": "installer/nsis-sidebar.bmp"
+      }
+    },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/bin/formwork": "../../target/release/formwork"
+        }
       }
     },
     "macOS": {
