@@ -39,6 +39,13 @@
         "sidebarImage": "installer/nsis-sidebar.bmp"
       }
     },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/bin/formwork": "../../target/release/formwork"
+        }
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"

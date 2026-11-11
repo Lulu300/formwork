@@ -1,0 +1,96 @@
+# Linux: app checks on pull requests and manual runs, and the .deb and .tar.gz installers
+# on manual runs. The engine checks stay in ci.yml. A separate file from ci.yml, so a
+# manual run starts only these jobs and never queues jobs for the Mac runner, which is
+# started on demand.
+name: Linux
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    # Ubuntu 22.04 (a runner image with Node, which the actions need): the oldest release
+    # the installers support, see package-linux.sh.
+    container: catthehacker/ubuntu:act-22.04
+    # Cold build of the Tauri app, no cache between runs.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends curl build-essential pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev \
+            libssl-dev patchelf file
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --component clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      - name: npm run check
+        working-directory: app
+        run: npm run check
+      - name: vitest
+        working-directory: app
+        run: npx vitest run
+      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
+      - run: cargo test -p formwork-app
+
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container: catthehacker/ubuntu:act-22.04
+    # Cold release build of the CLI and the app, with LTO.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends curl build-essential pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev \
+            libssl-dev patchelf file
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: scripts/package-linux.sh
+      # The container is thrown away: install the .deb for real and run the CLI from it.
+      - name: Install check
+        run: |
+          set -euo pipefail
+          version=$(cargo pkgid -p formwork | sed 's/.*@//')
+          apt-get install -y -q ./target/package/formwork_${version}_amd64.deb
+          formwork --version
+          test -x /usr/bin/formwork-app
+          ls /usr/share/applications/*.desktop
+          home=$(mktemp -d -t formwork-XXXX)
+          cp tests/fixtures/hdg/HDG-04-manual-numbers/input.md "$home/in.md"
+          FORMWORK_HOME="$home/home" formwork convert "$home/in.md" --to docx -o "$home/out.docx"
+          test -s "$home/out.docx"
+          echo "converted: $(wc -c <"$home/out.docx") bytes"
+          apt-get remove -y -q formwork
+          test ! -e /usr/bin/formwork
+          test ! -e /usr/bin/formwork-app
+          echo "removed: /usr/bin/formwork is gone"
+      # v3, because Forgejo does not support the artifact protocol of v4.
+      - name: Keep the packages
+        uses: actions/upload-artifact@v3
+        with:
+          name: formwork-linux-package
+          path: |
+            target/package/*.deb
+            target/package/*.tar.gz
+            target/package/*.sha256
+          if-no-files-found: error
+          # Kept only long enough to test it: releases carry their own files (AGENTS.md, disk hygiene).
+          retention-days: 14

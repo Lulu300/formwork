@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Builds the Linux installers, both unsigned, x86_64: a .deb with the app and the CLI at
+# /usr/bin/formwork, and a .tar.gz with the CLI alone. The script then checks what it wrote.
+# Build on the oldest release to support (CI uses Ubuntu 22.04): the binaries need its glibc
+# or newer.
+#
+# Usage: scripts/package-linux.sh
+# Needs: Rust, Node and npm, the Tauri build dependencies (WebKitGTK 4.1, GTK 3, librsvg,
+# patchelf), dpkg-deb and tar. Installs nothing but the app's npm packages.
+# Writes: target/package/formwork_<version>_amd64.deb, formwork-<version>-linux-x64.tar.gz
+# and their .sha256 files.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+fail() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail "this script builds the x86_64 Linux packages"
+for tool in cargo npm dpkg-deb tar sha256sum; do
+    command -v "$tool" >/dev/null || fail "$tool not found in PATH"
+done
+
+# The workspace version, e.g. `path+file:///…/crates/cli#formwork@1.0.0` → 1.0.0.
+version=$(cargo pkgid -p formwork | sed 's/.*@//')
+out="$root/target/package"
+deb="$out/formwork_${version}_amd64.deb"
+archive_name="formwork-$version-linux-x64"
+archive="$out/$archive_name.tar.gz"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+echo "==> Building the CLI $version"
+# `--locked` fails on an outdated Cargo.lock, which the whole workspace shares. The deb
+# bundle takes this binary from target/release (see bundle.linux in tauri.conf.json).
+cargo build --release --locked -p formwork
+
+echo "==> Building the app $version"
+(cd app && npm ci && npm run tauri build -- --bundles deb)
+
+built=("$root"/target/release/bundle/deb/*.deb)
+[[ ${#built[@]} -eq 1 && -f ${built[0]} ]] || fail "expected one .deb in target/release/bundle/deb"
+rm -rf "$out"
+mkdir -p "$out"
+cp "${built[0]}" "$deb"
+
+echo "==> Building the archive"
+stage="$work/$archive_name"
+mkdir -p "$stage"
+install -m 755 "$root/target/release/formwork" "$stage/formwork"
+install -m 644 "$root"/LICENSE-* "$stage/"
+cat >"$stage/README.txt" <<EOF
+Formwork $version: the command-line tool, for Linux x86_64.
+
+Copy "formwork" to a folder on your PATH, for example:
+
+    sudo install -m 755 formwork /usr/local/bin/formwork
+    formwork --version
+
+For the desktop app too, install the .deb package instead.
+EOF
+tar -C "$work" -czf "$archive" "$archive_name"
+
+echo "==> Checking the .deb"
+# Prints one field of the control file.
+field() { dpkg-deb --field "$deb" "$1"; }
+[[ $(field Package) == formwork ]] || fail "the package name is $(field Package), not formwork"
+[[ $(field Version) == "$version" ]] || fail "the package version is $(field Version), not $version"
+[[ $(field Architecture) == amd64 ]] || fail "the architecture is $(field Architecture), not amd64"
+dpkg-deb --info "$deb"
+
+# Only the two binaries, the desktop entry, the icons and the folders above them.
+contents=$(dpkg-deb --contents "$deb" | awk '{print $NF}')
+unexpected=$(grep -vxE \
+    '\./|\./usr/?|\./usr/bin/?|\./usr/share/?|\./usr/share/applications/?|\./usr/bin/(formwork|formwork-app)|\./usr/share/applications/[^/]*\.desktop|\./usr/share/icons(/.*)?' \
+    <<<"$contents" || true)
+[[ -z $unexpected ]] || fail "unexpected files in the .deb:"$'\n'"$unexpected"
+for path in ./usr/bin/formwork ./usr/bin/formwork-app; do
+    grep -qx "$path" <<<"$contents" || fail "$path is missing from the .deb"
+done
+grep -qE '^\./usr/share/applications/[^/]*\.desktop$' <<<"$contents" || fail "the desktop entry is missing from the .deb"
+
+extracted="$work/deb"
+dpkg-deb --extract "$deb" "$extracted"
+grep -q '^Exec=formwork-app' "$extracted"/usr/share/applications/*.desktop ||
+    fail "the desktop entry does not start formwork-app"
+cli_version=$("$extracted/usr/bin/formwork" --version)
+[[ $cli_version == "formwork $version" ]] || fail "the .deb's formwork --version prints '$cli_version'"
+
+echo "==> Checking the archive"
+listing=$(tar -tzf "$archive" | sort | xargs)
+expected="$archive_name/ $archive_name/LICENSE-APACHE $archive_name/LICENSE-MIT $archive_name/README.txt $archive_name/formwork"
+[[ $listing == "$expected" ]] || fail "the archive holds '$listing', not '$expected'"
+tar -xzf "$archive" -C "$work"
+cli_version=$("$work/$archive_name/formwork" --version)
+[[ $cli_version == "formwork $version" ]] || fail "the archive's formwork --version prints '$cli_version'"
+
+for file in "$deb" "$archive"; do
+    (cd "$out" && sha256sum "$(basename "$file")" >"$(basename "$file").sha256")
+done
+echo "==> Done"
+for file in "$deb" "$archive"; do
+    echo "package: $file ($(du -h "$file" | cut -f1))"
+    echo "sha256:  $(cut -d' ' -f1 "$file.sha256")"
+done
