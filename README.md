@@ -23,6 +23,13 @@ Version 1 covers:
    - run `xattr -d com.apple.quarantine Formwork-1.0.0-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
 
+**Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
+
+1. Download `formwork_1.0.0_amd64.deb` from the releases page.
+2. Run `sudo apt install ./formwork_1.0.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
+
+For the CLI alone, download `formwork-1.0.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
+
 **From source (developers).** You need a recent Rust toolchain.
 
 ```sh
@@ -121,7 +128,9 @@ sudo rm -rf /Applications/Formwork.app /usr/local/bin/formwork
 sudo pkgutil --forget io.github.lulu300.formwork
 ```
 
-Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
+On Linux: `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
+
+Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS, in `~/.config/formwork/profiles` on Linux (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
 
 ## More
 

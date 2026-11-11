@@ -73,15 +73,16 @@ field() { dpkg-deb --field "$deb" "$1"; }
 dpkg-deb --info "$deb"
 
 # Only the two binaries, the desktop entry, the icons and the folders above them.
-contents=$(dpkg-deb --contents "$deb" | awk '{print $NF}')
+# Paths without the leading ./ and trailing /, whichever way dpkg-deb prints them.
+contents=$(dpkg-deb --contents "$deb" | awk '{print $NF}' | sed 's|^\./||; s|/$||' | grep -vx '\.' || true)
 unexpected=$(grep -vxE \
-    '\./|\./usr/?|\./usr/bin/?|\./usr/share/?|\./usr/share/applications/?|\./usr/bin/(formwork|formwork-app)|\./usr/share/applications/[^/]*\.desktop|\./usr/share/icons(/.*)?' \
+    'usr|usr/bin|usr/share|usr/share/applications|usr/bin/(formwork|formwork-app)|usr/share/applications/[^/]*\.desktop|usr/share/icons(/.*)?' \
     <<<"$contents" || true)
 [[ -z $unexpected ]] || fail "unexpected files in the .deb:"$'\n'"$unexpected"
-for path in ./usr/bin/formwork ./usr/bin/formwork-app; do
+for path in usr/bin/formwork usr/bin/formwork-app; do
     grep -qx "$path" <<<"$contents" || fail "$path is missing from the .deb"
 done
-grep -qE '^\./usr/share/applications/[^/]*\.desktop$' <<<"$contents" || fail "the desktop entry is missing from the .deb"
+grep -qE '^usr/share/applications/[^/]*\.desktop$' <<<"$contents" || fail "the desktop entry is missing from the .deb"
 
 extracted="$work/deb"
 dpkg-deb --extract "$deb" "$extracted"
