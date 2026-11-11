@@ -70,6 +70,8 @@ field() { dpkg-deb --field "$deb" "$1"; }
 [[ $(field Package) == formwork ]] || fail "the package name is $(field Package), not formwork"
 [[ $(field Version) == "$version" ]] || fail "the package version is $(field Version), not $version"
 [[ $(field Architecture) == amd64 ]] || fail "the architecture is $(field Architecture), not amd64"
+maintainer=$(field Maintainer)
+[[ -n $maintainer && $maintainer != github ]] || fail "the maintainer is '$maintainer'; set bundle.publisher in tauri.conf.json"
 dpkg-deb --info "$deb"
 
 # Only the two binaries, the desktop entry, the icons and the folders above them.
