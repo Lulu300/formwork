@@ -298,6 +298,33 @@ fn tbl_10_an_empty_paragraph_separates_two_tables() {
 }
 
 #[test]
+fn tbl_10_the_separator_stays_outside_the_quote_bookmarks() {
+    let table = Block::Table(Table {
+        alignments: vec![Alignment::None],
+        header: vec![vec![text("A")]],
+        rows: vec![],
+    });
+    let quote = Block::Quote(vec![table.clone()]);
+    for blocks in [
+        vec![quote.clone(), table.clone()],
+        vec![quote.clone(), quote.clone()],
+    ] {
+        let xml = xml_of(&blocks);
+        assert_eq!(count(&xml, "</w:tbl><w:tbl>"), 0, "{xml}");
+        // The first quote's range is closed before the separator, the next one opens after.
+        let (before, after) = xml.split_once("<w:p></w:p>").expect("separator");
+        assert!(
+            before.ends_with(r#"</w:tbl><w:bookmarkEnd w:id="1"/>"#),
+            "{xml}"
+        );
+        let next = after
+            .strip_prefix("<w:bookmarkStart")
+            .or(after.strip_prefix("<w:tbl>"));
+        assert!(next.is_some(), "{xml}");
+    }
+}
+
+#[test]
 fn table_uses_the_profile_table_style() {
     let table = Block::Table(Table {
         alignments: vec![Alignment::None, Alignment::None],

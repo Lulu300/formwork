@@ -469,10 +469,17 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// Writes `blocks` in order. A table right after another gets an empty paragraph
+    /// between them, or Word joins the two (TBL-10). The paragraph goes before a quote
+    /// that starts with a table, so it stays out of the quote's bookmark range.
     fn blocks(&mut self, out: &mut String, blocks: &[Block], ctx: Ctx) -> Result<(), Error> {
-        blocks
-            .iter()
-            .try_for_each(|block| self.block(out, block, ctx))
+        for block in blocks {
+            if starts_with_table(block) && ends_with_table(out) {
+                self.paragraph(out, &ParaProps::default(), "");
+            }
+            self.block(out, block, ctx)?;
+        }
+        Ok(())
     }
 
     fn block(&mut self, out: &mut String, block: &Block, ctx: Ctx) -> Result<(), Error> {
@@ -527,10 +534,7 @@ impl<'a> Writer<'a> {
                 self.paragraph_in_style(out, ctx.role, ctx, true, &runs)
             }
             Block::Html(html) => {
-                if let Some(table) = html_table::parse(html)
-                    && table.stray.is_empty()
-                    && table.rest.trim().is_empty()
-                {
+                if let Some(table) = html_only_table(html) {
                     for text in table.warnings {
                         self.warn(text);
                     }
@@ -761,12 +765,8 @@ impl<'a> Writer<'a> {
     }
 
     /// A table in the profile table style, full text width, with repeating header rows,
-    /// aligned cells and merged cells (TBL-05…07, TBL-09). A table right after another
-    /// gets an empty paragraph between them, or Word joins the two (TBL-10).
+    /// aligned cells and merged cells (TBL-05…07, TBL-09).
     fn table(&mut self, out: &mut String, mut table: HtmlTable, ctx: Ctx) -> Result<(), Error> {
-        if out.ends_with("</w:tbl>") {
-            self.paragraph(out, &ParaProps::default(), "");
-        }
         let table_style = self.role(StyleRole::Table)?;
         let cell_style = self.role(StyleRole::TableText)?;
         let grid = table.layout();
@@ -1135,6 +1135,33 @@ impl<'a> Writer<'a> {
 }
 
 /// Calls `f` on every block, nested ones and footnote content included, in document order.
+/// The table `html` holds when it holds nothing else.
+fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
+    html_table::parse(html).filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
+}
+
+/// Whether the first thing `block` writes is a table, also inside quotes (TBL-10).
+fn starts_with_table(block: &Block) -> bool {
+    match block {
+        Block::Table(_) => true,
+        Block::Html(html) => html_only_table(html).is_some(),
+        Block::Quote(content) => content.first().is_some_and(starts_with_table),
+        _ => false,
+    }
+}
+
+/// Whether the last thing in `xml` is a table, bookmark tags apart (TBL-10).
+fn ends_with_table(xml: &str) -> bool {
+    let mut rest = xml;
+    while rest.ends_with("/>")
+        && let Some(at) = rest.rfind('<')
+        && (rest[at..].starts_with("<w:bookmarkEnd") || rest[at..].starts_with("<w:bookmarkStart"))
+    {
+        rest = &rest[..at];
+    }
+    rest.ends_with("</w:tbl>")
+}
+
 pub(crate) fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
     for block in blocks {
         f(block);

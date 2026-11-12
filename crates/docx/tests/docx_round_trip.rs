@@ -91,6 +91,20 @@ fn tbl_10_adjacent_tables_read_back_without_a_separator_block() {
     }
 }
 
+/// TBL-10: the separator after a quoted table is not content either.
+#[test]
+fn tbl_10_a_table_after_a_quote_reads_back_without_a_separator_block() {
+    let package = profile_package();
+    let markdown =
+        "> | A |\n> | --- |\n\n| B |\n| --- |\n\n> | C |\n> | --- |\n\n> | D |\n> | --- |\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    for bytes in [docx.value.clone(), plain(&docx.value)] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+    }
+}
+
 /// A definition before the first block stays where it was.
 #[test]
 fn a_leading_definition_comes_back_in_place() {
@@ -353,7 +367,7 @@ fn nested_quotes_around_lists_warn_with_quo_01() {
 /// give each warning the same whole-file line, front matter included.
 #[test]
 fn convert_keeps_extra_cells_and_warns_at_the_lines_check_gives() {
-    let markdown = "---\ntitle: T\n---\n\n<span>x</span>\n\n| A | B |\n| --- | --- |\n| une cellule | deux | trois |\n";
+    let markdown = "---\ntitle: T\n---\n\n<span>x</span>\n\n| A | B |\n|---|---|\n| une cellule | deux | trois |\n";
     let docx = markdown_to_docx(markdown, Path::new("."), &profile_package(), &[], true)
         .expect("MD → DOCX");
     let mut xml = String::new();
