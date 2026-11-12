@@ -30,6 +30,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - Word's comment reference marks no longer raise an INL-11 warning.
 - Links keep their title, and links in footnotes and endnotes resolve against their own part.
+- Two tables in a row stay two tables in Word: an empty paragraph separates them (TBL-10).
 
 ### Known limitations
 

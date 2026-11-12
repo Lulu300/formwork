@@ -285,6 +285,19 @@ fn cod_11_unknown_code_theme_falls_back_with_a_warning() {
 }
 
 #[test]
+fn tbl_10_an_empty_paragraph_separates_two_tables() {
+    let table = Block::Table(Table {
+        alignments: vec![Alignment::None],
+        header: vec![vec![text("A")]],
+        rows: vec![],
+    });
+    let xml = xml_of(&[table.clone(), table.clone(), para(vec![text("x")]), table]);
+    assert_eq!(count(&xml, "</w:tbl><w:p></w:p><w:tbl>"), 1);
+    assert_eq!(count(&xml, "</w:tbl><w:tbl>"), 0);
+    assert_eq!(count(&xml, "</w:tbl><w:p>"), 2);
+}
+
+#[test]
 fn table_uses_the_profile_table_style() {
     let table = Block::Table(Table {
         alignments: vec![Alignment::None, Alignment::None],

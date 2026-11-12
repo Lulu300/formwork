@@ -761,8 +761,12 @@ impl<'a> Writer<'a> {
     }
 
     /// A table in the profile table style, full text width, with repeating header rows,
-    /// aligned cells and merged cells (TBL-05…07, TBL-09).
+    /// aligned cells and merged cells (TBL-05…07, TBL-09). A table right after another
+    /// gets an empty paragraph between them, or Word joins the two (TBL-10).
     fn table(&mut self, out: &mut String, mut table: HtmlTable, ctx: Ctx) -> Result<(), Error> {
+        if out.ends_with("</w:tbl>") {
+            self.paragraph(out, &ParaProps::default(), "");
+        }
         let table_style = self.role(StyleRole::Table)?;
         let cell_style = self.role(StyleRole::TableText)?;
         let grid = table.layout();
