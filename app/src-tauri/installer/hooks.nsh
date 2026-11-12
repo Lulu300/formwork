@@ -31,6 +31,11 @@
     !insertmacro FORMWORK_WARN \
       "Formwork could not update your PATH. Add or remove $INSTDIR\bin by hand." \
       "Formwork n'a pas pu modifier votre PATH. Modifiez-le pour y ajouter ou en retirer $INSTDIR\bin."
+    ; A silent install skips the message: its exit code tells the caller. Not on Remove,
+    ; since an upgrade runs the old uninstaller and stops when it exits with an error.
+    !if "${action}" == "Add"
+      SetErrorLevel 3
+    !endif
   ${EndIf}
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
 !macroend

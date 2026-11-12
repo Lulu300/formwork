@@ -15,7 +15,8 @@ try {
     # `-ne` ignores case, like Windows paths.
     $new = ($old -split ';' | Where-Object { $_.TrimEnd('\') -ne $Folder.TrimEnd('\') }) -join ';'
     if ($Action -eq 'Add') {
-        $new = if ($new) { "$new;$Folder" } else { $Folder }
+        # A value ending with `;` keeps its ending, so that Remove gives it back unchanged.
+        $new = if (-not $new) { $Folder } elseif ($new.EndsWith(';')) { "$new$Folder;" } else { "$new;$Folder" }
     }
     if ($new -eq $old) {
         return

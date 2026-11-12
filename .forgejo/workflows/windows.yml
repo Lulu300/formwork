@@ -1,6 +1,7 @@
 # Windows: engine and app checks on pull requests and manual runs, and the installer on
-# manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so a manual run starts only the
-# Windows jobs and never queues jobs for the Mac runner, which is started on demand.
+# manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so
+# a manual run starts only the Windows jobs and never queues jobs for the Mac runner,
+# which is started on demand.
 name: Windows
 
 on:
@@ -129,6 +130,9 @@ jobs:
           $pathBefore = Get-UserPath
           $profilesBefore = Get-Profiles
           $work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "formwork-$(New-Guid)")
+          # The silent install also puts the app on the desktop and in the Start menu.
+          $shortcuts = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs') |
+            ForEach-Object { Join-Path $_ 'Formwork.lnk' }
           try {
             Invoke-Silent $setup
             # Again, over the first install, as an upgrade would.
@@ -137,6 +141,14 @@ jobs:
             $installDir = $installed.InstallLocation.Trim('"')
             $bin = Join-Path $installDir 'bin'
             "installed: $installDir"
+            $displayName = $installed.DisplayName
+            if ($displayName -ne 'Formwork') { throw "the uninstall key names '$displayName'" }
+            "uninstall key: DisplayName $displayName, Publisher $($installed.Publisher)," +
+              " version $($installed.DisplayVersion)"
+            foreach ($shortcut in $shortcuts) {
+              if (-not (Test-Path $shortcut)) { throw "the shortcut $shortcut is missing" }
+              "shortcut: $shortcut"
+            }
             $entries = @((Get-UserPath) -split ';' | Where-Object { $_ -eq $bin })
             if ($entries.Count -ne 1) { throw "the user PATH has $($entries.Count) entries for $bin" }
             "user PATH entry: $bin"
@@ -169,18 +181,19 @@ jobs:
             if ($magic -ne 'PK') { throw "$docx is not a DOCX file" }
             "formwork convert: $((Get-Item $docx).Length) bytes of DOCX"
           } finally {
-            Remove-Item -Recurse -Force $work
-            if (Test-Path $uninstallKey) {
-              $uninstaller = (Get-ItemProperty $uninstallKey).UninstallString.Trim('"')
-              Invoke-Silent $uninstaller
-              # The uninstaller runs a copy of itself from the temp folder and may return first.
-              $deadline = (Get-Date).AddMinutes(2)
-              while ((Test-Path $uninstaller) -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+            try {
+              if (Test-Path $uninstallKey) {
+                $uninstaller = (Get-ItemProperty $uninstallKey).UninstallString.Trim('"')
+                Invoke-Silent $uninstaller
+                # The uninstaller runs a copy of itself from the temp folder and may return first.
+                $deadline = (Get-Date).AddMinutes(2)
+                while ((Test-Path $uninstaller) -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+              }
+            } finally {
+              Remove-Item -Recurse -Force $work -ErrorAction Continue
             }
           }
 
-          $shortcuts = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs') |
-            ForEach-Object { Join-Path $_ 'Formwork.lnk' }
           foreach ($path in @($installDir, $uninstallKey) + $shortcuts) {
             if (Test-Path $path) { throw "$path is still there after the uninstall" }
           }
