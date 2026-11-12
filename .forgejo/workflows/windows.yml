@@ -159,8 +159,10 @@ jobs:
             "formwork --version (new process): $cliVersion"
 
             $env:FORMWORK_HOME = Join-Path $work 'home'
-            $docx = Join-Path $work 'out.docx'
-            formwork convert tests/fixtures/tbl/TBL-05-alignment/input.md -o $docx
+            $markdown = Join-Path $work 'check.md'
+            $docx = Join-Path $work 'check.docx'
+            Set-Content $markdown "---`ntitle: Install check`n---`n`n## Scope`n`nSome **bold** text.`n"
+            formwork convert $markdown -o $docx
             # 2 means converted with warnings.
             if ($LASTEXITCODE -notin 0, 2) { throw "formwork convert exited with code $LASTEXITCODE" }
             $magic = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($docx), 0, 2)
