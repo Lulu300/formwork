@@ -1,5 +1,5 @@
 //! Word on macOS, scripted with JXA through `osascript`. Word is sandboxed and Formwork
-//! cannot write in Word's container, so Word reads and writes in a work folder of
+//! cannot write in Word's container, so Word reads and writes in one fixed work folder of
 //! Formwork that the user grants it once (PDF-01). The first run also asks the user to let
 //! the calling app control Word (PDF-02).
 
@@ -17,27 +17,19 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     use crate::process::{self, Run};
     use crate::workspace::Workspace;
 
-    let folder = work_folder();
-    std::fs::create_dir_all(&folder)?;
-    // Word reports the resolved path of its documents, so compare with that one.
-    let folder = folder.canonicalize()?;
-    let workspace = Workspace::new(&folder, Engine::Word)?;
+    let workspace = Workspace::fixed(&work_folder())?;
+    let folder = workspace.path();
     workspace.copy_in(docx)?;
     // Quit Word at the end only if Formwork started it.
     let quit = !is_running();
-    let script = export_script(
-        workspace.path(),
-        &workspace.input(),
-        &workspace.output(),
-        quit,
-    );
+    let script = export_script(folder, &workspace.input(), &workspace.output(), quit);
     match process::run(osascript(&script), &workspace.log(), process::TIMEOUT)? {
         Run::Exited { success: true, .. } => workspace.deliver(pdf, Engine::Word),
         Run::Exited { output, .. } => Err(script_error(&output)),
         Run::TimedOut => {
             // Word may still hold the document: close it, and stop a Word Formwork started.
             let closed = process::run(
-                osascript(&clean_up_script(workspace.path(), quit)),
+                osascript(&clean_up_script(folder, quit)),
                 &workspace.log(),
                 std::time::Duration::from_secs(20),
             );
@@ -46,7 +38,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
                     .args(["-KILL", "-x", PROCESS])
                     .status();
             }
-            Err(timeout(&folder))
+            Err(timeout(folder))
         }
     }
 }
@@ -72,7 +64,8 @@ fn is_running() -> bool {
 }
 
 /// The folder where Word reads the DOCX and writes the PDF: `word-export` in the
-/// Formwork folder. The user grants Word access to it once (PDF-01).
+/// Formwork folder, the same for every export. The user grants Word access to it once
+/// (PDF-01).
 #[cfg(target_os = "macos")]
 fn work_folder() -> std::path::PathBuf {
     formwork_core::home::formwork_home().join("word-export")

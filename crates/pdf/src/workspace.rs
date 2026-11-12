@@ -1,4 +1,4 @@
-//! The private folder of one export, removed when the export ends (PDF-04).
+//! The private folder of one export, emptied or removed when the export ends (PDF-04).
 
 use std::fs;
 use std::io;
@@ -9,10 +9,20 @@ use tempfile::TempDir;
 
 use crate::Engine;
 
-/// A `formwork-pdf-<engine>-` folder that holds a copy of the DOCX, the PDF the engine
-/// writes, and the engine's own files. The engine never touches the user's folders.
+/// A folder that holds a copy of the DOCX, the PDF the engine writes, and the engine's
+/// own files. The engine never touches the user's folders. It is a new random
+/// `formwork-pdf-<engine>-` folder, or one fixed folder that is emptied after use.
 pub(crate) struct Workspace {
-    dir: TempDir,
+    dir: Dir,
+}
+
+/// Where a [`Workspace`] lives.
+enum Dir {
+    /// A random folder, removed with its content when dropped.
+    Temp(TempDir),
+    /// A fixed folder that stays, but is emptied when dropped. Only Word on macOS uses it.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    Fixed(PathBuf),
 }
 
 impl Workspace {
@@ -28,7 +38,24 @@ impl Workspace {
         let dir = tempfile::Builder::new()
             .prefix(&prefix)
             .tempdir_in(parent)?;
-        Ok(Self { dir })
+        Ok(Self {
+            dir: Dir::Temp(dir),
+        })
+    }
+
+    /// The fixed folder `folder`, created if needed and emptied. For Word on macOS, which
+    /// asks the user for access to the exact folder it opens, so the folder must not change
+    /// between exports (PDF-01). The caller holds the engine's lock, so the content belongs
+    /// to a run that was killed: it is removed. Dropping the workspace empties it again.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    pub(crate) fn fixed(folder: &Path) -> io::Result<Self> {
+        fs::create_dir_all(folder)?;
+        // Word reports the resolved path of its documents, so use that one.
+        let folder = folder.canonicalize()?;
+        empty(&folder);
+        Ok(Self {
+            dir: Dir::Fixed(folder),
+        })
     }
 
     /// Copies `docx` into the folder, as [`Workspace::input`].
@@ -38,22 +65,25 @@ impl Workspace {
 
     /// The folder itself.
     pub(crate) fn path(&self) -> &Path {
-        self.dir.path()
+        match &self.dir {
+            Dir::Temp(dir) => dir.path(),
+            Dir::Fixed(path) => path,
+        }
     }
 
     /// The copy of the DOCX the engine opens.
     pub(crate) fn input(&self) -> PathBuf {
-        self.dir.path().join("input.docx")
+        self.path().join("input.docx")
     }
 
     /// Where the engine writes the PDF.
     pub(crate) fn output(&self) -> PathBuf {
-        self.dir.path().join("output.pdf")
+        self.path().join("output.pdf")
     }
 
     /// Where the engine's console output goes.
     pub(crate) fn log(&self) -> PathBuf {
-        self.dir.path().join("log.txt")
+        self.path().join("log.txt")
     }
 
     /// Moves the PDF the engine wrote to `pdf`; an engine that wrote none failed.
@@ -67,6 +97,26 @@ impl Workspace {
             fs::copy(&output, pdf)?;
         }
         Ok(())
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if let Dir::Fixed(path) = &self.dir {
+            empty(path);
+        }
+    }
+}
+
+/// Removes everything in `folder`, keeping the folder. Best effort.
+fn empty(folder: &Path) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let _ = if path.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        };
     }
 }
 
@@ -121,5 +171,47 @@ mod tests {
         workspace.deliver(&pdf, Engine::LibreOffice).unwrap();
         assert_eq!(fs::read(&pdf).unwrap(), b"%PDF");
         assert!(!workspace.output().exists());
+    }
+
+    #[test]
+    fn a_fixed_folder_is_the_same_each_time_and_empty_after_each_export() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("word-export");
+        let docx = parent.path().join("a.docx");
+        fs::write(&docx, "docx").unwrap();
+        // What a killed run left.
+        fs::create_dir_all(folder.join("old/sub")).unwrap();
+        fs::write(folder.join("input.docx"), "old").unwrap();
+
+        let first = Workspace::fixed(&folder).unwrap();
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        first.copy_in(&docx).unwrap();
+        fs::write(first.output(), "%PDF").unwrap();
+        let pdf = parent.path().join("a.pdf");
+        first.deliver(&pdf, Engine::Word).unwrap();
+        let path = first.path().to_path_buf();
+        drop(first);
+        assert!(folder.is_dir());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+
+        // A failed export: files were written, none was delivered.
+        let second = Workspace::fixed(&folder).unwrap();
+        assert_eq!(second.path(), path);
+        assert_eq!(path, folder.canonicalize().unwrap());
+        second.copy_in(&docx).unwrap();
+        fs::write(second.log(), "log").unwrap();
+        assert!(second.deliver(&pdf, Engine::Word).is_err());
+        drop(second);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn libreoffice_folders_are_new_each_time() {
+        let parent = tempfile::tempdir().unwrap();
+        let first = Workspace::new(parent.path(), Engine::LibreOffice).unwrap();
+        let first_path = first.path().to_path_buf();
+        drop(first);
+        let second = Workspace::new(parent.path(), Engine::LibreOffice).unwrap();
+        assert_ne!(second.path(), first_path);
     }
 }
