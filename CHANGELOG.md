@@ -15,6 +15,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The app has Convert, Profiles and Settings tabs. Settings (default profile, PDF engine, output folder, language) are saved in `settings.json`, and the Convert screen writes PDFs and lists every file it writes.
 - Windows installer `Formwork-<version>-windows-x64-setup.exe`: installs the app and the `formwork` CLI for the current user (Windows 10 or later, x64, English or French) and puts the CLI on the user `PATH`.
 - The Profiles tab of the app creates profiles (from the blank template or a company template), edits their fields on a mapping screen, opens a template in Word, replaces it, exports, imports and removes profiles.
+- Linux installers: a `.deb` with the app and the CLI for Debian 12+ and Ubuntu 22.04+, and a `.tar.gz` with the CLI alone.
 
 ## [1.0.0] - 2026-11-04
 

@@ -30,6 +30,13 @@ Version 1 covers:
 3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
 4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
 
+**Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
+
+1. Download `formwork_1.0.0_amd64.deb` from the releases page.
+2. Run `sudo apt install ./formwork_1.0.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
+
+For the CLI alone, download `formwork-1.0.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
+
 **From source (developers).** You need a recent Rust toolchain.
 
 ```sh
@@ -130,9 +137,11 @@ sudo rm -rf /Applications/Formwork.app /usr/local/bin/formwork
 sudo pkgutil --forget io.github.lulu300.formwork
 ```
 
-**Windows.** Open Settings → Apps → Installed apps, find Formwork, then choose "Uninstall". This removes the app, the CLI and its entry in your user `PATH`.
+**Windows.** Open Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10), find Formwork, then choose "Uninstall". This removes the app, the CLI and its entry in your user `PATH`.
 
-Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS and in `%APPDATA%\Formwork\config\profiles` on Windows (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
+**Linux.** Run `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
+
+Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS, in `%APPDATA%\Formwork\config\profiles` on Windows and in `~/.config/formwork/profiles` on Linux (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
 
 ## More
 

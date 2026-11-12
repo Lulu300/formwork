@@ -32,6 +32,8 @@ SPEC §15 asks for a manual check in Word before each release. Convert a few fix
 
 ## 4. Build the package
 
+### macOS
+
 ```sh
 scripts/package-macos.sh
 ```
@@ -62,7 +64,24 @@ target/package/Formwork-<version>-windows-x64-setup.exe.sha256
 
 The `package` job of `.forgejo/workflows/windows.yml` runs the same script on the Windows runner. Start it by hand (workflow dispatch). It installs the setup file silently in the runner account, checks `formwork --version` with the user `PATH` of a new process, the app and one conversion, then uninstalls it and checks that the files and the `PATH` entry are gone. It keeps both files as the `formwork-windows-package` artifact.
 
+### Linux
+
+```sh
+scripts/package-linux.sh
+```
+
+Run it on Ubuntu 22.04, the oldest supported release (the binaries need its glibc or newer; Debian 12 is covered). It needs Rust, Node, the Tauri build dependencies (`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf build-essential pkg-config`) and `dpkg-deb`. It builds the CLI and the app, checks both files and prints their paths and SHA-256:
+
+```
+target/package/formwork_<version>_amd64.deb
+target/package/formwork-<version>-linux-x64.tar.gz
+```
+
+Each file has a `.sha256` file next to it. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
+
 ## 5. Install on a clean account
+
+### macOS
 
 Log in to a macOS user account that never had Formwork, copy the package there and install it. The package is unsigned, so macOS blocks the first opening. Allow it in System Settings → Privacy & Security → "Open Anyway".
 
@@ -87,9 +106,9 @@ Then check that:
 
 - a new terminal finds `formwork` in `%LOCALAPPDATA%\Formwork\bin`, and `formwork --version` prints `formwork <version>`;
 - Formwork opens from the Start menu and converts a Markdown file to DOCX and back;
-- Settings → Apps → Installed apps lists Formwork with the new version;
+- Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10) lists Formwork with the new version;
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
-- uninstalling from Installed apps removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`.
+- uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`.
 
 ## 6. Tag and publish
 
