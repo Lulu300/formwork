@@ -1,0 +1,4 @@
+# Windows: link the C runtime statically, so that `formwork.exe` and the app run on a
+# Windows without the Visual C++ runtime (SPEC §4, installers).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

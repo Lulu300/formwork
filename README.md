@@ -23,6 +23,13 @@ Version 1 covers:
    - run `xattr -d com.apple.quarantine Formwork-1.0.0-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
 
+**Windows (app and CLI).**
+
+1. Download `Formwork-<version>-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
+2. Open it. The file is not signed, so Microsoft Defender SmartScreen may warn you: click "More info", then "Run anyway".
+3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
+4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
+
 **Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
 
 1. Download `formwork_1.0.0_amd64.deb` from the releases page.
@@ -123,14 +130,18 @@ You can then ask: "Write a specification of the billing module and give it to me
 
 ## Uninstall
 
+**macOS.**
+
 ```sh
 sudo rm -rf /Applications/Formwork.app /usr/local/bin/formwork
 sudo pkgutil --forget io.github.lulu300.formwork
 ```
 
-On Linux: `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
+**Windows.** Open Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10), find Formwork, then choose "Uninstall". This removes the app, the CLI and its entry in your user `PATH`.
 
-Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS, in `~/.config/formwork/profiles` on Linux (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
+**Linux.** Run `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
+
+Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS, in `%APPDATA%\Formwork\config\profiles` on Windows and in `~/.config/formwork/profiles` on Linux (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
 
 ## More
 

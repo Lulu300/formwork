@@ -1,0 +1,129 @@
+# Builds the Windows installer: one unsigned NSIS setup file, x64, for Windows 10 or later,
+# that installs the app and the `formwork` CLI for the current user and puts the CLI on the
+# user PATH (app/src-tauri/installer/hooks.nsh). Both programs link the C runtime
+# statically (.cargo/config.toml). The script then checks the setup file it wrote, without
+# installing it.
+#
+# Usage: scripts/package-windows.ps1 (PowerShell 7)
+# Needs: rustup with the x86_64-pc-windows-msvc target, the Visual Studio C++ build tools,
+# Node and npm. 7-Zip is optional: with it, the script lists the files of the setup file.
+# Installs nothing but the app's npm packages; Tauri downloads NSIS on its first build.
+# Writes: target/package/Formwork-<version>-windows-x64-setup.exe and its .sha256 file.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$target = 'x86_64-pc-windows-msvc'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+# Runs a program and stops the script when it fails.
+function Invoke-Checked {
+    # Always an array: splatting a single string would pass its characters.
+    $program = $args[0]
+    $arguments = @($args | Select-Object -Skip 1)
+    & $program @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "$program failed with exit code $LASTEXITCODE"
+    }
+}
+
+# Fails when a program loads the Visual C++ runtime DLLs, which a clean Windows lacks.
+function Assert-StaticRuntime($program) {
+    if (-not (Test-Path $program)) {
+        throw "$program is missing"
+    }
+    $dlls = Invoke-Checked $dumpbin /nologo /dependents $program |
+        Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
+    "$(Split-Path -Leaf $program) loads: $($dlls -join ', ')"
+    $runtime = $dlls | Where-Object { $_ -match '^(vcruntime|msvcp)' }
+    if ($runtime) {
+        throw "$program needs the Visual C++ runtime: $($runtime -join ', ')"
+    }
+}
+
+if (-not $IsWindows) {
+    throw 'this script builds the Windows installer'
+}
+foreach ($tool in 'rustup', 'cargo', 'node', 'npm', 'npx') {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        throw "$tool not found in PATH"
+    }
+}
+if ((Invoke-Checked rustup target list --installed) -notcontains $target) {
+    throw "the Rust target $target is missing; add it with: rustup target add $target"
+}
+# dumpbin lists the DLLs a program loads. It comes with the C++ build tools.
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$dumpbin = if (Test-Path $vswhere) {
+    Invoke-Checked $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' |
+        Select-Object -First 1
+}
+if (-not $dumpbin) {
+    throw 'dumpbin not found: install the Visual Studio C++ build tools'
+}
+$sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue)?.Source
+if (-not $sevenZip -and (Test-Path "$env:ProgramFiles\7-Zip\7z.exe")) {
+    $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+}
+
+# The workspace version, e.g. `path+file:///C:/…/crates/cli#formwork@1.0.0` → 1.0.0.
+$version = (Invoke-Checked cargo pkgid -p formwork) -replace '.*@', ''
+$out = Join-Path $root 'target\package'
+$name = "Formwork-$version-windows-x64-setup.exe"
+$setup = Join-Path $out $name
+# The CLI has its own target folder, apart from the app build in target\release: should the
+# app binary ever be named Formwork.exe, it would overwrite formwork.exe, since Windows names
+# ignore case. installer/hooks.nsh reads the CLI from there.
+$cli = Join-Path $root "target\$target\release\formwork.exe"
+# Tauri keeps the Cargo binary name, and the setup file installs it under that name.
+$app = Join-Path $root 'target\release\formwork-app.exe'
+
+Write-Host "==> Building the CLI $version"
+# `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
+Invoke-Checked cargo build --release --locked -p formwork --target $target
+
+Write-Host "==> Building the app $version and the setup file"
+Push-Location app
+try {
+    Invoke-Checked npm ci
+    # npx, not `npm run tauri build -- …`: PowerShell drops the `--` it would pass to npm.ps1.
+    Invoke-Checked npx tauri build --bundles nsis
+} finally {
+    Pop-Location
+}
+if (Test-Path $out) {
+    Remove-Item -Recurse -Force $out
+}
+New-Item -ItemType Directory $out | Out-Null
+Copy-Item (Join-Path $root "target\release\bundle\nsis\Formwork_${version}_x64-setup.exe") $setup
+
+Write-Host '==> Checking the setup file'
+$info = (Get-Item $setup).VersionInfo
+if ($info.ProductVersion -ne $version) {
+    throw "the setup file version is '$($info.ProductVersion)', not $version"
+}
+Assert-StaticRuntime $cli
+Assert-StaticRuntime $app
+$cliVersion = Invoke-Checked $cli --version
+if ($cliVersion -ne "formwork $version") {
+    throw "formwork --version prints '$cliVersion'"
+}
+if ($sevenZip) {
+    $files = Invoke-Checked $sevenZip l -ba -slt $setup |
+        Where-Object { $_ -like 'Path = *' } | ForEach-Object { $_.Substring(7) }
+    "setup file contents: $($files -join ', ')"
+    foreach ($file in (Split-Path -Leaf $app), 'bin\formwork.exe') {
+        if (-not ($files | Where-Object { $_ -eq $file -or $_ -like "*\$file" })) {
+            throw "$file is missing from the setup file"
+        }
+    }
+} else {
+    Write-Warning '7-Zip not found: the files inside the setup file are not checked'
+}
+
+$hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+# The format of `shasum -a 256`, as for the macOS package.
+[IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n")
+Write-Host '==> Done'
+"setup:  $setup ({0:N1} MB)" -f ((Get-Item $setup).Length / 1MB)
+"sha256: $hash"
