@@ -76,6 +76,35 @@ fn inserted_deleted_and_moved_blocks_leave_the_others_as_written() {
     );
 }
 
+/// TBL-10: two tables in a row read back as two tables with no block between them,
+/// with and without the stored source.
+#[test]
+fn tbl_10_adjacent_tables_read_back_without_a_separator_block() {
+    let package = profile_package();
+    let markdown = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n| C | D |\n| --- | --- |\n| 3 | 4 |\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    for bytes in [docx.value.clone(), plain(&docx.value)] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    }
+}
+
+/// TBL-10: the separator after a quoted table is not content either.
+#[test]
+fn tbl_10_a_table_after_a_quote_reads_back_without_a_separator_block() {
+    let package = profile_package();
+    let markdown =
+        "> | A |\n> | --- |\n\n| B |\n| --- |\n\n> | C |\n> | --- |\n\n> | D |\n> | --- |\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    for bytes in [docx.value.clone(), plain(&docx.value)] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+    }
+}
+
 /// A definition before the first block stays where it was.
 #[test]
 fn a_leading_definition_comes_back_in_place() {

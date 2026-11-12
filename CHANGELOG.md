@@ -31,6 +31,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Word's comment reference marks no longer raise an INL-11 warning.
 - Links keep their title, and links in footnotes and endnotes resolve against their own part.
 - Word for Mac now exports through one fixed folder, `word-export`, so the file-access prompt appears on the first export only instead of on every export.
+- Two tables in a row stay two tables in Word: an empty paragraph separates them (TBL-10).
 
 ### Known limitations
 
