@@ -1,8 +1,8 @@
 # Formwork guide
 
-Reference for Formwork 1.0. For installation and a first conversion, start with the [README](../README.md).
+Reference for Formwork 2.0. For installation and a first conversion, start with the [README](../README.md).
 
-Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Version history](#version-history) · [Profiles](#profiles) · [Warnings](#warnings) · [Known limitations](#known-limitations)
+Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
 ## Front matter
 
@@ -225,7 +225,17 @@ formwork profile remove corp                             # delete an installed p
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). `convert_markdown` and `convert_docx` take `formats` (`["docx"]` or `["pdf"]` or both, `["md"]` or `["pdf"]` or both) and `pdf_engine`. Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile`, `remove_profile` and `bump_version`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). `convert_markdown` and `convert_docx` take `formats` (`["docx"]` or `["pdf"]` or both, `["md"]` or `["pdf"]` or both) and `pdf_engine`. Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile`, `remove_profile` and `bump_version`. `convert_docx` also returns the path of the review file in `review`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
+
+## Desktop app
+
+The app does what the CLI does, in three tabs. Settings and profiles are shared with the CLI; the Settings are not.
+
+- **Convert.** Drop a `.md` or `.docx` file on the window. For Markdown, pick the profile, check the fields (prefilled from the front matter, required ones highlighted) and tick DOCX, PDF or both. For Word, tick Markdown, PDF or both. The result lists every file written, the review file included, with "Open" and "Show in folder", and the warnings under it. An existing output is replaced only after you confirm.
+- **Profiles.** The installed profiles and the built-in `default`, with their field counts. Create one from the blank template or from a company template, edit its fields on the mapping screen (key, target, required, optional or disabled, format, default), open its template in Word, export it, import one, or remove it after a confirmation.
+- **Settings.** The default profile (used when the document names none), the PDF engine (`auto`, Word or LibreOffice, with the engines found on this computer), the default output folder (next to the input, or a chosen folder) and the language (system, English or French). They are saved in `settings.json` in the Formwork configuration folder (the folder that holds `profiles`, see [Where profiles live](#where-profiles-live)). Only the app reads this file; the CLI and the MCP server ignore it.
+
+What the app adds to the CLI: French warnings and errors (the CLI and MCP stay in English), a form for the fields, a mapping screen for profiles, and the output folder setting.
 
 ## Version history
 
@@ -366,7 +376,6 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
 - **A block changed in Word comes back as canonical Markdown, whole.** Change one item and the whole list is rewritten in one style. When kept text would read differently next to an edited block (for example, a footnote label used both by a kept block and by an edited one), the whole body is canonical, with a TXT-05 warning. A DOCX made by Formwork 1.0.0 keeps the text of unchanged blocks, but not nested quotes or remote images.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
-- **The app has the Convert screen only.** Create, export and edit profiles with the CLI.
 - **The app window can stay empty for a few seconds at launch**, mostly the first time, while macOS checks the unsigned app and the interface loads.
-- **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet.
-- **The macOS package is unsigned.** See the [README](../README.md#install) for the first opening. Windows and Linux builds are not packaged; build from source.
+- **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet. The PDF through Word on Windows is not verified yet; use LibreOffice there.
+- **The installers are unsigned** (macOS, Windows and Linux). See the [README](../README.md#install) for the first opening on each system.
