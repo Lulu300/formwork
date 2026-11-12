@@ -20,7 +20,8 @@ pub(crate) struct Workspace {
 enum Dir {
     /// A random folder, removed with its content when dropped.
     Temp(TempDir),
-    /// A fixed folder that stays, but is emptied when dropped.
+    /// A fixed folder that stays, but is emptied when dropped. Only Word on macOS uses it.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     Fixed(PathBuf),
 }
 
@@ -46,7 +47,7 @@ impl Workspace {
     /// asks the user for access to the exact folder it opens, so the folder must not change
     /// between exports (PDF-01). The caller holds the engine's lock, so the content belongs
     /// to a run that was killed: it is removed. Dropping the workspace empties it again.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub(crate) fn fixed(folder: &Path) -> io::Result<Self> {
         fs::create_dir_all(folder)?;
         // Word reports the resolved path of its documents, so use that one.
@@ -108,7 +109,6 @@ impl Drop for Workspace {
 }
 
 /// Removes everything in `folder`, keeping the folder. Best effort.
-#[cfg(any(target_os = "macos", test))]
 fn empty(folder: &Path) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
