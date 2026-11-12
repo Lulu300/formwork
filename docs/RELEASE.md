@@ -1,12 +1,18 @@
 # Release checklist
 
-Steps for the maintainer, in order. A release is one macOS package, published on the Forgejo repository.
+Steps for the maintainer, in order. One release ships four files, each with its `.sha256` file, published on the Forgejo repository:
+
+- `Formwork-<version>-macos-universal.pkg`;
+- `Formwork-<version>-windows-x64-setup.exe`;
+- `formwork_<version>_amd64.deb`;
+- `formwork-<version>-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
 - Set `version` in `[workspace.package]` of `Cargo.toml`. Every crate and the app take it from there: `tauri.conf.json` and `app/package.json` have no version.
 - Run `cargo update --workspace` to write the new version to `Cargo.lock`.
 - In `CHANGELOG.md`, replace `unreleased` with today's date on the new entry.
+- Update the file names in the README Install section.
 - Commit: `release: <version>`.
 
 ## 2. Run the checks
@@ -24,11 +30,13 @@ scripts/libreoffice-check.sh                          # finds soffice via $SOFFI
 cargo run --release -p formwork-ops --example perf    # under 2 s each way
 ```
 
-Check that the CI run of the commit is green on Linux.
+Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (every push), the `macos` job of `ci.yml` on the Mac runner and `windows.yml` on the Windows runner (both by dispatch). Start the Mac runner before the macOS jobs and stop it after.
+
+Locally on the Mac, also run `scripts/samples-check.sh` (real files in `samples/`, never committed or quoted) and `scripts/app-memory.sh` (idle memory of the release app, target under 100 MB).
 
 ## 3. Check the output in Word
 
-SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template. Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields and images.
+SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template. Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields and images. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and, once a Windows machine with Word is available, on Windows: the PDF through Word on Windows was not verified for 2.0.0.
 
 ## 4. Build the package
 
@@ -45,7 +53,7 @@ target/package/Formwork-<version>-macos-universal.pkg
 target/package/Formwork-<version>-macos-universal.pkg.sha256
 ```
 
-The `package` job of the CI workflow runs the same script on the Mac runner. Start it by hand (workflow dispatch); it keeps both files as a workflow artifact.
+The `package` job of `ci.yml` runs the same script on the Mac runner. Start it by hand (workflow dispatch of `ci.yml`, with the Mac runner running); it keeps both files as the `formwork-macos-package` artifact.
 
 ### Windows
 
@@ -110,6 +118,15 @@ Then check that:
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
 - uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`.
 
+### Linux
+
+On an Ubuntu 22.04 or Debian 12 machine that never had Formwork, run `sudo apt install ./formwork_<version>_amd64.deb`. Then check that:
+
+- `formwork --version` prints `formwork <version>`;
+- Formwork opens from the application menu and converts a Markdown file to DOCX and back;
+- the `.tar.gz` holds a `formwork` that runs on its own;
+- `sudo apt remove formwork` removes `/usr/bin/formwork`.
+
 ## 6. Tag and publish
 
 ```sh
@@ -120,7 +137,7 @@ git push origin v<version>
 On https://<forgejo-host>/Lulu300/formwork/releases, create a release from the tag:
 
 - title `Formwork <version>`;
-- notes: the CHANGELOG entry, then the SHA-256 of the package;
-- attach the `.pkg` and its `.sha256` file.
+- notes: the CHANGELOG entry, then the SHA-256 of each file;
+- attach the four files and their `.sha256` files: the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs, from runs on the release commit.
 
-Users check the download with `shasum -a 256 -c Formwork-<version>-macos-universal.pkg.sha256`.
+Users check a download with `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows).

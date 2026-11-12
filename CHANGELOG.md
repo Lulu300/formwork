@@ -2,20 +2,46 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.0.0] - unreleased
 
 ### Added
 
+- Installers for all three systems. macOS: `Formwork-2.0.0-macos-universal.pkg`. Windows: `Formwork-2.0.0-windows-x64-setup.exe`, a per-user install (Windows 10 or later, x64, English or French) that puts `formwork` on the user `PATH`. Linux: `formwork_2.0.0_amd64.deb` with the app and the CLI (Debian 12+, Ubuntu 22.04+) and `formwork-2.0.0-linux-x64.tar.gz` with the CLI alone. Each comes with a `.sha256` file.
+- PDF export through Microsoft Word (macOS, Windows) or LibreOffice, with the page numbers of the table of contents updated. `formwork convert --to pdf` (or `--to docx,pdf`, also from a Word file) and `--pdf-engine`; MCP `formats` and `pdf_engine`. The result states the engine used.
+- Desktop app with three tabs. Convert writes PDFs and lists every file it writes. Profiles creates profiles (from the blank template or a company template), edits their fields on a mapping screen, opens a template in Word, replaces it, exports, imports and removes profiles. Settings (default profile, PDF engine, output folder, language) are saved in `settings.json`.
 - Warnings and engine errors in French in the app, from one English and French message catalog. CLI and MCP output stay in English; `--json` and MCP warnings gain `key` and `args`.
-- DOCX → Markdown gives back the original Markdown of every block left unchanged in Word, byte for byte: line wrapping, bullet style, nested quotes and remote images are kept. Changed and new blocks are canonical Markdown.
+- DOCX to Markdown gives back the original Markdown of every block left unchanged in Word, byte for byte: line wrapping, bullet style, nested quotes and remote images are kept. Changed and new blocks are canonical Markdown.
 - DOCX to Markdown writes `<name>.review.md` with the comments and tracked changes of the Word file; the CLI, MCP `convert_docx` (`review`) and the app list it with the outputs.
 - Field values edited in Word (title, version, dates, checkboxes, properties) come back into the front matter, with a `WRD-11` warning per change.
-- PDF engines (`formwork-pdf`): a DOCX exports to PDF with Microsoft Word (macOS, Windows) or LibreOffice, with the page numbers of the table of contents updated.
-- `formwork convert --to pdf` (also `--to docx,pdf`, and from a Word file), `--pdf-engine`, and MCP `formats` and `pdf_engine` write PDFs; the result states the engine used.
-- The app has Convert, Profiles and Settings tabs. Settings (default profile, PDF engine, output folder, language) are saved in `settings.json`, and the Convert screen writes PDFs and lists every file it writes.
-- Windows installer `Formwork-<version>-windows-x64-setup.exe`: installs the app and the `formwork` CLI for the current user (Windows 10 or later, x64, English or French) and puts the CLI on the user `PATH`.
-- The Profiles tab of the app creates profiles (from the blank template or a company template), edits their fields on a mapping screen, opens a template in Word, replaces it, exports, imports and removes profiles.
-- Linux installers: a `.deb` with the app and the CLI for Debian 12+ and Ubuntu 22.04+, and a `.tar.gz` with the CLI alone.
+- `body.start: first-heading` starts the body at the first `Heading 1` paragraph of the template; `inspect` proposes it.
+- Merged table cells both ways: HTML tables with `rowspan` and `colspan` become merged cells in Word and come back as such tables (TBL-09).
+- `formwork profile remove` and the MCP tool `remove_profile` (9 tools).
+- A template without a styles part is accepted: Formwork adds one (TPL-15).
+- CI checks the XML parts of every generated fixture against the ECMA-376 schemas, and runs the tests on Linux, macOS and Windows.
+
+### Changed
+
+- A content control bound to data keeps its `w:dataBinding`, and Formwork writes the value into the bound node too (TPL-19 when it cannot).
+- The numbered heading chain follows the heading styles mapped by the profile, not only the built-in names.
+- `profile new --id default` with no `--name` keeps the name `Default`.
+- The `-o` option names the document when one is asked for, and the PDF otherwise.
+
+### Fixed
+
+- Word's comment reference marks no longer raise an INL-11 warning.
+- Links keep their title, and links in footnotes and endnotes resolve against their own part.
+
+### Known limitations
+
+- The PDF through Word on Windows has not been tested yet (no Word on the CI runner). Use LibreOffice there.
+- None of the installers is signed: each system warns at the first opening.
+- Debian 12 and Ubuntu 24.04 were not tested for the Linux package, nor a Windows without the Visual C++ runtime beyond a dependency check.
+- On Windows, the PATH entry is edited with Windows PowerShell; a group policy that only allows signed scripts blocks it, and the installer then asks you to add `%LOCALAPPDATA%\Formwork\bin` by hand.
+- Formwork has no PDF engine of its own: it needs Word or LibreOffice.
+- Colors, fonts and layout edited in Word are dropped on the way back, with a warning.
+- A block changed in Word comes back as canonical Markdown, whole.
+- The version table is not read back from Word.
+- The app window can stay empty for a few seconds at launch, mostly the first time.
 
 ## [1.0.0] - 2026-11-04
 
