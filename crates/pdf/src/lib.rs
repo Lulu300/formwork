@@ -1,5 +1,6 @@
 //! PDF export through the engine chain: Microsoft Word, then LibreOffice. Typst comes in
-//! V3. See SPEC.md §11 and the `PDF` pitfalls in docs/PITFALLS.md.
+//! V3. Also draws the pages of a PDF as images, for profile previews. See SPEC.md §11 and
+//! the `PDF` pitfalls in docs/PITFALLS.md.
 
 use std::fmt;
 use std::path::Path;
@@ -10,12 +11,15 @@ use formwork_core::{Error, Output};
 
 mod libreoffice;
 mod process;
+mod raster;
 mod word;
 #[cfg(any(target_os = "macos", test))]
 mod word_macos;
 #[cfg(any(windows, test))]
 mod word_windows;
 mod workspace;
+
+pub use raster::{PageImages, page_images};
 
 /// A PDF engine Formwork can drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
