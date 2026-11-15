@@ -649,23 +649,36 @@ fn an_edited_profile_keeps_its_template_and_the_order_of_its_fields() {
 }
 
 #[test]
-fn replacing_the_template_keeps_the_mapping() {
+fn replacing_the_template_keeps_the_mapping_and_disables_the_fields_it_lacks() {
     let app = TestApp::new();
     let before = installed(&app.home.store(), CORP).profile;
+    // The new template has none of the placeholders: every field is lost (TPL-20).
     let file = app.home.write("new.dotx", plain_docx());
     let replaced = app
         .invoke("replace_template", json!({ "id": CORP, "file": file }))
         .expect("replace");
     assert_eq!(replaced["value"]["template"], "templates/en.dotx");
+    let lost = replaced["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .filter(|w| w["id"] == "TPL-20")
+        .count();
+    assert_eq!(lost, 3, "{}", replaced["warnings"]);
 
     let after = installed(&app.home.store(), CORP);
     assert_eq!(after.template, fs::read(&file).expect("file"));
+    let mut expected = before.clone();
+    for field in expected.fields.values_mut() {
+        field.disabled = true;
+    }
     assert_eq!(
         Profile {
             template: before.template.clone(),
             ..after.profile
         },
-        before
+        expected,
+        "the fields keep their targets and order"
     );
 
     let junk = app.home.write("junk.docx", "not a zip");

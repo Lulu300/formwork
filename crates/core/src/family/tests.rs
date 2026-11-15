@@ -263,3 +263,33 @@ fn the_built_in_default_is_format_2_in_english() {
     assert_eq!(built_in.family.variants.len(), 1);
     assert_eq!(template_lang(&built_in.templates["template.docx"]), "en");
 }
+
+#[test]
+fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
+    let Mapping::Family(family) = Mapping::from_yaml(FAMILY_YAML).unwrap() else {
+        panic!("format 2 is a family");
+    };
+    assert_eq!(family.default_lang, "fr");
+    // `profile show` prints a family without `format_version`.
+    let shown = serde_saphyr::to_string(&family).unwrap();
+    assert_eq!(Mapping::from_yaml(&shown).unwrap(), Mapping::Family(family));
+    assert_eq!(
+        Mapping::from_yaml(SPEC_YAML).unwrap(),
+        Mapping::Variant(spec_profile())
+    );
+    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
+    assert!(matches!(Mapping::from_yaml(&newer), Err(Error::Profile(_))));
+}
+
+#[test]
+fn a_family_saved_before_3_0_0_has_no_modified_and_keeps_it_unset() {
+    let package = FamilyPackage::from_bytes(&zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", &fake_docx()),
+        ("templates/en.docx", &fake_docx()),
+    ]))
+    .unwrap();
+    assert_eq!(package.family.modified, None);
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, package);
+}

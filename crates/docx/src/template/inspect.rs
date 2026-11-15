@@ -22,7 +22,7 @@ use super::{
 use crate::package::Package;
 
 /// Placeholder text, most specific first (SPEC §10, step 3).
-static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
         \{\{[^{}]+\}\}
@@ -38,10 +38,48 @@ static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
+/// A text part as inspection reads it: the main document, a header or a footer, in
+/// [`text_parts`] order, with the byte ranges that filling replaces, which never count.
+pub(super) struct ScannedPart {
+    /// The part XML.
+    pub xml: String,
+    /// The replaced body and the version table samples; main document only (steps 5, 6).
+    pub skipped: Vec<Range<usize>>,
+}
+
+impl ScannedPart {
+    /// Whether byte `at` is outside the skipped ranges.
+    pub(super) fn keeps(&self, at: usize) -> bool {
+        !self.skipped.iter().any(|range| range.contains(&at))
+    }
+}
+
+/// The paragraphs of each part outside its skipped ranges; `roots` are the parsed parts.
+pub(super) fn kept_paragraphs<'a>(
+    parts: &'a [ScannedPart],
+    roots: &'a [Element],
+) -> Vec<Vec<Paragraph<'a>>> {
+    parts
+        .iter()
+        .zip(roots)
+        .map(|(part, root)| {
+            paragraphs(root, &part.xml)
+                .into_iter()
+                .filter(|p| part.keeps(p.element.span.start))
+                .collect()
+        })
+        .collect()
+}
+
 /// Detects a template's fields, version table and body start, as a proposed mapping.
 ///
 /// The profile's `id`, `name` and `template` are empty, for the caller to fill.
 pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
+    Ok(scan(template)?.0)
+}
+
+/// [`inspect`], with the parts it scanned.
+pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>), Error> {
     let mut package = Package::open(template)?;
     let parts = text_parts(&package)?;
     let mut warnings = Vec::new();
@@ -96,49 +134,38 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     }
     skipped.push(body_part);
 
-    let mut texts = Vec::new();
-    for (index, part) in parts.iter().enumerate() {
-        let xml = if index == 0 {
-            main_xml.clone()
-        } else {
-            props::text_part(&package, part)?
-        };
-        texts.push(xml);
+    let mut scanned = vec![ScannedPart {
+        xml: main_xml,
+        skipped,
+    }];
+    for part in &parts[1..] {
+        scanned.push(ScannedPart {
+            xml: props::text_part(&package, part)?,
+            skipped: Vec::new(),
+        });
     }
-    let roots = texts
+    let roots = scanned
         .iter()
-        .map(|xml| parse(xml))
+        .map(|part| parse(&part.xml))
         .collect::<Result<Vec<_>, _>>()?;
-    // Only the main document has skipped ranges.
-    let kept = |part: usize, element: &Element| {
-        part > 0 || !skipped.iter().any(|r| r.contains(&element.span.start))
-    };
-    let counted: Vec<Vec<Paragraph>> = roots
-        .iter()
-        .zip(&texts)
-        .enumerate()
-        .map(|(part, (root, xml))| {
-            paragraphs(root, xml)
-                .into_iter()
-                .filter(|p| kept(part, p.element))
-                .collect()
-        })
-        .collect();
+    let counted = kept_paragraphs(&scanned, &roots);
+    let texts: Vec<&str> = scanned.iter().map(|part| part.xml.as_str()).collect();
 
-    for (part, (root, xml)) in roots.iter().zip(&texts).enumerate() {
-        add_controls(&mut profile, root, xml, |e| kept(part, e));
+    for (part, root) in scanned.iter().zip(&roots) {
+        add_controls(&mut profile, root, &part.xml, |e| part.keeps(e.span.start));
     }
-    for (part, (root, xml)) in roots.iter().zip(&texts).enumerate() {
-        add_properties(&mut profile, root, xml, |e| kept(part, e));
+    for (part, root) in scanned.iter().zip(&roots) {
+        add_properties(&mut profile, root, &part.xml, |e| part.keeps(e.span.start));
     }
     add_placeholders(&mut profile, &counted, &roots, &texts);
     for (paragraphs, xml) in counted.iter().zip(&texts) {
         add_choices(&mut profile, paragraphs, xml);
     }
-    Ok(Output {
+    let inspected = Output {
         value: profile,
         warnings,
-    })
+    };
+    Ok((inspected, scanned))
 }
 
 /// The TPL-16 warning naming the styles that sample paragraphs change, if any.
@@ -256,7 +283,7 @@ fn add_placeholders(
     profile: &mut Profile,
     parts: &[Vec<Paragraph>],
     roots: &[Element],
-    texts: &[String],
+    texts: &[&str],
 ) {
     let mut found: Vec<Found> = Vec::new();
     for (part, paragraphs) in parts.iter().enumerate() {
@@ -270,7 +297,7 @@ fn add_placeholders(
                     continue;
                 }
                 let (key, format) = classify(placeholder, || {
-                    label_above(&roots[part], &texts[part], paragraph, placeholder)
+                    label_above(&roots[part], texts[part], paragraph, placeholder)
                         .unwrap_or_else(|| label(paragraphs, index, m.start()))
                 });
                 found.push(Found {

@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Error, FamilyInfo, Format, Output, PdfEngine, Profile,
-    ProfileFilter, profile_store,
+    BumpRequest, ConvertRequest, Error, FamilyInfo, Format, ImportChoice, Mapping, Output,
+    PdfEngine, Profile, ProfileFilter, ProfileStore, profile_store,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -196,24 +196,123 @@ struct InspectTemplateArgs {
 /// Arguments of `save_profile`.
 #[derive(Deserialize, JsonSchema)]
 struct SaveProfileArgs {
-    /// Absolute path of the Word template (.docx or .dotx).
-    template: String,
-    /// Profile id. An installed profile with this id is replaced only with `force`.
+    /// Absolute path of the Word template (.docx or .dotx) of a new profile. Without it,
+    /// `mapping` is saved over the installed profile `id`, which keeps its templates.
+    template: Option<String>,
+    /// Profile id. With `template`, an installed profile with this id is replaced only with
+    /// `force`.
     id: String,
-    /// Display name.
-    name: String,
-    /// A profile as JSON: `body`, `fields`, `version_table`, `styles`, `options`, `output_name`.
-    /// Start from the result of `inspect_template`. Default: the inspect proposal. It becomes
-    /// the profile's only language variant.
+    /// Display name. Default: the id for a new profile, else the mapping's or the
+    /// installed one.
+    name: Option<String>,
+    /// The settings of one variant as JSON: `body`, `fields`, `version_table`, `styles`,
+    /// `options`, `output_name`; start from `inspect_template` or a variant of
+    /// `get_profile`. Without `template`, it may also be a whole profile as `get_profile`
+    /// returns it, with `variants`: each variant must be installed, and a variant left out
+    /// stays as it is (`remove_variant` removes one). With `template`, the default is the
+    /// inspect proposal and it becomes the profile's only variant.
     mapping: Option<Value>,
-    /// Organization the profile belongs to.
+    /// Organization of a new profile.
     organization: Option<String>,
-    /// Kind of document, e.g. `Report`.
+    /// Kind of document of a new profile, e.g. `Report`.
     kind: Option<String>,
-    /// Language of the template, e.g. `fr`. Default: the template's proofing language.
+    /// With `template`, the language of the template, e.g. `fr` (default: the template's
+    /// proofing language). Without, the variant that receives the settings of one variant
+    /// (default: the default variant).
     lang: Option<String>,
-    /// Replace an installed profile with the same id.
+    /// Replace an installed profile with the same id by a new one.
     force: Option<bool>,
+}
+
+/// Arguments of `add_variant`.
+#[derive(Deserialize, JsonSchema)]
+struct AddVariantArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the new variant, e.g. `de`.
+    lang: String,
+    /// Language of the variant to copy. Default: the default variant.
+    copy_from: Option<String>,
+    /// Absolute path of the Word template of the new variant. Default: a copy of the
+    /// copied variant's template.
+    template: Option<String>,
+}
+
+/// Arguments of `remove_variant`.
+#[derive(Deserialize, JsonSchema)]
+struct RemoveVariantArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant to remove.
+    lang: String,
+}
+
+/// Arguments of `template_places`: an installed profile, or a template file.
+#[derive(Deserialize, JsonSchema)]
+struct TemplatePlacesArgs {
+    /// Profile id.
+    id: Option<String>,
+    /// Language of the variant of `id`. Default: the default variant.
+    lang: Option<String>,
+    /// Absolute path of a Word template, instead of `id`.
+    path: Option<String>,
+}
+
+/// Arguments of `replace_template`.
+#[derive(Deserialize, JsonSchema)]
+struct ReplaceTemplateArgs {
+    /// Profile id.
+    id: String,
+    /// Absolute path of the new Word template (.docx or .dotx).
+    template: String,
+    /// Language of the variant. Default: the default variant.
+    lang: Option<String>,
+    /// Report without saving.
+    dry_run: Option<bool>,
+}
+
+/// Arguments of `export_profiles`.
+#[derive(Deserialize, JsonSchema)]
+struct ExportProfilesArgs {
+    /// Ids of the profiles to export. Default: every installed profile.
+    ids: Option<Vec<String>>,
+    /// Absolute path of the file to write: a `.formwork-profile` package for one profile,
+    /// a `.formwork-profiles` bundle for several (or when it ends so).
+    output: String,
+    /// Overwrite an existing file.
+    force: Option<bool>,
+}
+
+/// Arguments of `import_profiles`.
+#[derive(Deserialize, JsonSchema)]
+struct ImportProfilesArgs {
+    /// Absolute path of a `.formwork-profiles` bundle or a `.formwork-profile` package.
+    path: String,
+    /// What to do with each profile whose id is installed, by id: `replace`, `keep_both`
+    /// (imported as `<id>-2`, named `<name> (2)`) or `skip`. A conflicting profile without
+    /// a choice is not imported.
+    choices: Option<BTreeMap<String, Choice>>,
+    /// Only list the profiles of the file, each `new` or `installed` with both dates.
+    dry_run: Option<bool>,
+}
+
+/// What `import_profiles` does with a profile whose id is installed.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Choice {
+    Replace,
+    KeepBoth,
+    Skip,
+}
+
+impl From<Choice> for ImportChoice {
+    fn from(choice: Choice) -> ImportChoice {
+        match choice {
+            Choice::Replace => ImportChoice::Replace,
+            Choice::KeepBoth => ImportChoice::KeepBoth,
+            Choice::Skip => ImportChoice::Skip,
+        }
+    }
 }
 
 /// Arguments of `remove_profile`.
@@ -321,14 +420,131 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Show one profile: id, name, organization, kind, output_name, default_lang, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles and options."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles and options. Also returns suggestions: for each variant, the fields its template suggests that no field uses yet."
     )]
     fn get_profile(
         &self,
         Parameters(args): Parameters<GetProfileArgs>,
     ) -> Result<CallToolResult, String> {
-        let package = profile_store().load(&args.id).map_err(message)?;
-        Ok(reply(Some("profile"), plain(package.family)))
+        let store = profile_store();
+        let package = store.load(&args.id).map_err(message)?;
+        let suggestions = formwork_ops::profile_suggestions(&store, &args.id).map_err(message)?;
+        let value = serde_json::json!({ "profile": package.family, "suggestions": suggestions });
+        Ok(reply(None, plain(value)))
+    }
+
+    #[tool(
+        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one. Returns the saved profile."
+    )]
+    fn add_variant(
+        &self,
+        Parameters(args): Parameters<AddVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        let template = args.template.as_deref().map(absolute).transpose()?;
+        let saved = formwork_ops::add_variant(
+            &profile_store(),
+            &args.id,
+            &args.lang,
+            args.copy_from.as_deref(),
+            template.as_deref(),
+        )
+        .map_err(message)?;
+        Ok(reply(Some("profile"), saved))
+    }
+
+    #[tool(
+        description = "Remove a language variant from an installed profile; the last one cannot be removed. When the default variant goes, the first remaining one becomes the default, with a PRF-04 warning. Returns the saved profile."
+    )]
+    fn remove_variant(
+        &self,
+        Parameters(args): Parameters<RemoveVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        let saved = formwork_ops::remove_variant(&profile_store(), &args.id, &args.lang)
+            .map_err(message)?;
+        Ok(reply(Some("profile"), saved))
+    }
+
+    #[tool(
+        description = "List the places of a template that a field can target: content controls, displayed properties, checkbox groups, placeholders and short fixed texts of the cover, headers and footers. Each has its target (cc:, prop:, choice:, text:…#n), kind, part, occurrence, label and whether inspect proposes it. Give an installed profile id (and lang), each place then lists used_by, the fields using it; or the path of a template."
+    )]
+    fn template_places(
+        &self,
+        Parameters(args): Parameters<TemplatePlacesArgs>,
+    ) -> Result<CallToolResult, String> {
+        let places = match (args.id, args.path) {
+            (Some(id), None) => {
+                let places =
+                    formwork_ops::profile_places(&profile_store(), &id, args.lang.as_deref());
+                serde_json::to_value(places.map_err(message)?)
+            }
+            (None, Some(path)) => {
+                let places = formwork_ops::template_places(&absolute(&path)?);
+                serde_json::to_value(places.map_err(message)?)
+            }
+            _ => return Err("give exactly one of `id` and `path`".into()),
+        };
+        Ok(reply(
+            Some("places"),
+            plain(places.expect("places serialize to JSON")),
+        ))
+    }
+
+    #[tool(
+        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). With dry_run, only reports."
+    )]
+    fn replace_template(
+        &self,
+        Parameters(args): Parameters<ReplaceTemplateArgs>,
+    ) -> Result<CallToolResult, String> {
+        let replaced = formwork_ops::replace_template(
+            &profile_store(),
+            &args.id,
+            args.lang.as_deref(),
+            &absolute(&args.template)?,
+            args.dry_run.unwrap_or(false),
+        )
+        .map_err(message)?;
+        Ok(reply(None, replaced))
+    }
+
+    #[tool(
+        description = "Write installed profiles to a file: one profile as a .formwork-profile package, several (or all, without ids) as a .formwork-profiles bundle. Returns the ids written."
+    )]
+    fn export_profiles(
+        &self,
+        Parameters(args): Parameters<ExportProfilesArgs>,
+    ) -> Result<CallToolResult, String> {
+        let exported = formwork_ops::export_profiles(
+            &profile_store(),
+            args.ids.as_deref(),
+            &absolute(&args.output)?,
+            args.force.unwrap_or(false),
+        )
+        .map_err(message)?;
+        Ok(reply(Some("ids"), exported))
+    }
+
+    #[tool(
+        description = "Install the profiles of a .formwork-profiles bundle or a .formwork-profile package. A profile whose id is installed follows its choice (replace, keep_both, skip); without one it is not imported. Returns each profile with installed_as and its outcome (added, replaced, kept_both, skipped, conflict). With dry_run, lists the profiles of the file with their status (new or installed) and both modification dates."
+    )]
+    fn import_profiles(
+        &self,
+        Parameters(args): Parameters<ImportProfilesArgs>,
+    ) -> Result<CallToolResult, String> {
+        let store = profile_store();
+        let file = absolute(&args.path)?;
+        if args.dry_run.unwrap_or(false) {
+            let entries = formwork_ops::read_bundle(&store, &file).map_err(message)?;
+            return Ok(reply(Some("profiles"), plain(entries)));
+        }
+        let choices = args
+            .choices
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, choice)| (id, choice.into()))
+            .collect();
+        let imported = formwork_ops::import_profiles(&store, &file, &choices).map_err(message)?;
+        Ok(reply(Some("profiles"), plain(imported)))
     }
 
     #[tool(
@@ -343,29 +559,37 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping, as a profile with one language variant. Without a mapping, the inspect proposal is saved. An installed profile with the same id is replaced only with force. Returns the saved profile."
+        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), or a whole profile with variants. Returns the saved profile."
     )]
     fn save_profile(
         &self,
         Parameters(args): Parameters<SaveProfileArgs>,
     ) -> Result<CallToolResult, String> {
-        let template = absolute(&args.template)?;
         let store = profile_store();
+        let Some(template) = args.template else {
+            let mapping = args
+                .mapping
+                .ok_or("give `mapping` to save over an installed profile")?;
+            let mapping = edited_mapping(&store, mapping, &args.id, args.name)?;
+            let saved = formwork_ops::save_mapping(&store, &args.id, mapping, args.lang.as_deref())
+                .map_err(message)?;
+            return Ok(reply(Some("profile"), plain(saved)));
+        };
+        let template = absolute(&template)?;
         let force = args.force.unwrap_or(false);
+        let name = formwork_ops::profile_name(&args.id, args.name, &args.id);
         let info = FamilyInfo {
             organization: args.organization,
             kind: args.kind,
             lang: args.lang,
         };
         let saved = match args.mapping {
-            None => {
-                formwork_ops::new_profile(&store, &template, &args.id, &args.name, &info, force)
-                    .map_err(message)?
-            }
+            None => formwork_ops::new_profile(&store, &template, &args.id, &name, &info, force)
+                .map_err(message)?,
             Some(mapping) => formwork_ops::save_profile(
                 &store,
                 &template,
-                mapped_profile(mapping, args.id, args.name)?,
+                mapped_profile(mapping, args.id, name)?,
                 &info,
                 force,
             )
@@ -522,4 +746,31 @@ fn mapped_profile(mapping: Value, id: String, name: String) -> Result<Profile, S
     profile.insert("name".into(), name.into());
     profile.entry("template").or_insert_with(|| "".into());
     serde_json::from_value(Value::Object(profile)).map_err(|e| format!("invalid mapping: {e}"))
+}
+
+/// Reads a `mapping` argument to save over the installed profile `id`: a whole profile
+/// when it has `variants`, else the settings of one variant. Its id is `id`, and its name
+/// `name`, else the mapping's, else the installed profile's.
+fn edited_mapping(
+    store: &ProfileStore,
+    mapping: Value,
+    id: &str,
+    name: Option<String>,
+) -> Result<Mapping, String> {
+    let Value::Object(mut fields) = mapping else {
+        return Err("`mapping` must be a JSON object".into());
+    };
+    let name = match (name, fields.get("name").and_then(Value::as_str)) {
+        (Some(name), _) => name,
+        (None, Some(name)) => name.to_owned(),
+        (None, None) => store.load(id).map_err(message)?.family.name,
+    };
+    if !fields.contains_key("variants") {
+        return mapped_profile(Value::Object(fields), id.to_owned(), name).map(Mapping::Variant);
+    }
+    fields.insert("id".into(), id.into());
+    fields.insert("name".into(), name.into());
+    serde_json::from_value(Value::Object(fields))
+        .map(Mapping::Family)
+        .map_err(|e| format!("invalid mapping: {e}"))
 }
