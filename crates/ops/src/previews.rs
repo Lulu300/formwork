@@ -28,10 +28,9 @@ pub const PREVIEW_WIDTH: u32 = 800;
 pub struct PreviewInfo {
     /// Key of the variant, e.g. `fr`.
     pub lang: String,
-    /// Number of pages of the sample document.
+    /// Number of pages of the sample document; the images show the first ones, at most
+    /// [`PREVIEW_PAGES`].
     pub pages: usize,
-    /// Number of images kept: the first pages, at most [`PREVIEW_PAGES`].
-    pub images: usize,
     /// Engine that exported the sample: `word` or `libreoffice`.
     pub engine: String,
     /// When the images were made, local time `YYYY-MM-DDTHH:MM:SS`.
@@ -42,7 +41,8 @@ pub struct PreviewInfo {
 ///
 /// The variant is `lang`, else the default one; a language the family lacks is an error.
 /// A sample document made from the variant ([`sample_markdown`]) is exported to PDF by
-/// `engine`, as a conversion would (same engines, locks, time limit and Word folder), and
+/// `engine`, else the variant's `pdf_engine` option, else `auto`, as a conversion would
+/// (same engines, locks, time limit and Word folder), and
 /// its first [`PREVIEW_PAGES`] pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The
 /// work files are removed. The profile hash does not change.
 ///
@@ -53,7 +53,7 @@ pub fn render_preview(
     store: &ProfileStore,
     id: &str,
     lang: Option<&str>,
-    engine: PdfEngine,
+    engine: Option<PdfEngine>,
 ) -> Result<Output<PreviewInfo>, Error> {
     let package = store.load(id)?;
     let key = variant_key(&package.family, lang)?;
@@ -67,6 +67,9 @@ pub fn render_preview(
     let source = work.path().join("sample.docx");
     let pdf = work.path().join("sample.pdf");
     write(&source, &docx.value)?;
+    let engine = engine
+        .or(variant.profile.options.pdf_engine)
+        .unwrap_or(PdfEngine::Auto);
     let exported = formwork_pdf::export(&source, &pdf, engine)?;
     warnings.extend(exported.warnings);
     let pages =
@@ -81,7 +84,6 @@ pub fn render_preview(
     let info = PreviewInfo {
         lang: key.clone(),
         pages: previews.pages,
-        images: previews.images.len(),
         engine: previews.engine.clone(),
         date: previews.date.clone(),
     };

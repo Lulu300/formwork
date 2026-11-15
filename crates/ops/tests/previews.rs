@@ -58,13 +58,12 @@ fn render_and_check(engine: PdfEngine, engine_id: &str) {
     let store = home.store();
     let hash = store.load(CORP).unwrap().hash().unwrap();
 
-    let info = render_preview(&store, CORP, None, engine).unwrap().value;
+    let info = render_preview(&store, CORP, None, Some(engine))
+        .unwrap()
+        .value;
     assert_eq!(info.lang, "en");
     assert_eq!(info.engine, engine_id);
-    assert!(
-        info.pages >= 1 && info.images == info.pages.min(4),
-        "{info:?}"
-    );
+    assert!(info.pages >= 1, "{info:?}");
 
     let package = store.load(CORP).unwrap();
     assert_eq!(
@@ -72,9 +71,10 @@ fn render_and_check(engine: PdfEngine, engine_id: &str) {
         hash,
         "images do not change the hash"
     );
-    assert_eq!(package.previews["en"].images.len(), info.images);
+    let kept = info.pages.min(4);
+    assert_eq!(package.previews["en"].images.len(), kept);
     let files = preview_files(&store, home.root(), CORP, None).unwrap();
-    assert_eq!(files.len(), info.images);
+    assert_eq!(files.len(), kept);
     assert!(files.iter().all(|file| is_png(file)), "{files:?}");
 }
 
@@ -102,7 +102,7 @@ fn a_failed_render_keeps_the_earlier_images() {
     let before = store.load(CORP).unwrap();
 
     // The Typst engine is not available yet: the render fails before any engine runs.
-    let error = render_preview(&store, CORP, None, PdfEngine::Typst).unwrap_err();
+    let error = render_preview(&store, CORP, None, Some(PdfEngine::Typst)).unwrap_err();
     assert!(matches!(error, Error::Unsupported(_)), "{error:?}");
     assert_eq!(store.load(CORP).unwrap(), before);
 }
@@ -112,7 +112,7 @@ fn a_language_the_profile_lacks_is_an_error() {
     let home = Home::new();
     let store = home.store();
     for error in [
-        render_preview(&store, CORP, Some("de"), PdfEngine::Typst).unwrap_err(),
+        render_preview(&store, CORP, Some("de"), None).unwrap_err(),
         preview_files(&store, home.root(), CORP, Some("de")).unwrap_err(),
     ] {
         assert_eq!(

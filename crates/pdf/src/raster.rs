@@ -1,6 +1,6 @@
 //! Images of PDF pages, for profile previews (V3 D11). The pages are drawn with `hayro`,
 //! a PDF renderer in pure Rust, so every OS gives the same images without any program
-//! or library on the user's computer.
+//! or library on the user's computer (PDF-06).
 
 use formwork_core::Error;
 use hayro::hayro_interpret::InterpreterSettings;
@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_pages_become_pngs_of_the_asked_width() {
+    fn pdf_06_the_first_pages_become_pngs_of_the_asked_width() {
         let pages = page_images(&pdf(6), Engine::LibreOffice, 4, 800).unwrap();
         assert_eq!(pages.pages, 6);
         assert_eq!(pages.images.len(), 4);
