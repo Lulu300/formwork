@@ -1011,7 +1011,7 @@ fn month_names(lang: Option<&str>) -> Option<&'static [&'static str; 12]> {
     }
 }
 
-/// Formats an ISO `YYYY-MM-DD` date with `dd`, `MM`, `MMMM`, `yy` and `yyyy`.
+/// Formats an ISO `YYYY-MM-DD` date with `d`, `dd`, `MM`, `MMMM`, `yy` and `yyyy`.
 /// Other characters are copied. `None` when the date is not ISO or the format has an
 /// unsupported letter run.
 fn apply_date_format(iso: &str, format: &str, months: &[&str; 12]) -> Option<String> {
@@ -1032,6 +1032,7 @@ fn apply_date_format(iso: &str, format: &str, months: &[&str; 12]) -> Option<Str
     for part in date_parts(format) {
         match part {
             DatePart::Literal(c) => out.push(c),
+            DatePart::Run('d', 1) => out.push_str(&day.to_string()),
             DatePart::Run('d', 2) => out.push_str(&format!("{day:02}")),
             DatePart::Run('M', 2) => out.push_str(&format!("{month:02}")),
             DatePart::Run('M', 4) => out.push_str(months[month - 1]),
@@ -1055,7 +1056,7 @@ pub fn parse_date(text: &str, format: &str, lang: Option<&str>) -> Option<String
         match part {
             DatePart::Literal(c) if c.is_whitespace() => rest = rest.trim_start(),
             DatePart::Literal(c) => rest = rest.strip_prefix(c)?,
-            DatePart::Run('d', 2) => day = Some(digits(&mut rest, 1, 2)?),
+            DatePart::Run('d', 1 | 2) => day = Some(digits(&mut rest, 1, 2)?),
             DatePart::Run('M', 2) => month = Some(digits(&mut rest, 1, 2)?),
             DatePart::Run('M', 4) => {
                 let (index, len) = months.iter().enumerate().find_map(|(i, name)| {

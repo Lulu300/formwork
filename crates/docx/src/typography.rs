@@ -1,0 +1,783 @@
+//! Typography rules at MD → DOCX (SPEC §7.1, V3 D15; TYP-01…TYP-04).
+//!
+//! The settings and the language defaults live in `formwork_core::typography`; this module
+//! applies them to the body model before it is written, and to field values. The rules
+//! work on the text of one paragraph at a time, across its formatting runs, so a quote
+//! opened in bold closes in plain text. Code, URLs, e-mail addresses, comments and math
+//! are never changed, and the Markdown source is never touched.
+
+use std::cmp::Reverse;
+use std::ops::Range;
+use std::sync::LazyLock;
+
+use formwork_core::front_matter::{format_date, parse_date};
+use formwork_core::typography::{Dates, EmDash, Numbers, Quotes, SpaceBefore, TypographyRules};
+use formwork_core::{Error, Output};
+use regex::Regex;
+
+use crate::model::{Block, Inline};
+use crate::package::{Package, REL_BASE};
+use crate::template::xml::{parse, splice};
+use crate::write::plain_text;
+
+const NBSP: char = '\u{A0}';
+const NNBSP: char = '\u{202F}';
+/// Stands for an inline the rules never change (code, picture, footnote, autolink) in the
+/// text of a paragraph: something that is neither a space nor a letter.
+const OPAQUE: char = '\u{FFFC}';
+/// Characters after which a quote opens or a number may start.
+const OPENERS: &str = "([{«“‘„\"'—–/";
+/// Characters that may follow punctuation, a date or a number.
+const CLOSERS: &str = ")]}»”’“\"'.,…;:!?";
+/// Currency and percent signs next to a number with a decimal point (TYP-03).
+const UNITS: &str = "€$£¥%‰";
+/// Elements of `w:settings` that come before `w:autoHyphenation` (ECMA-376 `CT_Settings`).
+const BEFORE_HYPHENATION: [&str; 39] = [
+    "w:writeProtection",
+    "w:view",
+    "w:zoom",
+    "w:removePersonalInformation",
+    "w:removeDateAndTime",
+    "w:doNotDisplayPageBoundaries",
+    "w:displayBackgroundShape",
+    "w:printPostScriptOverText",
+    "w:printFractionalCharacterWidth",
+    "w:printFormsData",
+    "w:embedTrueTypeFonts",
+    "w:embedSystemFonts",
+    "w:saveSubsetFonts",
+    "w:saveFormsData",
+    "w:mirrorMargins",
+    "w:alignBordersAndEdges",
+    "w:bordersDoNotSurroundHeader",
+    "w:bordersDoNotSurroundFooter",
+    "w:gutterAtTop",
+    "w:hideSpellingErrors",
+    "w:hideGrammaticalErrors",
+    "w:activeWritingStyle",
+    "w:proofState",
+    "w:formsDesign",
+    "w:attachedTemplate",
+    "w:linkStyles",
+    "w:stylePaneFormatFilter",
+    "w:stylePaneSortMethod",
+    "w:documentType",
+    "w:mailMerge",
+    "w:revisionView",
+    "w:trackRevisions",
+    "w:doNotTrackMoves",
+    "w:doNotTrackFormatting",
+    "w:documentProtection",
+    "w:autoFormatOverride",
+    "w:styleLockTheme",
+    "w:styleLockQFSet",
+    "w:defaultTabStop",
+];
+
+/// URLs and e-mail addresses written as plain text: never changed (TYP-01).
+static PROTECTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|www\.|mailto:)\S+|[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+        .expect("valid regex")
+});
+static ISO_DATE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}").expect("valid regex"));
+/// `12 novembre 2026`; the month name is checked by `parse_date`.
+static DAY_MONTH_YEAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d{1,2}[ \u{A0}]+\p{L}+[ \u{A0}]+\d{4}").expect("valid regex"));
+/// `November 12, 2026`.
+static MONTH_DAY_YEAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\p{L}+[ \u{A0}]+\d{1,2},?[ \u{A0}]+\d{4}").expect("valid regex"));
+static NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d+(?:[.,\u{A0}\u{202F}]\d+)*").expect("valid regex"));
+
+/// The typography rules of one conversion, for the variant language `lang`.
+#[derive(Debug, Clone)]
+pub(crate) struct Typographer {
+    rules: TypographyRules,
+    lang: String,
+}
+
+impl Typographer {
+    /// Checks the date format once: a format that cannot be written in `lang` turns the
+    /// dates rule off, with its FMT-07 warning.
+    pub fn new(mut rules: TypographyRules, lang: &str) -> Output<Self> {
+        let mut warnings = Vec::new();
+        if let Dates::Format(format) = &rules.dates {
+            warnings = format_date("2026-11-12", format, Some(lang)).warnings;
+            if !warnings.is_empty() {
+                rules.dates = Dates::Keep;
+            }
+        }
+        Output {
+            value: Self {
+                rules,
+                lang: lang.to_owned(),
+            },
+            warnings,
+        }
+    }
+
+    /// Whether Word's automatic hyphenation is on.
+    pub fn hyphenation(&self) -> bool {
+        self.rules.hyphenation
+    }
+
+    /// The body with the rules applied to its text (TYP-01).
+    pub fn blocks(&self, blocks: &[Block]) -> Vec<Block> {
+        let mut blocks = blocks.to_vec();
+        self.blocks_mut(&mut blocks);
+        blocks
+    }
+
+    /// A field value with the rules applied. `dates_and_numbers` is off for a value that a
+    /// field format already shaped, or a version (TYP-04).
+    pub fn text(&self, text: &str, dates_and_numbers: bool) -> String {
+        let mut inlines = vec![Inline::Text(text.to_owned())];
+        self.paragraph(&mut inlines, dates_and_numbers);
+        plain_text(&inlines)
+    }
+
+    fn blocks_mut(&self, blocks: &mut [Block]) {
+        for block in blocks {
+            match block {
+                Block::Heading { content, .. } | Block::Paragraph(content) => {
+                    self.paragraph(content, true);
+                }
+                Block::List(list) => {
+                    for item in &mut list.items {
+                        self.blocks_mut(&mut item.content);
+                    }
+                }
+                Block::Quote(content) | Block::Alert { content, .. } => self.blocks_mut(content),
+                Block::Table(table) => {
+                    for cell in table.header.iter_mut().chain(table.rows.iter_mut().flatten()) {
+                        self.paragraph(cell, true);
+                    }
+                }
+                // Code, raw HTML, comments, math and markers hold no text to change.
+                _ => {}
+            }
+        }
+    }
+
+    /// Applies the rules to the text of one paragraph, then to its footnotes.
+    fn paragraph(&self, inlines: &mut [Inline], dates_and_numbers: bool) {
+        let mut slots = Vec::new();
+        let mut notes = Vec::new();
+        collect(inlines, &mut slots, &mut notes);
+        let mut line = Line::new(&slots);
+        let rules = &self.rules;
+        if rules.em_dash != EmDash::Keep {
+            line.em_dash(rules.em_dash);
+        }
+        if dates_and_numbers {
+            if let Dates::Format(format) = &rules.dates {
+                line.dates(format, &self.lang);
+            }
+            if rules.numbers != Numbers::Keep {
+                line.numbers(rules.numbers);
+            }
+        }
+        if rules.ellipsis {
+            line.ellipsis();
+        }
+        if rules.quotes != Quotes::Keep {
+            line.quotes(rules.quotes);
+        }
+        if rules.apostrophe {
+            line.apostrophe();
+        }
+        if rules.space_before != SpaceBefore::Keep {
+            line.space_before(rules.space_before);
+        }
+        for (index, slot) in slots.into_iter().enumerate() {
+            if let Slot::Text(text) = slot {
+                *text = line.text_of(index);
+            }
+        }
+        for note in notes {
+            self.blocks_mut(note);
+        }
+    }
+}
+
+/// Sets Word's automatic hyphenation in `settings.xml`: on adds `w:autoHyphenation`, off
+/// removes it (TYP-05). A template without a settings part gets one only to turn it on.
+pub(crate) fn set_hyphenation(package: &mut Package, on: bool) -> Result<(), Error> {
+    let rel_type = format!("{REL_BASE}/settings");
+    let Some(part) = package.main_related(&rel_type)? else {
+        if on {
+            let main = package.main_document()?;
+            let xml = concat!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+                r#"<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+                r#"<w:autoHyphenation/></w:settings>"#,
+            );
+            package.add_part(
+                "word/settings.xml",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+                &main,
+                &rel_type,
+                xml.as_bytes().to_vec(),
+            )?;
+        }
+        return Ok(());
+    };
+    let Some(xml) = package.part_str(&part).map(str::to_owned) else {
+        return Ok(());
+    };
+    let root = parse(&xml)?;
+    let Some(settings) = root.child("w:settings") else {
+        return Ok(());
+    };
+    let current = settings.child("w:autoHyphenation");
+    let edit = match (current, on) {
+        (Some(element), true) => (element.span.clone(), "<w:autoHyphenation/>"),
+        (Some(element), false) => (element.span.clone(), ""),
+        (None, true) => {
+            let at = settings
+                .children
+                .iter()
+                .filter(|child| BEFORE_HYPHENATION.contains(&child.name.as_str()))
+                .map(|child| child.span.end)
+                .last()
+                .unwrap_or(settings.inner.start);
+            (at..at, "<w:autoHyphenation/>")
+        }
+        (None, false) => return Ok(()),
+    };
+    let edited = splice(&xml, vec![(edit.0, edit.1.to_owned())]);
+    package.set_part(&part, edited.into_bytes());
+    Ok(())
+}
+
+/// One inline of a paragraph, as the rules see it.
+enum Slot<'a> {
+    /// Text the rules may change.
+    Text(&'a mut String),
+    /// An inline the rules never change, standing for this character in the paragraph text.
+    Opaque(char),
+}
+
+/// The text inlines of a paragraph in order, through formatting and link text, and the
+/// content of its footnotes.
+fn collect<'a>(
+    inlines: &'a mut [Inline],
+    slots: &mut Vec<Slot<'a>>,
+    notes: &mut Vec<&'a mut Vec<Block>>,
+) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => slots.push(Slot::Text(text)),
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content) => collect(content, slots, notes),
+            Inline::Link { url, content, .. } => {
+                if is_autolink(url, content) {
+                    slots.push(Slot::Opaque(OPAQUE));
+                } else {
+                    collect(content, slots, notes);
+                }
+            }
+            Inline::Footnote(content) => {
+                slots.push(Slot::Opaque(OPAQUE));
+                notes.push(content);
+            }
+            Inline::LineBreak => slots.push(Slot::Opaque('\n')),
+            Inline::Code(_) | Inline::Image { .. } | Inline::Math(_) => {
+                slots.push(Slot::Opaque(OPAQUE));
+            }
+            // Hidden text, invisible to the rules.
+            Inline::Comment(_) => {}
+        }
+    }
+}
+
+/// A link whose text is its URL (`<https://…>`, a bare URL or an e-mail address).
+fn is_autolink(url: &str, content: &[Inline]) -> bool {
+    let text = plain_text(content);
+    text == url || url.strip_prefix("mailto:") == Some(text.as_str())
+}
+
+/// One character of a paragraph.
+#[derive(Debug, Clone, Copy)]
+struct Ch {
+    c: char,
+    /// The text slot it belongs to; `None` for an opaque inline.
+    slot: Option<usize>,
+    /// The rules may change it: not in a URL, an e-mail address or an opaque inline.
+    free: bool,
+}
+
+/// The characters of a paragraph, which the rules edit in place.
+struct Line {
+    chars: Vec<Ch>,
+}
+
+/// A change: these characters become this text.
+type Edit = (Range<usize>, String);
+
+impl Line {
+    fn new(slots: &[Slot]) -> Self {
+        let mut chars = Vec::new();
+        for (index, slot) in slots.iter().enumerate() {
+            match slot {
+                Slot::Text(text) => chars.extend(text.chars().map(|c| Ch {
+                    c,
+                    slot: Some(index),
+                    free: true,
+                })),
+                Slot::Opaque(c) => chars.push(Ch {
+                    c: *c,
+                    slot: None,
+                    free: false,
+                }),
+            }
+        }
+        let mut line = Self { chars };
+        for range in line.matches(&PROTECTED) {
+            for ch in &mut line.chars[range] {
+                ch.free = false;
+            }
+        }
+        line
+    }
+
+    /// The text of one slot after the rules.
+    fn text_of(&self, slot: usize) -> String {
+        self.chars
+            .iter()
+            .filter(|ch| ch.slot == Some(slot))
+            .map(|ch| ch.c)
+            .collect()
+    }
+
+    fn get(&self, index: usize) -> Option<char> {
+        self.chars.get(index).map(|ch| ch.c)
+    }
+
+    /// The character before `index`; `None` at the start.
+    fn before(&self, index: usize) -> Option<char> {
+        index.checked_sub(1).and_then(|i| self.get(i))
+    }
+
+    fn is_free(&self, index: usize) -> bool {
+        self.chars.get(index).is_some_and(|ch| ch.free)
+    }
+
+    /// Whether the rules may change every character of `range`, all in one text slot.
+    fn editable(&self, range: Range<usize>) -> bool {
+        let slot = self.chars.get(range.start).and_then(|ch| ch.slot);
+        self.chars[range]
+            .iter()
+            .all(|ch| ch.free && ch.slot == slot)
+    }
+
+    /// The start of the run of spaces that ends at `end`.
+    fn spaces_before(&self, end: usize) -> usize {
+        let mut start = end;
+        while start > 0 && self.is_free(start - 1) && is_space(self.chars[start - 1].c) {
+            start -= 1;
+        }
+        start
+    }
+
+    /// The end of the run of spaces that starts at `start`.
+    fn spaces_after(&self, start: usize) -> usize {
+        let mut end = start;
+        while self.is_free(end) && is_space(self.chars[end].c) {
+            end += 1;
+        }
+        end
+    }
+
+    /// The character ranges of the matches of `re` in the paragraph text.
+    fn matches(&self, re: &Regex) -> Vec<Range<usize>> {
+        let mut text = String::new();
+        let mut starts = Vec::with_capacity(self.chars.len());
+        for ch in &self.chars {
+            starts.push(text.len());
+            text.push(ch.c);
+        }
+        let index = |byte: usize| starts.partition_point(|&start| start < byte);
+        re.find_iter(&text)
+            .map(|m| index(m.start())..index(m.end()))
+            .collect()
+    }
+
+    /// Applies non-overlapping edits. New characters join the slot of the characters they
+    /// replace; an insertion joins the slot of its neighbour, else it is dropped.
+    fn apply(&mut self, mut edits: Vec<Edit>) {
+        edits.sort_by_key(|(range, _)| Reverse(range.start));
+        let mut limit = usize::MAX;
+        for (range, text) in edits {
+            if range.end > limit {
+                continue;
+            }
+            let neighbour = if range.is_empty() {
+                [Some(range.start), range.start.checked_sub(1)]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|i| self.chars.get(i).and_then(|ch| ch.slot))
+            } else {
+                self.chars[range.start].slot
+            };
+            let Some(slot) = neighbour else {
+                continue;
+            };
+            limit = range.start;
+            let new = text.chars().map(|c| Ch {
+                c,
+                slot: Some(slot),
+                free: true,
+            });
+            self.chars.splice(range, new);
+        }
+    }
+
+    /// Rewrites each match of `re` that stands alone (TYP-03) and that `rewrite` reads.
+    fn rewrite_matches(&mut self, re: &Regex, rewrite: impl Fn(&str, &Line, Range<usize>) -> Option<String>) {
+        let edits = self
+            .matches(re)
+            .into_iter()
+            .filter(|range| self.editable(range.clone()) && self.stands_alone(range.clone()))
+            .filter_map(|range| {
+                let text: String = self.chars[range.clone()].iter().map(|ch| ch.c).collect();
+                let new = rewrite(&text, self, range.clone())?;
+                (new != text).then_some((range, new))
+            })
+            .collect();
+        self.apply(edits);
+    }
+
+    /// Whether a date or number at `range` is not glued to a word, a code or another
+    /// number: it follows a space or an opening sign, and is followed by a space or
+    /// punctuation that ends it.
+    fn stands_alone(&self, range: Range<usize>) -> bool {
+        let before = self.before(range.start);
+        let after = self.get(range.end);
+        let next = self.get(range.end + 1);
+        let before_ok = match before {
+            None => true,
+            Some(c) if is_space(c) => {
+                // `1 234,56` with a plain space may be one number: left as is.
+                !(c == ' ' && self.before(range.start - 1).is_some_and(|c| c.is_ascii_digit()))
+            }
+            Some(c) => "([{«“‘„\"'".contains(c) || UNITS.contains(c),
+        };
+        let after_ok = match after {
+            None => true,
+            Some(c) if is_space(c) => true,
+            Some('.' | ',' | ':' | ';') => next.is_none_or(|c| !c.is_alphanumeric()),
+            Some(c) => CLOSERS.contains(c) || UNITS.contains(c),
+        };
+        before_ok && after_ok
+    }
+
+    /// An em dash between two words, with a space on each side, becomes the chosen
+    /// punctuation; other dashes stay (TYP-02).
+    fn em_dash(&mut self, choice: EmDash) {
+        let dashes: Vec<(usize, usize, usize)> = (0..self.chars.len())
+            .filter(|&i| self.chars[i].c == '—' && self.is_free(i))
+            .filter_map(|i| {
+                let (start, end) = (self.spaces_before(i), self.spaces_after(i + 1));
+                let between_words = start < i
+                    && end > i + 1
+                    && start > 0
+                    && self.get(end).is_some_and(|c| !c.is_whitespace())
+                    && self.before(start).is_some_and(|c| !c.is_whitespace());
+                between_words.then_some((start, i, end))
+            })
+            .collect();
+        let mark = |mark: &str| mark.to_owned();
+        let mut edits: Vec<Edit> = Vec::new();
+        match choice {
+            EmDash::Keep => {}
+            EmDash::Semicolon | EmDash::Comma | EmDash::Colon => {
+                let mark = match choice {
+                    EmDash::Semicolon => ";",
+                    EmDash::Comma => ",",
+                    _ => ":",
+                };
+                edits.extend(dashes.iter().map(|&(start, i, _)| (start..i + 1, mark.to_owned())));
+            }
+            EmDash::EnDash => {
+                edits.extend(dashes.iter().map(|&(_, i, _)| (i..i + 1, mark("–"))));
+            }
+            EmDash::Parentheses => {
+                for pair in dashes.chunks(2) {
+                    let (_, open, open_end) = pair[0];
+                    match pair.get(1) {
+                        Some(&(close_start, close, _)) => {
+                            edits.push((close_start..close + 1, mark(")")));
+                        }
+                        // A lone dash: its remark ends with the sentence.
+                        None => match self.sentence_end(open_end) {
+                            Some(at) => edits.push((at..at, mark(")"))),
+                            None => continue,
+                        },
+                    }
+                    edits.push((open..open_end, mark("(")));
+                }
+            }
+        }
+        self.apply(edits);
+    }
+
+    /// Where the sentence that goes on at `from` ends: before its final `.`, `!`, `?` or
+    /// `…`, else at the end of the paragraph when it ends in text.
+    fn sentence_end(&self, from: usize) -> Option<usize> {
+        let end = (from..self.chars.len()).find(|&i| {
+            self.is_free(i)
+                && ".!?…".contains(self.chars[i].c)
+                && self.get(i + 1).is_none_or(char::is_whitespace)
+        });
+        end.or_else(|| {
+            let last = self.chars.len().checked_sub(1)?;
+            self.is_free(last).then_some(self.chars.len())
+        })
+    }
+
+    /// ISO dates and dates with a month name of `lang` take `format` (TYP-03).
+    fn dates(&mut self, format: &str, lang: &str) {
+        let write = |iso: Option<String>| Some(format_date(&iso?, format, Some(lang)).value);
+        self.rewrite_matches(&ISO_DATE, |text, _, _| {
+            write(parse_date(text, "yyyy-MM-dd", Some(lang)))
+        });
+        self.rewrite_matches(&DAY_MONTH_YEAR, |text, _, _| {
+            write(parse_date(text, "dd MMMM yyyy", Some(lang)))
+        });
+        self.rewrite_matches(&MONTH_DAY_YEAR, |text, _, _| {
+            let text = text.replace(',', "");
+            write(parse_date(&text, "MMMM dd yyyy", Some(lang)))
+        });
+    }
+
+    /// Numbers whose form leaves no doubt take the chosen separators (TYP-03).
+    fn numbers(&mut self, style: Numbers) {
+        self.rewrite_matches(&NUMBER, |text, line, range| {
+            let (integer, decimals) = read_number(text, line.next_to_unit(range))?;
+            Some(write_number(&integer, decimals.as_deref(), style))
+        });
+    }
+
+    /// Whether a currency or percent sign sits next to `range`, a space apart at most.
+    fn next_to_unit(&self, range: Range<usize>) -> bool {
+        let is_unit = |i: Option<usize>| i.and_then(|i| self.get(i)).is_some_and(|c| UNITS.contains(c));
+        let after = if self.get(range.end).is_some_and(is_space) {
+            range.end + 1
+        } else {
+            range.end
+        };
+        let before = match range.start.checked_sub(1) {
+            Some(i) if self.get(i).is_some_and(is_space) => i.checked_sub(1),
+            other => other,
+        };
+        is_unit(Some(after)) || is_unit(before)
+    }
+
+    /// `...` becomes `…`; longer runs of dots stay.
+    fn ellipsis(&mut self) {
+        let edits = (0..self.chars.len().saturating_sub(2))
+            .filter(|&i| {
+                (i..i + 3).all(|k| self.get(k) == Some('.'))
+                    && self.editable(i..i + 3)
+                    && self.before(i) != Some('.')
+                    && self.get(i + 3) != Some('.')
+            })
+            .map(|i| (i..i + 3, "…".to_owned()))
+            .collect();
+        self.apply(edits);
+    }
+
+    /// Straight quotes become the chosen pair; a quote without its pair stays. French
+    /// guillemets get a thin no-break space inside.
+    fn quotes(&mut self, style: Quotes) {
+        let (open, close) = match style {
+            Quotes::French => (format!("«{NNBSP}"), format!("{NNBSP}»")),
+            Quotes::English => ("“".to_owned(), "”".to_owned()),
+            Quotes::German => ("„".to_owned(), "“".to_owned()),
+            Quotes::Keep => return,
+        };
+        let mut edits = Vec::new();
+        for (open_at, close_at) in self.quote_pairs('"') {
+            edits.push((open_at..self.spaces_after(open_at + 1), open.clone()));
+            edits.push((self.spaces_before(close_at)..close_at + 1, close.clone()));
+        }
+        if style == Quotes::English {
+            for (open_at, close_at) in self.quote_pairs('\'') {
+                edits.push((open_at..open_at + 1, "‘".to_owned()));
+                edits.push((close_at..close_at + 1, "’".to_owned()));
+            }
+        }
+        if style == Quotes::French {
+            for i in 0..self.chars.len() {
+                match self.chars[i].c {
+                    '«' if self.is_free(i) => edits.push((i..self.spaces_after(i + 1), open.clone())),
+                    '»' if self.is_free(i) => {
+                        edits.push((self.spaces_before(i)..i + 1, close.clone()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        edits.retain(|(range, text)| {
+            let old: String = self.chars[range.clone()].iter().map(|ch| ch.c).collect();
+            old != *text
+        });
+        self.apply(edits);
+    }
+
+    /// The positions of the quotes `mark` that pair up: one opens after a space or an
+    /// opening sign, the next closes it. A single quote between two letters is an
+    /// apostrophe, never a quote.
+    fn quote_pairs(&self, mark: char) -> Vec<(usize, usize)> {
+        let mut pairs = Vec::new();
+        let mut open: Option<usize> = None;
+        for i in 0..self.chars.len() {
+            if self.chars[i].c != mark || !self.is_free(i) {
+                continue;
+            }
+            let before = self.before(i);
+            let after = self.get(i + 1);
+            if mark == '\'' && before.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric) {
+                continue;
+            }
+            match open {
+                Some(start) => {
+                    pairs.push((start, i));
+                    open = None;
+                }
+                None if before.is_none_or(|c| c.is_whitespace() || OPENERS.contains(c))
+                    && (mark == '"' || after.is_some_and(|c| !c.is_whitespace())) =>
+                {
+                    open = Some(i);
+                }
+                None => {}
+            }
+        }
+        pairs
+    }
+
+    /// A straight apostrophe after a letter becomes `’`.
+    fn apostrophe(&mut self) {
+        let edits = (0..self.chars.len())
+            .filter(|&i| {
+                self.chars[i].c == '\''
+                    && self.is_free(i)
+                    && self.before(i).is_some_and(char::is_alphabetic)
+            })
+            .map(|i| (i..i + 1, "’".to_owned()))
+            .collect();
+        self.apply(edits);
+    }
+
+    /// The space before `; : ! ?` used as punctuation: after a word, and followed by a
+    /// space, the end or closing punctuation. Times, ratios and `a:b` forms stay (TYP-01).
+    fn space_before(&mut self, choice: SpaceBefore) {
+        const MARKS: &str = ";:!?";
+        let mut edits = Vec::new();
+        let mut i = 0;
+        while i < self.chars.len() {
+            if !(self.is_free(i) && MARKS.contains(self.chars[i].c)) {
+                i += 1;
+                continue;
+            }
+            let mark = self.chars[i].c;
+            let mut end = i + 1;
+            while self.is_free(end) && MARKS.contains(self.chars[end].c) {
+                end += 1;
+            }
+            let start = self.spaces_before(i);
+            let before = self.before(start);
+            let after = self.get(end);
+            let next_word = self.get(self.spaces_after(end));
+            let punctuation = before.is_some_and(|c| !c.is_whitespace() && !OPENERS.contains(c))
+                && after.is_none_or(|c| c.is_whitespace() || CLOSERS.contains(c));
+            let ratio = mark == ':'
+                && before.is_some_and(|c| c.is_ascii_digit())
+                && next_word.is_some_and(|c| c.is_ascii_digit());
+            if punctuation && !ratio {
+                let space = match (choice, mark) {
+                    (SpaceBefore::Thin, ':') | (SpaceBefore::Nbsp, _) => NBSP.to_string(),
+                    (SpaceBefore::Thin, _) => NNBSP.to_string(),
+                    _ => String::new(),
+                };
+                let old: String = self.chars[start..i].iter().map(|ch| ch.c).collect();
+                if old != space {
+                    edits.push((start..i, space));
+                }
+            }
+            i = end;
+        }
+        self.apply(edits);
+    }
+}
+
+/// Spaces the rules may add or remove: plain, no-break and thin no-break.
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | NBSP | NNBSP)
+}
+
+/// The digits of a number written with separators whose role leaves no doubt, and of its
+/// decimals (TYP-03). `None` for an integer without separators (a year, a code), a
+/// version or section number, an IP address, and `1,234` or `1.234`. A single decimal
+/// point counts only next to a currency or percent sign (`unit`).
+fn read_number(text: &str, unit: bool) -> Option<(String, Option<String>)> {
+    let groups: Vec<&str> = text.split(['.', ',', NBSP, NNBSP]).collect();
+    let marks: Vec<char> = text.chars().filter(|c| !c.is_ascii_digit()).collect();
+    let (&last, others) = marks.split_last()?;
+    let decimal = matches!(last, '.' | ',') && !others.contains(&last);
+    if decimal && others.is_empty() {
+        // One `.` or `,`: a decimal mark, unless it may group thousands or mark a version.
+        if groups[1].len() == 3 || (last == '.' && !unit) {
+            return None;
+        }
+    }
+    let (thousands, integer) = if decimal {
+        (others, &groups[..groups.len() - 1])
+    } else {
+        (marks.as_slice(), groups.as_slice())
+    };
+    let kind = |c: char| if is_space(c) { ' ' } else { c };
+    let same_kind = thousands.iter().all(|&c| kind(c) == kind(thousands[0]));
+    // Dots alone (`1.234.567`) may be a version or an address; with a decimal comma they group.
+    let dots_alone = thousands.first() == Some(&'.') && !decimal;
+    let grouped = thousands.is_empty()
+        || (same_kind
+            && !dots_alone
+            && integer[0].len() <= 3
+            && integer[1..].iter().all(|group| group.len() == 3));
+    if !grouped {
+        return None;
+    }
+    Some((integer.concat(), decimal.then(|| groups[groups.len() - 1].to_owned())))
+}
+
+/// A number in the chosen style: thousands grouped by three, then the decimals.
+fn write_number(integer: &str, decimals: Option<&str>, style: Numbers) -> String {
+    let (group, point) = match style {
+        Numbers::French => (Some(NNBSP), ','),
+        Numbers::German => (Some('.'), ','),
+        Numbers::English => (Some(','), '.'),
+        Numbers::Plain | Numbers::Keep => (None, ','),
+    };
+    let mut out = String::new();
+    for (i, digit) in integer.chars().enumerate() {
+        if i > 0 && (integer.len() - i) % 3 == 0 {
+            out.extend(group);
+        }
+        out.push(digit);
+    }
+    if let Some(decimals) = decimals {
+        out.push(point);
+        out.push_str(decimals);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;
