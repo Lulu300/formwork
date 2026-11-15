@@ -444,9 +444,9 @@ All paths are local and must be absolute: a relative path is a tool error asking
 |---|---|
 | **Convert** | Drop a `.md` or `.docx` → pick profile → metadata form (prefilled, missing required fields highlighted) → pick outputs (DOCX, PDF, MD) → convert → warnings panel |
 | **Profiles** | List · new from blank template · new from company template (inspect → mapping screen) · open template in Word · import / export |
-| **Settings** | Default profile · PDF engine · default output folder · UI language (EN, FR) |
+| **Settings** | Theme · interface size · default profile · PDF engine · default output folder · UI language (EN, FR) |
 
-Light and dark themes follow the OS. The UI is in English and French and follows the OS language, else English.
+The look is described under "V3 look" below. The UI is in English and French and follows the OS language, else English.
 
 **V1** ships the Convert screen and profile import:
 - **File.** Drop a `.md` or `.docx` on the window, or pick it with a dialog. Other files are refused with a message.
@@ -468,6 +468,16 @@ Light and dark themes follow the OS. The UI is in English and French and follows
   - default output folder: next to the input, or a chosen folder where the outputs keep the names (and warnings) of §12; a path picked with the save dialog still wins;
   - UI language: system, English or French.
 - **French engine messages.** Each warning and engine error has a message per language, chosen by its ID, with the same values filled in. The app shows them in the UI language, with the ID. The CLI and MCP stay in English.
+
+**V3 look** (the "Mosaïque" design, `docs/work/V3.md` D24, D25):
+- **Themes.** Automatic, Light, Dark and OLED. Automatic follows the OS and uses the dark theme chosen in "Dark theme in automatic mode" (Dark or OLED). The native window, its title bar and the logo follow the app theme. Pictures of documents stay white paper in every theme, slightly dimmed in the dark ones.
+- **Fonts.** Avenir Next on macOS when present, else Nunito Sans; IBM Plex Mono for paths, keys and extensions. Nunito Sans and IBM Plex Mono ship with the app (WOFF2, SIL OFL 1.1, licence in `OFL.txt`). Nothing is loaded from the Internet.
+- **Window.** About 1200 × 680 at first, at least 900 × 600. On macOS the window buttons sit in the app's top bar, which moves the window; Windows and Linux keep the native title bar. The window shows once its theme and interface size are applied.
+- **Interface size.** Small 90 %, Normal 100 %, Large 110 % and Very large 120 %, through the webview zoom. `⌘+`, `⌘−` and `⌘0` (Ctrl on Windows and Linux) change it, and on macOS the View menu too. It is saved with the other settings.
+- **Layout.** Cards on a stage background. The layout adapts to the width of the window at 1100, 1440, 1800 and 2400 points (container queries); the text never grows with the window.
+- **Dialogs and messages.** Confirmations and windows are drawn by the app, not the OS; messages (toasts) show one at a time at the bottom right. Lists are custom drop-downs, usable with the keyboard and screen readers.
+- **Settings file.** `theme` (`auto`, `light`, `dark`, `oled`), `dark_variant` (`dark`, `oled`) and `ui_scale` (90, 100, 110, 120) join `settings.json`; a file written by 2.0 gets their defaults (`auto`, `dark`, 100).
+- **Local images.** The window may show images from the Formwork folder only (asset protocol); the content security policy allows nothing wider.
 
 ## 15. Quality
 

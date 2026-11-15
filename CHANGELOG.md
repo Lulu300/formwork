@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The app has a new look: Automatic, Light, Dark and OLED themes, bundled Nunito Sans and IBM Plex Mono fonts, a 1200 × 680 window with the macOS window buttons in the top bar, an interface size from 90 to 120 % (⌘+ / ⌘− / ⌘0), and in-app confirmations and messages.
+
 ## [2.0.0] - 2026-11-12
 
 ### Added
