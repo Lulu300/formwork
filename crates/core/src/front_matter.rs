@@ -1322,7 +1322,7 @@ fn parse_with(text: &str, format: &str, names: &DateNames) -> Option<String> {
 
 /// The weekday of a date, Monday = 0; `None` when the date does not exist.
 fn weekday(year: u32, month: u32, day: u32) -> Option<usize> {
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
     let days_in_month = match month {
         2 if leap => 29,
         2 => 28,

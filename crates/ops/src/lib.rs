@@ -8,11 +8,16 @@
 mod convert;
 mod document;
 mod files;
+mod naming;
 mod profiles;
+mod summary;
 
 use serde::{Deserialize, Serialize};
 
-pub use convert::{ConvertRequest, Converted, convert, document_profile, output_paths};
+pub use convert::{
+    ConvertRequest, Converted, OnExisting, PdfError, convert, document_profile, export_pdf,
+    output_paths,
+};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
 pub use formwork_core::message::{self, Language};
@@ -22,10 +27,14 @@ pub use formwork_core::warning::Location;
 pub use formwork_core::{
     Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
 };
+pub use naming::output_name_preview;
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
     export_template, import_profile, inspect_template, list_profiles, new_blank_profile,
     new_profile, profile_name, remove_profile, save_profile, set_profiles_dir, update_profile,
+};
+pub use summary::{
+    DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
 
 /// A document format Formwork converts to or from.

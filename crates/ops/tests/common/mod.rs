@@ -210,6 +210,15 @@ pub fn plain_docx() -> Vec<u8> {
     docx::minimal_docx("<w:p><w:r><w:t>Plain text.</w:t></w:r></w:p>")
 }
 
+/// A plain Word file with one paragraph per text.
+pub fn docx_with_text(paragraphs: &[&str]) -> Vec<u8> {
+    let body: String = paragraphs
+        .iter()
+        .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+        .collect();
+    docx::minimal_docx(&body)
+}
+
 /// A Word file with one tracked insertion, so that its conversion gives a review file.
 pub fn reviewed_docx() -> Vec<u8> {
     docx::minimal_docx(
