@@ -263,3 +263,75 @@ fn the_built_in_default_is_format_2_in_english() {
     assert_eq!(built_in.family.variants.len(), 1);
     assert_eq!(template_lang(&built_in.templates["template.docx"]), "en");
 }
+
+/// Previews of `pages` pages with fake images, as `engine` made them.
+fn previews(pages: usize, engine: &str) -> Previews {
+    Previews {
+        pages,
+        engine: engine.into(),
+        date: "2026-11-16T10:00:00".into(),
+        images: (1..=pages.min(4))
+            .map(|n| format!("png {n}").into_bytes())
+            .collect(),
+    }
+}
+
+#[test]
+fn previews_round_trip_and_do_not_change_the_hash() {
+    let mut package = family_package();
+    let hash = package.hash().unwrap();
+    package.previews.insert("fr".into(), previews(6, "word"));
+    package
+        .previews
+        .insert("en".into(), previews(2, "libreoffice"));
+    assert_eq!(package.hash().unwrap(), hash);
+
+    let bytes = package.to_bytes().unwrap();
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let names: BTreeSet<String> = zip
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    for name in [
+        "previews/fr/previews.yaml",
+        "previews/fr/1.png",
+        "previews/fr/4.png",
+        "previews/en/2.png",
+    ] {
+        assert!(names.contains(name), "{name} missing from {names:?}");
+    }
+    assert!(!names.contains("previews/fr/5.png"));
+    let mut record = String::new();
+    zip.by_name("previews/fr/previews.yaml")
+        .unwrap()
+        .read_to_string(&mut record)
+        .unwrap();
+    assert!(
+        record.contains("pages: 6") && record.contains("engine: word"),
+        "{record}"
+    );
+
+    let read = FamilyPackage::from_bytes(&bytes).unwrap();
+    assert_eq!(read, package);
+    assert_eq!(read.hash().unwrap(), hash);
+}
+
+#[test]
+fn previews_of_a_variant_the_family_lacks_are_not_written() {
+    let mut package = family_package();
+    package.previews.insert("de".into(), previews(1, "word"));
+    let read = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert!(read.previews.is_empty());
+}
+
+#[test]
+fn a_broken_preview_record_is_a_package_error() {
+    let zip = zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+        ("previews/fr/previews.yaml", b"pages: many"),
+    ]);
+    let error = FamilyPackage::from_bytes(&zip).unwrap_err().to_string();
+    assert!(error.contains("previews/fr/previews.yaml"), "{error}");
+}
