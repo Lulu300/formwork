@@ -52,8 +52,8 @@ Current phase: **11 — ready**. V3 plan in `docs/work/V3.md` (new app design, p
 | WP-31 | done | merged | Verifier PASS round 1: version 2.0.0; README (V2, three installers, Windows Word PDF not verified), GUIDE "Desktop app" section, RELEASE.md for four files plus `.sha256`, CHANGELOG `[2.0.0] - unreleased`. Validation: CI green on three OSes (ci.yml 1958 and 1961, windows.yml 1959, linux.yml 1960) with the three package jobs and their install checks (macOS checks the pkg without installing); samples-check 0 failed; perf 0.20 s / 0.11 s; app idle footprint 91.4 MB; CLI round trip of each V2 feature. Package artifacts 2185 (macOS), 2189 (Windows), 2181 (Linux), expire 2026-11-26 |
 | FIX-8 | done | merged | Verifier PASS round 1: Word for Mac works in `word-export` itself (fixed names, emptied before and after each export), so the "Grant File Access" answer is kept; LibreOffice and Word on Windows keep random temp folders. CI: Linux 1969. Word check on the Mac by the coordinator after the merge |
 | FIX-9 | done | merged | Verifier PASS round 2 (after a fix for a table after a quote; a misplaced doc comment fixed by the coordinator): an empty paragraph goes between two tables in a row, outside quote bookmarks; fixture TBL-10, PITFALLS TBL-10. CI: Linux 1972. Note: no paragraph after a table that ends the body (Word adds it; left as is) |
-| WP-32 | ready | — | Profile format 2, phase 11 |
-| WP-33 | ready | — | App foundation, phase 11 |
+| WP-32 | review | wp/32-profile-format-2 | Profile format 2, phase 11. Implementer done (4502d2b, Linux CI 317 green); verifier round 1 running |
+| WP-33 | review | wp/33-app-foundation | App foundation, phase 11. Implementer done (9c6dab7, Linux CI 318 green; `protocol-asset` feature approved); verifier round 1 running |
 | WP-34 | todo | — | Profile operations, phase 12 |
 | WP-35 | todo | — | Values, formats, outputs, phase 12 |
 | WP-36 | todo | — | Previews, phase 12 |
