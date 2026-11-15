@@ -193,6 +193,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | PRF-01 | — | A corrupt or unreadable file in the profile store. | Skip it + warning. The other profiles stay available. A package whose file name differs from its `id` is a corrupt entry too: `load` finds files by id, so `list` skips it. |
 | PRF-02 | → | The profile's `output_name` uses a key with no value in the document (e.g. `{version}` without a version). | Name the output after the input file + warning. |
 | PRF-03 | ⇄ | The language asked for (`--lang`, MCP `lang`, or the document's language for a family with several variants) has no variant in the profile family. | Use the family's `default_lang` variant + warning naming both languages. A family with one variant has no choice to make: the document's language alone does not warn. |
+| PRF-04 | — | The default variant of a family is removed. | The first remaining variant becomes the default + warning naming both languages. The last variant cannot be removed. |
 
 ## TPL · Templates
 
@@ -219,6 +220,7 @@ Found in a real company template (`samples/`).
 | TPL-17 | → | Field and version rows have an `exact` height: a value on two lines touches the border. | Rows where Formwork writes a field value or a version row change from `exact` to `atLeast`, same value. Other rows keep their height. |
 | TPL-18 | ⇄ | `after-toc` removes the template page break after the TOC with the sample content: the first heading shares the TOC page. | Option `page_break_after_toc` (default on): a page break starts the body when it comes right after the template TOC (only empty paragraphs between), and follows a body TOC. None is added when a page break, a section break or the style of the first body paragraph (`w:pageBreakBefore`) already starts a new page. ← That break is not read back as `<!-- pagebreak -->`. A break before a paragraph whose style starts a new page is, since Formwork never adds it. |
 | TPL-19 | → | A content control is bound to data (`w:dataBinding`: SharePoint column, custom XML part). Word shows the bound node, so a value written only into the control is replaced by the old node text on open. | Keep the binding and write the value into the bound node of its custom XML part (or the core properties) as well. Paths are absolute element paths with an optional position; nodes match by local name. When the store or node is not found, the binding is removed, with a warning. |
+| TPL-20 | — | A variant gets a new template that lacks the place a field targets (a control, property, checkbox group or text gone). | The field becomes `disabled` and keeps its target + warning, so nothing is written to a wrong place and the mapping can be fixed. A `text:…#n` whose occurrence moved is found again by its surrounding text, as WRD-11 reads values back. |
 
 ## HTM · Raw HTML
 

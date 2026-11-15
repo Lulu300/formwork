@@ -8,6 +8,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use chrono::Utc;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -504,9 +505,19 @@ impl ProfileStore {
         }
     }
 
-    /// Installs or replaces a profile, in format 2. The package goes to a temporary file in
+    /// Installs or replaces a profile, in format 2, stamped with the time of the save
+    /// (`modified`, UTC). Returns the saved family. The package goes to a temporary file in
     /// the same folder, renamed over the old one, so a reader never sees half a package.
-    pub fn save(&self, package: &FamilyPackage) -> Result<(), Error> {
+    pub fn save(&self, package: &FamilyPackage) -> Result<ProfileFamily, Error> {
+        let mut stamped = package.clone();
+        stamped.family.modified = Some(Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        self.install(&stamped)?;
+        Ok(stamped.family)
+    }
+
+    /// Installs or replaces a profile as it is, keeping its `modified`, e.g. one imported
+    /// from a file. Atomic, as [`ProfileStore::save`].
+    pub fn install(&self, package: &FamilyPackage) -> Result<(), Error> {
         let path = self.path_of(&package.family.id)?;
         home::write_atomic(&path, &package.to_bytes()?)
     }
@@ -843,9 +854,34 @@ options:
 
         let mut changed = package("a-profile");
         changed.family.name = "Renamed".into();
-        store.save(&changed).unwrap();
-        assert_eq!(store.load("a-profile").unwrap(), changed);
+        let saved = store.save(&changed).unwrap();
+        let loaded = store.load("a-profile").unwrap();
+        assert_eq!(loaded.family, saved);
+        assert_eq!(loaded.templates, changed.templates);
         assert_eq!(ids(&store).len(), 3);
+    }
+
+    #[test]
+    fn save_stamps_modified_and_install_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        let mut corp = package("corp");
+        assert_eq!(corp.family.modified, None);
+        let saved = store.save(&corp).unwrap();
+        let stamp = saved.modified.clone().unwrap();
+        assert!(
+            stamp.len() == 20 && stamp.ends_with('Z') && stamp.as_bytes()[10] == b'T',
+            "{stamp}"
+        );
+        assert_eq!(store.load("corp").unwrap().family.modified, Some(stamp));
+        // The stamp is not content: the hash stays.
+        assert_eq!(
+            store.load("corp").unwrap().hash().unwrap(),
+            corp.hash().unwrap()
+        );
+        corp.family.modified = Some("2020-01-02T03:04:05Z".into());
+        store.install(&corp).unwrap();
+        assert_eq!(store.load("corp").unwrap(), corp);
     }
 
     #[test]
@@ -938,7 +974,7 @@ options:
 
         let mut installed = package("default");
         installed.family.name = "Company".into();
-        store.save(&installed).unwrap();
+        store.install(&installed).unwrap();
         let listed = store.list().unwrap().value;
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "Company");
