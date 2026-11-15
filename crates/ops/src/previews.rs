@@ -42,9 +42,9 @@ pub struct PreviewInfo {
 /// The variant is `lang`, else the default one; a language the family lacks is an error.
 /// A sample document made from the variant ([`sample_markdown`]) is exported to PDF by
 /// `engine`, else the variant's `pdf_engine` option, else `auto`, as a conversion would
-/// (same engines, locks, time limit and Word folder), and
-/// its first [`PREVIEW_PAGES`] pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The
-/// work files are removed. The profile hash does not change.
+/// (same engines, locks, time limit and Word folder), and its first [`PREVIEW_PAGES`]
+/// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed. The
+/// profile hash does not change.
 ///
 /// A failure changes nothing: the package keeps its earlier images, if any, and the
 /// error is the engine's. A retry is a new call. Rendering the built-in `default`
@@ -123,11 +123,7 @@ pub fn preview_files(
     remove_entries(&profile_dir, |name| {
         !package.family.variants.contains_key(name)
     })?;
-    let images = package
-        .previews
-        .get(&lang)
-        .map(|previews| previews.images.as_slice())
-        .unwrap_or_default();
+    let images = stored_images(&package, &lang);
     let variant_dir = profile_dir.join(&lang);
     if images.is_empty() {
         remove_entries(&variant_dir, |_| true)?;
@@ -160,11 +156,7 @@ pub fn export_previews(
 ) -> Result<Vec<PathBuf>, Error> {
     let package = store.load(id)?;
     let lang = variant_key(&package.family, lang)?;
-    let images = package
-        .previews
-        .get(&lang)
-        .map(|previews| previews.images.as_slice())
-        .unwrap_or_default();
+    let images = stored_images(&package, &lang);
     let paths: Vec<PathBuf> = (1..=images.len())
         .map(|n| folder.join(format!("{id}-{lang}-{n}.png")))
         .collect();
@@ -334,6 +326,15 @@ impl Words {
             first.to_uppercase().chain(chars).collect()
         })
     }
+}
+
+/// The stored preview images of variant `lang` of `package`; none without previews.
+fn stored_images<'a>(package: &'a FamilyPackage, lang: &str) -> &'a [Vec<u8>] {
+    package
+        .previews
+        .get(lang)
+        .map(|previews| previews.images.as_slice())
+        .unwrap_or_default()
 }
 
 /// The name of the cache folder of the images of variant `lang`: a digest of the profile
