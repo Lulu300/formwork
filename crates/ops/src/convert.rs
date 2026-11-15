@@ -324,7 +324,6 @@ impl Plan {
 }
 
 /// The files a conversion may write.
-#[derive(Clone)]
 struct Paths {
     document: Option<PathBuf>,
     pdf: Option<PathBuf>,
