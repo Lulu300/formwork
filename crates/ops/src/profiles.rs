@@ -214,7 +214,7 @@ pub fn save_mapping(
         }
         Mapping::Family(family) => {
             let installed = &package.family;
-            let mut variants = family.variants.clone();
+            let mut variants = family.variants;
             for (key, variant) in &mut variants {
                 let kept = installed.variants.get(key).ok_or_else(|| {
                     Error::Profile(format!(
@@ -225,7 +225,6 @@ pub fn save_mapping(
             }
             let edited = ProfileFamily {
                 id: id.to_owned(),
-                modified: installed.modified.clone(),
                 variants,
                 ..family
             };
