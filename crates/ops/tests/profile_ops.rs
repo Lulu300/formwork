@@ -259,18 +259,22 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.variants["en"], before.family.variants["en"]);
 
-    // A whole family: a variant left out is removed.
+    // A whole family: a variant left out stays as installed, with its template.
+    let english = saved.variants["en"].clone();
     let mut family = saved.clone();
     family.variants.shift_remove("en");
     family.default_lang = "fr".into();
     family.variants["fr"].template = "ignored.docx".into();
+    family.variants["fr"].fields.clear();
     let saved = save_mapping(&store, CORP, Mapping::Family(family.clone()), None).unwrap();
-    assert_eq!(keys(&saved), ["fr"]);
+    assert_eq!(keys(&saved), ["en", "fr"]);
+    assert_eq!(saved.default_lang, "fr");
+    assert_eq!(saved.variants["en"], english);
+    assert!(saved.variants["fr"].fields.is_empty());
     assert_eq!(saved.variants["fr"].template, "templates/fr.docx");
-    assert_eq!(
-        store.load(CORP).unwrap().templates["templates/fr.docx"],
-        template()
-    );
+    let package = store.load(CORP).unwrap();
+    assert_eq!(package.templates["templates/fr.docx"], template());
+    assert!(package.templates.contains_key(&english.template));
 
     let mut unknown = family;
     unknown
@@ -407,4 +411,11 @@ fn remove_all_profiles_keeps_the_built_in_default() {
     assert_eq!(ids, ["default"]);
     assert!(!store.is_installed("default").unwrap());
     assert!(remove_all_profiles(&store).unwrap().is_empty());
+    // With none installed, exporting all fails and writes nothing.
+    let out = home.work().join("all.formwork-profiles");
+    assert!(matches!(
+        export_profiles(&store, None, &out, false),
+        Err(Error::Usage(_))
+    ));
+    assert!(!out.exists());
 }

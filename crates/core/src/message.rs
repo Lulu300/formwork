@@ -226,6 +226,14 @@ catalog! {
         en: "{lang} is not a language code such as fr or en-GB",
         fr: "{lang} n’est pas un code de langue comme fr ou en-GB",
     }
+    usage_import_installed(ids) "usage.import-installed" {
+        en: "already installed: {ids}; use --force to replace, --keep-both to import under a new id, or --skip-existing to skip",
+        fr: "Déjà installé : {ids} ; utilisez --force pour remplacer, --keep-both pour importer sous un nouvel identifiant, ou --skip-existing pour ignorer",
+    }
+    usage_nothing_to_export() "usage.nothing-to-export" {
+        en: "no installed profile to export",
+        fr: "Aucun profil installé à exporter",
+    }
     usage_not_openable(path) "usage.not-openable" {
         en: "{path} is not a file of the last conversion",
         fr: "{path} ne fait pas partie de la dernière conversion",

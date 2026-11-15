@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use formwork_core::family::{Mapping, built_in_default, primary_subtag, template_lang};
+use formwork_core::family::{Mapping, Variant, built_in_default, primary_subtag, template_lang};
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
 use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily};
@@ -192,10 +192,11 @@ pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
 
 /// Saves an edited `profile.yaml` over the installed profile `id`, keeping its templates
 /// (`formwork profile save`). The settings of one variant go to the variant `lang`, else
-/// the default one, as [`update_profile`] saves them. A whole family replaces the
-/// installed one: its id stays `id`, and each of its variants must be installed, since
-/// it keeps that variant's template; a variant left out is removed. Returns the saved
-/// family.
+/// the default one, as [`update_profile`] saves them. A whole family gives the installed
+/// one its family data and the variants it holds: its id stays `id`, and each of its
+/// variants must be installed, since it keeps that variant's template. A variant the file
+/// leaves out stays as installed; only [`crate::remove_variant`] removes one. Returns the
+/// saved family.
 pub fn save_mapping(
     store: &ProfileStore,
     id: &str,
@@ -213,15 +214,17 @@ pub fn save_mapping(
             set_variant(&mut package, &key, profile)?;
         }
         Mapping::Family(family) => {
-            let installed = &package.family;
-            let mut variants = family.variants;
-            for (key, variant) in &mut variants {
-                let kept = installed.variants.get(key).ok_or_else(|| {
+            let mut variants = package.family.variants.clone();
+            for (key, edited) in family.variants {
+                let variant = variants.get_mut(&key).ok_or_else(|| {
                     Error::Profile(format!(
                         "profile {id} has no {key} variant; add it with `formwork profile variant add`"
                     ))
                 })?;
-                variant.template = kept.template.clone();
+                *variant = Variant {
+                    template: variant.template.clone(),
+                    ..edited
+                };
             }
             let edited = ProfileFamily {
                 id: id.to_owned(),

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use formwork_core::family::PROFILE_YAML;
 use formwork_core::profile::{ProfileStore, package_file, package_id};
-use formwork_core::{Error, FamilyPackage, Output};
+use formwork_core::{Error, FamilyPackage, Output, message};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -94,10 +94,10 @@ pub enum ImportOutcome {
 }
 
 /// Writes installed profiles to `out`: the profiles `ids`, or every installed one when
-/// `None`. One profile makes a `.formwork-profile` package, unless `out` ends in
-/// `.formwork-profiles`; several make a bundle. An existing file fails with
-/// [`Error::OutputExists`] unless `force` is set. Returns the ids written, with the
-/// PRF-01 warnings of listing the installed profiles.
+/// `None`; with none installed, that fails with [`Error::Usage`]. One profile makes a
+/// `.formwork-profile` package, unless `out` ends in `.formwork-profiles`; several make a
+/// bundle. An existing file fails with [`Error::OutputExists`] unless `force` is set.
+/// Returns the ids written, with the PRF-01 warnings of listing the installed profiles.
 pub fn export_profiles(
     store: &ProfileStore,
     ids: Option<&[String]>,
@@ -123,6 +123,9 @@ pub fn export_profiles(
                 if store.is_installed(&family.id)? {
                     installed.push(family.id);
                 }
+            }
+            if installed.is_empty() {
+                return Err(Error::Usage(message::usage_nothing_to_export()));
             }
             installed
         }

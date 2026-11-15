@@ -173,6 +173,11 @@ fn english_texts_are_unchanged() {
             "?? is not a language code such as fr or en-GB",
         ),
         (
+            usage_import_installed("corp, default"),
+            "already installed: corp, default; use --force to replace, --keep-both to import under a new id, or --skip-existing to skip",
+        ),
+        (usage_nothing_to_export(), "no installed profile to export"),
+        (
             usage_not_openable("/etc/passwd"),
             "/etc/passwd is not a file of the last conversion",
         ),
