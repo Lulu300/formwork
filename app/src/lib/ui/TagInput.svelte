@@ -2,8 +2,11 @@
      a tag, dragging a tag or Alt + arrow moves it. Dragging uses pointer events: Tauri's
      file drop turns off HTML5 drag and drop on Windows. -->
 <script lang="ts">
+  import { tick } from "svelte";
+
   import { t } from "$lib/i18n/current.svelte";
   import IconButton from "./IconButton.svelte";
+  import { addTag, focusAfterRemoval, moveTag, removeTag } from "./tags";
 
   interface Props {
     values: string[];
@@ -20,28 +23,17 @@
   /** The tag being dragged. */
   let dragged = $state<number | null>(null);
   let tags = $state<HTMLElement[]>([]);
+  let input = $state<HTMLInputElement>();
 
   function set(next: string[]) {
+    if (next === values) return;
     values = next;
     onchange?.(next);
   }
 
   function add() {
-    const value = draft.trim();
+    set(addTag(values, draft));
     draft = "";
-    if (value && !values.includes(value)) set([...values, value]);
-  }
-
-  function remove(index: number) {
-    set(values.filter((_, at) => at !== index));
-  }
-
-  function move(from: number, to: number) {
-    if (from === to || to < 0 || to >= values.length) return;
-    const next = [...values];
-    const [value] = next.splice(from, 1);
-    next.splice(to, 0, value);
-    set(next);
   }
 
   function oninputkey(event: KeyboardEvent) {
@@ -49,25 +41,28 @@
       event.preventDefault();
       add();
     } else if (event.key === "Backspace" && draft === "" && values.length > 0) {
-      remove(values.length - 1);
+      set(removeTag(values, values.length - 1));
     }
   }
 
-  function ontagkey(event: KeyboardEvent, index: number) {
+  async function ontagkey(event: KeyboardEvent, index: number) {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      remove(index);
-      focusTag(Math.min(index, values.length - 1));
+      set(removeTag(values, index));
+      await focusTag(focusAfterRemoval(index, values.length));
     } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
       const to = index + (event.key === "ArrowLeft" ? -1 : 1);
-      move(index, to);
-      requestAnimationFrame(() => focusTag(Math.max(0, Math.min(to, values.length - 1))));
+      set(moveTag(values, index, to));
+      await focusTag(Math.max(0, Math.min(to, values.length - 1)));
     }
   }
 
-  function focusTag(index: number) {
-    tags[index]?.querySelector<HTMLElement>(".value")?.focus();
+  /** Focuses a tag once the list is drawn again; `null` focuses the text input. */
+  async function focusTag(index: number | null) {
+    await tick();
+    const tag = index === null ? undefined : tags[index]?.querySelector<HTMLElement>(".value");
+    (tag ?? input)?.focus();
   }
 
   function onpointerdown(event: PointerEvent, index: number) {
@@ -89,14 +84,15 @@
       );
     });
     if (over === -1 || over === dragged) return;
-    move(dragged, over);
+    set(moveTag(values, dragged, over));
     dragged = over;
   }
 </script>
 
 <div class="tag-input">
   <ul class="tags">
-    {#each values as value, index (value)}
+    <!-- By position: a value may repeat (a hand-written profile), each is a tag. -->
+    {#each values as value, index (index)}
       <li bind:this={tags[index]} class="tag" class:dragged={dragged === index}>
         <span
           class="value"
@@ -116,12 +112,13 @@
           size="small"
           tabindex={-1}
           label={t("tags.remove", { value })}
-          onclick={() => remove(index)}
+          onclick={() => set(removeTag(values, index))}
         />
       </li>
     {/each}
   </ul>
   <input
+    bind:this={input}
     {id}
     type="text"
     bind:value={draft}

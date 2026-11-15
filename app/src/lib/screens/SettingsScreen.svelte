@@ -122,7 +122,7 @@
               >
                 {#snippet picture()}
                   <span class="mini {theme.value}" aria-hidden="true">
-                    <span class="bar"></span>
+                    <span class="dots"><span></span><span></span><span></span></span>
                     <span class="line"></span>
                     <span class="line short"></span>
                     <span class="go"></span>
@@ -340,14 +340,28 @@
     background: linear-gradient(115deg, #fcfcfa 0 55%, #171918 55% 100%);
   }
 
-  .mini .bar {
+  /* The three window buttons, as in the design. */
+  .mini .dots {
     position: absolute;
     top: 8%;
-    left: 8%;
-    width: 18%;
-    height: 7%;
-    border-radius: 2px;
-    background: #e8a19b;
+    left: 7%;
+    display: flex;
+    gap: 3px;
+  }
+
+  .mini .dots span {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ff5f57;
+  }
+
+  .mini .dots span:nth-child(2) {
+    background: #febc2e;
+  }
+
+  .mini .dots span:nth-child(3) {
+    background: #28c840;
   }
 
   .mini .line {
