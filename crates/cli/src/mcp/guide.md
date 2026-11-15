@@ -12,6 +12,7 @@ Formwork turns Markdown into a Word document that follows a company template, an
    For a PDF, pass `formats`: `["pdf"]` or `["docx", "pdf"]` to `convert_markdown`, `["pdf"]` or `["md", "pdf"]` to `convert_docx`. The result has `pdf` and `pdf_engine` (the engine that made it); `output` names the document when one is asked for, else the PDF, and its extension must match that format; the PDF takes the document's name with `.pdf`. `pdf_engine` (`auto`, `word`, `libreoffice`) picks the engine, else the `formwork: pdf_engine` option, else the profile's, else `auto`. A PDF needs Word or LibreOffice on the computer, and nothing is written when the export fails.
 5. All paths must be absolute. Images are read relative to the Markdown file.
 6. To add a company template, `inspect_template` proposes the fields and where the body starts (`marker`, `after-toc`, `first-heading` or `replace-all`), and `save_profile` installs it as a profile with one language variant (`lang`, else the template's language), with an optional `organization` and `kind`. `remove_profile` deletes an installed profile; removing `default` brings back the built-in one.
+7. To see what a profile looks like, `render_profile_preview` renders a sample document of one variant through Word or LibreOffice (several seconds) and returns `files`, PNG images of its first pages. They are stored in the profile, so render again only after its template changed.
 
 ## Supported syntax
 

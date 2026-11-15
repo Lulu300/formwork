@@ -11,7 +11,8 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderMode, Format, Location,
-    OnConflict, Output, PdfEngine, ProfileFamily, ProfileFilter, Warning, profile_store,
+    OnConflict, Output, PdfEngine, PreviewInfo, ProfileFamily, ProfileFilter, Warning,
+    profile_store,
 };
 use serde::Serialize;
 
@@ -106,6 +107,25 @@ enum Engine {
     Libreoffice,
 }
 
+impl From<Engine> for PdfEngine {
+    fn from(engine: Engine) -> PdfEngine {
+        match engine {
+            Engine::Auto => PdfEngine::Auto,
+            Engine::Word => PdfEngine::Word,
+            Engine::Libreoffice => PdfEngine::Libreoffice,
+        }
+    }
+}
+
+/// The result of `profile preview`: what was rendered, and the image files.
+#[derive(Serialize)]
+struct Rendered {
+    #[serde(flatten)]
+    preview: PreviewInfo,
+    /// The PNG files, in page order.
+    files: Vec<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum VersionCommand {
     /// Increment the version, add a history entry and update the date.
@@ -188,6 +208,24 @@ enum ProfileCommand {
     Remove {
         /// Profile id.
         id: String,
+    },
+    /// Render the preview images of a profile variant through Word or LibreOffice and
+    /// store them in the profile. Prints the image files.
+    Preview {
+        /// Profile id.
+        id: String,
+        /// Language of the variant, e.g. fr. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// PDF engine. Default: the profile's, else auto.
+        #[arg(long, value_enum)]
+        pdf_engine: Option<Engine>,
+        /// Also write the images to this folder, as `<id>-<lang>-<n>.png`.
+        #[arg(short, long, value_name = "FOLDER")]
+        output: Option<PathBuf>,
+        /// Overwrite existing images in the folder.
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Write an installed profile to a .formwork-profile file.
     Export {
@@ -317,6 +355,46 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let profile = formwork_ops::import_profile(&store, &file, force)?;
                 report(json, plain(profile), |p| format!("{}\n", p.id))
             }
+            ProfileCommand::Preview {
+                id,
+                lang,
+                pdf_engine,
+                output,
+                force,
+            } => {
+                let engine = pdf_engine.map(PdfEngine::from);
+                let Output { value, warnings } =
+                    formwork_ops::render_preview(&store, &id, lang.as_deref(), engine)?;
+                let lang = Some(value.lang.as_str());
+                let files = match output {
+                    Some(folder) => {
+                        formwork_ops::export_previews(&store, &id, lang, &folder, force)?
+                    }
+                    None => formwork_ops::preview_files(
+                        &store,
+                        &formwork_ops::formwork_home(),
+                        &id,
+                        lang,
+                    )?,
+                };
+                let rendered = Rendered {
+                    preview: value,
+                    files,
+                };
+                report(
+                    json,
+                    Output {
+                        value: rendered,
+                        warnings,
+                    },
+                    |r| {
+                        r.files
+                            .iter()
+                            .map(|file| format!("{}\n", file.display()))
+                            .collect()
+                    },
+                )
+            }
             ProfileCommand::Export { id, output, force } => {
                 let out = output.unwrap_or_else(|| PathBuf::from(format!("{id}.formwork-profile")));
                 formwork_ops::export_profile(&store, &id, &out, force)?;
@@ -345,11 +423,7 @@ impl ConvertArgs {
                 .collect(),
             profile: self.profile,
             lang: self.lang,
-            pdf_engine: self.pdf_engine.map(|engine| match engine {
-                Engine::Auto => PdfEngine::Auto,
-                Engine::Word => PdfEngine::Word,
-                Engine::Libreoffice => PdfEngine::Libreoffice,
-            }),
+            pdf_engine: self.pdf_engine.map(PdfEngine::from),
             values: self.values.into_iter().collect(),
             allow_missing: self.allow_missing,
             force: self.force,

@@ -223,6 +223,17 @@ struct RemoveProfileArgs {
     id: String,
 }
 
+/// Arguments of `render_profile_preview`.
+#[derive(Deserialize, JsonSchema)]
+struct RenderProfilePreviewArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant, e.g. `fr`. Default: the profile's default language.
+    lang: Option<String>,
+    /// PDF engine. Default: the profile's `pdf_engine` option, else `auto`.
+    pdf_engine: Option<EngineName>,
+}
+
 /// Arguments of `bump_version`.
 #[derive(Deserialize, JsonSchema)]
 struct BumpVersionArgs {
@@ -383,6 +394,32 @@ impl Formwork {
     ) -> Result<CallToolResult, String> {
         formwork_ops::remove_profile(&profile_store(), &args.id).map_err(message)?;
         Ok(reply(Some("removed"), plain(args.id)))
+    }
+
+    #[tool(
+        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings."
+    )]
+    fn render_profile_preview(
+        &self,
+        Parameters(args): Parameters<RenderProfilePreviewArgs>,
+    ) -> Result<CallToolResult, String> {
+        let store = profile_store();
+        let engine = args.pdf_engine.map(PdfEngine::from);
+        let Output {
+            value: preview,
+            warnings,
+        } = formwork_ops::render_preview(&store, &args.id, args.lang.as_deref(), engine)
+            .map_err(message)?;
+        let files = formwork_ops::preview_files(
+            &store,
+            &formwork_ops::formwork_home(),
+            &args.id,
+            Some(&preview.lang),
+        )
+        .map_err(message)?;
+        let mut value = serde_json::to_value(preview).expect("results serialize to JSON");
+        value["files"] = serde_json::to_value(files).expect("paths serialize to JSON");
+        Ok(reply(None, Output { value, warnings }))
     }
 
     #[tool(
