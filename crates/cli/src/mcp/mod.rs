@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Error, FamilyInfo, Format, Output, PdfEngine, Profile,
+    BumpRequest, ConvertRequest, Error, FamilyInfo, Format, OnExisting, Output, PdfEngine, Profile,
     ProfileFilter, profile_store,
 };
 use rmcp::handler::server::wrapper::Parameters;
@@ -74,8 +74,10 @@ struct ConvertMarkdownArgs {
     output: Option<String>,
     /// Convert even when required fields are empty.
     allow_missing: Option<bool>,
-    /// Overwrite existing output files.
+    /// Overwrite existing output files; the same as `on_existing: replace`.
     force: Option<bool>,
+    /// What to do when an output file exists. Default: `fail`.
+    on_existing: Option<ExistingName>,
     /// Files to write: `["docx"]` (default), `["pdf"]` or `["docx", "pdf"]`.
     formats: Option<Vec<MarkdownFormat>>,
     /// PDF engine. Default: the `formwork: pdf_engine` front matter option, else the
@@ -106,6 +108,26 @@ enum EngineName {
     Auto,
     Word,
     Libreoffice,
+}
+
+/// What to do when an output file exists: `fail`, `replace`, or `keep_both`, which adds
+/// the first free `_2`, `_3`… to every output of the conversion.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum ExistingName {
+    Fail,
+    Replace,
+    KeepBoth,
+}
+
+impl From<ExistingName> for OnExisting {
+    fn from(name: ExistingName) -> OnExisting {
+        match name {
+            ExistingName::Fail => OnExisting::Fail,
+            ExistingName::Replace => OnExisting::Replace,
+            ExistingName::KeepBoth => OnExisting::KeepBoth,
+        }
+    }
 }
 
 impl From<MarkdownFormat> for Format {
@@ -150,13 +172,22 @@ struct ConvertDocxArgs {
     /// to the Markdown takes its name. With a PDF the extension must match (`.md` or `.pdf`).
     /// Default: next to the DOCX.
     output: Option<String>,
-    /// Overwrite existing output files.
+    /// Overwrite existing output files; the same as `on_existing: replace`.
     force: Option<bool>,
+    /// What to do when an output file exists. Default: `fail`.
+    on_existing: Option<ExistingName>,
     /// Files to write: `["md"]` (default), `["pdf"]` or `["md", "pdf"]`.
     formats: Option<Vec<DocxFormat>>,
     /// PDF engine. Default: the `formwork: pdf_engine` option embedded in the DOCX, else the
     /// profile's, else `auto`.
     pdf_engine: Option<EngineName>,
+}
+
+/// Arguments of `document_info`.
+#[derive(Deserialize, JsonSchema)]
+struct DocumentInfoArgs {
+    /// Absolute path of the Markdown or DOCX file.
+    path: String,
 }
 
 /// Arguments of `check_markdown`: exactly one of the two fields.
@@ -239,7 +270,7 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX, PDF or both (formats) with a profile. Returns output (the DOCX, or the PDF when only a PDF is asked for), pdf and pdf_engine (the engine that exported it) when a PDF is written, and the warnings."
+        description = "Convert a Markdown (.md) file to DOCX, PDF or both (formats) with a profile. Returns output (the DOCX, or the PDF when only a PDF is asked for), pdf and pdf_engine (the engine that exported it) when a PDF is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists."
     )]
     fn convert_markdown(
         &self,
@@ -255,12 +286,13 @@ impl Formwork {
             values: args.values.unwrap_or_default().into_iter().collect(),
             allow_missing: args.allow_missing.unwrap_or(false),
             force: args.force.unwrap_or(false),
+            on_existing: args.on_existing.map(OnExisting::from).unwrap_or_default(),
             ..ConvertRequest::default()
         })
     }
 
     #[tool(
-        description = "Convert a DOCX file to Markdown, PDF or both (formats). Returns output (the Markdown, or the PDF when only a PDF is asked for), the image paths, the review file path when the DOCX has comments or tracked changes, pdf and pdf_engine when a PDF is written, and the warnings."
+        description = "Convert a DOCX file to Markdown, PDF or both (formats). Returns output (the Markdown, or the PDF when only a PDF is asked for), the image paths, the review file path when the DOCX has comments or tracked changes, pdf and pdf_engine when a PDF is written, and the warnings. When the Markdown is written but the PDF export fails, the result has pdf_error (key, message, detail) instead of pdf."
     )]
     fn convert_docx(
         &self,
@@ -274,8 +306,20 @@ impl Formwork {
             lang: args.lang,
             pdf_engine: args.pdf_engine.map(PdfEngine::from),
             force: args.force.unwrap_or(false),
+            on_existing: args.on_existing.map(OnExisting::from).unwrap_or_default(),
             ..ConvertRequest::default()
         })
+    }
+
+    #[tool(
+        description = "Read what a Markdown or DOCX file says about itself, without converting it: title, author, date, version, profile, lang (the language and its source: front_matter, variant, proofing, or guess from the text) and fields (every front matter key with a text)."
+    )]
+    fn document_info(
+        &self,
+        Parameters(args): Parameters<DocumentInfoArgs>,
+    ) -> Result<CallToolResult, String> {
+        let summary = formwork_ops::document_summary(&absolute(&args.path)?).map_err(message)?;
+        Ok(reply(None, plain(summary)))
     }
 
     #[tool(
@@ -481,7 +525,9 @@ fn convert(request: ConvertRequest) -> Result<CallToolResult, String> {
 fn message(error: Error) -> String {
     let mut message = error.to_string();
     match error {
-        Error::OutputExists(_) => message.push_str(" (set force to overwrite)"),
+        Error::OutputExists(_) => {
+            message.push_str(" (set force to overwrite, or on_existing to keep_both)");
+        }
         Error::ProfileExists(_) => message.push_str(" (set force to replace it)"),
         _ => {}
     }
