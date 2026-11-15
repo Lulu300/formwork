@@ -10,11 +10,11 @@ use formwork_core::profile::Target;
 use formwork_core::{Error, Profile};
 use serde::Serialize;
 
-use super::fill::{find_placeholders, same_text, text_parts};
-use super::inspect::{PLACEHOLDER, detect_version_table, inspect, label, label_above};
+use super::fill::{find_placeholders, same_text};
+use super::inspect::{PLACEHOLDER, ScannedPart, kept_paragraphs, label, label_above, scan};
+use super::xml::parse;
 use super::xml::{CONTROL_MARK, Element, Paragraph, collapse, control_name, fields, is_checkbox};
-use super::xml::{paragraphs, parse};
-use super::{BODY_TAG, BODY_TEXT, body_range, checkbox, heading_1_ids, props, toc};
+use super::{BODY_TAG, BODY_TEXT, checkbox, props, toc};
 use crate::package::Package;
 
 /// Longest plain text offered as a place, in characters: a fixed text such as
@@ -173,19 +173,9 @@ fn moved(old: &Parsed, new: &Parsed, text: &str, n: usize) -> Option<Target> {
 /// A template read as `inspect` reads it.
 struct Scan {
     package: Package,
-    parts: Vec<Part>,
+    parts: Vec<ScannedPart>,
     /// What `inspect` proposes, body start included.
     proposal: Profile,
-}
-
-/// A part that fields can target, with what is never searched in it.
-struct Part {
-    kind: PlacePart,
-    xml: String,
-    /// The replaced body and the version table samples (main document only).
-    skipped: Vec<Range<usize>>,
-    /// The table of contents, whose entries change at every conversion.
-    toc: Option<Range<usize>>,
 }
 
 /// Where a text occurs: part, paragraph among the kept ones, byte offset in its text.
@@ -203,38 +193,11 @@ struct Surroundings {
 
 impl Scan {
     fn new(template: &[u8]) -> Result<Self, Error> {
-        let proposal = inspect(template)?.value;
-        let package = Package::open(template)?;
-        let mut parts = Vec::new();
-        for (index, name) in text_parts(&package)?.iter().enumerate() {
-            let xml = props::text_part(&package, name)?;
-            let root = parse(&xml)?;
-            let footer = root.children.iter().any(|e| e.name == "w:ftr");
-            let kind = match (index, footer) {
-                (0, _) => PlacePart::Cover,
-                (_, true) => PlacePart::Footer,
-                (_, false) => PlacePart::Header,
-            };
-            let mut skipped = Vec::new();
-            if index == 0 {
-                let h1 = heading_1_ids(&package, &proposal)?;
-                let body = body_range(&xml, proposal.body.start, &h1)?;
-                skipped.extend(detect_version_table(&root, &xml, &body).map(|(_, rows)| rows));
-                skipped.push(body);
-            }
-            let toc =
-                toc::locate(&root, &xml).map(|(_, first, last)| first.span.start..last.span.end);
-            parts.push(Part {
-                kind,
-                xml,
-                skipped,
-                toc,
-            });
-        }
+        let (inspected, parts) = scan(template)?;
         Ok(Self {
-            package,
+            package: Package::open(template)?,
             parts,
-            proposal,
+            proposal: inspected.value,
         })
     }
 
@@ -243,33 +206,46 @@ impl Scan {
     }
 }
 
-impl Part {
-    /// Whether byte `at` is outside the skipped ranges.
-    fn keeps(&self, at: usize) -> bool {
-        !self.skipped.iter().any(|range| range.contains(&at))
-    }
-}
-
-/// The parts of a [`Scan`], parsed, with their paragraphs outside the skipped ranges.
+/// The parts of a [`Scan`], parsed, with what places need to know of each.
 struct Parsed<'a> {
-    parts: &'a [Part],
+    parts: &'a [ScannedPart],
     roots: &'a [Element],
+    /// The paragraphs of each part outside its skipped ranges.
     kept: Vec<Vec<Paragraph<'a>>>,
+    /// What each part is: the main document is the cover.
+    kinds: Vec<PlacePart>,
+    /// The table of contents of each part, whose entries change at every conversion.
+    tocs: Vec<Option<Range<usize>>>,
 }
 
 impl<'a> Parsed<'a> {
-    fn new(parts: &'a [Part], roots: &'a [Element]) -> Self {
-        let kept = parts
+    fn new(parts: &'a [ScannedPart], roots: &'a [Element]) -> Self {
+        let kinds = roots
+            .iter()
+            .enumerate()
+            .map(|(index, root)| {
+                let footer = root.children.iter().any(|e| e.name == "w:ftr");
+                match (index, footer) {
+                    (0, _) => PlacePart::Cover,
+                    (_, true) => PlacePart::Footer,
+                    (_, false) => PlacePart::Header,
+                }
+            })
+            .collect();
+        let tocs = parts
             .iter()
             .zip(roots)
             .map(|(part, root)| {
-                paragraphs(root, &part.xml)
-                    .into_iter()
-                    .filter(|p| part.keeps(p.element.span.start))
-                    .collect()
+                toc::locate(root, &part.xml).map(|(_, first, last)| first.span.start..last.span.end)
             })
             .collect();
-        Self { parts, roots, kept }
+        Self {
+            parts,
+            roots,
+            kept: kept_paragraphs(parts, roots),
+            kinds,
+            tocs,
+        }
     }
 
     /// Every place, each target once; `proposal` tells which ones `inspect` proposes.
@@ -413,8 +389,7 @@ impl<'a> Parsed<'a> {
     /// the TOC, with no checkbox, no field (its text is computed) and no content control
     /// (its text is the control's place).
     fn is_fixed_text(&self, part: usize, paragraph: &Paragraph, text: &str) -> bool {
-        let in_toc = self.parts[part]
-            .toc
+        let in_toc = self.tocs[part]
             .as_ref()
             .is_some_and(|toc| toc.contains(&paragraph.element.span.start));
         let computed = paragraph.element.descendants().iter().any(|e| {
@@ -456,7 +431,7 @@ impl<'a> Parsed<'a> {
             String::new()
         };
         Surroundings {
-            part: self.parts[part].kind,
+            part: self.kinds[part],
             before: before.to_owned(),
             after: after.to_owned(),
             label,
@@ -497,7 +472,7 @@ impl<'a> Parsed<'a> {
         Place {
             target,
             kind,
-            part: self.parts[part].kind,
+            part: self.kinds[part],
             text: String::new(),
             occurrence: 1,
             label: String::new(),
