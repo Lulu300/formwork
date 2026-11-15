@@ -10,8 +10,9 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderMode, Format, Location,
-    OnConflict, Output, PdfEngine, ProfileFamily, ProfileFilter, Warning, profile_store,
+    BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, Error, FamilyInfo,
+    FolderMode, Format, ImportChoice, ImportedProfile, Location, OnConflict, Output, PdfEngine,
+    ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore, Warning, profile_store,
 };
 use serde::Serialize;
 
@@ -142,6 +143,41 @@ enum ProfileCommand {
     Show {
         /// Profile id.
         id: String,
+        /// Also print, for each variant, the fields its template suggests that no field
+        /// uses yet.
+        #[arg(long)]
+        suggestions: bool,
+    },
+    /// List the places of a variant's template that a field can target, with the fields
+    /// using each one.
+    Places {
+        /// Profile id.
+        id: String,
+        /// Language of the variant. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+    },
+    /// Save an edited profile.yaml over an installed profile, keeping its templates.
+    Save {
+        /// Profile id.
+        id: String,
+        /// The edited profile.yaml: a whole profile, as `profile show` prints it, or the
+        /// settings of one variant (format 1).
+        #[arg(long, value_name = "FILE")]
+        mapping: PathBuf,
+        /// Variant that receives the settings of one variant. Default: the default one.
+        #[arg(long)]
+        lang: Option<String>,
+    },
+    /// Add or remove a language variant, or choose the default one.
+    Variant {
+        #[command(subcommand)]
+        command: VariantCommand,
+    },
+    /// Change the Word template of a variant.
+    Template {
+        #[command(subcommand)]
+        command: TemplateCommand,
     },
     /// Create a profile from a template, with the fields `inspect` detects.
     New {
@@ -176,29 +212,101 @@ enum ProfileCommand {
         #[arg(long)]
         reset: bool,
     },
-    /// Install a .formwork-profile file.
+    /// Install the profiles of a .formwork-profile or .formwork-profiles file. An installed
+    /// profile with the same id stops the import, unless a flag says what to do.
     Import {
-        /// Profile package.
+        /// Profile package or bundle.
         file: PathBuf,
-        /// Replace an installed profile with the same id.
-        #[arg(long)]
+        /// Replace installed profiles with the same id.
+        #[arg(long, group = "existing")]
         force: bool,
+        /// Keep installed profiles and import the others under a new id (`<id>-2`).
+        #[arg(long, group = "existing")]
+        keep_both: bool,
+        /// Keep installed profiles and skip the ones with the same id.
+        #[arg(long, group = "existing")]
+        skip_existing: bool,
     },
     /// Delete an installed profile. Removing `default` brings back the built-in one.
     Remove {
         /// Profile id.
-        id: String,
+        #[arg(required_unless_present = "all")]
+        id: Option<String>,
+        /// Delete every installed profile; the built-in `default` stays.
+        #[arg(long, conflicts_with = "id", requires = "yes")]
+        all: bool,
+        /// Confirm --all.
+        #[arg(long)]
+        yes: bool,
     },
-    /// Write an installed profile to a .formwork-profile file.
+    /// Write installed profiles to a file: one profile to a .formwork-profile package,
+    /// several to a .formwork-profiles bundle.
     Export {
-        /// Profile id.
-        id: String,
-        /// Output file. Default: `<id>.formwork-profile` in the current folder.
+        /// Profile ids.
+        #[arg(required_unless_present = "all")]
+        ids: Vec<String>,
+        /// Export every installed profile.
+        #[arg(long, conflicts_with = "ids")]
+        all: bool,
+        /// Output file. Default: `<id>.formwork-profile` for one profile, else
+        /// `profiles.formwork-profiles`, in the current folder.
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Overwrite an existing file.
         #[arg(long)]
         force: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum VariantCommand {
+    /// Add a language variant: a copy of another variant, with its own template.
+    Add {
+        /// Profile id.
+        id: String,
+        /// Language of the new variant, e.g. de.
+        #[arg(long)]
+        lang: String,
+        /// Variant to copy. Default: the default variant.
+        #[arg(long, value_name = "LANG")]
+        copy: Option<String>,
+        /// Word template of the new variant. Default: a copy of the copied variant's.
+        #[arg(long, value_name = "FILE")]
+        template: Option<PathBuf>,
+    },
+    /// Remove a language variant; the last one cannot be removed.
+    Remove {
+        /// Profile id.
+        id: String,
+        /// Language of the variant.
+        #[arg(long)]
+        lang: String,
+    },
+    /// Make a variant the default one, used when no language is asked for.
+    Default {
+        /// Profile id.
+        id: String,
+        /// Language of the variant.
+        #[arg(long)]
+        lang: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum TemplateCommand {
+    /// Give a variant a new template, and report the fields found, lost (now disabled)
+    /// and new (suggested).
+    Replace {
+        /// Profile id.
+        id: String,
+        /// The new Word template (.docx or .dotx).
+        file: PathBuf,
+        /// Language of the variant. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Report without saving.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -275,7 +383,40 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let listed = formwork_ops::list_profiles(&store, &filter)?;
                 report(json, listed, |families| families.iter().map(row).collect())
             }
-            ProfileCommand::Show { id } => report(json, plain(store.load(&id)?.family), yaml),
+            ProfileCommand::Show { id, suggestions } => {
+                let shown = Shown {
+                    profile: store.load(&id)?.family,
+                    suggestions: suggestions
+                        .then(|| formwork_ops::profile_suggestions(&store, &id))
+                        .transpose()?,
+                };
+                report(json, plain(shown), yaml)
+            }
+            ProfileCommand::Places { id, lang } => {
+                let places = formwork_ops::profile_places(&store, &id, lang.as_deref())?;
+                report(json, plain(places), |places| {
+                    places.iter().map(place_row).collect()
+                })
+            }
+            ProfileCommand::Save { id, mapping, lang } => {
+                let mapping = formwork_ops::read_mapping(&mapping)?;
+                let saved = formwork_ops::save_mapping(&store, &id, mapping, lang.as_deref())?;
+                report(json, plain(saved), |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Variant { command } => run_variant(&store, command, json)?,
+            ProfileCommand::Template {
+                command:
+                    TemplateCommand::Replace {
+                        id,
+                        file,
+                        lang,
+                        dry_run,
+                    },
+            } => {
+                let replaced =
+                    formwork_ops::replace_template(&store, &id, lang.as_deref(), &file, dry_run)?;
+                report(json, replaced, yaml)
+            }
             ProfileCommand::New {
                 from,
                 id,
@@ -309,22 +450,114 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     format!("{}\n", dir.display())
                 })
             }
-            ProfileCommand::Remove { id } => {
-                formwork_ops::remove_profile(&store, &id)?;
-                report(json, plain(id), |id| format!("{id}\n"))
+            ProfileCommand::Remove { id, all, .. } => {
+                let removed = match id {
+                    Some(id) if !all => {
+                        formwork_ops::remove_profile(&store, &id)?;
+                        vec![id]
+                    }
+                    _ => formwork_ops::remove_all_profiles(&store)?,
+                };
+                report(json, plain(removed), |ids| {
+                    ids.iter().map(|id| format!("{id}\n")).collect()
+                })
             }
-            ProfileCommand::Import { file, force } => {
-                let profile = formwork_ops::import_profile(&store, &file, force)?;
-                report(json, plain(profile), |p| format!("{}\n", p.id))
+            ProfileCommand::Import {
+                file,
+                force,
+                keep_both,
+                skip_existing,
+            } => {
+                let imported = import(&store, &file, force, keep_both, skip_existing)?;
+                report(json, plain(imported), |imported| {
+                    imported
+                        .iter()
+                        .filter_map(|i| i.installed_as.as_ref())
+                        .map(|id| format!("{id}\n"))
+                        .collect()
+                })
             }
-            ProfileCommand::Export { id, output, force } => {
-                let out = output.unwrap_or_else(|| PathBuf::from(format!("{id}.formwork-profile")));
-                formwork_ops::export_profile(&store, &id, &out, force)?;
-                report(json, plain(out), |out| format!("{}\n", out.display()))
+            ProfileCommand::Export {
+                ids,
+                all,
+                output,
+                force,
+            } => {
+                let out = output.unwrap_or_else(|| match ids.as_slice() {
+                    [id] if !all => PathBuf::from(format!("{id}.formwork-profile")),
+                    _ => PathBuf::from(format!("profiles.{BUNDLE_EXTENSION}")),
+                });
+                let chosen = (!all).then_some(ids.as_slice());
+                let exported = formwork_ops::export_profiles(&store, chosen, &out, force)?;
+                let written = Output {
+                    value: out,
+                    warnings: exported.warnings,
+                };
+                report(json, written, |out| format!("{}\n", out.display()))
             }
         },
     };
     Ok(code)
+}
+
+/// Runs a `profile variant` command and prints the saved profile as `profile list` does.
+fn run_variant(
+    store: &ProfileStore,
+    command: VariantCommand,
+    json: bool,
+) -> Result<ExitCode, Error> {
+    let saved = match command {
+        VariantCommand::Add {
+            id,
+            lang,
+            copy,
+            template,
+        } => formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?,
+        VariantCommand::Remove { id, lang } => formwork_ops::remove_variant(store, &id, &lang)?,
+        VariantCommand::Default { id, lang } => {
+            plain(formwork_ops::set_default_lang(store, &id, &lang)?)
+        }
+    };
+    Ok(report(json, saved, row))
+}
+
+/// `profile import`: an installed profile with the same id stops the import before
+/// anything is written, unless a flag gives the choice for every such profile.
+fn import(
+    store: &ProfileStore,
+    file: &Path,
+    force: bool,
+    keep_both: bool,
+    skip_existing: bool,
+) -> Result<Vec<ImportedProfile>, Error> {
+    let choice = match (force, keep_both, skip_existing) {
+        (true, _, _) => Some(ImportChoice::Replace),
+        (_, true, _) => Some(ImportChoice::KeepBoth),
+        (_, _, true) => Some(ImportChoice::Skip),
+        _ => None,
+    };
+    let entries = formwork_ops::read_bundle(store, file)?;
+    let installed = entries
+        .iter()
+        .find(|entry| entry.status == BundleStatus::Installed);
+    if let (None, Some(entry)) = (choice, installed) {
+        return Err(Error::ProfileExists(entry.id.clone()));
+    }
+    let choices = entries
+        .into_iter()
+        .filter_map(|entry| Some((entry.id, choice?)))
+        .collect();
+    formwork_ops::import_profiles(store, file, &choices)
+}
+
+/// A profile as `profile show` prints it, with the suggested fields of each variant when
+/// they are asked for.
+#[derive(Serialize)]
+struct Shown<S> {
+    #[serde(flatten)]
+    profile: ProfileFamily,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggestions: Option<S>,
 }
 
 impl ConvertArgs {
@@ -450,6 +683,21 @@ fn row(family: &ProfileFamily) -> String {
         or_dash(&family.organization),
         or_dash(&family.kind),
         languages.join(",")
+    )
+}
+
+/// One line of `profile places`: target, kind, part, label and the fields using it, tab
+/// separated, with `-` for no label or no field.
+fn place_row(place: &ProfilePlace) -> String {
+    let or_dash = |text: String| if text.is_empty() { "-".into() } else { text };
+    let name = |value: serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    format!(
+        "{}\t{}\t{}\t{}\t{}\n",
+        place.place.target,
+        name(serde_json::json!(place.place.kind)),
+        name(serde_json::json!(place.place.part)),
+        or_dash(place.place.label.clone()),
+        or_dash(place.used_by.join(","))
     )
 }
 
