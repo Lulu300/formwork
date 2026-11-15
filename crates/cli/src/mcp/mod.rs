@@ -285,8 +285,7 @@ impl Formwork {
             pdf_engine: args.pdf_engine.map(PdfEngine::from),
             values: args.values.unwrap_or_default().into_iter().collect(),
             allow_missing: args.allow_missing.unwrap_or(false),
-            force: args.force.unwrap_or(false),
-            on_existing: args.on_existing.map(OnExisting::from).unwrap_or_default(),
+            on_existing: on_existing(args.force, args.on_existing)?,
             ..ConvertRequest::default()
         })
     }
@@ -305,8 +304,7 @@ impl Formwork {
             profile: args.profile,
             lang: args.lang,
             pdf_engine: args.pdf_engine.map(PdfEngine::from),
-            force: args.force.unwrap_or(false),
-            on_existing: args.on_existing.map(OnExisting::from).unwrap_or_default(),
+            on_existing: on_existing(args.force, args.on_existing)?,
             ..ConvertRequest::default()
         })
     }
@@ -499,6 +497,19 @@ fn absolute(path: &str) -> Result<PathBuf, String> {
             "{}: the path is relative; give an absolute path",
             path.display()
         ))
+    }
+}
+
+/// What to do with existing outputs: `force` is `replace`; giving both is an error, as
+/// in the CLI.
+fn on_existing(
+    force: Option<bool>,
+    on_existing: Option<ExistingName>,
+) -> Result<OnExisting, String> {
+    match (force.unwrap_or(false), on_existing) {
+        (true, Some(_)) => Err("give `force` or `on_existing`, not both".into()),
+        (true, None) => Ok(OnExisting::Replace),
+        (false, name) => Ok(name.map(OnExisting::from).unwrap_or_default()),
     }
 }
 

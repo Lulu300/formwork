@@ -129,6 +129,14 @@ async fn d17_d18_on_existing_and_a_partial_result_are_no_tool_errors() {
     );
     let message = error(&client, "convert_markdown", args("fail")).await;
     assert!(message.contains("on_existing"), "{message}");
+    // `force` is `replace`; giving both is refused, as in the CLI.
+    for tool in ["convert_markdown", "convert_docx"] {
+        let both = json!({ "path": path(&input), "force": true, "on_existing": "keep_both" });
+        let message = error(&client, tool, both).await;
+        assert!(message.contains("not both"), "{tool}: {message}");
+    }
+    let forced = json!({ "path": path(&input), "force": true });
+    ok(&client, "convert_markdown", forced).await;
 
     // The PDF export fails, the DOCX is written: the agent gets both, not a tool error.
     let typst = home.write(
