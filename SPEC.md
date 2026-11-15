@@ -108,9 +108,14 @@ A profile is a family of language variants (V3). The family holds the id, name, 
 ```
 corp.formwork-profile          (zip)
 ├── profile.yaml
-└── templates/
-    ├── fr.docx                (.docx or .dotx, one per variant)
-    └── en.docx
+├── templates/
+│   ├── fr.docx                (.docx or .dotx, one per variant)
+│   └── en.docx
+└── previews/                  (V3, optional: images of a sample document per variant)
+    └── fr/
+        ├── previews.yaml      (pages, engine, date)
+        ├── 1.png
+        └── 2.png
 ```
 
 ```yaml
@@ -196,6 +201,8 @@ Field keys: `source` reads another front matter key (default: the field key). `f
 | `after-toc` | After the template TOC. Sample content from there to the end is removed |
 | `first-heading` (V2) | At the first `Heading 1` paragraph (built-in name or profile mapping). Sample content from there to the end is removed |
 | `replace-all` | Replaces the whole template body. Only styles, headers and footers are kept |
+
+**Previews** (V3, D11). A variant may carry PNG images, about 800 px wide, of the first 4 pages of a sample document made from it, and a record: the sample's page count, the engine that exported it (`word` or `libreoffice`) and when (local time). The sample is Markdown converted with the variant, every enabled field filled: today for a date, the default or first option for a choice, the first version of the field's format for the version (with one history entry, so the version table shows), else the field label, else a readable form of its key in the variant's language (English, French and German words; English otherwise). Its body is short, with two heading levels, so the table of contents shows. It is exported to PDF like a conversion (§11), and `formwork-pdf` draws the pages with `hayro`, a PDF renderer in pure Rust, the same on every OS. The images travel with the export and import of the profile; the profile hash ignores them. Nothing renders on its own: `profile new` and `profile import` never start an engine. A failed render keeps the template and the earlier images, and returns the engine error; a retry is a new render. Replacing a variant's template removes its images, which show the old one. Rendering the built-in `default` installs it, as its first edit does. For the app, the images are copied to `cache/previews/<id>/<lang>/<key>/<n>.png` in the Formwork folder, where the key comes from the profile hash and the images: new images get new paths, and each copy removes the stale ones (other images of the variant, removed variants, profiles no longer installed).
 
 **Profile store.** A package is found by its file name, `<id>.formwork-profile`. `list` skips a package whose file name differs from the `id` in its `profile.yaml`, like a corrupt file, with a PRF-01 warning naming the file. So `list` and `load` always agree. A save writes a temporary file in the same folder, then renames it over the package, so a reader never sees half a file (V3). Where the store lives: §12.
 
@@ -403,6 +410,7 @@ The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports,
 - **Finding the engines.** Word: the Word app on macOS (scripted with JXA through `osascript`), Word through COM on Windows. LibreOffice: `soffice` on `PATH`, the default install folder of each OS, or `$SOFFICE`.
 - **macOS.** Word is sandboxed, and other apps cannot write in its container. Formwork copies the DOCX into `word-export` in the Formwork folder, the same folder every time and empty between exports; Word opens it there and saves the PDF next to it, and Formwork moves the PDF to its output. The first export shows two prompts: macOS asks whether the calling app (Terminal, Formwork…) may control Word, and Word asks for access to `word-export` ("Grant File Access"), once. A refusal is an error that says where to allow it; a timeout says Word may be waiting for that access.
 - **Limits.** One conversion at a time per engine. Each run has a timeout (120 s), after which the engine is stopped and the conversion fails. Word engine runs never leave a document open or a Word dialog waiting.
+- **Profile previews (V3).** The sample document of a variant (§6.1) is exported with the same engines, locks, time limit and Word folder, the engine chosen by the caller, else the variant's `pdf_engine` option, else `auto`. Its first 4 pages become PNG images through `hayro`, with no program or library to install. The work files go to a temporary folder, removed afterwards.
 - PDF is out of the 2 s speed target (§15).
 
 ## 12. CLI
@@ -419,6 +427,7 @@ formwork profile show <id> | import <file> [--force] | remove <id>
 formwork profile new --from <template> [--id <id>] [--name <name>] [--organization <org>]
                      [--kind <kind>] [--lang <lang>] [--force]
 formwork profile export <id> [-o <file>] [--force]
+formwork profile preview <id> [--lang <lang>] [--pdf-engine <engine>] [-o <folder>] [--force]
 formwork profile dir [--set <path> | --reset]
 formwork mcp                                  # start MCP server on stdio
 ```
@@ -427,6 +436,7 @@ formwork mcp                                  # start MCP server on stdio
 - **Profile names.** `profile new` takes the name from `--name`, else from the template file name. Replacing the built-in `default` without `--name` keeps the name `Default` (V2).
 - **Profile families (V3).** `profile list` prints one line per profile: id, name, organization, kind (`-` when unset) and the languages of its variants, tab separated. `--organization`, `--kind` (both ignoring case) and `--lang` (a variant in that language) narrow the list; `--json` gives each family with its variants. `profile show` prints the family and its variants as YAML. `profile new` makes a family of one variant: `--organization` and `--kind` set the family fields, `--lang` the variant language, else the template's (§6.1).
 - **Templates without styles** (no `styles.xml` part) get a styles part made of the Formwork defaults, with a warning (V2): at `profile new`, when a profile is saved with a mapping (MCP `save_profile`, a new profile or "Replace template" in the app) and at conversion. In V1 the conversion failed.
+- **Profile previews (V3).** `profile preview` renders the preview images of a variant (`--lang`, else the default one) and stores them in the profile (§6.1). It prints the image files, one per line: the app's cached copies, or with `-o` copies in that folder named `<id>-<lang>-<n>.png` (existing files need `--force`). `--json` gives `lang`, `pages`, `engine`, `date` and `files`.
 - `profile remove <id>` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed (V2).
 - **Profile.** `--profile`, else the Markdown front matter `profile`, else the profile id embedded in the DOCX, else `default`. A DOCX whose profile is not installed is read with `default` + warning (WRD-09).
 - **Variant (V3).** `--lang`, else the document's language, else the profile's `default_lang` (§6.1). The JSON result names the variant used in `lang`.
@@ -437,7 +447,7 @@ formwork mcp                                  # start MCP server on stdio
 - **PDF result (V2).** The plain output lists each path, and the PDF line ends with its engine, e.g. `report.pdf (libreoffice)`. In JSON, the `convert` value keeps `output` (the DOCX or Markdown file; the PDF when only a PDF is asked for) and gains `pdf` (its path) and `pdf_engine` (`word` or `libreoffice`) only when a PDF is written, so results without PDF are unchanged. `--force` and the existing-file check apply to every output and are checked before anything is written; the PDF is exported first, so a failed export writes nothing.
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
-- **Formwork folder.** `$FORMWORK_HOME` when set, else the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). It holds `config.json`, the settings shared by the CLI, the MCP server and the app (V3).
+- **Formwork folder.** `$FORMWORK_HOME` when set, else the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). It holds `config.json`, the settings shared by the CLI, the MCP server and the app (V3), and `cache/`, files Formwork can make again, such as the preview images the app shows (§6.1).
 - **Profile store.** Installed profiles live in the folder named by `profiles_dir` in `config.json` (V3), else in `profiles/` of the Formwork folder. `FORMWORK_HOME` moves the whole Formwork folder, `config.json` included. A folder set in `config.json` that cannot be reached is an error naming it; Formwork never falls back to the default folder. `profile dir` prints the folder in use; `--set <path>` uses another folder as it is (created when missing), `--reset` goes back to the default. The app can also copy or move the profiles to the new folder: a moved file is deleted only after every copy was read back, and when both folders hold a profile id, nothing changes until the user decides. `profile new` and `profile import` refuse to replace an installed profile with the same id unless `--force` is set. The built-in `default` can always be overridden.
 
 The CLI, the MCP server and the app share one library of file operations (`formwork-ops`), so they pick profiles, name outputs and refuse overwrites the same way.
@@ -457,6 +467,7 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 | `save_profile` | `template`, `id`, `name`, `mapping?`, `organization?`, `kind?`, `lang?`, `force?` | Install a profile from a template + mapping (a format 1 profile in JSON, without `id`, `name` or `template`) as a family of one variant, in `lang`, else the template's language; without `mapping`, the inspect proposal. Returns the family. An installed profile with the same id is replaced only with `force` |
 | `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` + warnings |
 | `remove_profile` (V2) | `id` | Same as CLI `profile remove` |
+| `render_profile_preview` (V3) | `id`, `lang?`, `pdf_engine?` | Same as CLI `profile preview` without `-o`; returns `lang`, `pages`, `engine`, `date`, `files` (the image paths) + warnings |
 
 V2 changes to the V1 tools:
 - `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?` (`auto`, `word`, `libreoffice`), and returns every output written: `output` (the DOCX, or the PDF when only a PDF is asked for) and, with a PDF, `pdf` and `pdf_engine`.

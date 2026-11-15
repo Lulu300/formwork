@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Profile previews: `formwork profile preview` and the MCP tool `render_profile_preview` render a sample document of a profile variant through Word or LibreOffice and keep images of its first 4 pages in the profile, which travel with its export.
+
 ### Changed
 
 - Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
