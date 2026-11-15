@@ -9,7 +9,7 @@ pub struct Bump {
     /// Version format from the profile `version` field: `x.y`, `x.yz` or `x.y.z`. Only
     /// shapes the first version.
     pub format: String,
-    /// Increment the major part (`--major`): `1.04` → `2.00`, `1.2.3` → `2.0.0`.
+    /// Increment the major part (`--major`): `1.04` → `2.00`, `1.2.10` → `2.0.0`.
     pub major: bool,
     /// Change note (`-m`).
     pub changes: String,
@@ -43,8 +43,9 @@ pub fn bump(front_matter: &mut FrontMatter, bump: &Bump) -> Result<(), Error> {
 }
 
 /// The version after `current` (`major.minor` or `major.minor.patch`, digits only),
-/// keeping the written width of each part. A minor bump raises the last part; a major
-/// bump raises the first and resets the others to zeros of their width.
+/// keeping the written width of each part. A minor bump raises the last part. A major
+/// bump raises the first and resets the others: `1.09` → `2.00` keeps the width of a
+/// two-part version, `1.2.10` → `2.0.0` resets a three-part one to single zeros.
 fn next_version(current: &str, major: bool) -> Result<String, Error> {
     let malformed = || Error::Version(current.to_string());
     let parts: Vec<&str> = current.split('.').collect();
@@ -58,8 +59,12 @@ fn next_version(current: &str, major: bool) -> Result<String, Error> {
     };
     let (first, rest) = parts.split_first().expect("two or three parts");
     let next: Vec<String> = if major {
+        let zero = |part: &&str| match rest.len() {
+            1 => "0".repeat(part.len()),
+            _ => "0".to_string(),
+        };
         std::iter::once(raised(first)?)
-            .chain(rest.iter().map(|part| "0".repeat(part.len())))
+            .chain(rest.iter().map(zero))
             .collect()
     } else {
         let (last, others) = parts.split_last().expect("two or three parts");
@@ -152,7 +157,10 @@ mod tests {
             assert_eq!(next(from, "x.y.z", false), to);
         }
         assert_eq!(next("1.2.3", "x.y.z", true), "2.0.0");
-        assert_eq!(next("1.20.03", "x.y.z", true), "2.00.00");
+        assert_eq!(next("1.20.03", "x.y.z", true), "2.0.0");
+        assert_eq!(next("1.2.10", "x.y.z", true), "2.0.0");
+        // Two parts keep their width.
+        assert_eq!(next("1.09", "x.y.z", true), "2.00");
         assert_eq!(next("", "x.y.z", false), "1.0.0");
         assert_eq!(next("", "x.yy.zz", false), "1.00.00");
     }
