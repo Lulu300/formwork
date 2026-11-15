@@ -184,13 +184,13 @@ mod tests {
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         let dir = tempfile::tempdir().unwrap();
 
-        // A new file: what `fs::write` gives (0666 minus the umask), not owner-only.
+        // A new file: what `fs::write` gives (0666 minus the umask), not always owner-only.
+        // Under a umask of 077 both are 0600, so compare with `fs::write` only.
         let usual = dir.path().join("usual.txt");
         fs::write(&usual, "x").unwrap();
         let new = dir.path().join("new.txt");
         write_atomic(&new, b"x").unwrap();
         assert_eq!(mode(&new), mode(&usual));
-        assert_ne!(mode(&new), 0o600);
 
         // A replaced file keeps its mode.
         let kept = dir.path().join("kept.txt");
