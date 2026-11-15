@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
+
 ## [2.0.0] - 2026-11-12
 
 ### Added

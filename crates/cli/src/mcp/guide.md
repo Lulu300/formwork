@@ -4,14 +4,14 @@ Formwork turns Markdown into a Word document that follows a company template, an
 
 ## Workflow
 
-1. `list_profiles` and pick the profile whose template fits. `get_profile` shows its fields (`required`, `disabled`, `format`).
+1. `list_profiles` and pick the profile whose template fits; `organization`, `kind` and `lang` narrow the list. A profile has one variant per language, each with its own template and fields. `get_profile` shows them (`required`, `disabled`, `format`, `label`).
 2. Write the Markdown file with a front matter block that fills the required fields.
 3. `check_markdown`, fix the warnings, then `convert_markdown`. Pass `values` for fields you do not want in the file: they are stored in the DOCX and come back with `convert_docx`.
-4. `convert_markdown` takes a `.md` file and `convert_docx` a `.docx` file. Existing outputs and installed profiles are replaced only with `force`.
+4. `convert_markdown` takes a `.md` file and `convert_docx` a `.docx` file. Existing outputs and installed profiles are replaced only with `force`. The variant is `lang`, else the front matter `lang` (or the variant a DOCX records), else the profile's default language; the result names it in `lang`. A language the profile lacks gives its default variant and a PRF-03 warning.
    When the DOCX has comments or tracked changes, `convert_docx` also writes `<name>.review.md` next to the Markdown and returns it as `review`. It lists each comment (number, author, date, the text it is anchored to, replies, `(resolved)` when closed) and each tracked change (insert, delete, move, format) already accepted in the Markdown. Read it to act on the feedback; the comments are not in the Markdown and do not come back in the next `convert_markdown`.
    For a PDF, pass `formats`: `["pdf"]` or `["docx", "pdf"]` to `convert_markdown`, `["pdf"]` or `["md", "pdf"]` to `convert_docx`. The result has `pdf` and `pdf_engine` (the engine that made it); `output` names the document when one is asked for, else the PDF, and its extension must match that format; the PDF takes the document's name with `.pdf`. `pdf_engine` (`auto`, `word`, `libreoffice`) picks the engine, else the `formwork: pdf_engine` option, else the profile's, else `auto`. A PDF needs Word or LibreOffice on the computer, and nothing is written when the export fails.
 5. All paths must be absolute. Images are read relative to the Markdown file.
-6. To add a company template, `inspect_template` proposes the fields and where the body starts (`marker`, `after-toc`, `first-heading` or `replace-all`), and `save_profile` installs it. `remove_profile` deletes an installed profile; removing `default` brings back the built-in one.
+6. To add a company template, `inspect_template` proposes the fields and where the body starts (`marker`, `after-toc`, `first-heading` or `replace-all`), and `save_profile` installs it as a profile with one language variant (`lang`, else the template's language), with an optional `organization` and `kind`. `remove_profile` deletes an installed profile; removing `default` brings back the built-in one.
 
 ## Supported syntax
 
@@ -48,7 +48,7 @@ author: Jean Dupont          # a string or a list
 date: 2026-10-20             # ISO format, shown with the profile date format
 version: "1.2"               # always quote it
 status: Approved
-lang: en-GB
+lang: en-GB                  # Word proofing language; picks the profile variant
 profile: corp                # profile id
 toc: true
 history:

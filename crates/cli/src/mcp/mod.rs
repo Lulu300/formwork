@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Error, Format, Output, PdfEngine, Profile, profile_store,
+    BumpRequest, ConvertRequest, Error, FamilyInfo, Format, Output, PdfEngine, Profile,
+    ProfileFilter, profile_store,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -62,6 +63,9 @@ struct ConvertMarkdownArgs {
     path: String,
     /// Profile id. Default: the `profile` front matter key, else `default`.
     profile: Option<String>,
+    /// Language of the profile variant, e.g. `fr` or `fr-FR`. Default: the `lang` front
+    /// matter key, else the profile's default language.
+    lang: Option<String>,
     /// Field values that win over the front matter, by profile field key.
     values: Option<BTreeMap<String, String>>,
     /// Absolute path of the DOCX to write, or of the PDF when `formats` is `["pdf"]`. A PDF next to
@@ -139,6 +143,9 @@ struct ConvertDocxArgs {
     path: String,
     /// Profile id. Default: the profile embedded in the DOCX, else `default`.
     profile: Option<String>,
+    /// Language of the profile variant, e.g. `fr`. Default: the variant recorded in the
+    /// DOCX, else the profile's default language.
+    lang: Option<String>,
     /// Absolute path of the Markdown to write, or of the PDF when `formats` is `["pdf"]`. A PDF next
     /// to the Markdown takes its name. With a PDF the extension must match (`.md` or `.pdf`).
     /// Default: next to the DOCX.
@@ -159,6 +166,17 @@ struct CheckMarkdownArgs {
     path: Option<String>,
     /// Markdown text, front matter included.
     markdown: Option<String>,
+}
+
+/// Arguments of `list_profiles`: each one narrows the list.
+#[derive(Deserialize, JsonSchema)]
+struct ListProfilesArgs {
+    /// Only the profiles of this organization (case does not matter).
+    organization: Option<String>,
+    /// Only the profiles of this kind of document (case does not matter).
+    kind: Option<String>,
+    /// Only the profiles with a variant in this language, e.g. `fr`.
+    lang: Option<String>,
 }
 
 /// Arguments of `get_profile`.
@@ -185,8 +203,15 @@ struct SaveProfileArgs {
     /// Display name.
     name: String,
     /// A profile as JSON: `body`, `fields`, `version_table`, `styles`, `options`, `output_name`.
-    /// Start from the result of `inspect_template`. Default: the inspect proposal.
+    /// Start from the result of `inspect_template`. Default: the inspect proposal. It becomes
+    /// the profile's only language variant.
     mapping: Option<Value>,
+    /// Organization the profile belongs to.
+    organization: Option<String>,
+    /// Kind of document, e.g. `Report`.
+    kind: Option<String>,
+    /// Language of the template, e.g. `fr`. Default: the template's proofing language.
+    lang: Option<String>,
     /// Replace an installed profile with the same id.
     force: Option<bool>,
 }
@@ -225,6 +250,7 @@ impl Formwork {
             output: args.output.as_deref().map(absolute).transpose()?,
             to: formats(args.formats, Format::Docx),
             profile: args.profile,
+            lang: args.lang,
             pdf_engine: args.pdf_engine.map(PdfEngine::from),
             values: args.values.unwrap_or_default().into_iter().collect(),
             allow_missing: args.allow_missing.unwrap_or(false),
@@ -245,6 +271,7 @@ impl Formwork {
             output: args.output.as_deref().map(absolute).transpose()?,
             to: formats(args.formats, Format::Md),
             profile: args.profile,
+            lang: args.lang,
             pdf_engine: args.pdf_engine.map(PdfEngine::from),
             force: args.force.unwrap_or(false),
             ..ConvertRequest::default()
@@ -273,21 +300,35 @@ impl Formwork {
         ))
     }
 
-    #[tool(description = "List the installed profiles with their fields.")]
-    fn list_profiles(&self) -> Result<CallToolResult, String> {
-        let profiles = profile_store().list().map_err(message)?;
-        Ok(reply(Some("profiles"), profiles))
+    #[tool(
+        description = "List the installed profiles, optionally of one organization, kind or language. Each profile has its id, name, organization, kind, output_name, default_lang and its variants by language, each with its template, fields, body, version table, styles and options. Also returns dir, the profile folder in use."
+    )]
+    fn list_profiles(
+        &self,
+        Parameters(args): Parameters<ListProfilesArgs>,
+    ) -> Result<CallToolResult, String> {
+        let store = profile_store();
+        let filter = ProfileFilter {
+            organization: args.organization,
+            kind: args.kind,
+            lang: args.lang,
+        };
+        let Output { value, warnings } =
+            formwork_ops::list_profiles(&store, &filter).map_err(message)?;
+        let dir = store.dir().map_err(message)?;
+        let value = serde_json::json!({ "profiles": value, "dir": dir });
+        Ok(reply(None, Output { value, warnings }))
     }
 
     #[tool(
-        description = "Show one profile: its fields (target, required, disabled, format, options, default), version table, styles and options."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles and options."
     )]
     fn get_profile(
         &self,
         Parameters(args): Parameters<GetProfileArgs>,
     ) -> Result<CallToolResult, String> {
         let package = profile_store().load(&args.id).map_err(message)?;
-        Ok(reply(Some("profile"), plain(package.profile)))
+        Ok(reply(Some("profile"), plain(package.family)))
     }
 
     #[tool(
@@ -302,7 +343,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping. Without a mapping, the inspect proposal is saved. An installed profile with the same id is replaced only with force."
+        description = "Install a profile from a Word template and a mapping, as a profile with one language variant. Without a mapping, the inspect proposal is saved. An installed profile with the same id is replaced only with force. Returns the saved profile."
     )]
     fn save_profile(
         &self,
@@ -311,13 +352,21 @@ impl Formwork {
         let template = absolute(&args.template)?;
         let store = profile_store();
         let force = args.force.unwrap_or(false);
+        let info = FamilyInfo {
+            organization: args.organization,
+            kind: args.kind,
+            lang: args.lang,
+        };
         let saved = match args.mapping {
-            None => formwork_ops::new_profile(&store, &template, &args.id, &args.name, force)
-                .map_err(message)?,
+            None => {
+                formwork_ops::new_profile(&store, &template, &args.id, &args.name, &info, force)
+                    .map_err(message)?
+            }
             Some(mapping) => formwork_ops::save_profile(
                 &store,
                 &template,
                 mapped_profile(mapping, args.id, args.name)?,
+                &info,
                 force,
             )
             .map_err(message)?,
