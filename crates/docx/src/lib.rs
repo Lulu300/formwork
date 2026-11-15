@@ -4,11 +4,13 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use formwork_core::profile::Target;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
 
 pub use crate::emit::emit as emit_markdown;
 pub use crate::markdown::{check, parse as parse_markdown};
 pub use crate::read::Review;
+pub use crate::template::places::{Place, PlaceKind, PlacePart};
 // Public for the default profile generator test, which compares the generated styles.
 pub use crate::write::default_styles;
 
@@ -186,4 +188,22 @@ pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
 /// are empty, for the caller to fill.
 pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     template::inspect::inspect(template)
+}
+
+/// Every place of a template that a field can target: content controls, displayed
+/// properties, checkbox groups, placeholders and short fixed texts of the cover, headers
+/// and footers, with their label and whether `inspect` proposes them (SPEC §10, D10).
+pub fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
+    template::places::template_places(template)
+}
+
+/// Where each target of the `old` template is in the `new` one, `None` when the new
+/// template lacks it; a `text:…#n` whose occurrence moved is found by its surrounding text
+/// (SPEC §10, TPL-20).
+pub fn match_targets(
+    old: &[u8],
+    new: &[u8],
+    targets: &[Target],
+) -> Result<Vec<Option<Target>>, Error> {
+    template::places::match_targets(old, new, targets)
 }

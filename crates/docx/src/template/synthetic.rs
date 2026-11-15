@@ -10,6 +10,7 @@ mod first_heading;
 mod headings;
 mod look;
 mod no_styles;
+mod places;
 mod read_back;
 mod toc_break;
 

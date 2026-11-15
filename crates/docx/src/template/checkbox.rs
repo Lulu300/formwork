@@ -47,6 +47,11 @@ enum Token<'a> {
     Box(Choice<'a>),
 }
 
+/// Whether a paragraph text shows a box: legacy `[ ]` / `[X]` text or a checkbox control.
+pub(crate) fn has_box(text: &str) -> bool {
+    BOX.is_match(text)
+}
+
 /// The checkbox groups of a part. A group is a table row, or a paragraph outside tables.
 pub(crate) fn groups<'a>(paragraphs: &[Paragraph<'a>], xml: &str) -> Vec<Group<'a>> {
     let mut groups = Vec::new();

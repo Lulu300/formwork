@@ -22,7 +22,7 @@ use super::{
 use crate::package::Package;
 
 /// Placeholder text, most specific first (SPEC §10, step 3).
-static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
         \{\{[^{}]+\}\}
@@ -491,7 +491,7 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
 /// Step 5: the version table, from a header row in English or French outside the replaced
 /// `body` (TPL-07). Returns
 /// the table settings and the span of its sample rows.
-fn detect_version_table(
+pub(super) fn detect_version_table(
     root: &Element,
     xml: &str,
     body: &Range<usize>,
