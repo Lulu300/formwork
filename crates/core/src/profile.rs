@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::family::{FamilyPackage, ProfileFamily, built_in_default, template_lang};
 use crate::home;
-use crate::typography::Typography;
 use crate::message;
+use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
 /// The settings of one profile variant merged with its family data: what the engine

@@ -241,7 +241,9 @@ impl TryFrom<String> for Dates {
         } else if is_date_format(&value) {
             Ok(Self::Format(value))
         } else {
-            Err(format!("dates: {value:?} is neither keep nor a date format"))
+            Err(format!(
+                "dates: {value:?} is neither keep nor a date format"
+            ))
         }
     }
 }

@@ -150,7 +150,11 @@ impl Typographer {
                 }
                 Block::Quote(content) | Block::Alert { content, .. } => self.blocks_mut(content),
                 Block::Table(table) => {
-                    for cell in table.header.iter_mut().chain(table.rows.iter_mut().flatten()) {
+                    for cell in table
+                        .header
+                        .iter_mut()
+                        .chain(table.rows.iter_mut().flatten())
+                    {
                         self.paragraph(cell, true);
                     }
                 }
@@ -240,7 +244,7 @@ pub(crate) fn set_hyphenation(package: &mut Package, on: bool) -> Result<(), Err
                 .iter()
                 .filter(|child| BEFORE_HYPHENATION.contains(&child.name.as_str()))
                 .map(|child| child.span.end)
-                .last()
+                .next_back()
                 .unwrap_or(settings.inner.start);
             (at..at, "<w:autoHyphenation/>")
         }
@@ -439,7 +443,11 @@ impl Line {
     }
 
     /// Rewrites each match of `re` that stands alone (TYP-03) and that `rewrite` reads.
-    fn rewrite_matches(&mut self, re: &Regex, rewrite: impl Fn(&str, &Line, Range<usize>) -> Option<String>) {
+    fn rewrite_matches(
+        &mut self,
+        re: &Regex,
+        rewrite: impl Fn(&str, &Line, Range<usize>) -> Option<String>,
+    ) {
         let edits = self
             .matches(re)
             .into_iter()
@@ -464,7 +472,10 @@ impl Line {
             None => true,
             Some(c) if is_space(c) => {
                 // `1 234,56` with a plain space may be one number: left as is.
-                !(c == ' ' && self.before(range.start - 1).is_some_and(|c| c.is_ascii_digit()))
+                !(c == ' '
+                    && self
+                        .before(range.start - 1)
+                        .is_some_and(|c| c.is_ascii_digit()))
             }
             Some(c) => "([{«“‘„\"'".contains(c) || UNITS.contains(c),
         };
@@ -492,7 +503,6 @@ impl Line {
                 between_words.then_some((start, i, end))
             })
             .collect();
-        let mark = |mark: &str| mark.to_owned();
         let mut edits: Vec<Edit> = Vec::new();
         match choice {
             EmDash::Keep => {}
@@ -502,25 +512,29 @@ impl Line {
                     EmDash::Comma => ",",
                     _ => ":",
                 };
-                edits.extend(dashes.iter().map(|&(start, i, _)| (start..i + 1, mark.to_owned())));
+                edits.extend(
+                    dashes
+                        .iter()
+                        .map(|&(start, i, _)| (start..i + 1, mark.to_owned())),
+                );
             }
             EmDash::EnDash => {
-                edits.extend(dashes.iter().map(|&(_, i, _)| (i..i + 1, mark("–"))));
+                edits.extend(dashes.iter().map(|&(_, i, _)| (i..i + 1, "–".to_owned())));
             }
             EmDash::Parentheses => {
                 for pair in dashes.chunks(2) {
                     let (_, open, open_end) = pair[0];
                     match pair.get(1) {
                         Some(&(close_start, close, _)) => {
-                            edits.push((close_start..close + 1, mark(")")));
+                            edits.push((close_start..close + 1, ")".to_owned()));
                         }
                         // A lone dash: its remark ends with the sentence.
                         None => match self.sentence_end(open_end) {
-                            Some(at) => edits.push((at..at, mark(")"))),
+                            Some(at) => edits.push((at..at, ")".to_owned())),
                             None => continue,
                         },
                     }
-                    edits.push((open..open_end, mark("(")));
+                    edits.push((open..open_end, "(".to_owned()));
                 }
             }
         }
@@ -566,7 +580,10 @@ impl Line {
 
     /// Whether a currency or percent sign sits next to `range`, a space apart at most.
     fn next_to_unit(&self, range: Range<usize>) -> bool {
-        let is_unit = |i: Option<usize>| i.and_then(|i| self.get(i)).is_some_and(|c| UNITS.contains(c));
+        let is_unit = |i: Option<usize>| {
+            i.and_then(|i| self.get(i))
+                .is_some_and(|c| UNITS.contains(c))
+        };
         let after = if self.get(range.end).is_some_and(is_space) {
             range.end + 1
         } else {
@@ -616,7 +633,9 @@ impl Line {
         if style == Quotes::French {
             for i in 0..self.chars.len() {
                 match self.chars[i].c {
-                    '«' if self.is_free(i) => edits.push((i..self.spaces_after(i + 1), open.clone())),
+                    '«' if self.is_free(i) => {
+                        edits.push((i..self.spaces_after(i + 1), open.clone()))
+                    }
                     '»' if self.is_free(i) => {
                         edits.push((self.spaces_before(i)..i + 1, close.clone()));
                     }
@@ -643,7 +662,10 @@ impl Line {
             }
             let before = self.before(i);
             let after = self.get(i + 1);
-            if mark == '\'' && before.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric) {
+            if mark == '\''
+                && before.is_some_and(char::is_alphanumeric)
+                && after.is_some_and(char::is_alphanumeric)
+            {
                 continue;
             }
             match open {
@@ -754,7 +776,10 @@ fn read_number(text: &str, unit: bool) -> Option<(String, Option<String>)> {
     if !grouped {
         return None;
     }
-    Some((integer.concat(), decimal.then(|| groups[groups.len() - 1].to_owned())))
+    Some((
+        integer.concat(),
+        decimal.then(|| groups[groups.len() - 1].to_owned()),
+    ))
 }
 
 /// A number in the chosen style: thousands grouped by three, then the decimals.
@@ -767,7 +792,7 @@ fn write_number(integer: &str, decimals: Option<&str>, style: Numbers) -> String
     };
     let mut out = String::new();
     for (i, digit) in integer.chars().enumerate() {
-        if i > 0 && (integer.len() - i) % 3 == 0 {
+        if i > 0 && (integer.len() - i).is_multiple_of(3) {
             out.extend(group);
         }
         out.push(digit);

@@ -95,7 +95,7 @@ fn write_into(
     profile: &Profile,
     base: &Path,
 ) -> Output<WrittenBody> {
-    let out = write_body(blocks, package, profile, base).unwrap();
+    let out = write_body(blocks, package, profile, base, None).unwrap();
     well_formed(&format!(
         r#"<w:body xmlns:w="{W}" xmlns:w14="{W14}">{}</w:body>"#,
         out.value.xml

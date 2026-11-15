@@ -190,7 +190,10 @@ fn typ_03_dates_and_numbers_skip_code_and_urls() {
         crate::model::Block::Paragraph(content) => content,
         _ => unreachable!(),
     });
-    assert_eq!(text, "2026-11-12 and 1234,56 at https://x.org/2026-11-12/1234,56");
+    assert_eq!(
+        text,
+        "2026-11-12 and 1234,56 at https://x.org/2026-11-12/1234,56"
+    );
 }
 
 // ---- Each rule and each choice on the mockup's sample sentence ----
@@ -235,7 +238,10 @@ fn space_before_choices() {
     assert_eq!(apply(&thin, "Quoi?!"), ws("Quoi^?!"));
     assert_eq!(apply(&thin, "Note: voir"), ws("Note~: voir"));
     // Not punctuation: times, ratios, words joined by a colon, a mark that starts the text.
-    unchanged(&thin, &["14:30", "3 : 2", "std::vec", "a:b", "?", "! important"]);
+    unchanged(
+        &thin,
+        &["14:30", "3 : 2", "std::vec", "a:b", "?", "! important"],
+    );
 }
 
 #[test]
@@ -287,10 +293,7 @@ fn em_dash_choices() {
         "Il pleut (encore). Puis"
     );
     // With French spacing, the semicolon gets its thin space.
-    assert_eq!(
-        apply(&fr(), "Il pleut — encore"),
-        ws("Il pleut^; encore")
-    );
+    assert_eq!(apply(&fr(), "Il pleut — encore"), ws("Il pleut^; encore"));
 }
 
 #[test]
@@ -412,16 +415,16 @@ fn rules_reach_every_kind_of_body_text() {
         }
         _ => {}
     });
-    assert!(
-        texts.iter().all(|text| !text.contains('\'')),
-        "{texts:?}"
-    );
+    assert!(texts.iter().all(|text| !text.contains('\'')), "{texts:?}");
     assert_eq!(texts.len(), 7, "{texts:?}");
     // The apostrophe sees the letter in the run before it.
     let Block::Paragraph(content) = &blocks[4] else {
         panic!()
     };
-    assert!(content.contains(&Inline::Text("’été".into())), "{content:?}");
+    assert!(
+        content.contains(&Inline::Text("’été".into())),
+        "{content:?}"
+    );
 }
 
 #[test]
@@ -431,4 +434,84 @@ fn a_bad_date_format_turns_the_dates_rule_off_with_a_warning() {
     let made = Typographer::new(rules, "fr");
     assert_eq!(made.warnings[0].id, "FMT-07");
     unchanged(&made.value, &["le 2026-11-12"]);
+}
+
+// ---- Hyphenation (TYP-05) ----
+
+const SETTINGS_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
+const W: &str =
+    r#"<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#;
+
+/// The built-in template, with `settings` as its settings part.
+fn template_with(settings: &str) -> Package {
+    let family = formwork_core::family::built_in_default().unwrap();
+    let template = family.templates.values().next().unwrap();
+    let mut package = Package::open(template).unwrap();
+    package.set_part("word/settings.xml", settings.as_bytes().to_vec());
+    package
+}
+
+fn settings(package: &Package) -> &str {
+    package.part_str("word/settings.xml").unwrap()
+}
+
+#[test]
+fn typ_05_hyphenation_goes_after_the_settings_that_come_before_it() {
+    let mut package = template_with(&format!(
+        r#"{W}<w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:compat/></w:settings>"#
+    ));
+    set_hyphenation(&mut package, true).unwrap();
+    set_hyphenation(&mut package, true).unwrap();
+    assert_eq!(
+        settings(&package),
+        format!(
+            r#"{W}<w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:autoHyphenation/><w:compat/></w:settings>"#
+        )
+    );
+    set_hyphenation(&mut package, false).unwrap();
+    assert_eq!(
+        settings(&package),
+        format!(
+            r#"{W}<w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:compat/></w:settings>"#
+        )
+    );
+}
+
+#[test]
+fn typ_05_hyphenation_replaces_the_template_setting() {
+    let mut package = template_with(&format!(
+        r#"{W}<w:compat/><w:autoHyphenation w:val="false"/></w:settings>"#
+    ));
+    set_hyphenation(&mut package, true).unwrap();
+    assert_eq!(
+        settings(&package),
+        format!(r#"{W}<w:compat/><w:autoHyphenation/></w:settings>"#)
+    );
+    let mut empty = template_with(&format!("{W}</w:settings>"));
+    set_hyphenation(&mut empty, true).unwrap();
+    assert_eq!(
+        settings(&empty),
+        format!("{W}<w:autoHyphenation/></w:settings>")
+    );
+}
+
+#[test]
+fn typ_05_a_template_without_settings_gets_them_only_to_turn_hyphenation_on() {
+    let without = || {
+        let mut package = template_with("");
+        let rels = "word/_rels/document.xml.rels";
+        let link =
+            format!(r#"<Relationship Id="rId5" Type="{SETTINGS_REL}" Target="settings.xml"/>"#);
+        let kept = package.part_str(rels).unwrap().replace(&link, "");
+        package.set_part(rels, kept.into_bytes());
+        package
+    };
+    let mut off = without();
+    set_hyphenation(&mut off, false).unwrap();
+    assert_eq!(off.main_related(SETTINGS_REL).unwrap(), None);
+    let mut on = without();
+    set_hyphenation(&mut on, true).unwrap();
+    let part = on.main_related(SETTINGS_REL).unwrap().unwrap();
+    assert!(on.part_str(&part).unwrap().contains("<w:autoHyphenation/>"));
 }

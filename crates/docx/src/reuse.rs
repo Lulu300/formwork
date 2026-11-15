@@ -22,17 +22,21 @@ use crate::markdown::{SourceNode, parse, parse_sourced};
 use crate::model::Block;
 use crate::package::{Package, sha256_hex};
 use crate::read::ImagePlacer;
+use crate::typography::Typographer;
 use crate::write::visit_blocks;
 
 /// Warnings about structure Word cannot hold, which the source restores (QUO-01, QUO-02).
 const RESTORED: [&str; 2] = ["QUO-01", "QUO-02"];
 
 /// Fills `block_hashes` in the metadata of a generated DOCX. The body is read back
-/// as DOCX → MD reads it, with images found in `base_dir`.
+/// as DOCX → MD reads it, with images found in `base_dir`. Source blocks are paired
+/// with the blocks read back after the `typography` the body was written with, so a
+/// block that differs from its source only by typography still pairs (TYP-04).
 pub(crate) fn add_block_hashes(
     docx: &mut Package,
     profile: &Profile,
     base_dir: &Path,
+    typography: Option<&Typographer>,
 ) -> Result<(), Error> {
     let Some(mut metadata) = docx.metadata()? else {
         return Ok(());
@@ -41,7 +45,12 @@ pub(crate) fn add_block_hashes(
     let read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?
         .0
         .value;
-    metadata.block_hashes = read_back_hashes(&parse(&metadata.source).value, &read);
+    let source = parse(&metadata.source).value;
+    let source = match typography {
+        Some(typographer) => typographer.blocks(&source),
+        None => source,
+    };
+    metadata.block_hashes = read_back_hashes(&source, &read);
     docx.set_metadata(&metadata)
 }
 
