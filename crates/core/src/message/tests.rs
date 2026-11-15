@@ -164,6 +164,14 @@ fn english_texts_are_unchanged() {
             usage_not_openable("/etc/passwd"),
             "/etc/passwd is not a file of the last conversion",
         ),
+        (
+            usage_config_unreadable("/h/config.json", "bad JSON"),
+            "cannot read the Formwork settings /h/config.json: bad JSON",
+        ),
+        (
+            usage_profiles_dir_unreachable("/nas/profiles", "not found"),
+            "the profile folder /nas/profiles cannot be reached: not found; reconnect it, or choose another folder",
+        ),
         // Warnings.
         (
             brk_02_inline_marker(),
@@ -370,6 +378,10 @@ fn english_texts_are_unchanged() {
         (
             prf_02_missing_key(r#""{title}-V{version}""#, "version"),
             r#"output name pattern "{title}-V{version}" needs `version`, which has no value; the output is named after the input"#,
+        ),
+        (
+            prf_03_missing_lang("corp", "de", "fr"),
+            "profile corp has no de variant; its fr variant is used",
         ),
         (
             quo_01_nested(),

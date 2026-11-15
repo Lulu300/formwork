@@ -49,8 +49,12 @@ pub struct EmbeddedMetadata {
 pub struct ProfileRef {
     /// Profile id.
     pub id: String,
-    /// Hash of the profile package, to detect a changed profile.
+    /// Hash of the profile package (`profile.yaml` and templates), to detect a changed
+    /// profile.
     pub hash: String,
+    /// Language of the variant used, e.g. `fr`. Absent in files written by 2.0.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
 }
 
 /// Image manifest entry: maps an embedded image back to its original file.
