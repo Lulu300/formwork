@@ -4,6 +4,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- Profile editing from the CLI and MCP: add or remove a language variant (`profile variant`), list the places of a template a field can target and the suggested fields (`profile places`, `profile show --suggestions`), replace a template with a report of the fields found, lost and new (`profile template replace --dry-run`), save an edited `profile.yaml` (`profile save`), export and import several profiles as one `.formwork-profiles` file with replace, keep both or skip, and delete every profile (`profile remove --all`); profiles record when they were last saved.
+
 ### Changed
 
 - Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
