@@ -98,34 +98,17 @@ impl ProfileFamily {
     /// A family with one variant `lang`: the profile settings, with its id, name and
     /// output name pattern as the family's.
     pub fn single(profile: Profile, lang: String) -> Self {
-        let Profile {
-            id,
-            name,
-            template,
-            output_name,
-            body,
-            fields,
-            version_table,
-            styles,
-            options,
-        } = profile;
-        let variant = Variant {
-            template,
-            body,
-            fields,
-            version_table,
-            styles,
-            options,
-        };
-        Self {
-            id,
-            name,
+        let mut family = Self {
+            id: profile.id.clone(),
+            name: String::new(),
             organization: None,
             kind: None,
-            output_name,
+            output_name: None,
             default_lang: lang.clone(),
-            variants: IndexMap::from([(lang, variant)]),
-        }
+            variants: IndexMap::new(),
+        };
+        family.set_profile(&lang, profile);
+        family
     }
 
     /// The key of the variant for the language tag `lang`, compared by primary subtag:

@@ -432,19 +432,16 @@ impl ProfileStore {
             Ok(entries) => {
                 for entry in entries {
                     let path = entry?.path();
-                    if path.extension().is_none_or(|ext| ext != PACKAGE_EXTENSION) {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let Some(file_id) = package_id(&name) else {
                         continue;
-                    }
+                    };
                     let loaded = fs::read(&path)
                         .map_err(Error::from)
                         .and_then(|bytes| FamilyPackage::from_bytes(&bytes));
                     match loaded {
                         // `load` finds a package by its file name, so `list` must agree.
-                        Ok(package)
-                            if path
-                                .file_stem()
-                                .is_none_or(|s| s != package.family.id.as_str()) =>
-                        {
+                        Ok(package) if file_id != package.family.id => {
                             let id = &package.family.id;
                             warnings.push(Warning::new(message::prf_01_misnamed(
                                 path.display(),

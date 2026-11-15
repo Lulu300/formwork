@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::family::{built_in_default, primary_subtag, template_lang};
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
-use formwork_core::profile::{
-    DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_file, package_id,
-};
+use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
 use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily};
 use serde::{Deserialize, Serialize};
 
@@ -298,6 +296,8 @@ pub fn set_profiles_dir(
     };
     let mut config = Config::load(home)?;
     let mut copied = Vec::new();
+    // Originals to delete once the new folder is recorded (move).
+    let mut moved = Vec::new();
     let source = match mode {
         FolderMode::UseAsIs => None,
         FolderMode::Copy | FolderMode::Move => Some(profiles_dir(home)?),
@@ -320,10 +320,8 @@ pub fn set_profiles_dir(
                 }
                 copy_checked(&source.join(file), &target.join(file))?;
                 copied.push(id.clone());
-            }
-            if mode == FolderMode::Move {
-                for id in &copied {
-                    fs::remove_file(source.join(package_file(id)?))?;
+                if mode == FolderMode::Move {
+                    moved.push(source.join(file));
                 }
             }
         }
@@ -331,6 +329,10 @@ pub fn set_profiles_dir(
     }
     config.profiles_dir = (target != default_profiles_dir(home)).then(|| target.clone());
     config.save(home)?;
+    // After the switch, a failed delete only leaves a duplicate in the old folder.
+    for original in moved {
+        fs::remove_file(original)?;
+    }
     Ok(FolderChange::Changed {
         dir: target,
         copied,

@@ -83,13 +83,25 @@ pub fn profiles_dir(home: &Path) -> Result<PathBuf, Error> {
 
 /// Writes `bytes` to `path` through a temporary file in the same folder, renamed over
 /// `path`, so a reader never sees a half-written file. Creates the folder if needed.
+///
+/// On Unix the file keeps the permissions of the file it replaces; a new file gets the
+/// usual ones (`0666` minus the umask), as `fs::write` gives.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let folder = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
-    let mut temp = tempfile::Builder::new()
-        .prefix(".formwork-")
-        .suffix(".tmp")
-        .tempfile_in(folder)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".formwork-").suffix(".tmp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Without this, the temporary file is owner-only (0600) and stays so once renamed.
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut temp = builder.tempfile_in(folder)?;
+    #[cfg(unix)]
+    if let Ok(existing) = fs::metadata(path) {
+        temp.as_file().set_permissions(existing.permissions())?;
+    }
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
@@ -163,5 +175,29 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["a.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_keeps_the_permissions_of_the_file_it_replaces_else_the_usual_ones() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let dir = tempfile::tempdir().unwrap();
+
+        // A new file: what `fs::write` gives (0666 minus the umask), not owner-only.
+        let usual = dir.path().join("usual.txt");
+        fs::write(&usual, "x").unwrap();
+        let new = dir.path().join("new.txt");
+        write_atomic(&new, b"x").unwrap();
+        assert_eq!(mode(&new), mode(&usual));
+        assert_ne!(mode(&new), 0o600);
+
+        // A replaced file keeps its mode.
+        let kept = dir.path().join("kept.txt");
+        fs::write(&kept, "old").unwrap();
+        fs::set_permissions(&kept, fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic(&kept, b"new").unwrap();
+        assert_eq!(mode(&kept), 0o640);
+        assert_eq!(fs::read(&kept).unwrap(), b"new");
     }
 }

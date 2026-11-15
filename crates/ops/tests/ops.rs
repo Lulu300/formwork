@@ -1367,6 +1367,37 @@ fn profiles_dir_move_deletes_the_originals_once_copied() {
 }
 
 #[test]
+fn profiles_dir_move_keeps_the_original_of_a_conflict_it_skips() {
+    let (home, store, target) = two_folders();
+    let change = set_profiles_dir(
+        home.root(),
+        Some(&target),
+        FolderMode::Move,
+        OnConflict::Keep,
+    )
+    .unwrap();
+    assert_eq!(
+        change,
+        FolderChange::Changed {
+            dir: target.clone(),
+            copied: vec![CORP.into(), "default".into()],
+        }
+    );
+    // The new folder kept its memo; the old memo, not moved, is still in the old folder.
+    assert_eq!(
+        names(&store),
+        [
+            (CORP.into(), "Corporate".into()),
+            ("memo".into(), "Shared memo".into())
+        ]
+    );
+    let old = home.root().join("profiles");
+    assert!(old.join("memo.formwork-profile").is_file());
+    assert!(!old.join("corp.formwork-profile").exists());
+    assert!(!old.join("default.formwork-profile").exists());
+}
+
+#[test]
 fn an_unreachable_profiles_dir_is_an_error_that_names_it() {
     let (home, store, target) = two_folders();
     set_profiles_dir(
