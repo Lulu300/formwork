@@ -264,16 +264,21 @@ fn the_built_in_default_is_format_2_in_english() {
     assert_eq!(template_lang(&built_in.templates["template.docx"]), "en");
 }
 
-/// Previews of `pages` pages with fake images, as `engine` made them.
+/// Previews of `pages` pages with fake PNG images, as `engine` made them.
 fn previews(pages: usize, engine: &str) -> Previews {
     Previews {
-        pages,
-        engine: engine.into(),
-        date: "2026-11-16T10:00:00".into(),
-        images: (1..=pages.min(4))
-            .map(|n| format!("png {n}").into_bytes())
-            .collect(),
+        record: PreviewRecord {
+            pages,
+            engine: engine.into(),
+            date: "2026-11-16T10:00:00".into(),
+        },
+        images: (1..=pages.min(PREVIEW_PAGES)).map(png).collect(),
     }
+}
+
+/// A fake PNG file: the signature, then `n`.
+fn png(n: usize) -> Vec<u8> {
+    [PNG_SIGNATURE, n.to_string().as_bytes()].concat()
 }
 
 #[test]
@@ -324,14 +329,72 @@ fn previews_of_a_variant_the_family_lacks_are_not_written() {
     assert!(read.previews.is_empty());
 }
 
+/// Package entries: name and bytes.
+type Entries = Vec<(String, Vec<u8>)>;
+
+/// The record of previews of `pages` pages.
+fn record(pages: usize) -> Vec<u8> {
+    format!("pages: {pages}\nengine: word\ndate: today\n").into_bytes()
+}
+
+/// [`FAMILY_YAML`] with its templates, `en` previews of one page, and `extra` entries.
+fn package_with(extra: Entries) -> FamilyPackage {
+    let mut entries: Entries = vec![
+        ("profile.yaml".into(), FAMILY_YAML.as_bytes().to_vec()),
+        ("templates/fr.docx".into(), docx_in("fr-FR")),
+        ("templates/en.docx".into(), docx_in("en-GB")),
+        ("previews/en/previews.yaml".into(), record(1)),
+        ("previews/en/1.png".into(), png(1)),
+    ];
+    entries.extend(extra);
+    let borrowed: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.as_slice()))
+        .collect();
+    FamilyPackage::from_bytes(&zip_of(&borrowed)).unwrap()
+}
+
 #[test]
-fn a_broken_preview_record_is_a_package_error() {
-    let zip = zip_of(&[
-        ("profile.yaml", FAMILY_YAML.as_bytes()),
-        ("templates/fr.docx", &docx_in("fr-FR")),
-        ("templates/en.docx", &docx_in("en-GB")),
-        ("previews/fr/previews.yaml", b"pages: many"),
-    ]);
-    let error = FamilyPackage::from_bytes(&zip).unwrap_err().to_string();
-    assert!(error.contains("previews/fr/previews.yaml"), "{error}");
+fn prf_04_unreadable_previews_are_left_out_with_a_warning() {
+    let fr = |name: &str, data: Vec<u8>| (format!("previews/fr/{name}"), data);
+    let cases = [
+        (
+            "previews.yaml",
+            vec![fr("previews.yaml", b"pages: many".to_vec())],
+        ),
+        (
+            "image 2 of 2 is missing",
+            vec![fr("previews.yaml", record(2)), fr("1.png", png(1))],
+        ),
+        (
+            "image 1 is not a PNG file",
+            vec![
+                fr("previews.yaml", record(1)),
+                fr("1.png", b"GIF89a".to_vec()),
+            ],
+        ),
+    ];
+    for (reason, extra) in cases {
+        let package = package_with(extra);
+        assert!(
+            package.previews.contains_key("en"),
+            "the other variant keeps its previews"
+        );
+        assert!(!package.previews.contains_key("fr"));
+        let [warning] = package.warnings.as_slice() else {
+            panic!("one warning expected: {:?}", package.warnings);
+        };
+        assert_eq!(warning.id, "PRF-04");
+        assert!(warning.message.contains(reason), "{}", warning.message);
+    }
+    assert!(package_with(Vec::new()).warnings.is_empty());
+}
+
+#[test]
+fn at_most_four_preview_images_are_read() {
+    let mut extra: Entries = vec![("previews/fr/previews.yaml".into(), record(9))];
+    extra.extend((1..=9).map(|n| (format!("previews/fr/{n}.png"), png(n))));
+    let package = package_with(extra);
+    assert_eq!(package.previews["fr"].images.len(), PREVIEW_PAGES);
+    assert_eq!(package.previews["fr"].record.pages, 9);
 }

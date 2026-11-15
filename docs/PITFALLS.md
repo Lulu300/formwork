@@ -193,6 +193,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | PRF-01 | — | A corrupt or unreadable file in the profile store. | Skip it + warning. The other profiles stay available. A package whose file name differs from its `id` is a corrupt entry too: `load` finds files by id, so `list` skips it. |
 | PRF-02 | → | The profile's `output_name` uses a key with no value in the document (e.g. `{version}` without a version). | Name the output after the input file + warning. |
 | PRF-03 | ⇄ | The language asked for (`--lang`, MCP `lang`, or the document's language for a family with several variants) has no variant in the profile family. | Use the family's `default_lang` variant + warning naming both languages. A family with one variant has no choice to make: the document's language alone does not warn. |
+| PRF-04 | — | The preview images of a variant in a package cannot be read: a broken `previews.yaml`, a missing image, or a file that is not a PNG. | Leave that variant's previews out + warning; the profile stays usable, and a new render replaces them. At most 4 images per variant are read. |
 
 ## TPL · Templates
 

@@ -452,6 +452,10 @@ catalog! {
         en: "profile {id} has no {lang} variant; its {default} variant is used",
         fr: "Le profil {id} n’a pas de variante {lang} ; sa variante {default} est utilisée",
     }
+    prf_04_previews(id, lang, reason) "PRF-04.previews" {
+        en: "profile {id}: the preview images of its {lang} variant cannot be read ({reason}) and are left out; render them again",
+        fr: "Profil {id} : les aperçus de sa variante {lang} sont illisibles ({reason}) et sont ignorés ; générez-les de nouveau",
+    }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
         fr: "Les citations imbriquées ont été réunies en une seule citation",

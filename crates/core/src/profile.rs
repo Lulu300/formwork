@@ -423,7 +423,8 @@ impl ProfileStore {
     ///
     /// A package that cannot be read or parsed, or whose file name differs from its id
     /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the
-    /// other profiles stay available. A missing folder lists as empty; only an existing
+    /// other profiles stay available. Previews that cannot be read add their `PRF-04`
+    /// warning. A missing folder lists as empty; only an existing
     /// folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<ProfileFamily>>, Error> {
         let mut profiles = Vec::new();
@@ -449,7 +450,10 @@ impl ProfileStore {
                                 format!("{id}.{PACKAGE_EXTENSION}"),
                             )));
                         }
-                        Ok(package) => profiles.push(package.family),
+                        Ok(package) => {
+                            warnings.extend(package.warnings);
+                            profiles.push(package.family);
+                        }
                         Err(e) => warnings
                             .push(Warning::new(message::prf_01_unreadable(path.display(), e))),
                     }
