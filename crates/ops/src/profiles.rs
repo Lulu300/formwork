@@ -174,8 +174,8 @@ pub fn new_blank_profile(
 /// first edit.
 ///
 /// Without `template`, the variant keeps its template. With one, the variant gets that
-/// file, with the styles it lacks (TPL-15 warning). Returns the saved variant and the
-/// warnings.
+/// file, with the styles it lacks (TPL-15 warning), and loses its preview images, which
+/// show the old template. Returns the saved variant and the warnings.
 pub fn update_profile(
     store: &ProfileStore,
     profile: Profile,
@@ -185,12 +185,7 @@ pub fn update_profile(
     check_fields(&profile)?;
     let mut package = store.load(&profile.id)?;
     let family = &package.family;
-    let key = match lang {
-        None => family.default_lang.clone(),
-        Some(lang) => family.variant_for(lang).map(str::to_owned).ok_or_else(|| {
-            Error::Profile(format!("profile {} has no {lang} variant", family.id))
-        })?,
-    };
+    let key = variant_key(family, lang)?;
     let current = family
         .profile(&key)
         .ok_or_else(|| Error::Profile(format!("profile {} has no {key} variant", family.id)))?;
@@ -202,6 +197,8 @@ pub fn update_profile(
             warnings = styled.warnings;
             let path = template_path(&key, source);
             package.templates.insert(path.clone(), styled.value);
+            // The images show the old template (D11).
+            package.previews.remove(&key);
             path
         }
     };
@@ -215,6 +212,18 @@ pub fn update_profile(
         value: profile,
         warnings,
     })
+}
+
+/// The key of the variant of `family` for the language tag `lang`, compared by primary
+/// subtag, else of its default variant. A language the family lacks is an error.
+pub(crate) fn variant_key(family: &ProfileFamily, lang: Option<&str>) -> Result<String, Error> {
+    match lang {
+        None => Ok(family.default_lang.clone()),
+        Some(lang) => family
+            .variant_for(lang)
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Profile(format!("profile {} has no {lang} variant", family.id))),
+    }
 }
 
 /// Installs a `.formwork-profile` file, format 1 (Formwork 2.0.0) or 2, and returns its

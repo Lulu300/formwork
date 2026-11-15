@@ -565,8 +565,9 @@ fn embedded_options(docx: &[u8]) -> Options {
         .unwrap_or_default()
 }
 
-/// The local time to the second, without offset, as the review file states it.
-fn local_time() -> String {
+/// The local time to the second, without offset, as the review file and the preview
+/// records state it.
+pub(crate) fn local_time() -> String {
     chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
