@@ -325,7 +325,10 @@ fn settings_are_the_defaults_without_a_file() {
                 "default_profile": null,
                 "pdf_engine": null,
                 "output_folder": null,
-                "language": null
+                "language": null,
+                "theme": "auto",
+                "dark_variant": "dark",
+                "ui_scale": 100
             },
             "file": app.home.root().join("settings.json"),
             "unreadable": false,
@@ -342,7 +345,10 @@ fn settings_are_saved_and_read_back() {
         "default_profile": CORP,
         "pdf_engine": "libreoffice",
         "output_folder": folder,
-        "language": "fr"
+        "language": "fr",
+        "theme": "oled",
+        "dark_variant": "oled",
+        "ui_scale": 120
     });
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");
@@ -351,7 +357,15 @@ fn settings_are_saved_and_read_back() {
     assert_eq!(loaded["unreadable"], false);
 
     // Saving again replaces the file and leaves no temporary file behind.
-    let auto = json!({ "default_profile": null, "pdf_engine": null, "output_folder": null, "language": null });
+    let auto = json!({
+        "default_profile": null,
+        "pdf_engine": null,
+        "output_folder": null,
+        "language": null,
+        "theme": "auto",
+        "dark_variant": "dark",
+        "ui_scale": 100
+    });
     app.invoke("save_settings", json!({ "settings": auto }))
         .expect("save");
     let loaded = app.invoke("settings", json!({})).expect("settings");
@@ -377,12 +391,42 @@ fn an_unreadable_settings_file_gives_the_defaults_until_the_next_change() {
     assert_eq!(loaded["unreadable"], true);
     assert_eq!(loaded["settings"]["language"], Value::Null);
 
-    let settings = json!({ "default_profile": null, "pdf_engine": "word", "output_folder": null, "language": "en" });
+    let settings = json!({
+        "default_profile": null,
+        "pdf_engine": "word",
+        "output_folder": null,
+        "language": "en",
+        "theme": "light",
+        "dark_variant": "dark",
+        "ui_scale": 90
+    });
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");
     let loaded = app.invoke("settings", json!({})).expect("settings");
     assert_eq!(loaded["unreadable"], false);
     assert_eq!(loaded["settings"], settings);
+}
+
+#[test]
+fn a_settings_file_of_2_0_gets_the_appearance_defaults() {
+    let app = TestApp::new();
+    let file = app.home.root().join("settings.json");
+    let older = json!({ "default_profile": null, "pdf_engine": "word", "output_folder": null, "language": "fr" });
+    fs::write(&file, older.to_string()).expect("settings");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["unreadable"], false);
+    assert_eq!(
+        loaded["settings"],
+        json!({
+            "default_profile": null,
+            "pdf_engine": "word",
+            "output_folder": null,
+            "language": "fr",
+            "theme": "auto",
+            "dark_variant": "dark",
+            "ui_scale": 100
+        })
+    );
 }
 
 #[test]
