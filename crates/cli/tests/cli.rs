@@ -902,11 +902,14 @@ fn profile_export_and_import_bundles_with_a_choice_for_installed_ids() {
     };
     let refused = import(&[]);
     assert_eq!(refused.code, 1);
-    assert!(
-        refused.stderr.contains("already installed"),
-        "{}",
-        refused.stderr
-    );
+    for hint in [
+        "already installed: corp, default",
+        "--force",
+        "--keep-both",
+        "--skip-existing",
+    ] {
+        assert!(refused.stderr.contains(hint), "{hint}: {}", refused.stderr);
+    }
     assert_eq!(import(&["--skip-existing"]).stdout, "");
     assert_eq!(import(&["--keep-both"]).stdout, "corp-2\ndefault-2\n");
     assert_eq!(import(&["--force"]).stdout, "corp\ndefault\n");
@@ -922,4 +925,59 @@ fn profile_export_and_import_bundles_with_a_choice_for_installed_ids() {
     let listed = formwork(&home, &["profile", "list"]).stdout;
     assert!(listed.starts_with("default\tDefault\t"), "{listed}");
     assert_eq!(listed.lines().count(), 1);
+
+    // Nothing installed: nothing to export.
+    let empty = formwork(
+        &home,
+        &["profile", "export", "--all", "-o", "none.formwork-profiles"],
+    );
+    assert_eq!(empty.code, 1);
+    assert!(
+        empty.stderr.contains("no installed profile"),
+        "{}",
+        empty.stderr
+    );
+    assert!(!home.work().join("none.formwork-profiles").exists());
+}
+
+#[test]
+fn profile_import_flags_decide_only_for_installed_profiles() {
+    // A bundle of `corp`, installed here, and `extra`, new here.
+    let other = Home::new();
+    other.write("model.docx", template());
+    let args = ["profile", "new", "--from", "model.docx", "--id", "extra"];
+    assert_eq!(formwork(&other, &args).code, 0);
+    let args = [
+        "profile",
+        "export",
+        "corp",
+        "extra",
+        "-o",
+        "mixed.formwork-profiles",
+    ];
+    assert_eq!(formwork(&other, &args).code, 0);
+    let home = Home::new();
+    fs::copy(
+        other.work().join("mixed.formwork-profiles"),
+        home.work().join("mixed.formwork-profiles"),
+    )
+    .unwrap();
+    let import = |flag: &str| {
+        formwork(
+            &home,
+            &["profile", "import", "mixed.formwork-profiles", flag],
+        )
+    };
+
+    let skipped = import("--skip-existing");
+    assert_eq!(
+        (skipped.code, skipped.stdout.as_str()),
+        (0, "extra\n"),
+        "{}",
+        skipped.stderr
+    );
+    assert_eq!(formwork(&home, &["profile", "remove", "extra"]).code, 0);
+    assert_eq!(import("--keep-both").stdout, "corp-2\nextra\n");
+    assert_eq!(formwork(&home, &["profile", "remove", "extra"]).code, 0);
+    assert_eq!(import("--force").stdout, "corp\nextra\n");
 }

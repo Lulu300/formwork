@@ -209,8 +209,8 @@ struct SaveProfileArgs {
     /// `options`, `output_name`; start from `inspect_template` or a variant of
     /// `get_profile`. Without `template`, it may also be a whole profile as `get_profile`
     /// returns it, with `variants`: each variant must be installed, and a variant left out
-    /// is removed. With `template`, the default is the inspect proposal and it becomes the
-    /// profile's only variant.
+    /// stays as it is (`remove_variant` removes one). With `template`, the default is the
+    /// inspect proposal and it becomes the profile's only variant.
     mapping: Option<Value>,
     /// Organization of a new profile.
     organization: Option<String>,

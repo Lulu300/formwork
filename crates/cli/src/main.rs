@@ -5,6 +5,7 @@
 
 mod mcp;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -12,7 +13,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
     BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, Error, FamilyInfo,
     FolderMode, Format, ImportChoice, ImportedProfile, Location, OnConflict, Output, PdfEngine,
-    ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore, Warning, profile_store,
+    ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore, Warning, message, profile_store,
 };
 use serde::Serialize;
 
@@ -536,17 +537,22 @@ fn import(
         (_, _, true) => Some(ImportChoice::Skip),
         _ => None,
     };
-    let entries = formwork_ops::read_bundle(store, file)?;
-    let installed = entries
-        .iter()
-        .find(|entry| entry.status == BundleStatus::Installed);
-    if let (None, Some(entry)) = (choice, installed) {
-        return Err(Error::ProfileExists(entry.id.clone()));
-    }
-    let choices = entries
+    let installed: Vec<String> = formwork_ops::read_bundle(store, file)?
         .into_iter()
-        .filter_map(|entry| Some((entry.id, choice?)))
+        .filter(|entry| entry.status == BundleStatus::Installed)
+        .map(|entry| entry.id)
         .collect();
+    let Some(choice) = choice else {
+        if installed.is_empty() {
+            return formwork_ops::import_profiles(store, file, &BTreeMap::new());
+        }
+        return Err(Error::Usage(message::usage_import_installed(
+            installed.join(", "),
+        )));
+    };
+    // New profiles of the bundle are always imported: the flag only decides for the
+    // installed ones.
+    let choices = installed.into_iter().map(|id| (id, choice)).collect();
     formwork_ops::import_profiles(store, file, &choices)
 }
 
