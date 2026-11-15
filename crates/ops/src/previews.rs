@@ -3,13 +3,15 @@
 //! copied to a cache folder from which the app shows them.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use formwork_core::family::{Previews, UNDETERMINED};
+use formwork_core::family::{PREVIEW_PAGES, PREVIEW_RECORD, PreviewRecord, Previews, UNDETERMINED};
 use formwork_core::front_matter::field_date_format;
-use formwork_core::profile::{PdfEngine, ProfileStore};
+use formwork_core::message;
+use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 use formwork_core::version::{Bump, bump};
-use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile};
+use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, Warning};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -17,44 +19,41 @@ use crate::convert::local_time;
 use crate::files::{ensure_absent, read, write};
 use crate::profiles::variant_key;
 
-/// Most pages of the sample document kept as images.
-pub const PREVIEW_PAGES: usize = 4;
-
 /// Width of the preview images, in pixels.
 pub const PREVIEW_WIDTH: u32 = 800;
 
-/// What [`render_preview`] stored for one variant.
+/// The preview images of one variant, as files to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PreviewInfo {
+pub struct Preview {
     /// Key of the variant, e.g. `fr`.
     pub lang: String,
-    /// Number of pages of the sample document; the images show the first ones, at most
-    /// [`PREVIEW_PAGES`].
-    pub pages: usize,
-    /// Engine that exported the sample: `word` or `libreoffice`.
-    pub engine: String,
-    /// When the images were made, local time `YYYY-MM-DDTHH:MM:SS`.
-    pub date: String,
+    /// What the images show: the sample's page count, the engine and the date.
+    #[serde(flatten)]
+    pub record: PreviewRecord,
+    /// The PNG files, first pages in order, at most [`PREVIEW_PAGES`].
+    pub files: Vec<PathBuf>,
 }
 
-/// Renders the preview images of a profile variant and stores them in its package.
+/// Renders the preview images of a profile variant, stores them, and returns them as
+/// files ([`preview_files`]) in the Formwork folder `home`.
 ///
 /// The variant is `lang`, else the default one; a language the family lacks is an error.
 /// A sample document made from the variant ([`sample_markdown`]) is exported to PDF by
 /// `engine`, else the variant's `pdf_engine` option, else `auto`, as a conversion would
 /// (same engines, locks, time limit and Word folder), and its first [`PREVIEW_PAGES`]
-/// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed. The
-/// profile hash does not change.
+/// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed.
 ///
-/// A failure changes nothing: the package keeps its earlier images, if any, and the
-/// error is the engine's. A retry is a new call. Rendering the built-in `default`
-/// installs it, as its first edit does.
+/// The images go into the profile package; its hash does not change. The built-in
+/// `default`, when no profile replaces it, stays uninstalled: its images go to the cache,
+/// under the hash of the built-in profile. A failure changes nothing: the earlier images,
+/// if any, stay, and the error is the engine's. A retry is a new call.
 pub fn render_preview(
     store: &ProfileStore,
+    home: &Path,
     id: &str,
     lang: Option<&str>,
     engine: Option<PdfEngine>,
-) -> Result<Output<PreviewInfo>, Error> {
+) -> Result<Output<Preview>, Error> {
     let package = store.load(id)?;
     let key = variant_key(&package.family, lang)?;
     let variant = package.resolve(Some(&key))?.value;
@@ -74,99 +73,150 @@ pub fn render_preview(
     warnings.extend(exported.warnings);
     let pages =
         formwork_pdf::page_images(&read(&pdf)?, exported.value, PREVIEW_PAGES, PREVIEW_WIDTH)?;
-
     let previews = Previews {
-        pages: pages.pages,
-        engine: exported.value.id().to_owned(),
-        date: local_time(),
+        record: PreviewRecord {
+            pages: pages.pages,
+            engine: exported.value.id().to_owned(),
+            date: local_time(),
+        },
         images: pages.images,
     };
-    let info = PreviewInfo {
-        lang: key.clone(),
-        pages: previews.pages,
-        engine: previews.engine.clone(),
-        date: previews.date.clone(),
-    };
-    // The render takes seconds: store the images only in the profile they were made from.
-    let mut current = store.load(id)?;
-    if current.hash()? != package.hash()? {
-        return Err(Error::Profile(format!(
-            "profile {id} changed while its preview was rendered; render it again"
-        )));
+
+    if is_built_in(store, id)? {
+        // An installed copy would stop later releases from updating the built-in profile.
+        let folder = built_in_folder(home, &package, &key)?;
+        remove_entries(&folder, |_| true)?;
+        write(
+            &folder.join(PREVIEW_RECORD),
+            previews.record_yaml()?.as_bytes(),
+        )?;
+        for (n, image) in previews.images.iter().enumerate() {
+            write(&folder.join(image_name(n + 1)), image)?;
+        }
+    } else {
+        // The render takes seconds: store the images only in the profile they show.
+        let mut current = store.load(id)?;
+        if current.hash()? != package.hash()? {
+            return Err(Error::Profile(format!(
+                "profile {id} changed while its preview was rendered; render it again"
+            )));
+        }
+        current.previews.insert(key.clone(), previews);
+        store.save(&current)?;
     }
-    current.previews.insert(key, previews);
-    store.save(&current)?;
+    let shown = preview_files(store, home, id, Some(&key))?;
+    warnings.extend(shown.warnings);
+    let preview = shown.value.ok_or_else(|| {
+        Error::Profile(format!("profile {id} lost its {key} previews once stored"))
+    })?;
     Ok(Output {
-        value: info,
+        value: preview,
         warnings,
     })
 }
 
 /// The preview images of a profile variant (`lang`, else the default one) as files the app
-/// can show, in page order; none when the variant has no previews.
+/// can show; `None` when the variant has none. Previews that cannot be read give a PRF-04
+/// warning and count as none.
 ///
-/// The files live in `cache/previews/<id>/<lang>/<key>/` in the Formwork folder `home`,
-/// where the key comes from the profile hash and the images, so new images get new paths.
-/// Each call removes what is stale there: the other images of the variant, the variants
-/// the profile no longer has, and the profiles no longer installed.
+/// The files live in `cache/previews/<id>/<lang>/<key>/` in the Formwork folder `home`.
+/// The key comes from the profile hash and the images, so new images get new paths; for
+/// the uninstalled built-in `default`, it is the hash of the built-in profile, and the
+/// folder is where its images are kept. Each call removes what is stale there: the other
+/// images of the variant, the variants the profile no longer has, and the profiles no
+/// longer installed.
 pub fn preview_files(
     store: &ProfileStore,
     home: &Path,
     id: &str,
     lang: Option<&str>,
-) -> Result<Vec<PathBuf>, Error> {
+) -> Result<Output<Option<Preview>>, Error> {
     let package = store.load(id)?;
     let lang = variant_key(&package.family, lang)?;
-    let root = home.join("cache").join("previews");
+    let root = cache_root(home);
     remove_stale_profiles(&root, store)?;
     let profile_dir = root.join(id);
     remove_entries(&profile_dir, |name| {
         !package.family.variants.contains_key(name)
     })?;
-    let images = stored_images(&package, &lang);
     let variant_dir = profile_dir.join(&lang);
-    if images.is_empty() {
+    let Output {
+        value: stored,
+        warnings,
+    } = stored_previews(store, home, &package, &lang)?;
+    let Some(previews) = stored else {
         remove_entries(&variant_dir, |_| true)?;
-        return Ok(Vec::new());
-    }
-    let key = cache_key(&package, &lang, images)?;
+        return Ok(Output {
+            value: None,
+            warnings,
+        });
+    };
+    let key = if is_built_in(store, id)? {
+        package.hash()?
+    } else {
+        cache_key(&package, &lang, &previews.images)?
+    };
     remove_entries(&variant_dir, |name| name != key)?;
     let folder = variant_dir.join(&key);
-    let mut paths = Vec::new();
-    for (n, image) in images.iter().enumerate() {
-        let path = folder.join(format!("{}.png", n + 1));
+    let mut files = Vec::new();
+    for (n, image) in previews.images.iter().enumerate() {
+        let path = folder.join(image_name(n + 1));
         if fs::read(&path).ok().as_deref() != Some(image.as_slice()) {
             write(&path, image)?;
         }
-        paths.push(path);
+        files.push(path);
     }
-    Ok(paths)
+    Ok(Output {
+        value: Some(Preview {
+            lang,
+            record: previews.record,
+            files,
+        }),
+        warnings,
+    })
 }
 
-/// Writes the preview images of a profile variant (`lang`, else the default one) to
-/// `folder` as `<id>-<lang>-<n>.png`, and returns their paths in page order. An existing
-/// file fails with [`Error::OutputExists`] unless `force` is set, before anything is
-/// written.
-pub fn export_previews(
+/// Fails with [`Error::OutputExists`] when `folder` holds a file that [`export_previews`]
+/// may write for this variant (`lang`, else the default one), unless `force` is set. It
+/// checks every name up to [`PREVIEW_PAGES`], so it can run before the images exist.
+pub fn check_preview_outputs(
     store: &ProfileStore,
     id: &str,
     lang: Option<&str>,
     folder: &Path,
     force: bool,
-) -> Result<Vec<PathBuf>, Error> {
+) -> Result<(), Error> {
+    let lang = variant_key(&store.load(id)?.family, lang)?;
+    (1..=PREVIEW_PAGES).try_for_each(|n| ensure_absent(&output_name(folder, id, &lang, n), force))
+}
+
+/// Writes the preview images of a profile variant (`lang`, else the default one) to
+/// `folder` as `<id>-<lang>-<n>.png`, and returns their paths in page order. An existing
+/// file fails with [`Error::OutputExists`] unless `force` is set, before anything is
+/// written ([`check_preview_outputs`]). `home` is the Formwork folder.
+pub fn export_previews(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+    folder: &Path,
+    force: bool,
+) -> Result<Output<Vec<PathBuf>>, Error> {
+    check_preview_outputs(store, id, lang, folder, force)?;
     let package = store.load(id)?;
     let lang = variant_key(&package.family, lang)?;
-    let images = stored_images(&package, &lang);
-    let paths: Vec<PathBuf> = (1..=images.len())
-        .map(|n| folder.join(format!("{id}-{lang}-{n}.png")))
-        .collect();
-    for path in &paths {
-        ensure_absent(path, force)?;
+    let Output { value, warnings } = stored_previews(store, home, &package, &lang)?;
+    let images = value.map(|previews| previews.images).unwrap_or_default();
+    let mut paths = Vec::new();
+    for (n, image) in images.iter().enumerate() {
+        let path = output_name(folder, id, &lang, n + 1);
+        write(&path, image)?;
+        paths.push(path);
     }
-    for (path, image) in paths.iter().zip(images) {
-        write(path, image)?;
-    }
-    Ok(paths)
+    Ok(Output {
+        value: paths,
+        warnings,
+    })
 }
 
 /// The Markdown of the sample document of `profile`, the variant `lang`, on the ISO date
@@ -328,13 +378,76 @@ impl Words {
     }
 }
 
-/// The stored preview images of variant `lang` of `package`; none without previews.
-fn stored_images<'a>(package: &'a FamilyPackage, lang: &str) -> &'a [Vec<u8>] {
-    package
-        .previews
-        .get(lang)
-        .map(|previews| previews.images.as_slice())
-        .unwrap_or_default()
+/// The stored previews of variant `lang` of `package`: in the package, or in the cache
+/// for the uninstalled built-in `default`. Previews of the cache that cannot be read give
+/// a PRF-04 warning; those of the package already have theirs in `package.warnings`.
+fn stored_previews(
+    store: &ProfileStore,
+    home: &Path,
+    package: &FamilyPackage,
+    lang: &str,
+) -> Result<Output<Option<Previews>>, Error> {
+    let mut warnings = package.warnings.clone();
+    let id = &package.family.id;
+    if !is_built_in(store, id)? {
+        return Ok(Output {
+            value: package.previews.get(lang).cloned(),
+            warnings,
+        });
+    }
+    let folder = built_in_folder(home, package, lang)?;
+    let Some(record) = read_if_present(&folder.join(PREVIEW_RECORD))? else {
+        return Ok(Output {
+            value: None,
+            warnings,
+        });
+    };
+    let value = match Previews::read(&record, |n| read_if_present(&folder.join(image_name(n)))) {
+        Ok(previews) => Some(previews),
+        Err(reason) => {
+            warnings.push(Warning::new(message::prf_04_previews(id, lang, reason)));
+            None
+        }
+    };
+    Ok(Output { value, warnings })
+}
+
+/// Whether `id` names the built-in `default` while no installed profile replaces it.
+fn is_built_in(store: &ProfileStore, id: &str) -> Result<bool, Error> {
+    Ok(id == DEFAULT_PROFILE_ID && !store.is_installed(id)?)
+}
+
+/// The cache folder of the previews, in the Formwork folder `home`.
+fn cache_root(home: &Path) -> PathBuf {
+    home.join("cache").join("previews")
+}
+
+/// Where the images of variant `lang` of the uninstalled built-in `default` live: under
+/// the hash of the built-in profile, so a release with a new built-in starts afresh.
+fn built_in_folder(home: &Path, package: &FamilyPackage, lang: &str) -> Result<PathBuf, Error> {
+    Ok(cache_root(home)
+        .join(DEFAULT_PROFILE_ID)
+        .join(lang)
+        .join(package.hash()?))
+}
+
+/// The file name of preview image `n` (from 1).
+fn image_name(n: usize) -> String {
+    format!("{n}.png")
+}
+
+/// The file [`export_previews`] writes for image `n` (from 1) of variant `lang` of `id`.
+fn output_name(folder: &Path, id: &str, lang: &str, n: usize) -> PathBuf {
+    folder.join(format!("{id}-{lang}-{n}.png"))
+}
+
+/// The bytes of a file, `None` when it does not exist.
+fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// The name of the cache folder of the images of variant `lang`: a digest of the profile
@@ -355,7 +468,7 @@ fn cache_key(package: &FamilyPackage, lang: &str, images: &[Vec<u8>]) -> Result<
 /// `default` is always there.
 fn remove_stale_profiles(root: &Path, store: &ProfileStore) -> Result<(), Error> {
     remove_entries(root, |id| {
-        id != formwork_core::profile::DEFAULT_PROFILE_ID && !store.is_installed(id).unwrap_or(false)
+        id != DEFAULT_PROFILE_ID && !store.is_installed(id).unwrap_or(false)
     })
 }
 
@@ -363,7 +476,7 @@ fn remove_stale_profiles(root: &Path, store: &ProfileStore) -> Result<(), Error>
 fn remove_entries(folder: &Path, stale: impl Fn(&str) -> bool) -> Result<(), Error> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.into()),
     };
     for entry in entries {

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 pub use convert::{ConvertRequest, Converted, convert, document_profile, output_paths};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
-pub use formwork_core::family::Previews;
+pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
@@ -25,7 +25,7 @@ pub use formwork_core::{
     Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
 };
 pub use previews::{
-    PREVIEW_PAGES, PREVIEW_WIDTH, PreviewInfo, export_previews, preview_files, render_preview,
+    PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, preview_files, render_preview,
 };
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,

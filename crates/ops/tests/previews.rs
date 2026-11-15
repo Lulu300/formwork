@@ -8,18 +8,24 @@ use std::path::Path;
 
 use common::{CORP, Home, libreoffice_available, template};
 use formwork_ops::{
-    Error, PdfEngine, Previews, ProfileStore, export_previews, export_profile, import_profile,
+    DEFAULT_PROFILE_ID, Error, PdfEngine, PreviewRecord, Previews, ProfileStore,
+    check_preview_outputs, export_previews, export_profile, import_profile, list_profiles,
     preview_files, remove_profile, render_preview, update_profile,
 };
+
+/// The first bytes of every PNG file.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Fake previews of `pages` pages; `tag` makes the images differ.
 fn previews(pages: usize, tag: &str) -> Previews {
     Previews {
-        pages,
-        engine: "word".into(),
-        date: "2026-11-16T10:00:00".into(),
+        record: PreviewRecord {
+            pages,
+            engine: "word".into(),
+            date: "2026-11-16T10:00:00".into(),
+        },
         images: (1..=pages.min(4))
-            .map(|n| format!("{tag} {n}").into_bytes())
+            .map(|n| [PNG, format!("{tag} {n}").as_bytes()].concat())
             .collect(),
     }
 }
@@ -36,7 +42,7 @@ fn stored(store: &ProfileStore, id: &str) -> Option<Previews> {
 }
 
 fn is_png(path: &Path) -> bool {
-    fs::read(path).is_ok_and(|bytes| bytes.starts_with(b"\x89PNG"))
+    fs::read(path).is_ok_and(|bytes| bytes.starts_with(PNG))
 }
 
 /// The entries of `folder`, sorted; none when it is missing.
@@ -58,12 +64,15 @@ fn render_and_check(engine: PdfEngine, engine_id: &str) {
     let store = home.store();
     let hash = store.load(CORP).unwrap().hash().unwrap();
 
-    let info = render_preview(&store, CORP, None, Some(engine))
+    let preview = render_preview(&store, home.root(), CORP, None, Some(engine))
         .unwrap()
         .value;
-    assert_eq!(info.lang, "en");
-    assert_eq!(info.engine, engine_id);
-    assert!(info.pages >= 1, "{info:?}");
+    assert_eq!(preview.lang, "en");
+    assert_eq!(preview.record.engine, engine_id);
+    let kept = preview.record.pages.min(4);
+    assert!(kept >= 1, "{preview:?}");
+    assert_eq!(preview.files.len(), kept);
+    assert!(preview.files.iter().all(|file| is_png(file)), "{preview:?}");
 
     let package = store.load(CORP).unwrap();
     assert_eq!(
@@ -71,11 +80,11 @@ fn render_and_check(engine: PdfEngine, engine_id: &str) {
         hash,
         "images do not change the hash"
     );
-    let kept = info.pages.min(4);
     assert_eq!(package.previews["en"].images.len(), kept);
-    let files = preview_files(&store, home.root(), CORP, None).unwrap();
-    assert_eq!(files.len(), kept);
-    assert!(files.iter().all(|file| is_png(file)), "{files:?}");
+    let shown = preview_files(&store, home.root(), CORP, None)
+        .unwrap()
+        .value;
+    assert_eq!(shown, Some(preview));
 }
 
 #[test]
@@ -95,6 +104,88 @@ fn word_renders_and_stores_the_previews() {
 }
 
 #[test]
+fn the_built_in_default_keeps_its_previews_in_the_cache_and_stays_uninstalled() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let store = home.store();
+    remove_profile(&store, DEFAULT_PROFILE_ID).unwrap();
+    let hash = store.load(DEFAULT_PROFILE_ID).unwrap().hash().unwrap();
+
+    let engine = Some(PdfEngine::Libreoffice);
+    let preview = render_preview(&store, home.root(), DEFAULT_PROFILE_ID, None, engine)
+        .unwrap()
+        .value;
+    assert!(!store.is_installed(DEFAULT_PROFILE_ID).unwrap());
+    let folder = home.root().join("cache/previews/default/en").join(&hash);
+    assert!(folder.join("previews.yaml").is_file());
+    assert!(!preview.files.is_empty());
+    assert!(
+        preview
+            .files
+            .iter()
+            .all(|file| file.starts_with(&folder) && is_png(file))
+    );
+    let shown = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None)
+        .unwrap()
+        .value;
+    assert_eq!(shown, Some(preview.clone()));
+    let out = home.work().join("out");
+    let copied = export_previews(&store, home.root(), DEFAULT_PROFILE_ID, None, &out, false)
+        .unwrap()
+        .value;
+    assert_eq!(copied.len(), preview.files.len());
+
+    // An installed default is a profile like any other: it has no previews yet.
+    let mut installed = store.load(DEFAULT_PROFILE_ID).unwrap();
+    installed.family.name = "Ours".into();
+    store.save(&installed).unwrap();
+    let none = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
+    assert_eq!(none.value, None);
+    assert!(!folder.exists());
+}
+
+#[test]
+fn prf_04_broken_built_in_previews_count_as_none_with_a_warning() {
+    let home = Home::new();
+    let store = home.store();
+    remove_profile(&store, DEFAULT_PROFILE_ID).unwrap();
+    let hash = store.load(DEFAULT_PROFILE_ID).unwrap().hash().unwrap();
+    let folder = home.root().join("cache/previews/default/en").join(&hash);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("previews.yaml"),
+        "pages: 1\nengine: word\ndate: d\n",
+    )
+    .unwrap();
+    fs::write(folder.join("1.png"), "not a png").unwrap();
+
+    let shown = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
+    assert_eq!(shown.value, None);
+    let ids: Vec<&str> = shown.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["PRF-04"]);
+}
+
+#[test]
+fn prf_04_broken_package_previews_leave_the_profile_usable() {
+    let home = Home::new();
+    let store = home.store();
+    let mut broken = previews(1, "x");
+    broken.images[0] = b"GIF89a".to_vec();
+    store_previews(&store, CORP, broken);
+
+    assert_eq!(stored(&store, CORP), None);
+    let listed = list_profiles(&store, &Default::default()).unwrap();
+    assert!(listed.value.iter().any(|family| family.id == CORP));
+    let ids: Vec<&str> = listed.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["PRF-04"]);
+    let shown = preview_files(&store, home.root(), CORP, None).unwrap();
+    assert_eq!(shown.value, None);
+    assert_eq!(shown.warnings.len(), 1);
+}
+
+#[test]
 fn a_failed_render_keeps_the_earlier_images() {
     let home = Home::new();
     let store = home.store();
@@ -102,7 +193,8 @@ fn a_failed_render_keeps_the_earlier_images() {
     let before = store.load(CORP).unwrap();
 
     // The Typst engine is not available yet: the render fails before any engine runs.
-    let error = render_preview(&store, CORP, None, Some(PdfEngine::Typst)).unwrap_err();
+    let error =
+        render_preview(&store, home.root(), CORP, None, Some(PdfEngine::Typst)).unwrap_err();
     assert!(matches!(error, Error::Unsupported(_)), "{error:?}");
     assert_eq!(store.load(CORP).unwrap(), before);
 }
@@ -112,7 +204,7 @@ fn a_language_the_profile_lacks_is_an_error() {
     let home = Home::new();
     let store = home.store();
     for error in [
-        render_preview(&store, CORP, Some("de"), None).unwrap_err(),
+        render_preview(&store, home.root(), CORP, Some("de"), None).unwrap_err(),
         preview_files(&store, home.root(), CORP, Some("de")).unwrap_err(),
     ] {
         assert_eq!(
@@ -127,27 +219,27 @@ fn the_cache_is_keyed_by_hash_language_and_images_and_cleaned() {
     let home = Home::new();
     let store = home.store();
     let variant_dir = home.root().join("cache/previews/corp/en");
-    assert!(
-        preview_files(&store, home.root(), CORP, None)
+    let files = |lang: Option<&str>| {
+        preview_files(&store, home.root(), CORP, lang)
             .unwrap()
-            .is_empty()
-    );
+            .value
+            .map(|preview| preview.files)
+            .unwrap_or_default()
+    };
+    assert!(files(None).is_empty());
 
     store_previews(&store, CORP, previews(6, "first"));
-    let first = preview_files(&store, home.root(), CORP, Some("en-GB")).unwrap();
+    let first = files(Some("en-GB"));
     assert_eq!(first.len(), 4);
-    assert_eq!(fs::read(&first[3]).unwrap(), b"first 4");
+    assert!(fs::read(&first[3]).unwrap().ends_with(b"first 4"));
     assert!(first[0].starts_with(&variant_dir), "{first:?}");
     assert_eq!(first[0].file_name().unwrap(), "1.png");
     // The same images keep their paths.
-    assert_eq!(
-        preview_files(&store, home.root(), CORP, None).unwrap(),
-        first
-    );
+    assert_eq!(files(None), first);
 
     // New images get new paths; the old ones go.
     store_previews(&store, CORP, previews(2, "second"));
-    let second = preview_files(&store, home.root(), CORP, None).unwrap();
+    let second = files(None);
     assert_eq!(second.len(), 2);
     assert_ne!(second[0].parent(), first[0].parent());
     assert_eq!(entries(&variant_dir).len(), 1);
@@ -155,10 +247,10 @@ fn the_cache_is_keyed_by_hash_language_and_images_and_cleaned() {
 
     // A variant the profile no longer has, and a profile no longer installed, go too.
     fs::create_dir_all(variant_dir.with_file_name("xx").join("old")).unwrap();
-    preview_files(&store, home.root(), CORP, None).unwrap();
+    files(None);
     assert_eq!(entries(&home.root().join("cache/previews/corp")), ["en"]);
     remove_profile(&store, CORP).unwrap();
-    preview_files(&store, home.root(), "default", None).unwrap();
+    preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
     assert!(!home.root().join("cache/previews/corp").exists());
 }
 
@@ -183,12 +275,22 @@ fn previews_are_written_to_a_folder_only_over_nothing_unless_forced() {
     store_previews(&store, CORP, previews(2, "out"));
     let folder = home.work().join("images");
 
-    let paths = export_previews(&store, CORP, None, &folder, false).unwrap();
+    let paths = export_previews(&store, home.root(), CORP, None, &folder, false)
+        .unwrap()
+        .value;
     assert_eq!(entries(&folder), ["corp-en-1.png", "corp-en-2.png"]);
-    assert_eq!(fs::read(&paths[1]).unwrap(), b"out 2");
-    let error = export_previews(&store, CORP, None, &folder, false).unwrap_err();
+    assert!(fs::read(&paths[1]).unwrap().ends_with(b"out 2"));
+    let error = export_previews(&store, home.root(), CORP, None, &folder, false).unwrap_err();
     assert!(matches!(error, Error::OutputExists(_)), "{error:?}");
-    export_previews(&store, CORP, None, &folder, true).unwrap();
+    export_previews(&store, home.root(), CORP, None, &folder, true).unwrap();
+
+    // Every name a render may give is checked, before any render.
+    fs::remove_dir_all(&folder).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("corp-en-4.png"), "kept").unwrap();
+    let error = check_preview_outputs(&store, CORP, None, &folder, false).unwrap_err();
+    assert!(matches!(error, Error::OutputExists(_)), "{error:?}");
+    check_preview_outputs(&store, CORP, None, &folder, true).unwrap();
 }
 
 #[test]
