@@ -5,15 +5,23 @@
 //! The engine crates work on bytes and strings. This crate is the only one that
 //! touches files, so the three front ends behave the same way.
 
+mod bundles;
 mod convert;
 mod document;
 mod files;
 mod profiles;
+mod templates;
+mod variants;
 
 use serde::{Deserialize, Serialize};
 
+pub use bundles::{
+    BUNDLE_EXTENSION, BundleEntry, BundleStatus, ImportChoice, ImportOutcome, ImportedProfile,
+    export_profiles, import_profiles, read_bundle,
+};
 pub use convert::{ConvertRequest, Converted, convert, document_profile, output_paths};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
+pub use formwork_core::family::Mapping;
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
@@ -22,11 +30,18 @@ pub use formwork_core::warning::Location;
 pub use formwork_core::{
     Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
 };
+pub use formwork_docx::{Place, PlaceKind, PlacePart};
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
     export_template, import_profile, inspect_template, list_profiles, new_blank_profile,
-    new_profile, profile_name, remove_profile, save_profile, set_profiles_dir, update_profile,
+    new_profile, profile_name, read_mapping, remove_all_profiles, remove_profile, save_mapping,
+    save_profile, set_profiles_dir, update_profile,
 };
+pub use templates::{
+    ProfilePlace, ReplacedField, TemplateReport, profile_places, profile_suggestions,
+    replace_template, suggested_fields, template_places,
+};
+pub use variants::{add_variant, remove_variant, set_default_lang};
 
 /// A document format Formwork converts to or from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,0 +1,290 @@
+//! Bundles of profiles (V3 D13): a `.formwork-profiles` file is a zip of
+//! `.formwork-profile` packages. Wherever a bundle is read, a single package works too.
+
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
+
+use formwork_core::family::PROFILE_YAML;
+use formwork_core::profile::{ProfileStore, package_file, package_id};
+use formwork_core::{Error, FamilyPackage, Output};
+use serde::{Deserialize, Serialize};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::files::{ensure_absent, read, write};
+use crate::profiles::export_profile;
+
+/// File extension of a bundle of profiles.
+pub const BUNDLE_EXTENSION: &str = "formwork-profiles";
+
+/// A profile of a bundle, as [`read_bundle`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BundleEntry {
+    /// Profile id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Organization, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    /// Kind of document, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The languages of its variants.
+    pub languages: Vec<String>,
+    /// When it was last saved, if known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+    /// Whether a profile with this id is installed.
+    pub status: BundleStatus,
+    /// When the installed profile with this id was last saved, if known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed_modified: Option<String>,
+}
+
+/// Whether a profile of a bundle is already installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BundleStatus {
+    /// No installed profile has its id.
+    New,
+    /// An installed profile has its id.
+    Installed,
+}
+
+/// What [`import_profiles`] does with a profile whose id is installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportChoice {
+    /// The imported profile replaces the installed one.
+    Replace,
+    /// Both stay: the imported one gets the id `<id>-2` (or `-3`…) and the name `<name> (2)`.
+    KeepBoth,
+    /// The profile is not imported.
+    Skip,
+}
+
+/// What [`import_profiles`] did with one profile of a bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImportedProfile {
+    /// Its id in the bundle.
+    pub id: String,
+    /// The id it is installed under; `None` when it was not imported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed_as: Option<String>,
+    /// What happened to it.
+    pub outcome: ImportOutcome,
+}
+
+/// The outcome of importing one profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportOutcome {
+    /// Installed; no profile had its id.
+    Added,
+    /// Installed over the profile with its id.
+    Replaced,
+    /// Installed under a new id, next to the profile with its id.
+    KeptBoth,
+    /// Not imported, as chosen.
+    Skipped,
+    /// Not imported: a profile has its id and no choice was given.
+    Conflict,
+}
+
+/// Writes installed profiles to `out`: the profiles `ids`, or every installed one when
+/// `None`. One profile makes a `.formwork-profile` package, unless `out` ends in
+/// `.formwork-profiles`; several make a bundle. An existing file fails with
+/// [`Error::OutputExists`] unless `force` is set. Returns the ids written, with the
+/// PRF-01 warnings of listing the installed profiles.
+pub fn export_profiles(
+    store: &ProfileStore,
+    ids: Option<&[String]>,
+    out: &Path,
+    force: bool,
+) -> Result<Output<Vec<String>>, Error> {
+    let mut warnings = Vec::new();
+    let ids: Vec<String> = match ids {
+        Some(ids) => {
+            let mut unique: Vec<String> = Vec::new();
+            for id in ids {
+                if !unique.contains(id) {
+                    unique.push(id.clone());
+                }
+            }
+            unique
+        }
+        None => {
+            let listed = store.list()?;
+            warnings = listed.warnings;
+            let mut installed = Vec::new();
+            for family in listed.value {
+                if store.is_installed(&family.id)? {
+                    installed.push(family.id);
+                }
+            }
+            installed
+        }
+    };
+    let bundle = out
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(BUNDLE_EXTENSION));
+    match ids.as_slice() {
+        [id] if !bundle => export_profile(store, id, out, force)?,
+        _ => {
+            let mut packages = Vec::new();
+            for id in &ids {
+                packages.push((package_file(id)?, store.load(id)?.to_bytes()?));
+            }
+            ensure_absent(out, force)?;
+            write(out, &zip_of(&packages)?)?;
+        }
+    }
+    Ok(Output {
+        value: ids,
+        warnings,
+    })
+}
+
+/// The profiles of a bundle or of a single package, each with its status in `store`.
+pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>, Error> {
+    let mut entries = Vec::new();
+    for package in packages(file)? {
+        let family = package.family;
+        let installed = store.is_installed(&family.id)?;
+        let installed_modified = if installed {
+            store.load(&family.id)?.family.modified
+        } else {
+            None
+        };
+        entries.push(BundleEntry {
+            languages: family.variants.keys().cloned().collect(),
+            status: if installed {
+                BundleStatus::Installed
+            } else {
+                BundleStatus::New
+            },
+            installed_modified,
+            id: family.id,
+            name: family.name,
+            organization: family.organization,
+            kind: family.kind,
+            modified: family.modified,
+        });
+    }
+    Ok(entries)
+}
+
+/// Installs the profiles of a bundle or of a single package, keeping their `modified`.
+/// A profile whose id is installed follows its choice in `choices`; without one, nothing
+/// is written for it ([`ImportOutcome::Conflict`]). A profile chosen as
+/// [`ImportChoice::Skip`] is never imported. Returns what was done with each profile, in
+/// bundle order.
+pub fn import_profiles(
+    store: &ProfileStore,
+    file: &Path,
+    choices: &BTreeMap<String, ImportChoice>,
+) -> Result<Vec<ImportedProfile>, Error> {
+    let packages = packages(file)?;
+    let bundled: Vec<String> = packages.iter().map(|p| p.family.id.clone()).collect();
+    let mut imported = Vec::new();
+    for mut package in packages {
+        let id = package.family.id.clone();
+        let installed = store.is_installed(&id)?;
+        let outcome = match (installed, choices.get(&id)) {
+            (_, Some(ImportChoice::Skip)) => ImportOutcome::Skipped,
+            (false, _) => ImportOutcome::Added,
+            (true, None) => ImportOutcome::Conflict,
+            (true, Some(ImportChoice::Replace)) => ImportOutcome::Replaced,
+            (true, Some(ImportChoice::KeepBoth)) => {
+                let n = free_number(store, &id, &bundled)?;
+                package.family.id = format!("{id}-{n}");
+                package.family.name = format!("{} ({n})", package.family.name);
+                ImportOutcome::KeptBoth
+            }
+        };
+        let write = matches!(
+            outcome,
+            ImportOutcome::Added | ImportOutcome::Replaced | ImportOutcome::KeptBoth
+        );
+        if write {
+            store.install(&package)?;
+        }
+        imported.push(ImportedProfile {
+            id,
+            installed_as: write.then_some(package.family.id),
+            outcome,
+        });
+    }
+    Ok(imported)
+}
+
+/// The first number `n` from 2 such that `<id>-<n>` is neither installed nor in the bundle.
+fn free_number(store: &ProfileStore, id: &str, bundled: &[String]) -> Result<u32, Error> {
+    let mut n = 2;
+    loop {
+        let candidate = format!("{id}-{n}");
+        if !bundled.contains(&candidate) && !store.is_installed(&candidate)? {
+            return Ok(n);
+        }
+        n += 1;
+    }
+}
+
+/// The packages of a bundle, in its order, or the one package of a `.formwork-profile`
+/// file. A bundle that holds an id twice fails with [`Error::Profile`].
+fn packages(file: &Path) -> Result<Vec<FamilyPackage>, Error> {
+    let bytes = read(file)?;
+    let not_profiles = |e: zip::result::ZipError| {
+        Error::Profile(format!(
+            "{}: not a profile or bundle file: {e}",
+            file.display()
+        ))
+    };
+    let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(not_profiles)?;
+    if archive.index_for_name(PROFILE_YAML).is_some() {
+        return Ok(vec![FamilyPackage::from_bytes(&bytes)?]);
+    }
+    let mut packages: Vec<FamilyPackage> = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(not_profiles)?;
+        let name = entry.name().map_err(not_profiles)?.into_owned();
+        let file_name = name.rsplit('/').next().unwrap_or_default();
+        if package_id(file_name).is_none() {
+            continue;
+        }
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data)?;
+        let package = FamilyPackage::from_bytes(&data)
+            .map_err(|e| Error::Profile(format!("{}: {name}: {e}", file.display())))?;
+        if packages.iter().any(|p| p.family.id == package.family.id) {
+            return Err(Error::Profile(format!(
+                "{}: holds profile {} twice",
+                file.display(),
+                package.family.id
+            )));
+        }
+        packages.push(package);
+    }
+    Ok(packages)
+}
+
+/// A zip of named entries, stored as they are: packages are zips already.
+fn zip_of(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Error> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut add = |name: &str, data: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
+        writer.start_file(name, options)?;
+        writer.write_all(data)?;
+        Ok(())
+    };
+    entries
+        .iter()
+        .try_for_each(|(name, data)| add(name, data))
+        .map_err(|e| Error::Profile(format!("cannot write bundle: {e}")))?;
+    let cursor = writer
+        .finish()
+        .map_err(|e| Error::Profile(format!("cannot write bundle: {e}")))?;
+    Ok(cursor.into_inner())
+}
