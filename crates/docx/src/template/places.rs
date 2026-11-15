@@ -410,24 +410,26 @@ impl<'a> Parsed<'a> {
     }
 
     /// Whether a paragraph without placeholder offers its text as a place: short, not in
-    /// the TOC, with no checkbox and no field, whose text is computed.
+    /// the TOC, with no checkbox, no field (its text is computed) and no content control
+    /// (its text is the control's place).
     fn is_fixed_text(&self, part: usize, paragraph: &Paragraph, text: &str) -> bool {
         let in_toc = self.parts[part]
             .toc
             .as_ref()
             .is_some_and(|toc| toc.contains(&paragraph.element.span.start));
-        let has_field = paragraph
-            .element
-            .descendants()
-            .iter()
-            .any(|e| matches!(e.name.as_str(), "w:fldChar" | "w:fldSimple" | "w:instrText"));
+        let computed = paragraph.element.descendants().iter().any(|e| {
+            matches!(
+                e.name.as_str(),
+                "w:fldChar" | "w:fldSimple" | "w:instrText" | "w:sdt"
+            )
+        });
         !text.is_empty()
             && text != BODY_TEXT
             && text.chars().count() <= MAX_TEXT
             && !text.contains(CONTROL_MARK)
             && !checkbox::has_box(text)
             && !in_toc
-            && !has_field
+            && !computed
     }
 
     /// Where `text` occurs in the kept paragraphs, in the order `text:…#n` counts them.

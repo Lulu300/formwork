@@ -136,6 +136,24 @@ fn short_fixed_texts_are_places_but_body_toc_fields_and_samples_are_not() {
 }
 
 #[test]
+fn a_paragraph_with_an_inline_control_is_the_control_place_only() {
+    let line = format!(
+        r#"<w:p>{}<w:sdt><w:sdtPr><w:tag w:val="author"/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt></w:p>"#,
+        run("Author: "),
+        run("Name")
+    );
+    let toc = "<w:sdt><w:sdtPr><w:docPartObj>";
+    let document = document().replacen(toc, &format!("{line}{toc}"), 1);
+    let places = template_places(&with_footer(&document)).unwrap();
+    let author = place(&places, "cc:author");
+    assert_eq!(
+        (author.text.as_str(), author.label.as_str()),
+        ("Name", "Author")
+    );
+    assert!(!places.iter().any(|p| p.text.starts_with("Author:")));
+}
+
+#[test]
 fn a_target_covers_its_place_or_every_occurrence() {
     let places = places();
     let second = place(&places, "text:Prénom NOM#2");
