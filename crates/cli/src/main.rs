@@ -11,8 +11,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderMode, Format, Location,
-    OnConflict, Output, PdfEngine, PreviewInfo, ProfileFamily, ProfileFilter, Warning,
-    profile_store,
+    OnConflict, Output, PdfEngine, ProfileFamily, ProfileFilter, Warning, profile_store,
 };
 use serde::Serialize;
 
@@ -115,15 +114,6 @@ impl From<Engine> for PdfEngine {
             Engine::Libreoffice => PdfEngine::Libreoffice,
         }
     }
-}
-
-/// The result of `profile preview`: what was rendered, and the image files.
-#[derive(Serialize)]
-struct Rendered {
-    #[serde(flatten)]
-    preview: PreviewInfo,
-    /// The PNG files, in page order.
-    files: Vec<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -362,38 +352,34 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 output,
                 force,
             } => {
-                let engine = pdf_engine.map(PdfEngine::from);
-                let Output { value, warnings } =
-                    formwork_ops::render_preview(&store, &id, lang.as_deref(), engine)?;
-                let lang = Some(value.lang.as_str());
-                let files = match output {
-                    Some(folder) => {
-                        formwork_ops::export_previews(&store, &id, lang, &folder, force)?
-                    }
-                    None => formwork_ops::preview_files(
+                // Nothing is rendered when the images cannot be written (SPEC §12).
+                if let Some(folder) = &output {
+                    formwork_ops::check_preview_outputs(
                         &store,
-                        &formwork_ops::formwork_home(),
                         &id,
-                        lang,
-                    )?,
-                };
-                let rendered = Rendered {
-                    preview: value,
-                    files,
-                };
-                report(
-                    json,
-                    Output {
-                        value: rendered,
-                        warnings,
-                    },
-                    |r| {
-                        r.files
-                            .iter()
-                            .map(|file| format!("{}\n", file.display()))
-                            .collect()
-                    },
-                )
+                        lang.as_deref(),
+                        folder,
+                        force,
+                    )?;
+                }
+                let home = formwork_ops::formwork_home();
+                let engine = pdf_engine.map(PdfEngine::from);
+                let mut rendered =
+                    formwork_ops::render_preview(&store, &home, &id, lang.as_deref(), engine)?;
+                if let Some(folder) = output {
+                    let lang = Some(rendered.value.lang.as_str());
+                    // Its warnings are those of the render, already in `rendered`.
+                    rendered.value.files =
+                        formwork_ops::export_previews(&store, &home, &id, lang, &folder, force)?
+                            .value;
+                }
+                report(json, rendered, |preview| {
+                    preview
+                        .files
+                        .iter()
+                        .map(|file| format!("{}\n", file.display()))
+                        .collect()
+                })
             }
             ProfileCommand::Export { id, output, force } => {
                 let out = output.unwrap_or_else(|| PathBuf::from(format!("{id}.formwork-profile")));

@@ -753,6 +753,8 @@ fn profile_preview_renders_stores_and_copies_the_images() {
             .ends_with("corp-en-1.png")
     );
     assert!(fs::read(first).unwrap().starts_with(b"\x89PNG"));
+    // An existing image stops the command before anything is rendered.
+    let rendered = home.store().load("corp").unwrap().previews["en"].clone();
     let again = formwork(
         &home,
         &[
@@ -767,4 +769,5 @@ fn profile_preview_renders_stores_and_copies_the_images() {
     );
     assert_eq!(again.code, 1);
     assert!(again.stderr.contains("--force"), "{}", again.stderr);
+    assert_eq!(home.store().load("corp").unwrap().previews["en"], rendered);
 }

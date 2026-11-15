@@ -403,23 +403,16 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<RenderProfilePreviewArgs>,
     ) -> Result<CallToolResult, String> {
-        let store = profile_store();
         let engine = args.pdf_engine.map(PdfEngine::from);
-        let Output {
-            value: preview,
-            warnings,
-        } = formwork_ops::render_preview(&store, &args.id, args.lang.as_deref(), engine)
-            .map_err(message)?;
-        let files = formwork_ops::preview_files(
-            &store,
+        let rendered = formwork_ops::render_preview(
+            &profile_store(),
             &formwork_ops::formwork_home(),
             &args.id,
-            Some(&preview.lang),
+            args.lang.as_deref(),
+            engine,
         )
         .map_err(message)?;
-        let mut value = serde_json::to_value(preview).expect("results serialize to JSON");
-        value["files"] = serde_json::to_value(files).expect("paths serialize to JSON");
-        Ok(reply(None, Output { value, warnings }))
+        Ok(reply(None, rendered))
     }
 
     #[tool(
