@@ -148,10 +148,15 @@ fn text(placeholder: &str) -> Target {
 
 /// A small DOCX with the `TITRE`, `x.yz` and `ACCESS` placeholders and a `{{body}}` marker.
 pub fn template() -> Vec<u8> {
-    let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
-    let body = ["TITRE", "Version x.yz", "Access: ACCESS", "{{body}}"]
-        .map(paragraph)
-        .concat();
+    docx_of(&["TITRE", "Version x.yz", "Access: ACCESS", "{{body}}"])
+}
+
+/// A small DOCX with one paragraph per text.
+pub fn docx_of(paragraphs: &[&str]) -> Vec<u8> {
+    let body: String = paragraphs
+        .iter()
+        .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+        .collect();
     docx::minimal_docx(&body)
 }
 
