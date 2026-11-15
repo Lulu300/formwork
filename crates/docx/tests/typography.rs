@@ -1,10 +1,13 @@
 //! Typography at MD → DOCX and the way back (SPEC §7.1, §8; TYP-01…TYP-05), with the
 //! built-in default profile, its content controls and its template.
 
+mod common;
+
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
-use formwork_core::profile::ProfileStore;
+use common::check_fixtures;
+use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
 use formwork_core::typography::{Quotes, Typography};
 use formwork_core::{FamilyPackage, ProfilePackage, Warning};
 use formwork_docx::{docx_to_markdown, markdown_to_docx};
@@ -241,4 +244,40 @@ fn typ_05_the_bypass_skips_every_rule_and_leaves_hyphenation_to_the_template() {
     assert_eq!(part(&docx, "word/settings.xml"), template_settings);
     let (markdown, _) = back(&docx, &package("fr", Typography::off()));
     assert_eq!(markdown, MARKDOWN);
+}
+
+/// Every fixture body comes back byte for byte with the French rules on: source reuse sees
+/// the typeset blocks as unchanged (TYP-04). Front matter fixtures are left out, as in
+/// the round trip without typography.
+#[test]
+fn typ_04_every_fixture_comes_back_as_written_with_french_typography() {
+    let mut profile = common::profile("typeset", "Typeset", BodyStart::ReplaceAll);
+    profile.options.first_h1 = Some(FirstH1::Keep);
+    let template = common::minimal_docx("<w:p/>");
+    let package = FamilyPackage::single(profile, "fr".into(), template)
+        .resolve(None)
+        .expect("variant")
+        .value;
+    let body = |markdown: &str| -> Result<String, String> {
+        let parsed = formwork_core::front_matter::parse(markdown).map_err(|e| e.to_string())?;
+        Ok(parsed.value.1.to_owned())
+    };
+    check_fixtures(|fixture| {
+        if fixture.category == "fmt" {
+            return Ok(());
+        }
+        let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
+        let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true)
+            .map_err(|e| format!("MD → DOCX failed: {e}"))?;
+        let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
+            .map_err(|e| format!("DOCX → MD failed: {e}"))?;
+        let (before, after) = (body(&source)?, body(&back.value.markdown)?);
+        if before == after {
+            Ok(())
+        } else {
+            Err(format!(
+                "body changed\nback:\n{after:?}\nbefore:\n{before:?}"
+            ))
+        }
+    });
 }

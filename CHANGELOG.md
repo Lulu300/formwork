@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Changed
 
 - Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
+- Typography rules per variant (`typography` in `profile.yaml`: spaces before `; : ! ?`, quotes, apostrophe, ellipsis, em dash, dates, numbers, hyphenation), with defaults for French, English and German; existing profiles in those languages, French ones included, get them at their next conversion, and `convert --typography off` (MCP `typography: false`) skips them.
 - The app has a new look: Automatic, Light, Dark and OLED themes, bundled Nunito Sans and IBM Plex Mono fonts, a 1200 × 680 window with the macOS window buttons in the top bar, an interface size from 90 to 120 % (⌘+ / ⌘− / ⌘0), and in-app confirmations and messages.
 
 ## [2.0.0] - 2026-11-12
