@@ -428,10 +428,7 @@ fn profile_package() -> ProfilePackage {
     let mut profile = common::profile("round-trip", "Round trip", BodyStart::ReplaceAll);
     // A leading `# Title` would move to the front matter title (HDG-05): keep bodies whole.
     profile.options.first_h1 = Some(FirstH1::Keep);
-    ProfilePackage {
-        profile,
-        template: common::minimal_docx("<w:p/>"),
-    }
+    ProfilePackage::new(profile, common::minimal_docx("<w:p/>")).expect("profile package")
 }
 
 /// Converts `markdown` to DOCX, edits the main document XML with `edit`, as Word would

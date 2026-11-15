@@ -17,7 +17,7 @@ use super::{
 };
 use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
-use crate::package::{Package, max_attr_value, sha256_hex};
+use crate::package::{Package, max_attr_value};
 use crate::write::plain_text;
 use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
 
@@ -153,7 +153,8 @@ pub(crate) fn markdown_to_docx(
         tool_version: env!("CARGO_PKG_VERSION").into(),
         profile: Some(ProfileRef {
             id: profile.id.clone(),
-            hash: sha256_hex(&package.to_bytes()?),
+            hash: package.hash.clone(),
+            lang: Some(package.lang.clone()),
         }),
         front_matter,
         source: source.to_owned(),

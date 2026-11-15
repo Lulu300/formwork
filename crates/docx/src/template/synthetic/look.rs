@@ -154,7 +154,7 @@ More text.
 fn profile_package(template: Vec<u8>) -> ProfilePackage {
     let mut profile: Profile = inspect(&template).unwrap().value;
     profile.id = "look".into();
-    ProfilePackage { profile, template }
+    ProfilePackage::new(profile, template).unwrap()
 }
 
 /// The output of [`MARKDOWN`] with `options` as front matter options, and its warnings.

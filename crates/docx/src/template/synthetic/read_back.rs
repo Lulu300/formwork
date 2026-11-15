@@ -56,7 +56,7 @@ fn profile_package() -> ProfilePackage {
     let template = template();
     let mut profile = inspect(&template).unwrap().value;
     profile.id = "synthetic".into();
-    ProfilePackage { profile, template }
+    ProfilePackage::new(profile, template).unwrap()
 }
 
 fn markdown() -> String {

@@ -11,7 +11,8 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use common::check_fixtures;
-use formwork_core::ProfilePackage;
+use formwork_core::FamilyPackage;
+use formwork_core::family::template_lang;
 use formwork_core::profile::{
     Body, BodyStart, FirstH1, HistoryColumn, Profile, ProfileStore, Target,
 };
@@ -538,12 +539,11 @@ fn profile_of(template: &[u8]) -> Profile {
     profile
 }
 
-/// `profile.yaml` as written by the profile package writer.
+/// `profile.yaml` as written by the profile package writer: format 2, with one variant in
+/// the template language (`en`).
 fn profile_yaml(profile: &Profile) -> Vec<u8> {
-    let package = ProfilePackage {
-        profile: profile.clone(),
-        template: template(),
-    };
+    let template = template();
+    let package = FamilyPackage::single(profile.clone(), template_lang(&template), template);
     let mut archive = zip::ZipArchive::new(Cursor::new(package.to_bytes().expect("package")))
         .expect("package zip");
     let mut yaml = Vec::new();
@@ -556,7 +556,7 @@ fn profile_yaml(profile: &Profile) -> Vec<u8> {
 }
 
 /// The package a profile folder holds: `profile.yaml` and `template.docx`.
-fn package_of(yaml: &[u8], template: &[u8]) -> ProfilePackage {
+fn package_of(yaml: &[u8], template: &[u8]) -> FamilyPackage {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, data) in [("profile.yaml", yaml), ("template.docx", template)] {
         zip.start_file(name, SimpleFileOptions::default())
@@ -564,7 +564,7 @@ fn package_of(yaml: &[u8], template: &[u8]) -> ProfilePackage {
         zip.write_all(data).expect("zip write");
     }
     let bytes = zip.finish().expect("zip finish").into_inner();
-    ProfilePackage::from_bytes(&bytes).expect("profile package")
+    FamilyPackage::from_bytes(&bytes).expect("profile package")
 }
 
 // ---- Tests ----
@@ -595,7 +595,10 @@ fn committed_files_match_the_generator() {
 fn inspect_proposes_the_committed_mapping() {
     let committed = ProfileStore::new(profile_dir().join("none"))
         .load("default")
-        .expect("built-in default");
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
     let proposed = inspect(&committed.template).expect("inspect");
     assert!(proposed.warnings.is_empty(), "{:?}", proposed.warnings);
     let proposed = proposed.value;
@@ -646,8 +649,10 @@ fn committed_profile_loads() {
     let yaml = fs::read(profile_dir().join("profile.yaml")).expect("profile.yaml");
     let template = fs::read(profile_dir().join("template.docx")).expect("template.docx");
     let package = package_of(&yaml, &template);
-    assert_eq!(package.profile.id, "default");
-    assert_eq!(package.profile.name, "Default");
+    assert!(yaml.starts_with(b"format_version: 2\n"));
+    assert_eq!(package.family.id, "default");
+    assert_eq!(package.family.name, "Default");
+    assert_eq!(package.family.variants.keys().collect::<Vec<_>>(), ["en"]);
 }
 
 /// Every part is well-formed XML, every relationship target exists, and every part
@@ -720,7 +725,10 @@ fn the_template_is_a_valid_package() {
 fn fixtures_convert_with_the_default_profile() {
     let mut package = ProfileStore::new(profile_dir().join("none"))
         .load("default")
-        .expect("built-in default");
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
     // A leading `# Title` would move to the front matter title (HDG-05): keep bodies whole.
     package.profile.options.first_h1 = Some(FirstH1::Keep);
     check_fixtures(|fixture| {
@@ -759,7 +767,10 @@ fn fixtures_convert_with_the_default_profile() {
 fn a_conversion_fills_the_template() {
     let package = ProfileStore::new(profile_dir().join("none"))
         .load("default")
-        .expect("built-in default");
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
     let values: Vec<(String, String)> = [("title", "My Title"), ("author", "Jane Doe")]
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .into();
