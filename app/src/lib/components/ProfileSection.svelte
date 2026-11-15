@@ -2,6 +2,9 @@
 <script lang="ts">
   import type { Profile } from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Card from "$lib/ui/Card.svelte";
+  import Select from "$lib/ui/Select.svelte";
 
   interface Props {
     profiles: Profile[];
@@ -16,47 +19,43 @@
   }
 
   let { profiles, selected, fromDocument, notes, onselect, onimport }: Props = $props();
+
+  const options = $derived([
+    ...(fromDocument !== null ? [{ value: "", label: t("profile.fromDocument", { id: fromDocument }) }] : []),
+    ...profiles.map((profile) => ({ value: profile.id, label: `${profile.name} (${profile.id})` })),
+  ]);
 </script>
 
-<section aria-labelledby="profile-heading">
-  <h2 id="profile-heading">{t("profile.heading")}</h2>
+<Card title={t("profile.heading")} step="02">
   <div class="row">
-    <label for="profile">{t("profile.label")}</label>
-    <select
-      id="profile"
-      value={selected}
-      onchange={(event) => onselect(event.currentTarget.value)}
-    >
-      {#if fromDocument !== null}
-        <option value="">{t("profile.fromDocument", { id: fromDocument })}</option>
-      {/if}
-      {#each profiles as profile (profile.id)}
-        <option value={profile.id}>{profile.name} ({profile.id})</option>
-      {/each}
-    </select>
-    <button type="button" onclick={onimport}>{t("profile.import")}</button>
+    <label class="sr-only" for="profile">{t("profile.label")}</label>
+    <div class="select">
+      <Select id="profile" {options} value={selected} onchange={onselect} />
+    </div>
+    <Button onclick={onimport}>{t("profile.import")}</Button>
   </div>
   {#each notes as note, index (index)}
     <p class="note">{note}</p>
   {/each}
-</section>
+</Card>
 
 <style>
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 0.75rem;
+    gap: 8px;
   }
 
-  select {
+  .select {
     flex: 1;
     min-width: 12rem;
   }
 
   .note {
-    margin: 0.5rem 0 0;
+    margin: 8px 0 0;
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
   }
 </style>

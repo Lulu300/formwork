@@ -1,12 +1,21 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Convert window: file drops, and the open, save and confirm dialogs",
+  "description": "Main window: file drops, the open and save dialogs, the theme, the interface size, the title bar and the app menu",
   "windows": ["main"],
   "permissions": [
     "core:event:default",
+    "core:window:allow-show",
+    "core:window:allow-set-theme",
+    "core:window:allow-start-dragging",
+    "core:webview:allow-set-webview-zoom",
+    "core:menu:allow-create-default",
+    "core:menu:allow-items",
+    "core:menu:allow-text",
+    "core:menu:allow-new",
+    "core:menu:allow-append",
+    "core:menu:allow-set-as-app-menu",
     "dialog:allow-open",
-    "dialog:allow-save",
-    "dialog:allow-message"
+    "dialog:allow-save"
   ]
 }

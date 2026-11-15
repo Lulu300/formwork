@@ -32,6 +32,10 @@
   import { t } from "$lib/i18n/current.svelte";
   import { importProfileFile, profileList } from "$lib/profiles.svelte";
   import { appSettings } from "$lib/settings.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
 
   interface Props {
     /** The screen is the one shown. */
@@ -266,68 +270,106 @@
   }
 </script>
 
-<FileSection path={input} dragging={dragging && active && !busy} disabled={busy} onchoose={pickFile} />
+<div class="screen convert" class:empty={!input || !format}>
+  <div class="main">
+    <FileSection path={input} dragging={dragging && active && !busy} disabled={busy} onchoose={pickFile} />
 
-{#if input && format}
-  <ProfileSection
-    profiles={profileList.profiles}
-    selected={profile}
-    fromDocument={named}
-    {notes}
-    onselect={selectProfile}
-    onimport={importProfile}
-  />
+    {#if input && format}
+      <ProfileSection
+        profiles={profileList.profiles}
+        selected={profile}
+        fromDocument={named}
+        {notes}
+        onselect={selectProfile}
+        onimport={importProfile}
+      />
 
-  {#if form}
-    <FieldsSection fields={form.fields} bind:values {missing} bind:allowMissing bind:writeBack />
-  {/if}
-
-  <OutputSection
-    format={outputFormat(format)}
-    {outputs}
-    folder={folder ?? folderOf(input)}
-    {planned}
-    picked={picked !== null}
-    ontoggle={toggle}
-    onchange={pickOutput}
-    onreset={() => (picked = null)}
-  />
-
-  <div class="actions">
-    {#if busy}
-      <progress aria-label={t("convert.busy")}></progress>
-      <span class="busy" role="status">{t(exporting ? "convert.busyPdf" : "convert.busy")}</span>
+      {#if form}
+        <FieldsSection fields={form.fields} bind:values {missing} bind:allowMissing bind:writeBack />
+      {/if}
     {/if}
-    <button type="button" class="primary" disabled={!canConvert} onclick={() => convert()}>
-      {t("convert.button")}
-    </button>
   </div>
-{/if}
 
-<div bind:this={feedback} aria-live="polite">
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {/if}
-  {#if result}
-    <ResultSection
-      result={result.output}
-      input={result.input}
-      onopen={(path) => attempt(() => api.openPath(path))}
-      onreveal={(path) => attempt(() => api.revealPath(path))}
-    />
-  {/if}
+  <div class="side">
+    {#if input && format}
+      <OutputSection
+        format={outputFormat(format)}
+        {outputs}
+        folder={folder ?? folderOf(input)}
+        {planned}
+        picked={picked !== null}
+        ontoggle={toggle}
+        onchange={pickOutput}
+        onreset={() => (picked = null)}
+      >
+        <Button variant="primary" size="large" disabled={!canConvert} onclick={() => convert()}>
+          {t("convert.button")}
+          <Icon name="arrow-right" size={18} />
+        </Button>
+        {#if busy}
+          <p class="busy" role="status">
+            <Spinner label={t("convert.busy")} />
+            {t(exporting ? "convert.busyPdf" : "convert.busy")}
+          </p>
+        {/if}
+      </OutputSection>
+    {/if}
+
+    <div class="feedback" bind:this={feedback} aria-live="polite">
+      {#if error}
+        <Banner tone="error">{error}</Banner>
+      {/if}
+      {#if result}
+        <ResultSection
+          result={result.output}
+          input={result.input}
+          onopen={(path) => attempt(() => api.openPath(path))}
+          onreveal={(path) => attempt(() => api.revealPath(path))}
+        />
+      {/if}
+    </div>
+  </div>
 </div>
 
 <style>
-  .actions {
+  .convert {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--output-col);
+    align-items: start;
+  }
+
+  /* Before a file is chosen: the drop zone alone, then what refused the file. */
+  .convert.empty {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: var(--simple-max);
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  .main,
+  .side {
     display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.75rem;
-    margin: 1.25rem 0;
+    flex-direction: column;
+    gap: var(--gap);
+    min-width: 0;
+  }
+
+  .feedback {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+
+  .feedback:empty {
+    display: none;
   }
 
   .busy {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0 0;
     color: var(--muted);
+    font-size: 13px;
   }
 </style>

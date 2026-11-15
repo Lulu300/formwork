@@ -1,114 +1,270 @@
-<!-- The app shell (SPEC §14): the header and the Convert, Profiles and Settings tabs.
-     The three screens stay mounted, so switching tabs keeps what each one shows. -->
+<!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization slot
+     and the Convert, Profiles and Settings tabs; the screens below; the overlay slot, the
+     confirmations and the messages above them. The three screens stay mounted, so
+     switching tabs keeps what each one shows. On macOS the top bar is the title bar: the
+     window buttons sit in it and it moves the window. -->
 <script lang="ts">
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
 
   import * as api from "$lib/api";
+  import { onMac, startAppearance } from "$lib/appearance.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
+  import { TABS, type Tab, nav } from "$lib/nav.svelte";
   import { reloadProfiles } from "$lib/profiles.svelte";
   import ConvertScreen from "$lib/screens/ConvertScreen.svelte";
   import ProfilesScreen from "$lib/screens/ProfilesScreen.svelte";
   import SettingsScreen from "$lib/screens/SettingsScreen.svelte";
   import { applyLanguage, loadSettings } from "$lib/settings.svelte";
+  import AlertHost from "$lib/ui/AlertHost.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Logo from "$lib/ui/Logo.svelte";
+  import ToastHost from "$lib/ui/ToastHost.svelte";
 
-  type Tab = "convert" | "profiles" | "settings";
+  const LABELS: Record<Tab, MessageKey> = {
+    convert: "tabs.convert",
+    profiles: "tabs.profiles",
+    settings: "tabs.settings",
+  };
 
-  const TABS: { id: Tab; label: MessageKey }[] = [
-    { id: "convert", label: "tabs.convert" },
-    { id: "profiles", label: "tabs.profiles" },
-    { id: "settings", label: "tabs.settings" },
-  ];
-
-  let tab = $state<Tab>("convert");
   let error = $state<string | null>(null);
+  let tabs = $state<Record<string, HTMLButtonElement>>({});
 
-  // The settings first: they choose the UI language, which the profile notes come in.
-  onMount(async () => {
-    await loadSettings().catch(show);
-    await applyLanguage().catch(show);
-    await reloadProfiles().catch(show);
+  // The settings first: they choose the UI language and the look. The window, hidden until
+  // then (tauri.conf.json), shows once its theme and size are applied.
+  onMount(() => {
+    let stop: (() => void) | undefined;
+    void (async () => {
+      try {
+        await loadSettings().catch(show);
+        await applyLanguage().catch(show);
+        stop = await startAppearance();
+      } finally {
+        await getCurrentWindow().show().catch(() => undefined);
+      }
+      await reloadProfiles().catch(show);
+    })();
+    return () => stop?.();
   });
 
   function show(failure: unknown) {
     error = t("error.prefix", { message: api.commandError(failure).message });
   }
+
+  /** The arrow keys, Home and End move between the tabs and show them. */
+  function ontabkey(event: KeyboardEvent, index: number) {
+    const moves: Record<string, number> = {
+      ArrowRight: index + 1,
+      ArrowLeft: index - 1,
+      Home: 0,
+      End: TABS.length - 1,
+    };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    const next = TABS[(moves[event.key] + TABS.length) % TABS.length];
+    nav.showTab(next);
+    tabs[next]?.focus();
+  }
 </script>
 
-<main>
-  <header>
-    <!-- The logo follows the OS theme by itself (a media query inside the SVG). -->
-    <h1><img src="/brand/logo.svg" alt="Formwork" width="122" height="32" /></h1>
-    <p>{t("app.tagline")}</p>
-  </header>
+<div class="app" class:mac={onMac}>
+  <div class="app-frame">
+    <header class="top-bar" data-tauri-drag-region>
+      <h1 class="brand"><Logo /></h1>
+      <p class="tagline" data-tauri-drag-region>{t("app.tagline")}</p>
+      <!-- The organization selector comes here (WP-39). -->
+      <div class="organization" data-tauri-drag-region></div>
+      <div class="tabs" role="tablist">
+        {#each TABS as id, index (id)}
+          <button
+            bind:this={tabs[id]}
+            type="button"
+            role="tab"
+            id="tab-{id}"
+            class="tab"
+            aria-selected={nav.tab === id}
+            aria-controls="panel-{id}"
+            tabindex={nav.tab === id ? 0 : -1}
+            onclick={() => nav.showTab(id)}
+            onkeydown={(event) => ontabkey(event, index)}
+          >
+            {t(LABELS[id])}
+          </button>
+        {/each}
+      </div>
+    </header>
 
-  <div class="tabs" role="tablist">
-    {#each TABS as { id, label } (id)}
-      <button
-        type="button"
-        role="tab"
-        id="tab-{id}"
-        aria-selected={tab === id}
-        aria-controls="panel-{id}"
-        onclick={() => (tab = id)}
+    <main class="screens">
+      {#if error}
+        <div class="startup-error"><Banner tone="error">{error}</Banner></div>
+      {/if}
+      <div
+        class="panel"
+        role="tabpanel"
+        id="panel-convert"
+        aria-labelledby="tab-convert"
+        hidden={nav.tab !== "convert"}
       >
-        {t(label)}
-      </button>
-    {/each}
-  </div>
+        <ConvertScreen active={nav.tab === "convert"} onshow={() => nav.showTab("convert")} />
+      </div>
+      <div
+        class="panel"
+        role="tabpanel"
+        id="panel-profiles"
+        aria-labelledby="tab-profiles"
+        hidden={nav.tab !== "profiles"}
+      >
+        <ProfilesScreen />
+      </div>
+      <div
+        class="panel"
+        role="tabpanel"
+        id="panel-settings"
+        aria-labelledby="tab-settings"
+        hidden={nav.tab !== "settings"}
+      >
+        <SettingsScreen active={nav.tab === "settings"} />
+      </div>
 
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {/if}
-
-  <div role="tabpanel" id="panel-convert" aria-labelledby="tab-convert" hidden={tab !== "convert"}>
-    <ConvertScreen active={tab === "convert"} onshow={() => (tab = "convert")} />
+      <!-- The overlay slot: a full view above the screens, e.g. the profile picker (WP-39). -->
+      {#if nav.overlay}
+        <div class="overlay">
+          <nav.overlay.component {...nav.overlay.props} />
+        </div>
+      {/if}
+    </main>
   </div>
-  <div role="tabpanel" id="panel-profiles" aria-labelledby="tab-profiles" hidden={tab !== "profiles"}>
-    <ProfilesScreen />
-  </div>
-  <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden={tab !== "settings"}>
-    <SettingsScreen active={tab === "settings"} />
-  </div>
-</main>
+  <AlertHost />
+  <ToastHost />
+</div>
 
 <style>
-  main {
-    max-width: 44rem;
-    margin: 0 auto;
-    padding: 1.5rem 1.5rem 2rem;
+  .app,
+  .app-frame {
+    height: 100%;
   }
 
-  header h1 {
+  .app-frame {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .top-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 18px;
+    height: 48px;
+    padding: 0 26px 0 16px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--bg);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* Room for the window buttons of the overlay title bar, which keep their size and place
+     whatever the interface size. */
+  .mac .top-bar {
+    height: calc(48px / var(--zoom, 1));
+    padding-left: calc(84px / var(--zoom, 1));
+  }
+
+  .brand {
     margin: 0;
     line-height: 0;
   }
 
-  header p {
-    margin: 0.25rem 0 1rem;
+  .tagline {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
     color: var(--muted);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .organization {
+    flex: 1;
+    align-self: stretch;
   }
 
   .tabs {
     display: flex;
-    gap: 0.25rem;
-    margin-bottom: 1rem;
-    border-bottom: 1px solid var(--border);
+    flex: none;
+    gap: 22px;
   }
 
-  .tabs button {
-    margin-bottom: -1px;
-    border-color: transparent;
-    border-radius: 6px 6px 0 0;
+  .tab {
+    position: relative;
+    height: 36px;
+    padding: 0 2px;
+    border: 0;
     background: transparent;
     color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
   }
 
-  .tabs button[aria-selected="true"] {
-    border-color: var(--border);
-    border-bottom-color: var(--bg);
-    background: var(--bg);
-    color: var(--text);
+  .tab:hover {
+    color: var(--head);
+  }
+
+  .tab[aria-selected="true"] {
+    color: var(--head);
     font-weight: 600;
+  }
+
+  .tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 2px;
+    left: 0;
+    height: 2px;
+    background: var(--pin);
+  }
+
+  :global(:is([data-theme="dark"], [data-theme="oled"])) .tab[aria-selected="true"]::after {
+    background: var(--jade);
+  }
+
+  .screens {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--stage);
+  }
+
+  .panel {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .panel[hidden] {
+    display: none;
+  }
+
+  .startup-error {
+    padding: 12px var(--page-px) 0;
+  }
+
+  .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    overflow: auto;
+    background: var(--stage);
+  }
+
+  @container app (max-width: 1099.98px) {
+    .tagline {
+      display: none;
+    }
   }
 </style>

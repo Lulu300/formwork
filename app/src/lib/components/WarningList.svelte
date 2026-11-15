@@ -16,31 +16,44 @@
 </script>
 
 {#if warnings.length > 0}
-  <h3>{t("warnings.heading", { count: warnings.length })}</h3>
-  <ul class="warnings">
-    {#each warnings as warning, index (index)}
-      <li><code>{warning.id}</code>: {warning.message}{where(warning)}</li>
-    {/each}
-  </ul>
+  <div class="warnings">
+    <h3>{t("warnings.heading", { count: warnings.length })}</h3>
+    <ul>
+      {#each warnings as warning, index (index)}
+        <li><code>{warning.id}</code>: {warning.message}{where(warning)}</li>
+      {/each}
+    </ul>
+  </div>
 {/if}
 
 <style>
-  h3 {
-    margin: 1rem 0 0.5rem;
-    font-size: 1rem;
-  }
-
   .warnings {
-    margin: 0;
-    padding: 0.5rem 0.75rem 0.5rem 1.75rem;
-    max-height: 12rem;
-    overflow: auto;
-    border-radius: var(--radius);
-    background: var(--warning-soft);
-    font-size: 0.9rem;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--warn-soft);
   }
 
-  .warnings li + li {
-    margin-top: 0.25rem;
+  h3 {
+    margin: 0 0 6px;
+    color: var(--warn);
+    font-size: 13px;
+  }
+
+  ul {
+    max-height: 12rem;
+    margin: 0;
+    padding-left: 1.1rem;
+    overflow: auto;
+    font-size: 12.5px;
+  }
+
+  li + li {
+    margin-top: 4px;
+  }
+
+  code {
+    color: var(--head);
+    font-weight: 600;
   }
 </style>
