@@ -1,6 +1,10 @@
-<!-- Global look of the window: system font, OS light or dark theme. -->
+<!-- Global look of the window: the tokens and themes, the fonts, the element defaults and
+     the responsive layer (SPEC §14). -->
 <script lang="ts">
-  import "../app.css";
+  import "$lib/styles/tokens.css";
+  import "$lib/styles/fonts.css";
+  import "$lib/styles/base.css";
+  import "$lib/styles/layout.css";
 
   let { children } = $props();
 </script>

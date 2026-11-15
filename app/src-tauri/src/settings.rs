@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use formwork_ops::{DEFAULT_PROFILE_ID, Error, Language, PdfEngine, ProfileStore};
 use serde::{Deserialize, Serialize};
 
-/// What the user chose on the Settings screen. `None` everywhere is the default.
+/// What the user chose on the Settings screen. A file written by an older version lacks
+/// the newer settings: they take their defaults.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -20,6 +21,50 @@ pub struct Settings {
     pub output_folder: Option<PathBuf>,
     /// UI language; `None` to follow the OS.
     pub language: Option<Language>,
+    /// Colour theme of the window.
+    pub theme: Theme,
+    /// The dark theme the automatic theme uses when the OS is dark.
+    pub dark_variant: DarkVariant,
+    /// Interface size, in percent of the normal size.
+    pub ui_scale: UiScale,
+}
+
+/// The colour theme of the window (SPEC §14).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Light or dark, as the OS is.
+    #[default]
+    Auto,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+    /// Always dark, with a pure black background.
+    Oled,
+}
+
+/// The dark theme used by [`Theme::Auto`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DarkVariant {
+    /// The dark theme.
+    #[default]
+    Dark,
+    /// The dark theme with a pure black background.
+    Oled,
+}
+
+/// The interface size, in percent: the window snaps any other value to the nearest step
+/// (90, 100, 110 or 120).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UiScale(pub u16);
+
+impl Default for UiScale {
+    fn default() -> Self {
+        Self(100)
+    }
 }
 
 /// The settings as the Settings screen shows them.

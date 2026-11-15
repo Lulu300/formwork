@@ -3,6 +3,8 @@
   import type { Converted, Output } from "$lib/api";
   import { ENGINE_NAMES, type ResultFile, fileName, resultFiles } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
   import WarningList from "./WarningList.svelte";
 
   interface Props {
@@ -34,51 +36,83 @@
 </script>
 
 <section class="result">
-  <p class="done">{t("result.heading", { count: files.length })}</p>
+  <p class="done"><Icon name="done" size={16} /> {t("result.heading", { count: files.length })}</p>
   <ul class="files">
     {#each files as file (file.path)}
       <li>
-        <p><span class="kind">{label(file)}</span> {file.path}</p>
+        <p><span class="kind">{label(file)}</span> <span class="path">{file.path}</span></p>
         <div class="row">
-          <button type="button" onclick={() => onopen(file.path)}>{t("convert.open")}</button>
-          <button type="button" onclick={() => onreveal(file.path)}>{t("convert.reveal")}</button>
+          <Button size="small" onclick={() => onopen(file.path)}>{t("convert.open")}</Button>
+          <Button size="small" onclick={() => onreveal(file.path)}>{t("convert.reveal")}</Button>
         </div>
       </li>
     {/each}
   </ul>
   {#if converted.input_updated}
-    <p>{t("convert.inputUpdated", { name: fileName(input) })}</p>
+    <p class="updated">{t("convert.inputUpdated", { name: fileName(input) })}</p>
   {/if}
 
   <WarningList warnings={result.warnings} />
 </section>
 
 <style>
-  .result p {
-    margin: 0 0 0.5rem;
+  .result {
+    padding: 14px 16px;
+    border-radius: var(--radius-card);
+    background: var(--res-bg);
+    box-shadow: 0 0 0 1px var(--res-edge);
+  }
+
+  p {
+    margin: 0;
     overflow-wrap: anywhere;
   }
 
   .done {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    color: var(--title);
     font-weight: 600;
   }
 
+  .done :global(svg) {
+    color: var(--jade);
+  }
+
   .files {
-    margin: 0 0 0.5rem;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .files li + li {
-    margin-top: 0.75rem;
+  .files li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 0;
+    border-top: 1px solid var(--res-rule);
   }
 
   .kind {
+    color: var(--head);
     font-weight: 600;
+  }
+
+  .path {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
   }
 
   .row {
     display: flex;
-    gap: 0.5rem;
+    gap: 8px;
+  }
+
+  .updated {
+    padding-top: 10px;
+    border-top: 1px solid var(--res-rule);
+    font-size: 13px;
   }
 </style>

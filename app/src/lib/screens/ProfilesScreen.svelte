@@ -1,5 +1,6 @@
 <!-- The Profiles screen (SPEC §14): the profiles, their actions, new profiles and the mapping
-     screen. The list is the one the Convert screen picks from. -->
+     screen. The list is the one the Convert screen picks from. The mapping screen is a
+     view of the Profiles tab (nav.svelte.ts). -->
 <script lang="ts">
   import { open, save } from "@tauri-apps/plugin-dialog";
 
@@ -7,25 +8,26 @@
   import MappingForm from "$lib/components/MappingForm.svelte";
   import WarningList from "$lib/components/WarningList.svelte";
   import { newestOnly } from "$lib/convert";
-  import { confirm, installOrAsk, writeOrAsk } from "$lib/dialogs";
+  import { installOrAsk, writeOrAsk } from "$lib/dialogs";
   import { t } from "$lib/i18n/current.svelte";
+  import { nav } from "$lib/nav.svelte";
   import { fieldCount, fileStem, TEMPLATE_EXTENSIONS, templateExtension } from "$lib/profiles";
   import { importProfileFile, profileList, reloadProfiles } from "$lib/profiles.svelte";
+  import { confirm } from "$lib/ui/alerts.svelte";
+  import Badge from "$lib/ui/Badge.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Card from "$lib/ui/Card.svelte";
+  import Modal from "$lib/ui/Modal.svelte";
+  import { showToast } from "$lib/ui/toasts.svelte";
 
-  /** The mapping screen, when it is open: a new profile (with its template file) or an installed one. */
-  interface Mapping {
-    profile: api.Profile;
-    file: string | null;
-    warnings: api.Warning[];
-  }
-
-  let mapping = $state<Mapping | null>(null);
-  /** The "from the blank template" form, when it is open. */
-  let blank = $state<{ id: string; name: string } | null>(null);
+  const view = $derived(nav.view("profiles"));
+  /** The "from the blank template" window is open. */
+  let blankOpen = $state(false);
+  let blank = $state({ id: "", name: "" });
   /** The id was typed: it stops following the name. */
   let idTyped = false;
   let error = $state<string | null>(null);
-  let note = $state<string | null>(null);
   /** The warnings of the last profile installed from a template. */
   let warnings = $state<api.Warning[]>([]);
   let busy = $state(false);
@@ -34,7 +36,6 @@
   /** Runs an action that can fail, showing its error. */
   async function attempt(action: () => Promise<void>) {
     error = null;
-    note = null;
     warnings = [];
     busy = true;
     try {
@@ -47,43 +48,45 @@
   }
 
   function edit(profile: api.Profile) {
-    error = note = null;
-    blank = null;
-    mapping = { profile: $state.snapshot(profile), file: null, warnings: [] };
+    error = null;
+    void nav.push(
+      { name: "mapping", profile: $state.snapshot(profile), file: null, warnings: [] },
+      "profiles",
+    );
   }
 
-  /** The mapping screen closed: after a save the list says what happened. */
-  function closed(saved: api.Output<api.Profile> | null) {
-    const was = mapping;
-    mapping = null;
+  /** The mapping screen closed: after a save a message says what happened. */
+  async function closed(saved: api.Output<api.Profile> | null) {
+    const was = nav.view("profiles");
+    await nav.back("profiles");
     warnings = saved?.warnings ?? [];
     if (saved) {
-      const key = was?.file === null ? "profiles.saved" : "profiles.created";
-      note = t(key, { name: saved.value.name });
+      const key = was.name === "mapping" && was.file === null ? "profiles.saved" : "profiles.created";
+      showToast({ message: t(key, { name: saved.value.name }) });
     }
   }
 
   function openBlank() {
-    error = note = null;
+    error = null;
     idTyped = false;
     blank = { id: "", name: "" };
+    blankOpen = true;
   }
 
   async function nameTyped() {
-    if (!blank || idTyped) return;
+    if (idTyped) return;
     const fresh = proposals.start();
     const id = await api.slug(blank.name);
-    if (fresh() && blank && !idTyped) blank.id = id;
+    if (fresh() && blankOpen && !idTyped) blank.id = id;
   }
 
   const createBlank = () =>
     attempt(async () => {
-      if (!blank) return;
       const { id, name } = blank;
       const created = await installOrAsk((force) => api.newBlankProfile(id.trim(), name.trim(), force));
       if (!created) return;
-      blank = null;
-      note = t("profiles.created", { name: created.name });
+      blankOpen = false;
+      showToast({ message: t("profiles.created", { name: created.name }) });
       await reloadProfiles();
     });
 
@@ -97,18 +100,21 @@
       if (!file) return;
       const inspected = await api.inspectTemplate(file);
       const stem = fileStem(file);
-      blank = null;
-      mapping = {
-        profile: { ...inspected.value, id: await api.slug(stem), name: stem },
-        file,
-        warnings: inspected.warnings,
-      };
+      await nav.push(
+        {
+          name: "mapping",
+          profile: { ...inspected.value, id: await api.slug(stem), name: stem },
+          file,
+          warnings: inspected.warnings,
+        },
+        "profiles",
+      );
     });
 
   const importFile = () =>
     attempt(async () => {
       const imported = await importProfileFile();
-      if (imported) note = t("profile.imported", { name: imported.name });
+      if (imported) showToast({ message: t("profile.imported", { name: imported.name }) });
     });
 
   const openInWord = (profile: api.Profile) =>
@@ -122,7 +128,7 @@
       const written = await writeOrAsk((force) => api.exportTemplate(profile.id, out, force));
       if (!written) return;
       await api.openPath(out);
-      note = t("profiles.templateOpened", { path: out });
+      showToast({ message: t("profiles.templateOpened", { path: out }) });
     });
 
   const exportFile = (profile: api.Profile) =>
@@ -133,173 +139,168 @@
       });
       if (!out) return;
       const written = await writeOrAsk((force) => api.exportProfile(profile.id, out, force));
-      if (written) note = t("profiles.exported", { name: profile.name, path: out });
+      if (written) showToast({ message: t("profiles.exported", { name: profile.name, path: out }) });
     });
 
   const remove = (profile: api.Profile) =>
     attempt(async () => {
-      const question =
+      const message =
         profile.id === "default"
           ? t("profiles.removeDefaultQuestion", { id: profile.id })
           : t("profiles.removeQuestion", { name: profile.name, id: profile.id });
-      if (!(await confirm(question, t("profiles.removeTitle"), t("profiles.removeConfirm")))) return;
+      const removing = await confirm({
+        title: t("profiles.removeTitle"),
+        message,
+        confirmLabel: t("profiles.removeConfirm"),
+      });
+      if (!removing) return;
       await api.removeProfile(profile.id);
-      note = t("profiles.removed", { name: profile.name });
+      showToast({ message: t("profiles.removed", { name: profile.name }) });
       await reloadProfiles();
     });
 </script>
 
-{#if mapping}
-  {#key mapping}
-    <MappingForm
-      profile={mapping.profile}
-      file={mapping.file}
-      warnings={mapping.warnings}
-      ondone={closed}
-    />
+{#if view.name === "mapping"}
+  {#key view}
+    <MappingForm profile={view.profile} file={view.file} warnings={view.warnings} ondone={closed} />
   {/key}
 {:else}
-  <section aria-labelledby="profiles-heading">
-    <h2 id="profiles-heading">{t("tabs.profiles")}</h2>
-    <p class="help">{t("profiles.hint")}</p>
+  <div class="screen profiles">
+    <Card title={t("tabs.profiles")}>
+      <p class="help">{t("profiles.hint")}</p>
 
-    {#if profileList.profiles.length === 0}
-      <p class="help">{t("profiles.empty")}</p>
-    {/if}
-    <ul class="profiles">
-      {#each profileList.profiles as profile (profile.id)}
-        {@const builtIn = profile.id === "default" && profileList.builtInDefault}
-        <li>
-          <p class="title">
-            <strong>{profile.name}</strong> <code>{profile.id}</code>
-            {#if builtIn}<span class="badge">{t("profiles.builtIn")}</span>{/if}
-            <span class="count">{t("profiles.fieldCount", { count: fieldCount(profile) })}</span>
-          </p>
-          <div class="row">
-            <button type="button" disabled={busy} onclick={() => edit(profile)}>
-              {t("profiles.edit")}
-            </button>
-            <button type="button" disabled={busy} onclick={() => openInWord(profile)}>
-              {t("profiles.openInWord")}
-            </button>
-            <button type="button" disabled={busy} onclick={() => exportFile(profile)}>
-              {t("profiles.export")}
-            </button>
-            {#if !builtIn}
-              <button type="button" disabled={busy} onclick={() => remove(profile)}>
-                {t("profiles.remove")}
-              </button>
-            {/if}
-          </div>
-        </li>
+      {#if profileList.profiles.length === 0}
+        <p class="help">{t("profiles.empty")}</p>
+      {/if}
+      <ul class="list">
+        {#each profileList.profiles as profile (profile.id)}
+          {@const builtIn = profile.id === "default" && profileList.builtInDefault}
+          <li>
+            <div class="title">
+              <strong>{profile.name}</strong>
+              <code>{profile.id}</code>
+              {#if builtIn}<Badge tone="jade">{t("profiles.builtIn")}</Badge>{/if}
+              <span class="count">{t("profiles.fieldCount", { count: fieldCount(profile) })}</span>
+            </div>
+            <div class="row">
+              <Button size="small" disabled={busy} onclick={() => edit(profile)}>
+                {t("profiles.edit")}
+              </Button>
+              <Button size="small" disabled={busy} onclick={() => openInWord(profile)}>
+                {t("profiles.openInWord")}
+              </Button>
+              <Button size="small" disabled={busy} onclick={() => exportFile(profile)}>
+                {t("profiles.export")}
+              </Button>
+              {#if !builtIn}
+                <Button size="small" variant="destructive" disabled={busy} onclick={() => remove(profile)}>
+                  {t("profiles.remove")}
+                </Button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+      {#each profileList.notes as profileNote, index (index)}
+        <p class="help">{profileNote}</p>
       {/each}
-    </ul>
-    {#each profileList.notes as profileNote, index (index)}
-      <p class="help">{profileNote}</p>
-    {/each}
-  </section>
+    </Card>
 
-  <section aria-labelledby="new-heading">
-    <h2 id="new-heading">{t("profiles.newHeading")}</h2>
-    <div class="row">
-      <button type="button" disabled={busy} onclick={openBlank}>{t("profiles.newBlank")}</button>
-      <button type="button" disabled={busy} onclick={newFromTemplate}>
-        {t("profiles.newFromTemplate")}
-      </button>
-      <button type="button" disabled={busy} onclick={importFile}>{t("profile.import")}</button>
-    </div>
+    <Card title={t("profiles.newHeading")}>
+      <div class="row">
+        <Button variant="primary" disabled={busy} onclick={openBlank}>{t("profiles.newBlank")}</Button>
+        <Button disabled={busy} onclick={newFromTemplate}>{t("profiles.newFromTemplate")}</Button>
+        <Button disabled={busy} onclick={importFile}>{t("profile.import")}</Button>
+      </div>
+    </Card>
 
-    {#if blank}
-      <form
-        class="blank"
-        onsubmit={(event) => {
-          event.preventDefault();
-          createBlank();
-        }}
-      >
-        <h3>{t("profiles.blankHeading")}</h3>
-        <label for="blank-name">{t("mapping.name")}</label>
-        <input id="blank-name" type="text" bind:value={blank.name} oninput={nameTyped} />
-        <label for="blank-id">{t("mapping.id")}</label>
-        <input
-          id="blank-id"
-          type="text"
-          bind:value={blank.id}
-          oninput={() => (idTyped = true)}
-        />
-        <div class="row">
-          <button type="submit" class="primary" disabled={busy}>{t("profiles.blankCreate")}</button>
-          <button type="button" disabled={busy} onclick={() => (blank = null)}>
-            {t("mapping.cancel")}
-          </button>
-        </div>
-      </form>
+    {#if error && !blankOpen}
+      <Banner tone="error">{error}</Banner>
     {/if}
-  </section>
-
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {/if}
-  {#if note}
-    <p class="help" role="status">{note}</p>
-  {/if}
-  <WarningList {warnings} />
+    <WarningList {warnings} />
+  </div>
 {/if}
+
+<Modal bind:open={blankOpen} title={t("profiles.blankHeading")}>
+  <form
+    id="blank-form"
+    class="blank"
+    onsubmit={(event) => {
+      event.preventDefault();
+      createBlank();
+    }}
+  >
+    <label for="blank-name">{t("mapping.name")}</label>
+    <input id="blank-name" type="text" bind:value={blank.name} oninput={nameTyped} />
+    <label for="blank-id">{t("mapping.id")}</label>
+    <input id="blank-id" type="text" bind:value={blank.id} oninput={() => (idTyped = true)} />
+  </form>
+  {#if error && blankOpen}
+    <Banner tone="error">{error}</Banner>
+  {/if}
+  {#snippet footer()}
+    <Button disabled={busy} onclick={() => (blankOpen = false)}>{t("mapping.cancel")}</Button>
+    <Button type="submit" form="blank-form" variant="primary" disabled={busy}>
+      {t("profiles.blankCreate")}
+    </Button>
+  {/snippet}
+</Modal>
 
 <style>
   .help {
-    margin: 0 0 0.75rem;
+    margin: 0 0 12px;
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 13px;
     overflow-wrap: anywhere;
   }
 
-  .profiles {
-    margin: 0;
+  .list {
+    margin: 0 0 4px;
     padding: 0;
     list-style: none;
   }
 
-  .profiles li + li {
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border);
+  .list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
   }
 
   .title {
-    margin: 0 0 0.4rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-width: 0;
   }
 
-  .badge {
-    padding: 0 0.4rem;
-    border-radius: 4px;
-    background: var(--accent-soft);
-    font-size: 0.8rem;
+  .title strong {
+    color: var(--head);
+  }
+
+  .title code {
+    color: var(--muted);
   }
 
   .count {
-    margin-left: 0.5rem;
     color: var(--muted);
+    font-size: 12.5px;
   }
 
   .row {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 8px;
   }
 
   .blank {
     display: grid;
-    grid-template-columns: 8rem 1fr;
-    gap: 0.5rem 0.75rem;
+    grid-template-columns: 6rem minmax(0, 1fr);
     align-items: center;
-    margin-top: 1rem;
-  }
-
-  .blank h3,
-  .blank .row {
-    grid-column: 1 / -1;
-    margin: 0;
-    font-size: 1rem;
+    gap: 10px 12px;
   }
 </style>

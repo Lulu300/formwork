@@ -1,15 +1,9 @@
-// The confirmation dialogs shared by the screens.
-
-import { ask } from "@tauri-apps/plugin-dialog";
+// The confirmations shared by the screens: replacing an existing file or profile.
 
 import * as api from "./api";
 import { fileName, folderOf } from "./convert";
 import { t } from "./i18n/current.svelte";
-
-/** Asks the user to confirm; `true` when they accept. `okLabel` names the action. */
-export function confirm(question: string, title: string, okLabel: string): Promise<boolean> {
-  return ask(question, { title, kind: "warning", okLabel, cancelLabel: t("overwrite.cancel") });
-}
+import { confirm } from "./ui/alerts.svelte";
 
 /**
  * Runs `write` without `force`. When the file exists, replaces it only after the user
@@ -25,11 +19,11 @@ export async function writeOrAsk<T>(
     const failure = api.commandError(e);
     if (failure.kind !== "output_exists" || !failure.subject) throw e;
     const existing = failure.subject;
-    const replace = await confirm(
-      t("overwrite.question", { name: fileName(existing), folder: folderOf(existing) }),
-      t("overwrite.title"),
-      t("overwrite.confirm"),
-    );
+    const replace = await confirm({
+      title: t("overwrite.title"),
+      message: t("overwrite.question", { name: fileName(existing), folder: folderOf(existing) }),
+      confirmLabel: t("overwrite.confirm"),
+    });
     return replace ? { value: await write(true) } : null;
   }
 }
@@ -46,11 +40,11 @@ export async function installOrAsk<T>(
   } catch (e) {
     const failure = api.commandError(e);
     if (failure.kind !== "profile_exists") throw e;
-    const replace = await confirm(
-      t("profile.replaceQuestion", { id: failure.subject ?? "" }),
-      t("profile.replaceTitle"),
-      t("overwrite.confirm"),
-    );
+    const replace = await confirm({
+      title: t("profile.replaceTitle"),
+      message: t("profile.replaceQuestion", { id: failure.subject ?? "" }),
+      confirmLabel: t("overwrite.confirm"),
+    });
     return replace ? install(true) : undefined;
   }
 }
