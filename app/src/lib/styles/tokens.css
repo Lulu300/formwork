@@ -1,0 +1,227 @@
+/* The colour tokens of the "Pin et jade" themes, from the design (tokens/themes.css).
+   `data-theme` on <html> picks the theme: light (the default), dark or oled. The dark
+   themes only redefine what differs: the rest keeps the light values. */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --fw-cadre: #184F44;
+  --fw-module: #3A8055;
+  --fw-texte: #222A31;
+  --bg: #FCFCFA;
+  --stage: #EEF2EF;
+  --card: #FFFFFF;
+  --card-edge: #D5DED9;
+  --ink: #222A31;
+  --head: #19232A;
+  --title: #184F44;
+  --muted: #52615C;
+  --rule: #DFE6E1;
+  --pin: #184F44;
+  --jade: #3A8055;
+  --go: #184F44;
+  --on-go: #FFFFFF;
+  --line-in: #A9B6B0;
+  --line-hover: #52615C;
+  --focus: #3A8055;
+  --hover: #EEF2EF;
+  --field: #FFFFFF;
+  --warn: #8A5A00;
+  --menu-bg: #FFFFFF;
+  --menu-edge: #C9D3CE;
+  --menu-hover: #EEF3EF;
+  --menu-shadow: rgba(20,40,30,.18);
+  --link: #184F44;
+  --res-bg: #EEF6F0;
+  --res-edge: #A8CDB7;
+  --res-rule: #CFE3D6;
+  --doc: #184F44;
+  --doc-fold: #6FA888;
+  --on-doc: #FFFFFF;
+  --fold: #E1EEE5;
+  --fold-edge: #3A8055;
+  --fill: #F5F8F6;
+  --paper: #FFFFFF;
+  --paper-edge: #D5DED9;
+  --paper-title: #184F44;
+  --paper-mut: #52615C;
+  --paper-rule: #DFE6E1;
+  --cvA: #184F44;
+  --cvA2: #6FA888;
+  --cvN: #3A8055;
+  --fld-bg: #FFFFFF;
+  --fld-edge: #BCC7C1;
+  --fld-hot: #7F8E87;
+  --dz-bg: color-mix(in srgb,var(--jade) 7%,var(--card));
+  --dz-edge: color-mix(in srgb,var(--jade) 70%,transparent);
+  --dz-ic: color-mix(in srgb,var(--jade) 15%,var(--card));
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --fw-cadre: #A7DDC5;
+  --fw-module: #55A983;
+  --fw-texte: #F0F3F5;
+  --bg: #101211;
+  --stage: #0B0D0C;
+  --card: #171918;
+  --card-edge: #373B39;
+  --ink: #D7DCDA;
+  --head: #ECEEED;
+  --title: #ECEEED;
+  --muted: #ADB5B2;
+  --rule: #2E3130;
+  --pin: #267F57;
+  --jade: #8FE0B4;
+  --go: #267F57;
+  --line-in: #444947;
+  --line-hover: #5B625F;
+  --focus: #8FE0B4;
+  --hover: #272A29;
+  --field: #202221;
+  --warn: #F5C451;
+  --menu-bg: #202221;
+  --menu-edge: #444947;
+  --menu-hover: #2E3130;
+  --menu-shadow: rgba(0,0,0,.75);
+  --link: #8FE0B4;
+  --res-bg: #18211D;
+  --res-edge: #1E4734;
+  --res-rule: #1A2D25;
+  --wdot: #F5A524;
+  --doc: var(--go);
+  --doc-fold: #7FBF9F;
+  --fold: #1A2D25;
+  --fold-edge: #8FE0B4;
+  --fill: #1B1E1D;
+  --gotxt: #8FE0B4;
+  --rule-strong: #267F57;
+  --sel: #232424;
+  --err: #FF8A7E;
+  --err-tint: #2A1C1E;
+  --line: #267F57;
+  --paper-edge: transparent;
+  --fld-bg: #1B201E;
+  --fld-edge: #38423D;
+  --fld-hot: #5E8C76;
+  --dz-bg: transparent;
+  --dz-ic: transparent;
+}
+
+[data-theme="oled"] {
+  color-scheme: dark;
+  --fw-cadre: #A7DDC5;
+  --fw-module: #55A983;
+  --fw-texte: #F0F3F5;
+  --bg: #000000;
+  --stage: #000000;
+  --card: #000000;
+  --card-edge: #2A2A2A;
+  --ink: #DADADA;
+  --head: #E8E8E8;
+  --title: #E8E8E8;
+  --muted: #A8A8A8;
+  --rule: #1F1F1F;
+  --pin: #267F57;
+  --jade: #8FE0B4;
+  --go: #267F57;
+  --line-in: #4A4A4A;
+  --line-hover: #8A8A8A;
+  --focus: #8FE0B4;
+  --hover: #151515;
+  --field: #101010;
+  --warn: #F5C451;
+  --menu-bg: #0B0B0B;
+  --menu-edge: #333333;
+  --menu-hover: #1A1A1A;
+  --menu-shadow: rgba(0,0,0,.75);
+  --link: #8FE0B4;
+  --res-bg: #030A07;
+  --res-edge: #113927;
+  --res-rule: #081911;
+  --wdot: #F5A524;
+  --doc: var(--go);
+  --doc-fold: #7FBF9F;
+  --fold: #081911;
+  --fold-edge: #8FE0B4;
+  --fill: #0A0A0A;
+  --gotxt: #8FE0B4;
+  --rule-strong: #267F57;
+  --sel: #0D0D0D;
+  --err: #FF8A7E;
+  --err-tint: #2A1C1E;
+  --line: #267F57;
+  --paper-edge: transparent;
+  --fld-bg: #060807;
+  --fld-edge: #27302C;
+  --fld-hot: #4F7D67;
+  --dz-bg: transparent;
+  --dz-ic: transparent;
+}
+
+/* Tints of jade and of the warning colour on cards, used by the components. */
+:root {
+  --jade-tint: color-mix(in srgb, var(--jade) 7%, var(--card));
+  --jade-soft: color-mix(in srgb, var(--jade) 13%, var(--card));
+  --jade-edge: color-mix(in srgb, var(--jade) 45%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 12%, var(--card));
+}
+
+/* Webviews without color-mix() (WebKit before 16.2): the same colours, precomputed. */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  :root,
+  [data-theme="light"] {
+    --dz-bg: #F1F6F3;
+    --dz-edge: rgba(58, 128, 85, 0.7);
+    --dz-ic: #E1ECE6;
+    --jade-tint: #F1F6F3;
+    --jade-soft: #E5EEE9;
+    --jade-edge: rgba(58, 128, 85, 0.45);
+    --warn-soft: #F1EBE0;
+  }
+
+  [data-theme="dark"] {
+    --dz-bg: transparent;
+    --dz-edge: rgba(143, 224, 180, 0.7);
+    --dz-ic: transparent;
+    --jade-tint: #1F2723;
+    --jade-soft: #27332C;
+    --jade-edge: rgba(143, 224, 180, 0.45);
+    --warn-soft: #322E1F;
+  }
+
+  [data-theme="oled"] {
+    --dz-bg: transparent;
+    --dz-edge: rgba(143, 224, 180, 0.7);
+    --dz-ic: transparent;
+    --jade-tint: #0A100D;
+    --jade-soft: #131D17;
+    --jade-edge: rgba(143, 224, 180, 0.45);
+    --warn-soft: #1D180A;
+  }
+}
+
+/* Shapes and type, the same in every theme. */
+:root {
+  --font-sans: "Avenir Next", "Nunito Sans Variable", "Nunito Sans", ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-card: 12px;
+  --radius-dialog: 14px;
+  --shadow-card: 0 0 0 1px var(--card-edge), 0 1px 2px rgba(0, 0, 0, 0.04),
+    0 8px 24px -12px rgba(20, 40, 30, 0.18);
+  --shadow-menu: 0 0 0 1px var(--fld-edge), 0 12px 30px rgba(10, 25, 18, 0.16);
+  --backdrop: rgba(14, 26, 21, 0.32);
+  --paper-filter: none;
+}
+
+[data-theme="dark"],
+[data-theme="oled"] {
+  --shadow-card: 0 0 0 1px var(--card-edge);
+  --shadow-menu: 0 0 0 1px var(--fld-edge), 0 12px 30px rgba(0, 0, 0, 0.6);
+  --backdrop: rgba(0, 0, 0, 0.62);
+  /* Pictures of documents stay white paper, a little dimmed. */
+  --paper-filter: brightness(0.9);
+}
