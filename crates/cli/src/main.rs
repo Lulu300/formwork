@@ -88,6 +88,9 @@ struct ConvertArgs {
     /// Write the --set values into the Markdown front matter.
     #[arg(long)]
     write_back: bool,
+    /// Typography rules of the profile variant: off skips them all for this conversion.
+    #[arg(long, value_enum, default_value = "on")]
+    typography: Switch,
 }
 
 /// `--to` values.
@@ -96,6 +99,13 @@ enum To {
     Docx,
     Md,
     Pdf,
+}
+
+/// `--typography` values.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Switch {
+    On,
+    Off,
 }
 
 /// `--pdf-engine` values.
@@ -354,6 +364,7 @@ impl ConvertArgs {
             allow_missing: self.allow_missing,
             force: self.force,
             write_back: self.write_back,
+            skip_typography: self.typography == Switch::Off,
         }
     }
 }

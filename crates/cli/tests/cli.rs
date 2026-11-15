@@ -689,3 +689,38 @@ fn profile_remove_deletes_a_profile_and_brings_back_the_built_in_default() {
     assert_ne!(new.code, 1, "{}", new.stderr);
     assert_eq!(new.json()["value"]["name"], "Default");
 }
+
+/// The text of `word/document.xml` in a DOCX file.
+fn document_xml(docx: &Path) -> String {
+    let mut archive = zip::ZipArchive::new(fs::File::open(docx).unwrap()).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    xml
+}
+
+#[test]
+fn typography_off_skips_every_rule_for_one_conversion() {
+    let home = Home::new();
+    let quoted =
+        "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\n\"Body\" isn't here...\n";
+    home.write("quoted.md", quoted);
+    // `corp` is an English variant: the English defaults apply.
+    let on = formwork(&home, &["convert", "quoted.md", "-o", "on.docx"]);
+    assert_ne!(on.code, 1, "{}", on.stderr);
+    assert!(document_xml(&home.work().join("on.docx")).contains("“Body” isn’t here…"));
+    let off = formwork(
+        &home,
+        &[
+            "convert",
+            "quoted.md",
+            "-o",
+            "off.docx",
+            "--typography",
+            "off",
+        ],
+    );
+    assert_ne!(off.code, 1, "{}", off.stderr);
+    let xml = document_xml(&home.work().join("off.docx"));
+    assert!(xml.contains("&quot;Body&quot; isn&apos;t here..."), "{xml}");
+}

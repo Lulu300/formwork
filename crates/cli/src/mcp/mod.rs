@@ -81,6 +81,9 @@ struct ConvertMarkdownArgs {
     /// PDF engine. Default: the `formwork: pdf_engine` front matter option, else the
     /// profile's, else `auto`.
     pdf_engine: Option<EngineName>,
+    /// Apply the typography rules of the profile variant (default `true`); `false` skips
+    /// them all for this conversion.
+    typography: Option<bool>,
 }
 
 /// A file `convert_markdown` writes.
@@ -255,6 +258,7 @@ impl Formwork {
             values: args.values.unwrap_or_default().into_iter().collect(),
             allow_missing: args.allow_missing.unwrap_or(false),
             force: args.force.unwrap_or(false),
+            skip_typography: args.typography == Some(false),
             ..ConvertRequest::default()
         })
     }
