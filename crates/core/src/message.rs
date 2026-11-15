@@ -73,6 +73,11 @@ impl Text {
         self.key.split_once('.').map_or(self.key, |(id, _)| id)
     }
 
+    /// The value of the argument `name`, e.g. the engine output of `pdf.failed`.
+    pub fn arg(&self, name: &str) -> Option<&str> {
+        self.args.get(name).map(String::as_str)
+    }
+
     /// The message in `language`, with each `{name}` replaced by its value.
     pub fn render(&self, language: Language) -> String {
         static PLACEHOLDER: LazyLock<Regex> =

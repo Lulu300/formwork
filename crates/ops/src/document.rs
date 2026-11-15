@@ -4,6 +4,7 @@ use std::path::Path;
 
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
+use formwork_core::profile::DefaultDates;
 use formwork_core::version::{self, Bump};
 use formwork_core::{Error, Output, Profile, Warning, profile::ProfileStore};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ pub struct FormField {
     /// Date format (`dd/MM/yyyy`) or version format (`x.yz`).
     pub format: Option<String>,
     /// Profile default, used when the field has no value; it also satisfies `required`.
+    /// A date default (`{date: conversion}`, `{date: file}`) gives its day, ISO.
     pub default: Option<String>,
     /// Allowed values of a checkbox group, in template order; empty for free text.
     pub options: Vec<String>,
@@ -66,6 +68,7 @@ pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result
     let markdown = read_text(input)?;
     let (front_matter, _) = front_matter::parse(&markdown)?.value;
     let profile = document_variant(store, profile, &front_matter)?;
+    let dates = default_dates(input);
     let fields = profile
         .fields
         .iter()
@@ -75,7 +78,7 @@ pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result
             required: field.required,
             value: front_matter.text(field.source.as_deref().unwrap_or(key), &profile),
             format: field.format.clone(),
-            default: field.default.clone(),
+            default: field.default.as_ref().and_then(|d| d.value(&dates)),
             options: field.options.clone(),
         })
         .collect();
@@ -127,9 +130,7 @@ pub fn bump_version(
             major: request.major,
             changes: request.changes.clone(),
             author,
-            // chrono reads the local offset safely on macOS, Linux and Windows; `time`
-            // refuses it once other threads run (as in the app and the MCP server).
-            date: chrono::Local::now().format("%Y-%m-%d").to_string(),
+            date: today(),
         },
     )?;
     let updated = front_matter::update(&markdown, &front_matter)?;
@@ -138,6 +139,29 @@ pub fn bump_version(
         value: front_matter.version.unwrap_or_default(),
         warnings: updated.warnings,
     })
+}
+
+/// Today's local date, ISO `YYYY-MM-DD`.
+fn today() -> String {
+    // chrono reads the local offset safely on macOS, Linux and Windows; `time` refuses it
+    // once other threads run (as in the app and the MCP server).
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// The days the date defaults of a conversion of `input` stand for (D8): today, and the
+/// local day `input` was last modified.
+pub(crate) fn default_dates(input: &Path) -> DefaultDates {
+    let modified = std::fs::metadata(input)
+        .and_then(|meta| meta.modified())
+        .ok();
+    DefaultDates {
+        conversion: today(),
+        file: modified.map(|time| {
+            chrono::DateTime::<chrono::Local>::from(time)
+                .format("%Y-%m-%d")
+                .to_string()
+        }),
+    }
 }
 
 /// The format of the version field of the document's profile, `x.yz` when it has none.

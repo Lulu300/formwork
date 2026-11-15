@@ -61,7 +61,7 @@ formwork:                    # options for this document only
 
 - Reserved keys: `title`, `subtitle`, `author`, `date`, `version`, `status`, `lang`, `profile`, `toc`, `history`, `formwork`. Every other key is custom and is kept.
 - `history` rows: `version`, `date`, `author`, `changes`. Use `bump_version` to add one instead of editing by hand.
-- `formwork:` options: `first_h1` (`title` by default, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`.
+- `formwork:` options: `first_h1` (`title` by default, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`, `clean_file_names` (`false` keeps spaces and accents in a name built from the profile's `output_name`).
 - A required field with no value stops the conversion and the error lists the missing keys. Give them in the front matter or in `values`. An optional field with no value is left empty in Word.
 
 ## What to avoid

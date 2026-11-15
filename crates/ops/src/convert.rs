@@ -10,6 +10,7 @@ use formwork_pdf::Engine;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use crate::document::default_dates;
 use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write, write_new};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
 
@@ -353,13 +354,14 @@ fn docx_job(
         front_matter.profile.as_deref(),
     ))?;
     let Output {
-        value: package,
+        value: mut package,
         mut warnings,
     } = chosen_variant(
         &family,
         request.lang.as_deref(),
         front_matter.lang.as_deref(),
     )?;
+    front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
     let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
     let output = match &request.output {
         Some(output) => output.clone(),

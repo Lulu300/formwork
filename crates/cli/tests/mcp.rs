@@ -522,6 +522,7 @@ async fn the_guide_covers_every_front_matter_key_and_option() {
             styles_from_samples: Some(true),
             thematic_break: Some(ThematicBreak::Hidden),
             page_break_after_toc: Some(true),
+            clean_file_names: Some(false),
         },
         custom: Vec::new(),
     };
