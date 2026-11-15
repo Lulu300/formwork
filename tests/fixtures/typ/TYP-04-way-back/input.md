@@ -11,3 +11,7 @@ See [the heading](#bonjour-) — it keeps its target.
 > A quote: "yes"[^1].
 
 [^1]: A note: l'été.
+
+"He said "no" twice" and 'yes' too.
+
+It rains — again. Then it snows — a lot.

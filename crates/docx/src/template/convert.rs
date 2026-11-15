@@ -59,7 +59,7 @@ pub(crate) fn markdown_to_docx(
     let typographer = profile.typography.rules(&package.lang).map(|rules| {
         let made = Typographer::new(rules, &package.lang);
         warnings.extend(made.warnings);
-        made.value
+        made.value.keep_code_tags(source)
     });
     if let Some(typographer) = &typographer {
         typeset_fields(typographer, profile, &fm, &mut resolved.value);

@@ -3,8 +3,9 @@
 //! The settings and the language defaults live in `formwork_core::typography`; this module
 //! applies them to the body model before it is written, and to field values. The rules
 //! work on the text of one paragraph at a time, across its formatting runs, so a quote
-//! opened in bold closes in plain text. Code, URLs, e-mail addresses, comments and math
-//! are never changed, and the Markdown source is never touched.
+//! opened in bold closes in plain text. Code, text in code-like HTML tags, URLs, e-mail
+//! addresses, comments and math are never changed, and the Markdown source is never
+//! touched.
 
 use std::cmp::Reverse;
 use std::ops::Range;
@@ -15,10 +16,11 @@ use formwork_core::typography::{Dates, EmDash, Numbers, Quotes, SpaceBefore, Typ
 use formwork_core::{Error, Output};
 use regex::Regex;
 
+use crate::emit::autolink_text;
 use crate::model::{Block, Inline};
 use crate::package::{Package, REL_BASE};
 use crate::template::xml::{parse, splice};
-use crate::write::plain_text;
+use crate::write::{html_only_table, plain_text};
 
 const NBSP: char = '\u{A0}';
 const NNBSP: char = '\u{202F}';
@@ -89,12 +91,21 @@ static MONTH_DAY_YEAR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\p{L}+[ \u{A0}]+\d{1,2},?[ \u{A0}]+\d{4}").expect("valid regex"));
 static NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d+(?:[.,\u{A0}\u{202F}]\d+)*").expect("valid regex"));
+/// An HTML element whose text is code: never typeset (TYP-01). The end tag is checked
+/// against the start tag by the caller.
+static CODE_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?is)<(code|kbd|samp|var|pre)\b[^>]*>(.*?)</(code|kbd|samp|var|pre)\s*>")
+        .expect("valid regex")
+});
+static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").expect("valid regex"));
 
 /// The typography rules of one conversion, for the variant language `lang`.
 #[derive(Debug, Clone)]
 pub(crate) struct Typographer {
     rules: TypographyRules,
     lang: String,
+    /// The texts of the code-like HTML elements of the Markdown, left as written.
+    verbatim: Option<Regex>,
 }
 
 impl Typographer {
@@ -112,9 +123,33 @@ impl Typographer {
             value: Self {
                 rules,
                 lang: lang.to_owned(),
+                verbatim: None,
             },
             warnings,
         }
+    }
+
+    /// Leaves as written the text of the `code`, `kbd`, `samp`, `var` and `pre` elements of
+    /// `markdown`, wherever the body shows it: Formwork writes the text of HTML as text, and
+    /// the model no longer knows which tag held it (TYP-01).
+    pub fn keep_code_tags(mut self, markdown: &str) -> Self {
+        let mut texts: Vec<String> = CODE_TAG
+            .captures_iter(markdown)
+            .filter(|tags| tags[1].eq_ignore_ascii_case(&tags[3]))
+            .flat_map(|tags| {
+                TAG.replace_all(&tags[2], "")
+                    .lines()
+                    .map(|line| regex::escape(line.trim()))
+                    .filter(|line| !line.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        // The longest text first, so a text that holds a shorter one wins.
+        texts.sort_by_key(|text| Reverse(text.len()));
+        texts.dedup();
+        self.verbatim = (!texts.is_empty())
+            .then(|| Regex::new(&texts.join("|")).expect("escaped texts form a valid regex"));
+        self
     }
 
     /// Whether Word's automatic hyphenation is on.
@@ -158,7 +193,16 @@ impl Typographer {
                         self.paragraph(cell, true);
                     }
                 }
-                // Code, raw HTML, comments, math and markers hold no text to change.
+                // A merged-cell table: its cells are text like any table's (TYP-01).
+                Block::Html(html) => {
+                    if let Some(mut parsed) = html_only_table(html) {
+                        for cell in parsed.table.rows.iter_mut().flatten() {
+                            self.paragraph(&mut cell.content, true);
+                        }
+                        *html = parsed.table.into_html();
+                    }
+                }
+                // Code, comments, math and markers hold no text to change.
                 _ => {}
             }
         }
@@ -169,7 +213,7 @@ impl Typographer {
         let mut slots = Vec::new();
         let mut notes = Vec::new();
         collect(inlines, &mut slots, &mut notes);
-        let mut line = Line::new(&slots);
+        let mut line = Line::new(&slots, self.verbatim.as_ref());
         let rules = &self.rules;
         if rules.em_dash != EmDash::Keep {
             line.em_dash(rules.em_dash);
@@ -271,6 +315,10 @@ fn collect<'a>(
     notes: &mut Vec<&'a mut Vec<Block>>,
 ) {
     for inline in inlines {
+        if autolink_text(inline).is_some() {
+            slots.push(Slot::Opaque(OPAQUE));
+            continue;
+        }
         match inline {
             Inline::Text(text) => slots.push(Slot::Text(text)),
             Inline::Emphasis(content)
@@ -278,14 +326,8 @@ fn collect<'a>(
             | Inline::Strikethrough(content)
             | Inline::Underline(content)
             | Inline::Subscript(content)
-            | Inline::Superscript(content) => collect(content, slots, notes),
-            Inline::Link { url, content, .. } => {
-                if is_autolink(url, content) {
-                    slots.push(Slot::Opaque(OPAQUE));
-                } else {
-                    collect(content, slots, notes);
-                }
-            }
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => collect(content, slots, notes),
             Inline::Footnote(content) => {
                 slots.push(Slot::Opaque(OPAQUE));
                 notes.push(content);
@@ -300,19 +342,14 @@ fn collect<'a>(
     }
 }
 
-/// A link whose text is its URL (`<https://…>`, a bare URL or an e-mail address).
-fn is_autolink(url: &str, content: &[Inline]) -> bool {
-    let text = plain_text(content);
-    text == url || url.strip_prefix("mailto:") == Some(text.as_str())
-}
-
 /// One character of a paragraph.
 #[derive(Debug, Clone, Copy)]
 struct Ch {
     c: char,
     /// The text slot it belongs to; `None` for an opaque inline.
     slot: Option<usize>,
-    /// The rules may change it: not in a URL, an e-mail address or an opaque inline.
+    /// The rules may change it: not in a URL, an e-mail address, the text of a code-like
+    /// HTML element or an opaque inline.
     free: bool,
 }
 
@@ -325,7 +362,7 @@ struct Line {
 type Edit = (Range<usize>, String);
 
 impl Line {
-    fn new(slots: &[Slot]) -> Self {
+    fn new(slots: &[Slot], verbatim: Option<&Regex>) -> Self {
         let mut chars = Vec::new();
         for (index, slot) in slots.iter().enumerate() {
             match slot {
@@ -342,7 +379,12 @@ impl Line {
             }
         }
         let mut line = Self { chars };
-        for range in line.matches(&PROTECTED) {
+        let kept = [Some(&*PROTECTED), verbatim]
+            .into_iter()
+            .flatten()
+            .flat_map(|re| line.matches(re))
+            .collect::<Vec<_>>();
+        for range in kept {
             for ch in &mut line.chars[range] {
                 ch.free = false;
             }
@@ -522,33 +564,49 @@ impl Line {
                 edits.extend(dashes.iter().map(|&(_, i, _)| (i..i + 1, "–".to_owned())));
             }
             EmDash::Parentheses => {
-                for pair in dashes.chunks(2) {
-                    let (_, open, open_end) = pair[0];
-                    match pair.get(1) {
-                        Some(&(close_start, close, _)) => {
-                            edits.push((close_start..close + 1, ")".to_owned()));
+                // Dashes pair up within their sentence only.
+                let sentence = |at: usize| self.sentence_ends().partition_point(|&end| end < at);
+                for in_sentence in dashes.chunk_by(|a, b| sentence(a.1) == sentence(b.1)) {
+                    for pair in in_sentence.chunks(2) {
+                        let (_, open, open_end) = pair[0];
+                        match pair.get(1) {
+                            Some(&(close_start, close, _)) => {
+                                edits.push((close_start..close + 1, ")".to_owned()));
+                            }
+                            // A lone dash: its remark ends with the sentence, else it stays.
+                            None => match self.sentence_end(open_end) {
+                                Some(at) => edits.push((at..at, ")".to_owned())),
+                                None => continue,
+                            },
                         }
-                        // A lone dash: its remark ends with the sentence.
-                        None => match self.sentence_end(open_end) {
-                            Some(at) => edits.push((at..at, ")".to_owned())),
-                            None => continue,
-                        },
+                        edits.push((open..open_end, "(".to_owned()));
                     }
-                    edits.push((open..open_end, "(".to_owned()));
                 }
             }
         }
         self.apply(edits);
     }
 
+    /// The positions of the `.`, `!`, `?` and `…` that end a sentence: followed by a space
+    /// or the end of the paragraph.
+    fn sentence_ends(&self) -> Vec<usize> {
+        (0..self.chars.len())
+            .filter(|&i| {
+                self.is_free(i)
+                    && ".!?…".contains(self.chars[i].c)
+                    && self.get(i + 1).is_none_or(char::is_whitespace)
+            })
+            .collect()
+    }
+
     /// Where the sentence that goes on at `from` ends: before its final `.`, `!`, `?` or
     /// `…`, else at the end of the paragraph when it ends in text.
     fn sentence_end(&self, from: usize) -> Option<usize> {
-        let end = (from..self.chars.len()).find(|&i| {
-            self.is_free(i)
-                && ".!?…".contains(self.chars[i].c)
-                && self.get(i + 1).is_none_or(char::is_whitespace)
-        });
+        let end = self
+            .sentence_ends()
+            .into_iter()
+            .find(|&i| i >= from)
+            .map(|end| self.spaces_before(end));
         end.or_else(|| {
             let last = self.chars.len().checked_sub(1)?;
             self.is_free(last).then_some(self.chars.len())
@@ -573,7 +631,8 @@ impl Line {
     /// Numbers whose form leaves no doubt take the chosen separators (TYP-03).
     fn numbers(&mut self, style: Numbers) {
         self.rewrite_matches(&NUMBER, |text, line, range| {
-            let (integer, decimals) = read_number(text, line.next_to_unit(range))?;
+            let unit = line.next_to_unit(range);
+            let (integer, decimals) = read_number(text, unit, style == Numbers::French)?;
             Some(write_number(&integer, decimals.as_deref(), style))
         });
     }
@@ -610,34 +669,33 @@ impl Line {
         self.apply(edits);
     }
 
-    /// Straight quotes become the chosen pair; a quote without its pair stays. French
-    /// guillemets get a thin no-break space inside.
+    /// Straight quotes become the chosen marks: double quotes by nesting level, single
+    /// quotes as second-level marks. Paired quotes only: when the double quotes of the
+    /// paragraph do not pair up, they all stay. French guillemets get a thin no-break space
+    /// inside.
     fn quotes(&mut self, style: Quotes) {
-        let (open, close) = match style {
-            Quotes::French => (format!("«{NNBSP}"), format!("{NNBSP}»")),
-            Quotes::English => ("“".to_owned(), "”".to_owned()),
-            Quotes::German => ("„".to_owned(), "“".to_owned()),
-            Quotes::Keep => return,
-        };
+        let pairs = self.quote_pairs('"').into_iter().chain(
+            self.quote_pairs('\'')
+                .into_iter()
+                .map(|(open, close, _)| (open, close, 2)),
+        );
         let mut edits = Vec::new();
-        for (open_at, close_at) in self.quote_pairs('"') {
-            edits.push((open_at..self.spaces_after(open_at + 1), open.clone()));
-            edits.push((self.spaces_before(close_at)..close_at + 1, close.clone()));
-        }
-        if style == Quotes::English {
-            for (open_at, close_at) in self.quote_pairs('\'') {
-                edits.push((open_at..open_at + 1, "‘".to_owned()));
-                edits.push((close_at..close_at + 1, "’".to_owned()));
-            }
+        for (open_at, close_at, level) in pairs {
+            let Some((open, close)) = quote_marks(style, level) else {
+                return;
+            };
+            edits.push((open_at..self.spaces_after(open_at + 1), open.to_owned()));
+            edits.push((self.spaces_before(close_at)..close_at + 1, close.to_owned()));
         }
         if style == Quotes::French {
+            let (open, close) = FRENCH_QUOTES;
             for i in 0..self.chars.len() {
                 match self.chars[i].c {
                     '«' if self.is_free(i) => {
-                        edits.push((i..self.spaces_after(i + 1), open.clone()))
+                        edits.push((i..self.spaces_after(i + 1), open.to_owned()));
                     }
                     '»' if self.is_free(i) => {
-                        edits.push((self.spaces_before(i)..i + 1, close.clone()));
+                        edits.push((self.spaces_before(i)..i + 1, close.to_owned()));
                     }
                     _ => {}
                 }
@@ -650,46 +708,55 @@ impl Line {
         self.apply(edits);
     }
 
-    /// The positions of the quotes `mark` that pair up: one opens after a space or an
-    /// opening sign, the next closes it. A single quote between two letters is an
-    /// apostrophe, never a quote.
-    fn quote_pairs(&self, mark: char) -> Vec<(usize, usize)> {
+    /// The straight quotes `mark` that pair up, with their nesting level (1 for the outer
+    /// pair). A quote after a space or an opening sign, before a word, opens; a quote after
+    /// a word closes the last one open; a quote between spaces closes, else opens. Double
+    /// quotes that do not all pair up give no pair (TYP-03). A single quote between two
+    /// letters, or one that closes nothing, is an apostrophe.
+    fn quote_pairs(&self, mark: char) -> Vec<(usize, usize, usize)> {
         let mut pairs = Vec::new();
-        let mut open: Option<usize> = None;
-        for i in 0..self.chars.len() {
-            if self.chars[i].c != mark || !self.is_free(i) {
-                continue;
-            }
-            let before = self.before(i);
-            let after = self.get(i + 1);
+        let mut open: Vec<usize> = Vec::new();
+        let mut doubt = false;
+        for i in (0..self.chars.len()).filter(|&i| self.chars[i].c == mark && self.is_free(i)) {
+            let (before, after) = (self.before(i), self.get(i + 1));
             if mark == '\''
                 && before.is_some_and(char::is_alphanumeric)
                 && after.is_some_and(char::is_alphanumeric)
             {
                 continue;
             }
-            match open {
-                Some(start) => {
-                    pairs.push((start, i));
-                    open = None;
-                }
-                None if before.is_none_or(|c| c.is_whitespace() || OPENERS.contains(c))
-                    && (mark == '"' || after.is_some_and(|c| !c.is_whitespace())) =>
-                {
-                    open = Some(i);
-                }
-                None => {}
+            let word_before = before.is_some_and(|c| !c.is_whitespace() && !OPENERS.contains(c));
+            let word_after = after.is_some_and(|c| !c.is_whitespace() && !CLOSERS.contains(c));
+            match (word_before, word_after) {
+                (false, true) => open.push(i),
+                // A quote glued to words on both sides closes an open quote (before a
+                // footnote mark), else it is an inch mark or a typo.
+                (true, _) | (false, false) => match open.pop() {
+                    Some(start) => pairs.push((start, i, open.len() + 1)),
+                    None if !word_before && mark == '"' => open.push(i),
+                    None => doubt |= mark == '"',
+                },
             }
+        }
+        if mark == '"' && (doubt || !open.is_empty()) {
+            return Vec::new();
         }
         pairs
     }
 
-    /// A straight apostrophe after a letter becomes `’`.
+    /// A straight apostrophe after a letter becomes `’`; a single quote that pairs with
+    /// another is a quote, left to the quotes rule.
     fn apostrophe(&mut self) {
+        let quotes: Vec<usize> = self
+            .quote_pairs('\'')
+            .into_iter()
+            .flat_map(|(open, close, _)| [open, close])
+            .collect();
         let edits = (0..self.chars.len())
             .filter(|&i| {
                 self.chars[i].c == '\''
                     && self.is_free(i)
+                    && !quotes.contains(&i)
                     && self.before(i).is_some_and(char::is_alphabetic)
             })
             .map(|i| (i..i + 1, "’".to_owned()))
@@ -739,6 +806,24 @@ impl Line {
     }
 }
 
+/// French guillemets, with a thin no-break space inside.
+const FRENCH_QUOTES: (&str, &str) = ("«\u{202F}", "\u{202F}»");
+
+/// The opening and closing marks of a quote at nesting `level` (1 for the outer pair):
+/// the language's first-level marks, then its second-level marks, in turn. `None` for
+/// `keep`.
+fn quote_marks(style: Quotes, level: usize) -> Option<(&'static str, &'static str)> {
+    let outer = level % 2 == 1;
+    Some(match (style, outer) {
+        (Quotes::French, true) => FRENCH_QUOTES,
+        (Quotes::French, false) | (Quotes::English, true) => ("“", "”"),
+        (Quotes::English, false) => ("‘", "’"),
+        (Quotes::German, true) => ("„", "“"),
+        (Quotes::German, false) => ("‚", "‘"),
+        (Quotes::Keep, _) => return None,
+    })
+}
+
 /// Spaces the rules may add or remove: plain, no-break and thin no-break.
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | NBSP | NNBSP)
@@ -747,15 +832,18 @@ fn is_space(c: char) -> bool {
 /// The digits of a number written with separators whose role leaves no doubt, and of its
 /// decimals (TYP-03). `None` for an integer without separators (a year, a code), a
 /// version or section number, an IP address, and `1,234` or `1.234`. A single decimal
-/// point counts only next to a currency or percent sign (`unit`).
-fn read_number(text: &str, unit: bool) -> Option<(String, Option<String>)> {
+/// point counts only next to a currency or percent sign (`unit`); so does a single comma,
+/// unless the style reads it as the decimal mark (`comma_decimal`, French): `(3,4)` may be
+/// a pair of numbers.
+fn read_number(text: &str, unit: bool, comma_decimal: bool) -> Option<(String, Option<String>)> {
     let groups: Vec<&str> = text.split(['.', ',', NBSP, NNBSP]).collect();
     let marks: Vec<char> = text.chars().filter(|c| !c.is_ascii_digit()).collect();
     let (&last, others) = marks.split_last()?;
     let decimal = matches!(last, '.' | ',') && !others.contains(&last);
     if decimal && others.is_empty() {
         // One `.` or `,`: a decimal mark, unless it may group thousands or mark a version.
-        if groups[1].len() == 3 || (last == '.' && !unit) {
+        let needs_unit = last == '.' || !comma_decimal;
+        if groups[1].len() == 3 || (needs_unit && !unit) {
             return None;
         }
     }

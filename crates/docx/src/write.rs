@@ -1142,7 +1142,7 @@ impl<'a> Writer<'a> {
 }
 
 /// The table `html` holds when it holds nothing else.
-fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
+pub(crate) fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
     html_table::parse(html).filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
 }
 

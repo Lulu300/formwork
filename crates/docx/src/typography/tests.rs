@@ -111,12 +111,13 @@ fn typ_03_unambiguous_numbers_are_rewritten() {
     assert_eq!(apply(&t, "(1234,56)"), ws("(1^234,56)"));
 
     let german = numbers(Numbers::German);
-    assert_eq!(apply(&german, "1234,56"), "1.234,56");
+    assert_eq!(apply(&german, "1234,56 €"), "1.234,56 €");
     assert_eq!(apply(&german, "1,234,567"), "1.234.567");
     let english = numbers(Numbers::English);
-    assert_eq!(apply(&english, "1234,56"), "1,234.56");
-    assert_eq!(apply(&english, "0,5"), "0.5");
+    assert_eq!(apply(&english, "1234,56 €"), "1,234.56 €");
+    assert_eq!(apply(&english, "0,5 %"), "0.5 %");
     assert_eq!(apply(&english, &ws("1^234^567")), "1,234,567");
+    assert_eq!(apply(&english, "1.234,56"), "1,234.56");
     let plain = numbers(Numbers::Plain);
     assert_eq!(apply(&plain, "1,234.56"), "1234,56");
     assert_eq!(apply(&plain, "1.234.567,8"), "1234567,8");
@@ -176,6 +177,14 @@ fn typ_03_doubtful_numbers_stay() {
                 // A date the dates rule left.
                 "12/11/2026",
             ],
+        );
+    }
+    // Outside French, a lone comma without a currency or percent sign may part two
+    // numbers: a pair, coordinates, a list.
+    for style in [Numbers::German, Numbers::English, Numbers::Plain] {
+        unchanged(
+            &numbers(style),
+            &["(3,4)", "3,14", "1,5 and 2,5", "48,8566", "0,5", "1234,56"],
         );
     }
 }
@@ -263,6 +272,55 @@ fn quotes_choices() {
 }
 
 #[test]
+fn nested_quotes_take_the_second_level_marks() {
+    let text = r#""il dit "non" enfin""#;
+    let with = |quotes| apply(&only("fr", |r| r.quotes = quotes), text);
+    assert_eq!(with(Quotes::French), ws("«^il dit “non” enfin^»"));
+    assert_eq!(with(Quotes::English), "“il dit ‘non’ enfin”");
+    assert_eq!(with(Quotes::German), "„il dit ‚non‘ enfin“");
+    // A third level takes the first-level marks again.
+    let english = only("en", |r| r.quotes = Quotes::English);
+    assert_eq!(apply(&english, r#""a "b "c" b" a""#), "“a ‘b “c” b’ a”");
+    // Quotes that do not pair up are all left as written.
+    for quotes in [Quotes::French, Quotes::English, Quotes::German] {
+        unchanged(
+            &only("fr", |r| r.quotes = quotes),
+            &[
+                r#""il dit "non" enfin"#,
+                r#"il dit "non"" enfin"#,
+                r#""a" 12" b"#,
+            ],
+        );
+    }
+}
+
+#[test]
+fn single_quotes_pair_as_second_level_quotes() {
+    let with = |quotes| {
+        apply(
+            &only("fr", |r| {
+                r.quotes = quotes;
+                r.apostrophe = true;
+            }),
+            "il dit 'oui', l'été",
+        )
+    };
+    assert_eq!(with(Quotes::French), "il dit “oui”, l’été");
+    assert_eq!(with(Quotes::English), "il dit ‘oui’, l’été");
+    assert_eq!(with(Quotes::German), "il dit ‚oui‘, l’été");
+    // Without a quotes rule, the pair stays as written; the apostrophe still changes.
+    assert_eq!(with(Quotes::Keep), "il dit 'oui', l’été");
+    // Inside double quotes.
+    let french = only("fr", |r| {
+        r.quotes = Quotes::French;
+        r.apostrophe = true;
+    });
+    assert_eq!(apply(&french, r#""il dit 'oui'""#), ws("«^il dit “oui”^»"));
+    // A single quote that closes nothing is an apostrophe.
+    assert_eq!(apply(&french, "the students' books"), "the students’ books");
+}
+
+#[test]
 fn apostrophe_and_ellipsis() {
     let apostrophe = only("fr", |r| r.apostrophe = true);
     assert_eq!(apply(&apostrophe, "l'été, don't"), "l’été, don’t");
@@ -292,6 +350,23 @@ fn em_dash_choices() {
         apply(&parentheses, "Il pleut — encore. Puis"),
         "Il pleut (encore). Puis"
     );
+    // Dashes pair up within their sentence only.
+    assert_eq!(
+        apply(&parentheses, "Il pleut — encore. Puis il neige — beaucoup."),
+        "Il pleut (encore). Puis il neige (beaucoup)."
+    );
+    assert_eq!(
+        apply(
+            &parentheses,
+            "Il pleut — encore — ce matin. Puis il neige — beaucoup !"
+        ),
+        "Il pleut (encore) ce matin. Puis il neige (beaucoup) !"
+    );
+    // Three dashes in a sentence: the third closes at the end of the sentence.
+    assert_eq!(apply(&parentheses, "A — b — c — d. E"), "A (b) c (d). E");
+    // A lone dash in a sentence that ends in code stays.
+    let code = parentheses.blocks(&parse_markdown("A — b `c`\n").value);
+    assert_eq!(code, parse_markdown("A — b `c`\n").value);
     // With French spacing, the semicolon gets its thin space.
     assert_eq!(apply(&fr(), "Il pleut — encore"), ws("Il pleut^; encore"));
 }
@@ -382,14 +457,20 @@ fn typ_01_link_targets_and_titles_are_left() {
 }
 
 #[test]
-fn typ_01_comments_math_and_html_are_left() {
+fn typ_01_comments_and_math_are_left_and_html_text_is_typeset() {
     use crate::model::{Block, Inline};
     let blocks = typed(
-        "<!-- l'été... -->\n\n<table><tr><td title=\"a\">l'été...</td></tr></table>\n\n\
+        "<!-- l'été... -->\n\n<table><tr><td rowspan=\"2\">l'été...</td><td>a</td></tr>\
+         <tr><td>\"b\"</td></tr></table>\n\n\
          Texte <!-- \"a\" --> fin\n",
     );
     assert_eq!(blocks[0], Block::Comment("l'été...".into()));
-    assert!(matches!(&blocks[1], Block::Html(html) if html.contains("l'été...")));
+    // A merged-cell table: its cells are typeset, its tags and attributes are not.
+    let Block::Html(html) = &blocks[1] else {
+        panic!("{blocks:?}")
+    };
+    assert!(html.contains(r#"<td rowspan="2">l’été…</td>"#), "{html}");
+    assert!(html.contains(&ws("<td>«^b^»</td>")), "{html}");
     let Block::Paragraph(content) = &blocks[2] else {
         panic!()
     };
@@ -514,4 +595,28 @@ fn typ_05_a_template_without_settings_gets_them_only_to_turn_hyphenation_on() {
     set_hyphenation(&mut on, true).unwrap();
     let part = on.main_related(SETTINGS_REL).unwrap().unwrap();
     assert!(on.part_str(&part).unwrap().contains("<w:autoHyphenation/>"));
+}
+
+#[test]
+fn typ_01_code_like_html_tags_are_left_and_other_tags_typeset() {
+    let markdown = "Voir <samp>l'été...</samp>, <var>a's</var> et <span title=\"x\">c'est...</span> ici.\n\n\
+                    <pre>\nlet a = \"b\"; // l'été...\n</pre>\n\n\
+                    <div><code>x: \"y\"</code> puis c'est fini...</div>\n";
+    let typographer = fr().keep_code_tags(markdown);
+    let blocks = typographer.blocks(&parse_markdown(markdown).value);
+    let texts: Vec<String> = blocks
+        .iter()
+        .map(|block| match block {
+            crate::model::Block::Paragraph(content) => crate::write::plain_text(content),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(texts[0], "Voir l'été..., a's et c’est… ici.");
+    assert!(
+        texts[1].contains("let a = \"b\"; // l'été..."),
+        "{:?}",
+        texts[1]
+    );
+    assert!(texts[2].contains("x: \"y\""), "{:?}", texts[2]);
+    assert!(texts[2].ends_with("puis c’est fini…"), "{:?}", texts[2]);
 }
