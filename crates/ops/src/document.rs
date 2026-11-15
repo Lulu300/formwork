@@ -5,11 +5,11 @@ use std::path::Path;
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
 use formwork_core::version::{self, Bump};
-use formwork_core::{Error, Output, Warning, profile::ProfileStore};
+use formwork_core::{Error, Output, Profile, Warning, profile::ProfileStore};
 use serde::{Deserialize, Serialize};
 
 use crate::files::{format_of, read_text, write};
-use crate::{Format, chosen_profile};
+use crate::{Format, chosen_profile, chosen_variant};
 
 /// What the app's metadata form shows for a Markdown file (SPEC §6.2, §14).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -54,7 +54,8 @@ const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 
 /// Lists the fields of a Markdown file's profile with their current values.
 ///
-/// The profile is `profile`, else the front matter `profile`, else the default one.
+/// The profile is `profile`, else the front matter `profile`, else the default one; its
+/// variant follows the front matter `lang`.
 /// Disabled fields are left out. A non-Markdown input is [`Error::Unsupported`].
 pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result<Form, Error> {
     if format_of(input)? != Format::Md {
@@ -64,9 +65,7 @@ pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result
     }
     let markdown = read_text(input)?;
     let (front_matter, _) = front_matter::parse(&markdown)?.value;
-    let profile = store
-        .load(chosen_profile(profile, front_matter.profile.as_deref()))?
-        .profile;
+    let profile = document_variant(store, profile, &front_matter)?;
     let fields = profile
         .fields
         .iter()
@@ -143,13 +142,27 @@ pub fn bump_version(
 
 /// The format of the version field of the document's profile, `x.yz` when it has none.
 fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<String, Error> {
-    let profile = store
-        .load(chosen_profile(None, front_matter.profile.as_deref()))?
-        .profile;
+    let profile = document_variant(store, None, front_matter)?;
     Ok(profile
         .fields
         .iter()
         .find(|(key, field)| field.source.as_deref().unwrap_or(key) == "version")
         .and_then(|(_, field)| field.format.clone())
         .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string()))
+}
+
+/// The profile variant a Markdown document converts with: `explicit`, else its front
+/// matter `profile`, else the default profile; the variant follows its `lang`. A PRF-03
+/// fallback is not reported here: the conversion reports it.
+fn document_variant(
+    store: &ProfileStore,
+    explicit: Option<&str>,
+    front_matter: &FrontMatter,
+) -> Result<Profile, Error> {
+    let package = store.load(chosen_profile(explicit, front_matter.profile.as_deref()))?;
+    Ok(
+        chosen_variant(&package, None, front_matter.lang.as_deref())?
+            .value
+            .profile,
+    )
 }

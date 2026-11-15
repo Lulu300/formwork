@@ -2,7 +2,7 @@
 
 mod common;
 
-use formwork_ops::{HOME_VARIABLE, ProfilePackage, profile_store};
+use formwork_ops::{HOME_VARIABLE, profile_store};
 
 #[test]
 fn the_store_lives_in_formwork_home() {
@@ -11,10 +11,7 @@ fn the_store_lives_in_formwork_home() {
     unsafe { std::env::set_var(HOME_VARIABLE, home.path()) };
     let store = profile_store();
     store
-        .save(&ProfilePackage {
-            profile: common::corp_profile(),
-            template: common::template(),
-        })
+        .save(&common::package(common::corp_profile()))
         .unwrap();
     assert!(home.path().join("profiles/corp.formwork-profile").is_file());
     let listed = profile_store().list().unwrap().value;

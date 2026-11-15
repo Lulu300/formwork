@@ -1,13 +1,99 @@
-//! Template inspection and profile files: new, save, import, export (SPEC §6.1, §10).
+//! Template inspection, profile files (list, new, save, import, export) and the profile
+//! folder (SPEC §6.1, §10, §12).
 
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use formwork_core::family::{built_in_default, primary_subtag, template_lang};
+use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{
-    DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, built_in_default,
+    DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_file, package_id,
 };
-use formwork_core::{Error, Output, Profile, ProfilePackage};
+use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily};
+use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, write};
+
+/// The family data of a new profile that its mapping does not hold (D4, D5).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FamilyInfo {
+    /// Organization the profile belongs to; blank means none.
+    pub organization: Option<String>,
+    /// Kind of document; blank means none.
+    pub kind: Option<String>,
+    /// Language of the variant, e.g. `fr` or `fr-FR`; detected from the template when
+    /// `None` (its default proofing language, else `und`).
+    pub lang: Option<String>,
+}
+
+/// Which profiles [`list_profiles`] keeps; an unset criterion keeps every profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileFilter {
+    /// Same organization, ignoring case.
+    pub organization: Option<String>,
+    /// Same kind, ignoring case.
+    pub kind: Option<String>,
+    /// Has a variant for this language, compared by primary subtag.
+    pub lang: Option<String>,
+}
+
+/// What [`set_profiles_dir`] does with the profiles of the current folder (D12).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderMode {
+    /// Use the new folder as it is; the current profiles stay where they are.
+    #[default]
+    UseAsIs,
+    /// Copy the current profiles into the new folder.
+    Copy,
+    /// Copy the current profiles, check each copy, then delete the originals.
+    Move,
+}
+
+/// What [`set_profiles_dir`] does with a profile id that both folders hold.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnConflict {
+    /// Change nothing and report the ids, for the caller to decide.
+    #[default]
+    Ask,
+    /// The current profile replaces the one in the new folder.
+    Replace,
+    /// The new folder keeps its profile; the current one is not copied, nor deleted.
+    Keep,
+}
+
+/// The outcome of [`set_profiles_dir`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum FolderChange {
+    /// The profile folder is now `dir`; `copied` lists the ids copied or moved there.
+    Changed {
+        /// The folder in use.
+        dir: PathBuf,
+        /// Ids of the profiles copied or moved, in file name order.
+        copied: Vec<String>,
+    },
+    /// Both folders hold these profile ids: nothing was changed.
+    Conflicts {
+        /// The ids, in file name order.
+        ids: Vec<String>,
+    },
+}
+
+/// The installed profile families and the built-in `default` that `filter` keeps, sorted
+/// by id, with the PRF-01 warnings of [`ProfileStore::list`].
+pub fn list_profiles(
+    store: &ProfileStore,
+    filter: &ProfileFilter,
+) -> Result<Output<Vec<ProfileFamily>>, Error> {
+    let mut listed = store.list()?;
+    listed.value.retain(|family| filter.matches(family));
+    Ok(listed)
+}
 
 /// Detects the fields, version table and body start of a template (`formwork inspect`).
 ///
@@ -16,17 +102,19 @@ pub fn inspect_template(path: &Path) -> Result<Output<Profile>, Error> {
     formwork_docx::inspect(&read(path)?)
 }
 
-/// Creates a profile from a template: inspects it, names the proposal and installs it.
+/// Creates a profile family from a template: inspects it, names the proposal and installs
+/// it as the only variant, in the language of `info` or of the template.
 ///
 /// An installed profile with the same id fails with [`Error::ProfileExists`] unless
-/// `force` is set. Returns the saved profile and the inspection warnings.
+/// `force` is set. Returns the saved family and the inspection warnings.
 pub fn new_profile(
     store: &ProfileStore,
     template: &Path,
     id: &str,
     name: &str,
+    info: &FamilyInfo,
     force: bool,
-) -> Result<Output<Profile>, Error> {
+) -> Result<Output<ProfileFamily>, Error> {
     ensure_new(store, id, force)?;
     let bytes = read(template)?;
     let Output {
@@ -38,77 +126,111 @@ pub fn new_profile(
         name: name.to_string(),
         ..proposal
     };
-    let Output {
-        value: profile,
-        warnings: styles,
-    } = install_with_styles(store, template, bytes, profile)?;
-    warnings.extend(styles);
+    let installed = install_new(store, template, bytes, profile, info)?;
+    warnings.extend(installed.warnings);
+    Ok(Output {
+        value: installed.value,
+        warnings,
+    })
+}
+
+/// Installs `profile` with the template file at `template` as a family of one variant,
+/// e.g. a mapping edited after [`inspect_template`] or a format 1 mapping from MCP. The
+/// variant language is `info.lang`, else the template's. An installed profile with the
+/// same id fails with [`Error::ProfileExists`] unless `force` is set. A template without
+/// styles gets them, with a TPL-15 warning, as in [`new_profile`]. Returns the saved
+/// family and the warnings.
+pub fn save_profile(
+    store: &ProfileStore,
+    template: &Path,
+    profile: Profile,
+    info: &FamilyInfo,
+    force: bool,
+) -> Result<Output<ProfileFamily>, Error> {
+    ensure_new(store, &profile.id, force)?;
+    check_fields(&profile)?;
+    install_new(store, template, read(template)?, profile, info)
+}
+
+/// Installs a copy of the built-in `default` profile (its template and fields) under a new
+/// `id` and `name`. An installed profile with the same id fails with
+/// [`Error::ProfileExists`] unless `force` is set. Returns the saved family.
+pub fn new_blank_profile(
+    store: &ProfileStore,
+    id: &str,
+    name: &str,
+    force: bool,
+) -> Result<ProfileFamily, Error> {
+    ensure_new(store, id, force)?;
+    let mut package = built_in_default()?;
+    package.family.id = id.to_string();
+    package.family.name = name.to_string();
+    store.save(&package)?;
+    Ok(package.family)
+}
+
+/// Saves an edited variant of an installed profile: `lang`, else the default variant. The
+/// profile must keep its id; an unknown id fails with [`Error::ProfileNotFound`], a
+/// missing variant with [`Error::Profile`]. The family takes the profile's name and output
+/// name pattern; its other variants stay. The built-in `default` is installed by its
+/// first edit.
+///
+/// Without `template`, the variant keeps its template. With one, the variant gets that
+/// file, with the styles it lacks (TPL-15 warning). Returns the saved variant and the
+/// warnings.
+pub fn update_profile(
+    store: &ProfileStore,
+    profile: Profile,
+    lang: Option<&str>,
+    template: Option<&Path>,
+) -> Result<Output<Profile>, Error> {
+    check_fields(&profile)?;
+    let mut package = store.load(&profile.id)?;
+    let family = &package.family;
+    let key = match lang {
+        None => family.default_lang.clone(),
+        Some(lang) => family.variant_for(lang).map(str::to_owned).ok_or_else(|| {
+            Error::Profile(format!("profile {} has no {lang} variant", family.id))
+        })?,
+    };
+    let current = family
+        .profile(&key)
+        .ok_or_else(|| Error::Profile(format!("profile {} has no {key} variant", family.id)))?;
+    let mut warnings = Vec::new();
+    let template_path = match template {
+        None => current.template,
+        Some(source) => {
+            let styled = formwork_docx::add_missing_styles(&read(source)?, &profile)?;
+            warnings = styled.warnings;
+            let path = template_path(&key, source);
+            package.templates.insert(path.clone(), styled.value);
+            path
+        }
+    };
+    let profile = Profile {
+        template: template_path,
+        ..profile
+    };
+    package.family.set_profile(&key, profile.clone());
+    store.save(&package)?;
     Ok(Output {
         value: profile,
         warnings,
     })
 }
 
-/// Installs `profile` with the template file at `template`, e.g. a mapping edited after
-/// [`inspect_template`]. An installed profile with the same id fails with
-/// [`Error::ProfileExists`] unless `force` is set. A template without styles gets them, with
-/// a TPL-15 warning, as in [`new_profile`]. Returns the saved profile, whose `template` names
-/// the copy inside the package, and the warnings.
-pub fn save_profile(
+/// Installs a `.formwork-profile` file, format 1 (Formwork 2.0.0) or 2, and returns its
+/// family; it is stored in format 2. An installed profile with the same id fails with
+/// [`Error::ProfileExists`] unless `force` is set.
+pub fn import_profile(
     store: &ProfileStore,
-    template: &Path,
-    profile: Profile,
+    file: &Path,
     force: bool,
-) -> Result<Output<Profile>, Error> {
-    ensure_new(store, &profile.id, force)?;
-    check_fields(&profile)?;
-    install_with_styles(store, template, read(template)?, profile)
-}
-
-/// Installs a copy of the built-in `default` profile (its template and fields) under a new
-/// `id` and `name`. An installed profile with the same id fails with
-/// [`Error::ProfileExists`] unless `force` is set. Returns the saved profile.
-pub fn new_blank_profile(
-    store: &ProfileStore,
-    id: &str,
-    name: &str,
-    force: bool,
-) -> Result<Profile, Error> {
-    ensure_new(store, id, force)?;
-    let ProfilePackage { profile, template } = built_in_default()?;
-    let source = PathBuf::from(&profile.template);
-    let profile = Profile {
-        id: id.to_string(),
-        name: name.to_string(),
-        ..profile
-    };
-    install(store, &source, template, profile)
-}
-
-/// Saves an edited installed profile with the template it already has. The profile must
-/// keep its id; an unknown id fails with [`Error::ProfileNotFound`]. The built-in `default`
-/// is installed by its first edit. Returns the saved profile.
-pub fn update_profile(store: &ProfileStore, profile: Profile) -> Result<Profile, Error> {
-    check_fields(&profile)?;
-    let current = store.load(&profile.id)?;
-    let package = ProfilePackage {
-        profile: Profile {
-            template: current.profile.template,
-            ..profile
-        },
-        template: current.template,
-    };
+) -> Result<ProfileFamily, Error> {
+    let package = FamilyPackage::from_bytes(&read(file)?)?;
+    ensure_new(store, &package.family.id, force)?;
     store.save(&package)?;
-    Ok(package.profile)
-}
-
-/// Installs a `.formwork-profile` file and returns its profile. An installed profile with
-/// the same id fails with [`Error::ProfileExists`] unless `force` is set.
-pub fn import_profile(store: &ProfileStore, file: &Path, force: bool) -> Result<Profile, Error> {
-    let package = ProfilePackage::from_bytes(&read(file)?)?;
-    ensure_new(store, &package.profile.id, force)?;
-    store.save(&package)?;
-    Ok(package.profile)
+    Ok(package.family)
 }
 
 /// Writes an installed profile to a `.formwork-profile` file. An existing file fails with
@@ -124,17 +246,17 @@ pub fn export_profile(
     write(out, &package.to_bytes()?)
 }
 
-/// Writes the template of a profile to a file, to open it in Word. An existing file fails
-/// with [`Error::OutputExists`] unless `force` is set.
+/// Writes the template of a profile's default variant to a file, to open it in Word. An
+/// existing file fails with [`Error::OutputExists`] unless `force` is set.
 pub fn export_template(
     store: &ProfileStore,
     id: &str,
     out: &Path,
     force: bool,
 ) -> Result<(), Error> {
-    let package = store.load(id)?;
+    let variant = store.load(id)?.resolve(None)?.value;
     ensure_absent(out, force)?;
-    write(out, &package.template)
+    write(out, &variant.template)
 }
 
 /// Deletes an installed profile (`formwork profile remove`). Removing `default` brings back
@@ -154,6 +276,84 @@ pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
             stem.to_owned()
         }
     })
+}
+
+/// Changes the profile folder of the Formwork folder `home` to `dir`, or back to the
+/// default `profiles/` when `None`, and records it in `config.json` (D12).
+///
+/// The new folder is created when missing. With [`FolderMode::Copy`] or
+/// [`FolderMode::Move`], the profile files of the current folder go there first; a
+/// moved file is deleted only after every copy was read back and found identical. When
+/// both folders hold a profile id and `on_conflict` is [`OnConflict::Ask`], nothing is
+/// changed and the ids are returned.
+pub fn set_profiles_dir(
+    home: &Path,
+    dir: Option<&Path>,
+    mode: FolderMode,
+    on_conflict: OnConflict,
+) -> Result<FolderChange, Error> {
+    let target = match dir {
+        Some(dir) => std::path::absolute(dir)?,
+        None => default_profiles_dir(home),
+    };
+    let mut config = Config::load(home)?;
+    let mut copied = Vec::new();
+    let source = match mode {
+        FolderMode::UseAsIs => None,
+        FolderMode::Copy | FolderMode::Move => Some(profiles_dir(home)?),
+    };
+    match source {
+        Some(source) if !same_file::is_same_file(&source, &target).unwrap_or(false) => {
+            let packages = packages_in(&source)?;
+            let conflicts: Vec<String> = packages
+                .iter()
+                .filter(|(_, file)| target.join(file).exists())
+                .map(|(id, _)| id.clone())
+                .collect();
+            if !conflicts.is_empty() && on_conflict == OnConflict::Ask {
+                return Ok(FolderChange::Conflicts { ids: conflicts });
+            }
+            fs::create_dir_all(&target)?;
+            for (id, file) in &packages {
+                if on_conflict == OnConflict::Keep && conflicts.contains(id) {
+                    continue;
+                }
+                copy_checked(&source.join(file), &target.join(file))?;
+                copied.push(id.clone());
+            }
+            if mode == FolderMode::Move {
+                for id in &copied {
+                    fs::remove_file(source.join(package_file(id)?))?;
+                }
+            }
+        }
+        _ => fs::create_dir_all(&target)?,
+    }
+    config.profiles_dir = (target != default_profiles_dir(home)).then(|| target.clone());
+    config.save(home)?;
+    Ok(FolderChange::Changed {
+        dir: target,
+        copied,
+    })
+}
+
+impl ProfileFilter {
+    /// Whether `family` meets every criterion that is set.
+    fn matches(&self, family: &ProfileFamily) -> bool {
+        let same = |wanted: &Option<String>, value: &Option<String>| {
+            wanted.as_ref().is_none_or(|wanted| {
+                value
+                    .as_ref()
+                    .is_some_and(|value| value.trim().eq_ignore_ascii_case(wanted.trim()))
+            })
+        };
+        same(&self.organization, &family.organization)
+            && same(&self.kind, &family.kind)
+            && self
+                .lang
+                .as_ref()
+                .is_none_or(|lang| family.variant_for(lang).is_some())
+    }
 }
 
 /// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is
@@ -179,41 +379,84 @@ fn check_fields(profile: &Profile) -> Result<(), Error> {
     Ok(())
 }
 
-/// Like [`install`], after adding the styles a template without any lacks (TPL-15).
-fn install_with_styles(
+/// Saves `profile` with the template bytes as a new family of one variant, after adding
+/// the styles a template without any lacks (TPL-15).
+fn install_new(
     store: &ProfileStore,
     source: &Path,
     template: Vec<u8>,
     profile: Profile,
-) -> Result<Output<Profile>, Error> {
+    info: &FamilyInfo,
+) -> Result<Output<ProfileFamily>, Error> {
+    // The language comes from the template as the user made it, before styles are added.
+    let lang = match info.lang.as_deref().filter(|lang| !lang.trim().is_empty()) {
+        Some(lang) => primary_subtag(lang),
+        None => template_lang(&template),
+    };
     let Output {
         value: template,
         warnings,
     } = formwork_docx::add_missing_styles(&template, &profile)?;
+    let profile = Profile {
+        template: template_path(&lang, source),
+        ..profile
+    };
+    let mut package = FamilyPackage::single(profile, lang, template);
+    package.family.organization = non_blank(&info.organization);
+    package.family.kind = non_blank(&info.kind);
+    store.save(&package)?;
     Ok(Output {
-        value: install(store, source, template, profile)?,
+        value: package.family,
         warnings,
     })
 }
 
-/// Saves `profile` with the template bytes, named `template.docx` or `template.dotx`
-/// after the source file (WRD-10).
-fn install(
-    store: &ProfileStore,
-    source: &Path,
-    template: Vec<u8>,
-    profile: Profile,
-) -> Result<Profile, Error> {
+/// The path of the template of variant `lang` inside the package, `templates/<lang>.docx`,
+/// or `.dotx` after the source file (WRD-10).
+fn template_path(lang: &str, source: &Path) -> String {
     let dotx = source
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("dotx"));
-    let package = ProfilePackage {
-        profile: Profile {
-            template: format!("template.{}", if dotx { "dotx" } else { "docx" }),
-            ..profile
-        },
-        template,
+    format!("templates/{lang}.{}", if dotx { "dotx" } else { "docx" })
+}
+
+/// The trimmed text, `None` when blank.
+fn non_blank(text: &Option<String>) -> Option<String> {
+    text.as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// The profile packages of `dir` as (id, file name), in file name order. A missing folder
+/// holds none.
+fn packages_in(dir: &Path) -> Result<Vec<(String, String)>, Error> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
     };
-    store.save(&package)?;
-    Ok(package.profile)
+    let mut packages = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if let Some(id) = package_id(&name) {
+            packages.push((id.to_owned(), name));
+        }
+    }
+    packages.sort();
+    Ok(packages)
+}
+
+/// Copies `from` to `to`, then reads the copy back and fails unless it is identical.
+fn copy_checked(from: &Path, to: &Path) -> Result<(), Error> {
+    let bytes = fs::read(from)?;
+    write_atomic(to, &bytes)?;
+    if fs::read(to)? != bytes {
+        return Err(Error::Io(std::io::Error::other(format!(
+            "{}: the copy differs from {}",
+            to.display(),
+            from.display()
+        ))));
+    }
+    Ok(())
 }

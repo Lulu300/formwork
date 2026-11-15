@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use formwork_core::profile::{BodyStart, Field, ProfileStore, Target};
-use formwork_core::{Profile, ProfilePackage};
+use formwork_core::{FamilyPackage, Profile, ProfilePackage};
 use tempfile::TempDir;
 
 /// The docx test helpers: minimal templates and profiles.
@@ -31,10 +31,7 @@ impl Home {
         fs::create_dir_all(home.work()).expect("work folder");
         for profile in [default_profile(), corp_profile()] {
             home.store()
-                .save(&ProfilePackage {
-                    profile,
-                    template: template(),
-                })
+                .save(&package(profile))
                 .expect("install profile");
         }
         home
@@ -62,6 +59,39 @@ impl Home {
         fs::write(&path, content).expect("write file");
         path
     }
+}
+
+/// `profile` with [`template`], as a family of one `en` variant.
+pub fn package(profile: Profile) -> FamilyPackage {
+    FamilyPackage::single(profile, "en".into(), template())
+}
+
+/// The default variant of the installed profile `id`, with its template.
+pub fn installed(store: &ProfileStore, id: &str) -> ProfilePackage {
+    store
+        .load(id)
+        .expect("installed profile")
+        .resolve(None)
+        .expect("default variant")
+        .value
+}
+
+/// [`CORP`] as Formwork 2.0.0 exported it: a format 1 `profile.yaml` and `template.docx`.
+pub fn corp_format_1() -> Vec<u8> {
+    let yaml = "id: corp\nname: Corporate\ntemplate: template.docx\n\
+        output_name: '{title}-V{version}'\nbody:\n  start: marker\nfields:\n  \
+        title:\n    target: text:TITRE\n    required: true\n  \
+        version:\n    target: text:x.yz\n    format: x.yz\n";
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, data) in [
+        ("profile.yaml", yaml.as_bytes()),
+        ("template.docx", &template()),
+    ] {
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .expect("zip entry");
+        std::io::Write::write_all(&mut out, data).expect("zip write");
+    }
+    out.finish().expect("zip finish").into_inner()
 }
 
 /// The fallback profile: no fields, body replaces the whole template.
@@ -127,7 +157,7 @@ pub fn template() -> Vec<u8> {
 
 /// A copy of the DOCX `bytes` where `edit` changes the text of each part, or drops it
 /// when it gives `None`.
-fn rewrite_parts(bytes: Vec<u8>, edit: impl Fn(&str, String) -> Option<String>) -> Vec<u8> {
+pub fn rewrite_parts(bytes: Vec<u8>, edit: impl Fn(&str, String) -> Option<String>) -> Vec<u8> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("DOCX");
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for index in 0..archive.len() {

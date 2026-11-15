@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use formwork_ops::{ConvertRequest, ProfileStore, convert, new_profile};
+use formwork_ops::{ConvertRequest, FamilyInfo, ProfileStore, convert, new_profile};
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -41,6 +41,7 @@ fn convert_with(store: &ProfileStore, folder: &Path, name: &str) {
         &folder.join(format!("{name}.docx")),
         name,
         name,
+        &FamilyInfo::default(),
         false,
     )
     .expect("make the profile");
