@@ -54,10 +54,10 @@ Current phase: **12 — in progress** (WP-34 to WP-37). Phase 11 complete on 202
 | FIX-9 | done | merged | Verifier PASS round 2 (after a fix for a table after a quote; a misplaced doc comment fixed by the coordinator): an empty paragraph goes between two tables in a row, outside quote bookmarks; fixture TBL-10, PITFALLS TBL-10. CI: Linux 1972. Note: no paragraph after a table that ends the body (Word adds it; left as is) |
 | WP-32 | done | merged | Verifier PASS round 2 (round 1: file modes on atomic saves, move order, a Move+Keep test, duplicated Variant build). Coordinator decisions: a DOCX's recorded variant wins over its embedded front matter `lang`; a document `lang` on a one-variant family gives no PRF-03. Format 2 families, organization, kind, labels, `config.json` `profiles_dir`, `profile dir`, `--lang`. CI: Linux 317, 319. Backlog: GUIDE `profile list` text (WP-42) |
 | WP-33 | done | merged | Verifier PASS round 2 (round 1: TagInput with repeated values and focus after removal, theme card dots). Tokens and themes (Auto/Light/Dark/OLED), bundled fonts with OFL, `lib/ui` components, navigation store, overlay title bar on macOS, 1200×680 window (min 900×600), interface size 90–120 %, responsive layer, in-app confirm and toasts, asset protocol scoped to the Formwork folder; `protocol-asset` feature approved. Window shows on every start (7 starts, broken settings included). CI: Linux 318, 322 |
-| WP-34 | in progress | — | Profile operations, phase 12 |
-| WP-35 | in progress | — | Values, formats, outputs, phase 12 |
-| WP-36 | in progress | — | Previews, phase 12 |
-| WP-37 | in progress | — | Typography, phase 12 |
+| WP-34 | review | wp/34-profile-operations | Profile operations, phase 12. Implementer done (fe698f6, Linux CI 333); verifier round 1 running |
+| WP-35 | review | wp/35-values-and-outputs | Values, formats, outputs, phase 12. Implementer done (5157826, Linux CI green); verifier round 1 running |
+| WP-36 | review | wp/36-previews | Previews, phase 12. Spike: hayro 0.9 (pure Rust) approved by the coordinator, MSRV 1.92. Implementer done (3b1b573, Linux CI 331); verifier round 1 running |
+| WP-37 | review | wp/37-typography | Typography, phase 12. Implementer done (e5097ab, Linux CI 336); verifier round 1 running |
 | WP-38 | todo | — | Home, phase 13 |
 | WP-39 | todo | — | Picker and work screen, phase 13 |
 | WP-40 | todo | — | Profiles and editor, phase 13 |
