@@ -1,6 +1,6 @@
 # Development plan
 
-Scope: V1 (phases 0–5, released as 1.0.0) and V2 (phases 6–10), as in SPEC §4. One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
+Scope: V1 (phases 0–5, released as 1.0.0), V2 (phases 6–10, released as 2.0.0) and V3 (phases 11–14, see `docs/work/V3.md`), as in SPEC §4. One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
 
 ## Roles
 
@@ -47,6 +47,17 @@ Scope: V1 (phases 0–5, released as 1.0.0) and V2 (phases 6–10), as in SPEC �
 | 10 | WP-29 | Windows installer: per-user setup with the CLI on `PATH`, `package` job with install check | 9 | Opus |
 | 10 | WP-30 | Linux `.deb` and CLI `.tar.gz`, app checks on Linux, `linux.yml` with `package` job | 9 | Sonnet |
 | 10 | WP-31 | V2 validation on three OSes, README, GUIDE, RELEASE.md, CHANGELOG, version 2.0.0 | 29, 30 | Sonnet |
+| 11 | WP-32 | Profile format 2: families and language variants, organization, kind, field labels, format 1 loader, configurable profile folder | V2 | Opus |
+| 11 | WP-33 | App foundation: themes, fonts, components, navigation, window, interface size, responsive layer | V2 | Opus |
+| 12 | WP-34 | Profile operations: variants, template places, suggested fields, template replace report, bundles, CLI `profile save` | 32 | Opus |
+| 12 | WP-35 | Field values and formats, file name cleaning, existing-file policy, partial results, ops helpers for the app | 32 | Sonnet |
+| 12 | WP-36 | Profile previews: PDF → PNG spike, render, store, retry | 32 | Opus |
+| 12 | WP-37 | Typography rules and their return path | 32 | Opus |
+| 13 | WP-38 | Home: history, pinned folders, tree, file status, file detail | 33, 35 | Sonnet |
+| 13 | WP-39 | Profile picker, work screen, organization filter, results and messages | 33, 34, 35 | Opus |
+| 13 | WP-40 | Profiles list, preview window, profile editor, languages, import and delete dialogs | 33–37 | Opus |
+| 13 | WP-41 | Settings: Appearance, Home, Conversion, Advanced | 33, 34, 35 | Sonnet |
+| 14 | WP-42 | V3 validation on three OSes, docs, version 3.0.0, packages | all | Sonnet |
 
 Phase 4 runs WP-14 and WP-15 in parallel: WP-14 owns CI, scripts and examples, WP-15 owns the crate sources.
 
@@ -62,6 +73,8 @@ Phase 8 runs WP-25 and then WP-26, which builds on the `formwork-pdf` API. Word 
 Phase 9 runs WP-27 and then WP-28, which builds on the shell and the shared profile list of WP-27. The French engine messages were done in phase 6 (WP-19). The final logo and app icon were added by the coordinator before WP-27. The phase gate is the user installing the app from the `package` job on their Mac: a profile made from a company template, the Settings, and a Markdown file converted to DOCX and PDF from the app (Word and LibreOffice).
 
 Phase 10 runs WP-29 and WP-30 in parallel, then WP-31. WP-29 owns `bundle.windows` and `windows.yml`, WP-30 owns `bundle.linux` and a new `linux.yml`; both add their OS to README, RELEASE.md and CHANGELOG, and the coordinator resolves those conflicts at merge. The user approved that the Windows `package` job installs Formwork in the runner account and uninstalls it on each run. The PDF through Word on Windows stays untested in 2.0.0 (user decision). The phase gate is the user installing the 2.0.0 packages: the `.pkg` on their Mac, the setup file on the Windows VM and the `.deb` on a Linux VM, both through remote desktop. Then the coordinator tags `v2.0.0` and publishes the release, after the user confirms.
+
+Phases 11–14 (V3) and their gates are described in `docs/work/V3.md`, with the decisions every brief follows.
 
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 
