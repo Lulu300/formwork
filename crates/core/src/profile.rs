@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::family::{FamilyPackage, ProfileFamily, built_in_default, template_lang};
 use crate::home;
+use crate::typography::Typography;
 use crate::message;
 use crate::warning::{Output, Warning};
 
@@ -44,6 +45,9 @@ pub struct Profile {
     /// Tool options for every document of this profile.
     #[serde(default)]
     pub options: Options,
+    /// Typography rules set for this variant; unset rules follow its language (V3).
+    #[serde(default, skip_serializing_if = "Typography::is_unset")]
+    pub typography: Typography,
 }
 
 /// Body location settings (`body:` in `profile.yaml`).

@@ -93,6 +93,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         version_table: None,
         styles: Default::default(),
         options: Default::default(),
+        typography: Default::default(),
     }
 }
 

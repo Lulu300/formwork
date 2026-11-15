@@ -57,6 +57,7 @@ pub(crate) fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
         version_table: None,
         styles: Default::default(),
         options: Default::default(),
+        typography: Default::default(),
     };
 
     let main_xml = props::text_part(&package, &parts[0])?;

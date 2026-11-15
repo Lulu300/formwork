@@ -1533,6 +1533,7 @@ mod tests {
             version_table: None,
             styles: Default::default(),
             options: Options::default(),
+            typography: Default::default(),
         }
     }
 

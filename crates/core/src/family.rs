@@ -19,6 +19,7 @@ use zip::write::SimpleFileOptions;
 use crate::Error;
 use crate::message;
 use crate::profile::{Body, Field, Options, Profile, ProfilePackage, StyleRole, VersionTable};
+use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
 /// The `format_version` written in every `profile.yaml`. A file without it is format 1,
@@ -76,6 +77,9 @@ pub struct Variant {
     /// Tool options for every document of this variant.
     #[serde(default)]
     pub options: Options,
+    /// Typography rules set for this variant; unset rules follow its language (V3).
+    #[serde(default, skip_serializing_if = "Typography::is_unset")]
+    pub typography: Typography,
 }
 
 /// A family with its templates: the content of a `.formwork-profile` zip.
@@ -135,6 +139,7 @@ impl ProfileFamily {
             version_table: variant.version_table,
             styles: variant.styles,
             options: variant.options,
+            typography: variant.typography,
         })
     }
 
@@ -156,6 +161,7 @@ impl ProfileFamily {
             version_table,
             styles,
             options,
+            typography,
             ..
         } = profile;
         self.name = name;
@@ -169,6 +175,7 @@ impl ProfileFamily {
                 version_table,
                 styles,
                 options,
+                typography,
             },
         );
     }
