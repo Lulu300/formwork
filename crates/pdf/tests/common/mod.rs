@@ -24,7 +24,7 @@ pub fn toc_docx(dir: &Path) -> PathBuf {
         }
     }
     let store = ProfileStore::new(dir.join("profiles"));
-    let profile = store.load("default").unwrap();
+    let profile = store.load("default").unwrap().resolve(None).unwrap().value;
     let docx = formwork_docx::markdown_to_docx(&markdown, dir, &profile, &[], false).unwrap();
     let path = dir.join("toc.docx");
     std::fs::write(&path, docx.value).unwrap();

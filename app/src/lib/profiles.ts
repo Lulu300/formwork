@@ -63,10 +63,11 @@ export function parseOptions(text: string): string[] {
     .filter((line) => line !== "");
 }
 
-/** The field a row stands for. Empty texts leave the part unset; `source` is kept. */
+/** The field a row stands for. Empty texts leave the part unset; `source` and `label` are kept. */
 function toField(row: FieldRow): ProfileField {
   const field: ProfileField = {};
   if (row.base.source !== undefined) field.source = row.base.source;
+  if (row.base.label !== undefined) field.label = row.base.label;
   if (row.target.trim()) field.target = row.target.trim();
   if (row.state === "required") field.required = true;
   if (row.state === "disabled") field.disabled = true;
