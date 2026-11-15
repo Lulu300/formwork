@@ -640,10 +640,7 @@ fn tpl_13_foreign_custom_xml_is_untouched() {
         .to_vec();
     let mut profile = profile();
     profile.id = "synthetic".into();
-    let package = ProfilePackage {
-        profile,
-        template: template(),
-    };
+    let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
     let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
     let after = Package::open(&output.value).unwrap();
@@ -655,10 +652,7 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     let mut profile = profile();
     profile.id = "synthetic".into();
     profile.template = "template.docx".into();
-    let package = ProfilePackage {
-        profile,
-        template: template(),
-    };
+    let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown =
         format!("{FRONT_MATTER}\n# Introduction\n\nGenerated *body*.\n\n## Scope\n\nMore text.\n");
     let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
@@ -712,7 +706,9 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     let metadata = read_metadata(&output.value).unwrap().unwrap();
     let reference = metadata.profile.unwrap();
     assert_eq!(reference.id, "synthetic");
+    assert_eq!(reference.hash, package.hash);
     assert_eq!(reference.hash.len(), 64);
+    assert_eq!(reference.lang.as_deref(), Some(package.lang.as_str()));
     assert!(metadata.front_matter.starts_with("title: Spécifications\n"));
     assert!(!metadata.front_matter.contains("---"));
     assert!(metadata.source.starts_with("\n# Introduction"));

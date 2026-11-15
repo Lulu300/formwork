@@ -17,11 +17,14 @@ export interface ProfileField {
   options?: string[];
   default?: string;
   disabled?: boolean;
+  /** Name shown in the conversion form; absent: the usual name of a reserved key, else the key. */
+  label?: string;
 }
 
 /**
- * A profile (`formwork_core::profile::Profile`). The window edits the parts above `body`;
- * the body start, version table, styles and options travel back unchanged.
+ * A profile (`formwork_core::profile::Profile`): the default language variant of a profile
+ * family, merged with the family's id, name and output name. The window edits the parts
+ * above `body`; the body start, version table, styles and options travel back unchanged.
  */
 export interface Profile {
   id: string;
@@ -73,6 +76,8 @@ export interface Converted {
   images: string[];
   review: string | null;
   profile: string;
+  /** Language of the profile variant used, e.g. `fr`. */
+  lang: string;
   input_updated: boolean;
   /** The PDF, when one was written. */
   pdf?: string;
@@ -95,6 +100,8 @@ export interface ConvertRequest {
   /** Omitted: the document's engine, else the profile's, else auto. */
   pdf_engine?: PdfEngine;
   profile?: string;
+  /** Language of the profile variant; omitted: the document's, else the profile's default. */
+  lang?: string;
   values?: Record<string, string>;
   allow_missing?: boolean;
   force?: boolean;

@@ -1,0 +1,265 @@
+use super::*;
+use crate::profile::BodyStart;
+use crate::profile::tests::{SPEC_YAML, fake_docx, spec_profile, zip_of};
+
+/// A format 2 family with a French and an English variant, labels included.
+const FAMILY_YAML: &str = r#"
+format_version: 2
+id: corp
+name: Corporate document
+organization: ACME
+kind: Report
+output_name: "{title}-V{version}"
+default_lang: fr
+variants:
+  fr:
+    template: templates/fr.docx
+    body: { start: after-toc }
+    fields:
+      title: { label: Titre, target: "text:TITRE", required: true }
+      version: { target: "text:x.yz", format: "x.yz" }
+  en:
+    template: templates/en.docx
+    body: { start: marker }
+    fields:
+      title: { label: Title, target: "text:TITLE", required: true }
+"#;
+
+/// A template whose default proofing language is `lang`.
+fn docx_in(lang: &str) -> Vec<u8> {
+    let styles = format!(
+        r#"<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:eastAsia="zh-CN" w:val="{lang}" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#
+    );
+    zip_of(&[
+        ("word/document.xml", b"<w:document/>"),
+        ("word/styles.xml", styles.as_bytes()),
+    ])
+}
+
+fn family_package() -> FamilyPackage {
+    let zip = zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    FamilyPackage::from_bytes(&zip).unwrap()
+}
+
+/// A package as Formwork 2.0.0 wrote it: the format 1 `profile.yaml` and `template.docx`.
+fn format_1_zip(template: &[u8]) -> Vec<u8> {
+    zip_of(&[
+        ("profile.yaml", SPEC_YAML.as_bytes()),
+        ("template.docx", template),
+    ])
+}
+
+#[test]
+fn format_1_loads_as_one_variant_in_the_template_language() {
+    let package = FamilyPackage::from_bytes(&format_1_zip(&docx_in("fr-FR"))).unwrap();
+    let family = &package.family;
+    assert_eq!(
+        (family.id.as_str(), family.name.as_str()),
+        ("corp-fr", "Corporate document (FR)")
+    );
+    assert_eq!(family.default_lang, "fr");
+    assert_eq!(family.variants.keys().collect::<Vec<_>>(), ["fr"]);
+    assert_eq!(family.output_name.as_deref(), Some("{title}-FR-V{version}"));
+    assert_eq!(
+        (family.organization.as_ref(), family.kind.as_ref()),
+        (None, None)
+    );
+    // The variant is the whole format 1 profile.
+    assert_eq!(family.default_profile().unwrap(), spec_profile());
+    assert_eq!(package.templates["template.docx"], docx_in("fr-FR"));
+}
+
+#[test]
+fn format_1_without_a_template_language_is_undetermined() {
+    let package = FamilyPackage::from_bytes(&format_1_zip(&fake_docx())).unwrap();
+    assert_eq!(package.family.default_lang, UNDETERMINED);
+    assert_eq!(
+        package.family.variants.keys().collect::<Vec<_>>(),
+        [UNDETERMINED]
+    );
+}
+
+#[test]
+fn format_2_parses_and_round_trips() {
+    let package = family_package();
+    let family = &package.family;
+    assert_eq!(family.organization.as_deref(), Some("ACME"));
+    assert_eq!(family.kind.as_deref(), Some("Report"));
+    assert_eq!(family.variants.keys().collect::<Vec<_>>(), ["fr", "en"]);
+    assert_eq!(
+        family.variants["fr"].fields["title"].label.as_deref(),
+        Some("Titre")
+    );
+    assert_eq!(family.variants["en"].body.start, BodyStart::Marker);
+
+    let bytes = package.to_bytes().unwrap();
+    let again = FamilyPackage::from_bytes(&bytes).unwrap();
+    assert_eq!(again, package);
+    let mut archive = ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+    let yaml = String::from_utf8(read_entry(&mut archive, PROFILE_YAML).unwrap()).unwrap();
+    assert!(yaml.starts_with("format_version: 2\n"), "{yaml}");
+}
+
+#[test]
+fn saving_format_1_writes_format_2() {
+    let package = FamilyPackage::from_bytes(&format_1_zip(&docx_in("de-DE"))).unwrap();
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, package);
+    assert_eq!(again.family.default_lang, "de");
+}
+
+#[test]
+fn package_errors() {
+    let no_variant = FAMILY_YAML.replace("default_lang: fr", "default_lang: de");
+    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
+    let fr = docx_in("fr");
+    let cases: Vec<Vec<u8>> = vec![
+        zip_of(&[("template.docx", &fake_docx())]),
+        zip_of(&[("profile.yaml", SPEC_YAML.as_bytes())]),
+        zip_of(&[
+            ("profile.yaml", SPEC_YAML.as_bytes()),
+            ("template.docx", b"not a zip"),
+        ]),
+        zip_of(&[("profile.yaml", b"id: [")]),
+        zip_of(&[
+            ("profile.yaml", FAMILY_YAML.as_bytes()),
+            ("templates/fr.docx", &fr),
+        ]),
+        zip_of(&[
+            ("profile.yaml", no_variant.as_bytes()),
+            ("templates/fr.docx", &fr),
+            ("templates/en.docx", &fr),
+        ]),
+        zip_of(&[
+            ("profile.yaml", newer.as_bytes()),
+            ("templates/fr.docx", &fr),
+            ("templates/en.docx", &fr),
+        ]),
+        b"not a zip".to_vec(),
+    ];
+    for bytes in cases {
+        assert!(matches!(
+            FamilyPackage::from_bytes(&bytes),
+            Err(Error::Profile(_))
+        ));
+    }
+}
+
+#[test]
+fn resolve_picks_the_variant_by_primary_subtag_else_the_default() {
+    let package = family_package();
+    let english = package.resolve(Some("en-US")).unwrap();
+    assert!(english.warnings.is_empty());
+    assert_eq!(english.value.lang, "en");
+    assert_eq!(english.value.profile.id, "corp");
+    assert_eq!(english.value.profile.template, "templates/en.docx");
+    assert_eq!(
+        english.value.profile.output_name.as_deref(),
+        Some("{title}-V{version}")
+    );
+    assert_eq!(english.value.template, docx_in("en-GB"));
+    assert_eq!(english.value.hash, package.hash().unwrap());
+
+    let default = package.resolve(None).unwrap();
+    assert!(default.warnings.is_empty());
+    assert_eq!(default.value.lang, "fr");
+    assert_eq!(default.value.profile.body.start, BodyStart::AfterToc);
+}
+
+#[test]
+fn prf_03_a_missing_language_falls_back_to_the_default_with_a_warning() {
+    let resolved = family_package().resolve(Some("de-CH")).unwrap();
+    assert_eq!(resolved.value.lang, "fr");
+    assert_eq!(resolved.warnings.len(), 1);
+    assert_eq!(resolved.warnings[0].id, "PRF-03");
+    assert_eq!(
+        resolved.warnings[0].message,
+        "profile corp has no de-CH variant; its fr variant is used"
+    );
+}
+
+#[test]
+fn set_profile_stores_an_edited_variant_and_the_family_name() {
+    let mut family = family_package().family;
+    let mut edited = family.profile("en").unwrap();
+    edited.name = "Renamed".into();
+    edited.fields.shift_remove("title");
+    family.set_profile("en", edited.clone());
+    assert_eq!(family.name, "Renamed");
+    assert_eq!(family.profile("en").unwrap(), edited);
+    assert!(family.variants["fr"].fields.contains_key("title"));
+}
+
+#[test]
+fn hash_covers_profile_yaml_and_templates_only() {
+    let package = family_package();
+    let hash = package.hash().unwrap();
+    assert_eq!(hash.len(), 64);
+
+    // An unrelated entry (a later preview image) does not change it.
+    let with_preview = zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+        ("previews/fr/1.png", b"\x89PNG"),
+    ]);
+    assert_eq!(
+        FamilyPackage::from_bytes(&with_preview)
+            .unwrap()
+            .hash()
+            .unwrap(),
+        hash
+    );
+
+    let mut renamed = package.clone();
+    renamed.family.name = "Other".into();
+    assert_ne!(renamed.hash().unwrap(), hash);
+    let mut retemplated = package.clone();
+    retemplated
+        .templates
+        .insert("templates/en.docx".into(), docx_in("en-US"));
+    assert_ne!(retemplated.hash().unwrap(), hash);
+}
+
+#[test]
+fn an_unchanged_format_1_package_keeps_its_hash_once_saved_in_format_2() {
+    let package = FamilyPackage::from_bytes(&format_1_zip(&docx_in("fr-FR"))).unwrap();
+    let saved = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(saved.hash().unwrap(), package.hash().unwrap());
+}
+
+#[test]
+fn template_language_is_the_default_run_language() {
+    assert_eq!(template_lang(&docx_in("fr-FR")), "fr");
+    assert_eq!(template_lang(&docx_in("EN")), "en");
+    assert_eq!(template_lang(&fake_docx()), UNDETERMINED);
+    assert_eq!(template_lang(b"not a zip"), UNDETERMINED);
+    // A language set on a style, not on the defaults, does not count.
+    let styled = zip_of(&[(
+        "word/styles.xml",
+        br#"<w:styles><w:docDefaults/><w:style><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style></w:styles>"#,
+    )]);
+    assert_eq!(template_lang(&styled), UNDETERMINED);
+}
+
+#[test]
+fn primary_subtags_are_lower_case_letters() {
+    assert_eq!(primary_subtag("fr-FR"), "fr");
+    assert_eq!(primary_subtag("pt_BR"), "pt");
+    assert_eq!(primary_subtag("DE"), "de");
+    assert_eq!(primary_subtag("x-none"), UNDETERMINED);
+    assert_eq!(primary_subtag(""), UNDETERMINED);
+}
+
+#[test]
+fn the_built_in_default_is_format_2_in_english() {
+    let built_in = built_in_default().unwrap();
+    assert_eq!(built_in.family.id, "default");
+    assert_eq!(built_in.family.default_lang, "en");
+    assert_eq!(built_in.family.variants.len(), 1);
+    assert_eq!(template_lang(&built_in.templates["template.docx"]), "en");
+}

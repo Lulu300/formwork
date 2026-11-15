@@ -48,7 +48,7 @@ fn package(style: &str, mapped: bool) -> ProfilePackage {
             .styles
             .insert(StyleRole::Heading1, "Titre société 1".into());
     }
-    ProfilePackage { profile, template }
+    ProfilePackage::new(profile, template).unwrap()
 }
 
 fn convert(package: &ProfilePackage) -> Vec<u8> {

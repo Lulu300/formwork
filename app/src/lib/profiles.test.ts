@@ -19,7 +19,7 @@ const profile: Profile = {
   template: "template.docx",
   output_name: "{title}-V{version}",
   fields: {
-    title: { target: "text:TITRE", required: true },
+    title: { target: "text:TITRE", required: true, label: "Titre" },
     version: { target: "text:x.yz", format: "x.yz", source: "rev" },
     access: { target: "choice:Access", default: "Internal", options: ["Internal", "Public"] },
     status: { disabled: true },
@@ -78,7 +78,7 @@ describe("mapping rows", () => {
     const result = toFields(rows);
     expect(result).toEqual({
       fields: {
-        title: { target: "text:TITRE", required: true },
+        title: { target: "text:TITRE", required: true, label: "Titre" },
         version: { target: "text:x.yz", required: true, source: "rev" },
         access: {
           target: "choice:Access",

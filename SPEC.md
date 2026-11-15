@@ -103,55 +103,75 @@ samples/             private real-world files (git-ignored)
 
 ### 6.1 Profile
 
-A profile = one Word template + its settings. Shared as a single file:
+A profile is a family of language variants (V3). The family holds the id, name, organization, kind, output name pattern and default language. Each variant holds its own Word template and settings: fields, body start, version table, styles and options. Shared as a single file:
 
 ```
-corp-fr.formwork-profile       (zip)
+corp.formwork-profile          (zip)
 ├── profile.yaml
-└── template.docx             (.docx or .dotx)
+└── templates/
+    ├── fr.docx                (.docx or .dotx, one per variant)
+    └── en.docx
 ```
 
 ```yaml
-id: corp-fr
-name: Corporate document (FR)
-template: template.docx
-output_name: "{title}-FR-V{version}"     # output file name pattern
+format_version: 2
+id: corp
+name: Corporate document
+organization: ACME           # optional; profiles without one show under "Sans organisation"
+kind: Report                 # optional kind of document
+output_name: "{title}-V{version}"        # output file name pattern, shared by the variants
+default_lang: fr             # the variant used when no language is asked for
 
-body:
-  start: after-toc           # marker | after-toc | replace-all  (proposed by inspect)
+variants:                    # keyed by language code
+  en:
+    template: templates/en.docx
+    body: { start: after-toc }
+    fields:
+      title: { label: Title, target: "text:TITLE", required: true }
+  fr:
+    template: templates/fr.docx      # path inside the package
 
-fields:                      # front matter key → place in the template
-  title:      { target: "text:TITRE", required: true }
-  version:    { target: "text:x.yz", format: "x.yz" }
-  scope:      { target: "text:Groupe XXX" }
-  applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" }
-  issued:     { source: date, target: "text:XX juin 2026", format: "dd MMMM yyyy" }
-  owner:      { target: "text:Prénom NOM et rôle#1" }
-  approvers:  { target: "text:Prénom NOM et rôle#2" }
-  access:     { target: "choice:Accessibilité", options: [Libre, Groupe, Limitée, Confidentielle], default: Limitée }
-  status:     { disabled: true }
+    body:
+      start: after-toc       # marker | after-toc | first-heading | replace-all  (proposed by inspect)
 
-version_table:
-  header: [Version, Date, Suivi des versions]   # header row; may sit inside a larger table
-  columns: [version, date, changes]             # history keys, same order
-  date_format: "MM/yy"
-  order: oldest-first
+    fields:                  # front matter key → place in the template
+      title:      { label: Titre, target: "text:TITRE", required: true }
+      version:    { target: "text:x.yz", format: "x.yz" }
+      scope:      { target: "text:Groupe XXX" }
+      applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" }
+      issued:     { source: date, target: "text:XX juin 2026", format: "dd MMMM yyyy" }
+      owner:      { target: "text:Prénom NOM et rôle#1" }
+      approvers:  { target: "text:Prénom NOM et rôle#2" }
+      access:     { target: "choice:Accessibilité", options: [Libre, Groupe, Limitée, Confidentielle], default: Limitée }
+      status:     { disabled: true }
 
-styles:                      # overrides only; defaults otherwise (see §7)
-  code_block: "Code Block"
-  table: "Table Grid Light"
-  table_text: "Texte tableau"
+    version_table:
+      header: [Version, Date, Suivi des versions]   # header row; may sit inside a larger table
+      columns: [version, date, changes]             # history keys, same order
+      date_format: "MM/yy"
+      order: oldest-first
 
-options:
-  first_h1: title            # title | heading | keep; title when unset (see PITFALLS HDG-05)
-  strip_heading_numbers: true  # default: on when the template numbers its headings (HDG-04)
-  date_format: "dd/MM/yyyy"
-  code_theme: "InspiredGitHub"
-  thematic_break: rule       # rule | hidden   (see PITFALLS BRK-01)
-  pdf_engine: auto           # auto | word | libreoffice | typst
-  styles_from_samples: true  # styles take the look of the template samples (TPL-16)
-  page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
+    styles:                  # overrides only; defaults otherwise (see §7)
+      code_block: "Code Block"
+      table: "Table Grid Light"
+      table_text: "Texte tableau"
+
+    options:
+      first_h1: title        # title | heading | keep; title when unset (see PITFALLS HDG-05)
+      strip_heading_numbers: true  # default: on when the template numbers its headings (HDG-04)
+      date_format: "dd/MM/yyyy"
+      code_theme: "InspiredGitHub"
+      thematic_break: rule   # rule | hidden   (see PITFALLS BRK-01)
+      pdf_engine: auto       # auto | word | libreoffice | typst
+      styles_from_samples: true  # styles take the look of the template samples (TPL-16)
+      page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
 ```
+
+**Format 1** (Formwork 2.0.0) is still read: a `profile.yaml` without `format_version` is one variant's keys at the top level (`id`, `name`, `template`, `output_name`, then `body`, `fields`… as in a variant). It loads as a family with that one variant. Its language is the template's default proofing language (the `w:lang` of the default run properties in `styles.xml`), reduced to its primary subtag (`fr-FR` → `fr`), else `und`. Loading never rewrites a stored file; saving, importing or editing writes format 2. Formwork 2.0.0 cannot read format 2.
+
+**Variant choice**, by primary language subtag (`fr-FR` finds `fr`): the explicit language (`--lang`, MCP `lang`), else the front matter `lang` of a Markdown file, else `default_lang`. For a DOCX, the variant language recorded in its metadata (`ProfileRef.lang`) comes before its embedded front matter `lang`: it is the variant the file was built with, and the front matter `lang` only serves files written by 2.0.0, which record none. A language the family lacks gives the `default_lang` variant + warning naming both languages (PRF-03). The document's language counts only for a family with several variants: a family of one variant has no choice to make, so a document `lang` gives it no PRF-03; an explicit language it lacks does. The engine converts with one variant merged with the family data.
+
+**Field labels** (`label`, V3): the name shown in the conversion form. Without one, the app shows its usual name for a reserved key, else the key.
 
 Target syntax:
 
@@ -177,13 +197,13 @@ Field keys: `source` reads another front matter key (default: the field key). `f
 | `first-heading` (V2) | At the first `Heading 1` paragraph (built-in name or profile mapping). Sample content from there to the end is removed |
 | `replace-all` | Replaces the whole template body. Only styles, headers and footers are kept |
 
-**Profile store.** A package is found by its file name, `<id>.formwork-profile`. `list` skips a package whose file name differs from the `id` in its `profile.yaml`, like a corrupt file, with a PRF-01 warning naming the file. So `list` and `load` always agree.
+**Profile store.** A package is found by its file name, `<id>.formwork-profile`. `list` skips a package whose file name differs from the `id` in its `profile.yaml`, like a corrupt file, with a PRF-01 warning naming the file. So `list` and `load` always agree. A save writes a temporary file in the same folder, then renames it over the package, so a reader never sees half a file (V3). Where the store lives: §12.
 
 Everything outside the body (cover page, info tables, signatures, version table, TOC) is kept.
 
 **Other template content:** custom XML parts from other tools (SharePoint content types) are kept untouched, except for one case (V2): a `cc:` control bound to a node of such a part keeps its binding, and Formwork writes the value into that node too, so Word shows the same value in the control and in the document properties. Document properties that hold the template author's identity are reset from the front matter.
 
-**Default profile.** Formwork ships a blank A4 template in `profiles/default/` (`template.docx` and `profile.yaml`), built into the binary as the profile `default`; an installed profile with that id replaces it. A code generator (`crates/docx/tests/default_profile.rs`) writes both files. The cover holds content controls tagged `title`, `subtitle`, `author`, `date`, `version` and `status`; the title also shows in the header. A version table (`Version | Date | Author | Changes`) and a `Table of Contents` content control (`\o "1-3"`) follow, then the body marker `formwork:body`. Every style role is defined natively, with numbered headings. Users open the template in Word, apply their colors and fonts, and save it as a new profile.
+**Default profile.** Formwork ships a blank A4 template in `profiles/default/` (`template.docx` and `profile.yaml`), built into the binary as the profile `default`, in format 2 with one variant `en`; an installed profile with that id replaces it. A code generator (`crates/docx/tests/default_profile.rs`) writes both files. The cover holds content controls tagged `title`, `subtitle`, `author`, `date`, `version` and `status`; the title also shows in the header. A version table (`Version | Date | Author | Changes`) and a `Table of Contents` content control (`\o "1-3"`) follow, then the body marker `formwork:body`. Every style role is defined natively, with numbered headings. Users open the template in Word, apply their colors and fonts, and save it as a new profile.
 
 ### 6.2 Front matter
 
@@ -224,7 +244,7 @@ Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1
 | Content | Used for |
 |---|---|
 | Schema and tool version | Compatibility |
-| Profile id + hash | Pick the right profile on return |
+| Profile id + hash, and the variant language (V3) | Pick the right profile and variant on return. The hash covers `profile.yaml` and the templates only, so other package entries (later, preview images) do not change it. Files written by 2.0.0 have no language and still read |
 | Full front matter, as resolved: explicit values and a title taken from the first heading included | Restore keys not visible in the document |
 | Source Markdown + per-block hash | Source reuse, change detection |
 | Field record (V2): key, target, text written, format, and the template text around each `text:` placeholder | Read back field values edited in Word (§8), without the template |
@@ -389,21 +409,27 @@ The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports,
 
 ```
 formwork convert <file> [-o <out>] [--to docx|md|pdf[,…]] [--pdf-engine <engine>] [--profile <id>]
-                       [--set key=value]... [--allow-missing] [--write-back] [--force] [--json]
+                       [--lang <lang>] [--set key=value]... [--allow-missing] [--write-back]
+                       [--force] [--json]
 formwork check <file.md>                      # lint against PITFALLS, no output file
 formwork inspect <template.docx>              # detected fields, as proposed profile.yaml
 formwork version bump <file.md> -m "<changes>" [--major] [--author <name>]
-formwork profile list | show <id> | import <file> [--force] | remove <id>
-formwork profile new --from <template> [--id <id>] [--name <name>] [--force]
+formwork profile list [--organization <org>] [--kind <kind>] [--lang <lang>]
+formwork profile show <id> | import <file> [--force] | remove <id>
+formwork profile new --from <template> [--id <id>] [--name <name>] [--organization <org>]
+                     [--kind <kind>] [--lang <lang>] [--force]
 formwork profile export <id> [-o <file>] [--force]
+formwork profile dir [--set <path> | --reset]
 formwork mcp                                  # start MCP server on stdio
 ```
 
 - `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). `-o` names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, the extension of `-o` must match the file it names (`.docx`, `.md` or `.pdf`), else the command fails before writing anything.
 - **Profile names.** `profile new` takes the name from `--name`, else from the template file name. Replacing the built-in `default` without `--name` keeps the name `Default` (V2).
+- **Profile families (V3).** `profile list` prints one line per profile: id, name, organization, kind (`-` when unset) and the languages of its variants, tab separated. `--organization`, `--kind` (both ignoring case) and `--lang` (a variant in that language) narrow the list; `--json` gives each family with its variants. `profile show` prints the family and its variants as YAML. `profile new` makes a family of one variant: `--organization` and `--kind` set the family fields, `--lang` the variant language, else the template's (§6.1).
 - **Templates without styles** (no `styles.xml` part) get a styles part made of the Formwork defaults, with a warning (V2): at `profile new`, when a profile is saved with a mapping (MCP `save_profile`, a new profile or "Replace template" in the app) and at conversion. In V1 the conversion failed.
 - `profile remove <id>` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed (V2).
 - **Profile.** `--profile`, else the Markdown front matter `profile`, else the profile id embedded in the DOCX, else `default`. A DOCX whose profile is not installed is read with `default` + warning (WRD-09).
+- **Variant (V3).** `--lang`, else the document's language, else the profile's `default_lang` (§6.1). The JSON result names the variant used in `lang`.
 - **Output.** Next to the input by default. A DOCX is named by the profile `output_name` (`{key}` filled from the front matter and `--set`; characters invalid in file names become `_`), else after the input. A pattern key without a value falls back to the input name + warning (PRF-02). Markdown is named after the input.
 - Existing output files require `--force`; the error says so. The input file is never an output, even with `--force`. An existing image with different content is never replaced (§9).
 - `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
@@ -411,7 +437,8 @@ formwork mcp                                  # start MCP server on stdio
 - **PDF result (V2).** The plain output lists each path, and the PDF line ends with its engine, e.g. `report.pdf (libreoffice)`. In JSON, the `convert` value keeps `output` (the DOCX or Markdown file; the PDF when only a PDF is asked for) and gains `pdf` (its path) and `pdf_engine` (`word` or `libreoffice`) only when a PDF is written, so results without PDF are unchanged. `--force` and the existing-file check apply to every output and are checked before anything is written; the PDF is exported first, so a failed export writes nothing.
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
-- **Profile store.** Installed profiles live in `$FORMWORK_HOME/profiles` when `FORMWORK_HOME` is set, else in `profiles/` of the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). `profile new` and `profile import` refuse to replace an installed profile with the same id unless `--force` is set. The built-in `default` can always be overridden.
+- **Formwork folder.** `$FORMWORK_HOME` when set, else the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). It holds `config.json`, the settings shared by the CLI, the MCP server and the app (V3).
+- **Profile store.** Installed profiles live in the folder named by `profiles_dir` in `config.json` (V3), else in `profiles/` of the Formwork folder. `FORMWORK_HOME` moves the whole Formwork folder, `config.json` included. A folder set in `config.json` that cannot be reached is an error naming it; Formwork never falls back to the default folder. `profile dir` prints the folder in use; `--set <path>` uses another folder as it is (created when missing), `--reset` goes back to the default. The app can also copy or move the profiles to the new folder: a moved file is deleted only after every copy was read back, and when both folders hold a profile id, nothing changes until the user decides. `profile new` and `profile import` refuse to replace an installed profile with the same id unless `--force` is set. The built-in `default` can always be overridden.
 
 The CLI, the MCP server and the app share one library of file operations (`formwork-ops`), so they pick profiles, name outputs and refuse overwrites the same way.
 
@@ -421,18 +448,21 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `convert_markdown` | `path`, `profile?`, `values?`, `output?`, `allow_missing?`, `force?`, `formats?`, `pdf_engine?` | MD → DOCX of a `.md` file; returns `output`, `profile` + warnings (V2: also `pdf` and `pdf_engine`). `values` are embedded in the DOCX, not written to the Markdown |
-| `convert_docx` | `path`, `profile?`, `output?`, `force?`, `formats?`, `pdf_engine?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile` + warnings |
+| `convert_markdown` | `path`, `profile?`, `lang?`, `values?`, `output?`, `allow_missing?`, `force?`, `formats?`, `pdf_engine?` | MD → DOCX of a `.md` file; returns `output`, `profile`, `lang` (the variant used, V3) + warnings (V2: also `pdf` and `pdf_engine`). `values` are embedded in the DOCX, not written to the Markdown |
+| `convert_docx` | `path`, `profile?`, `lang?`, `output?`, `force?`, `formats?`, `pdf_engine?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile`, `lang` + warnings |
 | `check_markdown` | `path` or `markdown` | Lint a file or string, returns warnings |
-| `list_profiles` / `get_profile` | `id` | Profiles and their fields (target, required, disabled, format…) |
+| `list_profiles` | `organization?`, `kind?`, `lang?` | The profile families with their variants and fields (label, target, required, disabled, format…), narrowed like `profile list`, and `dir`, the profile folder in use (V3) |
+| `get_profile` | `id` | One profile family: id, name, organization, kind, output name, default language, and its variants |
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile` |
-| `save_profile` | `template`, `id`, `name`, `mapping?`, `force?` | Install a profile from a template + mapping (a profile in JSON); without `mapping`, the inspect proposal. An installed profile with the same id is replaced only with `force` |
+| `save_profile` | `template`, `id`, `name`, `mapping?`, `organization?`, `kind?`, `lang?`, `force?` | Install a profile from a template + mapping (a format 1 profile in JSON, without `id`, `name` or `template`) as a family of one variant, in `lang`, else the template's language; without `mapping`, the inspect proposal. Returns the family. An installed profile with the same id is replaced only with `force` |
 | `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` + warnings |
 | `remove_profile` (V2) | `id` | Same as CLI `profile remove` |
 
 V2 changes to the V1 tools:
 - `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?` (`auto`, `word`, `libreoffice`), and returns every output written: `output` (the DOCX, or the PDF when only a PDF is asked for) and, with a PDF, `pdf` and `pdf_engine`.
 - `convert_docx` takes `formats?` (`["md"]` by default, or `["pdf"]`, or `["md", "pdf"]`) and `pdf_engine?`, and returns the same fields, with the `images` and the `review` file when one is written.
+
+V3 changes: profiles are families of language variants (§6.1). `list_profiles` and `get_profile` return the families; `save_profile` still takes a format 1 mapping, saved as the family's only variant; the convert tools take `lang?` and return `lang`.
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 

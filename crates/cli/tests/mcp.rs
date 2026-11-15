@@ -151,6 +151,37 @@ async fn converts_markdown_then_docx() {
 }
 
 #[tokio::test]
+async fn the_convert_tools_take_the_variant_language() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+    let docx = ok(&client, "convert_markdown", json!({ "path": path(&input) })).await;
+    assert_eq!(docx["lang"], "en");
+
+    // `corp` has only an `en` variant: an explicit `de` falls back to it, with PRF-03.
+    let out = home.work().join("german.docx");
+    let german = json!({ "path": path(&input), "lang": "de", "output": path(&out) });
+    let docx = ok(&client, "convert_markdown", german).await;
+    assert_eq!(docx["lang"], "en");
+    let ids: Vec<_> = docx["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["PRF-03"]);
+    let back = home.work().join("german.md");
+    let md = ok(
+        &client,
+        "convert_docx",
+        json!({ "path": path(&out), "lang": "de-DE", "output": path(&back) }),
+    )
+    .await;
+    assert_eq!(md["lang"], "en");
+    assert_eq!(md["warnings"][0]["id"], "PRF-03");
+}
+
+#[tokio::test]
 async fn convert_markdown_takes_values_and_reports_missing_fields() {
     let home = Home::new();
     let client = connect(&home).await;
@@ -259,17 +290,38 @@ async fn lists_and_shows_profiles() {
     let client = connect(&home).await;
 
     let list = ok(&client, "list_profiles", json!({})).await;
-    let mut ids: Vec<_> = list["profiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["id"].as_str().unwrap())
-        .collect();
-    ids.sort_unstable();
-    assert_eq!(ids, ["corp", "default"]);
+    let ids = |list: &Value| -> Vec<String> {
+        list["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&list), ["corp", "default"]);
+    assert_eq!(list["dir"], path(&home.root().join("profiles")));
+    assert_eq!(list["profiles"][0]["default_lang"], "en");
+
+    // A profile of an organization, in French: the filters find it.
+    let model = home.write("model.docx", template());
+    let saved = json!({ "template": path(&model), "id": "acme", "name": "ACME report",
+        "organization": "ACME", "kind": "Report", "lang": "fr-FR" });
+    let acme = ok(&client, "save_profile", saved).await;
+    assert_eq!(acme["profile"]["organization"], "ACME");
+    assert_eq!(acme["profile"]["default_lang"], "fr");
+    let french = ok(&client, "list_profiles", json!({ "lang": "fr" })).await;
+    assert_eq!(ids(&french), ["acme"]);
+    let reports = ok(
+        &client,
+        "list_profiles",
+        json!({ "organization": "acme", "kind": "report" }),
+    )
+    .await;
+    assert_eq!(ids(&reports), ["acme"]);
 
     let corp = ok(&client, "get_profile", json!({ "id": "corp" })).await;
-    let fields = &corp["profile"]["fields"];
+    assert_eq!(corp["profile"]["id"], "corp");
+    let fields = &corp["profile"]["variants"]["en"]["fields"];
     assert_eq!(fields["title"]["required"], true);
     assert_eq!(fields["title"]["target"], "text:TITRE");
     assert_eq!(fields["version"]["format"], "x.yz");
@@ -307,7 +359,11 @@ async fn inspects_a_template_and_saves_profiles() {
     )
     .await;
     assert_eq!(saved["profile"]["id"], "proposed");
-    assert_eq!(saved["profile"]["template"], "template.docx");
+    // The template states no language: the variant is undetermined.
+    assert_eq!(
+        saved["profile"]["variants"]["und"]["template"],
+        "templates/und.docx"
+    );
 
     // With a mapping, id and name come from their arguments.
     let mut mapping = proposal;

@@ -218,6 +218,14 @@ catalog! {
         en: "{path} is not a file of the last conversion",
         fr: "{path} ne fait pas partie de la dernière conversion",
     }
+    usage_config_unreadable(path, error) "usage.config-unreadable" {
+        en: "cannot read the Formwork settings {path}: {error}",
+        fr: "Impossible de lire les réglages de Formwork {path} : {error}",
+    }
+    usage_profiles_dir_unreachable(path, error) "usage.profiles-dir-unreachable" {
+        en: "the profile folder {path} cannot be reached: {error}; reconnect it, or choose another folder",
+        fr: "Le dossier des profils {path} est inaccessible : {error} ; reconnectez-le ou choisissez un autre dossier",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -439,6 +447,10 @@ catalog! {
     prf_02_missing_key(pattern, key) "PRF-02.missing-key" {
         en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
         fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
+    }
+    prf_03_missing_lang(id, lang, default) "PRF-03.missing-lang" {
+        en: "profile {id} has no {lang} variant; its {default} variant is used",
+        fr: "Le profil {id} n’a pas de variante {lang} ; sa variante {default} est utilisée",
     }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",

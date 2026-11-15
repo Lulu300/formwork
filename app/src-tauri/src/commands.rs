@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use formwork_ops::{
-    ConvertRequest, Converted, Error, Form, Language, Output, Profile, ProfileStore, message,
+    ConvertRequest, Converted, Error, FamilyInfo, Form, Language, Output, Profile, ProfileFamily,
+    ProfileStore, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -146,17 +147,27 @@ pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {
     *ui.0.lock().unwrap_or_else(PoisonError::into_inner) = language;
 }
 
-/// The installed profiles and the built-in `default`, sorted by id.
+/// The installed profiles and the built-in `default`, sorted by id, each as its default
+/// language variant: the screens show and edit that one.
 #[tauri::command(async)]
 pub fn list_profiles(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
 ) -> Result<Output<Vec<Profile>>, CommandError> {
-    ui.output(store.list())
+    let listed = ui.output(store.list())?;
+    let profiles = listed
+        .value
+        .iter()
+        .map(ProfileFamily::default_profile)
+        .collect::<Result<_, _>>();
+    Ok(Output {
+        value: ui.value(profiles)?,
+        warnings: listed.warnings,
+    })
 }
 
-/// Installs a `.formwork-profile` file and returns its profile. An installed profile with
-/// the same id is replaced only with `force`.
+/// Installs a `.formwork-profile` file and returns its default variant. An installed
+/// profile with the same id is replaced only with `force`.
 #[tauri::command(async)]
 pub fn import_profile(
     ui: State<'_, UiLanguage>,
@@ -164,11 +175,12 @@ pub fn import_profile(
     file: PathBuf,
     force: Option<bool>,
 ) -> Result<Profile, CommandError> {
-    ui.value(formwork_ops::import_profile(
+    let family = ui.value(formwork_ops::import_profile(
         &store,
         &file,
         force.unwrap_or(false),
-    ))
+    ))?;
+    ui.value(family.default_profile())
 }
 
 /// Whether a profile file is installed; the built-in `default` alone is not.
@@ -209,17 +221,19 @@ pub fn new_blank_profile(
     force: Option<bool>,
 ) -> Result<Profile, CommandError> {
     let name = formwork_ops::profile_name(&id, name.filter(|n| !n.trim().is_empty()), &id);
-    ui.value(formwork_ops::new_blank_profile(
+    let family = ui.value(formwork_ops::new_blank_profile(
         &store,
         &id,
         &name,
         force.unwrap_or(false),
-    ))
+    ))?;
+    ui.value(family.default_profile())
 }
 
 /// Installs the profile the mapping screen edited after `inspect_template`, with the
-/// template file it inspected. An installed profile with the same id is replaced only with
-/// `force`. Returns the saved profile and the warnings of installing the template.
+/// template file it inspected, as a profile of one variant in the template's language. An
+/// installed profile with the same id is replaced only with `force`. Returns the saved
+/// profile and the warnings of installing the template.
 #[tauri::command(async)]
 pub fn save_new_profile(
     ui: State<'_, UiLanguage>,
@@ -229,15 +243,20 @@ pub fn save_new_profile(
     force: Option<bool>,
 ) -> Result<Output<Profile>, CommandError> {
     let profile = ui.value(edited_profile(profile))?;
-    ui.output(formwork_ops::save_profile(
+    let saved = ui.output(formwork_ops::save_profile(
         &store,
         &file,
         profile,
+        &FamilyInfo::default(),
         force.unwrap_or(false),
-    ))
+    ))?;
+    Ok(Output {
+        value: ui.value(saved.value.default_profile())?,
+        warnings: saved.warnings,
+    })
 }
 
-/// Saves the profile the mapping screen edited, with the template it already has.
+/// Saves the default variant the mapping screen edited, with the template it already has.
 #[tauri::command(async)]
 pub fn update_profile(
     ui: State<'_, UiLanguage>,
@@ -245,11 +264,13 @@ pub fn update_profile(
     profile: serde_json::Value,
 ) -> Result<Profile, CommandError> {
     let profile = ui.value(edited_profile(profile))?;
-    ui.value(formwork_ops::update_profile(&store, profile))
+    let saved = ui.value(formwork_ops::update_profile(&store, profile, None, None))?;
+    Ok(saved.value)
 }
 
-/// Gives an installed profile another template file and keeps its mapping. Returns the
-/// saved profile and the warnings of inspecting and installing the new template.
+/// Gives the default variant of an installed profile another template file and keeps its
+/// mapping. Returns the saved variant and the warnings of inspecting and installing the
+/// new template.
 #[tauri::command(async)]
 pub fn replace_template(
     ui: State<'_, UiLanguage>,
@@ -258,12 +279,12 @@ pub fn replace_template(
     file: PathBuf,
 ) -> Result<Output<Profile>, CommandError> {
     let inspected = ui.output(formwork_ops::inspect_template(&file))?;
-    let current = ui.value(store.load(&id))?;
-    let mut saved = ui.output(formwork_ops::save_profile(
+    let current = ui.value(store.load(&id).and_then(|p| p.family.default_profile()))?;
+    let mut saved = ui.output(formwork_ops::update_profile(
         &store,
-        &file,
-        current.profile,
-        true,
+        current,
+        None,
+        Some(&file),
     ))?;
     saved.warnings.splice(0..0, inspected.warnings);
     Ok(saved)
@@ -436,6 +457,7 @@ mod tests {
             images: vec!["/work/img/one.png".into()],
             review: Some("/work/a.review.md".into()),
             profile: "default".into(),
+            lang: "en".into(),
             input_updated: false,
             pdf: Some("/work/a.pdf".into()),
             pdf_engine: Some("libreoffice".into()),
@@ -471,6 +493,7 @@ mod tests {
             images: vec![],
             review: None,
             profile: "default".into(),
+            lang: "en".into(),
             input_updated: false,
             pdf: None,
             pdf_engine: None,

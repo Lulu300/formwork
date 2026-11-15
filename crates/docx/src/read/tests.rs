@@ -1516,10 +1516,7 @@ fn markdown_to_docx_and_back_keeps_the_model() {
     let template = with_document("<w:p><w:r><w:t>placeholder</w:t></w:r></w:p>")
         .save()
         .unwrap();
-    let package = formwork_core::ProfilePackage {
-        profile: profile.clone(),
-        template,
-    };
+    let package = formwork_core::ProfilePackage::new(profile.clone(), template).unwrap();
     let written = crate::markdown_to_docx(markdown, dir.path(), &package, &[], false).unwrap();
     let back =
         crate::docx_to_markdown(&written.value, &profile, &dir.path().join("back.md")).unwrap();

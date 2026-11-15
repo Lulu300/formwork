@@ -6,17 +6,35 @@ use std::fs;
 use std::path::Path;
 
 use common::{
-    CORP, Home, pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
-    template_without_styles,
+    CORP, Home, installed, pixel_png, plain_docx, reviewed_docx, template,
+    template_with_first_heading, template_without_styles,
 };
-use formwork_core::Profile;
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
+use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Converted, Error, Format, Output, bump_version, check_file,
-    convert, document_profile, export_profile, export_template, form, import_profile,
-    inspect_template, new_blank_profile, new_profile, output_paths, profile_name, remove_profile,
-    save_profile, update_profile,
+    BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderChange, FolderMode, Format,
+    OnConflict, Output, ProfileFilter, bump_version, check_file, convert, document_profile,
+    export_profile, export_template, form, import_profile, inspect_template, list_profiles,
+    new_blank_profile, new_profile, output_paths, profile_name, remove_profile, save_profile,
+    set_profiles_dir, update_profile,
 };
+
+/// A French document of [`CORP`].
+const SPEC_FR: &str =
+    "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\nlang: fr-FR\n---\n\nBody\n";
+
+/// Installs `duo`, a profile of ACME of kind Report with a `fr` (default) and an `en`
+/// variant.
+fn install_bilingual(home: &Home) {
+    let mut profile = common::default_profile();
+    profile.id = "duo".into();
+    profile.name = "Duo".into();
+    let mut package = FamilyPackage::single(profile.clone(), "fr".into(), template());
+    package.family.organization = Some("ACME".into());
+    package.family.kind = Some("Report".into());
+    package.family.set_profile("en", profile);
+    home.store().save(&package).unwrap();
+}
 
 fn request(input: &Path) -> ConvertRequest {
     ConvertRequest {
@@ -493,19 +511,38 @@ fn bump_version_changes_only_version_date_and_history() {
 fn profiles_are_created_exported_and_imported() {
     let home = Home::new();
     let template_path = home.write("Company Template.docx", template());
-    let created = new_profile(&home.store(), &template_path, "company", "Company", false).unwrap();
-    assert_eq!(created.value.id, "company");
-    assert_eq!(created.value.template, "template.docx");
-    assert_eq!(home.store().load("company").unwrap().profile, created.value);
+    let info = FamilyInfo {
+        organization: Some(" ACME ".into()),
+        kind: Some("Report".into()),
+        lang: Some("fr-FR".into()),
+    };
+    let created = new_profile(
+        &home.store(),
+        &template_path,
+        "company",
+        "Company",
+        &info,
+        false,
+    )
+    .unwrap();
+    let family = &created.value;
+    assert_eq!(family.id, "company");
+    assert_eq!(family.organization.as_deref(), Some("ACME"));
+    assert_eq!(family.kind.as_deref(), Some("Report"));
+    assert_eq!(family.default_lang, "fr");
+    assert_eq!(family.variants["fr"].template, "templates/fr.docx");
+    assert_eq!(&home.store().load("company").unwrap().family, family);
 
-    let mut edited = created.value.clone();
+    let mut edited = family.default_profile().unwrap();
     edited.name = "Edited".into();
     let dotx = home.write("company.dotx", template());
-    let saved = save_profile(&home.store(), &dotx, edited, true)
+    let saved = save_profile(&home.store(), &dotx, edited, &FamilyInfo::default(), true)
         .unwrap()
         .value;
-    assert_eq!(saved.template, "template.dotx");
-    assert_eq!(home.store().load("company").unwrap().profile.name, "Edited");
+    // Without a language, the template's: the synthetic template states none.
+    assert_eq!(saved.default_lang, "und");
+    assert_eq!(saved.variants["und"].template, "templates/und.dotx");
+    assert_eq!(installed(&home.store(), "company").profile.name, "Edited");
 
     let out = home.work().join("shared/company.formwork-profile");
     export_profile(&home.store(), "company", &out, false).unwrap();
@@ -519,7 +556,7 @@ fn profiles_are_created_exported_and_imported() {
     let other = Home::new();
     let imported = import_profile(&other.store(), &out, false).unwrap();
     assert_eq!(imported, saved);
-    assert_eq!(other.store().load("company").unwrap().profile, saved);
+    assert_eq!(other.store().load("company").unwrap().family, saved);
 
     let junk = home.write("junk.formwork-profile", "not a zip");
     assert!(matches!(
@@ -529,33 +566,202 @@ fn profiles_are_created_exported_and_imported() {
 }
 
 #[test]
+fn a_package_exported_by_2_0_0_imports_and_converts() {
+    let home = Home::new();
+    let old = home.write("corp.formwork-profile", common::corp_format_1());
+    let store = ProfileStore::new(home.root().join("fresh"));
+    let imported = import_profile(&store, &old, false).unwrap();
+    assert_eq!(imported.id, CORP);
+    assert_eq!(imported.variants.keys().collect::<Vec<_>>(), ["und"]);
+    // Imported profiles are stored in format 2.
+    let stored = fs::read(home.root().join("fresh/corp.formwork-profile")).unwrap();
+    assert_eq!(FamilyPackage::from_bytes(&stored).unwrap().family, imported);
+
+    let input = home.write("spec.md", SPEC_FR);
+    let out = convert(&store, &request(&input)).unwrap();
+    assert_eq!(out.value.output, home.work().join("Spec-V1.0.docx"));
+    assert_eq!(
+        (out.value.profile.as_str(), out.value.lang.as_str()),
+        (CORP, "und")
+    );
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn a_format_1_file_in_the_store_converts_and_is_never_rewritten() {
+    let home = Home::new();
+    let format_1 = common::corp_format_1();
+    let path = home.root().join("profiles/corp.formwork-profile");
+    fs::write(&path, &format_1).unwrap();
+    let input = home.write("spec.md", SPEC_FR);
+    let docx = converted(&home, &request(&input)).value.output;
+    let back = converted(&home, &request(&docx));
+    assert_eq!(back.value.profile, CORP);
+    assert_eq!(fs::read(&path).unwrap(), format_1);
+}
+
+#[test]
+fn wrd_09_a_docx_made_with_a_format_1_profile_reads_back_with_it() {
+    let home = Home::new();
+    fs::write(
+        home.root().join("profiles/corp.formwork-profile"),
+        common::corp_format_1(),
+    )
+    .unwrap();
+    let input = home.write("spec.md", SPEC_FR);
+    let docx = converted(&home, &request(&input)).value.output;
+    // A file made by 2.0.0 records the profile without a variant language.
+    let old = common::rewrite_parts(fs::read(&docx).unwrap(), |name, data| {
+        Some(if name.starts_with("customXml/item") {
+            data.replace(",&quot;lang&quot;:&quot;und&quot;", "")
+        } else {
+            data
+        })
+    });
+    let reference = formwork_docx::read_metadata(&old)
+        .unwrap()
+        .unwrap()
+        .profile
+        .unwrap();
+    assert_eq!((reference.id.as_str(), reference.lang), (CORP, None));
+    let old_path = home.write("old.docx", old);
+    let back = converted(&home, &request(&old_path));
+    assert_eq!(back.value.profile, CORP);
+    assert!(
+        back.warnings.iter().all(|w| w.id != "WRD-09"),
+        "{:?}",
+        back.warnings
+    );
+}
+
+#[test]
+fn the_variant_is_the_asked_language_then_the_document_one_then_the_default() {
+    let home = Home::new();
+    install_bilingual(&home);
+    let lang_of = |request: &ConvertRequest| converted(&home, request).value.lang;
+
+    // 4. Nothing asked: the default variant.
+    let plain = home.write("plain.md", "---\nprofile: duo\n---\nBody\n");
+    assert_eq!(lang_of(&request(&plain)), "fr");
+    // 2. The front matter `lang`, by primary subtag.
+    let english = home.write("english.md", "---\nprofile: duo\nlang: en-GB\n---\nBody\n");
+    let mut asked = request(&english);
+    asked.output = Some(home.work().join("english.docx"));
+    assert_eq!(lang_of(&asked), "en");
+    // 1. The caller's language wins over the front matter.
+    let mut explicit = request(&english);
+    explicit.lang = Some("fr".into());
+    explicit.output = Some(home.work().join("explicit.docx"));
+    assert_eq!(lang_of(&explicit), "fr");
+
+    // 3. A DOCX: the variant it records, even against its front matter `lang`.
+    assert_eq!(lang_of(&request(&home.work().join("explicit.docx"))), "fr");
+    let mut back = request(&home.work().join("english.docx"));
+    back.output = Some(home.work().join("english-back.md"));
+    assert_eq!(lang_of(&back), "en");
+    back.lang = Some("fr".into());
+    back.output = Some(home.work().join("again.md"));
+    assert_eq!(lang_of(&back), "fr");
+}
+
+#[test]
+fn prf_03_a_language_the_profile_lacks_gives_the_default_variant_and_a_warning() {
+    let home = Home::new();
+    install_bilingual(&home);
+    let german = home.write("german.md", "---\nprofile: duo\nlang: de-DE\n---\nBody\n");
+    let out = converted(&home, &request(&german));
+    assert_eq!(out.value.lang, "fr");
+    assert_eq!(ids(&out), ["PRF-03"]);
+    assert!(
+        out.warnings[0].message.contains("de-DE"),
+        "{:?}",
+        out.warnings
+    );
+
+    let mut explicit = request(&german);
+    explicit.lang = Some("it".into());
+    explicit.force = true;
+    let out = converted(&home, &explicit);
+    assert_eq!((out.value.lang.as_str(), ids(&out)), ("fr", vec!["PRF-03"]));
+
+    // A profile with one variant has no choice: the document's language does not warn,
+    // an explicit one does.
+    let single = home.write(
+        "single.md",
+        "---\nprofile: corp\nlang: de\ntitle: T\n---\nBody\n",
+    );
+    let out = converted(&home, &request(&single));
+    assert!(!ids(&out).contains(&"PRF-03"), "{:?}", ids(&out));
+    let mut explicit = request(&single);
+    explicit.lang = Some("de".into());
+    explicit.force = true;
+    assert!(ids(&converted(&home, &explicit)).contains(&"PRF-03"));
+}
+
+#[test]
+fn list_profiles_filters_by_organization_kind_and_language() {
+    let home = Home::new();
+    install_bilingual(&home);
+    let ids_of = |filter: ProfileFilter| -> Vec<String> {
+        list_profiles(&home.store(), &filter)
+            .unwrap()
+            .value
+            .into_iter()
+            .map(|family| family.id)
+            .collect()
+    };
+    assert_eq!(ids_of(ProfileFilter::default()), [CORP, "default", "duo"]);
+    let acme = ProfileFilter {
+        organization: Some("acme".into()),
+        ..ProfileFilter::default()
+    };
+    assert_eq!(ids_of(acme), ["duo"]);
+    let memo = ProfileFilter {
+        kind: Some("Memo".into()),
+        ..ProfileFilter::default()
+    };
+    assert!(ids_of(memo).is_empty());
+    let english = ProfileFilter {
+        lang: Some("en-US".into()),
+        ..ProfileFilter::default()
+    };
+    assert_eq!(ids_of(english), [CORP, "default", "duo"]);
+    let french = ProfileFilter {
+        lang: Some("fr".into()),
+        ..ProfileFilter::default()
+    };
+    assert_eq!(ids_of(french), ["duo"]);
+}
+
+#[test]
 fn installed_profiles_are_replaced_only_with_force() {
     let home = Home::new();
     let template_path = home.write("template.docx", template());
     let store = home.store();
+    let none = FamilyInfo::default();
     let exists = |result: Result<_, Error>| {
         assert!(
             matches!(&result, Err(Error::ProfileExists(id)) if id == CORP),
             "{result:?}"
         );
     };
-    exists(new_profile(&store, &template_path, CORP, "New", false).map(|_| ()));
-    let corp = store.load(CORP).unwrap().profile;
-    exists(save_profile(&store, &template_path, corp.clone(), false).map(|_| ()));
+    exists(new_profile(&store, &template_path, CORP, "New", &none, false).map(|_| ()));
+    let corp = installed(&store, CORP).profile;
+    exists(save_profile(&store, &template_path, corp.clone(), &none, false).map(|_| ()));
     let out = home.work().join("corp.formwork-profile");
     export_profile(&store, CORP, &out, false).unwrap();
     exists(import_profile(&store, &out, false).map(|_| ()));
-    assert_eq!(store.load(CORP).unwrap().profile.name, "Corporate");
+    assert_eq!(store.load(CORP).unwrap().family.name, "Corporate");
 
-    new_profile(&store, &template_path, CORP, "New", true).unwrap();
-    assert_eq!(store.load(CORP).unwrap().profile.name, "New");
+    new_profile(&store, &template_path, CORP, "New", &none, true).unwrap();
+    assert_eq!(store.load(CORP).unwrap().family.name, "New");
     import_profile(&store, &out, true).unwrap();
-    assert_eq!(store.load(CORP).unwrap().profile.name, "Corporate");
+    assert_eq!(store.load(CORP).unwrap().family.name, "Corporate");
 
     // The built-in default is not installed: a first `default` needs no force.
     let fresh = ProfileStore::new(home.root().join("fresh"));
-    new_profile(&fresh, &template_path, "default", "Mine", false).unwrap();
-    assert_eq!(fresh.load("default").unwrap().profile.name, "Mine");
+    new_profile(&fresh, &template_path, "default", "Mine", &none, false).unwrap();
+    assert_eq!(fresh.load("default").unwrap().family.name, "Mine");
 }
 
 #[test]
@@ -566,6 +772,7 @@ fn wrd_09_a_plain_docx_converts_with_the_built_in_default() {
     let store = ProfileStore::new(home.root().join("empty"));
     let out = convert(&store, &request(&input)).unwrap();
     assert_eq!(out.value.profile, "default");
+    assert_eq!(out.value.lang, "en");
     let markdown = fs::read_to_string(&out.value.output).unwrap();
     assert_eq!(markdown, "Plain text.\n");
     let wrd_09: Vec<_> = out.warnings.iter().filter(|w| w.id == "WRD-09").collect();
@@ -771,10 +978,10 @@ fn remove_profile_deletes_installed_profiles_and_brings_back_the_built_in_defaul
     ));
 
     // The installed `default` goes; the built-in one is back, and cannot be removed.
-    let installed = store.load("default").unwrap().template;
+    let installed_default = installed(&store, "default").template;
     remove_profile(&store, "default").unwrap();
-    let built_in = store.load("default").unwrap();
-    assert_ne!(built_in.template, installed);
+    let built_in = installed(&store, "default");
+    assert_ne!(built_in.template, installed_default);
     assert_eq!(built_in.profile.name, "Default");
     usage(remove_profile(&store, "default"), "built-in");
     assert!(
@@ -803,9 +1010,10 @@ fn profile_names_come_from_the_option_then_the_built_in_id_then_the_file() {
 fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
     let home = Home::new();
     let path = home.write("bare.docx", template_without_styles());
-    let created = new_profile(&home.store(), &path, "bare", "Bare", false).unwrap();
+    let none = FamilyInfo::default();
+    let created = new_profile(&home.store(), &path, "bare", "Bare", &none, false).unwrap();
     assert!(created.warnings.iter().any(|w| w.id == "TPL-15"));
-    let stored = home.store().load("bare").unwrap().template;
+    let stored = installed(&home.store(), "bare").template;
     let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
     assert!(
         archive
@@ -826,6 +1034,7 @@ fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
 #[test]
 fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
     let home = Home::new();
+    let none = FamilyInfo::default();
     let path = home.write("bare.docx", template_without_styles());
     let proposal = inspect_template(&path).unwrap().value;
     let profile = Profile {
@@ -833,9 +1042,9 @@ fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
         name: "Bare".into(),
         ..proposal
     };
-    let saved = save_profile(&home.store(), &path, profile, false).unwrap();
+    let saved = save_profile(&home.store(), &path, profile, &none, false).unwrap();
     assert!(saved.warnings.iter().any(|w| w.id == "TPL-15"));
-    let stored = home.store().load("bare").unwrap().template;
+    let stored = installed(&home.store(), "bare").template;
     let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
     assert!(
         archive
@@ -851,7 +1060,7 @@ fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
         ..inspect_template(&plain).unwrap().value
     };
     assert!(
-        save_profile(&home.store(), &plain, profile, false)
+        save_profile(&home.store(), &plain, profile, &none, false)
             .unwrap()
             .warnings
             .is_empty()
@@ -862,8 +1071,10 @@ fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
 fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there() {
     let home = Home::new();
     let path = home.write("headed.docx", template_with_first_heading());
-    let created = new_profile(&home.store(), &path, "headed", "Headed", false).unwrap();
-    assert_eq!(created.value.body.start, BodyStart::FirstHeading);
+    let none = FamilyInfo::default();
+    let created = new_profile(&home.store(), &path, "headed", "Headed", &none, false).unwrap();
+    let profile = created.value.default_profile().unwrap();
+    assert_eq!(profile.body.start, BodyStart::FirstHeading);
     let input = home.write("doc.md", "---\ntitle: T\nprofile: headed\n---\n\n## Hi\n");
     let output = converted(&home, &request(&input));
     let docx = fs::read(&output.value.output).unwrap();
@@ -889,10 +1100,10 @@ fn a_blank_profile_is_a_copy_of_the_built_in_default_under_a_new_id() {
         (created.id.as_str(), created.name.as_str()),
         ("memo", "Memo")
     );
-    assert_eq!(created.fields, built_in.profile.fields);
+    assert_eq!(created.variants, built_in.family.variants);
     let stored = store.load("memo").unwrap();
-    assert_eq!(stored.template, built_in.template);
-    assert_eq!(stored.profile, created);
+    assert_eq!(stored.templates, built_in.templates);
+    assert_eq!(stored.family, created);
     assert!(!store.is_installed("default").unwrap());
 
     assert!(matches!(
@@ -900,7 +1111,7 @@ fn a_blank_profile_is_a_copy_of_the_built_in_default_under_a_new_id() {
         Err(Error::ProfileExists(id)) if id == "memo"
     ));
     new_blank_profile(&store, "memo", "Other", true).unwrap();
-    assert_eq!(store.load("memo").unwrap().profile.name, "Other");
+    assert_eq!(store.load("memo").unwrap().family.name, "Other");
 
     // Replacing the built-in default keeps its name when the caller leaves it empty.
     let name = profile_name("default", None, "default");
@@ -914,21 +1125,25 @@ fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
     let home = Home::new();
     let store = home.store();
     let template_path = home.write("company.dotx", template());
-    let mut created = new_profile(&store, &template_path, "company", "Company", false)
+    let none = FamilyInfo::default();
+    let created = new_profile(&store, &template_path, "company", "Company", &none, false)
         .unwrap()
         .value;
+    let mut created = created.default_profile().unwrap();
     created.options.date_format = Some("dd/MM/yyyy".into());
-    save_profile(&store, &template_path, created.clone(), true).unwrap();
-    let before = store.load("company").unwrap();
+    save_profile(&store, &template_path, created.clone(), &none, true).unwrap();
+    let before = installed(&store, "company");
 
     let mut edited = created.clone();
     edited.name = "Edited".into();
     edited.template = "ignored.docx".into();
     edited.fields.shift_remove("title");
-    let saved = update_profile(&store, edited.clone()).unwrap();
+    let saved = update_profile(&store, edited.clone(), None, None)
+        .unwrap()
+        .value;
 
-    assert_eq!(saved.template, "template.dotx");
-    let after = store.load("company").unwrap();
+    assert_eq!(saved.template, "templates/und.dotx");
+    let after = installed(&store, "company");
     assert_eq!(after.template, before.template);
     assert_eq!(after.profile, saved);
     assert_eq!(after.profile.name, "Edited");
@@ -938,28 +1153,47 @@ fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
     assert_eq!(after.profile.styles, created.styles);
     assert!(!after.profile.fields.contains_key("title"));
 
-    let mut unknown = edited;
+    let mut unknown = edited.clone();
     unknown.id = "nope".into();
     assert!(matches!(
-        update_profile(&store, unknown),
+        update_profile(&store, unknown, None, None),
         Err(Error::ProfileNotFound(_))
     ));
+    assert!(matches!(
+        update_profile(&store, edited, Some("de"), None),
+        Err(Error::Profile(_))
+    ));
+}
+
+#[test]
+fn update_profile_with_a_template_replaces_only_that_variant() {
+    let home = Home::new();
+    install_bilingual(&home);
+    let store = home.store();
+    let mut english = store.load("duo").unwrap().family.profile("en").unwrap();
+    english.name = "Duo edited".into();
+    let bare = home.write("bare.dotx", template_without_styles());
+    let saved = update_profile(&store, english, Some("en-GB"), Some(&bare)).unwrap();
+    assert!(saved.warnings.iter().any(|w| w.id == "TPL-15"));
+    assert_eq!(saved.value.template, "templates/en.dotx");
+
+    let package = store.load("duo").unwrap();
+    assert_eq!(package.family.name, "Duo edited");
+    assert_eq!(package.family.variants["fr"].template, "template.docx");
+    assert_eq!(package.templates["template.docx"], template());
+    let english = package.resolve(Some("en")).unwrap().value;
+    assert_ne!(english.template, template());
 }
 
 #[test]
 fn update_profile_installs_the_built_in_default_on_its_first_edit() {
     let store = ProfileStore::new(Home::new().root().join("fresh"));
-    let mut default = store.load("default").unwrap().profile;
+    let mut default = installed(&store, "default").profile;
     default.output_name = Some("{title}".into());
-    update_profile(&store, default).unwrap();
+    update_profile(&store, default, None, None).unwrap();
     assert!(store.is_installed("default").unwrap());
     assert_eq!(
-        store
-            .load("default")
-            .unwrap()
-            .profile
-            .output_name
-            .as_deref(),
+        installed(&store, "default").profile.output_name.as_deref(),
         Some("{title}")
     );
 }
@@ -968,7 +1202,7 @@ fn update_profile_installs_the_built_in_default_on_its_first_edit() {
 fn invalid_fields_are_refused_and_nothing_is_saved() {
     let home = Home::new();
     let store = home.store();
-    let corp = store.load(CORP).unwrap().profile;
+    let corp = installed(&store, CORP).profile;
 
     let mut empty_key = corp.clone();
     let title = empty_key.fields["title"].clone();
@@ -977,13 +1211,13 @@ fn invalid_fields_are_refused_and_nothing_is_saved() {
     no_target.fields.get_mut("title").unwrap().target = None;
 
     for bad in [empty_key, no_target] {
-        let result = update_profile(&store, bad.clone());
+        let result = update_profile(&store, bad.clone(), None, None);
         assert!(matches!(result, Err(Error::Profile(_))), "{result:?}");
         let path = home.write("t.docx", template());
-        let result = save_profile(&store, &path, bad, true);
+        let result = save_profile(&store, &path, bad, &FamilyInfo::default(), true);
         assert!(matches!(result, Err(Error::Profile(_))), "{result:?}");
     }
-    assert_eq!(store.load(CORP).unwrap().profile, corp);
+    assert_eq!(installed(&store, CORP).profile, corp);
 }
 
 #[test]
@@ -992,7 +1226,7 @@ fn a_template_is_exported_unless_the_file_exists() {
     let store = home.store();
     let out = home.work().join("shared/corp.docx");
     export_template(&store, CORP, &out, false).unwrap();
-    assert_eq!(fs::read(&out).unwrap(), store.load(CORP).unwrap().template);
+    assert_eq!(fs::read(&out).unwrap(), installed(&store, CORP).template);
 
     already_exists(export_template(&store, CORP, &out, false), &out);
     fs::write(&out, "old").unwrap();
@@ -1002,4 +1236,186 @@ fn a_template_is_exported_unless_the_file_exists() {
         export_template(&store, "nope", &home.work().join("x.docx"), false),
         Err(Error::ProfileNotFound(_))
     ));
+}
+
+/// A Formwork folder whose current profile folder holds `corp` and `memo`, and a new
+/// folder that already holds another `memo`.
+fn two_folders() -> (Home, ProfileStore, std::path::PathBuf) {
+    let home = Home::new();
+    let store = ProfileStore::in_home(home.root());
+    let mut memo = common::corp_profile();
+    memo.id = "memo".into();
+    store.save(&common::package(memo.clone())).unwrap();
+    let target = home.root().join("shared");
+    memo.name = "Shared memo".into();
+    ProfileStore::new(&target)
+        .save(&common::package(memo))
+        .unwrap();
+    (home, store, target)
+}
+
+fn names(store: &ProfileStore) -> Vec<(String, String)> {
+    let mut names: Vec<_> = store
+        .list()
+        .unwrap()
+        .value
+        .into_iter()
+        .map(|family| (family.id, family.name))
+        .collect();
+    names.retain(|(id, _)| id != "default");
+    names
+}
+
+#[test]
+fn profiles_dir_used_as_is_changes_the_folder_and_reset_brings_back_the_default() {
+    let (home, store, target) = two_folders();
+    let change = set_profiles_dir(
+        home.root(),
+        Some(&target),
+        FolderMode::UseAsIs,
+        OnConflict::Ask,
+    )
+    .unwrap();
+    assert_eq!(
+        change,
+        FolderChange::Changed {
+            dir: target.clone(),
+            copied: vec![],
+        }
+    );
+    assert_eq!(store.dir().unwrap(), target);
+    assert_eq!(names(&store), [("memo".into(), "Shared memo".into())]);
+
+    set_profiles_dir(home.root(), None, FolderMode::UseAsIs, OnConflict::Ask).unwrap();
+    assert_eq!(store.dir().unwrap(), home.root().join("profiles"));
+    assert!(
+        !fs::read_to_string(home.root().join("config.json"))
+            .unwrap()
+            .contains("profiles_dir")
+    );
+}
+
+#[test]
+fn profiles_dir_conflicts_are_reported_and_nothing_changes() {
+    let (home, store, target) = two_folders();
+    for mode in [FolderMode::Copy, FolderMode::Move] {
+        let change = set_profiles_dir(home.root(), Some(&target), mode, OnConflict::Ask).unwrap();
+        assert_eq!(
+            change,
+            FolderChange::Conflicts {
+                ids: vec!["memo".into()]
+            }
+        );
+        assert_eq!(store.dir().unwrap(), home.root().join("profiles"));
+        assert!(!target.join("corp.formwork-profile").exists());
+    }
+}
+
+#[test]
+fn profiles_dir_copy_keeps_the_originals() {
+    let (home, store, target) = two_folders();
+    let before = names(&store);
+    let change = set_profiles_dir(
+        home.root(),
+        Some(&target),
+        FolderMode::Copy,
+        OnConflict::Keep,
+    )
+    .unwrap();
+    assert_eq!(
+        change,
+        FolderChange::Changed {
+            dir: target.clone(),
+            copied: vec![CORP.into(), "default".into()],
+        }
+    );
+    // The new folder kept its memo; the old folder is untouched.
+    assert_eq!(
+        names(&store),
+        [
+            (CORP.into(), "Corporate".into()),
+            ("memo".into(), "Shared memo".into())
+        ]
+    );
+    assert_eq!(
+        names(&ProfileStore::new(home.root().join("profiles"))),
+        before
+    );
+}
+
+#[test]
+fn profiles_dir_move_deletes_the_originals_once_copied() {
+    let (home, store, target) = two_folders();
+    set_profiles_dir(
+        home.root(),
+        Some(&target),
+        FolderMode::Move,
+        OnConflict::Replace,
+    )
+    .unwrap();
+    assert_eq!(
+        names(&store),
+        [
+            (CORP.into(), "Corporate".into()),
+            ("memo".into(), "Corporate".into())
+        ]
+    );
+    let old: Vec<_> = fs::read_dir(home.root().join("profiles"))
+        .unwrap()
+        .collect();
+    assert!(old.is_empty(), "{old:?}");
+}
+
+#[test]
+fn profiles_dir_move_keeps_the_original_of_a_conflict_it_skips() {
+    let (home, store, target) = two_folders();
+    let change = set_profiles_dir(
+        home.root(),
+        Some(&target),
+        FolderMode::Move,
+        OnConflict::Keep,
+    )
+    .unwrap();
+    assert_eq!(
+        change,
+        FolderChange::Changed {
+            dir: target.clone(),
+            copied: vec![CORP.into(), "default".into()],
+        }
+    );
+    // The new folder kept its memo; the old memo, not moved, is still in the old folder.
+    assert_eq!(
+        names(&store),
+        [
+            (CORP.into(), "Corporate".into()),
+            ("memo".into(), "Shared memo".into())
+        ]
+    );
+    let old = home.root().join("profiles");
+    assert!(old.join("memo.formwork-profile").is_file());
+    assert!(!old.join("corp.formwork-profile").exists());
+    assert!(!old.join("default.formwork-profile").exists());
+}
+
+#[test]
+fn an_unreachable_profiles_dir_is_an_error_that_names_it() {
+    let (home, store, target) = two_folders();
+    set_profiles_dir(
+        home.root(),
+        Some(&target),
+        FolderMode::UseAsIs,
+        OnConflict::Ask,
+    )
+    .unwrap();
+    fs::remove_dir_all(&target).unwrap();
+    let input = home.write("doc.md", "---\ntitle: T\n---\nBody\n");
+    for error in [
+        store.list().map(drop).unwrap_err(),
+        convert(&store, &request(&input)).map(drop).unwrap_err(),
+    ] {
+        assert!(
+            error.to_string().contains(&target.display().to_string()),
+            "{error}"
+        );
+    }
 }

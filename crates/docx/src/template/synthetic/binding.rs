@@ -48,7 +48,7 @@ fn template(store_id: &str) -> Vec<u8> {
 
 fn convert(template: Vec<u8>) -> (Package, Vec<formwork_core::Warning>) {
     let profile = inspect(&template).unwrap().value;
-    let package = ProfilePackage { profile, template };
+    let package = ProfilePackage::new(profile, template).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
     let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
     (Package::open(&output.value).unwrap(), output.warnings)
@@ -82,7 +82,7 @@ fn tpl_19_a_binding_to_a_missing_store_is_dropped_with_a_warning() {
 fn tpl_19_wrd_11_a_bound_control_is_read_back_from_its_text() {
     let template = template(STORE_ID);
     let profile = inspect(&template).unwrap().value;
-    let package = ProfilePackage { profile, template };
+    let package = ProfilePackage::new(profile, template).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
     let docx = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
     let mut edited = Package::open(&docx.value).unwrap();

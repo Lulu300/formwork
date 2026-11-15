@@ -1,5 +1,6 @@
 //! File-level operations shared by the CLI, the MCP server and the desktop app:
-//! pick a profile, read the input, name and write the outputs (SPEC §2, §12).
+//! pick a profile and its variant, read the input, name and write the outputs (SPEC §2,
+//! §12).
 //!
 //! The engine crates work on bytes and strings. This crate is the only one that
 //! touches files, so the three front ends behave the same way.
@@ -13,15 +14,18 @@ use serde::{Deserialize, Serialize};
 
 pub use convert::{ConvertRequest, Converted, convert, document_profile, output_paths};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
-pub use formwork_core::home::HOME_VARIABLE;
+pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 pub use formwork_core::slug::slug;
 pub use formwork_core::warning::Location;
-pub use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
+pub use formwork_core::{
+    Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
+};
 pub use profiles::{
-    export_profile, export_template, import_profile, inspect_template, new_blank_profile,
-    new_profile, profile_name, remove_profile, save_profile, update_profile,
+    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
+    export_template, import_profile, inspect_template, list_profiles, new_blank_profile,
+    new_profile, profile_name, remove_profile, save_profile, set_profiles_dir, update_profile,
 };
 
 /// A document format Formwork converts to or from.
@@ -36,15 +40,30 @@ pub enum Format {
     Pdf,
 }
 
-/// The user's profile store: `profiles/` in the Formwork folder
-/// ([`formwork_core::home::formwork_home`]), for example
-/// `~/Library/Application Support/Formwork/profiles` on macOS.
+/// The user's profile store: the profile folder of the Formwork folder
+/// ([`formwork_home`]), `profiles/` unless its `config.json` names another one, for
+/// example `~/Library/Application Support/Formwork/profiles` on macOS. The folder is
+/// looked up at each use, so [`set_profiles_dir`] takes effect at once.
 pub fn profile_store() -> ProfileStore {
-    ProfileStore::new(formwork_core::home::formwork_home().join("profiles"))
+    ProfileStore::in_home(formwork_home())
 }
 
 /// Picks the profile of a Markdown document: the caller's choice, else the front matter
 /// `profile`, else [`DEFAULT_PROFILE_ID`].
 fn chosen_profile<'a>(explicit: Option<&'a str>, front_matter: Option<&'a str>) -> &'a str {
     explicit.or(front_matter).unwrap_or(DEFAULT_PROFILE_ID)
+}
+
+/// Picks the variant of `package` to convert with: the caller's language, else the
+/// document's (front matter `lang`, or the variant recorded in a DOCX), else the family's
+/// default. A family with one variant has no choice to make, so the document's language
+/// only counts when it has several; a language it lacks gives the default variant and a
+/// PRF-03 warning.
+fn chosen_variant(
+    package: &FamilyPackage,
+    explicit: Option<&str>,
+    document: Option<&str>,
+) -> Result<Output<ProfilePackage>, Error> {
+    let document = document.filter(|_| package.family.variants.len() > 1);
+    package.resolve(explicit.or(document))
 }

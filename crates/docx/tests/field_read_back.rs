@@ -26,6 +26,9 @@ fn default_profile() -> ProfilePackage {
     ProfileStore::new(none)
         .load("default")
         .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value
 }
 
 /// `docx` with `old` replaced by `new` once in each listed part, as if typed in Word.

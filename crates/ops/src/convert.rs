@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
 use formwork_core::profile::{Options, PdfEngine, ProfileStore};
-use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
+use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Warning};
 use formwork_pdf::Engine;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write, write_new};
-use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile};
+use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
 
 /// What to convert and how. Only `input` is required.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -33,6 +33,9 @@ pub struct ConvertRequest {
     pub to: Vec<Format>,
     /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
     pub profile: Option<String>,
+    /// Language of the profile variant, e.g. `fr` or `fr-FR`. By default the document's
+    /// (front matter `lang`, or the variant recorded in a DOCX), else the profile's default.
+    pub lang: Option<String>,
     /// PDF engine. By default the document's `formwork: pdf_engine`, else the profile's,
     /// else [`PdfEngine::Auto`].
     pub pdf_engine: Option<PdfEngine>,
@@ -62,6 +65,8 @@ pub struct Converted {
     pub review: Option<PathBuf>,
     /// Id of the profile used.
     pub profile: String,
+    /// Language of the profile variant used, e.g. `fr`.
+    pub lang: String,
     /// The input front matter was rewritten with the explicit values (`write_back`).
     pub input_updated: bool,
     /// The PDF, when one was asked for. Left out of the JSON otherwise.
@@ -80,6 +85,11 @@ pub struct Converted {
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
 ///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
 ///   read with the default profile and a WRD-09 warning.
+/// - **Variant.** `lang`, else the front matter `lang` of a Markdown file, or for a DOCX
+///   the variant language it records (else its embedded front matter `lang`), else the
+///   profile's default language. The document's language counts only for a profile with
+///   several variants; a language the profile lacks gives its default variant and a
+///   PRF-03 warning.
 /// - **Output.** See [`output_paths`].
 /// - **PDF.** Markdown goes through a DOCX in a temporary folder, which is kept as the
 ///   output only when the DOCX was asked for. The engine is `pdf_engine`, else the
@@ -128,15 +138,39 @@ pub fn document_profile(input: &Path) -> Result<Option<String>, Error> {
             let (front_matter, _) = front_matter::parse(&read_text(input)?)?.value;
             Ok(front_matter.profile)
         }
-        _ => embedded_profile(&read(input)?),
+        _ => Ok(embedded_choice(&read(input)?)?.profile),
     }
 }
 
-/// The profile id embedded in a DOCX, if any.
-fn embedded_profile(docx: &[u8]) -> Result<Option<String>, Error> {
-    Ok(formwork_docx::read_metadata(docx)?
-        .and_then(|metadata| metadata.profile)
-        .map(|profile| profile.id))
+/// What a DOCX records about the profile it was made with.
+#[derive(Default)]
+struct EmbeddedChoice {
+    /// The profile id.
+    profile: Option<String>,
+    /// The variant language; for a file made by 2.0.0, its front matter `lang`.
+    lang: Option<String>,
+}
+
+/// The profile and variant language embedded in a DOCX; none in a plain Word file.
+fn embedded_choice(docx: &[u8]) -> Result<EmbeddedChoice, Error> {
+    let Some(metadata) = formwork_docx::read_metadata(docx)? else {
+        return Ok(EmbeddedChoice::default());
+    };
+    let reference = metadata.profile.clone();
+    let lang = reference
+        .as_ref()
+        .and_then(|reference| reference.lang.clone())
+        .or_else(|| embedded_front_matter(&metadata).and_then(|fm| fm.lang));
+    Ok(EmbeddedChoice {
+        profile: reference.map(|reference| reference.id),
+        lang,
+    })
+}
+
+/// The front matter embedded in a DOCX's metadata; `None` when it cannot be read.
+fn embedded_front_matter(metadata: &EmbeddedMetadata) -> Option<FrontMatter> {
+    let markdown = format!("---\n{}\n---\n", metadata.front_matter);
+    Some(front_matter::parse(&markdown).ok()?.value.0)
 }
 
 /// What a request asks for, given the input type.
@@ -215,12 +249,13 @@ impl Paths {
     }
 
     /// The result before the writers fill it in.
-    fn converted(&self, profile: String, input_updated: bool) -> Converted {
+    fn converted(&self, package: &ProfilePackage, input_updated: bool) -> Converted {
         Converted {
             output: self.main().to_path_buf(),
             images: Vec::new(),
             review: None,
-            profile,
+            profile: package.profile.id.clone(),
+            lang: package.lang.clone(),
             input_updated,
             pdf: None,
             pdf_engine: None,
@@ -313,12 +348,19 @@ fn docx_job(
 ) -> Result<DocxJob, Error> {
     // Parse warnings are left out: the conversion parses again and reports them.
     let (mut front_matter, _) = front_matter::parse(markdown)?.value;
-    let package = store.load(chosen_profile(
+    let family = store.load(chosen_profile(
         request.profile.as_deref(),
         front_matter.profile.as_deref(),
     ))?;
+    let Output {
+        value: package,
+        mut warnings,
+    } = chosen_variant(
+        &family,
+        request.lang.as_deref(),
+        front_matter.lang.as_deref(),
+    )?;
     let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
-    let mut warnings = Vec::new();
     let output = match &request.output {
         Some(output) => output.clone(),
         None => {
@@ -405,7 +447,7 @@ fn markdown_to_docx(
         warnings.extend(rewritten.warnings);
         write(&request.input, rewritten.value.as_bytes())?;
     }
-    let mut converted = paths.converted(job.package.profile.id, input_updated);
+    let mut converted = paths.converted(&job.package, input_updated);
     write_pdf(exported.as_ref(), &mut converted)?;
     Ok(Output {
         value: converted,
@@ -429,7 +471,7 @@ fn docx_to_markdown(
     let Output {
         value: package,
         mut warnings,
-    } = docx_profile(store, request.profile.as_deref(), &docx)?;
+    } = docx_profile(store, request, &docx)?;
     let output = markdown_output(request);
     let paths = plan.paths(request, &output)?;
     paths.check(&request.input, request.force)?;
@@ -452,7 +494,7 @@ fn docx_to_markdown(
         None => None,
     };
 
-    let mut converted = paths.converted(package.profile.id, false);
+    let mut converted = paths.converted(&package, false);
     if let (Some(markdown), Some(path)) = (&markdown, &paths.document) {
         write_markdown(markdown, path, &mut converted)?;
     }
@@ -518,11 +560,8 @@ fn embedded_options(docx: &[u8]) -> Options {
     formwork_docx::read_metadata(docx)
         .ok()
         .flatten()
-        .and_then(|metadata| {
-            let markdown = format!("---\n{}\n---\n", metadata.front_matter);
-            let parsed = front_matter::parse(&markdown).ok()?;
-            Some(parsed.value.0.formwork)
-        })
+        .and_then(|metadata| embedded_front_matter(&metadata))
+        .map(|front_matter| front_matter.formwork)
         .unwrap_or_default()
 }
 
@@ -543,30 +582,35 @@ fn ensure_output(input: &Path, output: &Path, force: bool) -> Result<(), Error> 
     ensure_absent(output, force)
 }
 
-/// The profile to read a DOCX with: `explicit`, else the embedded profile id, else the
-/// default. An embedded id that is not installed falls back to the default (WRD-09).
+/// The profile variant to read a DOCX with. The profile is the request's, else the
+/// embedded profile id, else the default; an embedded id that is not installed falls back
+/// to the default (WRD-09), whose variant then ignores the embedded language. The variant
+/// is chosen as [`convert`] says.
 fn docx_profile(
     store: &ProfileStore,
-    explicit: Option<&str>,
+    request: &ConvertRequest,
     docx: &[u8],
 ) -> Result<Output<ProfilePackage>, Error> {
+    let embedded = embedded_choice(docx)?;
     let mut warnings = Vec::new();
-    let package = match (explicit, embedded_profile(docx)?) {
-        (Some(id), _) => store.load(id)?,
+    let (family, document_lang) = match (request.profile.as_deref(), embedded.profile) {
+        (Some(id), _) => (store.load(id)?, embedded.lang),
         (None, Some(id)) => match store.load(&id) {
             Err(Error::ProfileNotFound(_)) => {
                 warnings.push(Warning::new(message::wrd_09_profile_missing(
                     &id,
                     DEFAULT_PROFILE_ID,
                 )));
-                store.load(DEFAULT_PROFILE_ID)?
+                (store.load(DEFAULT_PROFILE_ID)?, None)
             }
-            loaded => loaded?,
+            loaded => (loaded?, embedded.lang),
         },
-        (None, None) => store.load(DEFAULT_PROFILE_ID)?,
+        (None, None) => (store.load(DEFAULT_PROFILE_ID)?, None),
     };
+    let variant = chosen_variant(&family, request.lang.as_deref(), document_lang.as_deref())?;
+    warnings.extend(variant.warnings);
     Ok(Output {
-        value: package,
+        value: variant.value,
         warnings,
     })
 }

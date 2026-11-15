@@ -82,22 +82,20 @@ fn template_with(levels: Option<u8>, styles: &str) -> Vec<u8> {
 }
 
 fn profile_package(template: Vec<u8>) -> ProfilePackage {
-    ProfilePackage {
-        profile: Profile {
-            id: "headings".into(),
-            name: "Headings".into(),
-            template: "template.docx".into(),
-            output_name: None,
-            body: Body {
-                start: BodyStart::ReplaceAll,
-            },
-            fields: Default::default(),
-            version_table: None,
-            styles: Default::default(),
-            options: Default::default(),
+    let profile = Profile {
+        id: "headings".into(),
+        name: "Headings".into(),
+        template: "template.docx".into(),
+        output_name: None,
+        body: Body {
+            start: BodyStart::ReplaceAll,
         },
-        template,
-    }
+        fields: Default::default(),
+        version_table: None,
+        styles: Default::default(),
+        options: Default::default(),
+    };
+    ProfilePackage::new(profile, template).unwrap()
 }
 
 const MARKDOWN: &str = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n";

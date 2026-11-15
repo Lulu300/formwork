@@ -83,6 +83,7 @@ describe("result files", () => {
     images: [],
     review: null,
     profile: "default",
+    lang: "en",
     input_updated: false,
     ...extra,
   });

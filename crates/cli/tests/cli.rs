@@ -457,12 +457,17 @@ fn profile_commands_manage_the_store() {
     let list = formwork(&home, &["profile", "list"]);
     assert_eq!(
         (list.code, list.stdout.as_str()),
-        (0, "corp\tCorporate\ndefault\tDefault\n")
+        (0, "corp\tCorporate\t-\t-\ten\ndefault\tDefault\t-\t-\ten\n")
     );
 
     let show = formwork(&home, &["profile", "show", "corp"]);
     assert_eq!(show.code, 0);
     assert!(show.stdout.starts_with("id: corp\n"), "{}", show.stdout);
+    assert!(
+        show.stdout.contains("\nvariants:\n  en:\n"),
+        "{}",
+        show.stdout
+    );
     assert_eq!(formwork(&home, &["profile", "show", "nope"]).code, 1);
 
     home.write("Company Report.docx", template());
@@ -510,6 +515,113 @@ fn profile_commands_manage_the_store() {
         .map(|p| p["id"].as_str().unwrap().to_string())
         .collect::<Vec<_>>();
     assert_eq!(ids, ["company-report", "corp", "default"]);
+}
+
+#[test]
+fn profile_list_filters_by_organization_kind_and_language() {
+    let home = Home::new();
+    home.write("Note.docx", template());
+    let new = formwork(
+        &home,
+        &[
+            "profile",
+            "new",
+            "--from",
+            "Note.docx",
+            "--organization",
+            "ACME",
+            "--kind",
+            "Memo",
+            "--lang",
+            "fr-FR",
+        ],
+    );
+    assert_eq!(
+        (new.code, new.stdout.as_str()),
+        (0, "note\n"),
+        "{}",
+        new.stderr
+    );
+    let list = |filter: &[&str]| -> String {
+        let run = formwork(&home, &[&["profile", "list"], filter].concat());
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        run.stdout
+    };
+    assert_eq!(
+        list(&["--organization", "acme"]),
+        "note\tNote\tACME\tMemo\tfr\n"
+    );
+    assert_eq!(
+        list(&["--kind", "Memo", "--lang", "fr"]),
+        "note\tNote\tACME\tMemo\tfr\n"
+    );
+    assert_eq!(list(&["--lang", "de"]), "");
+    assert_eq!(list(&["--lang", "en-US"]).lines().count(), 2);
+
+    let json = formwork(
+        &home,
+        &["profile", "list", "--organization", "ACME", "--json"],
+    )
+    .json();
+    let note = &json["value"][0];
+    assert_eq!(note["kind"], "Memo");
+    assert_eq!(note["default_lang"], "fr");
+    assert_eq!(note["variants"]["fr"]["template"], "templates/fr.docx");
+}
+
+#[test]
+fn profile_dir_prints_sets_and_resets_the_profile_folder() {
+    let home = Home::new();
+    let default = home.root().join("profiles");
+    let dir = formwork(&home, &["profile", "dir"]);
+    assert_eq!(
+        (dir.code, dir.stdout.trim_end()),
+        (0, default.to_str().unwrap())
+    );
+
+    let shared = home.root().join("shared");
+    let set = formwork(
+        &home,
+        &["profile", "dir", "--set", shared.to_str().unwrap()],
+    );
+    assert_eq!(
+        (set.code, set.stdout.trim_end()),
+        (0, shared.to_str().unwrap()),
+        "{}",
+        set.stderr
+    );
+    assert!(shared.is_dir());
+    // The new folder is used as it is: only the built-in default is there.
+    let list = formwork(&home, &["profile", "list"]);
+    assert_eq!(list.stdout, "default\tDefault\t-\t-\ten\n");
+
+    std::fs::remove_dir(&shared).unwrap();
+    let offline = formwork(&home, &["profile", "list"]);
+    assert_eq!(offline.code, 1);
+    assert!(
+        offline.stderr.contains(shared.to_str().unwrap()),
+        "{}",
+        offline.stderr
+    );
+
+    let reset = formwork(&home, &["profile", "dir", "--reset", "--json"]);
+    assert_eq!(reset.code, 0, "{}", reset.stderr);
+    assert_eq!(reset.json()["value"], default.to_str().unwrap());
+    assert_eq!(
+        formwork(&home, &["profile", "list"]).stdout.lines().count(),
+        2
+    );
+}
+
+#[test]
+fn convert_takes_the_variant_language() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    let run = formwork(&home, &["convert", "spec.md", "--lang", "de", "--json"]);
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["value"]["lang"], "en");
+    assert_eq!(json["warnings"][0]["id"], "PRF-03");
 }
 
 /// `formwork convert demo.md` then `formwork convert demo.docx -o back.md` keeps the document.

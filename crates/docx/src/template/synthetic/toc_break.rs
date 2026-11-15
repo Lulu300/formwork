@@ -24,7 +24,7 @@ fn package(edit: impl Fn(String) -> String, start: BodyStart) -> ProfilePackage 
     profile.body.start = start;
     // The leading `# Introduction` stays a heading (HDG-05).
     profile.options.first_h1 = Some(FirstH1::Keep);
-    ProfilePackage { profile, template }
+    ProfilePackage::new(profile, template).unwrap()
 }
 
 /// The synthetic template without its TOC.

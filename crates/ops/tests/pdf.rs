@@ -10,7 +10,6 @@ use std::path::Path;
 use common::{
     CORP, Home, default_profile, libreoffice_available, plain_docx, reviewed_docx, template,
 };
-use formwork_core::ProfilePackage;
 use formwork_ops::{
     ConvertRequest, Converted, Error, Format, Output, PdfEngine, convert, output_paths,
 };
@@ -54,12 +53,7 @@ fn install_typst_profile(home: &Home) {
     let mut profile = default_profile();
     profile.id = "typst-profile".into();
     profile.options.pdf_engine = Some(PdfEngine::Typst);
-    home.store()
-        .save(&ProfilePackage {
-            profile,
-            template: template(),
-        })
-        .unwrap();
+    home.store().save(&common::package(profile)).unwrap();
 }
 
 #[test]
@@ -295,7 +289,14 @@ fn a_result_without_a_pdf_has_no_pdf_fields() {
         .collect();
     assert_eq!(
         keys,
-        ["images", "input_updated", "output", "profile", "review"]
+        [
+            "images",
+            "input_updated",
+            "lang",
+            "output",
+            "profile",
+            "review"
+        ]
     );
     assert_eq!(out.value.profile, CORP);
 }

@@ -6,8 +6,8 @@ mod common;
 
 use std::fs;
 
-use common::{CORP, Home, default_profile, libreoffice_available, plain_docx, template};
-use formwork_core::{Profile, ProfilePackage};
+use common::{CORP, Home, default_profile, installed, libreoffice_available, plain_docx, template};
+use formwork_core::{FamilyPackage, Profile};
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context};
@@ -406,14 +406,11 @@ fn a_default_profile_that_is_gone_falls_back_to_default() {
 #[test]
 fn an_imported_profile_is_listed() {
     let app = TestApp::new();
-    let package = ProfilePackage {
-        profile: Profile {
-            id: "acme".into(),
-            name: "ACME report".into(),
-            ..default_profile()
-        },
-        template: template(),
-    };
+    let package = common::package(Profile {
+        id: "acme".into(),
+        name: "ACME report".into(),
+        ..default_profile()
+    });
     let file = app.home.write(
         "acme.formwork-profile",
         package.to_bytes().expect("package"),
@@ -564,8 +561,8 @@ fn a_profile_from_a_template_is_inspected_edited_and_installed() {
     assert_eq!(saved["warnings"], json!([]));
     let saved = &saved["value"];
     assert_eq!(saved["name"], "company");
-    assert_eq!(saved["template"], "template.dotx");
-    let stored = app.home.store().load("company").expect("installed").profile;
+    assert_eq!(saved["template"], "templates/und.dotx");
+    let stored = installed(&app.home.store(), "company").profile;
     let keys: Vec<_> = stored.fields.keys().map(String::as_str).collect();
     assert_eq!(keys.last(), Some(&"owner"));
     assert!(stored.fields["owner"].required);
@@ -582,7 +579,7 @@ fn a_profile_from_a_template_is_inspected_edited_and_installed() {
 #[test]
 fn an_edited_profile_keeps_its_template_and_the_order_of_its_fields() {
     let app = TestApp::new();
-    let before = app.home.store().load(CORP).expect("corp");
+    let before = installed(&app.home.store(), CORP);
     let mut profile = listed(&app, CORP);
     profile["name"] = json!("Renamed");
     profile["output_name"] = json!("{title}");
@@ -591,7 +588,7 @@ fn an_edited_profile_keeps_its_template_and_the_order_of_its_fields() {
     app.invoke("update_profile", json!({ "profile": profile }))
         .expect("update");
 
-    let after = app.home.store().load(CORP).expect("corp");
+    let after = installed(&app.home.store(), CORP);
     assert_eq!(after.template, before.template);
     assert_eq!(after.profile.template, before.profile.template);
     assert_eq!(after.profile.name, "Renamed");
@@ -604,23 +601,20 @@ fn an_edited_profile_keeps_its_template_and_the_order_of_its_fields() {
         .invoke("update_profile", json!({ "profile": profile }))
         .expect_err("bad target");
     assert!(message(&error).contains("unknown kind"));
-    assert_eq!(
-        app.home.store().load(CORP).expect("corp").profile.name,
-        "Renamed"
-    );
+    assert_eq!(installed(&app.home.store(), CORP).profile.name, "Renamed");
 }
 
 #[test]
 fn replacing_the_template_keeps_the_mapping() {
     let app = TestApp::new();
-    let before = app.home.store().load(CORP).expect("corp").profile;
+    let before = installed(&app.home.store(), CORP).profile;
     let file = app.home.write("new.dotx", plain_docx());
     let replaced = app
         .invoke("replace_template", json!({ "id": CORP, "file": file }))
         .expect("replace");
-    assert_eq!(replaced["value"]["template"], "template.dotx");
+    assert_eq!(replaced["value"]["template"], "templates/en.dotx");
 
-    let after = app.home.store().load(CORP).expect("corp");
+    let after = installed(&app.home.store(), CORP);
     assert_eq!(after.template, fs::read(&file).expect("file"));
     assert_eq!(
         Profile {
@@ -633,7 +627,7 @@ fn replacing_the_template_keeps_the_mapping() {
     let junk = app.home.write("junk.docx", "not a zip");
     app.invoke("replace_template", json!({ "id": CORP, "file": junk }))
         .expect_err("not a Word file");
-    let kept = app.home.store().load(CORP).expect("corp").template;
+    let kept = installed(&app.home.store(), CORP).template;
     assert_eq!(kept, fs::read(&file).expect("file"));
 }
 
@@ -661,17 +655,14 @@ fn profiles_and_templates_are_exported_until_the_file_exists() {
     }
     let package = fs::read(app.home.work().join("corp.formwork-profile")).expect("package");
     assert_eq!(
-        ProfilePackage::from_bytes(&package)
+        FamilyPackage::from_bytes(&package)
             .expect("package")
-            .profile
+            .family
             .id,
         CORP
     );
     let template = fs::read(app.home.work().join("corp.docx")).expect("template");
-    assert_eq!(
-        template,
-        app.home.store().load(CORP).expect("corp").template
-    );
+    assert_eq!(template, installed(&app.home.store(), CORP).template);
 }
 
 #[test]

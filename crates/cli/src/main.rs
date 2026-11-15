@@ -10,8 +10,8 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Converted, Error, Format, Location, Output, PdfEngine, Profile,
-    Warning, profile_store,
+    BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderMode, Format, Location,
+    OnConflict, Output, PdfEngine, ProfileFamily, ProfileFilter, Warning, profile_store,
 };
 use serde::Serialize;
 
@@ -72,6 +72,10 @@ struct ConvertArgs {
     /// Profile id. Default: the document's profile, else `default`.
     #[arg(long)]
     profile: Option<String>,
+    /// Language of the profile variant, e.g. fr or fr-FR. Default: the document's
+    /// language, else the profile's default language.
+    #[arg(long)]
+    lang: Option<String>,
     /// Field value that wins over the front matter.
     #[arg(long = "set", value_name = "KEY=VALUE", value_parser = key_value)]
     values: Vec<(String, String)>,
@@ -122,9 +126,19 @@ enum VersionCommand {
 
 #[derive(Subcommand)]
 enum ProfileCommand {
-    /// List the installed profiles.
-    List,
-    /// Print a profile's profile.yaml.
+    /// List the installed profiles: id, name, organization, kind and languages.
+    List {
+        /// Only the profiles of this organization.
+        #[arg(long)]
+        organization: Option<String>,
+        /// Only the profiles of this kind of document.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Only the profiles with a variant in this language.
+        #[arg(long)]
+        lang: Option<String>,
+    },
+    /// Print a profile: the family and its variants, as in profile.yaml.
     Show {
         /// Profile id.
         id: String,
@@ -140,9 +154,27 @@ enum ProfileCommand {
         /// Display name. Default: the template file name.
         #[arg(long)]
         name: Option<String>,
+        /// Organization the profile belongs to.
+        #[arg(long)]
+        organization: Option<String>,
+        /// Kind of document, e.g. Report.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Language of the template, e.g. fr. Default: the template's proofing language.
+        #[arg(long)]
+        lang: Option<String>,
         /// Replace an installed profile with the same id.
         #[arg(long)]
         force: bool,
+    },
+    /// Print the profile folder in use, or change it.
+    Dir {
+        /// Use this folder from now on, as it is; it is created when missing.
+        #[arg(long, value_name = "PATH", conflicts_with = "reset")]
+        set: Option<PathBuf>,
+        /// Go back to the default folder.
+        #[arg(long)]
+        reset: bool,
     },
     /// Install a .formwork-profile file.
     Import {
@@ -230,24 +262,52 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             report(json, version, |v| format!("{v}\n"))
         }
         Command::Profile { command } => match command {
-            ProfileCommand::List => report(json, store.list()?, |profiles| {
-                profiles
-                    .iter()
-                    .map(|p| format!("{}\t{}\n", p.id, p.name))
-                    .collect()
-            }),
-            ProfileCommand::Show { id } => report(json, plain(store.load(&id)?.profile), yaml),
+            ProfileCommand::List {
+                organization,
+                kind,
+                lang,
+            } => {
+                let filter = ProfileFilter {
+                    organization,
+                    kind,
+                    lang,
+                };
+                let listed = formwork_ops::list_profiles(&store, &filter)?;
+                report(json, listed, |families| families.iter().map(row).collect())
+            }
+            ProfileCommand::Show { id } => report(json, plain(store.load(&id)?.family), yaml),
             ProfileCommand::New {
                 from,
                 id,
                 name,
+                organization,
+                kind,
+                lang,
                 force,
             } => {
                 let stem = file_stem(&from);
                 let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
                 let name = formwork_ops::profile_name(&id, name, &stem);
-                let created = formwork_ops::new_profile(&store, &from, &id, &name, force)?;
+                let info = FamilyInfo {
+                    organization,
+                    kind,
+                    lang,
+                };
+                let created = formwork_ops::new_profile(&store, &from, &id, &name, &info, force)?;
                 report(json, created, |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Dir { set, reset } => {
+                if set.is_some() || reset {
+                    formwork_ops::set_profiles_dir(
+                        &formwork_ops::formwork_home(),
+                        set.as_deref(),
+                        FolderMode::UseAsIs,
+                        OnConflict::Ask,
+                    )?;
+                }
+                report(json, plain(store.dir()?), |dir| {
+                    format!("{}\n", dir.display())
+                })
             }
             ProfileCommand::Remove { id } => {
                 formwork_ops::remove_profile(&store, &id)?;
@@ -284,6 +344,7 @@ impl ConvertArgs {
                 })
                 .collect(),
             profile: self.profile,
+            lang: self.lang,
             pdf_engine: self.pdf_engine.map(|engine| match engine {
                 Engine::Auto => PdfEngine::Auto,
                 Engine::Word => PdfEngine::Word,
@@ -372,9 +433,24 @@ fn written(converted: &Converted) -> String {
         .collect()
 }
 
-/// A profile as `profile.yaml`.
-fn yaml(profile: &Profile) -> String {
+/// A profile, or a profile family, as YAML.
+fn yaml(profile: &impl Serialize) -> String {
     serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
+}
+
+/// One line of `profile list`: id, name, organization, kind and languages, tab separated,
+/// with `-` for a missing organization or kind.
+fn row(family: &ProfileFamily) -> String {
+    let or_dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".into());
+    let languages: Vec<&str> = family.variants.keys().map(String::as_str).collect();
+    format!(
+        "{}\t{}\t{}\t{}\t{}\n",
+        family.id,
+        family.name,
+        or_dash(&family.organization),
+        or_dash(&family.kind),
+        languages.join(",")
+    )
 }
 
 fn file_stem(path: &Path) -> String {
