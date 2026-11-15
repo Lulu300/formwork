@@ -380,6 +380,10 @@ fn english_texts_are_unchanged() {
             r#"output name pattern "{title}-V{version}" needs `version`, which has no value; the output is named after the input"#,
         ),
         (
+            prf_02_empty_name(r#""{title}""#),
+            r#"output name pattern "{title}" gives an empty file name once cleaned; the output is named after the input"#,
+        ),
+        (
             prf_03_missing_lang("corp", "de", "fr"),
             "profile corp has no de variant; its fr variant is used",
         ),

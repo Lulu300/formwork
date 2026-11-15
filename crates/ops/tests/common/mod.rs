@@ -174,6 +174,20 @@ pub fn rewrite_parts(bytes: Vec<u8>, edit: impl Fn(&str, String) -> Option<Strin
     out.finish().expect("zip finish").into_inner()
 }
 
+/// A copy of the DOCX `bytes` with one more part.
+pub fn with_part(bytes: Vec<u8>, name: &str, data: &str) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("DOCX");
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        out.raw_copy_file(archive.by_index(index).expect("entry"))
+            .expect("copy entry");
+    }
+    out.start_file(name, zip::write::SimpleFileOptions::default())
+        .expect("zip entry");
+    std::io::Write::write_all(&mut out, data.as_bytes()).expect("zip write");
+    out.finish().expect("zip finish").into_inner()
+}
+
 /// [`template`] without its styles part, as a hand-made file would be (TPL-15).
 pub fn template_without_styles() -> Vec<u8> {
     rewrite_parts(template(), |name, data| {

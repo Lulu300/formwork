@@ -3,13 +3,14 @@
 
 use std::io::{Cursor, Read};
 use std::path::Path;
-use std::sync::LazyLock;
 
 use formwork_core::family::{UNDETERMINED, template_lang};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::{Error, metadata::EmbeddedMetadata};
 use indexmap::IndexMap;
-use regex::Regex;
+use quick_xml::Reader;
+use quick_xml::escape::unescape;
+use quick_xml::events::Event;
 use serde::Serialize;
 use whatlang::{Detector, Lang};
 use zip::ZipArchive;
@@ -146,38 +147,36 @@ impl Document {
     fn plain(docx: &[u8]) -> Result<Document, Error> {
         let mut zip = ZipArchive::new(Cursor::new(docx))
             .map_err(|e| Error::Docx(format!("not a zip file: {e}")))?;
-        static PROPERTY: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"<dc:(title|creator)>([^<]*)</dc:").expect("valid regex"));
-        let core = part(&mut zip, "docProps/core.xml");
-        let property = |name: &str| {
-            PROPERTY
-                .captures_iter(&core)
-                .find(|caps| &caps[1] == name)
-                .map(|caps| unescape(&caps[2]))
-                .filter(|text| !text.trim().is_empty())
+        let core = part(&mut zip, CORE_PART)?;
+        let property = |element: &[u8]| -> Result<Option<String>, Error> {
+            let text = element_text(CORE_PART, &core, element, None)?;
+            Ok(Some(text).filter(|text| !text.trim().is_empty()))
         };
         let front_matter = FrontMatter {
-            title: property("title"),
-            author: property("creator").into_iter().collect(),
+            title: property(b"dc:title")?,
+            author: property(b"dc:creator")?.into_iter().collect(),
             ..FrontMatter::default()
         };
         let proofing = Some(template_lang(docx)).filter(|lang| lang != UNDETERMINED);
+        let document = part(&mut zip, DOCUMENT_PART)?;
         Ok(Document {
             front_matter,
             profile: None,
             variant: None,
             proofing,
-            text: paragraph_text(&part(&mut zip, "word/document.xml")),
+            text: element_text(DOCUMENT_PART, &document, b"w:t", Some(b"w:p"))?,
         })
     }
 
-    /// The language of the document, from the most reliable source that gives one.
+    /// The language of the document, from the most reliable source that gives one. The
+    /// variant a DOCX records comes before its embedded front matter `lang`, which only
+    /// serves files written by 2.0.0 (SPEC §6.1); a Markdown file records no variant.
     fn language(&self) -> Option<DetectedLanguage> {
         let found = |lang: &Option<String>, source| {
             lang.clone().map(|lang| DetectedLanguage { lang, source })
         };
-        found(&self.front_matter.lang, LanguageSource::FrontMatter)
-            .or_else(|| found(&self.variant, LanguageSource::Variant))
+        found(&self.variant, LanguageSource::Variant)
+            .or_else(|| found(&self.front_matter.lang, LanguageSource::FrontMatter))
             .or_else(|| found(&self.proofing, LanguageSource::Proofing))
             .or_else(|| {
                 guess_language(&self.text).map(|lang| DetectedLanguage {
@@ -215,37 +214,49 @@ fn guess_language(text: &str) -> Option<&'static str> {
         .map(|(_, code)| *code)
 }
 
-/// The text of a zip part, empty when it is missing.
-fn part(zip: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> String {
+/// The core properties part of a DOCX: title, author…
+const CORE_PART: &str = "docProps/core.xml";
+/// The main document part of a DOCX.
+const DOCUMENT_PART: &str = "word/document.xml";
+
+/// The text of a zip part, empty when the package has no such part.
+fn part(zip: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<String, Error> {
     let mut text = String::new();
     if let Ok(mut entry) = zip.by_name(name) {
-        // A part that is not UTF-8 reads as empty: it only feeds a summary.
-        let _ = entry.read_to_string(&mut text);
+        entry
+            .read_to_string(&mut text)
+            .map_err(|e| Error::Docx(format!("{name}: {e}")))?;
     }
-    text
+    Ok(text)
 }
 
-/// The text of the `<w:t>` runs of a WordprocessingML part, one line per paragraph.
-fn paragraph_text(xml: &str) -> String {
-    static RUN_OR_END: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>|</w:p>").expect("valid regex")
-    });
-    RUN_OR_END
-        .captures_iter(xml)
-        .map(|caps| {
-            caps.get(1)
-                .map_or_else(|| "\n".to_owned(), |run| unescape(run.as_str()))
-        })
-        .collect()
-}
-
-/// Replaces the five predefined XML entities.
-fn unescape(text: &str) -> String {
-    text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
+/// The text inside every `element` of the XML part `name`, its entities and character
+/// references decoded, with a line break after each `line_end` element.
+fn element_text(
+    name: &str,
+    xml: &str,
+    element: &[u8],
+    line_end: Option<&[u8]>,
+) -> Result<String, Error> {
+    let bad = |e: &dyn std::fmt::Display| Error::Docx(format!("{name}: {e}"));
+    let mut reader = Reader::from_str(xml);
+    let mut text = String::new();
+    let mut inside = 0usize;
+    loop {
+        match reader.read_event().map_err(|e| bad(&e))? {
+            Event::Start(e) if e.name().as_ref() == element => inside += 1,
+            Event::End(e) if e.name().as_ref() == element => inside = inside.saturating_sub(1),
+            Event::End(e) if Some(e.name().as_ref()) == line_end => text.push('\n'),
+            Event::Text(t) if inside > 0 => text.push_str(&t.decode().map_err(|e| bad(&e))?),
+            Event::CData(t) if inside > 0 => text.push_str(&t.decode().map_err(|e| bad(&e))?),
+            Event::GeneralRef(r) if inside > 0 => {
+                let entity = format!("&{};", r.decode().map_err(|e| bad(&e))?);
+                text.push_str(&unescape(&entity).map_err(|e| bad(&e))?);
+            }
+            Event::Eof => return Ok(text),
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -276,8 +287,10 @@ mod tests {
     }
 
     #[test]
-    fn paragraph_text_reads_runs_and_entities() {
-        let xml = r#"<w:p><w:r><w:t>A &amp; B</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> c</w:t></w:r></w:p><w:p><w:r><w:t>D</w:t></w:r></w:p>"#;
-        assert_eq!(paragraph_text(xml), "A & B c\nD\n");
+    fn element_text_decodes_entities_and_character_references() {
+        let xml = r#"<w:p><w:r><w:t>A &amp; B&#233;&#x2019;</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> c</w:t></w:r></w:p><w:p><w:r><w:t>D</w:t></w:r></w:p>"#;
+        let text = element_text("x.xml", xml, b"w:t", Some(b"w:p")).unwrap();
+        assert_eq!(text, "A & Bé\u{2019} c\nD\n");
+        assert!(element_text("x.xml", "<a><b></a>", b"b", None).is_err());
     }
 }

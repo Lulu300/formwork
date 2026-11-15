@@ -1592,6 +1592,7 @@ dependencies = [
  "formwork-docx",
  "formwork-pdf",
  "indexmap 2.14.2",
+ "quick-xml",
  "regex",
  "same-file",
  "serde",

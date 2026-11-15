@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::FrontMatter;
+use formwork_core::message::{self, Text};
 use formwork_core::slug::without_accents;
-use formwork_core::{Profile, Warning, message};
+use formwork_core::{Profile, Warning};
 use indexmap::IndexMap;
 
 /// The name, without extension, that a Markdown document with these field `values` gets
@@ -13,8 +14,8 @@ use indexmap::IndexMap;
 /// `clean_file_names` off: what the app shows as a live example (D16).
 ///
 /// `values` are keyed like explicit values: a profile field key, or any front matter key.
-/// `None` when the profile has no pattern, or a key of the pattern has no value: the
-/// output is then named after the input file.
+/// `None` when the profile has no pattern, a key of the pattern has no value, or the name
+/// comes out empty: the output is then named after the input file.
 pub fn output_name_preview(profile: &Profile, values: &IndexMap<String, String>) -> Option<String> {
     let mut front_matter = FrontMatter::default();
     let explicit: Vec<(String, String)> = values.clone().into_iter().collect();
@@ -23,10 +24,10 @@ pub fn output_name_preview(profile: &Profile, values: &IndexMap<String, String>)
 }
 
 /// The DOCX file name, without extension: the profile `output_name` pattern with each
-/// `{key}` filled from the front matter, else the input name. A pattern key without a
-/// value falls back to the input name with a PRF-02 warning. A name built from the
+/// `{key}` filled from the front matter, else the input name. A name built from the
 /// pattern is cleaned unless `clean_file_names` is off ([`clean_file_name`]); the input
-/// name is never changed.
+/// name is never changed. A pattern key without a value, or a name that comes out empty,
+/// falls back to the input name with a PRF-02 warning.
 pub(crate) fn docx_name(
     profile: &Profile,
     front_matter: &FrontMatter,
@@ -40,23 +41,20 @@ pub(crate) fn docx_name(
     match pattern_name(profile, front_matter) {
         Ok(Some(name)) => name,
         Ok(None) => input_name,
-        Err(key) => {
-            let pattern = profile.output_name.as_deref().unwrap_or_default();
-            warnings.push(Warning::new(message::prf_02_missing_key(
-                format!("{pattern:?}"),
-                key,
-            )));
+        Err(text) => {
+            warnings.push(Warning::new(text));
             input_name
         }
     }
 }
 
-/// The name the profile pattern gives the document: `Ok(None)` without a pattern or when
-/// the name comes out empty, `Err(key)` for a pattern key without a value.
-fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<String>, String> {
+/// The name the profile pattern gives the document: `Ok(None)` without a pattern, else
+/// the PRF-02 message when a pattern key has no value or the name comes out empty.
+fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<String>, Text> {
     let Some(pattern) = &profile.output_name else {
         return Ok(None);
     };
+    let quoted = format!("{pattern:?}");
     let mut name = String::new();
     let mut rest = pattern.as_str();
     while let Some((before, after)) = rest.split_once('{') {
@@ -65,7 +63,7 @@ fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<
         };
         let value = front_matter
             .text(key, profile)
-            .ok_or_else(|| key.to_owned())?;
+            .ok_or_else(|| message::prf_02_missing_key(&quoted, key))?;
         name.push_str(before);
         name.push_str(&value);
         rest = after;
@@ -77,7 +75,10 @@ fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<
     } else {
         clean_file_name(&name)
     };
-    Ok(Some(name).filter(|name| !name.is_empty()))
+    if name.is_empty() {
+        return Err(message::prf_02_empty_name(&quoted));
+    }
+    Ok(Some(name))
 }
 
 /// A clean file name (D16): accents removed, spaces (runs of them) become `_`, and only

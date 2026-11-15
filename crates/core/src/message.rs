@@ -453,6 +453,10 @@ catalog! {
         en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
         fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
     }
+    prf_02_empty_name(pattern) "PRF-02.empty-name" {
+        en: "output name pattern {pattern} gives an empty file name once cleaned; the output is named after the input",
+        fr: "Le nom de sortie {pattern} donne un nom de fichier vide une fois nettoyé ; la sortie prend le nom du fichier d’entrée",
+    }
     prf_03_missing_lang(id, lang, default) "PRF-03.missing-lang" {
         en: "profile {id} has no {lang} variant; its {default} variant is used",
         fr: "Le profil {id} n’a pas de variante {lang} ; sa variante {default} est utilisée",

@@ -396,3 +396,63 @@ fn the_language_is_written_else_recorded_else_guessed_from_long_enough_text() {
         ("de", LanguageSource::Proofing)
     );
 }
+
+#[test]
+fn a_docx_reports_the_variant_it_was_made_with_before_its_front_matter_lang() {
+    let home = Home::new();
+    let mut profile = common::corp_profile();
+    profile.id = "solo".into();
+    let package = FamilyPackage::single(profile, "fr".into(), template());
+    home.store().save(&package).unwrap();
+    let input = home.write(
+        "ja.md",
+        "---\ntitle: T\nversion: \"1.0\"\nprofile: solo\nlang: ja\n---\nBody\n",
+    );
+    let docx = convert(&home.store(), &request(&input))
+        .unwrap()
+        .value
+        .output;
+    let lang = detect_language(&docx).unwrap().unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("fr", LanguageSource::Variant)
+    );
+}
+
+#[test]
+fn prf_02_a_clean_name_that_comes_out_empty_names_the_output_after_the_input() {
+    let home = Home::new();
+    let mut profile = common::corp_profile();
+    profile.id = "titled".into();
+    profile.output_name = Some("{title}".into());
+    home.store()
+        .save(&common::package(profile.clone()))
+        .unwrap();
+    let input = home.write(
+        "notes.md",
+        "---\ntitle: \"« ? » !\"\nprofile: titled\n---\nBody\n",
+    );
+    let out = convert(&home.store(), &request(&input)).unwrap();
+    assert_eq!(out.value.output, home.work().join("notes.docx"));
+    let warning = out
+        .warnings
+        .iter()
+        .find(|w| w.id == "PRF-02")
+        .expect("PRF-02");
+    assert_eq!(warning.text.key(), "PRF-02.empty-name");
+    let values = IndexMap::from([("title".to_string(), "« ? » !".to_string())]);
+    assert_eq!(output_name_preview(&profile, &values), None);
+}
+
+#[test]
+fn a_plain_docx_gives_the_title_and_author_of_its_core_properties() {
+    let home = Home::new();
+    let core = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Rapport &amp; annexe d&#8217;&#233;t&#xE9;</dc:title><dc:creator>Jean Dupont</dc:creator></cp:coreProperties>"#;
+    let docx = common::with_part(docx_with_text(&["Plain text."]), "docProps/core.xml", core);
+    let summary = document_summary(&home.write("plain.docx", docx)).unwrap();
+    let title = "Rapport & annexe d\u{2019}été";
+    assert_eq!(summary.title.as_deref(), Some(title));
+    assert_eq!(summary.author, ["Jean Dupont"]);
+    assert_eq!(summary.fields["title"], title);
+    assert_eq!(summary.profile, None);
+}
