@@ -1,0 +1,441 @@
+//! Profile commands: what the Profiles tab and the profile data layer of the window call
+//! (SPEC §14). Each one forwards to `formwork-ops` and returns its warnings in the UI
+//! language.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use formwork_core::profile::Field;
+use formwork_ops::{
+    BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile, Mapping, Output, PdfEngine,
+    Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, TemplateReport, Typography,
+};
+use indexmap::IndexMap;
+use tauri::State;
+
+use crate::commands::{CommandError, OpenablePaths, UiLanguage};
+
+/// The Formwork folder: previews and template copies live in its `cache/` folder.
+#[derive(Debug, Clone)]
+pub struct FormworkHome(pub PathBuf);
+
+/// The fields of a variant, by key, in mapping order.
+type Fields = IndexMap<String, Field>;
+
+/// The installed profile families and the built-in `default`, sorted by id, with the
+/// PRF-01 warnings of the files that cannot be read.
+#[tauri::command(async)]
+pub fn list_profiles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+) -> Result<Output<Vec<ProfileFamily>>, CommandError> {
+    ui.output(store.list())
+}
+
+/// Whether a profile file is installed; the built-in `default` alone is not.
+#[tauri::command(async)]
+pub fn is_installed(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+) -> Result<bool, CommandError> {
+    ui.value(store.is_installed(&id))
+}
+
+/// A readable id or field key for a label (SPEC §10), e.g. from a profile name.
+#[tauri::command]
+pub fn slug(text: String) -> String {
+    formwork_ops::slug(&text)
+}
+
+/// Detects the fields, version table and body start of a template; the proposed profile
+/// has an empty id, name and template. The window may then open the file in Word.
+#[tauri::command(async)]
+pub fn inspect_template(
+    ui: State<'_, UiLanguage>,
+    openable: State<'_, OpenablePaths>,
+    file: PathBuf,
+) -> Result<Output<Profile>, CommandError> {
+    let inspected = ui.output(formwork_ops::inspect_template(&file))?;
+    openable.allow(file);
+    Ok(inspected)
+}
+
+/// The language a variant made from a template file gets, e.g. `fr`; `und` when the
+/// template states none.
+#[tauri::command(async)]
+pub fn template_language(ui: State<'_, UiLanguage>, file: PathBuf) -> Result<String, CommandError> {
+    ui.value(formwork_ops::template_language(&file))
+}
+
+/// The places of a template file that a field can target, each with the keys of `fields`
+/// that write there: for a profile not installed yet.
+#[tauri::command(async)]
+pub fn template_places(
+    ui: State<'_, UiLanguage>,
+    file: PathBuf,
+    fields: Fields,
+) -> Result<Vec<ProfilePlace>, CommandError> {
+    let places = ui.value(formwork_ops::template_places(&file))?;
+    Ok(used_by(
+        places
+            .into_iter()
+            .map(|place| ProfilePlace {
+                place,
+                used_by: Vec::new(),
+            })
+            .collect(),
+        &fields,
+    ))
+}
+
+/// The places of the template of a variant of an installed profile, each with the keys
+/// of `fields`, the fields being edited, that write there.
+#[tauri::command(async)]
+pub fn profile_places(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    fields: Fields,
+) -> Result<Vec<ProfilePlace>, CommandError> {
+    let places = ui.value(formwork_ops::profile_places(&store, &id, Some(&lang)))?;
+    Ok(used_by(places, &fields))
+}
+
+/// The fields each variant's template suggests that no field uses yet, by language.
+#[tauri::command(async)]
+pub fn profile_suggestions(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+) -> Result<IndexMap<String, Fields>, CommandError> {
+    ui.value(formwork_ops::profile_suggestions(&store, &id))
+}
+
+/// Installs a copy of the built-in `default` under a new id. An empty name is the id, or
+/// `Default` for the built-in id. An installed profile with the same id is replaced only
+/// with `force`.
+#[tauri::command(async)]
+pub fn new_blank_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    name: Option<String>,
+    force: Option<bool>,
+) -> Result<ProfileFamily, CommandError> {
+    let name = formwork_ops::profile_name(&id, name.filter(|n| !n.trim().is_empty()), &id);
+    ui.value(formwork_ops::new_blank_profile(
+        &store,
+        &id,
+        &name,
+        force.unwrap_or(false),
+    ))
+}
+
+/// Installs a new profile: the variant edited after `inspect_template`, with the template
+/// file it inspected, and the family data of `info` (its language detected from the
+/// template when unset). An installed profile with the same id is replaced only with
+/// `force`. Returns the saved family and the warnings of installing the template.
+#[tauri::command(async)]
+pub fn save_new_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    profile: serde_json::Value,
+    file: PathBuf,
+    info: Option<FamilyInfo>,
+    force: Option<bool>,
+) -> Result<Output<ProfileFamily>, CommandError> {
+    let mut profile: Profile = ui.value(parsed(profile))?;
+    if profile.name.trim().is_empty() {
+        profile.name = formwork_ops::profile_name(&profile.id, None, &profile.id);
+    }
+    ui.output(formwork_ops::save_profile(
+        &store,
+        &file,
+        profile,
+        &info.unwrap_or_default(),
+        force.unwrap_or(false),
+    ))
+}
+
+/// Saves an edited installed family: its data and the settings of each of its variants,
+/// which keep their templates. An empty name becomes the id (`Default` for the built-in
+/// id). Returns the saved family with the PRF-05 warnings of previews that cannot be read.
+#[tauri::command(async)]
+pub fn save_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    family: serde_json::Value,
+) -> Result<Output<ProfileFamily>, CommandError> {
+    let mut family: ProfileFamily = ui.value(parsed(family))?;
+    if family.name.trim().is_empty() {
+        family.name = formwork_ops::profile_name(&family.id, None, &family.id);
+    }
+    let id = family.id.clone();
+    ui.output(formwork_ops::save_mapping(
+        &store,
+        &id,
+        Mapping::Family(family),
+        None,
+    ))
+}
+
+/// Adds the language `lang` to an installed profile: a copy of the variant `copy_from`
+/// (else the default one), with the template `template` when given.
+#[tauri::command(async)]
+pub fn add_variant(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    copy_from: Option<String>,
+    template: Option<PathBuf>,
+) -> Result<Output<ProfileFamily>, CommandError> {
+    ui.output(formwork_ops::add_variant(
+        &store,
+        &id,
+        &lang,
+        copy_from.as_deref(),
+        template.as_deref(),
+    ))
+}
+
+/// Removes a language from an installed profile; the last one cannot be removed.
+#[tauri::command(async)]
+pub fn remove_variant(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<Output<ProfileFamily>, CommandError> {
+    ui.output(formwork_ops::remove_variant(&store, &id, &lang))
+}
+
+/// Gives a variant of an installed profile the template `file` and reports the fields
+/// found, lost and new; with `dry_run`, only reports.
+#[tauri::command(async)]
+pub fn replace_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    file: PathBuf,
+    dry_run: Option<bool>,
+) -> Result<Output<TemplateReport>, CommandError> {
+    ui.output(formwork_ops::replace_template(
+        &store,
+        &id,
+        Some(&lang),
+        &file,
+        dry_run.unwrap_or(false),
+    ))
+}
+
+/// Writes an installed profile to a `.formwork-profile` file. An existing file is replaced
+/// only with `force`. The warnings name the previews left out (PRF-05).
+#[tauri::command(async)]
+pub fn export_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    out: PathBuf,
+    force: Option<bool>,
+) -> Result<Output<()>, CommandError> {
+    ui.output(formwork_ops::export_profile(
+        &store,
+        &id,
+        &out,
+        force.unwrap_or(false),
+    ))
+}
+
+/// Writes a copy of a variant's template to `cache/templates/` in the Formwork folder, to
+/// open it in Word, and allows the window to open it. Returns its path; each call replaces
+/// the copy.
+#[tauri::command(async)]
+pub fn template_copy(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
+    openable: State<'_, OpenablePaths>,
+    id: String,
+    lang: String,
+) -> Result<PathBuf, CommandError> {
+    let package = ui.value(store.load(&id))?;
+    let extension = package
+        .family
+        .variants
+        .get(&lang)
+        .and_then(|variant| Path::new(&variant.template).extension())
+        .map_or_else(|| "docx".into(), |ext| ext.to_string_lossy().into_owned());
+    let out = home
+        .0
+        .join("cache")
+        .join("templates")
+        .join(format!("{id}-{lang}.{extension}"));
+    ui.value(formwork_ops::export_template(
+        &store,
+        &id,
+        Some(&lang),
+        &out,
+        true,
+    ))?;
+    openable.allow(out.clone());
+    Ok(out)
+}
+
+/// Deletes an installed profile; removing `default` brings back the built-in one.
+#[tauri::command(async)]
+pub fn remove_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+) -> Result<(), CommandError> {
+    ui.value(formwork_ops::remove_profile(&store, &id))
+}
+
+/// Installs a `.formwork-profile` file. An installed profile with the same id is replaced
+/// only with `force`. The warnings name the previews left out (PRF-05).
+#[tauri::command(async)]
+pub fn import_profile(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    file: PathBuf,
+    force: Option<bool>,
+) -> Result<Output<ProfileFamily>, CommandError> {
+    ui.output(formwork_ops::import_profile(
+        &store,
+        &file,
+        force.unwrap_or(false),
+    ))
+}
+
+/// The profiles of a `.formwork-profiles` bundle or a `.formwork-profile` file, each new
+/// or already installed, with both modification dates.
+#[tauri::command(async)]
+pub fn read_bundle(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    file: PathBuf,
+) -> Result<Vec<BundleEntry>, CommandError> {
+    ui.value(formwork_ops::read_bundle(&store, &file))
+}
+
+/// Installs the profiles of a bundle or a single package; an installed id follows its
+/// choice (replace, keep both, skip) and, without one, is left out.
+#[tauri::command(async)]
+pub fn import_profiles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    file: PathBuf,
+    choices: BTreeMap<String, ImportChoice>,
+) -> Result<Output<Vec<ImportedProfile>>, CommandError> {
+    ui.output(formwork_ops::import_profiles(&store, &file, &choices))
+}
+
+/// The preview images of a variant as files under the Formwork folder, which the window
+/// shows through the asset protocol; `None` when the variant has none.
+#[tauri::command(async)]
+pub fn profile_previews(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
+    id: String,
+    lang: String,
+) -> Result<Output<Option<Preview>>, CommandError> {
+    ui.output(formwork_ops::preview_files(
+        &store,
+        &home.0,
+        &id,
+        Some(&lang),
+    ))
+}
+
+/// Renders the preview images of a variant through Word or LibreOffice (`engine`, else the
+/// variant's, else auto), stores them in the profile and returns them as files. It takes
+/// seconds; a failure keeps the template and the earlier images.
+#[tauri::command(async)]
+pub fn render_preview(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
+    id: String,
+    lang: String,
+    engine: Option<PdfEngine>,
+) -> Result<Output<Preview>, CommandError> {
+    ui.output(formwork_ops::render_preview(
+        &store,
+        &home.0,
+        &id,
+        Some(&lang),
+        engine,
+    ))
+}
+
+/// The output file name, without extension, that the variant `lang` of the edited
+/// `family` gives a document with these field values, cleaned unless the variant turns
+/// clean names off; `None` when the family has no pattern or a key lacks a value.
+#[tauri::command(async)]
+pub fn output_name_preview(
+    ui: State<'_, UiLanguage>,
+    family: serde_json::Value,
+    lang: String,
+    values: IndexMap<String, String>,
+) -> Result<Option<String>, CommandError> {
+    let family: ProfileFamily = ui.value(parsed(family))?;
+    Ok(family
+        .profile(&lang)
+        .and_then(|profile| formwork_ops::output_name_preview(&profile, &values)))
+}
+
+/// An ISO date written with a date format in the language `lang`, e.g. to show what a
+/// format gives; FMT-07 when the format cannot be written in that language.
+#[tauri::command]
+pub fn date_example(
+    ui: State<'_, UiLanguage>,
+    date: String,
+    format: String,
+    lang: String,
+) -> Output<String> {
+    formwork_ops::format_date(&date, &format, Some(&lang)).in_language(ui.get())
+}
+
+/// `text` as the `typography` record of a variant in the language `lang` writes it.
+#[tauri::command(async)]
+pub fn typeset_sample(
+    ui: State<'_, UiLanguage>,
+    typography: Typography,
+    lang: String,
+    text: String,
+) -> Output<String> {
+    formwork_ops::typeset_sample(&typography, &lang, &text).in_language(ui.get())
+}
+
+/// The typography record that a variant in the language `lang` follows when it sets no
+/// rule: every rule at the language default.
+#[tauri::command]
+pub fn typography_defaults(lang: String) -> Typography {
+    formwork_ops::typography_defaults(&lang)
+}
+
+/// `places` with the keys of the `fields` that write to each one, in mapping order.
+fn used_by(places: Vec<ProfilePlace>, fields: &Fields) -> Vec<ProfilePlace> {
+    places
+        .into_iter()
+        .map(|ProfilePlace { place, .. }| {
+            let used_by = fields
+                .iter()
+                .filter(|(_, field)| field.target.as_ref().is_some_and(|t| place.is_target_of(t)))
+                .map(|(key, _)| key.clone())
+                .collect();
+            ProfilePlace { place, used_by }
+        })
+        .collect()
+}
+
+/// A profile or family sent by the window, parsed here so a bad target is an ops error in
+/// the UI language.
+fn parsed<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
+    serde_json::from_value(value).map_err(|e| Error::Profile(e.to_string()))
+}
