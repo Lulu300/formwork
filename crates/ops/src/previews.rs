@@ -2,6 +2,7 @@
 //! Word or LibreOffice, kept as images of its first pages in the profile package, and
 //! copied to a cache folder from which the app shows them.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -228,7 +229,8 @@ pub fn export_previews(
 /// Every enabled field has a value: today for a date, the default or first option for a
 /// choice, the first version of the field's format for the version (with one history
 /// entry, so the version table shows), else the field label, else a readable form of
-/// its key in the variant's language. The body is short, with two heading levels, so the
+/// its key in the variant's language. Fields that read one source key share its value,
+/// which the first of them gives. The body is short, with two heading levels, so the
 /// table of contents shows.
 pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String, Error> {
     let words = Words::of(lang);
@@ -238,11 +240,15 @@ pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Res
         ..FrontMatter::default()
     };
     let mut version_format = None;
+    let mut sources = HashSet::new();
     for (key, field) in &profile.fields {
         if field.disabled || field.target.is_none() {
             continue;
         }
         let source = field.source.as_deref().unwrap_or(key);
+        if !sources.insert(source) {
+            continue;
+        }
         if source == "version" {
             version_format = field.format.clone();
             continue;
@@ -613,6 +619,17 @@ mod tests {
                 .any(|(key, value)| key == "access" && format!("{value:?}").contains("Limitée"))
         );
         assert_eq!(fm.version.as_deref(), Some("1.0"));
+    }
+
+    #[test]
+    fn fields_sharing_a_source_take_the_value_of_the_first() {
+        // O2: a second field reading `title` does not overwrite its sample value.
+        let mut profile = profile();
+        let mut footer = field("text:TITRE");
+        footer.source = Some("title".into());
+        profile.fields.insert("footer_title".into(), footer);
+        let fm = front_matter(&sample_markdown(&profile, "fr", "2026-11-16").unwrap());
+        assert_eq!(fm.title.as_deref(), Some("Titre du document"));
     }
 
     #[test]
