@@ -259,7 +259,7 @@ pub fn profile_uses(entries: &[Entry]) -> Vec<ProfileUse> {
             count,
         })
         .collect();
-    uses.sort_by(|a, b| b.count.cmp(&a.count));
+    uses.sort_by_key(|used| std::cmp::Reverse(used.count));
     uses
 }
 
