@@ -9,6 +9,7 @@ import { SvelteMap } from "svelte/reactivity";
 import * as api from "./api";
 import { installOrAsk } from "./dialogs";
 import { t } from "./i18n/current.svelte";
+import { languageName } from "./profiles";
 import { appSettings } from "./settings.svelte";
 
 /** What the profile list holds. */
@@ -40,6 +41,9 @@ export async function reloadProfiles(): Promise<void> {
   profileList.notes = listed.warnings.map(warningLine);
   previews.clear();
 }
+
+/** The name of a language as a sentence in the UI language writes it, e.g. `allemand`. */
+export const languageInText = (lang: string) => languageName(lang, document.documentElement.lang || "en");
 
 /** The listed profile `id`, if any. */
 export function findProfile(id: string): api.ProfileFamily | undefined {

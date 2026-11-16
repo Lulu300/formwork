@@ -11,13 +11,13 @@
     VERSION_FORMATS,
     formatKind,
     fromLdml,
-    languageName,
     targetKind,
     uniqueKey,
   } from "$lib/profiles";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import TagInput from "$lib/ui/TagInput.svelte";
+  import { languageInText } from "$lib/profiles.svelte";
   import DateFormatDialog from "./DateFormatDialog.svelte";
   import PlacePicker from "./PlacePicker.svelte";
 
@@ -137,7 +137,7 @@
       <p class="hint">
         {kind === "version"
           ? t("fields.versionHint")
-          : t("fields.monthsHint", { language: languageName(lang) })}
+          : t("fields.monthsHint", { language: languageInText(lang) })}
       </p>
     {/if}
 

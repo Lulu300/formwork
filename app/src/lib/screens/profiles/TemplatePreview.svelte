@@ -111,7 +111,7 @@
     </div>
   {/if}
 
-  {#if editor.variant}
+  {#if editor.variant && (id !== null || editor.template)}
     <Button onclick={openInWord}>{t("editor.openInWord")}</Button>
   {/if}
 </aside>

@@ -10,6 +10,7 @@ import {
   importChoices,
   importCount,
   languageCounts,
+  languageName,
   newRow,
   patternKeys,
   targetName,
@@ -79,6 +80,12 @@ describe("the profile list", () => {
       { lang: "fr", count: 3 },
       { lang: "de", count: 1 },
     ]);
+  });
+
+  it("names languages in themselves for lists, and in the UI language for sentences", () => {
+    expect(languageName("de")).toBe("Deutsch");
+    expect(languageName("de", "fr")).toBe("allemand");
+    expect(languageName("und")).toBe("UND");
   });
 
   it("suggests the organizations and kinds already used, once each", () => {

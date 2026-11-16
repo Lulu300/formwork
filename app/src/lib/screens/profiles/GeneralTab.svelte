@@ -14,7 +14,7 @@
     patternKeys,
     usedValues,
   } from "$lib/profiles";
-  import { profileList, reloadProfiles, renderOf } from "$lib/profiles.svelte";
+  import { languageInText, profileList, reloadProfiles, renderOf } from "$lib/profiles.svelte";
   import { confirm } from "$lib/ui/alerts.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DropZone from "$lib/ui/DropZone.svelte";
@@ -134,11 +134,11 @@
       const others = editor.languages.filter((code) => code !== lang);
       const fallback = family.default_lang === lang ? others[0] : family.default_lang;
       const removing = await confirm({
-        title: t("language.removeTitle", { language: languageName(lang) }),
+        title: t("language.removeTitle", { language: languageInText(lang) }),
         message: t("language.removeText", {
           file: templateName(lang),
-          language: languageName(lang),
-          fallback: languageName(fallback ?? ""),
+          language: languageInText(lang),
+          fallback: languageInText(fallback ?? ""),
         }),
         confirmLabel: t("language.removeConfirm"),
       });

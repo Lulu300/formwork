@@ -4,6 +4,7 @@
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import { LANGUAGES, languageName } from "$lib/profiles";
+  import { languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
   import Select from "$lib/ui/Select.svelte";
@@ -36,7 +37,7 @@
   <p class="hint">
     {detected === "und" || !free.includes(detected)
       ? t("language.notDetected")
-      : t("language.detected", { language: languageName(detected) })}
+      : t("language.detected", { language: languageInText(detected) })}
   </p>
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>

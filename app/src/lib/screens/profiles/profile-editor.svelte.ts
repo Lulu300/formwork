@@ -283,7 +283,7 @@ export class ProfileEditor {
     const from = this.lang;
     const added = await api.addVariant(this.id, lang, from, template);
     this.warnings = added.warnings;
-    this.sync(added.value, { [lang]: (this.rows[from] ?? []).map(copyRow) });
+    this.sync(added.value, { [lang]: clone(this.rows[from] ?? []).map(copyRow) });
     const variant = this.family.variants[lang];
     const source = this.family.variants[from];
     if (variant && source) this.family.variants[lang] = { ...clone(source), template: variant.template };

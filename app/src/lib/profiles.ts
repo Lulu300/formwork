@@ -94,11 +94,19 @@ export function usedValues(profiles: api.ProfileFamily[], by: GroupBy): string[]
 /** The languages a profile can be added, with month and day names in Formwork (D9). */
 export const LANGUAGES = ["fr", "en", "de", "es", "it", "nl", "pt"];
 
-/** The name of a language in itself, e.g. `Deutsch` for `de`; the code when unknown. */
-export function languageName(lang: string): string {
+/**
+ * The name of a language, e.g. `Deutsch` for `de`: in itself and capitalized for a list of
+ * languages, or as a sentence of the language `within` writes it (`allemand` in French).
+ * The code when unknown.
+ */
+export function languageName(lang: string, within?: string): string {
+  // `und`, a template that states no language, has no name: Intl calls it "Root".
+  if (lang === "und") return lang.toUpperCase();
   try {
-    const name = new Intl.DisplayNames([lang], { type: "language" }).of(lang);
-    if (name && name !== lang) return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
+    const name = new Intl.DisplayNames([within ?? lang], { type: "language" }).of(lang);
+    if (name && name !== lang) {
+      return within ? name : name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
+    }
   } catch {
     // Not a language tag: shown as it is.
   }
