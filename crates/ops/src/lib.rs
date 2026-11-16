@@ -47,9 +47,9 @@ pub use previews::{
 };
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
-    export_template, import_profile, inspect_template, list_profiles, new_profile, profile_name,
-    read_mapping, remove_all_profiles, remove_profile, save_blank_profile, save_mapping,
-    save_profile, set_profiles_dir, template_language, update_profile,
+    export_template, inspect_template, list_profiles, new_profile, profile_name, read_mapping,
+    remove_all_profiles, remove_profile, save_blank_profile, save_mapping, save_profile,
+    set_profiles_dir, template_language,
 };
 pub use summary::{
     DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,

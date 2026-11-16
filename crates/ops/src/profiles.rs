@@ -182,28 +182,6 @@ pub fn save_blank_profile(
     store.save(&package)
 }
 
-/// Saves an edited variant of an installed profile: `lang`, else the default variant. The
-/// profile must keep its id; an unknown id fails with [`Error::ProfileNotFound`], a
-/// missing variant with [`Error::Profile`]. The family takes the profile's name and output
-/// name pattern; its other variants stay, and the variant keeps its template (a new one
-/// goes through [`crate::replace_template`]). The built-in `default` is installed by its
-/// first edit. Returns the saved variant, with the PRF-05 warnings of previews the save
-/// leaves out because they cannot be read.
-pub fn update_profile(
-    store: &ProfileStore,
-    profile: Profile,
-    lang: Option<&str>,
-) -> Result<Output<Profile>, Error> {
-    let mut package = store.load(&profile.id)?;
-    let key = variant_key(&package.family, lang)?;
-    let saved = set_variant(&mut package, &key, profile)?;
-    store.save(&package)?;
-    Ok(Output {
-        value: saved,
-        warnings: package.warnings,
-    })
-}
-
 /// Reads an edited `profile.yaml` for [`save_mapping`]: a whole family, or the settings
 /// of one variant ([`Mapping::from_yaml`]).
 pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
@@ -257,24 +235,6 @@ pub fn save_mapping(
     package.family = family;
     Ok(Output {
         value: store.save(&package)?,
-        warnings: package.warnings,
-    })
-}
-
-/// Installs a `.formwork-profile` file, format 1 (Formwork 2.0.0) or 2, and returns its
-/// family; it is stored in format 2 and keeps its `modified`. An installed profile with
-/// the same id fails with [`Error::ProfileExists`] unless `force` is set. Previews that
-/// cannot be read are left out, each with a PRF-05 warning.
-pub fn import_profile(
-    store: &ProfileStore,
-    file: &Path,
-    force: bool,
-) -> Result<Output<ProfileFamily>, Error> {
-    let package = FamilyPackage::from_bytes(&read(file)?)?;
-    ensure_new(store, &package.family.id, force)?;
-    store.install(&package)?;
-    Ok(Output {
-        value: package.family,
         warnings: package.warnings,
     })
 }
@@ -466,19 +426,6 @@ pub(crate) fn variant_template(
         .cloned()
         .ok_or_else(|| Error::Profile(format!("package has no {}", profile.template)))?;
     Ok((profile, template))
-}
-
-/// Stores an edited variant `key` of `package`, which keeps its template. Returns the
-/// stored variant.
-fn set_variant(package: &mut FamilyPackage, key: &str, profile: Profile) -> Result<Profile, Error> {
-    check_fields(&profile)?;
-    let (current, _) = variant_template(package, key)?;
-    let profile = Profile {
-        template: current.template,
-        ..profile
-    };
-    package.family.set_profile(key, profile.clone());
-    Ok(profile)
 }
 
 /// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is
