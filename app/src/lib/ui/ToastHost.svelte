@@ -21,8 +21,10 @@
           <Button
             size="small"
             onclick={() => {
+              // Taken first: `action` follows the toast shown, which dismissing empties.
+              const { run } = action;
               dismissToast();
-              action.run();
+              run();
             }}
           >
             {action.label}
