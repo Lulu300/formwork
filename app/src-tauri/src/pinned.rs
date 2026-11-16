@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -131,6 +131,7 @@ fn is_pinned(pinned: &[PinnedFolder], dir: &Path) -> bool {
 }
 
 /// A directory entry, read with its metadata.
+#[derive(Clone)]
 struct Entry {
     name: String,
     path: PathBuf,
@@ -146,28 +147,66 @@ fn is_listed(name: &str) -> bool {
         && formwork_ops::format_of(Path::new(name)).is_ok()
 }
 
-/// The entries of `dir`, read on another thread: a folder that does not answer within
-/// `timeout` is unreachable, and its reading goes on in the background.
-fn read_entries(dir: &Path, timeout: Duration) -> Result<Vec<Entry>, Access> {
-    let dir = dir.to_path_buf();
-    match within(timeout, move || read_now(&dir)) {
-        Some(Ok(entries)) => Ok(entries),
-        Some(Err(error)) if error.kind() == io::ErrorKind::PermissionDenied => Err(Access::Denied),
-        _ => Err(Access::Unreachable),
-    }
+/// What reading a folder gave: its entries, or why it cannot be read.
+type Reading = Result<Vec<Entry>, Access>;
+
+/// A folder reading in progress, shared by every call waiting for it.
+#[derive(Default)]
+struct Probe {
+    reading: Mutex<Option<Reading>>,
+    done: Condvar,
 }
 
-/// Runs `work` on another thread and waits for it at most `timeout`; `None` when it took
-/// longer. The thread then finishes in the background and its result is dropped.
-fn within<T: Send + 'static>(
-    timeout: Duration,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let (send, receive) = mpsc::channel();
+/// The folder readings still running, by folder. A folder that hangs (a NAS that went
+/// away) keeps its one reading: later calls wait on it instead of starting another thread.
+static RUNNING: Mutex<BTreeMap<PathBuf, Arc<Probe>>> = Mutex::new(BTreeMap::new());
+
+/// The entries of `dir`, read on another thread: a folder that does not answer within
+/// `timeout` is unreachable, and its reading goes on in the background.
+fn read_entries(dir: &Path, timeout: Duration) -> Reading {
+    probe(dir, timeout, read_now)
+}
+
+/// Reads `dir` with `read` on another thread, or joins the reading of `dir` still running,
+/// and waits for it at most `timeout`.
+fn probe(dir: &Path, timeout: Duration, read: fn(&Path) -> io::Result<Vec<Entry>>) -> Reading {
+    let probe = {
+        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        match running.get(dir) {
+            Some(probe) => Arc::clone(probe),
+            None => {
+                let probe = Arc::new(Probe::default());
+                running.insert(dir.to_path_buf(), Arc::clone(&probe));
+                start(dir.to_path_buf(), Arc::clone(&probe), read);
+                probe
+            }
+        }
+    };
+    let reading = probe.reading.lock().unwrap_or_else(PoisonError::into_inner);
+    let (reading, _) = probe
+        .done
+        .wait_timeout_while(reading, timeout, |reading| reading.is_none())
+        .unwrap_or_else(PoisonError::into_inner);
+    reading.clone().unwrap_or(Err(Access::Unreachable))
+}
+
+/// Runs the reading of `probe` on its own thread, then wakes its callers and forgets it.
+fn start(dir: PathBuf, probe: Arc<Probe>, read: fn(&Path) -> io::Result<Vec<Entry>>) {
     thread::spawn(move || {
-        let _ = send.send(work());
+        let reading = read(&dir).map_err(|error| match error.kind() {
+            io::ErrorKind::PermissionDenied => Access::Denied,
+            _ => Access::Unreachable,
+        });
+        *probe.reading.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
+        probe.done.notify_all();
+        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        if running
+            .get(&dir)
+            .is_some_and(|known| Arc::ptr_eq(known, &probe))
+        {
+            running.remove(&dir);
+        }
     });
-    receive.recv_timeout(timeout).ok()
 }
 
 fn read_now(dir: &Path) -> io::Result<Vec<Entry>> {
@@ -285,14 +324,33 @@ pub fn save_pinned_folders(
     ui.value(json_file::write(&path(file.home()), &folders))
 }
 
-/// The state of each pinned folder, for the badges of the folder column.
+/// The state of each pinned folder, for the badges of the folder column. The folders are
+/// read at the same time, so unreachable ones cost one timeout in all.
 #[tauri::command(async)]
 pub fn pinned_states(file: State<'_, SettingsFile>) -> Vec<FolderState> {
-    let entries = history::read(file.home());
-    read(file.home())
-        .iter()
-        .map(|folder| state(&folder.path, &entries, READ_TIMEOUT))
-        .collect()
+    states(
+        &read(file.home()),
+        &history::read(file.home()),
+        READ_TIMEOUT,
+    )
+}
+
+/// The state of each of `folders`, read at the same time.
+fn states(
+    folders: &[PinnedFolder],
+    entries: &[history::Entry],
+    timeout: Duration,
+) -> Vec<FolderState> {
+    thread::scope(|scope| {
+        let readers: Vec<_> = folders
+            .iter()
+            .map(|folder| scope.spawn(|| state(&folder.path, entries, timeout)))
+            .collect();
+        readers
+            .into_iter()
+            .map(|reader| reader.join().expect("a folder state does not panic"))
+            .collect()
+    })
 }
 
 /// One level of a pinned folder or of a folder inside one. Its files can then be opened.
@@ -341,6 +399,7 @@ mod tests {
     use super::*;
     use crate::history::{Entry as Conversion, FileState};
     use formwork_ops::Format;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn pinned(path: &Path) -> PinnedFolder {
         PinnedFolder {
@@ -465,11 +524,54 @@ mod tests {
         assert_eq!(listing.access, Access::Unreachable);
         let state = state(&gone, &[], READ_TIMEOUT);
         assert_eq!((state.access, state.files), (Access::Unreachable, 0));
-        // A folder too slow to answer counts as unreachable too.
-        let slow = within(Duration::from_millis(20), || {
-            thread::sleep(Duration::from_secs(1));
-        });
-        assert!(slow.is_none());
-        assert_eq!(within(READ_TIMEOUT, || 7), Some(7));
+    }
+
+    static SLOW_READS: AtomicUsize = AtomicUsize::new(0);
+
+    /// A folder that takes 300 ms to read, e.g. a slow network volume.
+    fn slow(_: &Path) -> io::Result<Vec<Entry>> {
+        SLOW_READS.fetch_add(1, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(300));
+        Ok(Vec::new())
+    }
+
+    #[test]
+    fn a_slow_folder_is_unreachable_and_read_once_at_a_time() {
+        let dir = Path::new("/formwork-test/slow");
+        let short = Duration::from_millis(20);
+        assert_eq!(probe(dir, short, slow).err(), Some(Access::Unreachable));
+        assert_eq!(probe(dir, short, slow).err(), Some(Access::Unreachable));
+        assert_eq!(
+            SLOW_READS.load(Ordering::SeqCst),
+            1,
+            "the second call joins the first"
+        );
+        // Once it answers, the reading ends; the next call reads it again.
+        assert_eq!(
+            probe(dir, Duration::from_secs(2), slow)
+                .ok()
+                .map(|e| e.len()),
+            Some(0)
+        );
+        thread::sleep(Duration::from_millis(50));
+        assert!(probe(dir, Duration::from_secs(2), slow).is_ok());
+        assert_eq!(SLOW_READS.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn pinned_folders_are_read_at_the_same_time() {
+        let root = tempfile::tempdir().expect("root");
+        let folders: Vec<_> = ["a", "b", "c"]
+            .iter()
+            .map(|name| pinned(&root.path().join(name)))
+            .collect();
+        fs::create_dir(&folders[1].path).expect("folder");
+        let found = states(&folders, &[], READ_TIMEOUT);
+        let access: Vec<_> = found.iter().map(|state| state.access).collect();
+        assert_eq!(
+            access,
+            [Access::Unreachable, Access::Available, Access::Unreachable]
+        );
+        assert_eq!(found[1].path, folders[1].path);
     }
 }
