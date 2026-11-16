@@ -14,6 +14,7 @@ mod fill;
 pub(crate) mod headings;
 pub(crate) mod inspect;
 mod learn;
+pub(crate) mod places;
 mod props;
 pub(crate) mod read_back;
 #[cfg(test)]

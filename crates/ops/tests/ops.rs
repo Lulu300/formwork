@@ -74,10 +74,8 @@ fn markdown_output_is_named_from_the_output_name_pattern() {
         "---\ntitle: \"Spec: billing\"\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
     );
     let out = converted(&home, &request(&input));
-    assert_eq!(
-        out.value.output,
-        home.work().join("Spec_ billing-V1.2.docx")
-    );
+    // The name is cleaned (D16): spaces become `_`, the colon goes.
+    assert_eq!(out.value.output, home.work().join("Spec_billing-V1.2.docx"));
     assert!(out.value.output.is_file());
     assert_eq!(out.value.profile, CORP);
     assert!(out.value.images.is_empty());
@@ -1138,9 +1136,7 @@ fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
     edited.name = "Edited".into();
     edited.template = "ignored.docx".into();
     edited.fields.shift_remove("title");
-    let saved = update_profile(&store, edited.clone(), None, None)
-        .unwrap()
-        .value;
+    let saved = update_profile(&store, edited.clone(), None).unwrap();
 
     assert_eq!(saved.template, "templates/und.dotx");
     let after = installed(&store, "company");
@@ -1156,33 +1152,13 @@ fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
     let mut unknown = edited.clone();
     unknown.id = "nope".into();
     assert!(matches!(
-        update_profile(&store, unknown, None, None),
+        update_profile(&store, unknown, None),
         Err(Error::ProfileNotFound(_))
     ));
     assert!(matches!(
-        update_profile(&store, edited, Some("de"), None),
+        update_profile(&store, edited, Some("de")),
         Err(Error::Profile(_))
     ));
-}
-
-#[test]
-fn update_profile_with_a_template_replaces_only_that_variant() {
-    let home = Home::new();
-    install_bilingual(&home);
-    let store = home.store();
-    let mut english = store.load("duo").unwrap().family.profile("en").unwrap();
-    english.name = "Duo edited".into();
-    let bare = home.write("bare.dotx", template_without_styles());
-    let saved = update_profile(&store, english, Some("en-GB"), Some(&bare)).unwrap();
-    assert!(saved.warnings.iter().any(|w| w.id == "TPL-15"));
-    assert_eq!(saved.value.template, "templates/en.dotx");
-
-    let package = store.load("duo").unwrap();
-    assert_eq!(package.family.name, "Duo edited");
-    assert_eq!(package.family.variants["fr"].template, "template.docx");
-    assert_eq!(package.templates["template.docx"], template());
-    let english = package.resolve(Some("en")).unwrap().value;
-    assert_ne!(english.template, template());
 }
 
 #[test]
@@ -1190,7 +1166,7 @@ fn update_profile_installs_the_built_in_default_on_its_first_edit() {
     let store = ProfileStore::new(Home::new().root().join("fresh"));
     let mut default = installed(&store, "default").profile;
     default.output_name = Some("{title}".into());
-    update_profile(&store, default, None, None).unwrap();
+    update_profile(&store, default, None).unwrap();
     assert!(store.is_installed("default").unwrap());
     assert_eq!(
         installed(&store, "default").profile.output_name.as_deref(),
@@ -1211,7 +1187,7 @@ fn invalid_fields_are_refused_and_nothing_is_saved() {
     no_target.fields.get_mut("title").unwrap().target = None;
 
     for bad in [empty_key, no_target] {
-        let result = update_profile(&store, bad.clone(), None, None);
+        let result = update_profile(&store, bad.clone(), None);
         assert!(matches!(result, Err(Error::Profile(_))), "{result:?}");
         let path = home.write("t.docx", template());
         let result = save_profile(&store, &path, bad, &FamilyInfo::default(), true);

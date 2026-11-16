@@ -52,6 +52,7 @@ pub(crate) fn fill(
     profile: &Profile,
     table: &VersionTable,
     fm: &FrontMatter,
+    date_lang: Option<&str>,
     warnings: &mut Vec<Warning>,
 ) -> Result<Option<String>, Error> {
     let root = parse(xml)?;
@@ -101,7 +102,7 @@ pub(crate) fn fill(
                 HistoryColumn::Version => entry.version.clone(),
                 HistoryColumn::Date => match date_format.filter(|_| !entry.date.is_empty()) {
                     Some(format) => {
-                        let date = format_date(&entry.date, format, fm.lang.as_deref());
+                        let date = format_date(&entry.date, format, date_lang);
                         warnings.extend(date.warnings);
                         date.value
                     }

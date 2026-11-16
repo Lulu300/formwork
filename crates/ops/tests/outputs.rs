@@ -1,0 +1,458 @@
+//! V3 values and outputs on real files: field defaults (D8), date names (D9), clean output
+//! names (D16), existing outputs (D17), and document summaries and languages.
+
+mod common;
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use common::{CORP, Home, docx_with_text, libreoffice_available, reviewed_docx, template};
+use formwork_core::FamilyPackage;
+use formwork_core::front_matter::format_date;
+use formwork_core::profile::{DateDefault, Field, FieldDefault, Target};
+use formwork_ops::{
+    ConvertRequest, Error, Format, LanguageSource, OnExisting, PdfEngine, convert, detect_language,
+    document_summary, form, output_name_preview, output_paths,
+};
+use indexmap::IndexMap;
+
+/// 2026-03-05 at noon UTC.
+const MARCH_5: u64 = 1_772_712_000;
+
+const FRENCH: &str = "Le présent document décrit la migration du service de facturation vers \
+    la nouvelle plateforme. Il précise les étapes, les responsables et les risques identifiés \
+    par l'équipe, ainsi que les mesures prévues pour les réduire avant la fin de l'année.";
+
+fn request(input: &Path) -> ConvertRequest {
+    ConvertRequest {
+        input: input.to_path_buf(),
+        allow_missing: true,
+        ..ConvertRequest::default()
+    }
+}
+
+/// The text of the paragraphs of a DOCX's main part.
+fn docx_text(path: &Path) -> String {
+    let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    regex::Regex::new("<[^>]+>")
+        .unwrap()
+        .replace_all(&xml.replace("</w:p>", "\n"), "")
+        .into_owned()
+}
+
+fn text_target(placeholder: &str) -> Option<Target> {
+    Some(Target::Text {
+        placeholder: placeholder.into(),
+        occurrence: None,
+    })
+}
+
+/// Installs `dated`, a French profile whose `x.yz` shows `issued` (default: the conversion
+/// day) and whose `ACCESS` shows `checked` (default: the file day).
+fn install_dated(home: &Home) {
+    let mut profile = common::corp_profile();
+    profile.id = "dated".into();
+    profile.output_name = None;
+    profile.fields.insert(
+        "version".into(),
+        Field {
+            target: text_target("x.yz"),
+            source: Some("issued".into()),
+            format: Some("d MMMM yyyy".into()),
+            default: Some(FieldDefault::Date {
+                date: DateDefault::Conversion,
+            }),
+            ..Field::default()
+        },
+    );
+    profile.fields.insert(
+        "access".into(),
+        Field {
+            target: text_target("ACCESS"),
+            source: Some("checked".into()),
+            format: Some("EEEE d MMM yyyy".into()),
+            default: Some(FieldDefault::Date {
+                date: DateDefault::File,
+            }),
+            ..Field::default()
+        },
+    );
+    let package = FamilyPackage::single(profile, "fr".into(), template());
+    home.store().save(&package).unwrap();
+}
+
+/// Writes `name` in the work folder, last modified on 2026-03-05.
+fn write_dated(home: &Home, name: &str, content: &str) -> PathBuf {
+    let path = home.write(name, content);
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(MARCH_5))
+        .unwrap();
+    path
+}
+
+#[test]
+fn d8_date_defaults_give_the_conversion_or_file_day_in_the_variant_language() {
+    let home = Home::new();
+    install_dated(&home);
+    let store = home.store();
+    let input = write_dated(
+        &home,
+        "dated.md",
+        "---\ntitle: T\nprofile: dated\n---\nBody\n",
+    );
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+
+    // The form shows each default as its day.
+    let fields = form(&store, &input, None).unwrap().fields;
+    let default = |key: &str| {
+        let field = fields.iter().find(|f| f.key == key).unwrap();
+        field.default.clone()
+    };
+    assert_eq!(default("version").as_deref(), Some(today.as_str()));
+    assert_eq!(default("access").as_deref(), Some("2026-03-05"));
+
+    // No `lang`: month and day names follow the `fr` variant.
+    let out = convert(&store, &request(&input)).unwrap();
+    let text = docx_text(&out.value.output);
+    let issued = format_date(&today, "d MMMM yyyy", Some("fr")).value;
+    assert!(text.contains(&format!("Version {issued}")), "{text}");
+    assert!(text.contains("Access: jeudi 5 mars 2026"), "{text}");
+
+    // The document's values win, and its `lang` picks the names.
+    let input = write_dated(
+        &home,
+        "valued.md",
+        "---\ntitle: T\nprofile: dated\nlang: en\nissued: 2026-11-12\nchecked: 2026-01-02\n---\nBody\n",
+    );
+    let out = convert(&store, &request(&input)).unwrap();
+    let text = docx_text(&out.value.output);
+    assert!(text.contains("Version 12 November 2026"), "{text}");
+    assert!(text.contains("Access: Friday 2 Jan 2026"), "{text}");
+}
+
+#[test]
+fn d16_names_from_the_pattern_are_cleaned_unless_the_profile_says_no() {
+    let home = Home::new();
+    let store = home.store();
+    let accents =
+        "---\ntitle: \"Évaluation : coût/risque\"\nversion: \"1.2\"\nprofile: corp\n---\nBody\n";
+    let input = home.write("Mon fichier é.md", accents);
+    let out = convert(&store, &request(&input)).unwrap();
+    assert_eq!(
+        out.value.output,
+        home.work().join("Evaluation_coutrisque-V1.2.docx")
+    );
+
+    // A name taken from the input file is not changed.
+    let input = home.write(
+        "Mon fichier é.md",
+        "---\ntitle: T\nprofile: corp\n---\nBody\n",
+    );
+    let out = convert(&store, &request(&input)).unwrap();
+    assert_eq!(out.value.output, home.work().join("Mon fichier é.docx"));
+
+    // The document or the profile can turn cleaning off.
+    let kept = "---\ntitle: \"Évaluation : coût\"\nversion: \"1.2\"\nprofile: corp\nformwork:\n  clean_file_names: false\n---\nBody\n";
+    let input = home.write("kept.md", kept);
+    let out = convert(&store, &request(&input)).unwrap();
+    assert_eq!(
+        out.value.output,
+        home.work().join("Évaluation _ coût-V1.2.docx")
+    );
+
+    let mut profile = common::corp_profile();
+    profile.options.clean_file_names = Some(false);
+    let values = IndexMap::from([
+        ("title".to_string(), "Été 2026".to_string()),
+        ("version".to_string(), "2.0".to_string()),
+    ]);
+    assert_eq!(
+        output_name_preview(&profile, &values).as_deref(),
+        Some("Été 2026-V2.0")
+    );
+    profile.options.clean_file_names = None;
+    assert_eq!(
+        output_name_preview(&profile, &values).as_deref(),
+        Some("Ete_2026-V2.0")
+    );
+    // Without a value for every key of the pattern, the input name is used.
+    let title_only = IndexMap::from([("title".to_string(), "Été".to_string())]);
+    assert_eq!(output_name_preview(&profile, &title_only), None);
+}
+
+#[test]
+fn d17_keep_both_gives_every_output_the_same_free_suffix() {
+    let home = Home::new();
+    let store = home.store();
+
+    // MD → DOCX: the name is taken, the new file gets `_2`, then `_3`.
+    let input = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\nBody\n",
+    );
+    convert(&store, &request(&input)).unwrap();
+    let keep = ConvertRequest {
+        on_existing: OnExisting::KeepBoth,
+        ..request(&input)
+    };
+    let second = home.work().join("Spec-V1.0_2.docx");
+    assert_eq!(
+        output_paths(&store, &keep).unwrap(),
+        std::slice::from_ref(&second)
+    );
+    assert_eq!(convert(&store, &keep).unwrap().value.output, second);
+    assert_eq!(
+        convert(&store, &keep).unwrap().value.output,
+        home.work().join("Spec-V1.0_3.docx")
+    );
+
+    // DOCX → MD + PDF with a review file: only the PDF name is taken, yet the Markdown,
+    // the review file and the PDF share `_2`. The Typst engine refuses the PDF.
+    let docx = home.write("report.docx", reviewed_docx());
+    home.write("report.pdf", "old");
+    let both = ConvertRequest {
+        to: vec![Format::Md, Format::Pdf],
+        pdf_engine: Some(PdfEngine::Typst),
+        on_existing: OnExisting::KeepBoth,
+        ..request(&docx)
+    };
+    let markdown = home.work().join("report_2.md");
+    let pdf = home.work().join("report_2.pdf");
+    assert_eq!(
+        output_paths(&store, &both).unwrap(),
+        [markdown.clone(), pdf]
+    );
+    let out = convert(&store, &both).unwrap();
+    assert_eq!(out.value.output, markdown);
+    assert_eq!(
+        out.value.review,
+        Some(home.work().join("report_2.review.md"))
+    );
+    assert!(out.value.pdf_error.is_some());
+
+    // A taken review file name moves every output on.
+    home.write("report_3.review.md", "old");
+    let out = convert(&store, &both).unwrap();
+    assert_eq!(out.value.output, home.work().join("report_4.md"));
+    assert_eq!(
+        out.value.review,
+        Some(home.work().join("report_4.review.md"))
+    );
+
+    // Replace overwrites, fail refuses; `force` is replace.
+    let replace = ConvertRequest {
+        on_existing: OnExisting::Replace,
+        ..request(&input)
+    };
+    assert_eq!(
+        convert(&store, &replace).unwrap().value.output,
+        home.work().join("Spec-V1.0.docx")
+    );
+    assert!(matches!(
+        convert(&store, &request(&input)),
+        Err(Error::OutputExists(_))
+    ));
+    let forced = ConvertRequest {
+        force: true,
+        on_existing: OnExisting::Fail,
+        ..request(&input)
+    };
+    convert(&store, &forced).unwrap();
+
+    // The input is never an output: keep both moves the name on.
+    let source = fs::read(&input).unwrap();
+    let same = ConvertRequest {
+        output: Some(input.clone()),
+        on_existing: OnExisting::KeepBoth,
+        ..request(&input)
+    };
+    assert_eq!(
+        convert(&store, &same).unwrap().value.output,
+        home.work().join("spec_2.md")
+    );
+    assert_eq!(fs::read(&input).unwrap(), source);
+}
+
+#[test]
+fn d17_keep_both_names_the_docx_and_its_pdf_alike() {
+    if !libreoffice_available() {
+        return;
+    }
+    let home = Home::new();
+    let store = home.store();
+    let input = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\nBody\n",
+    );
+    home.write("Spec-V1.0.pdf", "old");
+    let both = ConvertRequest {
+        to: vec![Format::Docx, Format::Pdf],
+        pdf_engine: Some(PdfEngine::Libreoffice),
+        on_existing: OnExisting::KeepBoth,
+        ..request(&input)
+    };
+    let docx = home.work().join("Spec-V1.0_2.docx");
+    let pdf = home.work().join("Spec-V1.0_2.pdf");
+    assert_eq!(
+        output_paths(&store, &both).unwrap(),
+        [docx.clone(), pdf.clone()]
+    );
+    let out = convert(&store, &both).unwrap();
+    assert_eq!(out.value.output, docx);
+    assert_eq!(out.value.pdf, Some(pdf.clone()));
+    assert!(fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+}
+
+#[test]
+fn summaries_read_markdown_and_word_files_without_converting() {
+    let home = Home::new();
+    let markdown = "---\ntitle: Spec\nauthor: [Jean, Marie]\ndate: 2026-11-12\nversion: \"1.2\"\nprofile: corp\nlang: fr-FR\nclient: ACME\n---\nBody\n";
+    let input = home.write("spec.md", markdown);
+    let summary = document_summary(&input).unwrap();
+    assert_eq!(summary.title.as_deref(), Some("Spec"));
+    assert_eq!(summary.author, ["Jean", "Marie"]);
+    assert_eq!(summary.date.as_deref(), Some("2026-11-12"));
+    assert_eq!(summary.version.as_deref(), Some("1.2"));
+    assert_eq!(summary.profile.as_deref(), Some(CORP));
+    let lang = summary.lang.unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("fr-FR", LanguageSource::FrontMatter)
+    );
+    assert_eq!(summary.fields["client"], "ACME");
+    assert_eq!(summary.fields["author"], "Jean, Marie");
+
+    // A DOCX made by Formwork: its embedded front matter, profile and variant.
+    let without_lang = home.write("plain.md", markdown.replace("lang: fr-FR\n", ""));
+    let docx = convert(&home.store(), &request(&without_lang))
+        .unwrap()
+        .value
+        .output;
+    let summary = document_summary(&docx).unwrap();
+    assert_eq!(summary.title.as_deref(), Some("Spec"));
+    assert_eq!(summary.profile.as_deref(), Some(CORP));
+    assert_eq!(summary.fields["client"], "ACME");
+    let lang = summary.lang.unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("en", LanguageSource::Variant)
+    );
+
+    // Other files are refused.
+    let other = home.write("notes.txt", "x");
+    assert!(matches!(
+        document_summary(&other),
+        Err(Error::Unsupported(_))
+    ));
+}
+
+#[test]
+fn the_language_is_written_else_recorded_else_guessed_from_long_enough_text() {
+    let home = Home::new();
+    let french = home.write("fr.md", format!("# Migration\n\n{FRENCH}\n"));
+    let lang = detect_language(&french).unwrap().unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("fr", LanguageSource::Guess)
+    );
+    let short = home.write("short.md", "Le présent document décrit la migration.\n");
+    assert_eq!(detect_language(&short).unwrap(), None);
+
+    // A plain Word file: its text, else nothing.
+    let plain = home.write("plain.docx", docx_with_text(&[FRENCH, "Fin."]));
+    let lang = detect_language(&plain).unwrap().unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("fr", LanguageSource::Guess)
+    );
+    let summary = document_summary(&plain).unwrap();
+    assert_eq!(summary.title, None);
+    assert!(summary.fields.is_empty());
+    let few = home.write("few.docx", docx_with_text(&["Plain text."]));
+    assert_eq!(detect_language(&few).unwrap(), None);
+
+    // Its default proofing language comes before a guess.
+    let german = common::rewrite_parts(docx_with_text(&[FRENCH]), |name, data| {
+        Some(match name {
+            "word/styles.xml" => data.replacen(
+                "<w:style ",
+                r#"<w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault></w:docDefaults><w:style "#,
+                1,
+            ),
+            _ => data,
+        })
+    });
+    let german = home.write("german.docx", german);
+    let lang = detect_language(&german).unwrap().unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("de", LanguageSource::Proofing)
+    );
+}
+
+#[test]
+fn a_docx_reports_the_variant_it_was_made_with_before_its_front_matter_lang() {
+    let home = Home::new();
+    let mut profile = common::corp_profile();
+    profile.id = "solo".into();
+    let package = FamilyPackage::single(profile, "fr".into(), template());
+    home.store().save(&package).unwrap();
+    let input = home.write(
+        "ja.md",
+        "---\ntitle: T\nversion: \"1.0\"\nprofile: solo\nlang: ja\n---\nBody\n",
+    );
+    let docx = convert(&home.store(), &request(&input))
+        .unwrap()
+        .value
+        .output;
+    let lang = detect_language(&docx).unwrap().unwrap();
+    assert_eq!(
+        (lang.lang.as_str(), lang.source),
+        ("fr", LanguageSource::Variant)
+    );
+}
+
+#[test]
+fn prf_02_a_clean_name_that_comes_out_empty_names_the_output_after_the_input() {
+    let home = Home::new();
+    let mut profile = common::corp_profile();
+    profile.id = "titled".into();
+    profile.output_name = Some("{title}".into());
+    home.store()
+        .save(&common::package(profile.clone()))
+        .unwrap();
+    let input = home.write(
+        "notes.md",
+        "---\ntitle: \"« ? » !\"\nprofile: titled\n---\nBody\n",
+    );
+    let out = convert(&home.store(), &request(&input)).unwrap();
+    assert_eq!(out.value.output, home.work().join("notes.docx"));
+    let warning = out
+        .warnings
+        .iter()
+        .find(|w| w.id == "PRF-02")
+        .expect("PRF-02");
+    assert_eq!(warning.text.key(), "PRF-02.empty-name");
+    let values = IndexMap::from([("title".to_string(), "« ? » !".to_string())]);
+    assert_eq!(output_name_preview(&profile, &values), None);
+}
+
+#[test]
+fn a_plain_docx_gives_the_title_and_author_of_its_core_properties() {
+    let home = Home::new();
+    let core = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Rapport &amp; annexe d&#8217;&#233;t&#xE9;</dc:title><dc:creator>Jean Dupont</dc:creator></cp:coreProperties>"#;
+    let docx = common::with_part(docx_with_text(&["Plain text."]), "docProps/core.xml", core);
+    let summary = document_summary(&home.write("plain.docx", docx)).unwrap();
+    let title = "Rapport & annexe d\u{2019}été";
+    assert_eq!(summary.title.as_deref(), Some(title));
+    assert_eq!(summary.author, ["Jean Dupont"]);
+    assert_eq!(summary.fields["title"], title);
+    assert_eq!(summary.profile, None);
+}

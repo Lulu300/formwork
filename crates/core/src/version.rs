@@ -6,9 +6,10 @@ use crate::{Error, FrontMatter};
 /// What one version bump records.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bump {
-    /// Version format from the profile `version` field, e.g. `x.yz`. Only shapes the first version.
+    /// Version format from the profile `version` field: `x.y`, `x.yz` or `x.y.z`. Only
+    /// shapes the first version.
     pub format: String,
-    /// Increment the major part (`--major`): `1.04` → `2.00`.
+    /// Increment the major part (`--major`): `1.04` → `2.00`, `1.2.10` → `2.0.0`.
     pub major: bool,
     /// Change note (`-m`).
     pub changes: String,
@@ -20,8 +21,9 @@ pub struct Bump {
 
 /// Increments `version`, appends a `history` entry and sets `date`.
 ///
-/// The width the user wrote is kept (`1.09` gives `1.10`, `1.2` gives `1.3`). Without a
-/// version, the first one comes from the format (`x.yz` gives `1.00`). Fails with
+/// The width the user wrote is kept (`1.09` gives `1.10`, `1.2` gives `1.3`, `1.2.9`
+/// gives `1.2.10`). Without a version, the first one comes from the format (`x.yz` gives
+/// `1.00`, `x.y.z` gives `1.0.0`). Fails with
 /// [`Error::Version`] when the current version or the format is malformed.
 pub fn bump(front_matter: &mut FrontMatter, bump: &Bump) -> Result<(), Error> {
     let version = match front_matter.version.as_deref().filter(|v| !v.is_empty()) {
@@ -40,34 +42,56 @@ pub fn bump(front_matter: &mut FrontMatter, bump: &Bump) -> Result<(), Error> {
     Ok(())
 }
 
-/// The version after `current` (`major.minor`, digits only), keeping the written width.
+/// The version after `current` (`major.minor` or `major.minor.patch`, digits only),
+/// keeping the written width of each part. A minor bump raises the last part. A major
+/// bump raises the first and resets the others: `1.09` → `2.00` keeps the width of a
+/// two-part version, `1.2.10` → `2.0.0` resets a three-part one to single zeros.
 fn next_version(current: &str, major: bool) -> Result<String, Error> {
     let malformed = || Error::Version(current.to_string());
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let (first, last) = current
-        .split_once('.')
-        .filter(|(first, last)| digits(first) && digits(last))
-        .ok_or_else(malformed)?;
-    if major {
-        let first: u64 = first.parse().map_err(|_| malformed())?;
-        Ok(format!("{}.{:0>width$}", first + 1, 0, width = last.len()))
-    } else {
-        let last_number: u64 = last.parse().map_err(|_| malformed())?;
-        Ok(format!(
-            "{first}.{:0>width$}",
-            last_number + 1,
-            width = last.len()
-        ))
+    let parts: Vec<&str> = current.split('.').collect();
+    let digits = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if !(2..=3).contains(&parts.len()) || !parts.iter().all(digits) {
+        return Err(malformed());
     }
+    let raised = |part: &str| -> Result<String, Error> {
+        let number: u64 = part.parse().map_err(|_| malformed())?;
+        Ok(format!("{:0>width$}", number + 1, width = part.len()))
+    };
+    let (first, rest) = parts.split_first().expect("two or three parts");
+    let next: Vec<String> = if major {
+        let zero = |part: &&str| match rest.len() {
+            1 => "0".repeat(part.len()),
+            _ => "0".to_string(),
+        };
+        std::iter::once(raised(first)?)
+            .chain(rest.iter().map(zero))
+            .collect()
+    } else {
+        let (last, others) = parts.split_last().expect("two or three parts");
+        others
+            .iter()
+            .map(|part| part.to_string())
+            .chain(std::iter::once(raised(last)?))
+            .collect()
+    };
+    Ok(next.join("."))
 }
 
-/// The first version of a document, shaped by `format`: `x.yz` gives `1.00`, `x.y` gives `1.0`.
+/// The first version of a document, shaped by `format`: `x.yz` gives `1.00`, `x.y` gives
+/// `1.0` and `x.y.z` gives `1.0.0`.
 fn first_version(format: &str) -> Result<String, Error> {
-    let minor = format
+    let invalid = || Error::Version(format.to_string());
+    let parts: Vec<&str> = format
         .strip_prefix("x.")
-        .filter(|minor| !minor.is_empty() && minor.chars().all(|c| matches!(c, 'y' | 'z')))
-        .ok_or_else(|| Error::Version(format.to_string()))?;
-    Ok(format!("1.{}", "0".repeat(minor.len())))
+        .ok_or_else(invalid)?
+        .split('.')
+        .collect();
+    let valid = |part: &&str| !part.is_empty() && part.chars().all(|c| matches!(c, 'y' | 'z'));
+    if parts.len() > 2 || !parts.iter().all(valid) {
+        return Err(invalid());
+    }
+    let zeros: Vec<String> = parts.iter().map(|part| "0".repeat(part.len())).collect();
+    Ok(format!("1.{}", zeros.join(".")))
 }
 
 #[cfg(test)]
@@ -124,6 +148,24 @@ mod tests {
     }
 
     #[test]
+    fn three_part_versions_bump_their_last_part_or_their_first() {
+        for (from, to) in [
+            ("1.2.3", "1.2.4"),
+            ("1.0.09", "1.0.10"),
+            ("2.10.9", "2.10.10"),
+        ] {
+            assert_eq!(next(from, "x.y.z", false), to);
+        }
+        assert_eq!(next("1.2.3", "x.y.z", true), "2.0.0");
+        assert_eq!(next("1.20.03", "x.y.z", true), "2.0.0");
+        assert_eq!(next("1.2.10", "x.y.z", true), "2.0.0");
+        // Two parts keep their width.
+        assert_eq!(next("1.09", "x.y.z", true), "2.00");
+        assert_eq!(next("", "x.y.z", false), "1.0.0");
+        assert_eq!(next("", "x.yy.zz", false), "1.00.00");
+    }
+
+    #[test]
     fn bump_records_history_and_date() {
         let fm = bumped("1.00", "x.yz", false).unwrap();
         assert_eq!(fm.date.as_deref(), Some("2026-11-03"));
@@ -140,7 +182,7 @@ mod tests {
 
     #[test]
     fn invalid_version_fails() {
-        for version in ["1", "v1.0", "1.0.1", "1.", ".5"] {
+        for version in ["1", "v1.0", "1.0.1.2", "1.", ".5", "1..2"] {
             assert!(
                 matches!(bumped(version, "x.yz", false), Err(Error::Version(_))),
                 "{version:?}"
@@ -166,5 +208,14 @@ mod tests {
             bump(&mut fm, &request("major.minor", false)),
             Err(Error::Version(_))
         ));
+        for format in ["x.", "x.y.z.z", "x.y.", "x.a"] {
+            assert!(
+                matches!(
+                    bump(&mut fm, &request(format, false)),
+                    Err(Error::Version(_))
+                ),
+                "{format}"
+            );
+        }
     }
 }
