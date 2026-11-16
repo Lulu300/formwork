@@ -1085,3 +1085,29 @@ async fn renders_a_profile_preview_and_returns_the_image_paths() {
         assert!(std::fs::read(file).unwrap().starts_with(b"\x89PNG"));
     }
 }
+
+#[tokio::test]
+async fn convert_markdown_can_skip_the_typography() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let quoted = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\n\"Body\"\n";
+    let input = home.write("quoted.md", quoted);
+    let read = |name: &str| {
+        let file = std::fs::File::open(home.work().join(name)).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml)
+            .unwrap();
+        xml
+    };
+    let on = json!({ "path": path(&input), "output": path(&home.work().join("on.docx")) });
+    ok(&client, "convert_markdown", on).await;
+    assert!(read("on.docx").contains("“Body”"));
+    let off = json!({
+        "path": path(&input),
+        "output": path(&home.work().join("off.docx")),
+        "typography": false,
+    });
+    ok(&client, "convert_markdown", off).await;
+    assert!(read("off.docx").contains("&quot;Body&quot;"));
+}

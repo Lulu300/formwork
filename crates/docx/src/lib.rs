@@ -22,6 +22,7 @@ pub(crate) mod package;
 pub(crate) mod read;
 pub(crate) mod reuse;
 pub(crate) mod template;
+pub(crate) mod typography;
 pub(crate) mod write;
 
 /// The files produced by a DOCX → MD conversion. The caller writes them.

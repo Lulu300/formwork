@@ -1019,7 +1019,7 @@ fn reads_as(parsed: &[Inline], expected: &[Inline]) -> bool {
 
 /// The text of a link that GFM makes from a bare address: `https://…` links to
 /// itself, `www.…` to `http://www.…` and `a@b.fr` to `mailto:a@b.fr`.
-fn autolink_text(inline: &Inline) -> Option<&str> {
+pub(crate) fn autolink_text(inline: &Inline) -> Option<&str> {
     let Inline::Link {
         url,
         title: None,

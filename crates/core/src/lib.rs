@@ -1,6 +1,6 @@
 //! Format-neutral building blocks shared by every Formwork output format:
 //! profiles and their families, front matter, embedded metadata, versions, warnings and
-//! their messages, and the Formwork folder.
+//! their messages, typography settings, and the Formwork folder.
 //! See SPEC.md §6 and §10.
 
 pub mod error;
@@ -11,6 +11,7 @@ pub mod message;
 pub mod metadata;
 pub mod profile;
 pub mod slug;
+pub mod typography;
 pub mod version;
 pub mod warning;
 

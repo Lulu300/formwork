@@ -3,9 +3,9 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use formwork_core::front_matter;
+use formwork_core::front_matter::{self, ResolvedField};
 use formwork_core::metadata::ProfileRef;
-use formwork_core::profile::FirstH1;
+use formwork_core::profile::{FirstH1, Target};
 use formwork_core::{EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage};
 
 use super::fill::{self, Context};
@@ -18,6 +18,7 @@ use super::{
 use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
+use crate::typography::{Typographer, set_hyphenation};
 use crate::write::plain_text;
 use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
 
@@ -53,9 +54,17 @@ pub(crate) fn markdown_to_docx(
     to_file_lines(&mut parse_warnings, markdown, source);
     warnings.extend(parse_warnings);
     first_h1(&mut blocks, &mut fm, options.first_h1);
-    let resolved =
+    let mut resolved =
         front_matter::resolve_fields(profile, &fm, values, allow_missing, &package.lang)?;
     warnings.extend(resolved.warnings);
+    let typographer = profile.typography.rules(&package.lang).map(|rules| {
+        let made = Typographer::new(rules, &package.lang);
+        warnings.extend(made.warnings);
+        made.value.keep_code_tags(source)
+    });
+    if let Some(typographer) = &typographer {
+        typeset_fields(typographer, profile, &fm, &mut resolved.value);
+    }
 
     let mut docx = Package::open(&package.template)?;
     warnings.extend(ensure_styles_part(&mut docx, profile)?);
@@ -90,7 +99,7 @@ pub(crate) fn markdown_to_docx(
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
     }
 
-    let written = write_body(&blocks, &mut docx, profile, base_dir)?;
+    let written = write_body(&blocks, &mut docx, profile, base_dir, typographer.as_ref())?;
     warnings.extend(written.warnings);
     let body = written.value;
 
@@ -166,11 +175,38 @@ pub(crate) fn markdown_to_docx(
         fields: fields.value,
         ..EmbeddedMetadata::default()
     })?;
-    crate::reuse::add_block_hashes(&mut docx, profile, base_dir)?;
+    if let Some(typographer) = &typographer {
+        set_hyphenation(&mut docx, typographer.hyphenation())?;
+    }
+    crate::reuse::add_block_hashes(&mut docx, profile, base_dir, typographer.as_ref())?;
     Ok(Output {
         value: docx.save()?,
         warnings,
     })
+}
+
+/// Applies the typography to the field values that show as text (TYP-04). A choice only
+/// picks an option. A date shaped by its field format and a version keep their form: the
+/// dates and numbers rules skip them.
+fn typeset_fields(
+    typographer: &Typographer,
+    profile: &Profile,
+    fm: &FrontMatter,
+    fields: &mut [ResolvedField],
+) {
+    for field in fields {
+        let Some(config) = profile.fields.get(&field.key) else {
+            continue;
+        };
+        if matches!(field.target, Target::Choice(_)) {
+            continue;
+        }
+        let source = config.source.as_deref().unwrap_or(&field.key);
+        let shaped = config.format.is_some()
+            || source == "version"
+            || front_matter::field_date_format(profile, fm, config, source).is_some();
+        field.text = typographer.text(&field.text, !shaped);
+    }
 }
 
 /// Applies `first_h1` to a leading `# Heading` (HDG-05); unset means `title`.

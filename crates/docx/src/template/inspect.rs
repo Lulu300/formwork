@@ -95,6 +95,7 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
         version_table: None,
         styles: Default::default(),
         options: Default::default(),
+        typography: Default::default(),
     };
 
     let main_xml = props::text_part(&package, &parts[0])?;

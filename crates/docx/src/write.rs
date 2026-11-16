@@ -35,6 +35,7 @@ use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
 use crate::model::{AlertKind, Block, Inline, List, ListKind};
 use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};
+use crate::typography::Typographer;
 
 const REL_HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -106,16 +107,20 @@ pub struct TocEntry {
 ///
 /// Adds what the body needs to the package: missing styles, numbering instances,
 /// hyperlink relationships, images and footnotes. `base_dir` resolves relative
-/// image paths (SPEC §9).
+/// image paths (SPEC §9). `typography` applies to the text written; heading slugs
+/// still come from the Markdown text, so `#slug` links keep their target (TYP-01).
 pub fn write_body(
     blocks: &[Block],
     package: &mut Package,
     profile: &Profile,
     base_dir: &Path,
+    typography: Option<&Typographer>,
 ) -> Result<Output<WrittenBody>, Error> {
-    let mut writer = Writer::new(package, profile, base_dir, blocks)?;
+    let typed = typography.map(|typographer| typographer.blocks(blocks));
+    let written = typed.as_deref().unwrap_or(blocks);
+    let mut writer = Writer::new(package, profile, base_dir, written, blocks)?;
     let mut xml = String::new();
-    writer.blocks(&mut xml, blocks, Ctx::BODY)?;
+    writer.blocks(&mut xml, written, Ctx::BODY)?;
     writer.declare_w14_parts();
     Ok(writer.finish(xml))
 }
@@ -346,6 +351,7 @@ impl<'a> Writer<'a> {
         profile: &'a Profile,
         base_dir: &'a Path,
         blocks: &[Block],
+        source: &[Block],
     ) -> Result<Self, Error> {
         let main = package.main_document()?;
         let next_bookmark_id = max_bookmark_id(package) + 1;
@@ -375,27 +381,28 @@ impl<'a> Writer<'a> {
             quote_marks: 0,
             w14_parts: HashSet::new(),
         };
-        writer.collect_headings(blocks);
+        writer.collect_headings(blocks, source);
         Ok(writer)
     }
 
     /// Gives every heading its slug and bookmark up front, so links and TOCs
-    /// placed before a heading find it (LNK-01…03).
-    fn collect_headings(&mut self, blocks: &[Block]) {
-        let mut found = Vec::new();
-        visit_blocks(blocks, &mut |block| {
-            if matches!(block, Block::Heading { .. }) {
-                found.push(block);
-            }
-        });
+    /// placed before a heading find it (LNK-01…03). Slugs come from the `source`
+    /// headings: the same blocks before typography.
+    fn collect_headings(&mut self, blocks: &[Block], source: &[Block]) {
         let mut slugger = Slugger::default();
         let mut taken = HashSet::new();
-        for block in found {
-            let Block::Heading { level, content } = block else {
+        for (block, source) in headings(blocks).into_iter().zip(headings(source)) {
+            let (
+                Block::Heading { level, content },
+                Block::Heading {
+                    content: source, ..
+                },
+            ) = (block, source)
+            else {
                 continue;
             };
             let text = plain_text(content);
-            let slug = slugger.slug(&text);
+            let slug = slugger.slug(&plain_text(source));
             let name = bookmark_name(&slug, &mut taken);
             self.heading_index
                 .insert(std::ptr::from_ref(block), self.headings.len());
@@ -1135,7 +1142,7 @@ impl<'a> Writer<'a> {
 }
 
 /// The table `html` holds when it holds nothing else.
-fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
+pub(crate) fn html_only_table(html: &str) -> Option<html_table::Parsed<'_>> {
     html_table::parse(html).filter(|table| table.stray.is_empty() && table.rest.trim().is_empty())
 }
 
@@ -1159,6 +1166,17 @@ fn ends_with_table(xml: &str) -> bool {
         rest = &rest[..at];
     }
     rest.ends_with("</w:tbl>")
+}
+
+/// The heading blocks, nested ones included, in document order.
+fn headings(blocks: &[Block]) -> Vec<&Block> {
+    let mut found = Vec::new();
+    visit_blocks(blocks, &mut |block| {
+        if matches!(block, Block::Heading { .. }) {
+            found.push(block);
+        }
+    });
+    found
 }
 
 /// Calls `f` on every block, nested ones and footnote content included, in document order.

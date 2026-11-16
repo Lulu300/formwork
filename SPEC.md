@@ -172,11 +172,17 @@ variants:                    # keyed by language code
       styles_from_samples: true  # styles take the look of the template samples (TPL-16)
       page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
       clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
+
+    typography:              # optional; unset rules follow the variant language (§7.1)
+      em_dash: parentheses
+      dates: "dd/MM/yyyy"
 ```
 
 **Format 1** (Formwork 2.0.0) is still read: a `profile.yaml` without `format_version` is one variant's keys at the top level (`id`, `name`, `template`, `output_name`, then `body`, `fields`… as in a variant). It loads as a family with that one variant. Its language is the template's default proofing language (the `w:lang` of the default run properties in `styles.xml`), reduced to its primary subtag (`fr-FR` → `fr`), else `und`. Loading never rewrites a stored file; saving, importing or editing writes format 2. Formwork 2.0.0 cannot read format 2.
 
 **Variant choice**, by primary language subtag (`fr-FR` finds `fr`): the explicit language (`--lang`, MCP `lang`), else the front matter `lang` of a Markdown file, else `default_lang`. For a DOCX, the variant language recorded in its metadata (`ProfileRef.lang`) comes before its embedded front matter `lang`: it is the variant the file was built with, and the front matter `lang` only serves files written by 2.0.0, which record none. A language the family lacks gives the `default_lang` variant + warning naming both languages (PRF-03). The document's language counts only for a family with several variants: a family of one variant has no choice to make, so a document `lang` gives it no PRF-03; an explicit language it lacks does. The engine converts with one variant merged with the family data.
+
+**Typography** (`typography`, V3): the typography rules of the variant, rule by rule (§7.1). A variant without the record, or a rule it leaves unset, takes the default of the variant language.
 
 **Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options and template, under `templates/<lang>.docx`; it can get its own template at once. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
 
@@ -335,6 +341,57 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 **Mermaid rendering (V3):** mermaid.js runs in the OS web view (WKWebView, WebView2, WebKitGTK). CLI and MCP open it as a hidden window. Without a display (headless Linux server), the code block is kept + warning.
 
+### 7.1 Typography (V3)
+
+Each variant can make the text of the Word output follow its language's typography, rule by rule. The rules run at MD → DOCX only; the Markdown source is never changed (PITFALLS TXT-07, TYP-01…TYP-05).
+
+```yaml
+typography:              # in a variant; every key is optional
+  space_before: thin     # before ; : ! ?   thin | nbsp | none | keep
+  quotes: french         # straight "…"     french | english | german | keep
+  apostrophe: true       # ' that marks no quote → ’ (l’été, ’90s)
+  ellipsis: true         # ... → …
+  em_dash: semicolon     # spaced —         keep | semicolon | comma | colon | en_dash | parentheses
+  dates: "d MMMM yyyy"   # keep | a date format
+  numbers: french        # keep | french | german | english | plain
+  hyphenation: true      # Word's automatic hyphenation
+```
+
+| Rule | Choices |
+|---|---|
+| `space_before` | `thin`: U+202F before `; ! ?` and U+00A0 before `:` · `nbsp`: U+00A0 before all four · `none`: spaces there are removed · `keep` |
+| `quotes` | Straight quotes that pair up. First level, then second level for nested double quotes and for single quotes: `french` `« … »` with U+202F inside (guillemets typed by hand get them too), then `“ … ”` · `english` `“ … ”`, then `‘ … ’` · `german` `„ … “`, then `‚ … ‘` · `keep` |
+| `em_dash` | An em dash with a space on each side, between two words, becomes `;`, `,`, `:`, a spaced en dash `–`, or parentheses: two dashes of one sentence enclose the remark, a lone dash opens one that closes at the end of its sentence (else it stays); dashes never pair across sentences. A dash in a range or a compound (`1990—2000`) stays |
+| `dates` | Rewrites ISO dates (`2026-11-12`) and dates with a month name of the variant language (`12 novembre 2026`, `November 12, 2026`) with the format (tokens: §6.1) |
+| `numbers` | `french` `1 234,56` (U+202F) · `german` `1.234,56` · `english` `1,234.56` · `plain` `1234,56` |
+| `hyphenation` | On adds `w:autoHyphenation` to `settings.xml`, off removes it |
+
+**Defaults.** A variant without a record, or a rule the record leaves unset, takes the default of the variant language (its primary subtag). Existing profiles get them too.
+
+| | `fr` | `en` | `de` | Other languages, `und` |
+|---|---|---|---|---|
+| `space_before` | `thin` | `none` | `none` | `keep` |
+| `quotes` | `french` | `english` | `german` | `keep` |
+| `apostrophe`, `ellipsis` | on | on | on | off |
+| `em_dash` | `semicolon` | `keep` | `keep` | `keep` |
+| `dates` | `d MMMM yyyy` | `keep` | `keep` | `keep` |
+| `numbers` | `french` | `keep` | `keep` | `keep` |
+| `hyphenation` | on | on | on | off |
+
+**Where the rules apply:** the text of the body (paragraphs, headings, lists, tables, quotes, callouts, footnotes, link text) and the field values a profile fills. A rule sees the whole paragraph across its formatting runs (`**Note** :`). In a field value, the dates and numbers rules skip a value shaped by the field `format` and the version; `choice:` values are left. Heading slugs come from the Markdown text, so `#anchor` links keep their target.
+
+**HTML.** Text that Formwork writes into Word as text is typeset like any text: the text of inline tags such as `<span>`, of HTML blocks rendered as text (HTM-01) and of merged-cell tables. The text inside code-like tags (`code`, `kbd`, `samp`, `var`, `pre`) is never typeset, nor, since Word only gets the text, the same text elsewhere in the body. Tags and attributes are never touched.
+
+**Where they never apply** (TYP-01): code spans and blocks, code-like HTML tags, HTML tags and attributes, link targets and titles, autolinks, URLs and e-mail addresses written in the text, times and other digit:digit forms (`14:30`, `1:1000`), comments, math, front matter keys, Word field codes, and template text that Formwork does not write.
+
+**When in doubt, leave as is** (TYP-03). The dates rule leaves numeric dates (`03/04/2026`, `12.11.2026`), dates glued to other text (`REF-2026-11-12`, `2026-11-12T10:00`), impossible dates, and ordinals (`1er novembre`). Straight quotes that do not pair up (an inch mark `12"`, a quote left open) leave every double quote of the paragraph as written. A single quote is an apostrophe when in doubt: always between two letters (`l'été`), never a quote mark next to a digit (`'90s` → `’90s`; a foot mark `5'` stays). Single quotes pair only when all the others of the paragraph form clean pairs within one sentence, an opener at a word start and a closer at a word end with at least two letters between (`'oui'`); otherwise none pairs, and each goes through the apostrophe rule (`rock 'n' roll` → `rock ’n’ roll`, `students'` → `students’`). The numbers rule rewrites a number only when its separators can be read one way: a lone decimal comma (`3,14`) with French numbers, or next to a currency or percent sign (`3,14 %`) with the other styles, since `(3,4)` may be a pair of numbers; a lone decimal point next to a currency or percent sign (`12.5 %`); both marks (`1.234,56`, `1,234.56`), or thousands repeated or grouped by no-break spaces (`1,234,567`, `1 234`). It leaves `1,234` and `1.234`, integers without separators (years, codes, postal codes), versions and section numbers (`1.2`, `v2.0.1`), IP addresses, phone numbers, numbers glued to letters or signs (`A4`, `12kg`, `#12`, `-12,5`), and numbers next to a plain space and another number.
+
+**Way back.** Source reuse sees a block that differs from its source only by typography as unchanged (§8). A field value is recorded as the document shows it, typography included (WRD-11). An edited block comes back as Word wrote it.
+
+**Bypass.** `convert --typography off` (MCP `typography: false`) skips every rule for one conversion, hyphenation included: `settings.xml` stays as in the template. A profile can set `enabled: false` in the record for the same effect.
+
+**Date format errors.** A `dates` format that cannot be written in the variant language (e.g. month names Formwork lacks) turns the dates rule off, with an FMT-07 warning.
+
 ## 8. DOCX → MD
 
 **Steps:** read the embedded metadata (if any) → accept tracked changes, extract comments → normalize runs → map styles to Markdown → extract images → emit Markdown → write the review file.
@@ -343,7 +400,7 @@ Rules:
 - Styles are matched by built-in name or profile mapping, never by localized style ID (French Word: `Titre1`).
 - Kept: everything in §7 plus underline, sub and superscript (as HTML tags). A task is read from its checkbox control, or from a ☐ / ☑ glyph at item start in older documents. A list inside a quote is a quote-style paragraph with numbering.
 - Dropped with a warning: custom colors, fonts, sizes, highlight, section breaks, floating layout, text box styling.
-- Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below.
+- Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below. A block that differs from its source only by the typography of §7.1 is unchanged (V3); an edited block comes back with the characters Word holds, typography included.
 - A Word table with merged cells becomes an HTML `<table>` with `rowspan` / `colspan` (V2).
 
 **Source reuse (V2).** With embedded metadata, each block read from Word is compared with the source blocks, aligned in order, so inserted, deleted and moved blocks do not shift the others. A block whose document model equals that of a source block is written as its original Markdown text, byte for byte. Equality is on the model, so a change of Markdown style alone (`*` → `-`) never counts as an edit. Plain mode has no source and gives canonical Markdown.
@@ -352,7 +409,7 @@ Rules:
 - `cc:`, `prop:` and `choice:` targets are read directly;
 - a `text:` target is read from the paragraph or cell its placeholder sat in, found by the template text around it. When that text changed too, the field is not read back, and a warning says so.
 
-A value that differs from the embedded one wins: it goes to the front matter, with a warning naming the field and both values. A date is parsed back with the field's `format`. The version table is not read back: `history` stays as embedded.
+A value that differs from the embedded one wins: it goes to the front matter, with a warning naming the field and both values. The embedded value is what the document showed, after typography (§7.1), so a value that only got typography is not a change. A date is parsed back with the field's `format`. The version table is not read back: `history` stays as embedded.
 
 **Canonical Markdown output:** ATX headings · `-` bullets · `1.` ordered · `*italic*` · `**bold**` · `~~strike~~` · fenced ` ``` ` code · pipe tables · one line per paragraph · `\` for hard breaks · one blank line between blocks · UTF-8 without BOM · LF line endings.
 
@@ -435,7 +492,7 @@ The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports,
 ```
 formwork convert <file> [-o <out>] [--to docx|md|pdf[,…]] [--pdf-engine <engine>] [--profile <id>]
                        [--lang <lang>] [--set key=value]... [--allow-missing] [--write-back]
-                       [--force | --on-existing fail|replace|keep-both] [--json]
+                       [--typography on|off] [--force | --on-existing fail|replace|keep-both] [--json]
 formwork info <file> [--json]                 # summary and language of a .md or .docx file
 formwork check <file.md>                      # lint against PITFALLS, no output file
 formwork inspect <template.docx>              # detected fields, as proposed profile.yaml
@@ -486,7 +543,7 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `convert_markdown` | `path`, `profile?`, `lang?`, `values?`, `output?`, `allow_missing?`, `force?`, `on_existing?`, `formats?`, `pdf_engine?` | MD → DOCX of a `.md` file; returns `output`, `profile`, `lang` (the variant used, V3) + warnings (V2: also `pdf` and `pdf_engine`; V3: `pdf_error`). `values` are embedded in the DOCX, not written to the Markdown |
+| `convert_markdown` | `path`, `profile?`, `lang?`, `values?`, `output?`, `allow_missing?`, `force?`, `on_existing?`, `formats?`, `pdf_engine?`, `typography?` | MD → DOCX of a `.md` file; returns `output`, `profile`, `lang` (the variant used, V3) + warnings (V2: also `pdf` and `pdf_engine`; V3: `pdf_error`). `values` are embedded in the DOCX, not written to the Markdown |
 | `convert_docx` | `path`, `profile?`, `lang?`, `output?`, `force?`, `on_existing?`, `formats?`, `pdf_engine?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile`, `lang` + warnings |
 | `document_info` (V3) | `path` | Same as CLI `info`: the summary and language of a `.md` or `.docx` file, without converting it |
 | `check_markdown` | `path` or `markdown` | Lint a file or string, returns warnings |
@@ -508,7 +565,7 @@ V2 changes to the V1 tools:
 - `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?` (`auto`, `word`, `libreoffice`), and returns every output written: `output` (the DOCX, or the PDF when only a PDF is asked for) and, with a PDF, `pdf` and `pdf_engine`.
 - `convert_docx` takes `formats?` (`["md"]` by default, or `["pdf"]`, or `["md", "pdf"]`) and `pdf_engine?`, and returns the same fields, with the `images` and the `review` file when one is written.
 
-V3 changes: profiles are families of language variants (§6.1). `list_profiles` and `get_profile` return the families; `save_profile` with a template still takes a format 1 mapping, saved as the family's only variant; the convert tools take `lang?` and return `lang`. They also take `on_existing?` (`fail`, `replace`, `keep_both`, §12; `force` stays as `replace`, and giving both is a tool error, as `--force` with `--on-existing` is in the CLI). A failed PDF export next to a written document is no tool error: the result has the document in `output` and the failure in `pdf_error` (`key`, `args`, `message`, `detail`, §11), so the agent knows the document exists. An existing output adds a hint to set `force` or `on_existing`. The editor operations (variants, template places, replacing a template, bundles, saving an edited mapping) have the tools above.
+V3 changes: profiles are families of language variants (§6.1). `list_profiles` and `get_profile` return the families; `save_profile` with a template still takes a format 1 mapping, saved as the family's only variant; the convert tools take `lang?` and return `lang`. They also take `on_existing?` (`fail`, `replace`, `keep_both`, §12; `force` stays as `replace`, and giving both is a tool error, as `--force` with `--on-existing` is in the CLI). A failed PDF export next to a written document is no tool error: the result has the document in `output` and the failure in `pdf_error` (`key`, `args`, `message`, `detail`, §11), so the agent knows the document exists. An existing output adds a hint to set `force` or `on_existing`. The editor operations (variants, template places, replacing a template, bundles, saving an edited mapping) have the tools above. `convert_markdown` also takes `typography?` (`false` skips the typography of §7.1).
 
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 

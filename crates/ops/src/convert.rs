@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{Options, PdfEngine, ProfileStore};
+use formwork_core::typography::Typography;
 use formwork_core::{EmbeddedMetadata, Error, Output, ProfilePackage, Warning};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,9 @@ pub struct ConvertRequest {
     /// Write `values` into the input front matter after converting (SPEC §6.2).
     /// Markdown input only.
     pub write_back: bool,
+    /// Skip every typography rule of the profile variant for this conversion, hyphenation
+    /// included (SPEC §7.1). Markdown input only.
+    pub skip_typography: bool,
 }
 
 /// What a conversion does when an output file already exists (D17).
@@ -537,7 +541,10 @@ fn markdown_to_docx(
     plan: &Plan,
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
-    let job = docx_job(store, request, &markdown)?;
+    let mut job = docx_job(store, request, &markdown)?;
+    if request.skip_typography {
+        job.package.profile.typography = Typography::off();
+    }
     let policy = request.on_existing();
     let paths = plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
