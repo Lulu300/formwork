@@ -1,0 +1,623 @@
+//! Profile previews (V3 D11): a sample document per variant, rendered once to PDF through
+//! Word or LibreOffice, kept as images of its first pages in the profile package, and
+//! copied to a cache folder from which the app shows them.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use formwork_core::family::{PREVIEW_PAGES, PREVIEW_RECORD, PreviewRecord, Previews, UNDETERMINED};
+use formwork_core::front_matter::field_date_format;
+use formwork_core::message;
+use formwork_core::profile::{DEFAULT_PROFILE_ID, FieldDefault, PdfEngine, ProfileStore};
+use formwork_core::version::{Bump, bump};
+use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, Warning};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::convert::local_time;
+use crate::files::{ensure_absent, read, write};
+use crate::profiles::variant_key;
+
+/// Width of the preview images, in pixels.
+pub const PREVIEW_WIDTH: u32 = 800;
+
+/// The preview images of one variant, as files to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Preview {
+    /// Key of the variant, e.g. `fr`.
+    pub lang: String,
+    /// What the images show: the sample's page count, the engine and the date.
+    #[serde(flatten)]
+    pub record: PreviewRecord,
+    /// The PNG files, first pages in order, at most [`PREVIEW_PAGES`].
+    pub files: Vec<PathBuf>,
+}
+
+/// Renders the preview images of a profile variant, stores them, and returns them as
+/// files ([`preview_files`]) in the Formwork folder `home`.
+///
+/// The variant is `lang`, else the default one; a language the family lacks is an error.
+/// A sample document made from the variant ([`sample_markdown`]) is exported to PDF by
+/// `engine`, else the variant's `pdf_engine` option, else `auto`, as a conversion would
+/// (same engines, locks, time limit and Word folder), and its first [`PREVIEW_PAGES`]
+/// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed.
+///
+/// The images go into the profile package; its hash does not change. The built-in
+/// `default`, when no profile replaces it, stays uninstalled: its images go to the cache,
+/// under the hash of the built-in profile. A failure changes nothing: the earlier images,
+/// if any, stay, and the error is the engine's. A retry is a new call. Previews of the
+/// package that cannot be read are left out at the save, each with a PRF-05 warning.
+pub fn render_preview(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+    engine: Option<PdfEngine>,
+) -> Result<Output<Preview>, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let variant = package.resolve(Some(&key))?.value;
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let markdown = sample_markdown(&variant.profile, &key, &today)?;
+
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    let docx = formwork_docx::markdown_to_docx(&markdown, work.path(), &variant, &[], true)?;
+    // Previews of the package that cannot be read go at the save: say so (PRF-05).
+    let mut warnings = [package.warnings.clone(), docx.warnings].concat();
+    let source = work.path().join("sample.docx");
+    let pdf = work.path().join("sample.pdf");
+    write(&source, &docx.value)?;
+    let engine = engine
+        .or(variant.profile.options.pdf_engine)
+        .unwrap_or(PdfEngine::Auto);
+    let exported = formwork_pdf::export(&source, &pdf, engine)?;
+    warnings.extend(exported.warnings);
+    let pages =
+        formwork_pdf::page_images(&read(&pdf)?, exported.value, PREVIEW_PAGES, PREVIEW_WIDTH)?;
+    let previews = Previews {
+        record: PreviewRecord {
+            pages: pages.pages,
+            engine: exported.value.id().to_owned(),
+            date: local_time(),
+        },
+        images: pages.images,
+    };
+
+    if is_built_in(store, id)? {
+        // An installed copy would stop later releases from updating the built-in profile.
+        let folder = built_in_folder(home, &package, &key)?;
+        remove_entries(&folder, |_| true)?;
+        write(
+            &folder.join(PREVIEW_RECORD),
+            previews.record_yaml()?.as_bytes(),
+        )?;
+        for (n, image) in previews.images.iter().enumerate() {
+            write(&folder.join(image_name(n + 1)), image)?;
+        }
+    } else {
+        // The render takes seconds: store the images only in the profile they show.
+        let mut current = store.load(id)?;
+        if current.hash()? != package.hash()? {
+            return Err(Error::Profile(format!(
+                "profile {id} changed while its preview was rendered; render it again"
+            )));
+        }
+        current.previews.insert(key.clone(), previews);
+        store.save(&current)?;
+    }
+    let shown = preview_files(store, home, id, Some(&key))?;
+    warnings.extend(shown.warnings);
+    let preview = shown.value.ok_or_else(|| {
+        Error::Profile(format!("profile {id} lost its {key} previews once stored"))
+    })?;
+    Ok(Output {
+        value: preview,
+        warnings,
+    })
+}
+
+/// The preview images of a profile variant (`lang`, else the default one) as files the app
+/// can show; `None` when the variant has none. Previews that cannot be read give a PRF-05
+/// warning and count as none.
+///
+/// The files live in `cache/previews/<id>/<lang>/<key>/` in the Formwork folder `home`.
+/// The key comes from the profile hash and the images, so new images get new paths; for
+/// the uninstalled built-in `default`, it is the hash of the built-in profile, and the
+/// folder is where its images are kept. Each call removes what is stale there: the other
+/// images of the variant, the variants the profile no longer has, and the profiles no
+/// longer installed.
+pub fn preview_files(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Output<Option<Preview>>, Error> {
+    let package = store.load(id)?;
+    let lang = variant_key(&package.family, lang)?;
+    let root = cache_root(home);
+    remove_stale_profiles(&root, store)?;
+    let profile_dir = root.join(id);
+    remove_entries(&profile_dir, |name| {
+        !package.family.variants.contains_key(name)
+    })?;
+    let variant_dir = profile_dir.join(&lang);
+    let Output {
+        value: stored,
+        warnings,
+    } = stored_previews(store, home, &package, &lang)?;
+    let Some(previews) = stored else {
+        remove_entries(&variant_dir, |_| true)?;
+        return Ok(Output {
+            value: None,
+            warnings,
+        });
+    };
+    let key = if is_built_in(store, id)? {
+        package.hash()?
+    } else {
+        cache_key(&package, &lang, &previews.images)?
+    };
+    remove_entries(&variant_dir, |name| name != key)?;
+    let folder = variant_dir.join(&key);
+    let mut files = Vec::new();
+    for (n, image) in previews.images.iter().enumerate() {
+        let path = folder.join(image_name(n + 1));
+        if fs::read(&path).ok().as_deref() != Some(image.as_slice()) {
+            write(&path, image)?;
+        }
+        files.push(path);
+    }
+    Ok(Output {
+        value: Some(Preview {
+            lang,
+            record: previews.record,
+            files,
+        }),
+        warnings,
+    })
+}
+
+/// Fails with [`Error::OutputExists`] when `folder` holds a file that [`export_previews`]
+/// may write for this variant (`lang`, else the default one), unless `force` is set. It
+/// checks every name up to [`PREVIEW_PAGES`], so it can run before the images exist.
+pub fn check_preview_outputs(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+    folder: &Path,
+    force: bool,
+) -> Result<(), Error> {
+    let lang = variant_key(&store.load(id)?.family, lang)?;
+    (1..=PREVIEW_PAGES).try_for_each(|n| ensure_absent(&output_name(folder, id, &lang, n), force))
+}
+
+/// Writes the preview images of a profile variant (`lang`, else the default one) to
+/// `folder` as `<id>-<lang>-<n>.png`, and returns their paths in page order. An existing
+/// file fails with [`Error::OutputExists`] unless `force` is set, before anything is
+/// written ([`check_preview_outputs`]). `home` is the Formwork folder.
+pub fn export_previews(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+    folder: &Path,
+    force: bool,
+) -> Result<Output<Vec<PathBuf>>, Error> {
+    check_preview_outputs(store, id, lang, folder, force)?;
+    let package = store.load(id)?;
+    let lang = variant_key(&package.family, lang)?;
+    let Output { value, warnings } = stored_previews(store, home, &package, &lang)?;
+    let images = value.map(|previews| previews.images).unwrap_or_default();
+    let mut paths = Vec::new();
+    for (n, image) in images.iter().enumerate() {
+        let path = output_name(folder, id, &lang, n + 1);
+        write(&path, image)?;
+        paths.push(path);
+    }
+    Ok(Output {
+        value: paths,
+        warnings,
+    })
+}
+
+/// The Markdown of the sample document of `profile`, the variant `lang`, on the ISO date
+/// `today`.
+///
+/// Every enabled field has a value: today for a date, the default or first option for a
+/// choice, the first version of the field's format for the version (with one history
+/// entry, so the version table shows), else the field label, else a readable form of
+/// its key in the variant's language. The body is short, with two heading levels, so the
+/// table of contents shows.
+pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String, Error> {
+    let words = Words::of(lang);
+    let mut front_matter = FrontMatter {
+        profile: Some(profile.id.clone()),
+        lang: (lang != UNDETERMINED).then(|| lang.to_owned()),
+        ..FrontMatter::default()
+    };
+    let mut version_format = None;
+    for (key, field) in &profile.fields {
+        if field.disabled || field.target.is_none() {
+            continue;
+        }
+        let source = field.source.as_deref().unwrap_or(key);
+        if source == "version" {
+            version_format = field.format.clone();
+            continue;
+        }
+        let value = if field_date_format(profile, &front_matter, field, source).is_some() {
+            today.to_owned()
+        } else if let Some(first) = field.options.first() {
+            match &field.default {
+                Some(FieldDefault::Fixed(text)) => text.clone(),
+                _ => first.clone(),
+            }
+        } else {
+            field.label.clone().unwrap_or_else(|| words.readable(key))
+        };
+        // `toc`, `history` and `formwork` hold no text: such a field shows nothing.
+        let _ = front_matter.set(source, &value);
+    }
+    let author = front_matter
+        .author
+        .first()
+        .cloned()
+        .unwrap_or_else(|| words.readable("author"));
+    let first_version = |format: &str| Bump {
+        format: format.to_owned(),
+        major: false,
+        changes: words.first_version.to_owned(),
+        author: Some(author.clone()),
+        date: today.to_owned(),
+    };
+    // A malformed version format still gives a sample: the plainest one.
+    bump(
+        &mut front_matter,
+        &first_version(version_format.as_deref().unwrap_or("x.y")),
+    )
+    .or_else(|_| bump(&mut front_matter, &first_version("x.y")))?;
+
+    let [first, purpose, scope, details, next] = words.headings;
+    let text = words.text;
+    Ok(format!(
+        "{}\n# {first}\n\n{text}\n\n## {purpose}\n\n{text}\n\n## {scope}\n\n{text}\n\n# {details}\n\n## {next}\n\n{text}\n",
+        front_matter.render()
+    ))
+}
+
+/// The words of a sample document in one language.
+struct Words {
+    /// Readable names of the reserved front matter keys.
+    names: [(&'static str, &'static str); 7],
+    /// Headings: two of level 1, each followed by level 2 ones, in body order.
+    headings: [&'static str; 5],
+    /// The text of each paragraph.
+    text: &'static str,
+    /// The changes of the first version, in the version table.
+    first_version: &'static str,
+}
+
+const ENGLISH: Words = Words {
+    names: [
+        ("title", "Title"),
+        ("subtitle", "Subtitle"),
+        ("author", "Author"),
+        ("date", "Date"),
+        ("version", "Version"),
+        ("status", "Status"),
+        ("lang", "Language"),
+    ],
+    headings: ["Introduction", "Purpose", "Scope", "Details", "Next steps"],
+    text: "This sample document shows the look of the template: cover page, version table, \
+           table of contents, headings and body text.",
+    first_version: "First version",
+};
+
+const FRENCH: Words = Words {
+    names: [
+        ("title", "Titre"),
+        ("subtitle", "Sous-titre"),
+        ("author", "Auteur"),
+        ("date", "Date"),
+        ("version", "Version"),
+        ("status", "Statut"),
+        ("lang", "Langue"),
+    ],
+    headings: [
+        "Introduction",
+        "Objet",
+        "Périmètre",
+        "Détails",
+        "Prochaines étapes",
+    ],
+    text: "Ce document d’exemple montre l’aspect du modèle\u{a0}: page de garde, tableau des \
+           versions, table des matières, titres et texte courant.",
+    first_version: "Première version",
+};
+
+const GERMAN: Words = Words {
+    names: [
+        ("title", "Titel"),
+        ("subtitle", "Untertitel"),
+        ("author", "Autor"),
+        ("date", "Datum"),
+        ("version", "Version"),
+        ("status", "Status"),
+        ("lang", "Sprache"),
+    ],
+    headings: [
+        "Einleitung",
+        "Zweck",
+        "Umfang",
+        "Details",
+        "Nächste Schritte",
+    ],
+    text: "Dieses Beispieldokument zeigt das Aussehen der Vorlage: Deckblatt, \
+           Versionstabelle, Inhaltsverzeichnis, Überschriften und Fließtext.",
+    first_version: "Erste Version",
+};
+
+impl Words {
+    /// The words of the language `lang` (a variant key); English for a language without
+    /// its own.
+    fn of(lang: &str) -> &'static Words {
+        match lang {
+            "fr" => &FRENCH,
+            "de" => &GERMAN,
+            _ => &ENGLISH,
+        }
+    }
+
+    /// The readable name of a front matter key: its name for a reserved key, else the key
+    /// with spaces for `_` and `-` and a capital first letter.
+    fn readable(&self, key: &str) -> String {
+        if let Some((_, name)) = self.names.iter().find(|(reserved, _)| *reserved == key) {
+            return (*name).to_owned();
+        }
+        let spaced = key.replace(['_', '-'], " ");
+        let mut chars = spaced.trim().chars();
+        chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        })
+    }
+}
+
+/// The stored previews of variant `lang` of `package`: in the package, or in the cache
+/// for the uninstalled built-in `default`. Previews of the cache that cannot be read give
+/// a PRF-05 warning; those of the package already have theirs in `package.warnings`.
+fn stored_previews(
+    store: &ProfileStore,
+    home: &Path,
+    package: &FamilyPackage,
+    lang: &str,
+) -> Result<Output<Option<Previews>>, Error> {
+    let mut warnings = package.warnings.clone();
+    let id = &package.family.id;
+    if !is_built_in(store, id)? {
+        return Ok(Output {
+            value: package.previews.get(lang).cloned(),
+            warnings,
+        });
+    }
+    let folder = built_in_folder(home, package, lang)?;
+    let Some(record) = read_if_present(&folder.join(PREVIEW_RECORD))? else {
+        return Ok(Output {
+            value: None,
+            warnings,
+        });
+    };
+    let value = match Previews::read(&record, |n| read_if_present(&folder.join(image_name(n)))) {
+        Ok(previews) => Some(previews),
+        Err(reason) => {
+            warnings.push(Warning::new(message::prf_05_previews(id, lang, reason)));
+            None
+        }
+    };
+    Ok(Output { value, warnings })
+}
+
+/// Whether `id` names the built-in `default` while no installed profile replaces it.
+fn is_built_in(store: &ProfileStore, id: &str) -> Result<bool, Error> {
+    Ok(id == DEFAULT_PROFILE_ID && !store.is_installed(id)?)
+}
+
+/// The cache folder of the previews, in the Formwork folder `home`.
+fn cache_root(home: &Path) -> PathBuf {
+    home.join("cache").join("previews")
+}
+
+/// Where the images of variant `lang` of the uninstalled built-in `default` live: under
+/// the hash of the built-in profile, so a release with a new built-in starts afresh.
+fn built_in_folder(home: &Path, package: &FamilyPackage, lang: &str) -> Result<PathBuf, Error> {
+    Ok(cache_root(home)
+        .join(DEFAULT_PROFILE_ID)
+        .join(lang)
+        .join(package.hash()?))
+}
+
+/// The file name of preview image `n` (from 1).
+fn image_name(n: usize) -> String {
+    format!("{n}.png")
+}
+
+/// The file [`export_previews`] writes for image `n` (from 1) of variant `lang` of `id`.
+fn output_name(folder: &Path, id: &str, lang: &str, n: usize) -> PathBuf {
+    folder.join(format!("{id}-{lang}-{n}.png"))
+}
+
+/// The bytes of a file, `None` when it does not exist.
+fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The name of the cache folder of the images of variant `lang`: a digest of the profile
+/// hash, the language and the images.
+fn cache_key(package: &FamilyPackage, lang: &str, images: &[Vec<u8>]) -> Result<String, Error> {
+    let mut hasher = Sha256::new();
+    hasher.update(package.hash()?.as_bytes());
+    hasher.update([0]);
+    hasher.update(lang.as_bytes());
+    for image in images {
+        hasher.update((image.len() as u64).to_le_bytes());
+        hasher.update(image);
+    }
+    Ok(format!("{:x}", hasher.finalize())[..16].to_owned())
+}
+
+/// Removes the cache folders of the profiles `store` no longer has. The built-in
+/// `default` is always there.
+fn remove_stale_profiles(root: &Path, store: &ProfileStore) -> Result<(), Error> {
+    remove_entries(root, |id| {
+        id != DEFAULT_PROFILE_ID && !store.is_installed(id).unwrap_or(false)
+    })
+}
+
+/// Removes the entries of `folder` whose name `stale` accepts. A missing folder has none.
+fn remove_entries(folder: &Path, stale: impl Fn(&str) -> bool) -> Result<(), Error> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if !stale(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use formwork_core::profile::Field;
+
+    fn field(target: &str) -> Field {
+        Field {
+            target: Some(target.parse().unwrap()),
+            ..Field::default()
+        }
+    }
+
+    /// A profile with labelled, unlabelled, date, version, choice and disabled fields.
+    fn profile() -> Profile {
+        let mut profile: Profile = serde_json::from_value(serde_json::json!({
+            "id": "corp", "name": "Corp", "template": "t.docx", "body": { "start": "marker" }
+        }))
+        .unwrap();
+        let mut title = field("cc:title");
+        title.label = Some("Titre du document".into());
+        let mut issued = field("text:JJ/MM/AAAA");
+        issued.source = Some("date".into());
+        issued.format = Some("dd/MM/yyyy".into());
+        let mut version = field("text:x.yz");
+        version.format = Some("x.yz".into());
+        let mut access = field("choice:Accès");
+        access.options = vec!["Libre".into(), "Limitée".into()];
+        let mut status = field("cc:status");
+        status.disabled = true;
+        for (key, field) in [
+            ("title", title),
+            ("subtitle", field("cc:subtitle")),
+            ("approval_owner", field("text:Prénom NOM")),
+            ("issued", issued),
+            ("version", version),
+            ("access", access),
+            ("status", status),
+        ] {
+            profile.fields.insert(key.into(), field);
+        }
+        profile
+    }
+
+    fn front_matter(markdown: &str) -> FrontMatter {
+        formwork_core::front_matter::parse(markdown)
+            .unwrap()
+            .value
+            .0
+    }
+
+    #[test]
+    fn the_sample_fills_every_enabled_field_in_the_variant_language() {
+        let markdown = sample_markdown(&profile(), "fr", "2026-11-16").unwrap();
+        let fm = front_matter(&markdown);
+        assert_eq!(fm.title.as_deref(), Some("Titre du document"));
+        assert_eq!(fm.subtitle.as_deref(), Some("Sous-titre"));
+        assert_eq!(fm.date.as_deref(), Some("2026-11-16"));
+        assert_eq!(fm.version.as_deref(), Some("1.00"));
+        assert_eq!(fm.status, None, "a disabled field stays empty");
+        assert_eq!(fm.lang.as_deref(), Some("fr"));
+        assert_eq!(fm.profile.as_deref(), Some("corp"));
+        let custom: Vec<(&str, String)> = fm
+            .custom
+            .iter()
+            .map(|(key, value)| (key.as_str(), format!("{value:?}")))
+            .collect();
+        assert_eq!(
+            custom,
+            [
+                ("approval_owner", "Scalar(\"Approval owner\")".to_string()),
+                ("access", "Scalar(\"Libre\")".to_string()),
+            ]
+        );
+        let entry = &fm.history[0];
+        assert_eq!(
+            (entry.version.as_str(), entry.date.as_str()),
+            ("1.00", "2026-11-16")
+        );
+        assert_eq!(entry.changes.as_deref(), Some("Première version"));
+        assert_eq!(entry.author.as_deref(), Some("Auteur"));
+        for heading in [
+            "\n# Introduction\n",
+            "\n## Objet\n",
+            "\n## Prochaines étapes\n",
+        ] {
+            assert!(markdown.contains(heading), "{heading:?} in {markdown}");
+        }
+    }
+
+    #[test]
+    fn other_languages_get_their_own_words_or_english() {
+        let german = sample_markdown(&profile(), "de", "2026-11-16").unwrap();
+        assert!(german.contains("subtitle: Untertitel"), "{german}");
+        assert!(german.contains("## Nächste Schritte"), "{german}");
+        let other = sample_markdown(&profile(), "und", "2026-11-16").unwrap();
+        let fm = front_matter(&other);
+        assert_eq!(fm.subtitle.as_deref(), Some("Subtitle"));
+        assert_eq!(fm.lang, None);
+        assert_eq!(fm.history[0].changes.as_deref(), Some("First version"));
+    }
+
+    #[test]
+    fn a_choice_takes_its_default_and_a_bad_version_format_the_plainest_one() {
+        let mut profile = profile();
+        profile.fields["access"].default = Some(FieldDefault::Fixed("Limitée".into()));
+        profile.fields["version"].format = Some("v1".into());
+        let fm = front_matter(&sample_markdown(&profile, "en", "2026-11-16").unwrap());
+        assert!(
+            fm.custom
+                .iter()
+                .any(|(key, value)| key == "access" && format!("{value:?}").contains("Limitée"))
+        );
+        assert_eq!(fm.version.as_deref(), Some("1.0"));
+    }
+
+    #[test]
+    fn readable_keys() {
+        assert_eq!(ENGLISH.readable("issued-on_date"), "Issued on date");
+        assert_eq!(FRENCH.readable("status"), "Statut");
+        assert_eq!(ENGLISH.readable(""), "");
+    }
+}

@@ -353,6 +353,17 @@ struct RemoveProfileArgs {
     id: String,
 }
 
+/// Arguments of `render_profile_preview`.
+#[derive(Deserialize, JsonSchema)]
+struct RenderProfilePreviewArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant, e.g. `fr`. Default: the profile's default language.
+    lang: Option<String>,
+    /// PDF engine. Default: the profile's `pdf_engine` option, else `auto`.
+    pdf_engine: Option<EngineName>,
+}
+
 /// Arguments of `bump_version`.
 #[derive(Deserialize, JsonSchema)]
 struct BumpVersionArgs {
@@ -586,7 +597,7 @@ impl Formwork {
             .map(|(id, choice)| (id, choice.into()))
             .collect();
         let imported = formwork_ops::import_profiles(&store, &file, &choices).map_err(message)?;
-        Ok(reply(Some("profiles"), plain(imported)))
+        Ok(reply(Some("profiles"), imported))
     }
 
     #[tool(
@@ -615,7 +626,7 @@ impl Formwork {
             let mapping = edited_mapping(&store, mapping, &args.id, args.name)?;
             let saved = formwork_ops::save_mapping(&store, &args.id, mapping, args.lang.as_deref())
                 .map_err(message)?;
-            return Ok(reply(Some("profile"), plain(saved)));
+            return Ok(reply(Some("profile"), saved));
         };
         let template = absolute(&template)?;
         let force = args.force.unwrap_or(false);
@@ -649,6 +660,25 @@ impl Formwork {
     ) -> Result<CallToolResult, String> {
         formwork_ops::remove_profile(&profile_store(), &args.id).map_err(message)?;
         Ok(reply(Some("removed"), plain(args.id)))
+    }
+
+    #[tool(
+        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings."
+    )]
+    fn render_profile_preview(
+        &self,
+        Parameters(args): Parameters<RenderProfilePreviewArgs>,
+    ) -> Result<CallToolResult, String> {
+        let engine = args.pdf_engine.map(PdfEngine::from);
+        let rendered = formwork_ops::render_preview(
+            &profile_store(),
+            &formwork_ops::formwork_home(),
+            &args.id,
+            args.lang.as_deref(),
+            engine,
+        )
+        .map_err(message)?;
+        Ok(reply(None, rendered))
     }
 
     #[tool(

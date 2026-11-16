@@ -194,6 +194,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | PRF-02 | → | The profile's `output_name` uses a key with no value in the document (e.g. `{version}` without a version). | Name the output after the input file, unchanged, + warning. A name the pattern gives is cleaned unless `clean_file_names` is `false` (SPEC §12); one that comes out empty also gives the input name + warning. |
 | PRF-03 | ⇄ | The language asked for (`--lang`, MCP `lang`, or the document's language for a family with several variants) has no variant in the profile family. | Use the family's `default_lang` variant + warning naming both languages. A family with one variant has no choice to make: the document's language alone does not warn. |
 | PRF-04 | — | The default variant of a family is removed. | The first remaining variant becomes the default + warning naming both languages. The last variant cannot be removed. |
+| PRF-05 | — | The preview images of a variant in a package cannot be read: a broken `previews.yaml`, a missing image, or a file that is not a PNG. | Leave that variant's previews out + warning; the profile stays usable, and a new render replaces them. At most 4 images per variant are read. |
 
 ## TPL · Templates
 
@@ -248,6 +249,7 @@ Found in a real company template (`samples/`).
 | PDF-03 | → | Opening a DOCX does not update its fields: the pre-filled TOC (FLD-01) has no page numbers in the PDF. | Word: repaginate, update every field and TOC, repaginate again, then update the TOC page numbers before export. LibreOffice: a Basic macro in the private profile updates every index twice (the second pass sees the pages of the updated TOC), then exports. |
 | PDF-04 | → | Two LibreOffice runs on one user profile clash: the second hands its work to the first, or fails. A run killed midway leaves its files. | Each run has its own profile (`-env:UserInstallation`) in a `formwork-pdf-<engine>-` temp folder, removed afterwards. One export at a time per engine, across processes: lock file `formwork-pdf-<engine>.lock` in the temp folder. Once it holds the lock, a run removes the folders a killed run of the same engine left. Word on macOS uses the fixed `word-export` folder instead (PDF-01): it is emptied at the start and the end of each export. |
 | PDF-05 | → | An engine can hang on a broken file or a dialog, such as Word's first "Grant File Access". | Word alerts are off. Each export stops after 120 s: the engine and the processes it started are killed. The engine stays in Formwork's process group, so Ctrl-C stops it too. Word: Formwork's document is closed, and Word is quit if Formwork started it and no other document is open. A Word timeout says that Word may be waiting for access to the work folder. |
+| PDF-06 | → | No PDF renderer comes with all three OSes. LibreOffice's PNG export draws its own layout, not the PDF Word made, and only page 1 from the command line. | Profile previews draw the exported PDF with `hayro`, a PDF renderer in pure Rust: the same images on every OS, nothing to install. |
 
 ## MTH · Math (V3)
 

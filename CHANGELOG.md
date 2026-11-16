@@ -6,6 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Added
 
+- Profile previews: `formwork profile preview` and the MCP tool `render_profile_preview` render a sample document of a profile variant through Word or LibreOffice and keep images of its first 4 pages in the profile, which travel with its export.
 - Profile editing from the CLI and MCP: add or remove a language variant (`profile variant`), list the places of a template a field can target and the suggested fields (`profile places`, `profile show --suggestions`), replace a template with a report of the fields found, lost and new (`profile template replace --dry-run`), save an edited `profile.yaml` (`profile save`), export and import several profiles as one `.formwork-profiles` file with replace, keep both or skip, and delete every profile (`profile remove --all`); profiles record when they were last saved.
 
 ### Changed

@@ -171,17 +171,21 @@ pub fn new_blank_profile(
 /// missing variant with [`Error::Profile`]. The family takes the profile's name and output
 /// name pattern; its other variants stay, and the variant keeps its template (a new one
 /// goes through [`crate::replace_template`]). The built-in `default` is installed by its
-/// first edit. Returns the saved variant.
+/// first edit. Returns the saved variant, with the PRF-05 warnings of previews the save
+/// leaves out because they cannot be read.
 pub fn update_profile(
     store: &ProfileStore,
     profile: Profile,
     lang: Option<&str>,
-) -> Result<Profile, Error> {
+) -> Result<Output<Profile>, Error> {
     let mut package = store.load(&profile.id)?;
     let key = variant_key(&package.family, lang)?;
     let saved = set_variant(&mut package, &key, profile)?;
     store.save(&package)?;
-    Ok(saved)
+    Ok(Output {
+        value: saved,
+        warnings: package.warnings,
+    })
 }
 
 /// Reads an edited `profile.yaml` for [`save_mapping`]: a whole family, or the settings
@@ -196,13 +200,13 @@ pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
 /// one its family data and the variants it holds: its id stays `id`, and each of its
 /// variants must be installed, since it keeps that variant's template. A variant the file
 /// leaves out stays as installed; only [`crate::remove_variant`] removes one. Returns the
-/// saved family.
+/// saved family, with the PRF-05 warnings of previews that cannot be read.
 pub fn save_mapping(
     store: &ProfileStore,
     id: &str,
     mapping: Mapping,
     lang: Option<&str>,
-) -> Result<ProfileFamily, Error> {
+) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
     match mapping {
         Mapping::Variant(profile) => {
@@ -239,34 +243,46 @@ pub fn save_mapping(
             package.family = edited;
         }
     }
-    store.save(&package)
+    Ok(Output {
+        value: store.save(&package)?,
+        warnings: package.warnings,
+    })
 }
 
 /// Installs a `.formwork-profile` file, format 1 (Formwork 2.0.0) or 2, and returns its
 /// family; it is stored in format 2 and keeps its `modified`. An installed profile with
-/// the same id fails with [`Error::ProfileExists`] unless `force` is set.
+/// the same id fails with [`Error::ProfileExists`] unless `force` is set. Previews that
+/// cannot be read are left out, each with a PRF-05 warning.
 pub fn import_profile(
     store: &ProfileStore,
     file: &Path,
     force: bool,
-) -> Result<ProfileFamily, Error> {
+) -> Result<Output<ProfileFamily>, Error> {
     let package = FamilyPackage::from_bytes(&read(file)?)?;
     ensure_new(store, &package.family.id, force)?;
     store.install(&package)?;
-    Ok(package.family)
+    Ok(Output {
+        value: package.family,
+        warnings: package.warnings,
+    })
 }
 
 /// Writes an installed profile to a `.formwork-profile` file. An existing file fails with
-/// [`Error::OutputExists`] unless `force` is set.
+/// [`Error::OutputExists`] unless `force` is set. Previews that cannot be read are left
+/// out, each with a PRF-05 warning.
 pub fn export_profile(
     store: &ProfileStore,
     id: &str,
     out: &Path,
     force: bool,
-) -> Result<(), Error> {
+) -> Result<Output<()>, Error> {
     let package = store.load(id)?;
     ensure_absent(out, force)?;
-    write(out, &package.to_bytes()?)
+    write(out, &package.to_bytes()?)?;
+    Ok(Output {
+        value: (),
+        warnings: package.warnings,
+    })
 }
 
 /// Writes the template of a profile's default variant to a file, to open it in Word. An

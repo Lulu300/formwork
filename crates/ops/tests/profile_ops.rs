@@ -98,7 +98,7 @@ fn set_default_lang_picks_an_existing_variant() {
     let home = Home::new();
     let store = home.store();
     add_variant(&store, CORP, "fr", None, None).unwrap();
-    let family = set_default_lang(&store, CORP, "fr-CA").unwrap();
+    let family = set_default_lang(&store, CORP, "fr-CA").unwrap().value;
     assert_eq!(family.default_lang, "fr");
     assert_eq!(store.load(CORP).unwrap().family.default_lang, "fr");
     assert!(matches!(
@@ -252,7 +252,9 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
 
     let yaml = "id: other\nname: Renamed\ntemplate: elsewhere.docx\nbody:\n  start: marker\n\
         fields:\n  title:\n    target: text:TITRE\n    label: Titre\n";
-    let saved = save_mapping(&store, CORP, Mapping::from_yaml(yaml).unwrap(), Some("fr")).unwrap();
+    let saved = save_mapping(&store, CORP, Mapping::from_yaml(yaml).unwrap(), Some("fr"))
+        .unwrap()
+        .value;
     assert_eq!(saved.id, CORP);
     assert_eq!(saved.name, "Renamed");
     assert_eq!(saved.variants["fr"].template, "templates/fr.docx");
@@ -266,7 +268,9 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     family.default_lang = "fr".into();
     family.variants["fr"].template = "ignored.docx".into();
     family.variants["fr"].fields.clear();
-    let saved = save_mapping(&store, CORP, Mapping::Family(family.clone()), None).unwrap();
+    let saved = save_mapping(&store, CORP, Mapping::Family(family.clone()), None)
+        .unwrap()
+        .value;
     assert_eq!(keys(&saved), ["en", "fr"]);
     assert_eq!(saved.default_lang, "fr");
     assert_eq!(saved.variants["en"], english);
@@ -311,7 +315,9 @@ fn bundles_export_and_import_with_each_choice() {
         (&corp_modified, &None)
     );
     assert_eq!(corp.languages, ["en"]);
-    let imported = import_profiles(&fresh.store(), &bundle, &BTreeMap::new()).unwrap();
+    let imported = import_profiles(&fresh.store(), &bundle, &BTreeMap::new())
+        .unwrap()
+        .value;
     assert_eq!(imported[0].outcome, ImportOutcome::Added);
     assert_eq!(
         fresh.store().load(CORP).unwrap().family.modified,
@@ -324,7 +330,9 @@ fn bundles_export_and_import_with_each_choice() {
     let entries = read_bundle(&other.store(), &bundle).unwrap();
     assert!(entries.iter().all(|e| e.status == BundleStatus::Installed));
     assert!(entries.iter().all(|e| e.installed_modified.is_some()));
-    let imported = import_profiles(&other.store(), &bundle, &BTreeMap::new()).unwrap();
+    let imported = import_profiles(&other.store(), &bundle, &BTreeMap::new())
+        .unwrap()
+        .value;
     assert!(
         imported
             .iter()
@@ -341,18 +349,24 @@ fn bundles_export_and_import_with_each_choice() {
         BTreeMap::from([(CORP.to_owned(), corp), ("default".to_owned(), default)])
     };
     let keep = choices(ImportChoice::KeepBoth, ImportChoice::Skip);
-    let first = import_profiles(&other.store(), &bundle, &keep).unwrap();
+    let first = import_profiles(&other.store(), &bundle, &keep)
+        .unwrap()
+        .value;
     assert_eq!(first[0].installed_as.as_deref(), Some("corp-2"));
     assert_eq!(first[0].outcome, ImportOutcome::KeptBoth);
     assert_eq!(first[1].outcome, ImportOutcome::Skipped);
-    let second = import_profiles(&other.store(), &bundle, &keep).unwrap();
+    let second = import_profiles(&other.store(), &bundle, &keep)
+        .unwrap()
+        .value;
     assert_eq!(second[0].installed_as.as_deref(), Some("corp-3"));
     let copy = other.store().load("corp-2").unwrap().family;
     assert_eq!(copy.name, "Corporate (2)");
     assert_eq!(copy.modified, corp_modified);
 
     let replace = choices(ImportChoice::Replace, ImportChoice::Replace);
-    let replaced = import_profiles(&other.store(), &bundle, &replace).unwrap();
+    let replaced = import_profiles(&other.store(), &bundle, &replace)
+        .unwrap()
+        .value;
     assert!(
         replaced
             .iter()
@@ -392,7 +406,9 @@ fn a_single_package_goes_through_the_bundle_path_with_or_without_modified() {
         (entries[0].modified.as_deref(), entries[0].status),
         (None, BundleStatus::New)
     );
-    let imported = import_profiles(&fresh.store(), &old, &BTreeMap::new()).unwrap();
+    let imported = import_profiles(&fresh.store(), &old, &BTreeMap::new())
+        .unwrap()
+        .value;
     assert_eq!(imported[0].installed_as.as_deref(), Some(CORP));
     assert_eq!(fresh.store().load(CORP).unwrap().family.modified, None);
 

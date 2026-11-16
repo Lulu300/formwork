@@ -7,7 +7,7 @@ default-members = ["crates/core", "crates/docx", "crates/pdf", "crates/ops", "cr
 [workspace.package]
 version = "2.0.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
@@ -20,6 +20,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 comrak = { version = "0.59", default-features = false }
 directories = "6"
+# Pinned: renders PDF pages to PNG for profile previews (WP-36); 0.x releases break the API.
+hayro = "=0.9.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 lopdf = { version = "0.47", default-features = false }

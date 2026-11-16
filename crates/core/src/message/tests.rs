@@ -409,6 +409,10 @@ fn english_texts_are_unchanged() {
             "the fr variant was the default of profile corp; en is the default now",
         ),
         (
+            prf_05_previews("corp", "fr", "image 2 is not a PNG file"),
+            "profile corp: the preview images of its fr variant cannot be read (image 2 is not a PNG file) and are left out; render them again",
+        ),
+        (
             quo_01_nested(),
             "nested quotes were flattened into one quote",
         ),

@@ -760,6 +760,88 @@ fn profile_remove_deletes_a_profile_and_brings_back_the_built_in_default() {
 }
 
 #[test]
+fn profile_preview_renders_stores_and_copies_the_images() {
+    let home = Home::new();
+    let unknown = formwork(&home, &["profile", "preview", "corp", "--lang", "de"]);
+    assert_eq!(unknown.code, 1);
+    assert!(
+        unknown.stderr.contains("profile corp has no de variant"),
+        "{}",
+        unknown.stderr
+    );
+    if !libreoffice_available() {
+        return;
+    }
+
+    let run = formwork(
+        &home,
+        &[
+            "profile",
+            "preview",
+            "corp",
+            "--pdf-engine",
+            "libreoffice",
+            "--json",
+        ],
+    );
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    let value = &run.json()["value"];
+    assert_eq!(value["lang"], "en");
+    assert_eq!(value["engine"], "libreoffice");
+    let files = value["files"].as_array().unwrap();
+    assert!(!files.is_empty() && files.len() <= 4, "{files:?}");
+    let cache = home.root().join("cache/previews/corp/en");
+    for file in files {
+        let file = Path::new(file.as_str().unwrap());
+        assert!(file.starts_with(&cache), "{}", file.display());
+        assert!(fs::read(file).unwrap().starts_with(b"\x89PNG"));
+    }
+    let stored = home.store().load("corp").unwrap();
+    assert_eq!(stored.previews["en"].images.len(), files.len());
+
+    let copied = formwork(
+        &home,
+        &[
+            "profile",
+            "preview",
+            "corp",
+            "--pdf-engine",
+            "libreoffice",
+            "-o",
+            "images",
+        ],
+    );
+    assert_ne!(copied.code, 1, "{}", copied.stderr);
+    let first = home.work().join("images/corp-en-1.png");
+    assert!(
+        copied
+            .stdout
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("corp-en-1.png")
+    );
+    assert!(fs::read(first).unwrap().starts_with(b"\x89PNG"));
+    // An existing image stops the command before anything is rendered.
+    let rendered = home.store().load("corp").unwrap().previews["en"].clone();
+    let again = formwork(
+        &home,
+        &[
+            "profile",
+            "preview",
+            "corp",
+            "--pdf-engine",
+            "libreoffice",
+            "-o",
+            "images",
+        ],
+    );
+    assert_eq!(again.code, 1);
+    assert!(again.stderr.contains("--force"), "{}", again.stderr);
+    assert_eq!(home.store().load("corp").unwrap().previews["en"], rendered);
+}
+
+#[test]
 fn profile_variant_adds_removes_and_sets_the_default() {
     let home = Home::new();
     let add = formwork(

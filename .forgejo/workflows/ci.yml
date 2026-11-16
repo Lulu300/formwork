@@ -76,12 +76,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Keep in step with `rust-version` in Cargo.toml.
-      - name: Install Rust 1.89
+      - name: Install Rust 1.92
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain 1.89
+            | sh -s -- -y --profile minimal --default-toolchain 1.92
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - run: cargo +1.89 check
+      - run: cargo +1.92 check
 
   macos:
     if: github.event_name != 'push'

@@ -175,12 +175,13 @@ pub fn import_profile(
     file: PathBuf,
     force: Option<bool>,
 ) -> Result<Profile, CommandError> {
+    // The window takes no warnings here yet (PRF-05 previews left out): WP-40.
     let family = ui.value(formwork_ops::import_profile(
         &store,
         &file,
         force.unwrap_or(false),
     ))?;
-    ui.value(family.default_profile())
+    ui.value(family.value.default_profile())
 }
 
 /// Whether a profile file is installed; the built-in `default` alone is not.
@@ -264,7 +265,9 @@ pub fn update_profile(
     profile: serde_json::Value,
 ) -> Result<Profile, CommandError> {
     let profile = ui.value(edited_profile(profile))?;
+    // The window takes no warnings here yet (PRF-05 previews left out): WP-40.
     ui.value(formwork_ops::update_profile(&store, profile, None))
+        .map(|saved| saved.value)
 }
 
 /// Gives the default variant of an installed profile another template file and keeps its
@@ -296,12 +299,14 @@ pub fn export_profile(
     out: PathBuf,
     force: Option<bool>,
 ) -> Result<(), CommandError> {
+    // The window takes no warnings here yet (PRF-05 previews left out): WP-40.
     ui.value(formwork_ops::export_profile(
         &store,
         &id,
         &out,
         force.unwrap_or(false),
     ))
+    .map(drop)
 }
 
 /// Writes the template of a profile to open it in Word, and allows the window to open that

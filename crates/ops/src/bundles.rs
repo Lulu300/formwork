@@ -97,13 +97,15 @@ pub enum ImportOutcome {
 /// `None`; with none installed, that fails with [`Error::Usage`]. One profile makes a
 /// `.formwork-profile` package, unless `out` ends in `.formwork-profiles`; several make a
 /// bundle. An existing file fails with [`Error::OutputExists`] unless `force` is set.
-/// Returns the ids written, with the PRF-01 warnings of listing the installed profiles.
+/// Returns the ids written, with the PRF-01 warnings of listing the installed profiles
+/// and a PRF-05 warning for each variant whose previews cannot be read and are left out.
 pub fn export_profiles(
     store: &ProfileStore,
     ids: Option<&[String]>,
     out: &Path,
     force: bool,
 ) -> Result<Output<Vec<String>>, Error> {
+    let listed_all = ids.is_none();
     let mut warnings = Vec::new();
     let ids: Vec<String> = match ids {
         Some(ids) => {
@@ -134,11 +136,21 @@ pub fn export_profiles(
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(BUNDLE_EXTENSION));
     match ids.as_slice() {
-        [id] if !bundle => export_profile(store, id, out, force)?,
+        [id] if !bundle => {
+            let exported = export_profile(store, id, out, force)?;
+            // Listing the profiles already gave these warnings.
+            if !listed_all {
+                warnings.extend(exported.warnings);
+            }
+        }
         _ => {
             let mut packages = Vec::new();
             for id in &ids {
-                packages.push((package_file(id)?, store.load(id)?.to_bytes()?));
+                let package = store.load(id)?;
+                packages.push((package_file(id)?, package.to_bytes()?));
+                if !listed_all {
+                    warnings.extend(package.warnings);
+                }
             }
             ensure_absent(out, force)?;
             write(out, &zip_of(&packages)?)?;
@@ -183,15 +195,17 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>
 /// A profile whose id is installed follows its choice in `choices`; without one, nothing
 /// is written for it ([`ImportOutcome::Conflict`]). A profile chosen as
 /// [`ImportChoice::Skip`] is never imported. Returns what was done with each profile, in
-/// bundle order.
+/// bundle order, with a PRF-05 warning for each imported variant whose previews cannot be
+/// read and are left out.
 pub fn import_profiles(
     store: &ProfileStore,
     file: &Path,
     choices: &BTreeMap<String, ImportChoice>,
-) -> Result<Vec<ImportedProfile>, Error> {
+) -> Result<Output<Vec<ImportedProfile>>, Error> {
     let packages = packages(file)?;
     let bundled: Vec<String> = packages.iter().map(|p| p.family.id.clone()).collect();
     let mut imported = Vec::new();
+    let mut warnings = Vec::new();
     for mut package in packages {
         let id = package.family.id.clone();
         let installed = store.is_installed(&id)?;
@@ -213,6 +227,7 @@ pub fn import_profiles(
         );
         if write {
             store.install(&package)?;
+            warnings.append(&mut package.warnings);
         }
         imported.push(ImportedProfile {
             id,
@@ -220,7 +235,10 @@ pub fn import_profiles(
             outcome,
         });
     }
-    Ok(imported)
+    Ok(Output {
+        value: imported,
+        warnings,
+    })
 }
 
 /// The first number `n` from 2 such that `<id>-<n>` is neither installed nor in the bundle.

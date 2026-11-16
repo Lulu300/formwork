@@ -127,6 +127,16 @@ enum Engine {
     Libreoffice,
 }
 
+impl From<Engine> for PdfEngine {
+    fn from(engine: Engine) -> PdfEngine {
+        match engine {
+            Engine::Auto => PdfEngine::Auto,
+            Engine::Word => PdfEngine::Word,
+            Engine::Libreoffice => PdfEngine::Libreoffice,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum VersionCommand {
     /// Increment the version, add a history entry and update the date.
@@ -258,6 +268,24 @@ enum ProfileCommand {
         /// Confirm --all.
         #[arg(long)]
         yes: bool,
+    },
+    /// Render the preview images of a profile variant through Word or LibreOffice and
+    /// store them in the profile. Prints the image files.
+    Preview {
+        /// Profile id.
+        id: String,
+        /// Language of the variant, e.g. fr. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// PDF engine. Default: the profile's, else auto.
+        #[arg(long, value_enum)]
+        pdf_engine: Option<Engine>,
+        /// Also write the images to this folder, as `<id>-<lang>-<n>.png`.
+        #[arg(short, long, value_name = "FOLDER")]
+        output: Option<PathBuf>,
+        /// Overwrite existing images in the folder.
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Write installed profiles to a file: one profile to a .formwork-profile package,
     /// several to a .formwork-profiles bundle.
@@ -437,7 +465,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             ProfileCommand::Save { id, mapping, lang } => {
                 let mapping = formwork_ops::read_mapping(&mapping)?;
                 let saved = formwork_ops::save_mapping(&store, &id, mapping, lang.as_deref())?;
-                report(json, plain(saved), |p| format!("{}\n", p.id))
+                report(json, saved, |p| format!("{}\n", p.id))
             }
             ProfileCommand::Variant { command } => run_variant(&store, command, json)?,
             ProfileCommand::Template {
@@ -505,11 +533,47 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 skip_existing,
             } => {
                 let imported = import(&store, &file, force, keep_both, skip_existing)?;
-                report(json, plain(imported), |imported| {
+                report(json, imported, |imported| {
                     imported
                         .iter()
                         .filter_map(|i| i.installed_as.as_ref())
                         .map(|id| format!("{id}\n"))
+                        .collect()
+                })
+            }
+            ProfileCommand::Preview {
+                id,
+                lang,
+                pdf_engine,
+                output,
+                force,
+            } => {
+                // Nothing is rendered when the images cannot be written (SPEC §12).
+                if let Some(folder) = &output {
+                    formwork_ops::check_preview_outputs(
+                        &store,
+                        &id,
+                        lang.as_deref(),
+                        folder,
+                        force,
+                    )?;
+                }
+                let home = formwork_ops::formwork_home();
+                let engine = pdf_engine.map(PdfEngine::from);
+                let mut rendered =
+                    formwork_ops::render_preview(&store, &home, &id, lang.as_deref(), engine)?;
+                if let Some(folder) = output {
+                    let lang = Some(rendered.value.lang.as_str());
+                    // Its warnings are those of the render, already in `rendered`.
+                    rendered.value.files =
+                        formwork_ops::export_previews(&store, &home, &id, lang, &folder, force)?
+                            .value;
+                }
+                report(json, rendered, |preview| {
+                    preview
+                        .files
+                        .iter()
+                        .map(|file| format!("{}\n", file.display()))
                         .collect()
                 })
             }
@@ -550,9 +614,7 @@ fn run_variant(
             template,
         } => formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?,
         VariantCommand::Remove { id, lang } => formwork_ops::remove_variant(store, &id, &lang)?,
-        VariantCommand::Default { id, lang } => {
-            plain(formwork_ops::set_default_lang(store, &id, &lang)?)
-        }
+        VariantCommand::Default { id, lang } => formwork_ops::set_default_lang(store, &id, &lang)?,
     };
     Ok(report(json, saved, row))
 }
@@ -565,7 +627,7 @@ fn import(
     force: bool,
     keep_both: bool,
     skip_existing: bool,
-) -> Result<Vec<ImportedProfile>, Error> {
+) -> Result<Output<Vec<ImportedProfile>>, Error> {
     let choice = match (force, keep_both, skip_existing) {
         (true, _, _) => Some(ImportChoice::Replace),
         (_, true, _) => Some(ImportChoice::KeepBoth),
@@ -619,11 +681,7 @@ impl ConvertArgs {
                 .collect(),
             profile: self.profile,
             lang: self.lang,
-            pdf_engine: self.pdf_engine.map(|engine| match engine {
-                Engine::Auto => PdfEngine::Auto,
-                Engine::Word => PdfEngine::Word,
-                Engine::Libreoffice => PdfEngine::Libreoffice,
-            }),
+            pdf_engine: self.pdf_engine.map(PdfEngine::from),
             values: self.values.into_iter().collect(),
             allow_missing: self.allow_missing,
             on_existing: match self.on_existing {

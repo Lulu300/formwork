@@ -552,7 +552,7 @@ fn profiles_are_created_exported_and_imported() {
     ));
 
     let other = Home::new();
-    let imported = import_profile(&other.store(), &out, false).unwrap();
+    let imported = import_profile(&other.store(), &out, false).unwrap().value;
     assert_eq!(imported, saved);
     assert_eq!(other.store().load("company").unwrap().family, saved);
 
@@ -568,7 +568,7 @@ fn a_package_exported_by_2_0_0_imports_and_converts() {
     let home = Home::new();
     let old = home.write("corp.formwork-profile", common::corp_format_1());
     let store = ProfileStore::new(home.root().join("fresh"));
-    let imported = import_profile(&store, &old, false).unwrap();
+    let imported = import_profile(&store, &old, false).unwrap().value;
     assert_eq!(imported.id, CORP);
     assert_eq!(imported.variants.keys().collect::<Vec<_>>(), ["und"]);
     // Imported profiles are stored in format 2.
@@ -1136,7 +1136,7 @@ fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
     edited.name = "Edited".into();
     edited.template = "ignored.docx".into();
     edited.fields.shift_remove("title");
-    let saved = update_profile(&store, edited.clone(), None).unwrap();
+    let saved = update_profile(&store, edited.clone(), None).unwrap().value;
 
     assert_eq!(saved.template, "templates/und.dotx");
     let after = installed(&store, "company");

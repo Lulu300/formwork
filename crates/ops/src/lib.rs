@@ -10,6 +10,7 @@ mod convert;
 mod document;
 mod files;
 mod naming;
+mod previews;
 mod profiles;
 mod summary;
 mod templates;
@@ -27,6 +28,7 @@ pub use convert::{
 };
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use formwork_core::family::Mapping;
+pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
@@ -37,6 +39,9 @@ pub use formwork_core::{
 };
 pub use formwork_docx::{Place, PlaceKind, PlacePart};
 pub use naming::output_name_preview;
+pub use previews::{
+    PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, preview_files, render_preview,
+};
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
     export_template, import_profile, inspect_template, list_profiles, new_blank_profile,

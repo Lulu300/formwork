@@ -485,6 +485,10 @@ catalog! {
         en: "the {removed} variant was the default of profile {id}; {default} is the default now",
         fr: "La variante {removed} était celle par défaut du profil {id} ; c’est maintenant {default}",
     }
+    prf_05_previews(id, lang, reason) "PRF-05.previews" {
+        en: "profile {id}: the preview images of its {lang} variant cannot be read ({reason}) and are left out; render them again",
+        fr: "Profil {id} : les aperçus de sa variante {lang} sont illisibles ({reason}) et sont ignorés ; générez-les de nouveau",
+    }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
         fr: "Les citations imbriquées ont été réunies en une seule citation",

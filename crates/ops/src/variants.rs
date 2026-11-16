@@ -17,7 +17,7 @@ use crate::profiles::{template_path, variant_key, variant_template};
 ///
 /// `lang` is reduced to its primary subtag (`de-AT` → `de`). A language the family has
 /// already, or that is not a language code, fails with [`Error::Usage`]. Returns the saved
-/// family and the warnings.
+/// family and the warnings, PRF-05 for previews that cannot be read included.
 pub fn add_variant(
     store: &ProfileStore,
     id: &str,
@@ -54,13 +54,14 @@ pub fn add_variant(
     package.family.variants.insert(key, variant);
     Ok(Output {
         value: store.save(&package)?,
-        warnings,
+        warnings: [package.warnings, warnings].concat(),
     })
 }
 
 /// Removes the variant for `lang` from the installed profile `id`. The last variant cannot
 /// be removed ([`Error::Usage`]). When the default variant goes, the first remaining one
-/// becomes the default, with a PRF-04 warning. Returns the saved family and the warnings.
+/// becomes the default, with a PRF-04 warning. Returns the saved family and the warnings,
+/// PRF-05 for previews that cannot be read included.
 pub fn remove_variant(
     store: &ProfileStore,
     id: &str,
@@ -73,7 +74,7 @@ pub fn remove_variant(
         return Err(Error::Usage(message::usage_last_variant(id, &key)));
     }
     family.variants.shift_remove(&key);
-    let mut warnings = Vec::new();
+    let mut warnings = std::mem::take(&mut package.warnings);
     if family.default_lang == key {
         let first = family
             .variants
@@ -93,13 +94,17 @@ pub fn remove_variant(
 }
 
 /// Makes the variant for `lang` the default of the installed profile `id`: the one used
-/// when no language is asked for. Returns the saved family.
+/// when no language is asked for. Returns the saved family, with the PRF-05 warnings of
+/// previews that cannot be read.
 pub fn set_default_lang(
     store: &ProfileStore,
     id: &str,
     lang: &str,
-) -> Result<ProfileFamily, Error> {
+) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
     package.family.default_lang = variant_key(&package.family, Some(lang))?;
-    store.save(&package)
+    Ok(Output {
+        value: store.save(&package)?,
+        warnings: package.warnings,
+    })
 }

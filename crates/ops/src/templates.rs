@@ -106,8 +106,9 @@ pub fn profile_suggestions(
 /// moved gets the new one, found by its surrounding text (WRD-11). A field whose target
 /// is gone becomes disabled and keeps its target, with a TPL-20 warning. The fields the
 /// new template suggests are listed as new. The template gets the styles it lacks
-/// (TPL-15). With `dry_run`, nothing is saved. Returns the report with the warnings of
-/// inspecting and installing the new template.
+/// (TPL-15). The variant loses its preview images, which show the old template. With
+/// `dry_run`, nothing is saved. Returns the report with the warnings of inspecting and
+/// installing the new template, and PRF-05 for previews that cannot be read.
 pub fn replace_template(
     store: &ProfileStore,
     id: &str,
@@ -150,8 +151,10 @@ pub fn replace_template(
     }
     let Output {
         value: proposal,
-        mut warnings,
+        warnings: inspected,
     } = formwork_docx::inspect(&new)?;
+    let mut warnings = std::mem::take(&mut package.warnings);
+    warnings.extend(inspected);
     report.new = suggestions(&new, proposal, &profile)?;
     if !dry_run {
         warnings.extend(
@@ -164,6 +167,8 @@ pub fn replace_template(
         warnings.extend(styled.warnings);
         let path = template_path(&key, file);
         package.templates.insert(path.clone(), styled.value);
+        // The images show the old template (D11).
+        package.previews.remove(&key);
         package.family.set_profile(
             &key,
             Profile {

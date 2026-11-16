@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
-use common::{Home, plain_docx, reviewed_docx, template, template_without_styles};
+use common::{
+    Home, libreoffice_available, plain_docx, reviewed_docx, template, template_without_styles,
+};
 use formwork_core::FrontMatter;
 use formwork_core::front_matter::HistoryEntry;
 use formwork_core::profile::{FirstH1, Options, PdfEngine, ThematicBreak};
@@ -101,6 +103,7 @@ async fn lists_the_tools_with_schemas() {
             "list_profiles",
             "remove_profile",
             "remove_variant",
+            "render_profile_preview",
             "replace_template",
             "save_profile",
             "template_places"
@@ -661,7 +664,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(16),
+        Some(17),
         "{tools}"
     );
 
@@ -1041,4 +1044,44 @@ async fn formats_and_engines_are_checked() {
     .await;
     assert_eq!(default["output"], path(&home.work().join("plain.md")));
     assert!(default.get("pdf").is_none());
+}
+
+#[tokio::test]
+async fn renders_a_profile_preview_and_returns_the_image_paths() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let refused = error(
+        &client,
+        "render_profile_preview",
+        json!({ "id": "corp", "lang": "de" }),
+    )
+    .await;
+    assert!(
+        refused.contains("profile corp has no de variant"),
+        "{refused}"
+    );
+    if !libreoffice_available() {
+        return;
+    }
+
+    let rendered = ok(
+        &client,
+        "render_profile_preview",
+        json!({ "id": "corp", "pdf_engine": "libreoffice" }),
+    )
+    .await;
+    assert_eq!(rendered["lang"], "en");
+    assert_eq!(rendered["engine"], "libreoffice");
+    assert!(rendered["pages"].as_u64().unwrap() >= 1);
+    let files = rendered["files"].as_array().unwrap();
+    assert!(!files.is_empty(), "{rendered}");
+    for file in files {
+        let file = std::path::Path::new(file.as_str().unwrap());
+        assert!(
+            file.is_absolute() && file.starts_with(home.root()),
+            "{}",
+            file.display()
+        );
+        assert!(std::fs::read(file).unwrap().starts_with(b"\x89PNG"));
+    }
 }
