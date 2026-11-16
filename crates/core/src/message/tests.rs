@@ -179,7 +179,7 @@ fn english_texts_are_unchanged() {
         (usage_nothing_to_export(), "no installed profile to export"),
         (
             usage_not_openable("/etc/passwd"),
-            "/etc/passwd is not a file of the last conversion",
+            "/etc/passwd is not a file of a conversion or of a pinned folder",
         ),
         (
             usage_config_unreadable("/h/config.json", "bad JSON"),

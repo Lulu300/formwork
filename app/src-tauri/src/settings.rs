@@ -10,6 +10,8 @@ use formwork_ops::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::json_file;
+
 /// What the user chose on the Settings screen. A file written by an older version lacks
 /// the newer settings: they take their defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,21 +216,13 @@ impl SettingsFile {
     /// Reads the settings of the file; a file that is not settings JSON is an
     /// [`ErrorKind::InvalidData`] error.
     fn read(&self) -> io::Result<Settings> {
-        let bytes = fs::read(&self.0)?;
-        serde_json::from_slice(&bytes).map_err(io::Error::from)
+        json_file::read(&self.0)
     }
 
     /// Replaces the file with `settings`, atomically: a crash leaves the old file or the
     /// new one, never half of it.
     pub fn save(&self, settings: &Settings) -> Result<(), Error> {
-        let folder = self.home();
-        fs::create_dir_all(folder)?;
-        let mut file = tempfile::Builder::new()
-            .prefix("formwork-settings")
-            .tempfile_in(folder)?;
-        serde_json::to_writer_pretty(&mut file, settings).map_err(io::Error::from)?;
-        file.persist(&self.0).map_err(|error| error.error)?;
-        Ok(())
+        json_file::write(&self.0, settings)
     }
 
     /// Writes the settings in effect to `out`, for another computer or a backup. An

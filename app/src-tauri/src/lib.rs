@@ -3,9 +3,12 @@
 //!
 //! The commands only forward to `formwork-ops`, so the app picks profiles, names
 //! outputs and refuses overwrites exactly like the CLI and the MCP server. Only the
-//! settings are the app's own.
+//! settings, the conversion history and the pinned folders are the app's own.
 
 mod commands;
+mod history;
+mod json_file;
+mod pinned;
 mod profiles;
 mod settings;
 
@@ -65,6 +68,17 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::open_profiles_dir,
         commands::export_all_profiles,
         commands::remove_all_profiles,
+        history::recent_files,
+        history::most_used_profiles,
+        history::forget_file,
+        history::relocate_file,
+        history::clear_history,
+        pinned::pinned_folders,
+        pinned::save_pinned_folders,
+        pinned::pinned_states,
+        pinned::list_folder,
+        pinned::document_summary,
+        pinned::is_folder,
     ]
 }
 
