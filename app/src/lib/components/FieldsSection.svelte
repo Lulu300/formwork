@@ -1,30 +1,33 @@
-<!-- Step 3 (Markdown input): the profile fields, prefilled from the front matter. -->
+<!-- 03 Document fields (Markdown input): the fields of the profile variant under their
+     labels, prefilled from the front matter, with how many are filled, and the box that
+     saves the values to the Markdown file. The title and subtitle take the full width. -->
 <script lang="ts">
   import type { FormField } from "$lib/api";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import Banner from "$lib/ui/Banner.svelte";
-  import Card from "$lib/ui/Card.svelte";
+  import { fileName, filledCount } from "$lib/convert";
+  import { t } from "$lib/i18n/current.svelte";
   import Select from "$lib/ui/Select.svelte";
 
   interface Props {
+    /** The Markdown file the values come from. */
+    input: string;
     fields: FormField[];
+    /** The label of each field, by key. */
+    labels: Record<string, string>;
     /** Field values by key, as the user sees them. */
     values: Record<string, string>;
     /** Keys of the required fields still empty. */
     missing: string[];
-    allowMissing: boolean;
     writeBack: boolean;
   }
 
-  let {
-    fields,
-    values = $bindable(),
-    missing,
-    allowMissing = $bindable(),
-    writeBack = $bindable(),
-  }: Props = $props();
+  let { input, fields, labels, values = $bindable(), missing, writeBack = $bindable() }: Props = $props();
 
   const id = (key: string) => `field-${key}`;
+  /** Fields shown alone on their line, the title larger. */
+  const WIDE = ["title", "subtitle"];
+  const wide = $derived(fields.filter((field) => WIDE.includes(field.key)));
+  const rest = $derived(fields.filter((field) => !WIDE.includes(field.key)));
+  const filled = $derived(filledCount(fields, values));
 
   function choices(field: FormField) {
     const empty = field.default ? t("form.default", { value: field.default }) : "—";
@@ -32,60 +35,108 @@
   }
 </script>
 
-<Card title={t("form.heading")} step="03">
-  {#if fields.length === 0}
-    <p class="muted">{t("form.empty")}</p>
-  {:else}
-    <div class="grid">
-      {#each fields as field (field.key)}
-        {@const invalid = missing.includes(field.key)}
-        <div class="cell">
-          <label class="label" for={id(field.key)}>
-            {fieldLabel(field.key)}
-            {#if field.required}<span class="required">· {t("form.required")}</span>{/if}
-          </label>
-          {#if field.options.length > 0}
-            <Select
-              id={id(field.key)}
-              options={choices(field)}
-              value={values[field.key] ?? ""}
-              onchange={(value) => (values[field.key] = value)}
-            />
-          {:else}
-            <input
-              id={id(field.key)}
-              type="text"
-              bind:value={values[field.key]}
-              placeholder={field.default ? t("form.default", { value: field.default }) : ""}
-              required={field.required && !field.default}
-              aria-invalid={invalid}
-            />
-          {/if}
-        </div>
-      {/each}
-    </div>
-  {/if}
+{#snippet cell(field: FormField)}
+  <div class="cell">
+    <label class="label" for={id(field.key)}>
+      {labels[field.key]}
+      {#if field.required}<span class="required">· {t("form.required")}</span>{/if}
+    </label>
+    {#if field.options.length > 0}
+      <Select
+        id={id(field.key)}
+        options={choices(field)}
+        value={values[field.key] ?? ""}
+        onchange={(value) => (values[field.key] = value)}
+      />
+    {:else}
+      <input
+        id={id(field.key)}
+        type="text"
+        class:title={field.key === "title"}
+        bind:value={values[field.key]}
+        placeholder={field.default ? t("form.default", { value: field.default }) : ""}
+        required={field.required && !field.default}
+        aria-invalid={missing.includes(field.key)}
+      />
+    {/if}
+  </div>
+{/snippet}
 
-  {#if missing.length > 0}
-    <div class="missing">
-      <Banner tone="warn">{t("form.missing", { fields: missing.map(fieldLabel).join(", ") })}</Banner>
-      <label class="check">
-        <input type="checkbox" bind:checked={allowMissing} />
-        {t("form.allowMissing")}
-      </label>
-    </div>
-  {/if}
+<section class="fields" aria-labelledby="fields-title">
+  <header>
+    <h2 id="fields-title" class="step-title"><span class="step">03</span>{t("form.heading")}</h2>
+    {#if fields.length > 0}
+      <span class="source">
+        {t("work.takenFrom")} <span class="mono">{fileName(input)}</span> · {t("work.filled", {
+          filled,
+          count: fields.length,
+        })}
+      </span>
+    {/if}
+  </header>
+  <div class="content">
+    {#if fields.length === 0}
+      <p class="muted">{t("form.empty")}</p>
+    {:else}
+      {#each wide as field (field.key)}{@render cell(field)}{/each}
+      {#if rest.length > 0}
+        <div class="grid">
+          {#each rest as field (field.key)}{@render cell(field)}{/each}
+        </div>
+      {/if}
+    {/if}
+  </div>
   <label class="check footer">
     <input type="checkbox" bind:checked={writeBack} />
     {t("form.writeBack")}
   </label>
-</Card>
+</section>
 
 <style>
+  .fields {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 16px 22px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  header .step-title {
+    margin: 0;
+  }
+
+  .source {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px 22px;
+  }
+
   .grid {
     display: grid;
     grid-template-columns: repeat(var(--form-cols, 2), minmax(0, 1fr));
-    gap: 12px 14px;
+    gap: 16px 18px;
   }
 
   .cell {
@@ -106,24 +157,30 @@
     color: var(--jade);
   }
 
-  .missing {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 14px;
+  input.title {
+    height: 48px;
+    color: var(--title);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .muted {
+    margin: 0;
+    color: var(--muted);
   }
 
   .check {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     font-size: 13.5px;
     cursor: pointer;
   }
 
   .footer {
-    margin: 16px -20px -18px;
-    padding: 12px 20px;
+    margin-top: auto;
+    padding: 13px 22px;
     border-top: 1px solid var(--rule);
   }
 </style>

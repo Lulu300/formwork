@@ -7,7 +7,7 @@
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { fieldCounts } from "$lib/profiles";
+  import { fieldCounts, profileDetails } from "$lib/profiles";
   import { type RenderState, renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -47,7 +47,7 @@
   const subtitle = $derived(
     editor.isNew
       ? t("editor.draft")
-      : [editor.family.organization, editor.family.kind, editor.id].filter(Boolean).join(" · "),
+      : profileDetails(editor.family, editor.id),
   );
   const counts = $derived(fieldCounts(editor.variant?.fields ?? {}));
   const SECTIONS: { id: Section; icon: IconName; label: MessageKey }[] = [

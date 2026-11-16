@@ -234,6 +234,18 @@ export interface Converted {
   pdf?: string;
   /** The engine that wrote the PDF. */
   pdf_engine?: PdfEngine;
+  /** Why the PDF asked for next to the document was not written; the document was (D18). */
+  pdf_error?: PdfError;
+}
+
+/** A PDF export that failed after the document was written (`formwork_ops::PdfError`, D18). */
+export interface PdfError {
+  /** The catalog key of the message, e.g. `unsupported.typst`. */
+  key: string;
+  /** The message, in the UI language. */
+  message: string;
+  /** What the engine or the system reported, else the message. */
+  detail: string;
 }
 
 /** A PDF engine Formwork can drive (`formwork_pdf::Engine::id`). */
@@ -255,6 +267,8 @@ export interface ConvertRequest {
   lang?: string;
   values?: Record<string, string>;
   allow_missing?: boolean;
+  /** What to do when an output file exists; `fail` by default. */
+  on_existing?: OnExisting;
   force?: boolean;
   write_back?: boolean;
 }
@@ -296,6 +310,8 @@ export interface Settings {
   default_formats: Format[];
   on_existing: OnExisting;
   after_conversion: AfterConversion;
+  /** The organization whose profiles the lists show (D23): `null` for all, `""` for the profiles without one. */
+  organization: string | null;
 }
 
 /** The settings and what loading them found (`settings::LoadedSettings`). */
@@ -455,13 +471,46 @@ export const typesetSample = (typography: Typography, lang: string, text: string
 export const typographyDefaults = (lang: string) =>
   invoke<Required<Omit<Typography, "enabled">>>("typography_defaults", { lang });
 
-/** The metadata form of a Markdown file, for `profile` or the document's profile. */
-export const form = (input: string, profile?: string) =>
-  invoke<Form>("form", { input, profile });
+/** The metadata form of a Markdown file, for `profile` or the document's profile, in the variant `lang` or the document's. */
+export const form = (input: string, profile?: string, lang?: string) =>
+  invoke<Form>("form", { input, profile, lang });
 
 /** The profile the document names, installed or not; `null` when it names none. */
 export const documentProfile = (input: string) =>
   invoke<string | null>("document_profile", { input });
+
+/** Where the language of a document comes from (`formwork_ops::LanguageSource`), most reliable first. */
+export type LanguageSource = "front_matter" | "variant" | "proofing" | "guess";
+
+/** The language of a document (`formwork_ops::DetectedLanguage`). */
+export interface DetectedLanguage {
+  /** e.g. `fr-FR` as a front matter writes it, or `fr`. */
+  lang: string;
+  /** `guess` comes from the text and may be wrong. */
+  source: LanguageSource;
+}
+
+/** The language of a `.md` or `.docx` file; `null` when nothing tells. */
+export const detectLanguage = (input: string) =>
+  invoke<DetectedLanguage | null>("detect_language", { input });
+
+/** An output file a conversion would write over (`commands::ExistingOutput`). */
+export interface ExistingOutput {
+  path: string;
+  /** Last modified, in milliseconds since 1970, when the OS tells. */
+  modified: number | null;
+}
+
+/** The files `convert` would write for `request` that exist already, the document first. */
+export const existingOutputs = (request: ConvertRequest) =>
+  invoke<ExistingOutput[]>("existing_outputs", { request });
+
+/**
+ * Exports the PDF of a DOCX of the last conversion (D18): next to it, or in `outputDir`
+ * under the same name.
+ */
+export const exportPdf = (docx: string, engine?: PdfEngine, onExisting?: OnExisting, outputDir?: string) =>
+  invoke<Output<Converted>>("export_pdf", { docx, engine, onExisting, outputDir });
 
 /** The files `convert` would write for `request`: the document, then the PDF. */
 export const outputPaths = (request: ConvertRequest) =>

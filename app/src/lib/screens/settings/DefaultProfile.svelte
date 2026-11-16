@@ -1,39 +1,56 @@
-<!-- The default profile control of Settings › Conversion: today a list of the installed
-     profiles. WP-39 replaces this component with the compact line and the shared profile
-     picker; the screen only places it. -->
+<!-- The default profile of Settings › Conversion: a compact line with its cover and
+     "Change…", which opens the profile picker in full in "default" mode (06-05). The
+     built-in `default` stands for no choice. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import { profileList } from "$lib/profiles.svelte";
+  import { nav } from "$lib/nav.svelte";
+  import { profileDetails } from "$lib/profiles";
+  import { findProfile, profileList } from "$lib/profiles.svelte";
+  import PickerScreen from "$lib/screens/picker/PickerScreen.svelte";
+  import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { appSettings } from "$lib/settings.svelte";
-  import Select from "$lib/ui/Select.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import { pickerHooks } from "$lib/work.svelte";
   import { save } from "./save.svelte";
   import SettingRow from "./SettingRow.svelte";
 
-  // `default` is what "Built-in default" stands for.
-  const options = $derived([
-    { value: "", label: t("settings.builtInDefault") },
-    ...profileList.profiles
-      .filter((profile) => profile.id !== "default")
-      .map((profile) => ({ value: profile.id, label: `${profile.name} (${profile.id})` })),
-  ]);
   const chosen = $derived(appSettings.settings.default_profile);
   /** The chosen profile is no longer installed, e.g. after deleting every profile. */
   const gone = $derived(
     appSettings.missing_profile ??
-      (chosen && profileList.profiles.length > 0 && !options.some((option) => option.value === chosen)
-        ? chosen
-        : null),
+      (chosen && profileList.profiles.length > 0 && !findProfile(chosen) ? chosen : null),
   );
+  const profile = $derived(findProfile(gone ? "default" : (chosen ?? "default")));
+  const sub = $derived(
+    profile ? profileDetails(profile) || profile.id : "",
+  );
+
+  function pick() {
+    nav.openOverlay(PickerScreen, {
+      mode: "default" as const,
+      current: profile?.id ?? "default",
+      mostUsed: pickerHooks.mostUsed(),
+      onpick: (id: string) => {
+        nav.closeOverlay();
+        void save({ default_profile: id === "default" ? null : id });
+      },
+      onclose: () => nav.closeOverlay(),
+    });
+  }
 </script>
 
 <SettingRow label={t("settings.profileLabel")}>
-  {#snippet children(labelId)}
-    <Select
-      labelledby={labelId}
-      {options}
-      value={gone ? "" : (chosen ?? "")}
-      onchange={(id) => save({ default_profile: id || null })}
-    />
+  {#snippet children()}
+    <div class="line">
+      {#if profile}
+        <span class="cover"><ProfileCover id={profile.id} lang={profile.default_lang} name={profile.name} /></span>
+        <span class="text">
+          <span class="name">{profile.id === "default" && !chosen ? t("settings.builtInDefault") : profile.name}</span>
+          <span class="sub">{sub}</span>
+        </span>
+      {/if}
+      <Button size="small" onclick={pick}>{t("work.change")}</Button>
+    </div>
   {/snippet}
 </SettingRow>
 {#if gone}
@@ -41,6 +58,44 @@
 {/if}
 
 <style>
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .cover {
+    flex: none;
+    width: 30px;
+  }
+
+  .text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+
+  .name,
+  .sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .name {
+    color: var(--head);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .sub {
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
   .gone {
     margin: 4px 0 0;
     color: var(--warn);

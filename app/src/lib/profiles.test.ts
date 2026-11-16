@@ -13,6 +13,8 @@ import {
   languageName,
   newRow,
   patternKeys,
+  profileDetails,
+  profileTitle,
   targetName,
   toFields,
   toLdml,
@@ -256,5 +258,16 @@ describe("import choices", () => {
   it("count the profiles that are not skipped", () => {
     const choices = importChoices(entries, { rapport: "skip" });
     expect(importCount(entries, choices)).toBe(2);
+  });
+});
+
+describe("profile labels", () => {
+  it("name a profile with its organization, and list its organization and kind", () => {
+    const acme = { name: "Rapport technique", organization: "Acme", kind: "Rapport" };
+    expect(profileTitle(acme)).toBe("Acme — Rapport technique");
+    expect(profileTitle({ name: "Mémo" })).toBe("Mémo");
+    expect(profileDetails(acme)).toBe("Acme · Rapport");
+    expect(profileDetails({ kind: "Note" }, null, "memo")).toBe("Note · memo");
+    expect(profileDetails({})).toBe("");
   });
 });

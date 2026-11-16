@@ -57,9 +57,14 @@ const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 /// Lists the fields of a Markdown file's profile with their current values.
 ///
 /// The profile is `profile`, else the front matter `profile`, else the default one; its
-/// variant follows the front matter `lang`.
+/// variant is `lang`, else the front matter `lang`, else the profile's default.
 /// Disabled fields are left out. A non-Markdown input is [`Error::Unsupported`].
-pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result<Form, Error> {
+pub fn form(
+    store: &ProfileStore,
+    input: &Path,
+    profile: Option<&str>,
+    lang: Option<&str>,
+) -> Result<Form, Error> {
     if format_of(input)? != Format::Md {
         return Err(Error::Unsupported(message::unsupported_form(
             input.display(),
@@ -67,7 +72,7 @@ pub fn form(store: &ProfileStore, input: &Path, profile: Option<&str>) -> Result
     }
     let markdown = read_text(input)?;
     let (front_matter, _) = front_matter::parse(&markdown)?.value;
-    let profile = document_variant(store, profile, &front_matter)?;
+    let profile = document_variant(store, profile, lang, &front_matter)?;
     let dates = default_dates(input);
     let fields = profile
         .fields
@@ -166,7 +171,7 @@ pub(crate) fn default_dates(input: &Path) -> DefaultDates {
 
 /// The format of the version field of the document's profile, `x.yz` when it has none.
 fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<String, Error> {
-    let profile = document_variant(store, None, front_matter)?;
+    let profile = document_variant(store, None, None, front_matter)?;
     Ok(profile
         .fields
         .iter()
@@ -176,16 +181,17 @@ fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<St
 }
 
 /// The profile variant a Markdown document converts with: `explicit`, else its front
-/// matter `profile`, else the default profile; the variant follows its `lang`. A PRF-03
-/// fallback is not reported here: the conversion reports it.
+/// matter `profile`, else the default profile; the variant is `lang`, else its front
+/// matter `lang`. A PRF-03 fallback is not reported here: the conversion reports it.
 fn document_variant(
     store: &ProfileStore,
     explicit: Option<&str>,
+    lang: Option<&str>,
     front_matter: &FrontMatter,
 ) -> Result<Profile, Error> {
     let package = store.load(chosen_profile(explicit, front_matter.profile.as_deref()))?;
     Ok(
-        chosen_variant(&package, None, front_matter.lang.as_deref())?
+        chosen_variant(&package, lang, front_matter.lang.as_deref())?
             .value
             .profile,
     )

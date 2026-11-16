@@ -1,10 +1,13 @@
 <!-- The profile list (04-01): profiles grouped by organization or kind, with a search, a
-     language filter, "Import…" and "New profile". A profile file dropped here is imported. -->
+     language filter, "Import…" and "New profile". The organization of the top bar narrows
+     it (07-02). A profile file dropped here is imported. -->
 <script lang="ts">
   import * as api from "$lib/api";
+  import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { filterProfiles, type GroupBy, groupProfiles, languageCounts, languageName } from "$lib/profiles";
+  import { shownProfiles } from "$lib/organization.svelte";
   import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -25,7 +28,7 @@
   let previewing = $state<api.ProfileFamily | null>(null);
   let error = $state<string | null>(null);
 
-  const profiles = $derived(profileList.profiles);
+  const profiles = $derived(shownProfiles());
   const groups = $derived(groupProfiles(filterProfiles(profiles, { search, lang }), groupBy));
   const organizations = $derived(groupProfiles(profiles, "organization").filter((g) => g.name).length);
   const languageOptions = $derived([
@@ -112,6 +115,7 @@
       </div>
     </div>
 
+    <OrganizationBanner />
     {#if error}<Banner tone="error">{error}</Banner>{/if}
 
     {#each groups as group (groupKey(group.name))}

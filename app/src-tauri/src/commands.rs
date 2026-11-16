@@ -8,8 +8,9 @@ use std::sync::{Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
-    ConvertRequest, Converted, Error, FolderChange, FolderMode, Form, ImportChoice, Language,
-    OnConflict, Output, ProfileStore, Warning, message,
+    ConvertRequest, Converted, DetectedLanguage, Error, FolderChange, FolderMode, Form, Format,
+    ImportChoice, Language, OnConflict, OnExisting, Output, PdfEngine, ProfileStore, Warning,
+    message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -88,6 +89,19 @@ impl UiLanguage {
         let output = self.value(result)?;
         Ok(output.in_language(self.get()))
     }
+
+    /// A conversion as the window receives it: its warnings, error and PDF failure in the
+    /// UI language.
+    fn converted(
+        &self,
+        result: Result<Output<Converted>, Error>,
+    ) -> Result<Output<Converted>, CommandError> {
+        let mut converted = self.output(result)?;
+        if let Some(failure) = &mut converted.value.pdf_error {
+            failure.message = failure.text.render(self.get());
+        }
+        Ok(converted)
+    }
 }
 
 /// The files the window may open or reveal, so a compromised webview cannot launch
@@ -99,6 +113,8 @@ pub struct OpenablePaths(Mutex<Openable>);
 #[derive(Debug, Default)]
 struct Openable {
     conversion: Vec<PathBuf>,
+    /// The DOCX of the last conversion: its output, or its Word input.
+    docx: Option<PathBuf>,
     template: Option<PathBuf>,
 }
 
@@ -106,14 +122,28 @@ impl OpenablePaths {
     /// Replaces the openable files of a conversion with its input and outputs; the template
     /// stays.
     fn remember(&self, input: PathBuf, converted: &Converted) {
+        let docx = [&converted.output, &input]
+            .into_iter()
+            .find(|path| is_docx(path))
+            .cloned();
         let mut paths = vec![input, converted.output.clone()];
         paths.extend(converted.pdf.iter().cloned());
         paths.extend(converted.review.iter().cloned());
         paths.extend(converted.images.iter().cloned());
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .conversion = paths;
+        let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        openable.conversion = paths;
+        openable.docx = docx;
+    }
+
+    /// Adds the files of a PDF exported after the last conversion (D18) to its openable
+    /// files.
+    fn add(&self, converted: &Converted) {
+        let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for path in converted.pdf.iter().chain([&converted.output]) {
+            if !openable.conversion.contains(path) {
+                openable.conversion.push(path.clone());
+            }
+        }
     }
 
     /// Makes a written template the openable one, in place of the previous template.
@@ -122,6 +152,21 @@ impl OpenablePaths {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .template = Some(path);
+    }
+
+    /// Accepts the DOCX of the last conversion, the one its PDF comes from: another file
+    /// of that conversion is [`Error::Unsupported`], any other path an [`Error::Usage`].
+    fn check_docx(&self, path: &Path) -> Result<(), Error> {
+        let openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if openable.docx.as_deref() == Some(path) {
+            Ok(())
+        } else if openable.conversion.iter().any(|known| known == path) {
+            Err(Error::Unsupported(message::unsupported_extension(
+                path.display(),
+            )))
+        } else {
+            Err(Error::Usage(message::usage_not_openable(path.display())))
+        }
     }
 
     /// Accepts a file of the last conversion or the newest template; any other path is an
@@ -152,15 +197,32 @@ pub fn set_language(ui: State<'_, UiLanguage>, language: Language) {
     *ui.0.lock().unwrap_or_else(PoisonError::into_inner) = language;
 }
 
-/// The metadata form of a Markdown file: `profile`, else the document's one.
+/// The metadata form of a Markdown file: `profile`, else the document's one, in the
+/// variant `lang`, else the document's language.
 #[tauri::command(async)]
 pub fn form(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     input: PathBuf,
     profile: Option<String>,
+    lang: Option<String>,
 ) -> Result<Form, CommandError> {
-    ui.value(formwork_ops::form(&store, &input, profile.as_deref()))
+    ui.value(formwork_ops::form(
+        &store,
+        &input,
+        profile.as_deref(),
+        lang.as_deref(),
+    ))
+}
+
+/// The language of a `.md` or `.docx` file and where it comes from; `None` when nothing
+/// tells.
+#[tauri::command(async)]
+pub fn detect_language(
+    ui: State<'_, UiLanguage>,
+    input: PathBuf,
+) -> Result<Option<DetectedLanguage>, CommandError> {
+    ui.value(formwork_ops::detect_language(&input))
 }
 
 /// The profile the document names, installed or not; `None` when it names none.
@@ -180,6 +242,40 @@ pub fn output_paths(
     request: ConvertRequest,
 ) -> Result<Vec<PathBuf>, CommandError> {
     ui.value(formwork_ops::output_paths(&store, &request))
+}
+
+/// An output file that a conversion would write over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExistingOutput {
+    /// The file.
+    pub path: PathBuf,
+    /// When it was last modified, in milliseconds since 1970; `None` when the OS does not
+    /// tell.
+    pub modified: Option<u64>,
+}
+
+/// The files `convert` would write for `request` that exist already, the document first:
+/// what the window asks about before replacing them (D17).
+#[tauri::command(async)]
+pub fn existing_outputs(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    request: ConvertRequest,
+) -> Result<Vec<ExistingOutput>, CommandError> {
+    let paths = ui.value(formwork_ops::output_paths(&store, &request))?;
+    Ok(paths
+        .into_iter()
+        .filter_map(|path| {
+            let modified = std::fs::metadata(&path).ok()?.modified().ok();
+            let millis = modified
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|since| u64::try_from(since.as_millis()).ok());
+            Some(ExistingOutput {
+                path,
+                modified: millis,
+            })
+        })
+        .collect())
 }
 
 /// The app settings, with what loading them found.
@@ -372,7 +468,8 @@ pub fn remove_all_profiles(
     ui.value(formwork_ops::remove_all_profiles(&store))
 }
 
-/// Converts a file and writes the result.
+/// Converts a file and writes the result. A PDF that failed after the document was
+/// written comes back in `pdf_error`, its message in the UI language (D18).
 #[tauri::command(async)]
 pub fn convert(
     ui: State<'_, UiLanguage>,
@@ -380,9 +477,42 @@ pub fn convert(
     openable: State<'_, OpenablePaths>,
     request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
-    let converted = ui.output(formwork_ops::convert(&store, &request))?;
+    let converted = ui.converted(formwork_ops::convert(&store, &request))?;
     openable.remember(request.input, &converted.value);
     Ok(converted)
+}
+
+/// Exports the PDF of the last conversion's DOCX (its output, or its Word input), e.g. to
+/// retry a failed PDF (D18): next to it, or in `output_dir` under the same name, where the
+/// conversion of a Word input puts its outputs. Any other file is refused.
+#[tauri::command(async)]
+pub fn export_pdf(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    openable: State<'_, OpenablePaths>,
+    docx: PathBuf,
+    engine: Option<PdfEngine>,
+    on_existing: Option<OnExisting>,
+    output_dir: Option<PathBuf>,
+) -> Result<Output<Converted>, CommandError> {
+    ui.value(openable.check_docx(&docx))?;
+    let on_existing = on_existing.unwrap_or_default();
+    let exported = ui.converted(match output_dir {
+        None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
+        Some(dir) => formwork_ops::convert(
+            &store,
+            &ConvertRequest {
+                input: docx,
+                output_dir: Some(dir),
+                to: vec![Format::Pdf],
+                pdf_engine: engine,
+                on_existing,
+                ..ConvertRequest::default()
+            },
+        ),
+    })?;
+    openable.add(&exported.value);
+    Ok(exported)
 }
 
 /// Opens a file of the last conversion with its default app.
@@ -407,6 +537,15 @@ pub fn reveal_path(
     ui.value(openable.check(&path))?;
     tauri_plugin_opener::reveal_item_in_dir(path)
         .map_err(|error| CommandError::open(error, ui.get()))
+}
+
+/// Whether `path` names a Word document by its extension, as `formwork-ops` reads it.
+fn is_docx(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("docx") || extension.eq_ignore_ascii_case("docm")
+        })
 }
 
 /// The ids of the profiles installed in `store`, without the built-in `default`.
@@ -523,6 +662,67 @@ mod tests {
 
         openable.remember("/work/b.md".into(), &converted("/work/b.docx"));
         assert!(openable.check(Path::new("/work/a.docx")).is_err());
+    }
+
+    #[test]
+    fn only_the_docx_of_the_last_conversion_can_give_a_pdf() {
+        let openable = OpenablePaths::default();
+        let markdown = Converted {
+            output: "/work/a.md".into(),
+            images: vec!["/work/img/one.png".into()],
+            review: Some("/work/a.review.md".into()),
+            profile: "default".into(),
+            lang: "en".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: None,
+        };
+        // A Word input: the input is the DOCX.
+        openable.remember("/work/a.DOCX".into(), &markdown);
+        openable.allow("/work/template.docx".into());
+        assert!(openable.check_docx(Path::new("/work/a.DOCX")).is_ok());
+        for other in ["/work/a.md", "/work/a.review.md", "/work/img/one.png"] {
+            let refused = openable.check_docx(Path::new(other));
+            assert!(matches!(refused, Err(Error::Unsupported(_))), "{other}");
+        }
+        let refused = openable.check_docx(Path::new("/work/template.docx"));
+        assert!(matches!(refused, Err(Error::Usage(_))));
+
+        // A Markdown input: the output is the DOCX.
+        let docx = Converted {
+            output: "/work/b.docx".into(),
+            ..markdown
+        };
+        openable.remember("/work/b.md".into(), &docx);
+        assert!(openable.check_docx(Path::new("/work/b.docx")).is_ok());
+        assert!(openable.check_docx(Path::new("/work/a.DOCX")).is_err());
+    }
+
+    #[test]
+    fn a_pdf_exported_again_joins_the_files_of_the_last_conversion() {
+        let openable = OpenablePaths::default();
+        let docx = Converted {
+            output: "/work/a.docx".into(),
+            images: vec![],
+            review: None,
+            profile: "default".into(),
+            lang: "en".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: None,
+        };
+        openable.remember("/work/a.md".into(), &docx);
+        let pdf = Converted {
+            output: "/work/a.pdf".into(),
+            pdf: Some("/work/a.pdf".into()),
+            ..docx
+        };
+        openable.add(&pdf);
+        for path in ["/work/a.md", "/work/a.docx", "/work/a.pdf"] {
+            assert!(openable.check(Path::new(path)).is_ok(), "{path}");
+        }
     }
 
     #[test]

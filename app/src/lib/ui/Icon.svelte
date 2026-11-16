@@ -29,6 +29,8 @@
     property: "M2 2h6l6.5 6.5-5.5 5.5L2.5 7.5zM5.3 5.3h.01",
     text: "M3 3.5h10M8 3.5v9",
     checkbox: "M2.5 2.5h11v11h-11zM5 8l2 2 4-4",
+    building: "M2.5 14.5v-12h7v12M9.5 6.5h4v8M1.5 14.5h13M5 5h2M5 8h2M5 11h2M11.5 9h.01M11.5 11.5h.01",
+    failed: "M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4",
   } as const;
 
   /** The name of an icon. */

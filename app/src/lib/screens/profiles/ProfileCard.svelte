@@ -3,6 +3,7 @@
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import { profileDetails } from "$lib/profiles";
   import { renderOf } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
@@ -19,7 +20,7 @@
 
   const languages = $derived(Object.keys(profile.variants));
   const rendering = $derived(languages.filter((lang) => renderOf(profile.id, lang)?.status === "running"));
-  const details = $derived([profile.organization, profile.kind].filter(Boolean).join(" · "));
+  const details = $derived(profileDetails(profile));
 </script>
 
 <article class="card" aria-label={profile.name}>

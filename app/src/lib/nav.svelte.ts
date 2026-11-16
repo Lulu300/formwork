@@ -25,6 +25,8 @@ export type Guard = () => boolean | Promise<boolean>;
 export interface Overlay<Props extends Record<string, unknown> = Record<string, unknown>> {
   component: Component<Props>;
   props: Props;
+  /** The tab it covers: it shows only while that tab is shown. */
+  tab: Tab;
 }
 
 const ROOTS: Record<Tab, View> = {
@@ -96,9 +98,9 @@ export class Navigation {
     };
   }
 
-  /** Shows `component` in the overlay slot, in place of what it showed. */
+  /** Shows `component` in the overlay slot over the tab shown, in place of what it showed. */
   openOverlay<Props extends Record<string, unknown>>(component: Component<Props>, props: Props): void {
-    this.overlay = { component, props } as unknown as Overlay;
+    this.overlay = { component, props, tab: this.tab } as unknown as Overlay;
   }
 
   /** Empties the overlay slot. */

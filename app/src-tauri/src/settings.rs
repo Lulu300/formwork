@@ -45,6 +45,9 @@ pub struct Settings {
     pub on_existing: OnExisting,
     /// What the app does once a conversion is done.
     pub after_conversion: AfterConversion,
+    /// The organization whose profiles the lists show (D23): `None` for every
+    /// organization, an empty text for the profiles without one.
+    pub organization: Option<String>,
 }
 
 impl Default for Settings {
@@ -64,6 +67,7 @@ impl Default for Settings {
             default_formats: vec![Format::Docx],
             on_existing: OnExisting::Fail,
             after_conversion: AfterConversion::default(),
+            organization: None,
         }
     }
 }
