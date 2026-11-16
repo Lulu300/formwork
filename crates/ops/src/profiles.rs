@@ -394,11 +394,10 @@ fn ensure_writable(dir: &Path) -> Result<(), Error> {
     let unusable =
         |e: std::io::Error| Error::Usage(message::usage_profiles_dir_unusable(dir.display(), e));
     fs::create_dir_all(dir).map_err(unusable)?;
-    // The probe error names its random file: keep only the OS message.
-    tempfile::Builder::new()
-        .prefix("formwork-")
-        .tempfile_in(dir)
-        .map_err(|e| unusable(std::io::Error::from(e.kind())))?;
+    // A plain file probe: its error is the OS message alone, without the probe's path.
+    let probe = dir.join(format!(".formwork-write-probe-{}", std::process::id()));
+    fs::File::create_new(&probe).map_err(unusable)?;
+    fs::remove_file(&probe).map_err(unusable)?;
     Ok(())
 }
 
