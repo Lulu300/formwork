@@ -8,6 +8,7 @@ use std::fs;
 
 use common::{CORP, Home, default_profile, installed, libreoffice_available, plain_docx, template};
 use formwork_core::{FamilyPackage, Profile};
+use formwork_ops::ProfileStore;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context};
@@ -33,7 +34,7 @@ impl TestApp {
     fn new() -> Self {
         let home = Home::new();
         let app = mock_builder()
-            .manage(home.store())
+            .manage(ProfileStore::in_home(home.root()))
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
@@ -314,6 +315,35 @@ fn pdf_engines_are_the_ones_found_here() {
     assert_eq!(engines, json!(expected));
 }
 
+/// Every setting with its default, as the window receives them.
+fn default_settings() -> Value {
+    json!({
+        "default_profile": null,
+        "pdf_engine": null,
+        "output_folder": null,
+        "chosen_folder": null,
+        "language": null,
+        "theme": "auto",
+        "dark_variant": "dark",
+        "ui_scale": 100,
+        "start_view": "advanced",
+        "folder_column": "left",
+        "recent_count": 5,
+        "default_formats": ["docx"],
+        "on_existing": "fail",
+        "after_conversion": "show_result"
+    })
+}
+
+/// The default settings with `changes`.
+fn settings_with(changes: Value) -> Value {
+    let mut settings = default_settings();
+    for (key, value) in changes.as_object().expect("changes") {
+        settings[key] = value.clone();
+    }
+    settings
+}
+
 #[test]
 fn settings_are_the_defaults_without_a_file() {
     let app = TestApp::new();
@@ -321,18 +351,11 @@ fn settings_are_the_defaults_without_a_file() {
     assert_eq!(
         loaded,
         json!({
-            "settings": {
-                "default_profile": null,
-                "pdf_engine": null,
-                "output_folder": null,
-                "language": null,
-                "theme": "auto",
-                "dark_variant": "dark",
-                "ui_scale": 100
-            },
+            "settings": default_settings(),
             "file": app.home.root().join("settings.json"),
             "unreadable": false,
-            "missing_profile": null
+            "missing_profile": null,
+            "missing_folders": []
         })
     );
 }
@@ -340,36 +363,35 @@ fn settings_are_the_defaults_without_a_file() {
 #[test]
 fn settings_are_saved_and_read_back() {
     let app = TestApp::new();
-    let folder = app.home.work().join("out");
+    let folder = app.home.work();
     let settings = json!({
         "default_profile": CORP,
         "pdf_engine": "libreoffice",
         "output_folder": folder,
+        "chosen_folder": folder,
         "language": "fr",
         "theme": "oled",
         "dark_variant": "oled",
-        "ui_scale": 120
+        "ui_scale": 120,
+        "start_view": "simple",
+        "folder_column": "right",
+        "recent_count": 20,
+        "default_formats": ["docx", "pdf"],
+        "on_existing": "keep_both",
+        "after_conversion": "open_folder"
     });
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");
     let loaded = app.invoke("settings", json!({})).expect("settings");
     assert_eq!(loaded["settings"], settings);
     assert_eq!(loaded["unreadable"], false);
+    assert_eq!(loaded["missing_folders"], json!([]));
 
     // Saving again replaces the file and leaves no temporary file behind.
-    let auto = json!({
-        "default_profile": null,
-        "pdf_engine": null,
-        "output_folder": null,
-        "language": null,
-        "theme": "auto",
-        "dark_variant": "dark",
-        "ui_scale": 100
-    });
-    app.invoke("save_settings", json!({ "settings": auto }))
+    app.invoke("save_settings", json!({ "settings": default_settings() }))
         .expect("save");
     let loaded = app.invoke("settings", json!({})).expect("settings");
-    assert_eq!(loaded["settings"], auto);
+    assert_eq!(loaded["settings"], default_settings());
     let names: Vec<_> = fs::read_dir(app.home.root())
         .expect("home")
         .map(|entry| entry.expect("entry").file_name())
@@ -389,17 +411,11 @@ fn an_unreadable_settings_file_gives_the_defaults_until_the_next_change() {
     fs::write(&file, "{ not json").expect("broken file");
     let loaded = app.invoke("settings", json!({})).expect("settings");
     assert_eq!(loaded["unreadable"], true);
-    assert_eq!(loaded["settings"]["language"], Value::Null);
+    assert_eq!(loaded["settings"], default_settings());
 
-    let settings = json!({
-        "default_profile": null,
-        "pdf_engine": "word",
-        "output_folder": null,
-        "language": "en",
-        "theme": "light",
-        "dark_variant": "dark",
-        "ui_scale": 90
-    });
+    let settings = settings_with(
+        json!({ "pdf_engine": "word", "language": "en", "theme": "light", "ui_scale": 90 }),
+    );
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");
     let loaded = app.invoke("settings", json!({})).expect("settings");
@@ -408,25 +424,130 @@ fn an_unreadable_settings_file_gives_the_defaults_until_the_next_change() {
 }
 
 #[test]
-fn a_settings_file_of_2_0_gets_the_appearance_defaults() {
+fn a_settings_file_of_2_0_gets_the_defaults_of_every_newer_setting() {
     let app = TestApp::new();
     let file = app.home.root().join("settings.json");
-    let older = json!({ "default_profile": null, "pdf_engine": "word", "output_folder": null, "language": "fr" });
+    let folder = app.home.work();
+    let older = json!({ "default_profile": null, "pdf_engine": "word", "output_folder": folder, "language": "fr" });
     fs::write(&file, older.to_string()).expect("settings");
     let loaded = app.invoke("settings", json!({})).expect("settings");
     assert_eq!(loaded["unreadable"], false);
     assert_eq!(
         loaded["settings"],
-        json!({
-            "default_profile": null,
-            "pdf_engine": "word",
-            "output_folder": null,
-            "language": "fr",
-            "theme": "auto",
-            "dark_variant": "dark",
-            "ui_scale": 100
-        })
+        settings_with(json!({ "pdf_engine": "word", "output_folder": folder, "language": "fr" }))
     );
+}
+
+#[test]
+fn folders_missing_on_this_computer_are_kept_and_named() {
+    let app = TestApp::new();
+    let gone = app.home.root().join("elsewhere");
+    let settings = settings_with(json!({ "output_folder": gone, "chosen_folder": gone }));
+    app.invoke("save_settings", json!({ "settings": settings }))
+        .expect("save");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"], settings);
+    assert_eq!(loaded["missing_folders"], json!([gone]));
+}
+
+#[test]
+fn settings_are_exported_and_imported_with_their_missing_folders() {
+    let app = TestApp::new();
+    let settings =
+        settings_with(json!({ "theme": "dark", "recent_count": 10, "default_profile": CORP }));
+    app.invoke("save_settings", json!({ "settings": settings }))
+        .expect("save");
+    let out = app.home.work().join("formwork-settings.json");
+    app.invoke("export_settings", json!({ "out": out }))
+        .expect("export");
+    let error = app
+        .invoke("export_settings", json!({ "out": out }))
+        .expect_err("exists");
+    assert_eq!(error["kind"], "output_exists");
+    app.invoke("export_settings", json!({ "out": out, "force": true }))
+        .expect("replaced");
+
+    // The file of another computer: a folder that does not exist here, a profile not installed.
+    let gone = if cfg!(windows) {
+        r"Z:\Rapports"
+    } else {
+        "/Volumes/Team/Rapports"
+    };
+    let mut other: Value = serde_json::from_slice(&fs::read(&out).expect("export")).expect("JSON");
+    assert_eq!(other, settings);
+    other["output_folder"] = json!(gone);
+    other["default_profile"] = json!("acme");
+    fs::write(&out, other.to_string()).expect("edited export");
+    app.invoke("save_settings", json!({ "settings": default_settings() }))
+        .expect("save");
+
+    let imported = app
+        .invoke("import_settings", json!({ "from": out }))
+        .expect("import");
+    assert_eq!(imported["settings"]["theme"], "dark");
+    assert_eq!(imported["settings"]["recent_count"], 10);
+    assert_eq!(imported["settings"]["output_folder"], gone);
+    assert_eq!(imported["missing_folders"], json!([gone]));
+    assert_eq!(imported["missing_profile"], "acme");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"]["output_folder"], gone);
+
+    // A file that is not settings changes nothing.
+    let bad = app.home.write("notes.json", "[1, 2]");
+    let error = app
+        .invoke("import_settings", json!({ "from": bad }))
+        .expect_err("not settings");
+    assert_eq!(error["kind"], "other");
+    let loaded = app.invoke("settings", json!({})).expect("settings");
+    assert_eq!(loaded["settings"]["theme"], "dark");
+}
+
+#[test]
+fn reset_puts_the_settings_back_and_keeps_profiles_folder_and_history() {
+    let app = TestApp::new();
+    let shared = app.home.root().join("shared");
+    app.invoke(
+        "change_profiles_dir",
+        json!({ "dir": shared, "mode": "copy", "choices": {} }),
+    )
+    .expect("folder");
+    let history = app.home.root().join("history.json");
+    fs::write(&history, "[]").expect("history");
+    let settings =
+        settings_with(json!({ "theme": "oled", "language": "fr", "on_existing": "replace" }));
+    app.invoke("save_settings", json!({ "settings": settings }))
+        .expect("save");
+
+    let loaded = app.invoke("reset_settings", json!({})).expect("reset");
+    assert_eq!(loaded["settings"], default_settings());
+    assert_eq!(
+        app.invoke("settings", json!({})).expect("settings")["settings"],
+        default_settings()
+    );
+    let folder = app.invoke("profiles_folder", json!({})).expect("folder");
+    assert_eq!(folder["dir"], json!(shared));
+    assert!(listed(&app, CORP)["id"] == CORP);
+    assert_eq!(fs::read_to_string(&history).expect("history"), "[]");
+}
+
+#[test]
+fn pdf_engines_are_detected_with_their_versions() {
+    let app = TestApp::new();
+    let found = app
+        .invoke("detect_pdf_engines", json!({}))
+        .expect("engines");
+    let expected: Vec<_> = formwork_pdf::available()
+        .into_iter()
+        .map(|engine| json!({ "engine": engine.id(), "version": formwork_pdf::version(engine) }))
+        .collect();
+    assert_eq!(found, json!(expected));
+}
+
+#[test]
+fn the_app_version_is_the_crate_version() {
+    let app = TestApp::new();
+    let version = app.invoke("app_version", json!({})).expect("version");
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
@@ -484,6 +605,129 @@ fn an_imported_profile_is_listed() {
     );
     app.invoke("import_profile", json!({ "file": file, "force": true }))
         .expect("replaced");
+}
+
+#[test]
+fn the_profile_folder_changes_with_a_copy_of_the_profiles() {
+    let app = TestApp::new();
+    let folder = app.invoke("profiles_folder", json!({})).expect("folder");
+    assert_eq!(folder["dir"], json!(app.home.root().join("profiles")));
+    assert_eq!(folder["problem"], Value::Null);
+    assert_eq!(
+        folder["fixed"],
+        std::env::var_os("FORMWORK_HOME").is_some_and(|h| !h.is_empty())
+    );
+    let ids = app.invoke("installed_profiles", json!({})).expect("ids");
+    assert_eq!(ids, json!(["corp", "default"]));
+
+    let shared = app.home.root().join("shared");
+    let changed = app
+        .invoke(
+            "change_profiles_dir",
+            json!({ "dir": shared, "mode": "copy", "choices": {} }),
+        )
+        .expect("change");
+    assert_eq!(
+        changed["value"],
+        json!({ "status": "changed", "dir": shared, "copied": ["corp", "default"] })
+    );
+    assert_eq!(
+        app.invoke("profiles_folder", json!({})).expect("folder")["dir"],
+        json!(shared)
+    );
+    assert_eq!(
+        app.invoke(
+            "installed_profiles",
+            json!({ "dir": app.home.root().join("profiles") })
+        )
+        .expect("old folder"),
+        json!(["corp", "default"])
+    );
+    assert_eq!(listed(&app, CORP)["id"], CORP);
+
+    // Back to the default folder, as it is.
+    app.invoke(
+        "change_profiles_dir",
+        json!({ "mode": "use_as_is", "choices": {} }),
+    )
+    .expect("back");
+    assert_eq!(
+        app.invoke("profiles_folder", json!({})).expect("folder")["dir"],
+        json!(app.home.root().join("profiles"))
+    );
+}
+
+#[test]
+fn each_profile_in_both_folders_is_replaced_or_kept_as_chosen() {
+    let app = TestApp::new();
+    let shared = app.home.root().join("shared");
+    let theirs = ProfileStore::new(&shared);
+    for id in [CORP, "default"] {
+        theirs
+            .save(&common::package(Profile {
+                id: id.into(),
+                name: format!("Team {id}"),
+                ..default_profile()
+            }))
+            .expect("their profile");
+    }
+    let request = |choices: Value| json!({ "dir": shared, "mode": "move", "choices": choices });
+
+    // Without a choice for each id in both folders, nothing changes.
+    let asked = app
+        .invoke("change_profiles_dir", request(json!({ "corp": "replace" })))
+        .expect("asked");
+    assert_eq!(
+        asked["value"],
+        json!({ "status": "conflicts", "ids": ["corp", "default"] })
+    );
+    assert_eq!(
+        app.invoke("profiles_folder", json!({})).expect("folder")["dir"],
+        json!(app.home.root().join("profiles"))
+    );
+
+    // Mine replaces theirs for corp; the shared folder keeps its default.
+    let changed = app
+        .invoke(
+            "change_profiles_dir",
+            request(json!({ "corp": "replace", "default": "keep" })),
+        )
+        .expect("change");
+    assert_eq!(changed["value"]["status"], "changed");
+    assert_eq!(changed["value"]["copied"], json!(["corp"]));
+    assert_eq!(listed(&app, CORP)["name"], "Corporate");
+    assert_eq!(listed(&app, "default")["name"], "Team default");
+    // Moved: corp left the old folder; the default kept there was not moved.
+    let old = ProfileStore::new(app.home.root().join("profiles"));
+    assert!(!old.is_installed(CORP).expect("old corp"));
+    assert!(old.is_installed("default").expect("old default"));
+}
+
+#[test]
+fn every_profile_is_exported_then_deleted_and_the_built_in_default_stays() {
+    let app = TestApp::new();
+    let out = app
+        .home
+        .work()
+        .join("profiles-2026-11-16.formwork-profiles");
+    let exported = app
+        .invoke("export_all_profiles", json!({ "out": out }))
+        .expect("export");
+    assert_eq!(exported["value"], json!(["corp", "default"]));
+    let error = app
+        .invoke("export_all_profiles", json!({ "out": out }))
+        .expect_err("exists");
+    assert_eq!(error["kind"], "output_exists");
+
+    let removed = app
+        .invoke("remove_all_profiles", json!({}))
+        .expect("remove");
+    assert_eq!(removed, json!(["corp", "default"]));
+    assert_eq!(
+        app.invoke("installed_profiles", json!({})).expect("ids"),
+        json!([])
+    );
+    assert_eq!(listed(&app, "default")["name"], "Default");
 }
 
 /// The profile `id` as the window gets it from the list.
