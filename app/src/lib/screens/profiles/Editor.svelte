@@ -176,7 +176,9 @@
       {/if}
       {#if error}<Banner tone="error">{error}</Banner>{/if}
       <WarningList warnings={editor.warnings} />
-      {#if section === "general"}
+      {#if editor.missing}
+        <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
+      {:else if section === "general"}
         <GeneralTab {editor} {attempt} onremoved={leave} />
       {:else if section === "fields"}
         <FieldsTab {editor} {attempt} />
@@ -350,6 +352,11 @@
     .crumb,
     .slash {
       display: none;
+    }
+
+    .section {
+      padding: 8px 2px;
+      font-size: 10px;
     }
   }
 

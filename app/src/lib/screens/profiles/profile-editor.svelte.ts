@@ -49,6 +49,8 @@ function emptyFamily(): api.ProfileFamily {
 export class ProfileEditor {
   /** The id of the installed profile; `null` until a new profile is saved. */
   readonly id: string | null;
+  /** The profile is not listed (any more): there is nothing to edit. */
+  readonly missing: boolean = false;
   /** The profile as installed, or as it started for a new one: what changes compare with. */
   saved = $state.raw<api.ProfileFamily>(emptyFamily());
   /** The edited profile; the fields of each variant are in `rows`. */
@@ -70,8 +72,8 @@ export class ProfileEditor {
     this.id = id;
     if (id === null) return;
     const installed = findProfile(id);
-    if (!installed) throw new Error(`profile ${id} is not listed`);
-    this.load(installed);
+    if (installed) this.load(installed);
+    else this.missing = true;
   }
 
   /** The profile is new: not installed yet. */
@@ -132,7 +134,7 @@ export class ProfileEditor {
 
   /** A new profile can be saved once it has a template (D14). */
   get canSave(): boolean {
-    return !this.isNew || this.template !== null || this.blank;
+    return !this.missing && (!this.isNew || this.template !== null || this.blank);
   }
 
   /** Takes `family` as the saved and edited profile, its rows included. */
