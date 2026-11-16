@@ -813,6 +813,16 @@ fn profile_preview_renders_stores_and_copies_the_images() {
         "{}",
         unknown.stderr
     );
+    // D3: an existing image is an error whose hint names only the options it has.
+    fs::create_dir_all(home.work().join("taken")).unwrap();
+    home.write("taken/corp-en-1.png", "");
+    let taken = formwork(&home, &["profile", "preview", "corp", "-o", "taken"]);
+    assert_eq!(taken.code, 1);
+    assert!(
+        taken.stderr.contains("(use --force to overwrite)"),
+        "{}",
+        taken.stderr
+    );
     if !libreoffice_available() {
         return;
     }
