@@ -13,6 +13,7 @@ import {
   shortWhen,
   shownRecents,
   statusText,
+  writtenFormats,
   statusTone,
   withPinned,
 } from "./home";
@@ -65,12 +66,22 @@ describe("most used profiles", () => {
 
 describe("status", () => {
   it("names the formats up to date, in the UI language", () => {
-    const both = conversion("/a.md", { formats: ["docx", "pdf"] });
+    const both = conversion("/a.md", { formats: ["docx", "pdf"], pdf: "/a.pdf" });
     expect(statusText(both, "fr")).toEqual({ key: "home.upToDate", params: { formats: "Word et PDF" } });
     expect(statusText(both, "en").params).toEqual({ formats: "Word and PDF" });
-    const back = conversion("/a.docx", { formats: ["md"] });
+    const back = conversion("/a.docx", { formats: ["md"], output: "/a.md" });
     expect(statusText(back, "fr").params).toEqual({ formats: "Markdown" });
     expect(formatList(["md", "pdf"], "en")).toBe("Markdown and PDF");
+  });
+
+  it("names only the files written, whatever was asked for", () => {
+    // A PDF asked for that failed: the document alone is up to date.
+    const failed = conversion("/a.md", { formats: ["docx", "pdf"], pdf: null });
+    expect(statusText(failed, "fr").params).toEqual({ formats: "Word" });
+    // A PDF made apart, after the document.
+    expect(writtenFormats(conversion("/a.md", { formats: ["docx"], pdf: "/a.pdf" }))).toEqual(["docx", "pdf"]);
+    // A PDF alone.
+    expect(writtenFormats(conversion("/a.md", { output: "/a.pdf", pdf: "/a.pdf" }))).toEqual(["pdf"]);
   });
 
   it("says when a file changed, went away or was never converted", () => {

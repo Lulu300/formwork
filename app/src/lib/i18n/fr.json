@@ -273,7 +273,6 @@
   "template.filter": "Document ou modèle Word",
   "profile.exportFilter": "Profil Formwork",
   "file.heading": "Fichier",
-  "file.drop": "Déposez ici un fichier Markdown (.md) ou Word (.docx).",
   "file.choose": "Choisir un fichier…",
   "file.filter": "Markdown ou Word",
   "file.oneAtATime": "Déposez un seul fichier à la fois.",

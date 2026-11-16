@@ -399,7 +399,8 @@ mod tests {
     use super::*;
     use crate::history::{Entry as Conversion, FileState};
     use formwork_ops::Format;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Instant;
 
     fn pinned(path: &Path) -> PinnedFolder {
         PinnedFolder {
@@ -527,12 +528,28 @@ mod tests {
     }
 
     static SLOW_READS: AtomicUsize = AtomicUsize::new(0);
+    static ANSWER: AtomicBool = AtomicBool::new(false);
 
-    /// A folder that takes 300 ms to read, e.g. a slow network volume.
+    /// A folder that answers only once `ANSWER` is set, e.g. a hung network volume.
     fn slow(_: &Path) -> io::Result<Vec<Entry>> {
         SLOW_READS.fetch_add(1, Ordering::SeqCst);
-        thread::sleep(Duration::from_millis(300));
+        while !ANSWER.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
         Ok(Vec::new())
+    }
+
+    /// Waits until no reading of `dir` runs any more, at most 10 s.
+    fn wait_until_done(dir: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while RUNNING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(dir)
+        {
+            assert!(Instant::now() < deadline, "the reading never ended");
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
@@ -547,14 +564,15 @@ mod tests {
             "the second call joins the first"
         );
         // Once it answers, the reading ends; the next call reads it again.
+        ANSWER.store(true, Ordering::SeqCst);
         assert_eq!(
-            probe(dir, Duration::from_secs(2), slow)
+            probe(dir, Duration::from_secs(10), slow)
                 .ok()
                 .map(|e| e.len()),
             Some(0)
         );
-        thread::sleep(Duration::from_millis(50));
-        assert!(probe(dir, Duration::from_secs(2), slow).is_ok());
+        wait_until_done(dir);
+        assert!(probe(dir, Duration::from_secs(10), slow).is_ok());
         assert_eq!(SLOW_READS.load(Ordering::SeqCst), 2);
     }
 

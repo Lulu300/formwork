@@ -273,7 +273,6 @@
   "template.filter": "Word document or template",
   "profile.exportFilter": "Formwork profile",
   "file.heading": "File",
-  "file.drop": "Drop a Markdown (.md) or Word (.docx) file here.",
   "file.choose": "Choose a file…",
   "file.filter": "Markdown or Word",
   "file.oneAtATime": "Drop one file at a time.",

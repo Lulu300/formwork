@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use formwork_ops::{ConvertRequest, Converted, Error, Format};
+use formwork_ops::{Converted, Error, Format};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -163,21 +163,13 @@ fn update(home: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), Error
     json_file::write(&path(home), &entries)
 }
 
-/// Adds the conversion `request` did, with the state of its input now, after the
-/// write-back.
-pub fn record(home: &Path, request: &ConvertRequest, converted: &Converted) -> Result<(), Error> {
-    let input = request.input.clone();
+/// Adds the conversion of `input`, with the files it wrote and the state of its input
+/// now, after the write-back. A PDF that failed is not recorded.
+pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Error> {
+    let input = input.to_path_buf();
     let state = FileState::of(&input)
         .ok_or_else(|| Error::Io(std::io::Error::from(ErrorKind::NotFound)))?;
-    let formats = if request.to.is_empty() {
-        let document = match formwork_ops::format_of(&input)? {
-            Format::Md => Format::Docx,
-            _ => Format::Md,
-        };
-        vec![document]
-    } else {
-        request.to.clone()
-    };
+    let formats = written_formats(converted);
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| {
@@ -195,6 +187,36 @@ pub fn record(home: &Path, request: &ConvertRequest, converted: &Converted) -> R
         state,
     };
     update(home, |entries| entries.push(entry))
+}
+
+/// The formats a conversion wrote: the document, unless only a PDF was asked for, then the
+/// PDF when it was written.
+fn written_formats(converted: &Converted) -> Vec<Format> {
+    let mut formats = Vec::new();
+    if converted.pdf.as_ref() != Some(&converted.output) {
+        formats.extend(formwork_ops::format_of(&converted.output).ok());
+    }
+    if converted.pdf.is_some() {
+        formats.push(Format::Pdf);
+    }
+    formats
+}
+
+/// Adds a PDF exported apart (the second step of a conversion, or "Retry the PDF") to the
+/// newest conversion whose document, or Word input, is `docx`.
+pub fn record_pdf(home: &Path, docx: &Path, pdf: &Path) -> Result<(), Error> {
+    update(home, |entries| {
+        let found = entries
+            .iter_mut()
+            .rev()
+            .find(|entry| entry.output == docx || entry.input == docx);
+        if let Some(entry) = found {
+            entry.pdf = Some(pdf.to_path_buf());
+            if !entry.formats.contains(&Format::Pdf) {
+                entry.formats.push(Format::Pdf);
+            }
+        }
+    })
 }
 
 /// The last conversion of each file, newest first, at most `limit`.
@@ -426,16 +448,12 @@ mod tests {
             pdf_engine: None,
             pdf_error: None,
         };
-        let request = ConvertRequest {
-            input: input.clone(),
-            ..ConvertRequest::default()
+        record(home.path(), &input, &converted).expect("record");
+        let with_pdf = Converted {
+            pdf: Some(home.path().join("a.pdf")),
+            ..converted.clone()
         };
-        record(home.path(), &request, &converted).expect("record");
-        let request = ConvertRequest {
-            to: vec![Format::Docx, Format::Pdf],
-            ..request
-        };
-        record(home.path(), &request, &converted).expect("record");
+        record(home.path(), &input, &with_pdf).expect("record");
 
         let entries = read(home.path());
         assert_eq!(entries[0].formats, vec![Format::Docx]);
@@ -453,6 +471,54 @@ mod tests {
                 count: 2
             }]
         );
+    }
+
+    #[test]
+    fn only_the_files_written_are_recorded_and_a_pdf_made_apart_joins_its_conversion() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("a.md");
+        fs::write(&input, "text").expect("input");
+        let docx = home.path().join("a.docx");
+        let converted = Converted {
+            output: docx.clone(),
+            images: vec![],
+            review: None,
+            profile: "corp".into(),
+            lang: "fr".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: None,
+        };
+        // A PDF asked for that failed is not recorded.
+        record(home.path(), &input, &converted).expect("record");
+        assert_eq!(read(home.path())[0].formats, vec![Format::Docx]);
+
+        // A PDF exported apart joins the newest conversion of its DOCX, once.
+        let pdf = home.path().join("a.pdf");
+        record_pdf(home.path(), &docx, &pdf).expect("PDF");
+        record_pdf(home.path(), &docx, &pdf).expect("PDF again");
+        let entry = &read(home.path())[0];
+        assert_eq!(entry.formats, vec![Format::Docx, Format::Pdf]);
+        assert_eq!(entry.pdf.as_deref(), Some(pdf.as_path()));
+
+        // A Word input is its own DOCX; a PDF alone records only the PDF.
+        let word = home.path().join("b.docx");
+        fs::write(&word, "x").expect("word");
+        let only_pdf = Converted {
+            output: home.path().join("b.pdf"),
+            pdf: Some(home.path().join("b.pdf")),
+            ..converted.clone()
+        };
+        record(home.path(), &word, &only_pdf).expect("record");
+        assert_eq!(read(home.path())[1].formats, vec![Format::Pdf]);
+        let to_markdown = Converted {
+            output: home.path().join("b.md"),
+            ..converted
+        };
+        record(home.path(), &word, &to_markdown).expect("record");
+        record_pdf(home.path(), &word, &home.path().join("b.pdf")).expect("PDF");
+        assert_eq!(read(home.path())[2].formats, vec![Format::Md, Format::Pdf]);
     }
 
     #[test]

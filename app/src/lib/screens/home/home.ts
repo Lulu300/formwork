@@ -33,7 +33,7 @@ export function formatList(formats: Format[], language: string): string {
  * found", "Written from …" for a file a conversion wrote (`source`), or "Never converted".
  */
 export function statusText(
-  conversion: Pick<api.Conversion, "status" | "formats"> | null,
+  conversion: Pick<api.Conversion, "status" | "output" | "pdf"> | null,
   language: string,
   source: string | null = null,
 ): Text {
@@ -41,7 +41,16 @@ export function statusText(
   if (!conversion) return { key: "home.never" };
   if (conversion.status === "modified") return { key: "home.modified" };
   if (conversion.status === "missing") return { key: "home.missing" };
-  return { key: "home.upToDate", params: { formats: formatList(conversion.formats, language) } };
+  return { key: "home.upToDate", params: { formats: formatList(writtenFormats(conversion), language) } };
+}
+
+/** The formats a conversion wrote: its document, unless it wrote a PDF alone, then its PDF. */
+export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf">): Format[] {
+  const formats: Format[] = [];
+  const document = conversion.output !== conversion.pdf ? inputFormat(conversion.output) : null;
+  if (document) formats.push(document);
+  if (conversion.pdf) formats.push("pdf");
+  return formats;
 }
 
 /** The colour of a status dot: jade when up to date, the warning colour when it changed or is gone. */

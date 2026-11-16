@@ -1607,3 +1607,47 @@ fn only_pinned_folders_are_listed_with_the_status_of_their_files() {
         .expect_err("steps out");
     assert!(message(&outside).contains("pinned folder"), "{outside}");
 }
+
+#[test]
+fn a_pdf_that_failed_is_not_recorded_in_the_history() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let partial = app
+        .convert(json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst" }))
+        .expect("partial result");
+    assert!(partial["value"]["pdf_error"].is_object());
+
+    let recent = &recents(&app)[0];
+    assert_eq!(
+        recent["formats"],
+        json!(["docx"]),
+        "only the document was written"
+    );
+    assert!(recent["pdf"].is_null());
+    assert_eq!(recent["existing"], json!([partial["value"]["output"]]));
+}
+
+#[test]
+fn a_pdf_exported_apart_joins_its_conversion_in_the_history() {
+    if !libreoffice_available() {
+        return;
+    }
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    // The first step of a conversion whose PDF is asked about apart: the document alone.
+    let document = app
+        .convert(json!({ "input": input, "to": ["docx"] }))
+        .expect("document");
+    let docx = document["value"]["output"].clone();
+    let exported = app
+        .invoke(
+            "export_pdf",
+            json!({ "docx": docx, "engine": "libreoffice", "onExisting": "replace" }),
+        )
+        .expect("PDF");
+
+    let recent = &recents(&app)[0];
+    assert_eq!(recent["formats"], json!(["docx", "pdf"]));
+    assert_eq!(recent["pdf"], exported["value"]["pdf"]);
+    assert_eq!(recent["existing"], json!([docx, exported["value"]["pdf"]]));
+}

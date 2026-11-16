@@ -504,19 +504,22 @@ pub fn convert(
 ) -> Result<Output<Converted>, CommandError> {
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
     // The history is a convenience of the home page: the files are written either way.
-    let _ = history::record(file.home(), &request, &converted.value);
+    let _ = history::record(file.home(), &request.input, &converted.value);
     openable.remember(request.input, &converted.value);
     Ok(converted)
 }
 
 /// Exports the PDF of the last conversion's DOCX (its output, or its Word input), e.g. to
 /// retry a failed PDF (D18): next to it, or in `output_dir` under the same name, where the
-/// conversion of a Word input puts its outputs. Any other file is refused.
+/// conversion of a Word input puts its outputs. Any other file is refused. The PDF joins the
+/// conversion of that DOCX in the history.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn export_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
+    file: State<'_, SettingsFile>,
     docx: PathBuf,
     engine: Option<PdfEngine>,
     on_existing: Option<OnExisting>,
@@ -529,7 +532,7 @@ pub fn export_pdf(
         Some(dir) => formwork_ops::convert(
             &store,
             &ConvertRequest {
-                input: docx,
+                input: docx.clone(),
                 output_dir: Some(dir),
                 to: vec![Format::Pdf],
                 pdf_engine: engine,
@@ -539,6 +542,13 @@ pub fn export_pdf(
         ),
     })?;
     openable.add(&exported.value);
+    let pdf = exported
+        .value
+        .pdf
+        .as_ref()
+        .unwrap_or(&exported.value.output);
+    // The history is a convenience of the home page: the PDF is written either way.
+    let _ = history::record_pdf(file.home(), &docx, pdf);
     Ok(exported)
 }
 
