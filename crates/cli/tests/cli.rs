@@ -258,13 +258,82 @@ fn convert_arguments_are_checked() {
 }
 
 #[test]
-fn a_failed_pdf_export_exits_with_1_and_writes_nothing() {
+fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_docx() {
     let home = Home::new();
     home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
     let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
     assert_eq!(run.code, 1);
-    assert!(run.stderr.contains("Typst"), "{}", run.stderr);
-    assert!(!home.work().join("doc.docx").exists());
+    assert_eq!(run.stdout.trim_end(), "./doc.docx");
+    assert!(
+        run.stderr.contains("error: ") && run.stderr.contains("Typst"),
+        "{}",
+        run.stderr
+    );
+    assert!(home.work().join("doc.docx").is_file());
+
+    // With --json, both: the written document and the PDF error.
+    let run = formwork(
+        &home,
+        &["convert", "doc.md", "--to", "docx,pdf", "--force", "--json"],
+    );
+    assert_eq!(run.code, 1);
+    let value = &run.json()["value"];
+    assert_eq!(value["output"], "./doc.docx");
+    assert_eq!(value["pdf_error"]["key"], "unsupported.typst");
+    assert!(value["pdf"].is_null());
+
+    // A PDF alone writes nothing.
+    let run = formwork(&home, &["convert", "doc.md", "--to", "pdf"]);
+    assert_eq!(run.code, 1);
+    assert!(!home.work().join("doc.pdf").exists());
+}
+
+#[test]
+fn d17_on_existing_keeps_both_replaces_or_fails() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    assert_eq!(formwork(&home, &["convert", "spec.md"]).code, 0);
+    let run = formwork(&home, &["convert", "spec.md", "--on-existing", "keep-both"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.trim_end(), "./Spec-V1.09_2.docx");
+    let run = formwork(&home, &["convert", "spec.md", "--on-existing", "replace"]);
+    assert_eq!(run.stdout.trim_end(), "./Spec-V1.09.docx");
+    let run = formwork(&home, &["convert", "spec.md", "--on-existing", "fail"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("--on-existing keep-both"),
+        "{}",
+        run.stderr
+    );
+    let both = ["convert", "spec.md", "--force", "--on-existing", "fail"];
+    assert_eq!(formwork(&home, &both).code, 1);
+}
+
+#[test]
+fn info_prints_the_summary_and_the_language() {
+    let home = Home::new();
+    home.write(
+        "spec.md",
+        "---\ntitle: Spec\nauthor: [Ann, Bob]\nversion: \"1.2\"\nprofile: corp\nlang: fr\nclient: ACME\n---\nBody\n",
+    );
+    let run = formwork(&home, &["info", "spec.md"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    for line in [
+        "title: Spec",
+        "author: Ann, Bob",
+        "version: 1.2",
+        "profile: corp",
+        "lang: fr (front matter)",
+        "  client: ACME",
+    ] {
+        assert!(run.stdout.contains(line), "{line}: {}", run.stdout);
+    }
+    let json = formwork(&home, &["info", "spec.md", "--json"]).json();
+    assert_eq!(json["value"]["lang"]["source"], "front_matter");
+    assert_eq!(json["value"]["fields"]["client"], "ACME");
+
+    home.write("notes.txt", "x");
+    assert_eq!(formwork(&home, &["info", "notes.txt"]).code, 1);
 }
 
 #[test]
@@ -770,4 +839,296 @@ fn profile_preview_renders_stores_and_copies_the_images() {
     assert_eq!(again.code, 1);
     assert!(again.stderr.contains("--force"), "{}", again.stderr);
     assert_eq!(home.store().load("corp").unwrap().previews["en"], rendered);
+}
+
+#[test]
+fn profile_variant_adds_removes_and_sets_the_default() {
+    let home = Home::new();
+    let add = formwork(
+        &home,
+        &["profile", "variant", "add", "corp", "--lang", "fr"],
+    );
+    assert_eq!(
+        (add.code, add.stdout.as_str()),
+        (0, "corp\tCorporate\t-\t-\ten,fr\n"),
+        "{}",
+        add.stderr
+    );
+    home.write("de.docx", template());
+    let args = [
+        "profile",
+        "variant",
+        "add",
+        "corp",
+        "--lang",
+        "de",
+        "--copy",
+        "fr",
+        "--template",
+        "de.docx",
+    ];
+    assert_eq!(formwork(&home, &args).code, 0);
+    let again = formwork(
+        &home,
+        &["profile", "variant", "add", "corp", "--lang", "fr"],
+    );
+    assert_eq!(again.code, 1);
+    assert!(
+        again.stderr.contains("already has a fr variant"),
+        "{}",
+        again.stderr
+    );
+
+    let default = formwork(
+        &home,
+        &[
+            "profile", "variant", "default", "corp", "--lang", "fr", "--json",
+        ],
+    );
+    assert_eq!(default.json()["value"]["default_lang"], "fr");
+    let removed = formwork(
+        &home,
+        &["profile", "variant", "remove", "corp", "--lang", "fr"],
+    );
+    assert_eq!(removed.code, 2, "a removed default variant warns");
+    assert!(removed.stderr.starts_with("PRF-04: "), "{}", removed.stderr);
+    assert_eq!(removed.stdout, "corp\tCorporate\t-\t-\ten,de\n");
+    formwork(
+        &home,
+        &["profile", "variant", "remove", "corp", "--lang", "de"],
+    );
+    let last = formwork(
+        &home,
+        &["profile", "variant", "remove", "corp", "--lang", "en"],
+    );
+    assert_eq!(last.code, 1);
+    assert!(last.stderr.contains("only variant"), "{}", last.stderr);
+}
+
+#[test]
+fn profile_places_and_suggestions_show_the_template() {
+    let home = Home::new();
+    let places = formwork(&home, &["profile", "places", "corp"]);
+    assert_eq!(places.code, 0, "{}", places.stderr);
+    assert!(
+        places
+            .stdout
+            .lines()
+            .any(|line| line == "text:TITRE\tplaceholder\tcover\t-\ttitle"),
+        "{}",
+        places.stdout
+    );
+    assert!(
+        places
+            .stdout
+            .contains("text:Access: ACCESS\ttext\tcover\t-\t-\n")
+    );
+    let json = formwork(
+        &home,
+        &["profile", "places", "corp", "--lang", "en", "--json"],
+    );
+    assert_eq!(json.json()["value"][0]["used_by"][0], "title");
+    assert_eq!(
+        formwork(&home, &["profile", "places", "corp", "--lang", "de"]).code,
+        1
+    );
+
+    let shown = formwork(
+        &home,
+        &["profile", "show", "corp", "--suggestions", "--json"],
+    );
+    assert_eq!(shown.json()["value"]["id"], "corp");
+    assert_eq!(
+        shown.json()["value"]["suggestions"]["en"],
+        serde_json::json!({})
+    );
+    let plain = formwork(&home, &["profile", "show", "corp"]);
+    assert!(!plain.stdout.contains("suggestions"), "{}", plain.stdout);
+}
+
+#[test]
+fn profile_template_replace_reports_and_saves_unless_dry_run() {
+    let home = Home::new();
+    home.write(
+        "new.docx",
+        common::docx_of(&["TITRE", "Version x.yz", "{{body}}"]),
+    );
+    let replace = |extra: &[&str]| {
+        let args = [
+            &["profile", "template", "replace", "corp", "new.docx"],
+            extra,
+        ]
+        .concat();
+        formwork(&home, &args)
+    };
+    let dry = replace(&["--dry-run", "--json"]);
+    assert_eq!(dry.code, 0, "{}", dry.stderr);
+    assert_eq!(dry.json()["value"]["lost"][0]["key"], "access");
+    assert_eq!(dry.json()["value"]["found"][0]["key"], "title");
+    let before = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    assert_eq!(
+        before["value"]["variants"]["en"]["fields"]["access"]["disabled"],
+        Value::Null
+    );
+
+    let saved = replace(&["--lang", "en"]);
+    assert_eq!(saved.code, 2);
+    assert!(saved.stderr.contains("TPL-20"), "{}", saved.stderr);
+    assert!(saved.stdout.contains("lost:"), "{}", saved.stdout);
+    let after = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    let access = &after["value"]["variants"]["en"]["fields"]["access"];
+    assert_eq!(access["disabled"], true);
+    assert_eq!(access["target"], "text:ACCESS");
+}
+
+#[test]
+fn profile_save_writes_an_edited_mapping_over_the_profile() {
+    let home = Home::new();
+    let shown = formwork(&home, &["profile", "show", "corp"]).stdout;
+    home.write(
+        "corp.yaml",
+        shown.replace("name: Corporate", "name: Edited corporate"),
+    );
+    let saved = formwork(
+        &home,
+        &["profile", "save", "corp", "--mapping", "corp.yaml"],
+    );
+    assert_eq!(
+        (saved.code, saved.stdout.as_str()),
+        (0, "corp\n"),
+        "{}",
+        saved.stderr
+    );
+    let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    assert_eq!(json["value"]["name"], "Edited corporate");
+    assert_eq!(json["value"]["variants"]["en"]["template"], "template.docx");
+
+    // The settings of one variant, format 1 keys.
+    home.write(
+        "variant.yaml",
+        "id: corp\nname: One\ntemplate: x.docx\nbody:\n  start: marker\n",
+    );
+    let args = [
+        "profile",
+        "save",
+        "corp",
+        "--mapping",
+        "variant.yaml",
+        "--lang",
+        "en",
+    ];
+    assert_eq!(formwork(&home, &args).code, 0);
+    let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    assert_eq!(json["value"]["name"], "One");
+    assert_eq!(
+        json["value"]["variants"]["en"]["fields"],
+        serde_json::json!({})
+    );
+    let missing = formwork(
+        &home,
+        &["profile", "save", "nope", "--mapping", "variant.yaml"],
+    );
+    assert_eq!(missing.code, 1);
+}
+
+#[test]
+fn profile_export_and_import_bundles_with_a_choice_for_installed_ids() {
+    let home = Home::new();
+    let export = formwork(&home, &["profile", "export", "--all"]);
+    assert_eq!(
+        (export.code, export.stdout.as_str()),
+        (0, "profiles.formwork-profiles\n"),
+        "{}",
+        export.stderr
+    );
+    let two = formwork(
+        &home,
+        &["profile", "export", "corp", "default", "-o", "two.zip"],
+    );
+    assert_eq!(two.code, 0, "{}", two.stderr);
+
+    let import = |extra: &[&str]| {
+        let args = [&["profile", "import", "profiles.formwork-profiles"], extra].concat();
+        formwork(&home, &args)
+    };
+    let refused = import(&[]);
+    assert_eq!(refused.code, 1);
+    for hint in [
+        "already installed: corp, default",
+        "--force",
+        "--keep-both",
+        "--skip-existing",
+    ] {
+        assert!(refused.stderr.contains(hint), "{hint}: {}", refused.stderr);
+    }
+    assert_eq!(import(&["--skip-existing"]).stdout, "");
+    assert_eq!(import(&["--keep-both"]).stdout, "corp-2\ndefault-2\n");
+    assert_eq!(import(&["--force"]).stdout, "corp\ndefault\n");
+    assert_eq!(import(&["--force", "--keep-both"]).code, 1);
+
+    let removed = formwork(&home, &["profile", "remove", "--all"]);
+    assert_eq!(removed.code, 1, "--all needs --yes");
+    let removed = formwork(&home, &["profile", "remove", "--all", "--yes"]);
+    assert_eq!(
+        (removed.code, removed.stdout.as_str()),
+        (0, "corp\ncorp-2\ndefault\ndefault-2\n")
+    );
+    let listed = formwork(&home, &["profile", "list"]).stdout;
+    assert!(listed.starts_with("default\tDefault\t"), "{listed}");
+    assert_eq!(listed.lines().count(), 1);
+
+    // Nothing installed: nothing to export.
+    let empty = formwork(
+        &home,
+        &["profile", "export", "--all", "-o", "none.formwork-profiles"],
+    );
+    assert_eq!(empty.code, 1);
+    assert!(
+        empty.stderr.contains("no installed profile"),
+        "{}",
+        empty.stderr
+    );
+    assert!(!home.work().join("none.formwork-profiles").exists());
+}
+
+#[test]
+fn profile_import_flags_decide_only_for_installed_profiles() {
+    // A bundle of `corp`, installed here, and `extra`, new here.
+    let other = Home::new();
+    other.write("model.docx", template());
+    let args = ["profile", "new", "--from", "model.docx", "--id", "extra"];
+    assert_eq!(formwork(&other, &args).code, 0);
+    let args = [
+        "profile",
+        "export",
+        "corp",
+        "extra",
+        "-o",
+        "mixed.formwork-profiles",
+    ];
+    assert_eq!(formwork(&other, &args).code, 0);
+    let home = Home::new();
+    fs::copy(
+        other.work().join("mixed.formwork-profiles"),
+        home.work().join("mixed.formwork-profiles"),
+    )
+    .unwrap();
+    let import = |flag: &str| {
+        formwork(
+            &home,
+            &["profile", "import", "mixed.formwork-profiles", flag],
+        )
+    };
+
+    let skipped = import("--skip-existing");
+    assert_eq!(
+        (skipped.code, skipped.stdout.as_str()),
+        (0, "extra\n"),
+        "{}",
+        skipped.stderr
+    );
+    assert_eq!(formwork(&home, &["profile", "remove", "extra"]).code, 0);
+    assert_eq!(import("--keep-both").stdout, "corp-2\nextra\n");
+    assert_eq!(formwork(&home, &["profile", "remove", "extra"]).code, 0);
+    assert_eq!(import("--force").stdout, "corp\nextra\n");
 }

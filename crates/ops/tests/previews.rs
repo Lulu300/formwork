@@ -3,14 +3,17 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use common::{CORP, Home, libreoffice_available, template};
 use formwork_ops::{
-    DEFAULT_PROFILE_ID, Error, PdfEngine, PreviewRecord, Previews, ProfileStore,
-    check_preview_outputs, export_previews, export_profile, import_profile, list_profiles,
-    preview_files, remove_profile, render_preview, update_profile,
+    DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, PdfEngine, PreviewRecord, Previews,
+    ProfileStore, Warning, add_variant, check_preview_outputs, export_previews, export_profile,
+    export_profiles, import_profile, import_profiles, list_profiles, preview_files, remove_profile,
+    remove_variant, render_preview, replace_template, save_mapping, set_default_lang,
+    update_profile,
 };
 
 /// The first bytes of every PNG file.
@@ -147,7 +150,7 @@ fn the_built_in_default_keeps_its_previews_in_the_cache_and_stays_uninstalled() 
 }
 
 #[test]
-fn prf_04_broken_built_in_previews_count_as_none_with_a_warning() {
+fn prf_05_broken_built_in_previews_count_as_none_with_a_warning() {
     let home = Home::new();
     let store = home.store();
     remove_profile(&store, DEFAULT_PROFILE_ID).unwrap();
@@ -164,11 +167,11 @@ fn prf_04_broken_built_in_previews_count_as_none_with_a_warning() {
     let shown = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
     assert_eq!(shown.value, None);
     let ids: Vec<&str> = shown.warnings.iter().map(|w| w.id).collect();
-    assert_eq!(ids, ["PRF-04"]);
+    assert_eq!(ids, ["PRF-05"]);
 }
 
 #[test]
-fn prf_04_broken_package_previews_leave_the_profile_usable() {
+fn prf_05_broken_package_previews_leave_the_profile_usable() {
     let home = Home::new();
     let store = home.store();
     let mut broken = previews(1, "x");
@@ -179,7 +182,7 @@ fn prf_04_broken_package_previews_leave_the_profile_usable() {
     let listed = list_profiles(&store, &Default::default()).unwrap();
     assert!(listed.value.iter().any(|family| family.id == CORP));
     let ids: Vec<&str> = listed.warnings.iter().map(|w| w.id).collect();
-    assert_eq!(ids, ["PRF-04"]);
+    assert_eq!(ids, ["PRF-05"]);
     let shown = preview_files(&store, home.root(), CORP, None).unwrap();
     assert_eq!(shown.value, None);
     assert_eq!(shown.warnings.len(), 1);
@@ -306,9 +309,112 @@ fn a_new_template_drops_the_images_of_the_old_one() {
         .value
         .profile;
 
-    update_profile(&store, profile.clone(), None, None).unwrap();
+    update_profile(&store, profile, None).unwrap();
     assert!(stored(&store, CORP).is_some(), "a mapping edit keeps them");
     let new_template = home.write("new.docx", template());
-    update_profile(&store, profile, None, Some(&new_template)).unwrap();
+    replace_template(&store, CORP, None, &new_template, true).unwrap();
+    assert!(stored(&store, CORP).is_some(), "a dry run keeps them");
+    replace_template(&store, CORP, None, &new_template, false).unwrap();
     assert_eq!(stored(&store, CORP), None);
+}
+
+/// Previews whose image is not a PNG: reading them gives PRF-05.
+fn broken() -> Previews {
+    let mut broken = previews(1, "x");
+    broken.images[0] = b"GIF89a".to_vec();
+    broken
+}
+
+/// Stores [`broken`] previews for `corp`.
+fn store_broken(store: &ProfileStore) {
+    store_previews(store, CORP, broken());
+}
+
+/// Writes `corp` with [`broken`] previews to the package `file`.
+fn write_broken(store: &ProfileStore, file: &Path) {
+    let mut package = store.load(CORP).unwrap();
+    package.previews.insert("en".into(), broken());
+    fs::write(file, package.to_bytes().unwrap()).unwrap();
+}
+
+/// Checks that `warnings` hold one PRF-05 warning, about the `en` previews of `corp`.
+fn assert_prf_05(warnings: &[Warning], path: &str) {
+    let found: Vec<&Warning> = warnings.iter().filter(|w| w.id == "PRF-05").collect();
+    assert_eq!(found.len(), 1, "{path}: {warnings:?}");
+    assert!(
+        found[0].message.contains("profile corp"),
+        "{path}: {}",
+        found[0].message
+    );
+}
+
+#[test]
+fn prf_05_every_path_that_saves_or_writes_a_package_says_what_it_leaves_out() {
+    let home = Home::new();
+    let store = home.store();
+    let profile = || {
+        store
+            .load(CORP)
+            .unwrap()
+            .resolve(None)
+            .unwrap()
+            .value
+            .profile
+    };
+    let file = home.work().join("corp.formwork-profile");
+    let saving: [(&str, &dyn Fn() -> Vec<Warning>); 7] = [
+        ("update_profile", &|| {
+            update_profile(&store, profile(), None).unwrap().warnings
+        }),
+        ("save_mapping", &|| {
+            let mapping = Mapping::Variant(profile());
+            save_mapping(&store, CORP, mapping, None).unwrap().warnings
+        }),
+        ("set_default_lang", &|| {
+            set_default_lang(&store, CORP, "en").unwrap().warnings
+        }),
+        ("add_variant", &|| {
+            add_variant(&store, CORP, "fr", None, None)
+                .unwrap()
+                .warnings
+        }),
+        ("remove_variant", &|| {
+            remove_variant(&store, CORP, "fr").unwrap().warnings
+        }),
+        ("replace_template", &|| {
+            let new_template = home.write("new.docx", template());
+            replace_template(&store, CORP, None, &new_template, false)
+                .unwrap()
+                .warnings
+        }),
+        ("import_profile", &|| {
+            write_broken(&store, &file);
+            import_profile(&store, &file, true).unwrap().warnings
+        }),
+    ];
+    // In this order: `remove_variant` removes the variant `add_variant` adds.
+    for (path, run) in saving {
+        store_broken(&store);
+        assert_prf_05(&run(), path);
+        assert_eq!(stored(&store, CORP), None, "{path}: the save left them out");
+    }
+
+    store_broken(&store);
+    let bundle = home.work().join("corp.formwork-profiles");
+    let ids = [CORP.to_string()];
+    let exported = export_profiles(&store, Some(&ids), &bundle, true).unwrap();
+    assert_prf_05(&exported.warnings, "export_profiles");
+    let exported = export_profile(&store, CORP, &file, true).unwrap();
+    assert_prf_05(&exported.warnings, "export_profile");
+    write_broken(&store, &file);
+    let choices = BTreeMap::from([(CORP.to_string(), ImportChoice::Replace)]);
+    let imported = import_profiles(&store, &file, &choices).unwrap();
+    assert_prf_05(&imported.warnings, "import_profiles");
+
+    if libreoffice_available() {
+        store_broken(&store);
+        let engine = Some(PdfEngine::Libreoffice);
+        let rendered = render_preview(&store, home.root(), CORP, None, engine).unwrap();
+        assert_prf_05(&rendered.warnings, "render_preview");
+    }
 }

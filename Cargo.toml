@@ -41,6 +41,8 @@ syntect = { version = "5", default-features = false, features = ["default-syntax
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "io-util"] }
 unicode-normalization = "0.1"
+# Offline language guess for documents without a `lang` (V3 D19); pinned, MIT.
+whatlang = { version = "=0.18.0", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]

@@ -90,16 +90,23 @@ async fn lists_the_tools_with_schemas() {
     assert_eq!(
         names,
         [
+            "add_variant",
             "bump_version",
             "check_markdown",
             "convert_docx",
             "convert_markdown",
+            "document_info",
+            "export_profiles",
             "get_profile",
+            "import_profiles",
             "inspect_template",
             "list_profiles",
             "remove_profile",
+            "remove_variant",
             "render_profile_preview",
-            "save_profile"
+            "replace_template",
+            "save_profile",
+            "template_places"
         ]
     );
     for tool in &tools {
@@ -113,6 +120,68 @@ async fn lists_the_tools_with_schemas() {
     let schema = Value::Object(convert.input_schema.as_ref().clone());
     assert_eq!(schema["required"], json!(["path"]));
     assert!(schema["properties"]["values"]["description"].is_string());
+}
+
+#[tokio::test]
+async fn d17_d18_on_existing_and_a_partial_result_are_no_tool_errors() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+    let args = |on_existing: &str| json!({ "path": path(&input), "on_existing": on_existing });
+    ok(&client, "convert_markdown", args("fail")).await;
+    let kept = ok(&client, "convert_markdown", args("keep_both")).await;
+    assert_eq!(kept["output"], path(&home.work().join("Spec-V1.09_2.docx")));
+    let replaced = ok(&client, "convert_markdown", args("replace")).await;
+    assert_eq!(
+        replaced["output"],
+        path(&home.work().join("Spec-V1.09.docx"))
+    );
+    let message = error(&client, "convert_markdown", args("fail")).await;
+    assert!(message.contains("on_existing"), "{message}");
+    // `force` is `replace`; giving both is refused, as in the CLI.
+    for tool in ["convert_markdown", "convert_docx"] {
+        let both = json!({ "path": path(&input), "force": true, "on_existing": "keep_both" });
+        let message = error(&client, tool, both).await;
+        assert!(message.contains("not both"), "{tool}: {message}");
+    }
+    let forced = json!({ "path": path(&input), "force": true });
+    ok(&client, "convert_markdown", forced).await;
+
+    // The PDF export fails, the DOCX is written: the agent gets both, not a tool error.
+    let typst = home.write(
+        "typst.md",
+        "---\nformwork:\n  pdf_engine: typst\n---\nBody\n",
+    );
+    let partial = ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&typst), "formats": ["docx", "pdf"] }),
+    )
+    .await;
+    assert_eq!(partial["output"], path(&home.work().join("typst.docx")));
+    assert_eq!(partial["pdf_error"]["key"], "unsupported.typst");
+    assert!(partial["pdf_error"]["detail"].is_string());
+    assert!(home.work().join("typst.docx").is_file());
+}
+
+#[tokio::test]
+async fn document_info_reads_a_summary() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\nlang: fr-FR\nclient: ACME\n---\nBody\n",
+    );
+    let info = ok(&client, "document_info", json!({ "path": path(&input) })).await;
+    assert_eq!(info["title"], "Spec");
+    assert_eq!(info["profile"], "corp");
+    assert_eq!(
+        info["lang"],
+        json!({ "lang": "fr-FR", "source": "front_matter" })
+    );
+    assert_eq!(info["fields"]["client"], "ACME");
+    let message = error(&client, "document_info", json!({ "path": "spec.md" })).await;
+    assert!(message.contains("absolute"), "{message}");
 }
 
 #[tokio::test]
@@ -525,6 +594,7 @@ async fn the_guide_covers_every_front_matter_key_and_option() {
             styles_from_samples: Some(true),
             thematic_break: Some(ThematicBreak::Hidden),
             page_break_after_toc: Some(true),
+            clean_file_names: Some(false),
         },
         custom: Vec::new(),
     };
@@ -594,7 +664,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(10),
+        Some(17),
         "{tools}"
     );
 
@@ -620,6 +690,175 @@ async fn removes_a_profile() {
     assert!(built_in.contains("built-in"), "{built_in}");
     let unknown = error(&client, "remove_profile", json!({ "id": "nope" })).await;
     assert!(unknown.contains("nope"), "{unknown}");
+}
+
+#[tokio::test]
+async fn adds_and_removes_variants() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let added = ok(
+        &client,
+        "add_variant",
+        json!({ "id": "corp", "lang": "fr" }),
+    )
+    .await;
+    assert_eq!(
+        added["profile"]["variants"]["fr"]["template"],
+        "templates/fr.docx"
+    );
+    let bare = home.write("de.docx", template_without_styles());
+    let german = json!({ "id": "corp", "lang": "de", "copy_from": "fr", "template": path(&bare) });
+    let added = ok(&client, "add_variant", german).await;
+    assert_eq!(added["warnings"][0]["id"], "TPL-15");
+    let again = error(
+        &client,
+        "add_variant",
+        json!({ "id": "corp", "lang": "fr" }),
+    )
+    .await;
+    assert!(again.contains("already has a fr variant"), "{again}");
+
+    let removed = ok(
+        &client,
+        "remove_variant",
+        json!({ "id": "corp", "lang": "en" }),
+    )
+    .await;
+    assert_eq!(removed["profile"]["default_lang"], "fr");
+    assert_eq!(removed["warnings"][0]["id"], "PRF-04");
+}
+
+#[tokio::test]
+async fn lists_template_places_and_suggestions() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let places = ok(
+        &client,
+        "template_places",
+        json!({ "id": "corp", "lang": "en" }),
+    )
+    .await;
+    let title = &places["places"][0];
+    assert_eq!(title["target"], "text:TITRE");
+    assert_eq!(title["kind"], "placeholder");
+    assert_eq!(title["part"], "cover");
+    assert_eq!(title["proposed"], true);
+    assert_eq!(title["used_by"], json!(["title"]));
+
+    let file = home.write("model.docx", template());
+    let places = ok(&client, "template_places", json!({ "path": path(&file) })).await;
+    assert_eq!(places["places"][0]["target"], "text:TITRE");
+    assert!(places["places"][0].get("used_by").is_none());
+    let both = json!({ "id": "corp", "path": path(&file) });
+    assert!(
+        error(&client, "template_places", both)
+            .await
+            .contains("exactly one")
+    );
+
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert_eq!(shown["suggestions"]["en"], json!({}));
+}
+
+#[tokio::test]
+async fn replaces_a_template_with_a_report() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let file = home.write("new.docx", common::docx_of(&["TITRE", "{{body}}"]));
+    let arguments = json!({ "id": "corp", "template": path(&file), "dry_run": true });
+    let dry = ok(&client, "replace_template", arguments).await;
+    assert_eq!(dry["found"][0]["key"], "title");
+    let lost: Vec<&str> = dry["lost"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(lost, ["version", "access"]);
+    assert_eq!(dry["warnings"], json!([]));
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert!(shown["profile"]["variants"]["en"]["fields"]["version"]["disabled"].is_null());
+
+    let saved = ok(
+        &client,
+        "replace_template",
+        json!({ "id": "corp", "template": path(&file) }),
+    )
+    .await;
+    assert_eq!(saved["warnings"][0]["id"], "TPL-20");
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert_eq!(
+        shown["profile"]["variants"]["en"]["fields"]["version"]["disabled"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn exports_and_imports_profiles() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let bundle = home.work().join("team.formwork-profiles");
+    let exported = ok(
+        &client,
+        "export_profiles",
+        json!({ "output": path(&bundle) }),
+    )
+    .await;
+    assert_eq!(exported["ids"], json!(["corp", "default"]));
+    let single = home.work().join("corp.formwork-profile");
+    let arguments = json!({ "ids": ["corp"], "output": path(&single) });
+    ok(&client, "export_profiles", arguments).await;
+    assert!(single.is_file());
+
+    let listed = ok(
+        &client,
+        "import_profiles",
+        json!({ "path": path(&bundle), "dry_run": true }),
+    )
+    .await;
+    assert_eq!(listed["profiles"][0]["status"], "installed");
+    assert!(listed["profiles"][0]["installed_modified"].is_string());
+
+    let arguments = json!({ "path": path(&bundle), "choices": { "corp": "keep_both" } });
+    let imported = ok(&client, "import_profiles", arguments).await;
+    assert_eq!(imported["profiles"][0]["installed_as"], "corp-2");
+    assert_eq!(imported["profiles"][0]["outcome"], "kept_both");
+    assert_eq!(imported["profiles"][1]["outcome"], "conflict");
+    let arguments = json!({ "path": path(&single), "choices": { "corp": "replace" } });
+    let imported = ok(&client, "import_profiles", arguments).await;
+    assert_eq!(imported["profiles"][0]["outcome"], "replaced");
+}
+
+#[tokio::test]
+async fn saves_an_edited_mapping_over_an_installed_profile() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    let mut variant = shown["profile"]["variants"]["en"].clone();
+    variant["fields"]["title"]["label"] = json!("Titre");
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": variant, "lang": "en" }),
+    )
+    .await;
+    assert_eq!(saved["profile"]["name"], "Corporate");
+    assert_eq!(
+        saved["profile"]["variants"]["en"]["fields"]["title"]["label"],
+        "Titre"
+    );
+
+    let mut family = shown["profile"].clone();
+    family["name"] = json!("Renamed");
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": family }),
+    )
+    .await;
+    assert_eq!(saved["profile"]["name"], "Renamed");
+    let missing = error(&client, "save_profile", json!({ "id": "corp" })).await;
+    assert!(missing.contains("mapping"), "{missing}");
 }
 
 /// Splits a table row into its cells.
@@ -785,15 +1024,16 @@ async fn formats_and_engines_are_checked() {
         }
     }
 
-    // An engine that fails stops the whole request: no DOCX is left behind.
+    // An engine that fails alone stops the request: nothing is left behind.
     let message = error(
         &client,
         "convert_markdown",
-        json!({ "path": path(&markdown), "formats": ["docx", "pdf"] }),
+        json!({ "path": path(&markdown), "formats": ["pdf"] }),
     )
     .await;
     assert!(message.contains("Typst"), "{message}");
     assert!(!home.work().join("doc.docx").exists());
+    assert!(!home.work().join("doc.pdf").exists());
 
     // An empty `formats` still means the default format.
     let default = ok(

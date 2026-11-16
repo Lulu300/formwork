@@ -73,6 +73,11 @@ impl Text {
         self.key.split_once('.').map_or(self.key, |(id, _)| id)
     }
 
+    /// The value of the argument `name`, e.g. the engine output of `pdf.failed`.
+    pub fn arg(&self, name: &str) -> Option<&str> {
+        self.args.get(name).map(String::as_str)
+    }
+
     /// The message in `language`, with each `{name}` replaced by its value.
     pub fn render(&self, language: Language) -> String {
         static PLACEHOLDER: LazyLock<Regex> =
@@ -213,6 +218,26 @@ catalog! {
     usage_built_in_profile(id) "usage.built-in-profile" {
         en: "{id} is the built-in profile and cannot be removed; install a profile with this id to replace it",
         fr: "{id} est le profil intégré et ne peut pas être supprimé ; installez un profil avec cet identifiant pour le remplacer",
+    }
+    usage_variant_exists(id, lang) "usage.variant-exists" {
+        en: "profile {id} already has a {lang} variant",
+        fr: "Le profil {id} a déjà une variante {lang}",
+    }
+    usage_last_variant(id, lang) "usage.last-variant" {
+        en: "{lang} is the only variant of profile {id}; a profile keeps at least one",
+        fr: "{lang} est la seule variante du profil {id} ; un profil en garde au moins une",
+    }
+    usage_invalid_lang(lang) "usage.invalid-lang" {
+        en: "{lang} is not a language code such as fr or en-GB",
+        fr: "{lang} n’est pas un code de langue comme fr ou en-GB",
+    }
+    usage_import_installed(ids) "usage.import-installed" {
+        en: "already installed: {ids}; use --force to replace, --keep-both to import under a new id, or --skip-existing to skip",
+        fr: "Déjà installé : {ids} ; utilisez --force pour remplacer, --keep-both pour importer sous un nouvel identifiant, ou --skip-existing pour ignorer",
+    }
+    usage_nothing_to_export() "usage.nothing-to-export" {
+        en: "no installed profile to export",
+        fr: "Aucun profil installé à exporter",
     }
     usage_not_openable(path) "usage.not-openable" {
         en: "{path} is not a file of the last conversion",
@@ -448,11 +473,19 @@ catalog! {
         en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
         fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
     }
+    prf_02_empty_name(pattern) "PRF-02.empty-name" {
+        en: "output name pattern {pattern} gives an empty file name once cleaned; the output is named after the input",
+        fr: "Le nom de sortie {pattern} donne un nom de fichier vide une fois nettoyé ; la sortie prend le nom du fichier d’entrée",
+    }
     prf_03_missing_lang(id, lang, default) "PRF-03.missing-lang" {
         en: "profile {id} has no {lang} variant; its {default} variant is used",
         fr: "Le profil {id} n’a pas de variante {lang} ; sa variante {default} est utilisée",
     }
-    prf_04_previews(id, lang, reason) "PRF-04.previews" {
+    prf_04_default_removed(id, removed, default) "PRF-04.default-removed" {
+        en: "the {removed} variant was the default of profile {id}; {default} is the default now",
+        fr: "La variante {removed} était celle par défaut du profil {id} ; c’est maintenant {default}",
+    }
+    prf_05_previews(id, lang, reason) "PRF-05.previews" {
         en: "profile {id}: the preview images of its {lang} variant cannot be read ({reason}) and are left out; render them again",
         fr: "Profil {id} : les aperçus de sa variante {lang} sont illisibles ({reason}) et sont ignorés ; générez-les de nouveau",
     }
@@ -563,6 +596,10 @@ catalog! {
     tpl_16_restyle_and_numbering(styles, numbering) "TPL-16.restyle-and-numbering" {
         en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples); sample numbering {numbering} is not defined and is left out",
         fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
+    }
+    tpl_20_lost(key, target) "TPL-20.lost" {
+        en: "field {key}: the new template has no {target}; the field is disabled and keeps its target",
+        fr: "Champ {key} : le nouveau modèle n’a pas {target} ; le champ est désactivé et garde son emplacement",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",

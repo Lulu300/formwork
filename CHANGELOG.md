@@ -7,10 +7,12 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Profile previews: `formwork profile preview` and the MCP tool `render_profile_preview` render a sample document of a profile variant through Word or LibreOffice and keep images of its first 4 pages in the profile, which travel with its export.
+- Profile editing from the CLI and MCP: add or remove a language variant (`profile variant`), list the places of a template a field can target and the suggested fields (`profile places`, `profile show --suggestions`), replace a template with a report of the fields found, lost and new (`profile template replace --dry-run`), save an edited `profile.yaml` (`profile save`), export and import several profiles as one `.formwork-profiles` file with replace, keep both or skip, and delete every profile (`profile remove --all`); profiles record when they were last saved.
 
 ### Changed
 
 - Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
+- Field defaults can be the conversion day or the file's day; dates gain `d`, `MMM` and `EEEE` with names in seven languages; versions can be `x.y.z`; output names from `output_name` are cleaned (`clean_file_names: false` keeps them); `--on-existing keep-both` and MCP `on_existing` keep existing outputs; a failed PDF keeps the DOCX and reports `pdf_error`; `formwork info` and MCP `document_info` show a file's summary and language.
 - The app has a new look: Automatic, Light, Dark and OLED themes, bundled Nunito Sans and IBM Plex Mono fonts, a 1200 × 680 window with the macOS window buttons in the top bar, an interface size from 90 to 120 % (⌘+ / ⌘− / ⌘0), and in-app confirmations and messages.
 
 ## [2.0.0] - 2026-11-12

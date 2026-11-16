@@ -24,9 +24,8 @@ const STOP_WORDS: [&str; 20] = [
 /// accents, elided articles, or stop words at either end (SPEC §10). A parenthesised
 /// plural joins its word. A label made only of stop words keeps all its words.
 pub fn slug(text: &str) -> String {
-    let lower: String = text
-        .nfd()
-        .filter(|c| !is_combining_mark(*c))
+    let lower: String = without_accents(text)
+        .chars()
         .flat_map(char::to_lowercase)
         .collect();
     let lower = ELISION.replace_all(&lower, " ");
@@ -45,6 +44,12 @@ pub fn slug(text: &str) -> String {
         _ => &words[..],
     };
     kept.join("-")
+}
+
+/// `text` with its accents removed: `Spécifications` → `Specifications` (slugs, clean
+/// file names).
+pub fn without_accents(text: &str) -> String {
+    text.nfd().filter(|c| !is_combining_mark(*c)).collect()
 }
 
 #[cfg(test)]

@@ -8,7 +8,9 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use chrono::Utc;
 use indexmap::IndexMap;
+use serde::de::{self, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -87,15 +89,126 @@ pub struct Field {
     /// Allowed values of a `choice:` target, in template order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
-    /// Value used when neither an explicit value nor the front matter gives one.
+    /// Value used when neither an explicit value nor the front matter gives one (D8).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub default: Option<String>,
+    pub default: Option<FieldDefault>,
     /// The template place is left untouched.
     #[serde(skip_serializing_if = "is_false")]
     pub disabled: bool,
     /// Name shown in the conversion form; the UI falls back to the key (D7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+}
+
+/// The default value of a field (D8): a fixed text, or for a date field a date found at
+/// conversion. Written as a string, or as `{date: conversion}` / `{date: file}`. A number
+/// or boolean written without quotes is read as its text; YAML reads `1.10` as a number,
+/// so it comes back as `1.1`: quote it to keep it as written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum FieldDefault {
+    /// This text, e.g. `Limitée`.
+    Fixed(String),
+    /// A date taken when converting.
+    Date {
+        /// Which date.
+        date: DateDefault,
+    },
+}
+
+/// The date a `{date: …}` default stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DateDefault {
+    /// The day of the conversion.
+    Conversion,
+    /// The modification day of the input file.
+    File,
+}
+
+/// The days a date default can stand for, ISO `YYYY-MM-DD`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DefaultDates {
+    /// The day of the conversion.
+    pub conversion: String,
+    /// The modification day of the input file; `None` when it is unknown.
+    pub file: Option<String>,
+}
+
+impl FieldDefault {
+    /// The fixed text of this default; `None` for a date default.
+    pub fn fixed(&self) -> Option<&str> {
+        match self {
+            Self::Fixed(text) => Some(text),
+            Self::Date { .. } => None,
+        }
+    }
+
+    /// The value this default gives on the days `dates`: the fixed text, or the ISO date.
+    pub fn value(&self, dates: &DefaultDates) -> Option<String> {
+        match self {
+            Self::Fixed(text) => Some(text.clone()),
+            Self::Date {
+                date: DateDefault::Conversion,
+            } => Some(dates.conversion.clone()),
+            Self::Date {
+                date: DateDefault::File,
+            } => dates.file.clone(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FieldDefault {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(FieldDefaultVisitor)
+    }
+}
+
+/// Reads a [`FieldDefault`] from a scalar or a `{date: …}` mapping.
+struct FieldDefaultVisitor;
+
+impl<'de> Visitor<'de> for FieldDefaultVisitor {
+    type Value = FieldDefault;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a text, or {date: conversion} or {date: file}")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<FieldDefault, E> {
+        Ok(FieldDefault::Fixed(text.to_owned()))
+    }
+
+    fn visit_bool<E: de::Error>(self, value: bool) -> Result<FieldDefault, E> {
+        self.visit_str(&value.to_string())
+    }
+
+    fn visit_i64<E: de::Error>(self, value: i64) -> Result<FieldDefault, E> {
+        self.visit_str(&value.to_string())
+    }
+
+    fn visit_u64<E: de::Error>(self, value: u64) -> Result<FieldDefault, E> {
+        self.visit_str(&value.to_string())
+    }
+
+    fn visit_f64<E: de::Error>(self, value: f64) -> Result<FieldDefault, E> {
+        self.visit_str(&value.to_string())
+    }
+
+    fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<FieldDefault, A::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct DateKey {
+            date: DateDefault,
+        }
+        let key = DateKey::deserialize(de::value::MapAccessDeserializer::new(map))?;
+        Ok(FieldDefault::Date { date: key.date })
+    }
+}
+
+impl From<&str> for FieldDefault {
+    fn from(text: &str) -> Self {
+        Self::Fixed(text.to_owned())
+    }
 }
 
 /// Place in the template that receives a field value. Written as `<kind>:<name>` in YAML.
@@ -237,6 +350,10 @@ pub struct Options {
     /// Start the body on a new page after the TOC; `true` when unset (TPL-18).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_break_after_toc: Option<bool>,
+    /// Clean the names built from `output_name`: spaces become `_`, accents and other
+    /// characters than letters, digits, `-`, `_` and `.` go; `true` when unset (D16).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clean_file_names: Option<bool>,
 }
 
 /// Handling of a leading `# Heading`, with or without a front matter title (HDG-05).
@@ -377,6 +494,7 @@ impl Options {
             styles_from_samples: overrides.styles_from_samples.or(self.styles_from_samples),
             thematic_break: overrides.thematic_break.or(self.thematic_break),
             page_break_after_toc: overrides.page_break_after_toc.or(self.page_break_after_toc),
+            clean_file_names: overrides.clean_file_names.or(self.clean_file_names),
         }
     }
 }
@@ -423,7 +541,7 @@ impl ProfileStore {
     ///
     /// A package that cannot be read or parsed, or whose file name differs from its id
     /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the
-    /// other profiles stay available. Previews that cannot be read add their `PRF-04`
+    /// other profiles stay available. Previews that cannot be read add their `PRF-05`
     /// warning. A missing folder lists as empty; only an existing
     /// folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<ProfileFamily>>, Error> {
@@ -508,9 +626,19 @@ impl ProfileStore {
         }
     }
 
-    /// Installs or replaces a profile, in format 2. The package goes to a temporary file in
+    /// Installs or replaces a profile, in format 2, stamped with the time of the save
+    /// (`modified`, UTC). Returns the saved family. The package goes to a temporary file in
     /// the same folder, renamed over the old one, so a reader never sees half a package.
-    pub fn save(&self, package: &FamilyPackage) -> Result<(), Error> {
+    pub fn save(&self, package: &FamilyPackage) -> Result<ProfileFamily, Error> {
+        let mut stamped = package.clone();
+        stamped.family.modified = Some(Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string());
+        self.install(&stamped)?;
+        Ok(stamped.family)
+    }
+
+    /// Installs or replaces a profile as it is, keeping its `modified`, e.g. one imported
+    /// from a file. Atomic, as [`ProfileStore::save`].
+    pub fn install(&self, package: &FamilyPackage) -> Result<(), Error> {
         let path = self.path_of(&package.family.id)?;
         home::write_atomic(&path, &package.to_bytes()?)
     }
@@ -699,7 +827,7 @@ options:
         assert_eq!(profile.fields.len(), 9);
         assert_eq!(profile.fields["issued"].source.as_deref(), Some("date"));
         assert!(profile.fields["status"].disabled);
-        assert_eq!(profile.fields["access"].default.as_deref(), Some("Limitée"));
+        assert_eq!(profile.fields["access"].default, Some("Limitée".into()));
         assert_eq!(
             profile.fields["owner"].target,
             Some(Target::Text {
@@ -712,6 +840,40 @@ options:
             HistoryOrder::OldestFirst
         );
         assert_eq!(profile.options.pdf_engine, Some(PdfEngine::Auto));
+    }
+
+    #[test]
+    fn d8_defaults_read_as_text_or_as_a_date() {
+        let yaml = "fields:\n  a: { default: Limitée }\n  b: { default: { date: conversion } }\n  c: { default: { date: file } }\n  d: { default: \"1.10\" }\n  e: { default: 2 }\n  f: { default: true }\n";
+        #[derive(Deserialize, Serialize)]
+        struct Fields {
+            fields: IndexMap<String, Field>,
+        }
+        let parsed: Fields = serde_saphyr::from_str(yaml).unwrap();
+        let defaults: Vec<_> = parsed.fields.values().map(|f| f.default.clone()).collect();
+        assert_eq!(
+            defaults,
+            [
+                Some(FieldDefault::Fixed("Limitée".into())),
+                Some(FieldDefault::Date {
+                    date: DateDefault::Conversion
+                }),
+                Some(FieldDefault::Date {
+                    date: DateDefault::File
+                }),
+                Some(FieldDefault::Fixed("1.10".into())),
+                Some(FieldDefault::Fixed("2".into())),
+                Some(FieldDefault::Fixed("true".into())),
+            ]
+        );
+        let again: Fields =
+            serde_saphyr::from_str(&serde_saphyr::to_string(&parsed).unwrap()).unwrap();
+        assert_eq!(again.fields, parsed.fields);
+        let json = serde_json::to_value(&parsed.fields["b"]).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "default": { "date": "conversion" } })
+        );
     }
 
     #[test]
@@ -847,9 +1009,34 @@ options:
 
         let mut changed = package("a-profile");
         changed.family.name = "Renamed".into();
-        store.save(&changed).unwrap();
-        assert_eq!(store.load("a-profile").unwrap(), changed);
+        let saved = store.save(&changed).unwrap();
+        let loaded = store.load("a-profile").unwrap();
+        assert_eq!(loaded.family, saved);
+        assert_eq!(loaded.templates, changed.templates);
         assert_eq!(ids(&store).len(), 3);
+    }
+
+    #[test]
+    fn save_stamps_modified_and_install_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        let mut corp = package("corp");
+        assert_eq!(corp.family.modified, None);
+        let saved = store.save(&corp).unwrap();
+        let stamp = saved.modified.clone().unwrap();
+        assert!(
+            stamp.len() == 20 && stamp.ends_with('Z') && stamp.as_bytes()[10] == b'T',
+            "{stamp}"
+        );
+        assert_eq!(store.load("corp").unwrap().family.modified, Some(stamp));
+        // The stamp is not content: the hash stays.
+        assert_eq!(
+            store.load("corp").unwrap().hash().unwrap(),
+            corp.hash().unwrap()
+        );
+        corp.family.modified = Some("2020-01-02T03:04:05Z".into());
+        store.install(&corp).unwrap();
+        assert_eq!(store.load("corp").unwrap(), corp);
     }
 
     #[test]
@@ -942,7 +1129,7 @@ options:
 
         let mut installed = package("default");
         installed.family.name = "Company".into();
-        store.save(&installed).unwrap();
+        store.install(&installed).unwrap();
         let listed = store.list().unwrap().value;
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "Company");

@@ -355,7 +355,7 @@ fn package_with(extra: Entries) -> FamilyPackage {
 }
 
 #[test]
-fn prf_04_unreadable_previews_are_left_out_with_a_warning() {
+fn prf_05_unreadable_previews_are_left_out_with_a_warning() {
     let fr = |name: &str, data: Vec<u8>| (format!("previews/fr/{name}"), data);
     let cases = [
         (
@@ -384,7 +384,7 @@ fn prf_04_unreadable_previews_are_left_out_with_a_warning() {
         let [warning] = package.warnings.as_slice() else {
             panic!("one warning expected: {:?}", package.warnings);
         };
-        assert_eq!(warning.id, "PRF-04");
+        assert_eq!(warning.id, "PRF-05");
         assert!(warning.message.contains(reason), "{}", warning.message);
     }
     assert!(package_with(Vec::new()).warnings.is_empty());
@@ -397,4 +397,34 @@ fn at_most_four_preview_images_are_read() {
     let package = package_with(extra);
     assert_eq!(package.previews["fr"].images.len(), PREVIEW_PAGES);
     assert_eq!(package.previews["fr"].record.pages, 9);
+}
+
+#[test]
+fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
+    let Mapping::Family(family) = Mapping::from_yaml(FAMILY_YAML).unwrap() else {
+        panic!("format 2 is a family");
+    };
+    assert_eq!(family.default_lang, "fr");
+    // `profile show` prints a family without `format_version`.
+    let shown = serde_saphyr::to_string(&family).unwrap();
+    assert_eq!(Mapping::from_yaml(&shown).unwrap(), Mapping::Family(family));
+    assert_eq!(
+        Mapping::from_yaml(SPEC_YAML).unwrap(),
+        Mapping::Variant(spec_profile())
+    );
+    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
+    assert!(matches!(Mapping::from_yaml(&newer), Err(Error::Profile(_))));
+}
+
+#[test]
+fn a_family_saved_before_3_0_0_has_no_modified_and_keeps_it_unset() {
+    let package = FamilyPackage::from_bytes(&zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", &fake_docx()),
+        ("templates/en.docx", &fake_docx()),
+    ]))
+    .unwrap();
+    assert_eq!(package.family.modified, None);
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, package);
 }

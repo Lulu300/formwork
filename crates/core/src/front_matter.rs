@@ -3,7 +3,7 @@
 use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrInput};
 
 use crate::message;
-use crate::profile::{Field, Options, Profile, Target};
+use crate::profile::{DefaultDates, Field, FieldDefault, Options, Profile, Target};
 use crate::warning::Location;
 use crate::{Error, Output, Warning};
 
@@ -493,7 +493,7 @@ fn history(value: Value, warnings: &mut Vec<Warning>) -> Result<Vec<HistoryEntry
 }
 
 /// The keys of [`Options`], used to report unknown keys under `formwork:`.
-const OPTION_KEYS: [&str; 9] = [
+const OPTION_KEYS: [&str; 10] = [
     "first_h1",
     "strip_heading_numbers",
     "date_format",
@@ -503,6 +503,7 @@ const OPTION_KEYS: [&str; 9] = [
     "styles_from_samples",
     "thematic_break",
     "page_break_after_toc",
+    "clean_file_names",
 ];
 
 /// Reads `formwork:` by writing it back as YAML for the typed [`Options`].
@@ -683,6 +684,23 @@ impl FrontMatter {
     pub fn text(&self, key: &str, profile: &Profile) -> Option<String> {
         text_of(self, key, author_separator(profile, self))
     }
+
+    /// Every key that holds a text, with that text, as a document summary lists them:
+    /// the reserved text keys first, then the custom keys in source order. Lists are
+    /// joined with the document's author separator, else `, `; `toc`, `history`,
+    /// `formwork` and mappings are left out.
+    pub fn values(&self) -> Vec<(String, String)> {
+        const TEXT_KEYS: [&str; 8] = [
+            "title", "subtitle", "author", "date", "version", "status", "lang", "profile",
+        ];
+        let separator = self.formwork.author_separator.as_deref().unwrap_or(", ");
+        let custom = self.custom.iter().map(|(key, _)| key.as_str());
+        TEXT_KEYS
+            .into_iter()
+            .chain(custom)
+            .filter_map(|key| Some((key.to_owned(), text_of(self, key, separator)?)))
+            .collect()
+    }
 }
 
 /// `history:` with its entries, in flow style (`- { … }`) or block style.
@@ -822,16 +840,21 @@ fn quote_if_needed(text: &str) -> String {
 /// Resolves every enabled profile field to its display text.
 ///
 /// Order: `explicit` value (`--set`, app form, MCP argument), then front matter,
-/// then profile default, then empty (SPEC §6.2). Dates are formatted with the field
-/// format and `lang` (FMT-07, TPL-05); versions are shown as written. Fails with
-/// [`Error::MissingFields`] when a required field is empty, unless `allow_missing`.
+/// then profile default, then empty (SPEC §6.2): the document's value always wins (D8).
+/// A date default counts only once [`settle_date_defaults`] has replaced it with its day.
+/// Dates are formatted with the field format, month and day names following the
+/// document `lang`, else `variant_lang`, the language of the profile variant ([`date_lang`],
+/// FMT-07, TPL-05); versions are shown as written. Fails with [`Error::MissingFields`]
+/// when a required field is empty, unless `allow_missing`.
 pub fn resolve_fields(
     profile: &Profile,
     front_matter: &FrontMatter,
     explicit: &[(String, String)],
     allow_missing: bool,
+    variant_lang: &str,
 ) -> Result<Output<Vec<ResolvedField>>, Error> {
     let separator = author_separator(profile, front_matter);
+    let lang = date_lang(front_matter.lang.as_deref(), variant_lang);
     let mut resolved = Vec::new();
     let mut warnings = Vec::new();
     let mut missing = Vec::new();
@@ -846,13 +869,13 @@ pub fn resolve_fields(
             .map(|(_, value)| value.clone())
             .filter(|value| !value.trim().is_empty())
             .or_else(|| text_of(front_matter, source, separator))
-            .or_else(|| field.default.clone())
+            .or_else(|| field.default.as_ref()?.fixed().map(str::to_owned))
             .unwrap_or_default();
         if value.trim().is_empty() && field.required {
             missing.push(key.clone());
         }
         let text = match field_date_format(profile, front_matter, field, source) {
-            Some(format) => format_date_value(&value, format, front_matter, &mut warnings),
+            Some(format) => format_date_value(&value, format, lang, &mut warnings),
             None => value,
         };
         resolved.push(ResolvedField {
@@ -869,6 +892,17 @@ pub fn resolve_fields(
         value: resolved,
         warnings,
     })
+}
+
+/// Replaces each date default of `profile` (`{date: conversion}`, `{date: file}`) with
+/// its day, ISO `YYYY-MM-DD`, so that [`resolve_fields`] can use it. A file date that is
+/// unknown leaves the field without a default.
+pub fn settle_date_defaults(profile: &mut Profile, dates: &DefaultDates) {
+    for field in profile.fields.values_mut() {
+        if let Some(default @ FieldDefault::Date { .. }) = &field.default {
+            field.default = default.value(dates).map(FieldDefault::Fixed);
+        }
+    }
 }
 
 /// Joins list values: the document `formwork.author_separator`, else the profile one, else `, `.
@@ -935,29 +969,38 @@ pub fn field_date_format<'a>(
 fn format_date_value(
     value: &str,
     format: &str,
-    fm: &FrontMatter,
+    lang: Option<&str>,
     warnings: &mut Vec<Warning>,
 ) -> String {
     if value.is_empty() {
         return value.to_string();
     }
-    let date = format_date(value, format, fm.lang.as_deref());
+    let date = format_date(value, format, lang);
     warnings.extend(date.warnings);
     date.value
 }
 
-/// Formats an ISO `YYYY-MM-DD` date with a format such as `dd/MM/yyyy` or `dd MMMM yyyy`,
-/// month names following the language tag `lang` (FMT-07, TPL-05).
+/// The language month and day names follow: the document's `lang`, else the language of
+/// the profile variant when Formwork has names for it (D9). `None` means English.
+pub fn date_lang<'a>(document: Option<&'a str>, variant: &'a str) -> Option<&'a str> {
+    document.or_else(|| date_names(Some(variant)).map(|_| variant))
+}
+
+/// Formats an ISO `YYYY-MM-DD` date with a format such as `dd/MM/yyyy` or `EEEE d MMMM
+/// yyyy`, month and day names following the language tag `lang` (FMT-07, TPL-05, D9).
 ///
-/// A language without month names falls back to English, and a date or format that
-/// cannot be used gives the date as written; both raise an FMT-07 warning.
+/// A language without names falls back to English, and a date or format that cannot be
+/// used gives the date as written; both raise an FMT-07 warning.
 pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String> {
     let mut warnings = Vec::new();
-    let months = month_names(lang);
-    if months.is_none() && format.contains("MMMM") {
+    let names = date_names(lang);
+    let uses_names = date_parts(format)
+        .iter()
+        .any(|part| matches!(part, DatePart::Run('M', 3 | 4) | DatePart::Run('E', _)));
+    if names.is_none() && uses_names {
         warnings.push(Warning::new(message::fmt_07_no_months(format!("{lang:?}"))));
     }
-    let value = match apply_date_format(iso, format, months.unwrap_or(&MONTHS_EN)) {
+    let value = match apply_date_format(iso, format, names.unwrap_or(&NAMES[0].1)) {
         Some(date) => date,
         None => {
             warnings.push(Warning::new(message::fmt_07_bad_date(
@@ -970,119 +1013,353 @@ pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String
     Output { value, warnings }
 }
 
-const MONTHS_EN: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-const MONTHS_FR: [&str; 12] = [
-    "janvier",
-    "février",
-    "mars",
-    "avril",
-    "mai",
-    "juin",
-    "juillet",
-    "août",
-    "septembre",
-    "octobre",
-    "novembre",
-    "décembre",
-];
-
-/// Month names for a language tag such as `fr-FR`; `None` when the language is unknown.
-/// A missing tag means English.
-fn month_names(lang: Option<&str>) -> Option<&'static [&'static str; 12]> {
-    let primary = lang.map_or("en", |tag| tag.split(['-', '_']).next().unwrap_or(""));
-    match primary.to_ascii_lowercase().as_str() {
-        "en" => Some(&MONTHS_EN),
-        "fr" => Some(&MONTHS_FR),
-        _ => None,
-    }
+/// Month and weekday names of one language, as written in dates.
+struct DateNames {
+    /// `MMMM`: January first.
+    months: [&'static str; 12],
+    /// `MMM`: January first.
+    short_months: [&'static str; 12],
+    /// `EEEE`: Monday first.
+    weekdays: [&'static str; 7],
 }
 
-/// Formats an ISO `YYYY-MM-DD` date with `dd`, `MM`, `MMMM`, `yy` and `yyyy`.
-/// Other characters are copied. `None` when the date is not ISO or the format has an
-/// unsupported letter run.
-fn apply_date_format(iso: &str, format: &str, months: &[&str; 12]) -> Option<String> {
+/// The names of each language Formwork writes dates in, by primary subtag; English first.
+const NAMES: [(&str, DateNames); 7] = [
+    (
+        "en",
+        DateNames {
+            months: [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ],
+            short_months: [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ],
+            weekdays: [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+            ],
+        },
+    ),
+    (
+        "fr",
+        DateNames {
+            months: [
+                "janvier",
+                "février",
+                "mars",
+                "avril",
+                "mai",
+                "juin",
+                "juillet",
+                "août",
+                "septembre",
+                "octobre",
+                "novembre",
+                "décembre",
+            ],
+            short_months: [
+                "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
+                "nov.", "déc.",
+            ],
+            weekdays: [
+                "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+            ],
+        },
+    ),
+    (
+        "de",
+        DateNames {
+            months: [
+                "Januar",
+                "Februar",
+                "März",
+                "April",
+                "Mai",
+                "Juni",
+                "Juli",
+                "August",
+                "September",
+                "Oktober",
+                "November",
+                "Dezember",
+            ],
+            short_months: [
+                "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.",
+                "Nov.", "Dez.",
+            ],
+            weekdays: [
+                "Montag",
+                "Dienstag",
+                "Mittwoch",
+                "Donnerstag",
+                "Freitag",
+                "Samstag",
+                "Sonntag",
+            ],
+        },
+    ),
+    (
+        "es",
+        DateNames {
+            months: [
+                "enero",
+                "febrero",
+                "marzo",
+                "abril",
+                "mayo",
+                "junio",
+                "julio",
+                "agosto",
+                "septiembre",
+                "octubre",
+                "noviembre",
+                "diciembre",
+            ],
+            short_months: [
+                "ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.", "sept.", "oct.",
+                "nov.", "dic.",
+            ],
+            weekdays: [
+                "lunes",
+                "martes",
+                "miércoles",
+                "jueves",
+                "viernes",
+                "sábado",
+                "domingo",
+            ],
+        },
+    ),
+    (
+        "it",
+        DateNames {
+            months: [
+                "gennaio",
+                "febbraio",
+                "marzo",
+                "aprile",
+                "maggio",
+                "giugno",
+                "luglio",
+                "agosto",
+                "settembre",
+                "ottobre",
+                "novembre",
+                "dicembre",
+            ],
+            short_months: [
+                "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
+            ],
+            weekdays: [
+                "lunedì",
+                "martedì",
+                "mercoledì",
+                "giovedì",
+                "venerdì",
+                "sabato",
+                "domenica",
+            ],
+        },
+    ),
+    (
+        "nl",
+        DateNames {
+            months: [
+                "januari",
+                "februari",
+                "maart",
+                "april",
+                "mei",
+                "juni",
+                "juli",
+                "augustus",
+                "september",
+                "oktober",
+                "november",
+                "december",
+            ],
+            short_months: [
+                "jan.", "feb.", "mrt.", "apr.", "mei", "jun.", "jul.", "aug.", "sep.", "okt.",
+                "nov.", "dec.",
+            ],
+            weekdays: [
+                "maandag",
+                "dinsdag",
+                "woensdag",
+                "donderdag",
+                "vrijdag",
+                "zaterdag",
+                "zondag",
+            ],
+        },
+    ),
+    (
+        "pt",
+        DateNames {
+            months: [
+                "janeiro",
+                "fevereiro",
+                "março",
+                "abril",
+                "maio",
+                "junho",
+                "julho",
+                "agosto",
+                "setembro",
+                "outubro",
+                "novembro",
+                "dezembro",
+            ],
+            short_months: [
+                "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.",
+                "nov.", "dez.",
+            ],
+            weekdays: [
+                "segunda-feira",
+                "terça-feira",
+                "quarta-feira",
+                "quinta-feira",
+                "sexta-feira",
+                "sábado",
+                "domingo",
+            ],
+        },
+    ),
+];
+
+/// Month and day names for a language tag such as `fr-FR`; `None` when Formwork has no
+/// names for it. A missing tag means English.
+fn date_names(lang: Option<&str>) -> Option<&'static DateNames> {
+    let primary = lang.map_or("en", |tag| tag.split(['-', '_']).next().unwrap_or(""));
+    NAMES
+        .iter()
+        .find(|(code, _)| code.eq_ignore_ascii_case(primary))
+        .map(|(_, names)| names)
+}
+
+/// Formats an ISO `YYYY-MM-DD` date with `d`, `dd`, `MM`, `MMM`, `MMMM`, `yy`, `yyyy` and
+/// `EEEE`. Other characters are copied. `None` when the date is not a real ISO date or the
+/// format has an unsupported letter run.
+fn apply_date_format(iso: &str, format: &str, names: &DateNames) -> Option<String> {
     let mut parts = iso.split('-');
     let year: u32 = parts.next()?.parse().ok().filter(|_| iso.len() == 10)?;
-    let month: usize = parts
-        .next()?
-        .parse()
-        .ok()
-        .filter(|m| (1..=12).contains(m))?;
-    let day: u32 = parts
-        .next()?
-        .parse()
-        .ok()
-        .filter(|d| (1..=31).contains(d))?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let day: u32 = parts.next()?.parse().ok()?;
+    let weekday = weekday(year, month, day)?;
+    let month_index = month as usize - 1;
 
     let mut out = String::new();
     for part in date_parts(format) {
         match part {
             DatePart::Literal(c) => out.push(c),
+            DatePart::Run('d', 1) => out.push_str(&day.to_string()),
             DatePart::Run('d', 2) => out.push_str(&format!("{day:02}")),
             DatePart::Run('M', 2) => out.push_str(&format!("{month:02}")),
-            DatePart::Run('M', 4) => out.push_str(months[month - 1]),
+            DatePart::Run('M', 3) => out.push_str(names.short_months[month_index]),
+            DatePart::Run('M', 4) => out.push_str(names.months[month_index]),
             DatePart::Run('y', 2) => out.push_str(&format!("{:02}", year % 100)),
             DatePart::Run('y', 4) => out.push_str(&format!("{year:04}")),
+            DatePart::Run('E', 4) => out.push_str(names.weekdays[weekday]),
             DatePart::Run(..) => return None,
         }
     }
     Some(out)
 }
 
-/// Reads a date shown with a format such as `dd MMMM yyyy` back to ISO `YYYY-MM-DD`, as
-/// [`format_date`] wrote it: month names follow `lang` (English when it has none) and
-/// ignore case, a space matches any whitespace, and a day or month may have one digit
-/// (SPEC §8). `None` when `text` does not fit the format or is not a real date.
+/// Reads a date shown with a format such as `EEEE d MMMM yyyy` back to ISO `YYYY-MM-DD`,
+/// as [`format_date`] wrote it (SPEC §8, WRD-11).
+///
+/// Names follow `lang` (English when it has none), then every other language Formwork
+/// writes, and ignore case. A space matches any whitespace, and a day or month may have
+/// one digit. A weekday must be the weekday of the date: it is checked, never trusted.
+/// `None` when `text` does not fit the format or is not a real date.
 pub fn parse_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
-    let months = month_names(lang).unwrap_or(&MONTHS_EN);
+    let first = date_names(lang).unwrap_or(&NAMES[0].1);
+    std::iter::once(first)
+        .chain(NAMES.iter().map(|(_, names)| names))
+        .find_map(|names| parse_with(text, format, names))
+}
+
+/// [`parse_date`] with the names of one language.
+fn parse_with(text: &str, format: &str, names: &DateNames) -> Option<String> {
     let mut rest = text.trim();
-    let (mut year, mut month, mut day) = (None, None, None);
+    let (mut year, mut month, mut day, mut weekday_read) = (None, None, None, None);
     for part in date_parts(format.trim()) {
         match part {
             DatePart::Literal(c) if c.is_whitespace() => rest = rest.trim_start(),
             DatePart::Literal(c) => rest = rest.strip_prefix(c)?,
-            DatePart::Run('d', 2) => day = Some(digits(&mut rest, 1, 2)?),
+            DatePart::Run('d', 1 | 2) => day = Some(digits(&mut rest, 1, 2)?),
             DatePart::Run('M', 2) => month = Some(digits(&mut rest, 1, 2)?),
-            DatePart::Run('M', 4) => {
-                let (index, len) = months.iter().enumerate().find_map(|(i, name)| {
-                    let len = rest
-                        .char_indices()
-                        .nth(name.chars().count())
-                        .map_or(rest.len(), |(at, _)| at);
-                    (rest[..len].to_lowercase() == name.to_lowercase()).then_some((i, len))
-                })?;
-                month = Some(index as u32 + 1);
-                rest = &rest[len..];
-            }
+            DatePart::Run('M', 3) => month = Some(name(&mut rest, &names.short_months)? + 1),
+            DatePart::Run('M', 4) => month = Some(name(&mut rest, &names.months)? + 1),
+            DatePart::Run('E', 4) => weekday_read = Some(name(&mut rest, &names.weekdays)?),
             DatePart::Run('y', 2) => year = Some(2000 + digits(&mut rest, 2, 2)?),
             DatePart::Run('y', 4) => year = Some(digits(&mut rest, 4, 4)?),
             DatePart::Run(..) => return None,
         }
     }
     let (year, month, day) = (year?, month?, day?);
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
+    let weekday = weekday(year, month, day)?;
+    let weekday_fits = weekday_read.is_none_or(|read| read as usize == weekday);
+    (rest.is_empty() && weekday_fits).then(|| format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// The weekday of a date, Monday = 0; `None` when the date does not exist.
+fn weekday(year: u32, month: u32, day: u32) -> Option<usize> {
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days_in_month = match month {
         2 if leap => 29,
         2 => 28,
         4 | 6 | 9 | 11 => 30,
         1..=12 => 31,
         _ => return None,
     };
-    (rest.is_empty() && (1..=days).contains(&day)).then(|| format!("{year:04}-{month:02}-{day:02}"))
+    if !(1..=days_in_month).contains(&day) {
+        return None;
+    }
+    // Days since 1970-01-01, a Thursday (Howard Hinnant's `days_from_civil`).
+    let (month, day) = (i64::from(month), i64::from(day));
+    let year = i64::from(year) - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    usize::try_from((days + 3).rem_euclid(7)).ok()
+}
+
+/// Takes the longest of `names` that starts `rest`, ignoring case, and returns its index.
+fn name(rest: &mut &str, names: &[&str]) -> Option<u32> {
+    let (index, len) = names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, name)| {
+            let len = rest
+                .char_indices()
+                .nth(name.chars().count())
+                .map_or(rest.len(), |(at, _)| at);
+            (rest[..len].to_lowercase() == name.to_lowercase()).then_some((i, len))
+        })
+        .max_by_key(|&(_, len)| len)?;
+    *rest = &rest[len..];
+    u32::try_from(index).ok()
 }
 
 /// One piece of a date format: a run of a format letter such as `MMMM`, or another character.
@@ -1091,12 +1368,12 @@ enum DatePart {
     Literal(char),
 }
 
-/// The pieces of a date format, in order. Format letters are `d`, `M` and `y`.
+/// The pieces of a date format, in order. Format letters are `d`, `M`, `y` and `E`.
 fn date_parts(format: &str) -> Vec<DatePart> {
     let mut parts = Vec::new();
     let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
-        if !matches!(c, 'd' | 'M' | 'y') {
+        if !matches!(c, 'd' | 'M' | 'y' | 'E') {
             parts.push(DatePart::Literal(c));
             continue;
         }
@@ -1307,6 +1584,7 @@ mod tests {
             styles_from_samples: Some(true),
             thematic_break: Some(crate::profile::ThematicBreak::Rule),
             page_break_after_toc: Some(true),
+            clean_file_names: Some(false),
         };
         let yaml = serde_saphyr::to_string(&every_option).unwrap();
         let Some(Value::Map(entries)) = read_document(&yaml).unwrap() else {
@@ -1545,7 +1823,7 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        resolve_fields(profile, fm, &explicit, false)
+        resolve_fields(profile, fm, &explicit, false, "und")
     }
 
     fn texts(output: &Output<Vec<ResolvedField>>) -> Vec<&str> {
@@ -1686,7 +1964,7 @@ mod tests {
             Err(Error::MissingFields(keys)) => assert_eq!(keys, ["title", "subtitle"]),
             other => panic!("expected MissingFields, got {other:?}"),
         }
-        let allowed = resolve_fields(&profile, &fm, &[], true).unwrap();
+        let allowed = resolve_fields(&profile, &fm, &[], true, "und").unwrap();
         assert_eq!(texts(&allowed), ["", "Ok", ""]);
     }
 
@@ -1800,7 +2078,7 @@ mod tests {
 
         let fm = FrontMatter {
             date: Some("2026-10-20".into()),
-            lang: Some("de-DE".into()),
+            lang: Some("ja-JP".into()),
             ..FrontMatter::default()
         };
         let out = resolved(&with_format("MMMM"), &fm, &[]).unwrap();
@@ -1830,7 +2108,7 @@ mod tests {
         let out = format_date("2026-10-20", "dd MMMM yyyy", Some("fr-FR"));
         assert_eq!(out.value, "20 octobre 2026");
         assert!(out.warnings.is_empty());
-        let out = format_date("2026-10-20", "MMMM yy", Some("de-DE"));
+        let out = format_date("2026-10-20", "MMMM yy", Some("ja-JP"));
         assert_eq!(out.value, "October 26");
         assert_eq!(out.warnings[0].id, "FMT-07");
         let out = format_date("soon", "dd/MM/yyyy", None);
@@ -1891,5 +2169,196 @@ mod tests {
         fm.remove("author");
         fm.remove("missing");
         assert_eq!(fm, FrontMatter::default());
+    }
+
+    fn date_default(date: crate::profile::DateDefault) -> FieldDefault {
+        FieldDefault::Date { date }
+    }
+
+    #[test]
+    fn d8_defaults_fill_only_fields_the_document_leaves_empty() {
+        use crate::profile::DateDefault::{Conversion, File};
+        let mut dated = profile(vec![
+            ("status", field("s", |f| f.default = Some("Draft".into()))),
+            (
+                "date",
+                field("d", |f| f.default = Some(date_default(Conversion))),
+            ),
+            (
+                "issued",
+                field("i", |f| f.default = Some(date_default(File))),
+            ),
+            (
+                "scanned",
+                field("c", |f| f.default = Some(date_default(File))),
+            ),
+        ]);
+        // Before settling, a date default stands for no value.
+        let out = resolved(&dated, &FrontMatter::default(), &[]).unwrap();
+        assert_eq!(texts(&out), ["Draft", "", "", ""]);
+
+        let dates = DefaultDates {
+            conversion: "2026-11-15".into(),
+            file: Some("2026-11-02".into()),
+        };
+        settle_date_defaults(&mut dated, &dates);
+        let out = resolved(&dated, &FrontMatter::default(), &[]).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Draft", "2026-11-15", "2026-11-02", "2026-11-02"]
+        );
+
+        // The document's value wins over every kind of default, and an explicit one wins
+        // over the document.
+        let fm = parsed("---\nstatus: Final\ndate: 2026-01-05\nissued: 2026-02-01\n---\n")
+            .value
+            .0;
+        let out = resolved(&dated, &fm, &[("issued", "2026-03-01")]).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Final", "2026-01-05", "2026-03-01", "2026-11-02"]
+        );
+
+        // An unknown file date leaves the field without a default.
+        let mut unknown = profile(vec![(
+            "issued",
+            field("i", |f| f.default = Some(date_default(File))),
+        )]);
+        settle_date_defaults(
+            &mut unknown,
+            &DefaultDates {
+                conversion: "2026-11-15".into(),
+                file: None,
+            },
+        );
+        assert_eq!(unknown.fields["issued"].default, None);
+    }
+
+    /// 2026-11-12 is a Thursday.
+    const DATED: [(&str, &str, &str); 7] = [
+        ("en", "Thursday 12 November 2026", "12 Nov 2026"),
+        ("fr", "jeudi 12 novembre 2026", "12 nov. 2026"),
+        ("de", "Donnerstag 12 November 2026", "12 Nov. 2026"),
+        ("es", "jueves 12 noviembre 2026", "12 nov. 2026"),
+        ("it", "giovedì 12 novembre 2026", "12 nov 2026"),
+        ("nl", "donderdag 12 november 2026", "12 nov. 2026"),
+        ("pt", "quinta-feira 12 novembro 2026", "12 nov. 2026"),
+    ];
+
+    #[test]
+    fn d9_new_tokens_in_every_language_format_and_read_back() {
+        for (lang, long, short) in DATED {
+            let out = format_date("2026-11-12", "EEEE d MMMM yyyy", Some(lang));
+            assert_eq!(out.value, long, "{lang}");
+            assert!(out.warnings.is_empty(), "{lang}");
+            assert_eq!(
+                format_date("2026-11-12", "dd MMM yyyy", Some(lang)).value,
+                short,
+                "{lang}"
+            );
+            for (text, format) in [(long, "EEEE d MMMM yyyy"), (short, "dd MMM yyyy")] {
+                assert_eq!(
+                    parse_date(text, format, Some(lang)).as_deref(),
+                    Some("2026-11-12"),
+                    "{lang}: {text}"
+                );
+                // Names of another language read back too, e.g. a document without `lang`.
+                assert_eq!(
+                    parse_date(text, format, None).as_deref(),
+                    Some("2026-11-12"),
+                    "{lang}: {text} without a language"
+                );
+            }
+        }
+        // `d` drops the leading zero, `dd` keeps it; both read one or two digits.
+        assert_eq!(format_date("2026-03-05", "d/MM/yy", None).value, "5/03/26");
+        assert_eq!(
+            parse_date("5/03/26", "d/MM/yy", None).as_deref(),
+            Some("2026-03-05")
+        );
+        // Months whose short name starts another one read the right month.
+        for month in 1..=12 {
+            let iso = format!("2026-{month:02}-01");
+            for (lang, _, _) in DATED {
+                let text = format_date(&iso, "d MMM yyyy", Some(lang)).value;
+                assert_eq!(
+                    parse_date(&text, "d MMM yyyy", Some(lang)).as_deref(),
+                    Some(iso.as_str()),
+                    "{lang}: {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wrd_11_a_weekday_is_checked_against_the_date() {
+        let fr = Some("fr");
+        let format = "EEEE d MMMM yyyy";
+        assert_eq!(
+            parse_date("jeudi 12 novembre 2026", format, fr).as_deref(),
+            Some("2026-11-12")
+        );
+        assert_eq!(parse_date("vendredi 12 novembre 2026", format, fr), None);
+        assert_eq!(
+            parse_date("JEUDI 12 NOVEMBRE 2026", format, fr).as_deref(),
+            Some("2026-11-12")
+        );
+        // A weekday alone is no date.
+        assert_eq!(parse_date("jeudi", "EEEE", fr), None);
+        // A date that does not exist is neither written nor read.
+        assert_eq!(
+            format_date("2026-02-30", "EEEE", fr).warnings[0].id,
+            "FMT-07"
+        );
+        assert_eq!(parse_date("lundi 30 février 2026", format, fr), None);
+    }
+
+    #[test]
+    fn d9_names_follow_the_document_else_the_variant_language() {
+        assert_eq!(date_lang(Some("fr-FR"), "en"), Some("fr-FR"));
+        assert_eq!(date_lang(None, "de"), Some("de"));
+        assert_eq!(date_lang(None, "und"), None);
+        assert_eq!(date_lang(None, "ja"), None);
+
+        let profile = profile(vec![(
+            "date",
+            field("d", |f| f.format = Some("d MMMM yyyy".into())),
+        )]);
+        let fm = FrontMatter {
+            date: Some("2026-11-12".into()),
+            ..FrontMatter::default()
+        };
+        let text = |fm: &FrontMatter, variant: &str| {
+            resolve_fields(&profile, fm, &[], false, variant)
+                .unwrap()
+                .value
+                .remove(0)
+                .text
+        };
+        assert_eq!(text(&fm, "es"), "12 noviembre 2026");
+        assert_eq!(text(&fm, "und"), "12 November 2026");
+        let french = FrontMatter {
+            lang: Some("fr".into()),
+            ..fm
+        };
+        assert_eq!(text(&french, "es"), "12 novembre 2026");
+    }
+
+    #[test]
+    fn values_list_every_key_with_a_text() {
+        let fm = parsed(
+            "---\nclient: ACME\ntitle: T\nauthor: [A, B]\ntoc: true\nempty: \"\"\nnested: { a: 1 }\nteam: [X, Y]\nhistory:\n  - { version: \"1.0\", date: 2026-01-01 }\n---\n",
+        )
+        .value
+        .0;
+        assert_eq!(
+            fm.values(),
+            [
+                ("title".to_string(), "T".to_string()),
+                ("author".into(), "A, B".into()),
+                ("client".into(), "ACME".into()),
+                ("team".into(), "X, Y".into()),
+            ]
+        );
     }
 }

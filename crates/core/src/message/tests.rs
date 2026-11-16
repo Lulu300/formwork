@@ -161,6 +161,23 @@ fn english_texts_are_unchanged() {
             "default is the built-in profile and cannot be removed; install a profile with this id to replace it",
         ),
         (
+            usage_variant_exists("corp", "de"),
+            "profile corp already has a de variant",
+        ),
+        (
+            usage_last_variant("corp", "fr"),
+            "fr is the only variant of profile corp; a profile keeps at least one",
+        ),
+        (
+            usage_invalid_lang("??"),
+            "?? is not a language code such as fr or en-GB",
+        ),
+        (
+            usage_import_installed("corp, default"),
+            "already installed: corp, default; use --force to replace, --keep-both to import under a new id, or --skip-existing to skip",
+        ),
+        (usage_nothing_to_export(), "no installed profile to export"),
+        (
             usage_not_openable("/etc/passwd"),
             "/etc/passwd is not a file of the last conversion",
         ),
@@ -380,11 +397,19 @@ fn english_texts_are_unchanged() {
             r#"output name pattern "{title}-V{version}" needs `version`, which has no value; the output is named after the input"#,
         ),
         (
+            prf_02_empty_name(r#""{title}""#),
+            r#"output name pattern "{title}" gives an empty file name once cleaned; the output is named after the input"#,
+        ),
+        (
             prf_03_missing_lang("corp", "de", "fr"),
             "profile corp has no de variant; its fr variant is used",
         ),
         (
-            prf_04_previews("corp", "fr", "image 2 is not a PNG file"),
+            prf_04_default_removed("corp", "fr", "en"),
+            "the fr variant was the default of profile corp; en is the default now",
+        ),
+        (
+            prf_05_previews("corp", "fr", "image 2 is not a PNG file"),
             "profile corp: the preview images of its fr variant cannot be read (image 2 is not a PNG file) and are left out; render them again",
         ),
         (
@@ -494,6 +519,10 @@ fn english_texts_are_unchanged() {
         (
             tpl_16_restyle_and_numbering("heading 1", "99"),
             "sample paragraphs restyle heading 1 in generated documents (styles_from_samples); sample numbering 99 is not defined and is left out",
+        ),
+        (
+            tpl_20_lost("client", "cc:Client"),
+            "field client: the new template has no cc:Client; the field is disabled and keeps its target",
         ),
         (
             txt_05_not_reused(),

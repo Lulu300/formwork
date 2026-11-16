@@ -29,7 +29,7 @@ pub const FORMAT_VERSION: u32 = 2;
 pub const UNDETERMINED: &str = "und";
 
 /// Name of the settings file inside a package.
-const PROFILE_YAML: &str = "profile.yaml";
+pub const PROFILE_YAML: &str = "profile.yaml";
 /// Folder of the preview images inside a package, one subfolder per variant.
 const PREVIEWS: &str = "previews";
 /// Name of the preview record of a variant, next to its images.
@@ -61,6 +61,10 @@ pub struct ProfileFamily {
     pub output_name: Option<String>,
     /// Key of the variant used when no language is asked for, or when the family lacks it.
     pub default_lang: String,
+    /// When the family was last saved, in UTC (`2026-11-15T10:03:00Z`), set by
+    /// [`crate::ProfileStore::save`]. Files saved before Formwork 3.0.0 have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
     /// The variants, keyed by language code (`fr`, `en`…), in `profile.yaml` order.
     pub variants: IndexMap<String, Variant>,
 }
@@ -96,7 +100,7 @@ pub struct FamilyPackage {
     /// The preview images of the variants that have some, by variant key (D11). Written
     /// only for the variants of the family.
     pub previews: BTreeMap<String, Previews>,
-    /// What reading the package left out: previews that cannot be read (PRF-04). Never
+    /// What reading the package left out: previews that cannot be read (PRF-05). Never
     /// written; empty for a package made in memory.
     pub warnings: Vec<Warning>,
 }
@@ -152,6 +156,15 @@ impl Previews {
     }
 }
 
+/// An edited `profile.yaml`, to save over an installed profile (`formwork profile save`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mapping {
+    /// The settings of one variant, with format 1 keys.
+    Variant(Profile),
+    /// A whole family, in format 2.
+    Family(ProfileFamily),
+}
+
 /// Reads the `format_version` of a `profile.yaml`, before the rest.
 #[derive(Deserialize)]
 struct Format {
@@ -170,6 +183,7 @@ impl ProfileFamily {
             kind: None,
             output_name: None,
             default_lang: lang.clone(),
+            modified: None,
             variants: IndexMap::new(),
         };
         family.set_profile(&lang, profile);
@@ -260,6 +274,37 @@ impl ProfileFamily {
     }
 }
 
+impl Mapping {
+    /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or
+    /// `variants`, as `formwork profile show` prints it, else the settings of one variant.
+    pub fn from_yaml(yaml: &str) -> Result<Self, Error> {
+        /// What tells the two forms apart.
+        #[derive(Deserialize)]
+        struct Shape {
+            #[serde(default)]
+            format_version: Option<u32>,
+            #[serde(default)]
+            variants: Option<serde::de::IgnoredAny>,
+        }
+        let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("{PROFILE_YAML}: {e}"));
+        let shape: Shape = serde_saphyr::from_str(yaml).map_err(parse_error)?;
+        match shape.format_version {
+            Some(version) if version > FORMAT_VERSION => Err(Error::Profile(format!(
+                "{PROFILE_YAML} has format_version {version}; this Formwork reads up to {FORMAT_VERSION}"
+            ))),
+            Some(FORMAT_VERSION) => Ok(Self::Family(
+                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+            )),
+            _ if shape.variants.is_some() => Ok(Self::Family(
+                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+            )),
+            _ => Ok(Self::Variant(
+                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+            )),
+        }
+    }
+}
+
 impl FamilyPackage {
     /// A package of one variant `lang`, e.g. a profile made from one template.
     pub fn single(profile: Profile, lang: String, template: Vec<u8>) -> Self {
@@ -274,7 +319,7 @@ impl FamilyPackage {
 
     /// Reads a `.formwork-profile` zip, format 1 or 2. A format 1 package becomes a family
     /// with one variant, in the language of its template ([`template_lang`]). Previews that
-    /// cannot be read are left out, each with a PRF-04 warning in `warnings`.
+    /// cannot be read are left out, each with a PRF-05 warning in `warnings`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
@@ -312,13 +357,17 @@ impl FamilyPackage {
         Ok(cursor.into_inner())
     }
 
-    /// Lowercase hex SHA-256 of `profile.yaml`, as [`FamilyPackage::to_bytes`] writes it,
-    /// and of each template with its path. Other package entries, such as the previews, do
-    /// not count, and an unchanged format 1 package has the hash it keeps once saved in
-    /// format 2.
+    /// Lowercase hex SHA-256 of `profile.yaml`, as [`FamilyPackage::to_bytes`] writes it
+    /// but without `modified`, and of each template with its path. Other package entries,
+    /// such as the previews, do not count, so saving an unchanged family, or a format 1
+    /// package in format 2, keeps its hash.
     pub fn hash(&self) -> Result<String, Error> {
+        let unstamped = ProfileFamily {
+            modified: None,
+            ..self.family.clone()
+        };
         let mut hasher = Sha256::new();
-        hasher.update(self.yaml()?.as_bytes());
+        hasher.update(yaml_of(&unstamped)?.as_bytes());
         for (path, data) in self.used_templates()? {
             hasher.update(path.as_bytes());
             hasher.update([0]);
@@ -401,10 +450,7 @@ impl FamilyPackage {
 
     /// `profile.yaml` in format 2.
     fn yaml(&self) -> Result<String, Error> {
-        self.family.check()?;
-        let body = serde_saphyr::to_string(&self.family)
-            .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
-        Ok(format!("format_version: {FORMAT_VERSION}\n{body}"))
+        yaml_of(&self.family)
     }
 
     /// The templates the variants use, by path, each once.
@@ -439,7 +485,7 @@ impl FamilyPackage {
     }
 
     /// Reads the previews of the family's variants from `archive`. Those that cannot be
-    /// read are left out with a PRF-04 warning: the profile stays usable without them.
+    /// read are left out with a PRF-05 warning: the profile stays usable without them.
     fn read_previews(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) {
         for lang in self.family.variants.keys() {
             let name = preview_record(lang);
@@ -461,7 +507,7 @@ impl FamilyPackage {
                 Ok(previews) => {
                     self.previews.insert(lang.clone(), previews);
                 }
-                Err(reason) => self.warnings.push(Warning::new(message::prf_04_previews(
+                Err(reason) => self.warnings.push(Warning::new(message::prf_05_previews(
                     &self.family.id,
                     lang,
                     reason,
@@ -476,6 +522,14 @@ impl FamilyPackage {
             .map(Vec::as_slice)
             .ok_or_else(|| Error::Profile(format!("package has no {path}")))
     }
+}
+
+/// `profile.yaml` in format 2 for `family`.
+fn yaml_of(family: &ProfileFamily) -> Result<String, Error> {
+    family.check()?;
+    let body = serde_saphyr::to_string(family)
+        .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
+    Ok(format!("format_version: {FORMAT_VERSION}\n{body}"))
 }
 
 /// The profile built into Formwork: a blank template with a content control per field.

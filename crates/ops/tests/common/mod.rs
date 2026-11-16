@@ -148,10 +148,15 @@ fn text(placeholder: &str) -> Target {
 
 /// A small DOCX with the `TITRE`, `x.yz` and `ACCESS` placeholders and a `{{body}}` marker.
 pub fn template() -> Vec<u8> {
-    let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
-    let body = ["TITRE", "Version x.yz", "Access: ACCESS", "{{body}}"]
-        .map(paragraph)
-        .concat();
+    docx_of(&["TITRE", "Version x.yz", "Access: ACCESS", "{{body}}"])
+}
+
+/// A small DOCX with one paragraph per text.
+pub fn docx_of(paragraphs: &[&str]) -> Vec<u8> {
+    let body: String = paragraphs
+        .iter()
+        .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+        .collect();
     docx::minimal_docx(&body)
 }
 
@@ -171,6 +176,20 @@ pub fn rewrite_parts(bytes: Vec<u8>, edit: impl Fn(&str, String) -> Option<Strin
             std::io::Write::write_all(&mut out, data.as_bytes()).expect("zip write");
         }
     }
+    out.finish().expect("zip finish").into_inner()
+}
+
+/// A copy of the DOCX `bytes` with one more part.
+pub fn with_part(bytes: Vec<u8>, name: &str, data: &str) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("DOCX");
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        out.raw_copy_file(archive.by_index(index).expect("entry"))
+            .expect("copy entry");
+    }
+    out.start_file(name, zip::write::SimpleFileOptions::default())
+        .expect("zip entry");
+    std::io::Write::write_all(&mut out, data.as_bytes()).expect("zip write");
     out.finish().expect("zip finish").into_inner()
 }
 
@@ -208,6 +227,15 @@ pub fn template_with_first_heading() -> Vec<u8> {
 /// A plain Word file: no Formwork metadata, bookmark or body marker (WRD-09).
 pub fn plain_docx() -> Vec<u8> {
     docx::minimal_docx("<w:p><w:r><w:t>Plain text.</w:t></w:r></w:p>")
+}
+
+/// A plain Word file with one paragraph per text.
+pub fn docx_with_text(paragraphs: &[&str]) -> Vec<u8> {
+    let body: String = paragraphs
+        .iter()
+        .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+        .collect();
+    docx::minimal_docx(&body)
 }
 
 /// A Word file with one tracked insertion, so that its conversion gives a review file.

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::{PREVIEW_PAGES, PREVIEW_RECORD, PreviewRecord, Previews, UNDETERMINED};
 use formwork_core::front_matter::field_date_format;
 use formwork_core::message;
-use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
+use formwork_core::profile::{DEFAULT_PROFILE_ID, FieldDefault, PdfEngine, ProfileStore};
 use formwork_core::version::{Bump, bump};
 use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, Warning};
 use serde::Serialize;
@@ -46,7 +46,8 @@ pub struct Preview {
 /// The images go into the profile package; its hash does not change. The built-in
 /// `default`, when no profile replaces it, stays uninstalled: its images go to the cache,
 /// under the hash of the built-in profile. A failure changes nothing: the earlier images,
-/// if any, stay, and the error is the engine's. A retry is a new call.
+/// if any, stay, and the error is the engine's. A retry is a new call. Previews of the
+/// package that cannot be read are left out at the save, each with a PRF-05 warning.
 pub fn render_preview(
     store: &ProfileStore,
     home: &Path,
@@ -62,7 +63,8 @@ pub fn render_preview(
 
     let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
     let docx = formwork_docx::markdown_to_docx(&markdown, work.path(), &variant, &[], true)?;
-    let mut warnings = docx.warnings;
+    // Previews of the package that cannot be read go at the save: say so (PRF-05).
+    let mut warnings = [package.warnings.clone(), docx.warnings].concat();
     let source = work.path().join("sample.docx");
     let pdf = work.path().join("sample.pdf");
     write(&source, &docx.value)?;
@@ -116,7 +118,7 @@ pub fn render_preview(
 }
 
 /// The preview images of a profile variant (`lang`, else the default one) as files the app
-/// can show; `None` when the variant has none. Previews that cannot be read give a PRF-04
+/// can show; `None` when the variant has none. Previews that cannot be read give a PRF-05
 /// warning and count as none.
 ///
 /// The files live in `cache/previews/<id>/<lang>/<key>/` in the Formwork folder `home`.
@@ -247,7 +249,10 @@ pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Res
         let value = if field_date_format(profile, &front_matter, field, source).is_some() {
             today.to_owned()
         } else if let Some(first) = field.options.first() {
-            field.default.clone().unwrap_or_else(|| first.clone())
+            match &field.default {
+                Some(FieldDefault::Fixed(text)) => text.clone(),
+                _ => first.clone(),
+            }
         } else {
             field.label.clone().unwrap_or_else(|| words.readable(key))
         };
@@ -380,7 +385,7 @@ impl Words {
 
 /// The stored previews of variant `lang` of `package`: in the package, or in the cache
 /// for the uninstalled built-in `default`. Previews of the cache that cannot be read give
-/// a PRF-04 warning; those of the package already have theirs in `package.warnings`.
+/// a PRF-05 warning; those of the package already have theirs in `package.warnings`.
 fn stored_previews(
     store: &ProfileStore,
     home: &Path,
@@ -405,7 +410,7 @@ fn stored_previews(
     let value = match Previews::read(&record, |n| read_if_present(&folder.join(image_name(n)))) {
         Ok(previews) => Some(previews),
         Err(reason) => {
-            warnings.push(Warning::new(message::prf_04_previews(id, lang, reason)));
+            warnings.push(Warning::new(message::prf_05_previews(id, lang, reason)));
             None
         }
     };
@@ -598,7 +603,7 @@ mod tests {
     #[test]
     fn a_choice_takes_its_default_and_a_bad_version_format_the_plainest_one() {
         let mut profile = profile();
-        profile.fields["access"].default = Some("Limitée".into());
+        profile.fields["access"].default = Some(FieldDefault::Fixed("Limitée".into()));
         profile.fields["version"].format = Some("v1".into());
         let fm = front_matter(&sample_markdown(&profile, "en", "2026-11-16").unwrap());
         assert!(

@@ -175,12 +175,13 @@ pub fn import_profile(
     file: PathBuf,
     force: Option<bool>,
 ) -> Result<Profile, CommandError> {
+    // The window takes no warnings here yet (PRF-05 previews left out): WP-40.
     let family = ui.value(formwork_ops::import_profile(
         &store,
         &file,
         force.unwrap_or(false),
     ))?;
-    ui.value(family.default_profile())
+    ui.value(family.value.default_profile())
 }
 
 /// Whether a profile file is installed; the built-in `default` alone is not.
@@ -264,13 +265,14 @@ pub fn update_profile(
     profile: serde_json::Value,
 ) -> Result<Profile, CommandError> {
     let profile = ui.value(edited_profile(profile))?;
-    let saved = ui.value(formwork_ops::update_profile(&store, profile, None, None))?;
-    Ok(saved.value)
+    // The window takes no warnings here yet (PRF-05 previews left out): WP-40.
+    ui.value(formwork_ops::update_profile(&store, profile, None))
+        .map(|saved| saved.value)
 }
 
 /// Gives the default variant of an installed profile another template file and keeps its
-/// mapping. Returns the saved variant and the warnings of inspecting and installing the
-/// new template.
+/// mapping; fields whose place is gone become disabled. Returns the saved variant and the
+/// warnings of inspecting and installing the new template.
 #[tauri::command(async)]
 pub fn replace_template(
     ui: State<'_, UiLanguage>,
@@ -278,16 +280,13 @@ pub fn replace_template(
     id: String,
     file: PathBuf,
 ) -> Result<Output<Profile>, CommandError> {
-    let inspected = ui.output(formwork_ops::inspect_template(&file))?;
-    let current = ui.value(store.load(&id).and_then(|p| p.family.default_profile()))?;
-    let mut saved = ui.output(formwork_ops::update_profile(
-        &store,
-        current,
-        None,
-        Some(&file),
+    let replaced = ui.output(formwork_ops::replace_template(
+        &store, &id, None, &file, false,
     ))?;
-    saved.warnings.splice(0..0, inspected.warnings);
-    Ok(saved)
+    Ok(Output {
+        value: ui.value(store.load(&id).and_then(|p| p.family.default_profile()))?,
+        warnings: replaced.warnings,
+    })
 }
 
 /// Writes an installed profile to a `.formwork-profile` file. An existing file is replaced
@@ -300,12 +299,14 @@ pub fn export_profile(
     out: PathBuf,
     force: Option<bool>,
 ) -> Result<(), CommandError> {
+    // The window takes no warnings here yet (PRF-05 previews left out): WP-40.
     ui.value(formwork_ops::export_profile(
         &store,
         &id,
         &out,
         force.unwrap_or(false),
     ))
+    .map(drop)
 }
 
 /// Writes the template of a profile to open it in Word, and allows the window to open that
@@ -461,6 +462,7 @@ mod tests {
             input_updated: false,
             pdf: Some("/work/a.pdf".into()),
             pdf_engine: Some("libreoffice".into()),
+            pdf_error: None,
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
         for path in [
@@ -497,6 +499,7 @@ mod tests {
             input_updated: false,
             pdf: None,
             pdf_engine: None,
+            pdf_error: None,
         };
         openable.remember("/work/a.md".into(), &converted);
         assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());

@@ -1,0 +1,221 @@
+//! The template of a variant: its places, the fields it suggests, and replacing it with a
+//! report of the fields found, lost and new (SPEC §10, V3 D10, TPL-20).
+
+use std::path::Path;
+
+use formwork_core::profile::{Field, ProfileStore, Target};
+use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
+use formwork_docx::Place;
+use indexmap::IndexMap;
+use serde::Serialize;
+
+use crate::files::read;
+use crate::profiles::{template_path, variant_key, variant_template};
+
+/// A place of a variant's template, with the fields that write there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProfilePlace {
+    /// The place.
+    #[serde(flatten)]
+    pub place: Place,
+    /// Keys of the fields whose target reaches this place, in mapping order.
+    pub used_by: Vec<String>,
+}
+
+/// What [`replace_template`] found when it compared the new template with the old one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TemplateReport {
+    /// Fields whose target the new template has, possibly at another occurrence.
+    pub found: Vec<ReplacedField>,
+    /// Fields whose target the new template lacks: they become disabled and keep it.
+    pub lost: Vec<ReplacedField>,
+    /// The fields the new template suggests that no field uses yet, by key.
+    pub new: IndexMap<String, Field>,
+}
+
+/// A field of a [`TemplateReport`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReplacedField {
+    /// The field key.
+    pub key: String,
+    /// Its target in the new template; for a lost field, the target it keeps.
+    pub target: Target,
+    /// Its target in the old template, when a `text:…#n` occurrence moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<Target>,
+}
+
+/// The places of a template file that a field can target (`template_places` in MCP).
+pub fn template_places(path: &Path) -> Result<Vec<Place>, Error> {
+    formwork_docx::template_places(&read(path)?)
+}
+
+/// The places of the template of a variant of the installed profile `id` (`lang`, else
+/// the default variant), each with the fields already using it.
+pub fn profile_places(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Vec<ProfilePlace>, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let (profile, template) = variant_template(&package, &key)?;
+    let places = formwork_docx::template_places(&template)?;
+    Ok(places
+        .into_iter()
+        .map(|place| {
+            let used_by = profile
+                .fields
+                .iter()
+                .filter(|(_, field)| field.target.as_ref().is_some_and(|t| place.is_target_of(t)))
+                .map(|(key, _)| key.clone())
+                .collect();
+            ProfilePlace { place, used_by }
+        })
+        .collect())
+}
+
+/// The fields `inspect` proposes for the template of a variant of the installed profile
+/// `id` (`lang`, else the default variant) whose place no field uses yet, by key.
+pub fn suggested_fields(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<IndexMap<String, Field>, Error> {
+    let package = store.load(id)?;
+    variant_suggestions(&package, &variant_key(&package.family, lang)?)
+}
+
+/// [`suggested_fields`] of every variant of the installed profile `id`, by language.
+pub fn profile_suggestions(
+    store: &ProfileStore,
+    id: &str,
+) -> Result<IndexMap<String, IndexMap<String, Field>>, Error> {
+    let package = store.load(id)?;
+    let mut all = IndexMap::new();
+    for key in package.family.variants.keys() {
+        all.insert(key.clone(), variant_suggestions(&package, key)?);
+    }
+    Ok(all)
+}
+
+/// Gives a variant of the installed profile `id` (`lang`, else the default variant) the
+/// template `file`, and reports what became of its fields (D10).
+///
+/// A field whose target the new template has is found; a `text:…#n` whose occurrence
+/// moved gets the new one, found by its surrounding text (WRD-11). A field whose target
+/// is gone becomes disabled and keeps its target, with a TPL-20 warning. The fields the
+/// new template suggests are listed as new. The template gets the styles it lacks
+/// (TPL-15). The variant loses its preview images, which show the old template. With
+/// `dry_run`, nothing is saved. Returns the report with the warnings of inspecting and
+/// installing the new template, and PRF-05 for previews that cannot be read.
+pub fn replace_template(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+    file: &Path,
+    dry_run: bool,
+) -> Result<Output<TemplateReport>, Error> {
+    let mut package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let (mut profile, old) = variant_template(&package, &key)?;
+    let new = read(file)?;
+    let targeted: Vec<(String, Target)> = profile
+        .fields
+        .iter()
+        .filter_map(|(key, field)| Some((key.clone(), field.target.clone()?)))
+        .collect();
+    let targets: Vec<Target> = targeted.iter().map(|(_, target)| target.clone()).collect();
+    let matched = formwork_docx::match_targets(&old, &new, &targets)?;
+    let mut report = TemplateReport::default();
+    for ((key, target), found) in targeted.into_iter().zip(matched) {
+        let field = profile.fields.get_mut(&key).expect("a key of the mapping");
+        match found {
+            Some(now) => {
+                field.target = Some(now.clone());
+                report.found.push(ReplacedField {
+                    moved_from: (now != target).then_some(target),
+                    key,
+                    target: now,
+                });
+            }
+            None => {
+                field.disabled = true;
+                report.lost.push(ReplacedField {
+                    key,
+                    target,
+                    moved_from: None,
+                });
+            }
+        }
+    }
+    let Output {
+        value: proposal,
+        warnings: inspected,
+    } = formwork_docx::inspect(&new)?;
+    let mut warnings = std::mem::take(&mut package.warnings);
+    warnings.extend(inspected);
+    report.new = suggestions(&new, proposal, &profile)?;
+    if !dry_run {
+        warnings.extend(
+            report
+                .lost
+                .iter()
+                .map(|lost| Warning::new(message::tpl_20_lost(&lost.key, &lost.target))),
+        );
+        let styled = formwork_docx::add_missing_styles(&new, &profile)?;
+        warnings.extend(styled.warnings);
+        let path = template_path(&key, file);
+        package.templates.insert(path.clone(), styled.value);
+        // The images show the old template (D11).
+        package.previews.remove(&key);
+        package.family.set_profile(
+            &key,
+            Profile {
+                template: path,
+                ..profile
+            },
+        );
+        store.save(&package)?;
+    }
+    Ok(Output {
+        value: report,
+        warnings,
+    })
+}
+
+/// [`suggested_fields`] of the variant `key` of `package`.
+fn variant_suggestions(
+    package: &FamilyPackage,
+    key: &str,
+) -> Result<IndexMap<String, Field>, Error> {
+    let (profile, template) = variant_template(package, key)?;
+    let proposal = formwork_docx::inspect(&template)?.value;
+    suggestions(&template, proposal, &profile)
+}
+
+/// The fields of `proposal`, inspected from `template`, that reach no place a field of
+/// `profile` already uses.
+fn suggestions(
+    template: &[u8],
+    proposal: Profile,
+    profile: &Profile,
+) -> Result<IndexMap<String, Field>, Error> {
+    let places = formwork_docx::template_places(template)?;
+    let used: Vec<&Target> = profile
+        .fields
+        .values()
+        .filter_map(|field| field.target.as_ref())
+        .collect();
+    let taken = |target: &Target| {
+        places
+            .iter()
+            .filter(|place| place.is_target_of(target))
+            .any(|place| used.iter().any(|t| place.is_target_of(t)))
+    };
+    Ok(proposal
+        .fields
+        .into_iter()
+        .filter(|(_, field)| field.target.as_ref().is_some_and(|t| !taken(t)))
+        .collect())
+}

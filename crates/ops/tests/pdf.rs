@@ -11,7 +11,8 @@ use common::{
     CORP, Home, default_profile, libreoffice_available, plain_docx, reviewed_docx, template,
 };
 use formwork_ops::{
-    ConvertRequest, Converted, Error, Format, Output, PdfEngine, convert, output_paths,
+    ConvertRequest, Converted, Error, Format, OnExisting, Output, PdfEngine, PdfError, convert,
+    export_pdf, output_paths,
 };
 
 const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nprofile: corp\n---\n\nBody\n";
@@ -184,26 +185,91 @@ fn a_format_equal_to_the_input_type_fails_even_next_to_pdf() {
     }
 }
 
+/// The PDF error of a partial result whose export was refused because Typst comes later.
+fn typst_refused(out: &Output<Converted>) -> &PdfError {
+    let error = out.value.pdf_error.as_ref().expect("a PDF error");
+    assert_eq!(error.text.key(), "unsupported.typst");
+    assert!(error.message.contains("Typst"), "{}", error.message);
+    assert_eq!(out.value.pdf, None);
+    assert_eq!(out.value.pdf_engine, None);
+    error
+}
+
 #[test]
-fn a_failed_export_writes_nothing() {
+fn d18_a_failed_export_keeps_the_document_and_reports_the_error() {
     let home = Home::new();
     let store = home.store();
     let typst = "---\nformwork:\n  pdf_engine: typst\n---\nBody\n";
     let input = home.write("doc.md", typst);
     let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
     asked.pdf_engine = None;
-    unsupported(convert(&store, &asked));
-    assert_eq!(files(&home), ["doc.md"]);
+    let out = convert(&store, &asked).unwrap();
+    typst_refused(&out);
+    assert_eq!(out.value.output, home.work().join("doc.docx"));
+    assert_eq!(files(&home), ["doc.docx", "doc.md"]);
+    let json = serde_json::to_value(&out.value).unwrap();
+    let error = &json["pdf_error"];
+    assert_eq!(error["key"], "unsupported.typst");
+    for field in ["args", "message", "detail"] {
+        assert!(!error[field].is_null(), "{field}: {json}");
+    }
 
-    // From Word: the engine named in the front matter embedded in the DOCX.
-    let mut docx = request(&input, &[Format::Docx]);
-    docx.pdf_engine = None;
-    convert(&store, &docx).unwrap();
+    // From Word: the Markdown is written, the PDF engine is the one the DOCX records.
     let mut back = request(&home.work().join("doc.docx"), &[Format::Md, Format::Pdf]);
     back.pdf_engine = None;
     back.output = Some(home.work().join("back.md"));
-    unsupported(convert(&store, &back));
+    let out = convert(&store, &back).unwrap();
+    typst_refused(&out);
+    assert_eq!(out.value.output, home.work().join("back.md"));
+    assert_eq!(files(&home), ["back.md", "doc.docx", "doc.md"]);
+}
+
+#[test]
+fn d18_a_failed_pdf_only_export_leaves_nothing() {
+    let home = Home::new();
+    let store = home.store();
+    let input = home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let mut asked = request(&input, &[Format::Pdf]);
+    asked.pdf_engine = None;
+    unsupported(convert(&store, &asked));
+    // The temporary DOCX went with its folder.
+    assert_eq!(files(&home), ["doc.md"]);
+}
+
+#[test]
+fn d18_export_pdf_retries_the_pdf_of_an_existing_docx() {
+    let home = Home::new();
+    let store = home.store();
+    let input = home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let mut asked = request(&input, &[Format::Docx]);
+    asked.pdf_engine = None;
+    convert(&store, &asked).unwrap();
+    let docx = home.work().join("doc.docx");
+
+    // The engine the DOCX records still refuses; nothing is written.
+    unsupported(export_pdf(&store, &docx, None, OnExisting::Fail));
     assert_eq!(files(&home), ["doc.docx", "doc.md"]);
+    // Only a DOCX can be exported this way.
+    assert!(matches!(
+        export_pdf(&store, &input, None, OnExisting::Fail),
+        Err(Error::Unsupported(_))
+    ));
+
+    if !libreoffice_available() {
+        return;
+    }
+    let libreoffice = Some(PdfEngine::Libreoffice);
+    let out = export_pdf(&store, &docx, libreoffice, OnExisting::Fail).unwrap();
+    assert_eq!(out.value.pdf, Some(home.work().join("doc.pdf")));
+    assert_eq!(out.value.pdf_engine.as_deref(), Some("libreoffice"));
+    assert!(is_pdf(&home.work().join("doc.pdf")));
+    match export_pdf(&store, &docx, libreoffice, OnExisting::Fail) {
+        Err(Error::OutputExists(existing)) => assert_eq!(existing, home.work().join("doc.pdf")),
+        other => panic!("expected OutputExists, got {other:?}"),
+    }
+    let out = export_pdf(&store, &docx, libreoffice, OnExisting::KeepBoth).unwrap();
+    assert_eq!(out.value.pdf, Some(home.work().join("doc_2.pdf")));
+    assert!(is_pdf(&home.work().join("doc_2.pdf")));
 }
 
 /// The result of a request that names LibreOffice over a Typst setting: it exports with
@@ -268,11 +334,18 @@ fn a_named_engine_that_is_not_installed_is_an_error() {
     }
     let home = Home::new();
     let input = home.write("spec.md", SPEC);
-    let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
+    let mut asked = request(&input, &[Format::Pdf]);
     asked.pdf_engine = Some(PdfEngine::Word);
     let error = convert(&home.store(), &asked).unwrap_err();
     assert!(matches!(error, Error::Pdf(_)), "{error:?}");
     assert_eq!(files(&home), ["spec.md"]);
+
+    // Next to a DOCX, the DOCX stays and the result names the missing engine.
+    asked.to = vec![Format::Docx, Format::Pdf];
+    let out = convert(&home.store(), &asked).unwrap();
+    let error = out.value.pdf_error.expect("a PDF error");
+    assert_eq!(error.text.key(), "pdf.not-found");
+    assert_eq!(files(&home), ["Spec-V1.09.docx", "spec.md"]);
 }
 
 #[test]

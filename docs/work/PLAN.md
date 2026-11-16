@@ -170,7 +170,7 @@ Forgejo Actions, `.forgejo/workflows/ci.yml` (set up in WP-00).
 
 | Job | Runner | Runs |
 |---|---|---|
-| linux | Always-on Linux runner | fmt, clippy, test, perf, LibreOffice check; `msrv` job: `cargo +1.89 check` |
+| linux | Always-on Linux runner | fmt, clippy, test, perf, LibreOffice check; `msrv` job: `cargo +1.92 check` |
 | macos | The user's Mac, started on demand (label `macos-arm64`) | test, app checks; `package` job: the macOS installer |
 | windows | Windows VM on the home server (label `windows`), Node installed, no Word yet | test (from WP-18) |
 
