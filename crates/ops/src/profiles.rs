@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::{Mapping, Variant, built_in_default, primary_subtag, template_lang};
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
-use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily};
+use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, message};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -327,7 +327,8 @@ pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
 /// Changes the profile folder of the Formwork folder `home` to `dir`, or back to the
 /// default `profiles/` when `None`, and records it in `config.json` (D12).
 ///
-/// The new folder is created when missing. With [`FolderMode::Copy`] or
+/// The new folder is created when missing; one that cannot be created or written fails
+/// with an [`Error::Usage`] naming it, before anything changes. With [`FolderMode::Copy`] or
 /// [`FolderMode::Move`], the profile files of the current folder go there first; a
 /// moved file is deleted only after every copy was read back and found identical. When
 /// both folders hold a profile id and `on_conflict` is [`OnConflict::Ask`], nothing is
@@ -343,6 +344,7 @@ pub fn set_profiles_dir(
         None => default_profiles_dir(home),
     };
     let mut config = Config::load(home)?;
+    ensure_writable(&target)?;
     let mut copied = Vec::new();
     // Originals to delete once the new folder is recorded (move).
     let mut moved = Vec::new();
@@ -361,7 +363,6 @@ pub fn set_profiles_dir(
             if !conflicts.is_empty() && on_conflict == OnConflict::Ask {
                 return Ok(FolderChange::Conflicts { ids: conflicts });
             }
-            fs::create_dir_all(&target)?;
             for (id, file) in &packages {
                 if on_conflict == OnConflict::Keep && conflicts.contains(id) {
                     continue;
@@ -373,7 +374,7 @@ pub fn set_profiles_dir(
                 }
             }
         }
-        _ => fs::create_dir_all(&target)?,
+        _ => {}
     }
     config.profiles_dir = (target != default_profiles_dir(home)).then(|| target.clone());
     config.save(home)?;
@@ -385,6 +386,19 @@ pub fn set_profiles_dir(
         dir: target,
         copied,
     })
+}
+
+/// Creates the profile folder `dir` when missing and checks that a file can be written
+/// there; either failure is an [`Error::Usage`] that names the folder.
+fn ensure_writable(dir: &Path) -> Result<(), Error> {
+    let unusable =
+        |e: std::io::Error| Error::Usage(message::usage_profiles_dir_unusable(dir.display(), e));
+    fs::create_dir_all(dir).map_err(unusable)?;
+    tempfile::Builder::new()
+        .prefix("formwork-")
+        .tempfile_in(dir)
+        .map_err(unusable)?;
+    Ok(())
 }
 
 impl ProfileFilter {
