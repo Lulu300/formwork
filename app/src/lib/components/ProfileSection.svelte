@@ -1,13 +1,13 @@
 <!-- Step 2: the profile to convert with, and profile import. -->
 <script lang="ts">
-  import type { Profile } from "$lib/api";
+  import type { ProfileFamily } from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Card from "$lib/ui/Card.svelte";
   import Select from "$lib/ui/Select.svelte";
 
   interface Props {
-    profiles: Profile[];
+    profiles: ProfileFamily[];
     /** Id of the chosen profile; empty for the profile the document names. */
     selected: string;
     /** The profile the document names, offered as "From the document"; `null` when it names none. */

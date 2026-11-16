@@ -11,15 +11,28 @@
     /** The window is shown; closing it sets this to `false`. */
     open: boolean;
     title: string;
+    /** A line under the title, e.g. the file the window is about. */
+    subtitle?: string;
+    /** Controls in the header, before ✕. */
+    actions?: Snippet;
     /** Runs when the window closes, by ✕, Escape or `open = false`. */
     onclose?: () => void;
-    /** 420 px for a short form or question, 560 px for more. */
-    width?: "narrow" | "wide";
+    /** 420 px for a short form or question, 560 px for more, 860 px for pictures. */
+    width?: "narrow" | "wide" | "large";
     children: Snippet;
     footer?: Snippet;
   }
 
-  let { open = $bindable(), title, onclose, width = "narrow", children, footer }: Props = $props();
+  let {
+    open = $bindable(),
+    title,
+    subtitle,
+    actions,
+    onclose,
+    width = "narrow",
+    children,
+    footer,
+  }: Props = $props();
 
   const id = $props.id();
   let dialog = $state<HTMLDialogElement>();
@@ -44,7 +57,11 @@
   }}
 >
   <header>
-    <h2 id="{id}-title">{title}</h2>
+    <div class="titles">
+      <h2 id="{id}-title">{title}</h2>
+      {#if subtitle}<p class="subtitle">{subtitle}</p>{/if}
+    </div>
+    {#if actions}{@render actions()}{/if}
     <IconButton icon="close" label={t("dialog.close")} onclick={() => (open = false)} />
   </header>
   <div class="body">{@render children()}</div>
@@ -77,6 +94,10 @@
     width: 560px;
   }
 
+  .large {
+    width: 860px;
+  }
+
   .modal::backdrop {
     background: rgba(14, 26, 21, 0.32);
   }
@@ -97,10 +118,23 @@
     border-bottom: 1px solid var(--rule);
   }
 
-  h2 {
+  .titles {
     flex: 1;
+    min-width: 0;
+  }
+
+  h2 {
     margin: 0;
     font-size: 17px;
+  }
+
+  .subtitle {
+    margin: 1px 0 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .body {

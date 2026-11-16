@@ -1,0 +1,382 @@
+<!-- The profile editor (05-01 to 05-08): a compact header (back, path, Cancel, Save), the
+     section rail, the section, and the template preview. Leaving with unsaved changes asks
+     first (08-08), through the navigation guard. -->
+<script lang="ts">
+  import { commandError } from "$lib/api";
+  import WarningList from "$lib/components/WarningList.svelte";
+  import type { MessageKey } from "$lib/i18n";
+  import { t } from "$lib/i18n/current.svelte";
+  import { nav } from "$lib/nav.svelte";
+  import { fieldCounts } from "$lib/profiles";
+  import { type RenderState, renderOf, renders } from "$lib/profiles.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon, { type IconName } from "$lib/ui/Icon.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
+  import { showToast } from "$lib/ui/toasts.svelte";
+  import { ProfileEditor } from "./profile-editor.svelte";
+  import FieldsTab from "./FieldsTab.svelte";
+  import GeneralTab from "./GeneralTab.svelte";
+  import PreviewFailed from "./PreviewFailed.svelte";
+  import TemplatePreview from "./TemplatePreview.svelte";
+  import TypographyTab from "./TypographyTab.svelte";
+  import UnsavedDialog from "./UnsavedDialog.svelte";
+
+  interface Props {
+    /** The installed profile, or `null` for a new one. */
+    id: string | null;
+  }
+
+  let { id }: Props = $props();
+
+  type Section = "general" | "fields" | "typography";
+
+  // svelte-ignore state_referenced_locally
+  const editor = new ProfileEditor(id);
+  let section = $state<Section>("general");
+  let error = $state<string | null>(null);
+  let saving = $state(false);
+  /** The question asked before leaving, answered by the dialog. */
+  let asking = $state<((answer: "save" | "discard" | "stay") => void) | null>(null);
+  /** The editor is being left on purpose: the guard lets it go. */
+  let leaving = false;
+
+  const title = $derived(editor.isNew ? editor.family.name || t("editor.newTitle") : editor.family.name);
+  const subtitle = $derived(
+    editor.isNew
+      ? t("editor.draft")
+      : [editor.family.organization, editor.family.kind, editor.id].filter(Boolean).join(" · "),
+  );
+  const counts = $derived(fieldCounts(editor.variant?.fields ?? {}));
+  const SECTIONS: { id: Section; icon: IconName; label: MessageKey }[] = [
+    { id: "general", icon: "form", label: "editor.general" },
+    { id: "fields", icon: "lines", label: "editor.fields" },
+    { id: "typography", icon: "letter", label: "editor.typography" },
+  ];
+  /** The languages whose preview is being made. */
+  const rendering = $derived(
+    editor.id === null
+      ? []
+      : editor.languages.filter((lang) => renderOf(editor.id ?? "", lang)?.status === "running"),
+  );
+  /** The failures whose window the user closed; a new failure is a new state. */
+  let dismissed = $state.raw<RenderState[]>([]);
+  /** The first failed preview of this profile, until the user closes its window. */
+  const failed = $derived(
+    [...renders].find(
+      ([key, state]) => state.status === "failed" && key.startsWith(`${editor.id}/`) && !dismissed.includes(state),
+    ),
+  );
+
+  $effect(() =>
+    nav.block(async () => {
+      if (leaving || !editor.dirty) return true;
+      const answer = await new Promise<"save" | "discard" | "stay">((resolve) => (asking = resolve));
+      asking = null;
+      if (answer === "discard") return true;
+      return answer === "save" ? save(false) : false;
+    }, "profiles"),
+  );
+
+  /** Saves the profile; with `leave`, goes back to the list after. Returns whether it saved. */
+  async function save(leave: boolean): Promise<boolean> {
+    error = null;
+    saving = true;
+    try {
+      const result = await editor.save();
+      if (result === null) return false;
+      if ("message" in result) {
+        error = t("error.prefix", { message: result.message });
+        return false;
+      }
+      if ("key" in result) {
+        section = "fields";
+        error = t(result.key, result.params);
+        return false;
+      }
+      showToast({ message: t(editor.isNew ? "editor.created" : "editor.saved", { name: result.saved.name }) });
+      if (leave) {
+        leaving = true;
+        await nav.back("profiles");
+      }
+      return true;
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Runs an action that can fail, showing its error. */
+  async function attempt(action: () => Promise<unknown>): Promise<void> {
+    error = null;
+    try {
+      await action();
+    } catch (e) {
+      error = t("error.prefix", { message: commandError(e).message });
+    }
+  }
+
+  /** Leaves the editor without asking: after the profile is deleted. */
+  async function leave() {
+    leaving = true;
+    await nav.back("profiles");
+  }
+</script>
+
+<div class="screen editor">
+  <header class="card head">
+    <IconButton icon="chevron-left" label={t("editor.back")} onclick={() => nav.back("profiles")} />
+    <nav class="path" aria-label={t("editor.path")}>
+      <span class="crumb">{t("tabs.profiles")}</span>
+      <span class="slash" aria-hidden="true">/</span>
+      <h2>{title}</h2>
+    </nav>
+    <span class="subtitle">{subtitle}</span>
+    <div class="buttons">
+      <Button onclick={() => nav.back("profiles")}>{t("dialog.cancel")}</Button>
+      <Button variant="primary" disabled={!editor.canSave || saving} onclick={() => save(true)}>
+        {t("editor.save")}
+      </Button>
+    </div>
+  </header>
+
+  <div class="columns">
+    <nav class="card rail" aria-label={t("editor.sections")}>
+      {#each SECTIONS as item (item.id)}
+        <button
+          type="button"
+          class="section"
+          aria-current={section === item.id ? "page" : undefined}
+          onclick={() => (section = item.id)}
+        >
+          <Icon name={item.icon} size={18} />
+          <span class="label">{t(item.label)}</span>
+          <span class="summary">
+            {#if item.id === "general"}
+              {t("editor.generalSummary")}
+            {:else if item.id === "fields"}
+              {t("editor.fieldsSummary", { count: counts.all, disabled: counts.disabled })}
+            {:else}
+              {t("editor.typographySummary")}
+            {/if}
+          </span>
+        </button>
+      {/each}
+    </nav>
+
+    <main class="card content">
+      {#if rendering.length > 0}
+        <div class="banner">
+          <Spinner label={t("preview.making")} />
+          <p>
+            <strong>{t("preview.preparing", { lang: rendering.map((l) => l.toUpperCase()).join(", ") })}</strong>
+            · {t("preview.preparingHint")}
+          </p>
+        </div>
+      {/if}
+      {#if error}<Banner tone="error">{error}</Banner>{/if}
+      <WarningList warnings={editor.warnings} />
+      {#if section === "general"}
+        <GeneralTab {editor} {attempt} onremoved={leave} />
+      {:else if section === "fields"}
+        <FieldsTab {editor} {attempt} />
+      {:else}
+        <TypographyTab {editor} {attempt} />
+      {/if}
+    </main>
+
+    <TemplatePreview {editor} {attempt} />
+  </div>
+</div>
+
+{#if asking}
+  {@const answer = asking}
+  <UnsavedDialog name={editor.family.name} changes={editor.changes} isNew={editor.isNew} onanswer={answer} />
+{/if}
+
+{#if failed}
+  {@const [key, state] = failed}
+  <PreviewFailed
+    lang={key.slice(key.lastIndexOf("/") + 1)}
+    message={state.status === "failed" ? state.message : ""}
+    id={editor.id ?? ""}
+    onclose={() => (dismissed = [...dismissed, state])}
+  />
+{/if}
+
+<style>
+  .editor {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .card {
+    border-radius: var(--radius-card);
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 9px 12px 9px 8px;
+  }
+
+  .path {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .crumb {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .slash {
+    color: var(--muted);
+  }
+
+  h2 {
+    margin: 0;
+    overflow: hidden;
+    color: var(--title);
+    font-size: 17px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .subtitle {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .buttons {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .columns {
+    display: grid;
+    flex: 1;
+    grid-template-columns: var(--nav-rail) minmax(0, 1fr) var(--preview-col);
+    gap: var(--gap);
+    min-height: 0;
+  }
+
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-self: start;
+    padding: 6px;
+  }
+
+  .section {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 8px 4px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+
+  .section:hover {
+    background: var(--hover);
+    color: var(--head);
+  }
+
+  .section[aria-current="page"] {
+    background: var(--jade-tint);
+    box-shadow: inset 0 0 0 1px var(--jade-edge);
+    color: var(--title);
+  }
+
+  .summary {
+    display: none;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 0 18px 18px;
+    overflow: auto;
+  }
+
+  .banner {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 -18px;
+    padding: 8px 18px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--jade-tint);
+    font-size: 12.5px;
+  }
+
+  .banner p {
+    margin: 0;
+  }
+
+  .banner strong {
+    font-weight: 600;
+  }
+
+  .content > :global(:first-child:not(.banner)) {
+    margin-top: 16px;
+  }
+
+  @container app (max-width: 1099.98px) {
+    .subtitle,
+    .crumb,
+    .slash {
+      display: none;
+    }
+  }
+
+  @container app (min-width: 1440px) {
+    .section {
+      grid-template-columns: 20px minmax(0, 1fr);
+      justify-items: start;
+      gap: 0 10px;
+      padding: 10px 12px;
+      text-align: left;
+    }
+
+    .section :global(svg) {
+      grid-row: span 2;
+      align-self: center;
+    }
+
+    .label {
+      color: var(--head);
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+
+    .summary {
+      display: block;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+  }
+</style>

@@ -1,0 +1,55 @@
+<!-- The language variant the Fields and Typography tabs edit, and "+" to add a language by
+     copying the variant shown: its template, fields and typography (D5). -->
+<script lang="ts">
+  import { t } from "$lib/i18n/current.svelte";
+  import { LANGUAGES, languageName } from "$lib/profiles";
+  import Icon from "$lib/ui/Icon.svelte";
+  import Menu from "$lib/ui/Menu.svelte";
+  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import type { ProfileEditor } from "./profile-editor.svelte";
+
+  interface Props {
+    editor: ProfileEditor;
+    attempt: (action: () => Promise<unknown>) => Promise<void>;
+  }
+
+  let { editor, attempt }: Props = $props();
+
+  const free = $derived(LANGUAGES.filter((lang) => !editor.languages.includes(lang)));
+</script>
+
+<div class="switch">
+  <span class="caption" id="variant-label">{t("editor.variant")}</span>
+  <SegmentedControl
+    options={editor.languages.map((lang) => ({ value: lang, label: lang.toUpperCase() }))}
+    bind:value={editor.lang}
+    labelledby="variant-label"
+  />
+  {#if !editor.isNew && free.length > 0}
+    <Menu
+      heading={t("editor.addLanguageFrom", { lang: editor.lang.toUpperCase() })}
+      label={t("editor.addLanguage")}
+      align="right"
+      items={free.map((lang) => ({
+        label: languageName(lang),
+        hint: lang.toUpperCase(),
+        onselect: () => attempt(() => editor.addLanguage(lang)),
+      }))}
+    >
+      {#snippet trigger()}<Icon name="plus" size={14} />{/snippet}
+    </Menu>
+  {/if}
+</div>
+
+<style>
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .caption {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+</style>

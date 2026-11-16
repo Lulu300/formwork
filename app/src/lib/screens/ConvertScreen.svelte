@@ -30,6 +30,7 @@
   import { writeOrAsk } from "$lib/dialogs";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
+  import { nav } from "$lib/nav.svelte";
   import { importProfileFile, profileList } from "$lib/profiles.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -133,8 +134,8 @@
         return;
       }
       dragging = false;
-      // The file cannot change while a conversion runs.
-      if (payload.type === "drop" && !busy) {
+      // The file cannot change while a conversion runs; the Profiles tab takes its own drops.
+      if (payload.type === "drop" && !busy && nav.tab !== "profiles") {
         onshow();
         if (payload.paths.length === 1) choose(payload.paths[0]);
         else error = t("file.oneAtATime");

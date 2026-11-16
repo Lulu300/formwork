@@ -1,0 +1,112 @@
+<!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
+     the old one found before anything changes: the fields found, the ones lost (they will
+     be disabled) and the new texts (suggested). -->
+<script lang="ts">
+  import type * as api from "$lib/api";
+  import { fileName } from "$lib/convert";
+  import { t } from "$lib/i18n/current.svelte";
+  import { targetName } from "$lib/profiles";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import Modal from "$lib/ui/Modal.svelte";
+
+  interface Props {
+    lang: string;
+    file: string;
+    report: api.TemplateReport;
+    /** The label of each field, by key. */
+    labels: Record<string, string>;
+    onconfirm: () => void;
+    onclose: () => void;
+  }
+
+  let { lang, file, report, labels, onconfirm, onclose }: Props = $props();
+
+  let open = $state(true);
+  const newTexts = $derived(Object.values(report.new).map((field) => `« ${targetName(field.target ?? "")} »`));
+  const lostNames = $derived(report.lost.map((field) => labels[field.key] ?? field.key).join(", "));
+</script>
+
+<Modal
+  bind:open
+  title={t("replace.title", { lang: lang.toUpperCase() })}
+  subtitle={fileName(file)}
+  width="wide"
+  {onclose}
+>
+  <p>{t("replace.intro")}</p>
+  <div class="item done">
+    <Icon name="check" />
+    <span>{t("replace.found", { count: report.found.length })}</span>
+  </div>
+  {#if report.lost.length > 0}
+    <div class="item lost">
+      <Icon name="warn" />
+      <div>
+        <span>{t("replace.lost", { count: report.lost.length, names: lostNames })}</span>
+        <small>
+          {report.lost.map((field) => field.target).join(" · ")} · {t("replace.lostHint")}
+        </small>
+      </div>
+    </div>
+  {/if}
+  {#if newTexts.length > 0}
+    <div class="item new">
+      <Icon name="plus" />
+      <div>
+        <span>{t("replace.new", { count: newTexts.length })}</span>
+        <small>{newTexts.join(", ")} · {t("replace.newHint")}</small>
+      </div>
+    </div>
+  {/if}
+  <p class="note">{t("replace.preview")}</p>
+  {#snippet footer()}
+    <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
+    <Button
+      variant="primary"
+      onclick={() => {
+        open = false;
+        onconfirm();
+      }}
+    >
+      {t("replace.confirm")}
+    </Button>
+  {/snippet}
+</Modal>
+
+<style>
+  p {
+    margin: 0;
+  }
+
+  .item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius);
+  }
+
+  .item > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .done :global(svg),
+  .new :global(svg) {
+    color: var(--jade);
+  }
+
+  .lost :global(svg) {
+    color: var(--warn);
+  }
+
+  small,
+  .note {
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -1,115 +1,410 @@
-// Profiles screen logic that does not touch the UI: field counts, the rows of the mapping
-// screen and their conversion to and from profile fields, id proposal.
+// Profiles tab logic that does not touch the UI: the list's grouping and filters, the rows
+// of the Fields tab and their conversion to and from profile fields, date format letters,
+// the summary of unsaved changes, and the import choices.
 
-import type { Profile, ProfileField } from "./api";
+import type * as api from "./api";
 import { fileName } from "./convert";
 import type { MessageKey } from "./i18n";
 
-/** The state of a field in the mapping screen. */
+// The list
+
+/** What the profile list is grouped by. */
+export type GroupBy = "organization" | "kind";
+
+/** A group of the profile list; `name` is `null` for the profiles without one. */
+export interface ProfileGroup {
+  name: string | null;
+  profiles: api.ProfileFamily[];
+}
+
+/** What narrows the profile list. */
+export interface ProfileFilter {
+  /** Matched against the name, organization and kind, ignoring case and accents. */
+  search: string;
+  /** A language the profile must have; empty for any. */
+  lang: string;
+}
+
+/** `text` in lower case without accents, to compare what users type. */
+export function folded(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim();
+}
+
+/** The profiles that `filter` keeps, in their order. */
+export function filterProfiles(
+  profiles: api.ProfileFamily[],
+  filter: ProfileFilter,
+): api.ProfileFamily[] {
+  const words = folded(filter.search).split(/\s+/).filter(Boolean);
+  return profiles.filter((profile) => {
+    if (filter.lang && !(filter.lang in profile.variants)) return false;
+    const text = folded([profile.name, profile.organization, profile.kind].join(" "));
+    return words.every((word) => text.includes(word));
+  });
+}
+
+/** The value `by` of a profile, `null` when it has none. */
+function groupValue(profile: api.ProfileFamily, by: GroupBy): string | null {
+  const value = profile[by]?.trim();
+  return value ? value : null;
+}
+
+/**
+ * The profiles grouped by organization or kind, groups in alphabetical order with the
+ * profiles without one last, and each group's profiles by name. Values that differ only
+ * by case or accents form one group, named as its first profile writes it.
+ */
+export function groupProfiles(profiles: api.ProfileFamily[], by: GroupBy): ProfileGroup[] {
+  const groups = new Map<string, ProfileGroup>();
+  for (const profile of profiles) {
+    const name = groupValue(profile, by);
+    const key = name === null ? "" : folded(name);
+    const group = groups.get(key) ?? { name, profiles: [] };
+    group.profiles.push(profile);
+    groups.set(key, group);
+  }
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  return [...groups.values()]
+    .map((group) => ({ ...group, profiles: group.profiles.toSorted((a, b) => byName(a.name, b.name)) }))
+    .toSorted((a, b) => (a.name === null ? 1 : b.name === null ? -1 : byName(a.name, b.name)));
+}
+
+/** Each language of the profiles with how many profiles have it, most used first. */
+export function languageCounts(profiles: api.ProfileFamily[]): { lang: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const profile of profiles) {
+    for (const lang of Object.keys(profile.variants)) counts.set(lang, (counts.get(lang) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([lang, count]) => ({ lang, count }))
+    .toSorted((a, b) => b.count - a.count || a.lang.localeCompare(b.lang));
+}
+
+/** The organizations or kinds already used, once each, in alphabetical order: what input suggests (D4). */
+export function usedValues(profiles: api.ProfileFamily[], by: GroupBy): string[] {
+  return groupProfiles(profiles, by)
+    .map((group) => group.name)
+    .filter((name): name is string => name !== null);
+}
+
+/** The languages a profile can be added, with month and day names in Formwork (D9). */
+export const LANGUAGES = ["fr", "en", "de", "es", "it", "nl", "pt"];
+
+/** The name of a language in itself, e.g. `Deutsch` for `de`; the code when unknown. */
+export function languageName(lang: string): string {
+  try {
+    const name = new Intl.DisplayNames([lang], { type: "language" }).of(lang);
+    if (name && name !== lang) return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
+  } catch {
+    // Not a language tag: shown as it is.
+  }
+  return lang.toUpperCase();
+}
+
+// The Fields tab
+
+/** The state of a field. */
 export type FieldState = "required" | "optional" | "disabled";
 
-/** One row of the mapping screen: the text the user edits, and the field it came from. */
+/** Where a field default comes from (D8): none, a fixed text, or a date found at conversion. */
+export type DefaultKind = "none" | "fixed" | "conversion" | "file";
+
+/** One row of the Fields tab: what the user edits of a field. */
 export interface FieldRow {
+  /** Identifies the row while its key changes. */
+  uid: number;
+  /** The key the field had when loaded; `null` for a field added since. */
+  origKey: string | null;
   key: string;
+  /** Empty: the form shows the usual name of the key. */
+  label: string;
+  /** Empty only for a disabled field. */
   target: string;
   state: FieldState;
   format: string;
-  default: string;
-  /** One allowed value per line, for a `choice:` target. */
-  options: string;
+  defaultKind: DefaultKind;
+  /** The fixed default text. */
+  defaultValue: string;
+  /** The allowed values of a `choice:` target. */
+  options: string[];
   /** The field as loaded: the parts the row does not show (`source`) are kept from it. */
-  base: ProfileField;
+  base: api.ProfileField;
 }
 
-/** Why a row set cannot become profile fields: a message of the UI and its values. */
+let nextUid = 0;
+
+/** A row for `field` under `key`; `added` rows have no loaded key. */
+function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
+  const fallback = field.default;
+  nextUid += 1;
+  return {
+    uid: nextUid,
+    origKey: added ? null : key,
+    key,
+    label: field.label ?? "",
+    target: field.target ?? "",
+    state: field.disabled ? "disabled" : field.required ? "required" : "optional",
+    format: field.format ?? "",
+    defaultKind:
+      fallback === undefined ? "none" : typeof fallback === "string" ? "fixed" : fallback.date,
+    defaultValue: typeof fallback === "string" ? fallback : "",
+    options: field.options ?? [],
+    base: field,
+  };
+}
+
+/** The rows of a variant's fields, in field order. */
+export function toRows(fields: Record<string, api.ProfileField>): FieldRow[] {
+  return Object.entries(fields).map(([key, field]) => row(key, field, false));
+}
+
+/** A row for a field the user adds: optional (README, 08-12) or a suggestion taken as it is. */
+export function newRow(key: string, field: api.ProfileField): FieldRow {
+  return row(key, { ...field, required: false, disabled: false }, true);
+}
+
+/** A copy of a row for another variant: the same field, as a row of its own. */
+export function copyRow(source: FieldRow): FieldRow {
+  nextUid += 1;
+  return { ...structuredClone(source), uid: nextUid };
+}
+
+/** The field a row stands for. Empty texts leave the part unset; `source` is kept. */
+export function toField(row: FieldRow): api.ProfileField {
+  const field: api.ProfileField = {};
+  if (row.base.source !== undefined) field.source = row.base.source;
+  if (row.label.trim()) field.label = row.label.trim();
+  if (row.target.trim()) field.target = row.target.trim();
+  if (row.state === "required") field.required = true;
+  if (row.state === "disabled") field.disabled = true;
+  if (row.format.trim()) field.format = row.format.trim();
+  if (row.defaultKind === "fixed" && row.defaultValue.trim()) field.default = row.defaultValue.trim();
+  if (row.defaultKind === "conversion" || row.defaultKind === "file") {
+    field.default = { date: row.defaultKind };
+  }
+  if (row.options.length > 0 && targetKind(row.target) === "choice") field.options = row.options;
+  return field;
+}
+
+/** Why rows cannot become profile fields: a message of the UI and its values. */
 export interface RowsError {
   key: MessageKey;
   params: Record<string, string>;
 }
 
-/** The number of fields of a profile that convert: the disabled ones are not counted. */
-export function fieldCount(profile: Pick<Profile, "fields">): number {
-  return Object.values(profile.fields).filter((field) => !field.disabled).length;
-}
-
-/** The mapping rows of a profile, in field order. */
-export function toRows(profile: Pick<Profile, "fields">): FieldRow[] {
-  return Object.entries(profile.fields).map(([key, field]) => ({
-    key,
-    target: field.target ?? "",
-    state: field.disabled ? "disabled" : field.required ? "required" : "optional",
-    format: field.format ?? "",
-    default: field.default ?? "",
-    options: (field.options ?? []).join("\n"),
-    base: field,
-  }));
-}
-
-/** A row for a field the user adds: a key and a target, optional until changed. */
-export function newRow(): FieldRow {
-  return { key: "", target: "", state: "optional", format: "", default: "", options: "", base: {} };
-}
-
-/** Whether a target names a checkbox group, whose allowed values the row edits. */
-export function isChoice(target: string): boolean {
-  return target.trim().startsWith("choice:");
-}
-
-/** The allowed values typed in a row: one per line, without blank lines. */
-export function parseOptions(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-}
-
-/** The field a row stands for. Empty texts leave the part unset; `source` and `label` are kept. */
-function toField(row: FieldRow): ProfileField {
-  const field: ProfileField = {};
-  if (row.base.source !== undefined) field.source = row.base.source;
-  if (row.base.label !== undefined) field.label = row.base.label;
-  if (row.target.trim()) field.target = row.target.trim();
-  if (row.state === "required") field.required = true;
-  if (row.state === "disabled") field.disabled = true;
-  if (row.format.trim()) field.format = row.format.trim();
-  if (row.default.trim()) field.default = row.default.trim();
-  const allowed = isChoice(row.target) ? parseOptions(row.options) : (row.base.options ?? []);
-  if (allowed.length > 0) field.options = allowed;
-  return field;
-}
-
 /**
- * The profile fields of the rows, in row order. A key must be filled in and unique: the
- * engine reads fields by key, and an object cannot hold two. The engine checks the targets.
+ * The fields of the rows, in row order. A key must be filled in and unique, since the
+ * engine reads fields by key, and a field that is not disabled needs a place.
  */
-export function toFields(rows: FieldRow[]): { fields: Record<string, ProfileField> } | RowsError {
-  const fields: Record<string, ProfileField> = {};
+export function toFields(
+  rows: FieldRow[],
+): { fields: Record<string, api.ProfileField> } | RowsError {
+  const fields: Record<string, api.ProfileField> = {};
   for (const row of rows) {
     const key = row.key.trim();
-    if (key === "") return { key: "mapping.errorEmptyKey", params: {} };
-    if (Object.hasOwn(fields, key)) return { key: "mapping.errorDuplicateKey", params: { key } };
+    if (key === "") return { key: "fields.errorEmptyKey", params: {} };
+    if (Object.hasOwn(fields, key)) return { key: "fields.errorDuplicateKey", params: { key } };
+    if (row.state !== "disabled" && !row.target.trim()) {
+      return { key: "fields.errorNoPlace", params: { key } };
+    }
     fields[key] = toField(row);
   }
   return { fields };
 }
 
-/** What the mapping screen edits. */
-export interface MappingEdit {
-  id: string;
-  name: string;
-  outputName: string;
-  rows: FieldRow[];
+/** `base`, or `base-2`, `base-3`… when `taken` has it: the key rule of SPEC §10. */
+export function uniqueKey(base: string, taken: string[]): string {
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
 }
 
-/** `base` with the edited id, name, output name pattern and fields; everything else stays. */
-export function toProfile(base: Profile, edit: MappingEdit): { profile: Profile } | RowsError {
-  const fields = toFields(edit.rows);
-  if ("key" in fields) return fields;
-  const profile: Profile = { ...base, id: edit.id.trim(), name: edit.name.trim(), fields: fields.fields };
-  if (edit.outputName.trim()) profile.output_name = edit.outputName.trim();
-  else delete profile.output_name;
-  return { profile };
+/** The kind of place a target names, by its prefix. */
+export type TargetKind = "cc" | "prop" | "text" | "choice";
+
+/** The kinds of place, in the order the editor offers them. */
+export const TARGET_KINDS: TargetKind[] = ["cc", "prop", "text", "choice"];
+
+/** The kind of a target, `null` when it has no known prefix. */
+export function targetKind(target: string): TargetKind | null {
+  const prefix = target.trim().split(":", 1)[0];
+  return (TARGET_KINDS as string[]).includes(prefix) ? (prefix as TargetKind) : null;
 }
+
+/** The kind of target that writes to a place of this kind. */
+export function placeTargetKind(kind: api.PlaceKind): TargetKind {
+  const kinds: Record<api.PlaceKind, TargetKind> = {
+    control: "cc",
+    property: "prop",
+    choice: "choice",
+    placeholder: "text",
+    text: "text",
+  };
+  return kinds[kind];
+}
+
+/** What a target names, without its prefix and occurrence: `text:JJ/MM/AAAA#1` → `JJ/MM/AAAA`. */
+export function targetName(target: string): string {
+  const name = target.includes(":") ? target.slice(target.indexOf(":") + 1) : target;
+  return targetKind(target) === "text" ? name.replace(/#\d+$/, "") : name;
+}
+
+/** The version formats (SPEC §10), with the first version each gives. */
+export const VERSION_FORMATS = [
+  { format: "x.y", first: "1.0" },
+  { format: "x.yz", first: "1.00" },
+  { format: "x.y.z", first: "1.0.0" },
+];
+
+/** The date formats the editor offers before "Custom…", in LDML letters. */
+export const DATE_FORMATS = ["dd/MM/yyyy", "d MMMM yyyy", "d MMM yyyy", "MM/yy", "yyyy-MM-dd"];
+
+/** Whether a row shows a date, a version, or neither: its format, else its key. */
+export function formatKind(row: Pick<FieldRow, "key" | "format" | "base">): "date" | "version" | null {
+  if (VERSION_FORMATS.some((version) => version.format === row.format)) return "version";
+  if (row.format) return "date";
+  const key = row.base.source ?? row.key;
+  return key === "version" ? "version" : key === "date" ? "date" : null;
+}
+
+/** How many fields a variant has, and how many of them are disabled. */
+export function fieldCounts(fields: Record<string, api.ProfileField>): { all: number; disabled: number } {
+  const all = Object.values(fields);
+  return { all: all.length, disabled: all.filter((field) => field.disabled).length };
+}
+
+// Date format letters
+
+/** The French letters of a custom date format and their LDML letters (SPEC §6.1), longest first. */
+export const DATE_LETTERS: [french: string, ldml: string][] = [
+  ["JJJJ", "EEEE"],
+  ["AAAA", "yyyy"],
+  ["MMMM", "MMMM"],
+  ["MMM", "MMM"],
+  ["JJ", "dd"],
+  ["MM", "MM"],
+  ["AA", "yy"],
+  ["J", "d"],
+];
+
+/** `format` with each letter group of `from` replaced by its `to`; other characters are copied. */
+function translateLetters(format: string, pairs: [string, string][]): string {
+  let out = "";
+  let rest = format;
+  while (rest) {
+    const pair = pairs.find(([from]) => rest.startsWith(from));
+    out += pair ? pair[1] : rest[0];
+    rest = rest.slice(pair ? pair[0].length : 1);
+  }
+  return out;
+}
+
+/** A date format typed with French letters (`JJ/MM/AAAA`) in LDML letters (`dd/MM/yyyy`). */
+export function toLdml(french: string): string {
+  return translateLetters(french, DATE_LETTERS);
+}
+
+/** A date format in LDML letters (`EEEE d MMMM yyyy`) with French letters (`JJJJ J MMMM AAAA`). */
+export function fromLdml(ldml: string): string {
+  const pairs = DATE_LETTERS.map(([french, letters]) => [letters, french] as [string, string]);
+  return translateLetters(ldml, pairs.toSorted((a, b) => b[0].length - a[0].length));
+}
+
+// Unsaved changes
+
+/** What changed in a field. */
+export type FieldPart = "label" | "place" | "state" | "format" | "default" | "options";
+
+/** One line of the summary of unsaved changes (08-08). */
+export type Change =
+  | { kind: "name" | "organization" | "kind" | "outputName" | "defaultLang" }
+  | { kind: "field"; name: string; lang: string | null; parts: FieldPart[] }
+  | { kind: "fieldAdded" | "fieldRemoved"; name: string; lang: string | null }
+  | { kind: "typography"; lang: string };
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const text = (value: string | undefined) => value?.trim() ?? "";
+
+/** The parts of a field that differ between `a` and `b`. */
+function fieldParts(a: api.ProfileField, b: api.ProfileField): FieldPart[] {
+  const parts: [FieldPart, boolean][] = [
+    ["label", text(a.label) !== text(b.label)],
+    ["place", text(a.target) !== text(b.target)],
+    ["state", !!a.required !== !!b.required || !!a.disabled !== !!b.disabled],
+    ["format", text(a.format) !== text(b.format)],
+    ["default", !same(a.default, b.default)],
+    ["options", !same(a.options ?? [], b.options ?? [])],
+  ];
+  return parts.filter(([, changed]) => changed).map(([part]) => part);
+}
+
+/**
+ * What differs between the profile as saved and as edited, for the summary shown before
+ * leaving the editor. Fields are named by label, else key; with several languages each
+ * field change names its variant. Only the variants both have are compared.
+ */
+export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Change[] {
+  const out: Change[] = [];
+  if (text(saved.name) !== text(edited.name)) out.push({ kind: "name" });
+  if (text(saved.organization) !== text(edited.organization)) out.push({ kind: "organization" });
+  if (text(saved.kind) !== text(edited.kind)) out.push({ kind: "kind" });
+  const cleaning = (family: api.ProfileFamily) =>
+    Object.values(family.variants).map((variant) => variant.options.clean_file_names !== false);
+  if (text(saved.output_name) !== text(edited.output_name) || !same(cleaning(saved), cleaning(edited))) {
+    out.push({ kind: "outputName" });
+  }
+  if (saved.default_lang !== edited.default_lang) out.push({ kind: "defaultLang" });
+  const several = Object.keys(edited.variants).length > 1;
+  for (const [lang, after] of Object.entries(edited.variants)) {
+    const before = saved.variants[lang];
+    if (!before) continue;
+    const variant = several ? lang : null;
+    const name = (key: string, field: api.ProfileField) => text(field.label) || key;
+    for (const [key, field] of Object.entries(after.fields)) {
+      const old = before.fields[key];
+      if (!old) {
+        out.push({ kind: "fieldAdded", name: name(key, field), lang: variant });
+        continue;
+      }
+      const parts = fieldParts(old, field);
+      if (parts.length > 0) out.push({ kind: "field", name: name(key, field), lang: variant, parts });
+    }
+    for (const [key, field] of Object.entries(before.fields)) {
+      if (!(key in after.fields)) out.push({ kind: "fieldRemoved", name: name(key, field), lang: variant });
+    }
+    if (!same(before.typography ?? {}, after.typography ?? {})) out.push({ kind: "typography", lang });
+  }
+  return out;
+}
+
+// Import
+
+/**
+ * The choice for each installed profile of a bundle: the user's, else "keep both", which
+ * loses nothing (08-06). New profiles need none.
+ */
+export function importChoices(
+  entries: api.BundleEntry[],
+  picked: Record<string, api.ImportChoice>,
+): Record<string, api.ImportChoice> {
+  const choices: Record<string, api.ImportChoice> = {};
+  for (const entry of entries) {
+    if (entry.status === "installed") choices[entry.id] = picked[entry.id] ?? "keep_both";
+  }
+  return choices;
+}
+
+/** How many profiles of a bundle the choices import: all but the skipped ones. */
+export function importCount(entries: api.BundleEntry[], choices: Record<string, api.ImportChoice>): number {
+  return entries.filter((entry) => choices[entry.id] !== "skip").length;
+}
+
+// Files
 
 /** The file name without its extension: the text a profile id and name are proposed from. */
 export function fileStem(path: string): string {
@@ -121,7 +416,10 @@ export function fileStem(path: string): string {
 /** The extensions of the files that can be a template. */
 export const TEMPLATE_EXTENSIONS = ["docx", "dotx"];
 
-/** The extension of a profile template (`docx` or `dotx`), as the dialogs offer it. */
-export function templateExtension(template: string): "docx" | "dotx" {
-  return template.toLowerCase().endsWith(".dotx") ? "dotx" : "docx";
+/** The extensions of profile files: one profile, or a bundle of several (D13). */
+export const PROFILE_EXTENSIONS = ["formwork-profile", "formwork-profiles"];
+
+/** The keys a file name pattern uses, in order: `{title}-V{version}` → `title`, `version`. */
+export function patternKeys(pattern: string): string[] {
+  return [...pattern.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]);
 }

@@ -1,43 +1,174 @@
-// The profile list shared by the screens: the Convert screen picks from it, the Profiles
-// screen shows and changes it.
+// The profile data layer shared by the screens: the profile list, the preview images of
+// each variant, and the previews rendered in the background (D11). The Profiles tab
+// changes the list; the Convert tab and the profile picker read it.
 
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
 import { installOrAsk } from "./dialogs";
 import { t } from "./i18n/current.svelte";
+import { appSettings } from "./settings.svelte";
 
 /** What the profile list holds. */
 export interface ProfileList {
   /** The installed profiles and the built-in `default`, sorted by id. */
-  profiles: api.Profile[];
+  profiles: api.ProfileFamily[];
   /** `default` is the built-in profile, not an installed one. */
   builtInDefault: boolean;
-  /** One `PRF-01: message` line per profile file that could not be read, in the UI language. */
+  /** One `ID: message` line per package warning (PRF-01, PRF-05), in the UI language. */
   notes: string[];
 }
 
-/** The profile list. Read it anywhere; refresh it with `reloadProfiles` after a change. */
+/** The profile list. Read it anywhere; it reloads after every change made through this module. */
 export const profileList = $state<ProfileList>({ profiles: [], builtInDefault: true, notes: [] });
+
+/** A warning as one line of the UI: its ID, then its message. */
+export const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
 
 /**
  * Reads the profile list again: after an import, an edit or a removal, or when the UI
- * language changes (the notes are in it). On failure the list keeps its last value and the
- * promise rejects with the command error.
+ * language changes (the notes are in it). The preview images are read again when next
+ * shown. On failure the list keeps its last value and the promise rejects with the
+ * command error.
  */
 export async function reloadProfiles(): Promise<void> {
   const [listed, installed] = await Promise.all([api.listProfiles(), api.isInstalled("default")]);
   profileList.profiles = listed.value;
   profileList.builtInDefault = !installed;
-  profileList.notes = listed.warnings.map((warning) => `${warning.id}: ${warning.message}`);
+  profileList.notes = listed.warnings.map(warningLine);
+  previews.clear();
+}
+
+/** The listed profile `id`, if any. */
+export function findProfile(id: string): api.ProfileFamily | undefined {
+  return profileList.profiles.find((profile) => profile.id === id);
+}
+
+/** The language a profile shows first: `lang` when it has it, else its default one. */
+export function shownLanguage(profile: api.ProfileFamily, lang?: string): string {
+  return lang && lang in profile.variants ? lang : profile.default_lang;
+}
+
+// Preview images
+
+/** The preview images read so far, by `id/lang`; `null` for a variant without images. */
+const previews = new SvelteMap<string, api.Preview | null>();
+const previewKey = (id: string, lang: string) => `${id}/${lang}`;
+
+/**
+ * The preview images of a variant: `undefined` until `loadPreview` read them, `null` when
+ * the variant has none. Reactive: it changes once they are read or rendered.
+ */
+export function previewOf(id: string, lang: string): api.Preview | null | undefined {
+  return previews.get(previewKey(id, lang));
 }
 
 /**
- * Asks for a `.formwork-profile` file and installs it, after the user confirms replacing an
- * installed profile with the same id. Reloads the list. `undefined` when the user cancels;
- * a failure rejects with the command error.
+ * Reads the preview images of a variant unless they were read since the list last
+ * reloaded. Their PRF-05 warnings join the list notes. A failure counts as no images.
  */
-export async function importProfileFile(): Promise<api.Profile | undefined> {
+export function loadPreview(id: string, lang: string): Promise<void> {
+  const key = previewKey(id, lang);
+  if (previews.has(key)) return Promise.resolve();
+  let pending = loading.get(key);
+  if (!pending) {
+    pending = api
+      .profilePreviews(id, lang)
+      .then((read) => {
+        previews.set(key, read.value);
+        noteWarnings(read.warnings);
+      })
+      .catch(() => {
+        previews.set(key, null);
+      })
+      .finally(() => loading.delete(key));
+    loading.set(key, pending);
+  }
+  return pending;
+}
+
+/** The previews being read, by `id/lang`, so a variant is read once at a time. */
+const loading = new Map<string, Promise<void>>();
+
+/** The URL the window shows a preview image file from (asset protocol). */
+export const imageUrl = (file: string) => convertFileSrc(file);
+
+/** Adds package warnings (PRF-05) to the list notes, once each. */
+export function noteWarnings(warnings: api.Warning[]): void {
+  const lines = warnings.map(warningLine).filter((line) => !profileList.notes.includes(line));
+  if (lines.length > 0) profileList.notes = [...profileList.notes, ...lines];
+}
+
+// Previews rendered in the background (D11)
+
+/** A preview render: running, or failed with the engine's message. */
+export type RenderState = { status: "running" } | { status: "failed"; message: string };
+
+/** The renders running or failed, by `id/lang`. A render that succeeds leaves the map. */
+export const renders = new SvelteMap<string, RenderState>();
+
+/** The render state of a variant, if a render runs or failed. */
+export function renderOf(id: string, lang: string): RenderState | undefined {
+  return renders.get(previewKey(id, lang));
+}
+
+/** Renders queue one after the other: Word and LibreOffice export one file at a time. */
+let queue: Promise<void> = Promise.resolve();
+/** Variants saved while their render ran: the render fails, so it runs again. */
+const savedDuring = new Set<string>();
+
+/**
+ * Renders the preview images of a variant in the background through the PDF engine of
+ * the settings, after the renders already queued. Editing stays possible meanwhile; the
+ * variant shows as running, then gets its images, or shows as failed until retried.
+ */
+export function renderInBackground(id: string, lang: string): void {
+  const key = previewKey(id, lang);
+  if (renders.get(key)?.status === "running") return;
+  renders.set(key, { status: "running" });
+  queue = queue.then(async () => {
+    try {
+      const rendered = await api.renderPreview(id, lang, appSettings.settings.pdf_engine);
+      previews.set(key, rendered.value);
+      noteWarnings(rendered.warnings);
+      renders.delete(key);
+    } catch (e) {
+      if (savedDuring.delete(key)) {
+        renders.delete(key);
+        renderInBackground(id, lang);
+        return;
+      }
+      renders.set(key, { status: "failed", message: api.commandError(e).message });
+    }
+  });
+}
+
+/** Says that a profile was saved, so its running renders start again once they fail. */
+export function profileSaved(id: string): void {
+  for (const [key, state] of renders) {
+    if (key.startsWith(`${id}/`) && state.status === "running") savedDuring.add(key);
+  }
+}
+
+/** Renders in the background the previews of each variant of the profile `id` that has none. */
+export async function renderMissingPreviews(id: string): Promise<void> {
+  const profile = findProfile(id);
+  for (const lang of Object.keys(profile?.variants ?? {})) {
+    await loadPreview(id, lang);
+    if (previewOf(id, lang) === null) renderInBackground(id, lang);
+  }
+}
+
+// Files and hooks shared with other screens
+
+/**
+ * Asks for a `.formwork-profile` file and installs it, after the user confirms replacing an
+ * installed profile with the same id, then renders its missing previews. `undefined` when
+ * the user cancels; a failure rejects with the command error.
+ */
+export async function importProfileFile(): Promise<api.ProfileFamily | undefined> {
   const file = await open({
     multiple: false,
     directory: false,
@@ -45,6 +176,17 @@ export async function importProfileFile(): Promise<api.Profile | undefined> {
   });
   if (!file) return undefined;
   const imported = await installOrAsk((force) => api.importProfile(file, force));
-  if (imported) await reloadProfiles();
-  return imported;
+  if (!imported) return undefined;
+  await reloadProfiles();
+  noteWarnings(imported.warnings);
+  await renderMissingPreviews(imported.value.id);
+  return imported.value;
 }
+
+/**
+ * What else uses a profile, for the window that confirms deleting it: the pinned folders
+ * that use it, by name. The home page (WP-38) sets `pinnedFolders`; until then none.
+ */
+export const profileUsers: { pinnedFolders: (id: string) => Promise<string[]> } = {
+  pinnedFolders: async () => [],
+};

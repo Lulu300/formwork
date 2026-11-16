@@ -1,0 +1,333 @@
+// The state of the profile editor (05-01 to 05-08): the profile being edited, its field
+// rows per language, and the actions that change it.
+//
+// Name, organization, kind, output name, default language, fields and typography are a
+// draft until "Save". Adding or removing a language and replacing a template change the
+// installed profile at once, since a new template needs its preview made (D11); the draft
+// then takes the new state of the variants and keeps its other edits.
+
+import * as api from "$lib/api";
+import { installOrAsk } from "$lib/dialogs";
+import type { MessageKey } from "$lib/i18n";
+import {
+  type Change,
+  changes,
+  copyRow,
+  type FieldRow,
+  fileStem,
+  toField,
+  toFields,
+  toRows,
+} from "$lib/profiles";
+import {
+  findProfile,
+  profileList,
+  profileSaved,
+  reloadProfiles,
+  renderInBackground,
+  renderMissingPreviews,
+} from "$lib/profiles.svelte";
+
+/** The template file of a profile not installed yet. */
+export interface NewTemplate {
+  file: string;
+  /** What inspecting it found, e.g. TPL-15. */
+  warnings: api.Warning[];
+}
+
+/** Why saving did not happen: a command error, or rows that cannot become fields. */
+export type SaveFailure = { message: string } | { key: MessageKey; params: Record<string, string> };
+
+const clone = <T>(value: T): T => structuredClone($state.snapshot(value) as T);
+
+/** A profile family with no variant yet: the start of a new profile. */
+function emptyFamily(): api.ProfileFamily {
+  return { id: "", name: "", default_lang: "", variants: {} };
+}
+
+/** The profile editor of an installed profile (`id`) or of a new one (`null`). */
+export class ProfileEditor {
+  /** The id of the installed profile; `null` until a new profile is saved. */
+  readonly id: string | null;
+  /** The profile as installed, or as it started for a new one: what changes compare with. */
+  saved = $state.raw<api.ProfileFamily>(emptyFamily());
+  /** The edited profile; the fields of each variant are in `rows`. */
+  family = $state<api.ProfileFamily>(emptyFamily());
+  /** The field rows of each variant, by language. */
+  rows = $state<Record<string, FieldRow[]>>({});
+  /** The variant shown in the Fields and Typography tabs and in the preview. */
+  lang = $state("");
+  /** The template of a new profile, once chosen. */
+  template = $state<NewTemplate | null>(null);
+  /** A new profile started from the blank template (D14). */
+  blank = $state(false);
+  /** The id of a new profile was typed: it stops following the name. */
+  idTyped = $state(false);
+  /** Warnings of the last action, in the UI language. */
+  warnings = $state<api.Warning[]>([]);
+
+  constructor(id: string | null) {
+    this.id = id;
+    if (id === null) return;
+    const installed = findProfile(id);
+    if (!installed) throw new Error(`profile ${id} is not listed`);
+    this.load(installed);
+  }
+
+  /** The profile is new: not installed yet. */
+  get isNew(): boolean {
+    return this.id === null;
+  }
+
+  /** The profile is the built-in `default`, not installed: it cannot be deleted. */
+  get builtIn(): boolean {
+    return this.id === "default" && profileList.builtInDefault;
+  }
+
+  /** The languages of the profile, in order. */
+  get languages(): string[] {
+    return Object.keys(this.family.variants);
+  }
+
+  /** The variant shown. */
+  get variant(): api.Variant | undefined {
+    return this.family.variants[this.lang];
+  }
+
+  /** Where the places of the shown variant come from: an installed profile, or a template file. */
+  get placesFrom(): { id: string } | { file: string } | null {
+    if (this.id !== null) return { id: this.id };
+    if (this.template) return { file: this.template.file };
+    return this.blank ? { id: "default" } : null;
+  }
+
+  /**
+   * The edited profile, each variant with the fields of its rows; blank texts are left
+   * out. Rows with the same key: the last wins.
+   */
+  get edited(): api.ProfileFamily {
+    const family = clone(this.family);
+    for (const key of ["organization", "kind", "output_name"] as const) {
+      const value = family[key]?.trim();
+      if (value) family[key] = value;
+      else delete family[key];
+    }
+    for (const [lang, rows] of Object.entries(this.rows)) {
+      const variant = family.variants[lang];
+      if (variant) variant.fields = Object.fromEntries(rows.map((row) => [row.key.trim(), toField(row)]));
+    }
+    return family;
+  }
+
+  /** What differs from the saved profile; a new profile lists nothing. */
+  get changes(): Change[] {
+    return this.isNew ? [] : changes(this.saved, this.edited);
+  }
+
+  /** Leaving would lose something. */
+  get dirty(): boolean {
+    if (this.isNew) return this.template !== null || this.blank || this.family.name.trim() !== "";
+    return this.changes.length > 0;
+  }
+
+  /** A new profile can be saved once it has a template (D14). */
+  get canSave(): boolean {
+    return !this.isNew || this.template !== null || this.blank;
+  }
+
+  /** Takes `family` as the saved and edited profile, its rows included. */
+  private load(family: api.ProfileFamily) {
+    this.saved = clone(family);
+    this.family = clone(family);
+    this.rows = Object.fromEntries(
+      Object.entries(family.variants).map(([lang, variant]) => [lang, toRows(variant.fields)]),
+    );
+    if (!(this.lang in family.variants)) this.lang = family.default_lang;
+  }
+
+  /**
+   * Takes the installed state of the variants after an action that changed them: added
+   * and removed languages, new template paths. The edited family data and the rows of the
+   * other variants stay; `rows` replaces those of a variant whose fields the action changed.
+   */
+  private sync(stored: api.ProfileFamily, rows: Record<string, FieldRow[]> = {}) {
+    const saved = clone(this.saved);
+    saved.variants = clone(stored.variants);
+    saved.default_lang = stored.default_lang;
+    saved.modified = stored.modified;
+    this.saved = saved;
+    const variants: Record<string, api.Variant> = {};
+    const allRows: Record<string, FieldRow[]> = {};
+    for (const [lang, variant] of Object.entries(stored.variants)) {
+      const edited = this.family.variants[lang];
+      variants[lang] = edited ? { ...edited, template: variant.template } : clone(variant);
+      allRows[lang] = rows[lang] ?? this.rows[lang] ?? toRows(variant.fields);
+    }
+    this.family.variants = variants;
+    this.rows = allRows;
+    if (!(this.family.default_lang in variants)) this.family.default_lang = stored.default_lang;
+    if (!(this.lang in variants)) this.lang = this.family.default_lang;
+  }
+
+  // A new profile
+
+  /** Starts a new profile from a template file: its proposed fields, in its language. */
+  async chooseTemplate(file: string): Promise<void> {
+    const [inspected, lang] = await Promise.all([api.inspectTemplate(file), api.templateLanguage(file)]);
+    const { id: _id, name: _name, output_name, options, ...variant } = inspected.value;
+    this.template = { file, warnings: inspected.warnings };
+    this.warnings = inspected.warnings;
+    this.blank = false;
+    this.family.variants = { [lang]: { ...variant, options: options ?? {} } };
+    this.family.default_lang = lang;
+    if (!this.family.output_name && output_name) this.family.output_name = output_name;
+    this.rows = { [lang]: toRows(variant.fields) };
+    this.lang = lang;
+    if (!this.family.name.trim()) {
+      this.family.name = fileStem(file);
+      await this.nameChanged();
+    }
+  }
+
+  /** Starts a new profile from the blank template of the built-in `default` (D14). */
+  useBlank(): void {
+    const blank = findProfile("default");
+    if (!blank) return;
+    this.template = null;
+    this.warnings = [];
+    this.blank = true;
+    this.family.variants = clone(blank.variants);
+    this.family.default_lang = blank.default_lang;
+    this.rows = Object.fromEntries(
+      Object.entries(blank.variants).map(([lang, variant]) => [lang, toRows(variant.fields)]),
+    );
+    this.lang = blank.default_lang;
+  }
+
+  /** Gives the variant of a new profile another language, e.g. when detection was wrong. */
+  setNewLanguage(lang: string): void {
+    const from = this.lang;
+    if (!this.isNew || lang === from || !(from in this.family.variants)) return;
+    const { [from]: variant } = this.family.variants;
+    const { [from]: rows } = this.rows;
+    this.family.variants = { [lang]: variant };
+    this.rows = { [lang]: rows };
+    this.family.default_lang = lang;
+    this.lang = lang;
+  }
+
+  /** The id of a new profile follows its name until the id is typed. */
+  async nameChanged(): Promise<void> {
+    if (!this.isNew || this.idTyped) return;
+    const name = this.family.name;
+    const id = await api.slug(name);
+    if (!this.idTyped && this.family.name === name) this.family.id = id;
+  }
+
+  // Saving
+
+  /**
+   * Saves the profile. A new profile asks before replacing an installed one with the same
+   * id. Returns the saved profile, `null` when the user declined, or what went wrong.
+   */
+  async save(): Promise<{ saved: api.ProfileFamily } | null | SaveFailure> {
+    const edited = this.edited;
+    for (const rows of Object.values(this.rows)) {
+      const fields = toFields(rows);
+      if ("key" in fields) return fields;
+    }
+    try {
+      const saved = this.isNew ? await this.install(edited) : await api.saveProfile(edited);
+      if (!saved) return null;
+      this.warnings = saved.warnings;
+      profileSaved(saved.value.id);
+      await reloadProfiles();
+      if (this.isNew) await renderMissingPreviews(saved.value.id);
+      this.load(saved.value);
+      return { saved: saved.value };
+    } catch (e) {
+      return { message: api.commandError(e).message };
+    }
+  }
+
+  /** Installs a new profile: from its template file, or from the blank template then edited. */
+  private async install(edited: api.ProfileFamily): Promise<api.Output<api.ProfileFamily> | undefined> {
+    const id = edited.id.trim();
+    if (this.template) {
+      const lang = this.lang;
+      const { variants, default_lang: _lang, modified: _modified, organization, kind, ...data } = edited;
+      const profile: api.Profile = { ...data, id, ...variants[lang] };
+      const info: api.FamilyInfo = { organization, kind, lang };
+      const file = this.template.file;
+      return installOrAsk((force) => api.saveNewProfile(profile, file, info, force));
+    }
+    const blank = await installOrAsk((force) => api.newBlankProfile(id, edited.name, force));
+    if (!blank) return undefined;
+    const variants = Object.fromEntries(
+      Object.entries(blank.variants).map(([lang, variant]) => [
+        lang,
+        { ...(edited.variants[lang] ?? variant), template: variant.template },
+      ]),
+    );
+    return api.saveProfile({ ...edited, id, modified: blank.modified, variants });
+  }
+
+  // Languages and templates of an installed profile
+
+  /**
+   * Adds a language: a copy of the shown variant as edited, with `template` when given.
+   * Its preview is made in the background.
+   */
+  async addLanguage(lang: string, template?: string): Promise<void> {
+    if (this.id === null) return;
+    const from = this.lang;
+    const added = await api.addVariant(this.id, lang, from, template);
+    this.warnings = added.warnings;
+    this.sync(added.value, { [lang]: (this.rows[from] ?? []).map(copyRow) });
+    const variant = this.family.variants[lang];
+    const source = this.family.variants[from];
+    if (variant && source) this.family.variants[lang] = { ...clone(source), template: variant.template };
+    this.lang = lang;
+    await reloadProfiles();
+    renderInBackground(this.id, lang);
+  }
+
+  /** Removes a language from the installed profile. */
+  async removeLanguage(lang: string): Promise<void> {
+    if (this.id === null) return;
+    const removed = await api.removeVariant(this.id, lang);
+    this.warnings = removed.warnings;
+    const { [lang]: _gone, ...rows } = this.rows;
+    this.rows = rows;
+    const { [lang]: _variant, ...variants } = this.family.variants;
+    this.family.variants = variants;
+    this.sync(removed.value);
+    await reloadProfiles();
+  }
+
+  /**
+   * Gives a variant a new template, after `replaceReport` showed what it changes. The
+   * fields found take their new place, the lost ones become disabled (D10); the preview is
+   * made again in the background.
+   */
+  async replaceTemplate(lang: string, file: string): Promise<api.TemplateReport | undefined> {
+    if (this.id === null) {
+      await this.chooseTemplate(file);
+      return undefined;
+    }
+    const replaced = await api.replaceTemplate(this.id, lang, file);
+    this.warnings = replaced.warnings;
+    const report = replaced.value;
+    const rows = (this.rows[lang] ?? []).map((row) => {
+      const found = report.found.find((field) => field.key === row.origKey);
+      const lost = report.lost.some((field) => field.key === row.origKey);
+      if (found) return { ...row, target: found.target };
+      return lost ? { ...row, state: "disabled" as const } : row;
+    });
+    await reloadProfiles();
+    const stored = findProfile(this.id);
+    if (stored) this.sync(stored, { [lang]: rows });
+    renderInBackground(this.id, lang);
+    return report;
+  }
+}

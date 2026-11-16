@@ -1,0 +1,206 @@
+<!-- Where a field writes in the template (D10): the kind of place, then a click in the list
+     of the places of that kind the template has, each with its part and the fields that
+     already use it. The raw target stays visible, small. A kind the template has no place
+     of takes a typed name. -->
+<script lang="ts">
+  import type * as api from "$lib/api";
+  import type { MessageKey } from "$lib/i18n";
+  import { t } from "$lib/i18n/current.svelte";
+  import { placeTargetKind, TARGET_KINDS, type TargetKind, targetKind, targetName } from "$lib/profiles";
+  import Icon, { type IconName } from "$lib/ui/Icon.svelte";
+
+  interface Props {
+    places: api.ProfilePlace[];
+    target: string;
+    /** The key of the field being edited: it does not count as using its own place. */
+    self: string;
+    /** The label of each field, by key, for "used by". */
+    labels: Record<string, string>;
+    /** The language of the variant, for the list heading. */
+    lang: string;
+    onchange: (target: string) => void;
+  }
+
+  let { places, target, self, labels, lang, onchange }: Props = $props();
+
+  const KINDS: Record<TargetKind, { icon: IconName; label: MessageKey }> = {
+    cc: { icon: "control", label: "place.control" },
+    prop: { icon: "property", label: "place.property" },
+    text: { icon: "text", label: "place.text" },
+    choice: { icon: "checkbox", label: "place.choice" },
+  };
+  const PARTS: Record<api.ProfilePlace["part"], MessageKey> = {
+    cover: "place.cover",
+    header: "place.header",
+    footer: "place.footer",
+  };
+
+  // svelte-ignore state_referenced_locally
+  let kind = $state<TargetKind>(targetKind(target) ?? "text");
+  const shown = $derived(places.filter((place) => placeTargetKind(place.kind) === kind));
+
+  /** Where a place is: its part, the label next to it, and its rank among identical texts. */
+  function where(place: api.ProfilePlace): string {
+    const label = place.label && place.label !== place.text ? `, ${place.label}` : "";
+    const rank = place.occurrence > 1 ? ` · #${place.occurrence}` : "";
+    return `${t(PARTS[place.part])}${label}${rank}`;
+  }
+
+  /** The other fields that write to a place. */
+  const users = (place: api.ProfilePlace) => place.used_by.filter((key) => key !== self);
+</script>
+
+<div class="kinds" role="radiogroup" aria-label={t("place.kind")}>
+  {#each TARGET_KINDS as option (option)}
+    <button
+      type="button"
+      role="radio"
+      aria-checked={kind === option}
+      class="kind"
+      onclick={() => (kind = option)}
+    >
+      <Icon name={KINDS[option].icon} size={15} />
+      {t(KINDS[option].label)}
+    </button>
+  {/each}
+</div>
+
+{#if shown.length > 0}
+  <div class="places">
+    <p class="heading">{t("place.listHeading", { lang: lang.toUpperCase() })}</p>
+    <ul role="listbox" aria-label={t("place.listHeading", { lang: lang.toUpperCase() })}>
+      {#each shown as place (place.target)}
+        {@const taken = users(place)}
+        <li>
+          <button
+            type="button"
+            role="option"
+            aria-selected={place.target === target}
+            class="place"
+            onclick={() => onchange(place.target)}
+          >
+            <span class="text">{kind === "text" ? `« ${place.text} »` : place.text || targetName(place.target)}</span>
+            <span class="where">{where(place)}</span>
+            {#if taken.length > 0}
+              <span class="used">{t("place.usedBy", { names: taken.map((key) => labels[key] ?? key).join(", ") })}</span>
+            {/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </div>
+{:else}
+  <label class="typed">
+    <span>{t("place.name")}</span>
+    <input
+      type="text"
+      value={targetKind(target) === kind ? targetName(target) : ""}
+      oninput={(event) => onchange(`${kind}:${event.currentTarget.value}`)}
+    />
+  </label>
+{/if}
+{#if target}<code class="raw">{target}</code>{/if}
+
+<style>
+  .kinds {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .kind {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 7px 4px;
+    border: 1px solid var(--fld-edge);
+    border-radius: var(--radius);
+    background: var(--fld-bg);
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.2;
+    cursor: pointer;
+  }
+
+  .kind[aria-checked="true"] {
+    border-color: var(--jade);
+    box-shadow: inset 0 0 0 1px var(--jade);
+    color: var(--title);
+  }
+
+  .places {
+    border: 1px solid var(--fld-edge);
+    border-radius: var(--radius);
+  }
+
+  .heading {
+    margin: 0;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--rule);
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  ul {
+    max-height: 190px;
+    margin: 0;
+    padding: 4px;
+    overflow: auto;
+    list-style: none;
+  }
+
+  .place {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .place:hover {
+    background: var(--hover);
+  }
+
+  .place[aria-selected="true"] {
+    box-shadow: inset 0 0 0 1.5px var(--jade);
+  }
+
+  .text {
+    color: var(--head);
+    font-size: 13px;
+  }
+
+  .where {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .used {
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--line-in);
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .typed {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .raw {
+    color: var(--muted);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -1,0 +1,345 @@
+<!-- The Typography tab of the editor (05-03, D15): the rules of the chosen variant, each
+     with the choices the engine supports and the language default shown as such. The
+     sample sentence stays in view and shows the engine's result for the current rules. -->
+<script lang="ts">
+  import * as api from "$lib/api";
+  import type { MessageKey } from "$lib/i18n";
+  import { t } from "$lib/i18n/current.svelte";
+  import { DATE_FORMATS, fromLdml } from "$lib/profiles";
+  import Select, { type SelectOption } from "$lib/ui/Select.svelte";
+  import Switch from "$lib/ui/Switch.svelte";
+  import type { ProfileEditor } from "./profile-editor.svelte";
+  import VariantSwitch from "./VariantSwitch.svelte";
+
+  interface Props {
+    editor: ProfileEditor;
+    attempt: (action: () => Promise<unknown>) => Promise<void>;
+  }
+
+  let { editor, attempt }: Props = $props();
+
+  type Rules = Required<Omit<api.Typography, "enabled">>;
+  type Rule = keyof Rules;
+
+  /** The sample sentence of each language, as typed: straight quotes, three dots, digits. */
+  const SAMPLES: Record<string, string> = {
+    fr: `"Bonjour" ! Voici l'exemple : 1234,56 €, le 2026-11-12 — à bientôt...`,
+    en: `"Hello"! Here's the example: 1234.56 €, on 2026-11-12 — see you...`,
+    de: `"Hallo"! Hier ist das Beispiel: 1234,56 €, am 2026-11-12 — bis bald...`,
+  };
+
+  let defaults = $state<Rules | null>(null);
+  let sample = $state("");
+  let dateExamples = $state<Record<string, string>>({});
+
+  const lang = $derived(editor.lang);
+  const variant = $derived(editor.variant);
+  const typography = $derived(variant?.typography ?? {});
+  const text = $derived(SAMPLES[lang] ?? SAMPLES.en);
+
+  $effect(() => {
+    if (!lang) return;
+    api
+      .typographyDefaults(lang)
+      .then((read) => (defaults = read))
+      .catch(() => (defaults = null));
+    const today = new Date().toISOString().slice(0, 10);
+    void Promise.all(
+      DATE_FORMATS.map(async (format) => [format, (await api.dateExample(today, format, lang)).value]),
+    ).then((pairs) => (dateExamples = Object.fromEntries(pairs)));
+  });
+
+  // The sample as the engine writes it with the rules shown.
+  $effect(() => {
+    const rules = $state.snapshot(typography);
+    const current = lang;
+    if (!current) return;
+    const timer = setTimeout(() => {
+      api
+        .typesetSample(rules, current, text)
+        .then((written) => (sample = written.value))
+        .catch(() => (sample = text));
+    }, 120);
+    return () => clearTimeout(timer);
+  });
+
+  /** The value a rule has: the variant's, else the language default. */
+  function value<R extends Rule>(rule: R): Rules[R] | undefined {
+    return (typography[rule] as Rules[R] | undefined) ?? defaults?.[rule];
+  }
+
+  /** Sets a rule for the variant. */
+  function set<R extends Rule>(rule: R, next: Rules[R]) {
+    if (!variant) return;
+    variant.typography = { ...(variant.typography ?? {}), [rule]: next };
+  }
+
+  /** Lets a rule follow the language again. */
+  function reset(rule: Rule) {
+    if (!variant?.typography) return;
+    const { [rule]: _dropped, ...rest } = variant.typography;
+    variant.typography = rest;
+  }
+
+  const choices = (pairs: [string, MessageKey, MessageKey?][]): SelectOption[] =>
+    pairs.map(([option, label, hint]) => ({ value: option, label: t(label), hint: hint ? t(hint) : undefined }));
+
+  const SPACE = $derived(
+    choices([
+      ["thin", "typography.spaceThin", "typography.spaceThinHint"],
+      ["nbsp", "typography.spaceNbsp", "typography.spaceNbspHint"],
+      ["none", "typography.spaceNone"],
+      ["keep", "typography.keep"],
+    ]),
+  );
+  const QUOTES = $derived(
+    choices([
+      ["french", "typography.quotesFrench", "typography.quotesFrenchHint"],
+      ["english", "typography.quotesEnglish", "typography.quotesEnglishHint"],
+      ["german", "typography.quotesGerman", "typography.quotesGermanHint"],
+      ["keep", "typography.keepQuotes"],
+    ]),
+  );
+  const DASH = $derived(
+    choices([
+      ["semicolon", "typography.dashSemicolon"],
+      ["comma", "typography.dashComma"],
+      ["colon", "typography.dashColon"],
+      ["en_dash", "typography.dashEnDash", "typography.dashEnDashHint"],
+      ["parentheses", "typography.dashParentheses"],
+    ]),
+  );
+  const NUMBERS = $derived(
+    choices([
+      ["french", "typography.numbersFrench", "typography.numbersFrenchHint"],
+      ["german", "typography.numbersGerman", "typography.numbersGermanHint"],
+      ["english", "typography.numbersEnglish", "typography.numbersEnglishHint"],
+      ["plain", "typography.numbersPlain", "typography.numbersPlainHint"],
+      ["keep", "typography.keep"],
+    ]),
+  );
+  const DATES = $derived<SelectOption[]>([
+    ...[...new Set([...DATE_FORMATS, ...(value("dates") && value("dates") !== "keep" ? [value("dates") ?? ""] : [])])].map(
+      (format) => ({ value: format, label: dateExamples[format] ?? format, hint: fromLdml(format) }),
+    ),
+    { value: "keep", label: t("typography.keep") },
+  ]);
+</script>
+
+<div class="head">
+  <h3>{t("editor.typography")} <span class="hint">{t("typography.intro")}</span></h3>
+  {#if editor.languages.length > 0}<VariantSwitch {editor} {attempt} />{/if}
+</div>
+
+{#if !variant}
+  <p class="hint">{t("editor.templateFirst")}</p>
+{:else}
+  <p class="sample" aria-live="polite">{sample}</p>
+
+  <div class="rules">
+    {#snippet origin(rule: Rule)}
+      {#if typography[rule] === undefined}
+        <span class="default">{t("typography.languageDefault")}</span>
+      {:else}
+        <button type="button" class="reset" onclick={() => reset(rule)}>{t("typography.reset")}</button>
+      {/if}
+    {/snippet}
+
+    <div class="rule">
+      <div class="about">
+        <span class="title">{t("typography.space")}</span>
+        <span class="hint">{t("typography.spaceHint")}</span>
+        {@render origin("space_before")}
+      </div>
+      <div class="control">
+        <Select options={SPACE} value={value("space_before") ?? ""} onchange={(next) => set("space_before", next as api.SpaceBefore)} />
+      </div>
+    </div>
+
+    <div class="rule">
+      <div class="about">
+        <span class="title">{t("typography.quotes")}</span>
+        <span class="hint">{t("typography.quotesHint")}</span>
+        {@render origin("quotes")}
+      </div>
+      <div class="control">
+        <Select options={QUOTES} value={value("quotes") ?? ""} onchange={(next) => set("quotes", next as api.Quotes)} />
+      </div>
+    </div>
+
+    <div class="rule">
+      <Switch
+        checked={value("apostrophe") ?? false}
+        onchange={(on) => set("apostrophe", on)}
+        hint={t("typography.apostropheHint")}
+      >
+        {t("typography.apostrophe")}
+      </Switch>
+      {@render origin("apostrophe")}
+    </div>
+
+    <div class="rule">
+      <Switch checked={value("ellipsis") ?? false} onchange={(on) => set("ellipsis", on)} hint={t("typography.ellipsisHint")}>
+        {t("typography.ellipsis")}
+      </Switch>
+      {@render origin("ellipsis")}
+    </div>
+
+    <div class="rule">
+      <div class="about">
+        <span class="title">{t("typography.dash")}</span>
+        <span class="hint">{t("typography.dashHint")}</span>
+        {@render origin("em_dash")}
+      </div>
+      <div class="control">
+        <Switch
+          checked={value("em_dash") !== "keep"}
+          onchange={(on) => set("em_dash", on ? "semicolon" : "keep")}
+        >
+          <span class="sr-only">{t("typography.dash")}</span>
+        </Switch>
+        <Select
+          options={DASH}
+          value={value("em_dash") === "keep" ? "" : (value("em_dash") ?? "")}
+          disabled={value("em_dash") === "keep"}
+          onchange={(next) => set("em_dash", next as api.EmDash)}
+        />
+      </div>
+    </div>
+
+    <div class="rule">
+      <div class="about">
+        <span class="title">{t("typography.dates")}</span>
+        <span class="hint">{t("typography.datesHint")}</span>
+        {@render origin("dates")}
+      </div>
+      <div class="control">
+        <Select options={DATES} value={value("dates") ?? ""} onchange={(next) => set("dates", next)} />
+      </div>
+    </div>
+
+    <div class="rule">
+      <div class="about">
+        <span class="title">{t("typography.numbers")}</span>
+        <span class="hint">{t("typography.numbersHint")}</span>
+        {@render origin("numbers")}
+      </div>
+      <div class="control">
+        <Select options={NUMBERS} value={value("numbers") ?? ""} onchange={(next) => set("numbers", next as api.Numbers)} />
+      </div>
+    </div>
+
+    <div class="rule">
+      <Switch
+        checked={value("hyphenation") ?? false}
+        onchange={(on) => set("hyphenation", on)}
+        hint={t("typography.hyphenationHint")}
+      >
+        {t("typography.hyphenation")}
+      </Switch>
+      {@render origin("hyphenation")}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+  }
+
+  .hint {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  h3 .hint {
+    margin-left: 8px;
+  }
+
+  .sample {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--fld-edge);
+    border-radius: var(--radius);
+    background: var(--fill);
+    color: var(--head);
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 14px;
+  }
+
+  .rules {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
+  }
+
+  .rule {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .rule > :global(.switch),
+  .rule > :global(label) {
+    flex: 1;
+  }
+
+  .about {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .title {
+    color: var(--head);
+    font-size: 13.5px;
+  }
+
+  .control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 150px;
+  }
+
+  .default {
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .reset {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+
+  @container app (max-width: 1099.98px) {
+    .rules {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

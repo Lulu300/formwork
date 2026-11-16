@@ -1,0 +1,107 @@
+<!-- A profile in the list (04-01): its cover, name, organization · kind and languages. On
+     hover or keyboard focus the cover shows "Preview", "Edit" and "Export…". -->
+<script lang="ts">
+  import type * as api from "$lib/api";
+  import { t } from "$lib/i18n/current.svelte";
+  import { renderOf } from "$lib/profiles.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import LangPills from "$lib/ui/LangPills.svelte";
+  import ProfileCover from "./ProfileCover.svelte";
+
+  interface Props {
+    profile: api.ProfileFamily;
+    onpreview: () => void;
+    onedit: () => void;
+    onexport: () => void;
+  }
+
+  let { profile, onpreview, onedit, onexport }: Props = $props();
+
+  const languages = $derived(Object.keys(profile.variants));
+  const rendering = $derived(languages.filter((lang) => renderOf(profile.id, lang)?.status === "running"));
+  const details = $derived([profile.organization, profile.kind].filter(Boolean).join(" · "));
+</script>
+
+<article class="card" aria-label={profile.name}>
+  <div class="cover">
+    <ProfileCover id={profile.id} lang={profile.default_lang} name={profile.name} />
+    <div class="actions">
+      <button type="button" onclick={onpreview}><Icon name="eye" size={14} />{t("profiles.preview")}</button>
+      <button type="button" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</button>
+      <button type="button" onclick={onexport}><Icon name="export" size={14} />{t("profiles.export")}</button>
+    </div>
+  </div>
+  <h3 class="name" title={profile.name}>{profile.name}</h3>
+  {#if details}<p class="details">{details}</p>{/if}
+  <LangPills {languages} marked={rendering} label={t("profiles.languages")} />
+</article>
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    max-width: var(--list-card);
+  }
+
+  .cover {
+    position: relative;
+    margin-bottom: 8px;
+  }
+
+  .actions {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    padding: 10px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--ink) 18%, transparent);
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  .cover:hover .actions,
+  .cover:focus-within .actions {
+    opacity: 1;
+  }
+
+  .actions button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    width: min(100%, 112px);
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    color: var(--head);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+
+  .actions button:hover {
+    background: var(--menu-hover);
+  }
+
+  .name {
+    margin: 0;
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .details {
+    margin: 0 0 3px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+</style>

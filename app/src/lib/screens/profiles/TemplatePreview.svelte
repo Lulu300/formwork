@@ -1,0 +1,221 @@
+<!-- The template preview column of the editor: the language pills, the page shown, the
+     page thumbnails and "Open in Word". A language whose preview is being made has a dot. -->
+<script lang="ts">
+  import * as api from "$lib/api";
+  import { t } from "$lib/i18n/current.svelte";
+  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf } from "$lib/profiles.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
+  import LangPills from "$lib/ui/LangPills.svelte";
+  import PreviewPage from "$lib/ui/PreviewPage.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
+  import type { ProfileEditor } from "./profile-editor.svelte";
+
+  interface Props {
+    editor: ProfileEditor;
+    attempt: (action: () => Promise<unknown>) => Promise<void>;
+  }
+
+  let { editor, attempt }: Props = $props();
+
+  let page = $state(0);
+
+  const id = $derived(editor.id);
+  const lang = $derived(editor.lang);
+  const preview = $derived(id === null ? null : previewOf(id, lang));
+  const render = $derived(id === null ? undefined : renderOf(id, lang));
+  const marked = $derived(
+    id === null ? [] : editor.languages.filter((code) => renderOf(id, code)?.status === "running"),
+  );
+
+  $effect(() => {
+    if (id !== null && lang) void loadPreview(id, lang);
+  });
+
+  $effect(() => {
+    void lang;
+    page = 0;
+  });
+
+  /** Opens the template of the shown language in Word: a copy for an installed profile. */
+  const openInWord = () =>
+    attempt(async () => {
+      const file = id === null ? editor.template?.file : await api.templateCopy(id, lang);
+      if (file) await api.openPath(file);
+    });
+</script>
+
+<aside class="column" aria-label={t("preview.heading")}>
+  <h3>{t("preview.heading")}</h3>
+  {#if editor.languages.length > 0}
+    <div class="langs">
+      <LangPills
+        languages={editor.languages}
+        selected={lang}
+        onselect={(code) => (editor.lang = code)}
+        {marked}
+        label={t("profiles.languages")}
+      />
+    </div>
+  {/if}
+
+  {#if render?.status === "running"}
+    <div class="state">
+      <Spinner label={t("preview.making")} size="large" />
+      <strong>{t("preview.making")}</strong>
+      <p>{t("preview.makingHint")}</p>
+    </div>
+  {:else if preview?.files.length}
+    <div class="page">
+      <PreviewPage src={imageUrl(preview.files[page])} alt={t("preview.pageAlt", { name: editor.family.name, page: page + 1 })} />
+    </div>
+    <div class="pager">
+      <IconButton icon="chevron-left" label={t("preview.previous")} size="small" disabled={page === 0} onclick={() => (page -= 1)} />
+      <span>{t("preview.page", { page: page + 1, pages: preview.pages })}</span>
+      <IconButton
+        icon="chevron-right"
+        label={t("preview.next")}
+        size="small"
+        disabled={page >= preview.files.length - 1}
+        onclick={() => (page += 1)}
+      />
+    </div>
+    <div class="thumbs">
+      {#each preview.files as file, index (file)}
+        <button
+          type="button"
+          class="thumb"
+          aria-current={index === page ? "true" : undefined}
+          aria-label={t("preview.goTo", { page: index + 1 })}
+          onclick={() => (page = index)}
+        >
+          <img src={imageUrl(file)} alt="" draggable="false" />
+        </button>
+      {/each}
+    </div>
+  {:else}
+    <div class="state empty">
+      <Icon name="file" size={26} />
+      {#if render?.status === "failed"}
+        <strong>{t("preview.failedShort")}</strong>
+        <Button size="small" onclick={() => id !== null && renderInBackground(id, lang)}>{t("preview.retry")}</Button>
+      {:else}
+        <strong>{t("preview.none")}</strong>
+        {#if id === null}
+          <p>{t("preview.noneNew")}</p>
+        {:else if preview === null}
+          <Button size="small" onclick={() => renderInBackground(id, lang)}>{t("preview.make")}</Button>
+        {/if}
+      {/if}
+    </div>
+  {/if}
+
+  {#if editor.variant}
+    <Button onclick={openInWord}>{t("editor.openInWord")}</Button>
+  {/if}
+</aside>
+
+<style>
+  .column {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    min-height: 0;
+    padding: 12px;
+    overflow: auto;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  h3 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .langs {
+    display: flex;
+    justify-content: center;
+  }
+
+  .page {
+    --preview-page: min(100%, calc((100dvh - 320px) / 1.414));
+    display: flex;
+    justify-content: center;
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .thumbs {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .thumb {
+    width: 36px;
+    aspect-ratio: 1 / 1.414;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 2px;
+    background: var(--paper);
+    box-shadow: 0 0 0 1px var(--paper-edge);
+    filter: var(--paper-filter);
+    cursor: pointer;
+  }
+
+  .thumb[aria-current="true"] {
+    box-shadow: 0 0 0 2px var(--jade);
+  }
+
+  .thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .state {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 180px;
+    padding: 14px;
+    text-align: center;
+  }
+
+  .state.empty {
+    border: 1.5px dashed var(--line-in);
+    border-radius: var(--radius);
+    color: var(--muted);
+  }
+
+  .state strong {
+    color: var(--head);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .state p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+</style>

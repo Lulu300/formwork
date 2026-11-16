@@ -115,7 +115,7 @@
         aria-labelledby="tab-profiles"
         hidden={nav.tab !== "profiles"}
       >
-        <ProfilesScreen />
+        <ProfilesScreen active={nav.tab === "profiles"} />
       </div>
       <div
         class="panel"

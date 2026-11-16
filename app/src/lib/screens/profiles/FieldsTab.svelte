@@ -1,0 +1,419 @@
+<!-- The Fields tab of the editor (05-02, 05-06 to 05-08): the fields of the chosen variant
+     with their label and key, place, format and state; one row opens to edit it. Below,
+     the fields the template suggests; "Add a field" opens a window (08-12). -->
+<script lang="ts">
+  import { tick } from "svelte";
+
+  import * as api from "$lib/api";
+  import type { MessageKey } from "$lib/i18n";
+  import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import {
+    type FieldRow,
+    type FieldState,
+    VERSION_FORMATS,
+    fromLdml,
+    newRow,
+    type TargetKind,
+    targetKind,
+    targetName,
+    toField,
+    uniqueKey,
+  } from "$lib/profiles";
+  import Badge from "$lib/ui/Badge.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon, { type IconName } from "$lib/ui/Icon.svelte";
+  import AddFieldDialog from "./AddFieldDialog.svelte";
+  import type { ProfileEditor } from "./profile-editor.svelte";
+  import FieldEditor from "./FieldEditor.svelte";
+  import VariantSwitch from "./VariantSwitch.svelte";
+
+  interface Props {
+    editor: ProfileEditor;
+    attempt: (action: () => Promise<unknown>) => Promise<void>;
+  }
+
+  let { editor, attempt }: Props = $props();
+
+  let places = $state<api.ProfilePlace[]>([]);
+  let suggestions = $state<Record<string, Record<string, api.ProfileField>>>({});
+  let opened = $state<number | null>(null);
+  let highlighted = $state<number | null>(null);
+  let adding = $state(false);
+  let examples = $state<Record<string, string>>({});
+  let list = $state<HTMLElement>();
+
+  const lang = $derived(editor.lang);
+  const rows = $derived(editor.rows[lang] ?? []);
+  const labels = $derived(Object.fromEntries(rows.map((row) => [row.key, label(row)])));
+  const suggested = $derived(
+    Object.entries(suggestions[lang] ?? {}).filter(
+      ([, field]) => !rows.some((row) => row.target === field.target),
+    ),
+  );
+  const KINDS: Record<TargetKind, { icon: IconName; label: MessageKey }> = {
+    cc: { icon: "control", label: "place.control" },
+    prop: { icon: "property", label: "place.property" },
+    text: { icon: "text", label: "place.text" },
+    choice: { icon: "checkbox", label: "place.choice" },
+  };
+  const STATES: Record<FieldState, { label: MessageKey; tone: "jade" | "neutral" }> = {
+    required: { label: "fields.required", tone: "jade" },
+    optional: { label: "fields.optional", tone: "neutral" },
+    disabled: { label: "fields.disabled", tone: "neutral" },
+  };
+
+  /** The name a field shows: its label, else the usual name of its key. */
+  function label(row: Pick<FieldRow, "key" | "label">): string {
+    return row.label.trim() || fieldLabel(row.key);
+  }
+
+  // The places of the variant's template, with the fields being edited that use them.
+  $effect(() => {
+    const from = editor.placesFrom;
+    const fields = Object.fromEntries(rows.map((row) => [row.key, toField(row)]));
+    const current = lang;
+    if (!from || !current) return;
+    const timer = setTimeout(() => {
+      const request =
+        "file" in from
+          ? api.templatePlaces(from.file, fields)
+          : api.profilePlaces(from.id, current, fields);
+      request.then((read) => (places = read)).catch(() => (places = []));
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  // The suggested fields of an installed profile; they change with its templates.
+  $effect(() => {
+    const id = editor.id;
+    void Object.values(editor.saved.variants).map((variant) => variant.template);
+    if (id === null) return;
+    api
+      .profileSuggestions(id)
+      .then((read) => (suggestions = read))
+      .catch(() => (suggestions = {}));
+  });
+
+  // The examples of the date formats in the list, written by the engine.
+  $effect(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const formats = [...new Set(rows.map((row) => row.format).filter((format) => format && !isVersion(format)))];
+    const current = lang;
+    void Promise.all(
+      formats.map(async (format) => [format, (await api.dateExample(today, format, current)).value]),
+    ).then((pairs) => (examples = Object.fromEntries(pairs)));
+  });
+
+  const isVersion = (format: string) => VERSION_FORMATS.some((version) => version.format === format);
+
+  /** What the place column says about a row: its kind, then its format. */
+  function placeLine(row: FieldRow): string {
+    const kind = targetKind(row.target);
+    const parts = kind ? [t(KINDS[kind].label)] : [];
+    if (row.format) {
+      const shown = isVersion(row.format)
+        ? VERSION_FORMATS.find((version) => version.format === row.format)?.first
+        : (examples[row.format] ?? fromLdml(row.format));
+      parts.push(t("fields.formatExample", { example: shown ?? row.format }));
+    }
+    return parts.join(" · ");
+  }
+
+  /** What a row writes at its place, as the list shows it. */
+  function placeText(row: Pick<FieldRow, "target" | "options">): string {
+    if (!row.target) return "—";
+    const kind = targetKind(row.target);
+    if (kind === "choice" && row.options.length > 0) return row.options.join(" · ");
+    return kind === "text" ? `« ${targetName(row.target)} »` : targetName(row.target);
+  }
+
+  /** Adds a row as optional, then scrolls to it, opens it and highlights it (08-12). */
+  async function addRow(row: FieldRow) {
+    editor.rows[lang] = [...rows, row];
+    opened = row.uid;
+    highlighted = row.uid;
+    await tick();
+    list?.querySelector(`[data-row="${row.uid}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => {
+      if (highlighted === row.uid) highlighted = null;
+    }, 1200);
+  }
+
+  function removeRow(uid: number) {
+    editor.rows[lang] = rows.filter((row) => row.uid !== uid);
+    opened = null;
+  }
+
+  const taken = (except?: number) => rows.filter((row) => row.uid !== except).map((row) => row.key);
+</script>
+
+<div class="head">
+  <div>
+    <h3>{t("fields.heading")}</h3>
+  </div>
+  {#if editor.languages.length > 0}
+    <div class="tools">
+      <VariantSwitch {editor} {attempt} />
+      <Button size="small" variant="outline" onclick={() => (adding = true)}>
+        <Icon name="plus" size={13} />{t("fields.add")}
+      </Button>
+    </div>
+  {/if}
+</div>
+<p class="hint">{t("fields.intro")}</p>
+
+{#if editor.languages.length === 0}
+  <p class="empty">{t("editor.templateFirst")}</p>
+{:else}
+  <div class="table" bind:this={list}>
+    <div class="row header" aria-hidden="true">
+      <span>{t("fields.columnField")}</span>
+      <span>{t("fields.columnPlace")}</span>
+      <span>{t("fields.columnState")}</span>
+    </div>
+    {#each rows as row (row.uid)}
+      {@const kind = targetKind(row.target)}
+      {@const open = opened === row.uid}
+      <div class="item" class:open class:highlighted={highlighted === row.uid} data-row={row.uid}>
+        <button
+          type="button"
+          class="row"
+          class:disabled={row.state === "disabled"}
+          aria-expanded={open}
+          onclick={() => (opened = open ? null : row.uid)}
+        >
+          <span class="name">
+            <span>{label(row)}</span>
+            <code>{row.key}</code>
+          </span>
+          <span class="place">
+            <span class="icon"><Icon name={kind ? KINDS[kind].icon : "warn"} size={14} /></span>
+            <span class="text">
+              <span>{placeText(row)}</span>
+              <small>{placeLine(row)}</small>
+            </span>
+          </span>
+          <span class="state">
+            <Badge tone={STATES[row.state].tone}>{t(STATES[row.state].label)}</Badge>
+            <span class="chevron" class:turned={open}><Icon name="chevron-right" size={14} /></span>
+          </span>
+        </button>
+        {#if open}
+          <FieldEditor {row} {places} taken={taken(row.uid)} {labels} {lang} onremove={() => removeRow(row.uid)} />
+        {/if}
+      </div>
+    {/each}
+  </div>
+
+  {#if suggested.length > 0}
+    <h3 class="suggested-heading">
+      {t("fields.suggested")} <span class="hint">{t("fields.suggestedHint")}</span>
+    </h3>
+    <div class="table">
+      {#each suggested as [key, field] (key)}
+        {@const kind = targetKind(field.target ?? "")}
+        {@const shown = { key, label: field.label ?? "", target: field.target ?? "", options: field.options ?? [] }}
+        <div class="row suggestion">
+          <span class="name">
+            <span>{label(shown)}</span>
+            <code>{key}</code>
+          </span>
+          <span class="place">
+            <span class="icon"><Icon name={kind ? KINDS[kind].icon : "warn"} size={14} /></span>
+            <span class="text">
+              <span>{placeText(shown)}</span>
+              <small>{kind ? t(KINDS[kind].label) : ""}</small>
+            </span>
+          </span>
+          <span class="state">
+            <Badge>{t("fields.suggestedBadge")}</Badge>
+            <Button size="small" onclick={() => addRow(newRow(uniqueKey(key, taken()), field))}>
+              <Icon name="plus" size={13} />{t("fields.use")}
+            </Button>
+          </span>
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/if}
+
+{#if adding}
+  <AddFieldDialog
+    {places}
+    taken={taken()}
+    {labels}
+    {lang}
+    profile={editor.family.name}
+    onadd={(field) => addRow(newRow(field.key, { label: field.label, target: field.target }))}
+    onclose={() => (adding = false)}
+  />
+{/if}
+
+<style>
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+  }
+
+  .hint,
+  .empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .table {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    background: none;
+    color: inherit;
+    text-align: left;
+  }
+
+  button.row {
+    cursor: pointer;
+  }
+
+  button.row:hover {
+    background: var(--hover);
+  }
+
+  .header {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .header span:last-child {
+    padding-right: 26px;
+  }
+
+  .item.open {
+    border-radius: var(--radius);
+    background: var(--fill);
+  }
+
+  .item.highlighted {
+    box-shadow: 0 0 0 2px var(--jade);
+    transition: box-shadow 0.3s;
+  }
+
+  .disabled {
+    opacity: 0.55;
+  }
+
+  .name,
+  .text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .name span,
+  .text span {
+    overflow: hidden;
+    color: var(--head);
+    font-size: 13.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .name code,
+  .text small {
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--line-in);
+    color: var(--muted);
+  }
+
+  .state {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .chevron {
+    display: inline-flex;
+    color: var(--muted);
+    transition: transform 0.12s;
+  }
+
+  .chevron.turned {
+    transform: rotate(90deg);
+  }
+
+  .suggested-heading {
+    margin-top: 10px;
+  }
+
+  .suggested-heading .hint {
+    margin-left: 8px;
+  }
+
+  .suggestion {
+    margin-top: 6px;
+    border: 1.5px dashed var(--line-in);
+    border-radius: var(--radius);
+  }
+
+  @container app (max-width: 1099.98px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .row .place {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .header span:nth-child(2) {
+      display: none;
+    }
+  }
+</style>
