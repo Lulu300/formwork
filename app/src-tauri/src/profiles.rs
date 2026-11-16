@@ -283,22 +283,6 @@ pub fn remove_profile(
     ui.value(formwork_ops::remove_profile(&store, &id))
 }
 
-/// Installs a `.formwork-profile` file. An installed profile with the same id is replaced
-/// only with `force`. The warnings name the previews left out (PRF-05).
-#[tauri::command(async)]
-pub fn import_profile(
-    ui: State<'_, UiLanguage>,
-    store: State<'_, ProfileStore>,
-    file: PathBuf,
-    force: Option<bool>,
-) -> Result<Output<ProfileFamily>, CommandError> {
-    ui.output(formwork_ops::import_profile(
-        &store,
-        &file,
-        force.unwrap_or(false),
-    ))
-}
-
 /// The profiles of a `.formwork-profiles` bundle or a `.formwork-profile` file, each new
 /// or already installed, with both modification dates.
 #[tauri::command(async)]

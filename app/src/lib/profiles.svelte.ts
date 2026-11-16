@@ -7,9 +7,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
-import { installOrAsk } from "./dialogs";
 import { t } from "./i18n/current.svelte";
-import { languageName } from "./profiles";
+import { languageName, PROFILE_EXTENSIONS } from "./profiles";
 import { appSettings } from "./settings.svelte";
 
 /** What the profile list holds. */
@@ -163,23 +162,41 @@ export async function renderMissingPreviews(id: string): Promise<void> {
 // Files and hooks shared with other screens
 
 /**
- * Asks for a `.formwork-profile` file and installs it, after the user confirms replacing an
- * installed profile with the same id, then renders its missing previews. `undefined` when
- * the user cancels; a failure rejects with the command error.
+ * Asks for a profile file, one profile or a bundle, and imports it through the import
+ * window (`importProfiles`). Resolves with the profiles installed: none when the user
+ * cancels.
  */
-export async function importProfileFile(): Promise<api.ProfileFamily | undefined> {
+export async function importProfileFile(): Promise<api.ProfileFamily[]> {
   const file = await open({
     multiple: false,
     directory: false,
-    filters: [{ name: t("profile.filter"), extensions: ["formwork-profile"] }],
+    filters: [{ name: t("profile.filter"), extensions: PROFILE_EXTENSIONS }],
   });
-  if (!file) return undefined;
-  const imported = await installOrAsk((force) => api.importProfile(file, force));
-  if (!imported) return undefined;
-  await reloadProfiles();
-  noteWarnings(imported.warnings);
-  await renderMissingPreviews(imported.value.id);
-  return imported.value;
+  return file ? importProfiles(file) : [];
+}
+
+/** The profile file whose import window is open, if any; the `ImportHost` shows it. */
+export const importing = $state<{ file: string | null }>({ file: null });
+let imported: ((ids: string[]) => void) | null = null;
+
+/**
+ * Opens the import window (08-06) for a `.formwork-profile` or `.formwork-profiles` file,
+ * where each profile is new or replaced, kept both or skipped. Resolves with the profiles
+ * installed once the window closes: none when the user cancels.
+ */
+export function importProfiles(file: string): Promise<api.ProfileFamily[]> {
+  imported?.([]);
+  importing.file = file;
+  return new Promise((resolve) => {
+    imported = (ids) => resolve(ids.flatMap((id) => findProfile(id) ?? []));
+  });
+}
+
+/** Closes the import window, which installed the profiles `ids`. */
+export function importClosed(ids: string[]): void {
+  importing.file = null;
+  imported?.(ids);
+  imported = null;
 }
 
 /**

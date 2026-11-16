@@ -424,10 +424,6 @@ export const templateCopy = (id: string, lang: string) =>
 /** Deletes an installed profile; removing `default` brings the built-in one back. */
 export const removeProfile = (id: string) => invoke<void>("remove_profile", { id });
 
-/** Installs a `.formwork-profile` file; an installed profile with the same id is replaced only with `force`. */
-export const importProfile = (file: string, force = false) =>
-  invoke<Output<ProfileFamily>>("import_profile", { file, force });
-
 /** The profiles of a `.formwork-profiles` bundle or a `.formwork-profile` file, new or installed. */
 export const readBundle = (file: string) => invoke<BundleEntry[]>("read_bundle", { file });
 

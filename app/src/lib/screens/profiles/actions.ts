@@ -1,7 +1,7 @@
 // Profile actions shared by the list, the preview window and the editor: export to a file
-// and choose files to import.
+// and tell profile files apart.
 
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { save } from "@tauri-apps/plugin-dialog";
 
 import * as api from "$lib/api";
 import { writeOrAsk } from "$lib/dialogs";
@@ -25,15 +25,6 @@ export async function exportProfileFile(profile: api.ProfileFamily): Promise<voi
   if (!written) return;
   noteWarnings(written.value.warnings);
   showToast({ message: t("profiles.exported", { name: profile.name }) });
-}
-
-/** Asks for a profile file to import, one profile or a bundle; `null` when the user cancels. */
-export async function chooseProfileFile(): Promise<string | null> {
-  return open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: t("profile.filter"), extensions: PROFILE_EXTENSIONS }],
-  });
 }
 
 /** Whether a dropped file is a profile file to import. */

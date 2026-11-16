@@ -615,31 +615,43 @@ fn an_imported_profile_is_listed_as_a_family() {
         package.to_bytes().expect("package"),
     );
 
+    let entries = app
+        .invoke("read_bundle", json!({ "file": file }))
+        .expect("read");
+    assert_eq!(
+        (&entries[0]["id"], &entries[0]["status"]),
+        (&json!("acme"), &json!("new"))
+    );
     let imported = app
-        .invoke("import_profile", json!({ "file": file }))
+        .invoke("import_profiles", json!({ "file": file, "choices": {} }))
         .expect("import");
-    assert_eq!(imported["value"]["id"], "acme");
-    assert_eq!(imported["value"]["name"], "ACME report");
+    assert_eq!(
+        (
+            &imported["value"][0]["outcome"],
+            &imported["value"][0]["installed_as"]
+        ),
+        (&json!("added"), &json!("acme"))
+    );
     assert_eq!(imported["warnings"], json!([]));
 
-    let listed = app.invoke("list_profiles", json!({})).expect("list");
-    let ids: Vec<_> = listed["value"]
+    let all = app.invoke("list_profiles", json!({})).expect("list");
+    let ids: Vec<_> = all["value"]
         .as_array()
         .expect("profiles")
         .iter()
         .map(|p| p["id"].as_str())
         .collect();
     assert_eq!(ids, [Some("acme"), Some(CORP), Some("default")]);
+    assert_eq!(listed(&app, "acme")["name"], "ACME report");
 
-    let error = app
-        .invoke("import_profile", json!({ "file": file }))
-        .expect_err("already installed");
-    assert_eq!(
-        (&error["kind"], &error["subject"]),
-        (&json!("profile_exists"), &json!("acme"))
-    );
-    app.invoke("import_profile", json!({ "file": file, "force": true }))
+    let choices = json!({ "acme": "replace" });
+    let replaced = app
+        .invoke(
+            "import_profiles",
+            json!({ "file": file, "choices": choices }),
+        )
         .expect("replaced");
+    assert_eq!(replaced["value"][0]["outcome"], "replaced");
 }
 
 #[test]

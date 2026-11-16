@@ -19,7 +19,8 @@
   interface Props {
     /** The `.formwork-profile` or `.formwork-profiles` file. */
     file: string;
-    onclose: () => void;
+    /** Runs when the window closes, with the ids the profiles were installed under. */
+    onclose: (installed: string[]) => void;
   }
 
   let { file, onclose }: Props = $props();
@@ -28,6 +29,8 @@
   let entries = $state<api.BundleEntry[]>([]);
   let picked = $state<Record<string, api.ImportChoice>>({});
   let error = $state<string | null>(null);
+  /** The ids the import installed. */
+  let installed: string[] = [];
   let busy = $state(true);
 
   const choices = $derived(importChoices(entries, picked));
@@ -63,7 +66,7 @@
       const done = await api.importProfiles(file, choices);
       await reloadProfiles();
       noteWarnings(done.warnings);
-      const installed = done.value.flatMap((profile) => profile.installed_as ?? []);
+      installed = done.value.flatMap((profile) => profile.installed_as ?? []);
       for (const id of installed) await renderMissingPreviews(id);
       showToast({ message: plural(installed.length, "import.doneOne", "import.doneOther") });
       open = false;
@@ -83,7 +86,7 @@
     profiles: plural(entries.length, "profiles.countOne", "profiles.countOther"),
   })}
   width="wide"
-  {onclose}
+  onclose={() => onclose(installed)}
 >
   <ul class="entries">
     {#each entries as entry (entry.id)}

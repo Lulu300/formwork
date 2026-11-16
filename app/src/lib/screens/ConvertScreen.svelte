@@ -220,7 +220,7 @@
 
   async function importProfile() {
     error = null;
-    const imported = await attempt(importProfileFile);
+    const [imported] = (await attempt(importProfileFile)) ?? [];
     if (!imported) return;
     if (input) await selectProfile(imported.id);
     profileNote = { key: "profile.imported", params: { name: imported.name } };

@@ -5,15 +5,14 @@
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { filterProfiles, type GroupBy, groupProfiles, languageCounts, languageName } from "$lib/profiles";
-  import { profileList } from "$lib/profiles.svelte";
+  import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import { chooseProfileFile, exportProfileFile, isProfileFile } from "./actions";
+  import { exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
-  import ImportDialog from "./ImportDialog.svelte";
   import PreviewWindow from "./PreviewWindow.svelte";
   import ProfileCard from "./ProfileCard.svelte";
   import { plural } from "./shared";
@@ -24,7 +23,6 @@
   /** Groups folded by the user, by name. */
   let folded = $state<Record<string, boolean>>({});
   let previewing = $state<api.ProfileFamily | null>(null);
-  let importing = $state<string | null>(null);
   let error = $state<string | null>(null);
 
   const profiles = $derived(profileList.profiles);
@@ -42,7 +40,7 @@
   $effect(() =>
     takeDrops((paths) => {
       const file = paths.find(isProfileFile);
-      if (file) importing = file;
+      if (file) void importProfiles(file);
       else error = t("profiles.dropProfile");
     }),
   );
@@ -83,12 +81,7 @@
         </p>
       </div>
       <div class="buttons">
-        <Button
-          onclick={() =>
-            attempt(async () => {
-              importing = await chooseProfileFile();
-            })}
-        >
+        <Button onclick={() => attempt(async () => void (await importProfileFile()))}>
           {t("profiles.import")}
         </Button>
         <Button variant="primary" onclick={() => nav.push({ name: "profile", id: null }, "profiles")}>
@@ -169,9 +162,6 @@
   />
 {/if}
 
-{#if importing}
-  <ImportDialog file={importing} onclose={() => (importing = null)} />
-{/if}
 
 <style>
   .card {
