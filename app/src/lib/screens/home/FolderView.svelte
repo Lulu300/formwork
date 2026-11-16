@@ -5,7 +5,7 @@
      gets the focus. -->
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import * as api from "$lib/api";
   import { fileName, inputFormat, openFile } from "$lib/convert";
@@ -28,18 +28,19 @@
 
   let { folder }: Props = $props();
 
-  const tree = $derived(new FolderTree(folder.path, api.listFolder));
+  // One tree per folder: the home page shows each folder in its own view (`{#key}`), and
+  // a reloaded pinned folder (same path, new object) keeps its tree and what is open.
+  const tree = new FolderTree(
+    untrack(() => folder.path),
+    api.listFolder,
+  );
   let selected = $state<string | null>(null);
   let focused = $state<string | null>(null);
   let lines = $state<Record<string, HTMLElement>>({});
 
-  $effect(() => {
-    selected = null;
-    focused = null;
-    void tree.refresh();
-  });
-
+  // The home page shows each folder in its own view (`{#key}`), so it is read once here.
   onMount(() => {
+    void tree.refresh();
     const unlisten = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
       if (focus) void tree.refresh();
     });
@@ -75,7 +76,7 @@
   }
 
   function status(item: api.FolderItem): string {
-    const text = statusText(item.conversion, language());
+    const text = statusText(item.conversion, language(), item.source);
     return t(text.key, text.params);
   }
 
@@ -162,7 +163,7 @@
   {:else}
     <div class="line columns" aria-hidden="true">
       <span>{t("home.name")}</span>
-      <span class="modified">{t("home.modifiedColumn")}</span>
+      <span class="when">{t("home.modifiedColumn")}</span>
       <span>{t("home.lastConversion")}</span>
     </div>
     <ul class="tree" role="tree" aria-label={t("home.folderContent", { name: folderName(folder.path) })}>
@@ -210,7 +211,7 @@
               {/if}
               {#if tree.loading.has(item.path)}<Spinner label={t("tree.loading")} />{/if}
             </span>
-            <span class="modified">{item.modified ? shortWhen(item.modified, Date.now(), language()) : ""}</span>
+            <span class="when modified">{item.modified ? shortWhen(item.modified, Date.now(), language()) : ""}</span>
             {#if item.folder}
               <span class="note">
                 {#if open && listing && listing.access !== "available"}
@@ -242,6 +243,7 @@
   }
 
   .title {
+    flex: 1 1 0;
     min-width: 0;
   }
 
@@ -454,7 +456,7 @@
       grid-template-columns: minmax(0, 1fr) 176px 86px;
     }
 
-    .modified,
+    .when,
     .meta {
       display: none;
     }

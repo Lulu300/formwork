@@ -489,6 +489,7 @@
   "home.modified": "Modified since the conversion",
   "home.missing": "Not found",
   "home.never": "Never converted",
+  "home.writtenFrom": "Written from {name}",
   "home.reconvert": "Convert again",
   "home.reconvertFile": "Convert {name} again",
   "home.convertFile": "Convert {name}",

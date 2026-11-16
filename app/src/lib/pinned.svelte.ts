@@ -7,6 +7,7 @@ import { fileName } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { profileList, profileUsers } from "./profiles.svelte";
 import { folderProfile, withPinned } from "./screens/home/home";
+import { showFailure } from "./screens/settings/save.svelte";
 import { showToast } from "./ui/toasts.svelte";
 
 /** The pinned folders in column order, and the state of each by path. */
@@ -43,13 +44,13 @@ export function pinFolder(folder: api.PinnedFolder): Promise<void> {
 
 /** Removes a folder from the column, with "Undo" in a message. */
 export async function unpinFolder(path: string): Promise<void> {
-  const before = pinned.folders;
+  const before = $state.snapshot(pinned.folders);
   await save(before.filter((folder) => folder.path !== path));
   showToast({
     message: t("home.unpinned", { name: folderName(path) }),
     action: {
       label: t("home.undo"),
-      run: () => void save(before).catch(() => undefined),
+      run: () => void save(before).catch(showFailure),
     },
   });
 }

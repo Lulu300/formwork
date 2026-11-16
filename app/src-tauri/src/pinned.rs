@@ -2,6 +2,7 @@
 //! listings of the home page and the state of each file against the history. Only the app
 //! reads them.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -25,6 +26,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(4);
 /// A folder pinned to the home page, with its own profile and output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedFolder {
+    /// The folder.
     pub path: PathBuf,
     /// The profile its files take when they name none; `None` for the default profile.
     #[serde(default)]
@@ -37,6 +39,7 @@ pub struct PinnedFolder {
 /// The profile of a pinned folder, and the language of its variant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderProfile {
+    /// The profile id.
     pub id: String,
     /// `None`: the document's language, else the profile's default.
     #[serde(default)]
@@ -53,13 +56,17 @@ pub enum FolderOutput {
     /// The output folder of the settings.
     General,
     /// Another folder.
-    Folder { path: PathBuf },
+    Folder {
+        /// The folder the files go to.
+        path: PathBuf,
+    },
 }
 
 /// Whether a folder can be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
+    /// It can be read.
     Available,
     /// Missing, or too slow to answer, e.g. an unplugged disk or a NAS that is not connected.
     Unreachable,
@@ -70,7 +77,9 @@ pub enum Access {
 /// A pinned folder as the folder column shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FolderState {
+    /// The pinned folder.
     pub path: PathBuf,
+    /// Whether it can be read.
     pub access: Access,
     /// The `.md` and `.docx` files at its top level.
     pub files: usize,
@@ -81,20 +90,27 @@ pub struct FolderState {
 /// One level of a pinned folder: its subfolders, then its files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Listing {
+    /// Whether the folder could be read; `items` is empty when not.
     pub access: Access,
+    /// Its subfolders, then its files.
     pub items: Vec<Item>,
 }
 
 /// A subfolder or a `.md` or `.docx` file of a listing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Item {
+    /// The file or folder name.
     pub name: String,
+    /// Its full path.
     pub path: PathBuf,
+    /// It is a folder.
     pub folder: bool,
     /// When the file was last modified, in milliseconds since the Unix epoch.
     pub modified: Option<u64>,
     /// The last conversion of the file in the history; `None` if never converted here.
     pub conversion: Option<Recent>,
+    /// The file whose last conversion wrote this one, e.g. the Markdown of a DOCX.
+    pub source: Option<PathBuf>,
 }
 
 /// The pinned folders file of the Formwork folder `home`.
@@ -196,10 +212,23 @@ pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listin
         }
     };
     let last = history::last_conversions(entries);
+    // The file each written file comes from, so an output does not look never converted.
+    let sources: BTreeMap<&Path, &Path> = last
+        .values()
+        .flat_map(|conversion| {
+            [Some(&conversion.output), conversion.pdf.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|written| (written.as_path(), conversion.input.as_path()))
+        })
+        .collect();
     let mut items: Vec<Item> = found
         .into_iter()
         .map(|entry| Item {
             conversion: last.get(&entry.path).cloned().map(Recent::from),
+            source: sources
+                .get(entry.path.as_path())
+                .map(|input| input.to_path_buf()),
             name: entry.name,
             path: entry.path,
             folder: entry.folder,

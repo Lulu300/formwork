@@ -1411,7 +1411,11 @@ fn only_pinned_folders_are_listed_with_the_status_of_their_files() {
     // The DOCX written next to the input is a Word file of the folder too.
     assert_eq!(names, ["2026", "Spec-V1.2.docx", "spec.md"]);
     assert_eq!(items[2]["conversion"]["status"], "up_to_date");
-    assert!(items[1]["conversion"].is_null(), "never converted");
+    assert!(
+        items[1]["conversion"].is_null(),
+        "an output is not converted itself"
+    );
+    assert_eq!(items[1]["source"], json!(input), "but comes from the input");
 
     fs::write(&input, format!("{SPEC}\nMore.\n")).expect("edit");
     let states = app.invoke("pinned_states", json!({})).expect("states");

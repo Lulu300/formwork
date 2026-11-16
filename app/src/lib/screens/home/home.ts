@@ -3,7 +3,7 @@
 // file and its profile, and the choices of the pin dialog.
 
 import type * as api from "$lib/api";
-import { type Format, inputFormat } from "$lib/convert";
+import { type Format, fileName, inputFormat } from "$lib/convert";
 import type { MessageKey } from "$lib/i18n";
 
 /** A UI string by key, with its values, so it follows the UI language. */
@@ -27,8 +27,16 @@ export function formatList(formats: Format[], language: string): string {
   );
 }
 
-/** How a file stands, as the lists show it: "Word and PDF up to date", "Modified…", "Not found" or "Never converted". */
-export function statusText(conversion: Pick<api.Conversion, "status" | "formats"> | null, language: string): Text {
+/**
+ * How a file stands, as the lists show it: "Word and PDF up to date", "Modified…", "Not
+ * found", "Written from …" for a file a conversion wrote (`source`), or "Never converted".
+ */
+export function statusText(
+  conversion: Pick<api.Conversion, "status" | "formats"> | null,
+  language: string,
+  source: string | null = null,
+): Text {
+  if (!conversion && source) return { key: "home.writtenFrom", params: { name: fileName(source) } };
   if (!conversion) return { key: "home.never" };
   if (conversion.status === "modified") return { key: "home.modified" };
   if (conversion.status === "missing") return { key: "home.missing" };

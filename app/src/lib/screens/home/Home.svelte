@@ -7,7 +7,7 @@
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import * as api from "$lib/api";
   import { INPUT_EXTENSIONS, fileName, inputFormat, openFile } from "$lib/convert";
@@ -15,6 +15,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { pinned, profileOf, reloadPinned, reloadStates } from "$lib/pinned.svelte";
+  import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DropZone from "$lib/ui/DropZone.svelte";
@@ -48,18 +49,19 @@
     column ? pinned.folders.find((pinnedFolder) => pinnedFolder.path === homeView.place) : undefined,
   );
 
-  function failed(failure: unknown) {
-    showToast({ message: t("error.prefix", { message: api.commandError(failure).message }), tone: "error" });
+  function refresh() {
+    void reloadHistory().catch(showFailure);
+    void reloadPinned().catch(showFailure);
   }
 
-  function refresh() {
-    void reloadHistory().catch(failed);
-    void reloadPinned().catch(failed);
-  }
+  // The lists are read again on each place chosen in the column, as on window focus.
+  $effect(() => {
+    void homeView.place;
+    untrack(refresh);
+  });
 
   onMount(() => {
     homeView.shown = true;
-    refresh();
     const stopFocus = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
       if (focus) refresh();
     });
@@ -156,7 +158,7 @@
         {/key}
       {:else}
         <div class="recent">
-          <RecentList onopen={openRecent} onconverted={() => void reloadStates().catch(failed)} />
+          <RecentList onopen={openRecent} onconverted={() => void reloadStates().catch(showFailure)} />
         </div>
       {/if}
     </div>
@@ -177,7 +179,7 @@
   .home {
     display: grid;
     grid-template-columns: var(--folder-col) minmax(0, 1fr);
-    min-height: 100%;
+    height: 100%;
   }
 
   .home.right {
@@ -199,6 +201,7 @@
 
   .stage {
     min-width: 0;
+    overflow: auto;
     padding: calc(var(--page-py) * var(--short)) var(--page-px);
   }
 

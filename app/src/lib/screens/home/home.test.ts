@@ -63,6 +63,7 @@ describe("status", () => {
     expect(statusText(conversion("/a.md", { status: "modified" }), "fr")).toEqual({ key: "home.modified" });
     expect(statusText(conversion("/a.md", { status: "missing" }), "fr")).toEqual({ key: "home.missing" });
     expect(statusText(null, "fr")).toEqual({ key: "home.never" });
+    expect(statusText(null, "fr", "/w/a.md")).toEqual({ key: "home.writtenFrom", params: { name: "a.md" } });
     expect(statusTone(conversion("/a.md"))).toBe("ok");
     expect(statusTone(conversion("/a.md", { status: "modified" }))).toBe("changed");
     expect(statusTone(null)).toBe("none");
@@ -161,6 +162,7 @@ describe("folder tree", () => {
     folder: false,
     modified: 1,
     conversion: null,
+    source: null,
   });
   const folder = (path: string): api.FolderItem => ({ ...file(path), folder: true });
 

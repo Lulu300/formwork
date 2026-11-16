@@ -44,7 +44,6 @@
   const result = $derived(pinnedFrom(path, choices));
   const defaultId = $derived(appSettings.settings.default_profile ?? "default");
   const chosen = $derived(choices.profileId ? findProfile(choices.profileId) : undefined);
-  const uiLanguage = () => document.documentElement.lang || "en";
 
   function pickProfile(profileId: string) {
     choices.profileId = profileId;
@@ -132,7 +131,7 @@
                 { value: "", label: t("home.documentLanguage") },
                 ...Object.keys(chosen.variants).map((lang) => ({
                   value: lang,
-                  label: `${lang.toUpperCase()} · ${languageName(lang, uiLanguage())}`,
+                  label: `${lang.toUpperCase()} · ${languageName(lang)}`,
                 })),
               ]}
               value={choices.lang ?? ""}

@@ -7,12 +7,12 @@
   import { history, reconvert } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { findProfile } from "$lib/profiles.svelte";
+  import { showFailure } from "$lib/screens/settings/save.svelte";
   import { RECENT_COUNTS } from "$lib/screens/settings/sections";
   import { changeSettings, appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
   import FormatTag from "./FormatTag.svelte";
   import { FORMAT_NAMES, openTargets, profileTitle, shortWhen, shownRecents, statusText, statusTone } from "./home";
 
@@ -47,7 +47,7 @@
     try {
       await api.openPath(path);
     } catch (failure) {
-      showToast({ message: t("error.prefix", { message: api.commandError(failure).message }), tone: "error" });
+      showFailure(failure);
     }
   }
 
@@ -59,7 +59,7 @@
     try {
       await changeSettings({ recent_count: Number(value) });
     } catch (failure) {
-      showToast({ message: t("error.prefix", { message: api.commandError(failure).message }), tone: "error" });
+      showFailure(failure);
     }
   }
 </script>

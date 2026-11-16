@@ -6,6 +6,7 @@ import * as api from "./api";
 import { fileName } from "./convert";
 import { writeOrAsk } from "./dialogs";
 import { t } from "./i18n/current.svelte";
+import { showFailure } from "./screens/settings/save.svelte";
 import { appSettings } from "./settings.svelte";
 import { showToast } from "./ui/toasts.svelte";
 
@@ -75,11 +76,11 @@ export async function reconvert(conversion: api.Conversion): Promise<api.Convert
     const output = written.value.value.output;
     showToast({
       message: t("home.converted", { name: fileName(conversion.input) }),
-      action: { label: t("home.open"), run: () => void api.openPath(output).catch(() => undefined) },
+      action: { label: t("home.open"), run: () => void api.openPath(output).catch(showFailure) },
     });
     return written.value.value;
   } catch (failure) {
-    showToast({ message: t("error.prefix", { message: api.commandError(failure).message }), tone: "error" });
+    showFailure(failure);
     return null;
   } finally {
     await reloadHistory().catch(() => undefined);

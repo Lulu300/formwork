@@ -597,6 +597,8 @@ export interface FolderItem {
   modified: number | null;
   /** The last conversion in the history; `null` if never converted in the app. */
   conversion: Conversion | null;
+  /** The file whose last conversion wrote this one, e.g. the Markdown of a DOCX. */
+  source: string | null;
 }
 
 /** One level of a pinned folder (`pinned::Listing`). */

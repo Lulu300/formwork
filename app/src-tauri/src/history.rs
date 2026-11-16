@@ -51,6 +51,7 @@ pub struct Entry {
 /// What tells whether a file changed: its size and modification time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileState {
+    /// Size in bytes.
     pub size: u64,
     /// Nanoseconds since the Unix epoch.
     pub modified: u64,
@@ -104,8 +105,10 @@ impl Entry {
 /// The last conversion of a file as the window shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Recent {
+    /// The conversion.
     #[serde(flatten)]
     pub entry: Entry,
+    /// Where its input stands now.
     pub status: Status,
     /// The files written that still exist.
     pub existing: Vec<PathBuf>,
@@ -131,7 +134,9 @@ impl From<Entry> for Recent {
 /// How many conversions used a profile, for the "most used" profiles.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProfileUse {
+    /// The profile id.
     pub profile: String,
+    /// How many conversions used it.
     pub count: usize,
 }
 

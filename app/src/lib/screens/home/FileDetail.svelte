@@ -10,10 +10,10 @@
   import { findProfile } from "$lib/profiles.svelte";
   import { languageName } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
+  import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
-  import { showToast } from "$lib/ui/toasts.svelte";
   import FormatTag from "./FormatTag.svelte";
   import { FORMAT_NAMES, dayAndTime, openTargets, profileTitle } from "./home";
 
@@ -72,7 +72,7 @@
     try {
       await api.openPath(path);
     } catch (failure) {
-      showToast({ message: t("error.prefix", { message: api.commandError(failure).message }), tone: "error" });
+      showFailure(failure);
     }
   }
 
@@ -111,7 +111,7 @@
     <p class="caption">{t("home.profile")}</p>
     <p class="name">{profileTitle(family, profileId)}</p>
     {#if lang}
-      <p class="lang"><span class="code mono">{lang.toUpperCase()}</span>{languageName(lang, document.documentElement.lang || "en")}</p>
+      <p class="lang"><span class="code mono">{lang.toUpperCase()}</span>{languageName(lang)}</p>
     {/if}
     <p class="last">{lastConversion()}</p>
   </div>
