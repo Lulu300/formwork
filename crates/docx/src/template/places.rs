@@ -456,16 +456,33 @@ impl<'a> Parsed<'a> {
     }
 
     /// The label `inspect` gives `text` at byte `at` of a kept paragraph: the cell above
-    /// when the text fills its cell, else the line before it or the cell on its left.
+    /// when the text fills its cell, else the line before it or the cell on its left. In
+    /// the header row of the version table, its own cell ([`Parsed::header_label`]).
     fn label_at(&self, part: usize, index: usize, at: usize, text: &str) -> String {
         let (xml, root) = (&self.parts[part].xml, &self.roots[part]);
         let paragraphs = &self.kept[part];
-        label_above(root, xml, &paragraphs[index], text)
+        self.header_label(part, paragraphs[index].element.span.start)
+            .or_else(|| label_above(root, xml, &paragraphs[index], text))
             .unwrap_or_else(|| label(paragraphs, index, at))
     }
 
-    /// The label on the line before the element at byte `at`, or in the cell on its left.
+    /// The text of the cell holding byte `at` when it is in the header row of the version
+    /// table: each header cell names its own column, not the next one.
+    fn header_label(&self, part: usize, at: usize) -> Option<String> {
+        let header = self.parts[part].version_header.as_ref()?;
+        if !header.contains(&at) {
+            return None;
+        }
+        let cell = self.roots[part].enclosing("w:tc", at)?;
+        Some(collapse(&cell.plain_text(&self.parts[part].xml)))
+    }
+
+    /// The label on the line before the element at byte `at`, or in the cell on its left;
+    /// in the header row of the version table, its own cell.
     fn label_left(&self, part: usize, at: usize) -> String {
+        if let Some(own) = self.header_label(part, at) {
+            return own;
+        }
         let paragraphs = &self.kept[part];
         let index = paragraphs
             .iter()

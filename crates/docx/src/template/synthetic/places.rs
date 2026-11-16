@@ -136,6 +136,19 @@ fn short_fixed_texts_are_places_but_body_toc_fields_and_samples_are_not() {
 }
 
 #[test]
+fn version_table_header_cells_are_labelled_by_their_own_text() {
+    // O3: not by the cell on their left.
+    let places = places();
+    for header in ["Version", "Date", "Suivi des versions"] {
+        let cell = places
+            .iter()
+            .find(|p| p.kind == PlaceKind::Text && p.part == PlacePart::Cover && p.text == header)
+            .unwrap_or_else(|| panic!("no place {header} in {places:#?}"));
+        assert_eq!(cell.label, header);
+    }
+}
+
+#[test]
 fn a_paragraph_with_an_inline_control_is_the_control_place_only() {
     let line = format!(
         r#"<w:p>{}<w:sdt><w:sdtPr><w:tag w:val="author"/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt></w:p>"#,

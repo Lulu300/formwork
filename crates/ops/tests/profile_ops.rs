@@ -177,6 +177,29 @@ fn new_signatures() -> Vec<u8> {
 }
 
 #[test]
+fn a_suggestion_whose_key_is_taken_gets_the_next_free_one() {
+    // O3: `reference` is taken by a field the new template lacks.
+    let home = Home::new();
+    install_signatures(&home);
+    let store = home.store();
+    let mut package = store.load("sig").unwrap();
+    package.family.variants["en"]
+        .fields
+        .insert("reference".into(), field("text:OLDREF"));
+    store.save(&package).unwrap();
+    let file = home.write("new.docx", new_signatures());
+    let report = replace_template(&store, "sig", None, &file, true)
+        .unwrap()
+        .value;
+    let new: Vec<(&str, Option<&str>)> = report
+        .new
+        .iter()
+        .map(|(key, field)| (key.as_str(), field.source.as_deref()))
+        .collect();
+    assert_eq!(new, [("reference-2", Some("reference"))]);
+}
+
+#[test]
 fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
     let home = Home::new();
     install_signatures(&home);
