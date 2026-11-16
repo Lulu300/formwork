@@ -6,31 +6,46 @@
 //! settings are the app's own.
 
 mod commands;
+mod profiles;
 mod settings;
 
 pub use commands::{OpenablePaths, UiLanguage};
+pub use profiles::FormworkHome;
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 
 use tauri::ipc::Invoke;
-use tauri::{Runtime, generate_handler};
+use tauri::{Manager, Runtime, generate_handler};
 
 /// The handler of every command the window may invoke.
 pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     generate_handler![
         commands::locale,
         commands::set_language,
-        commands::list_profiles,
-        commands::import_profile,
-        commands::is_installed,
-        commands::slug,
-        commands::inspect_template,
-        commands::new_blank_profile,
-        commands::save_new_profile,
-        commands::update_profile,
-        commands::replace_template,
-        commands::export_profile,
-        commands::export_template,
-        commands::remove_profile,
+        profiles::list_profiles,
+        profiles::is_installed,
+        profiles::slug,
+        profiles::inspect_template,
+        profiles::template_language,
+        profiles::template_places,
+        profiles::profile_places,
+        profiles::profile_suggestions,
+        profiles::save_blank_profile,
+        profiles::save_new_profile,
+        profiles::save_profile,
+        profiles::add_variant,
+        profiles::remove_variant,
+        profiles::replace_template,
+        profiles::export_profile,
+        profiles::template_copy,
+        profiles::remove_profile,
+        profiles::read_bundle,
+        profiles::import_profiles,
+        profiles::profile_previews,
+        profiles::render_preview,
+        profiles::output_name_preview,
+        profiles::date_example,
+        profiles::typeset_sample,
+        profiles::typography_defaults,
         commands::form,
         commands::document_profile,
         commands::output_paths,
@@ -56,12 +71,18 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 /// Starts the app with the user's profile store and settings.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let home = formwork_core::home::formwork_home();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // The window shows the preview images of the Formwork folder in use, which
+        // `FORMWORK_HOME` may move out of the static asset scope.
+        .setup({
+            let previews = home.join("cache").join("previews");
+            move |app| Ok(app.asset_protocol_scope().allow_directory(previews, true)?)
+        })
         .manage(formwork_ops::profile_store())
-        .manage(SettingsFile::in_folder(
-            &formwork_core::home::formwork_home(),
-        ))
+        .manage(SettingsFile::in_folder(&home))
+        .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
         .invoke_handler(handler())

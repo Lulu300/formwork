@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use formwork_core::profile::Target;
+use formwork_core::typography::TypographyRules;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
 
 pub use crate::emit::emit as emit_markdown;
@@ -196,6 +197,17 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
 /// and footers, with their label and whether `inspect` proposes them (SPEC §10, D10).
 pub fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
     template::places::template_places(template)
+}
+
+/// A paragraph of body text as the typography `rules` of a variant in the language `lang`
+/// write it (SPEC §7.1), e.g. the sample sentence the app shows. A date format that cannot
+/// be written in `lang` leaves dates as they are, with its FMT-07 warning.
+pub fn typeset(rules: TypographyRules, lang: &str, text: &str) -> Output<String> {
+    let made = typography::Typographer::new(rules, lang);
+    Output {
+        value: made.value.text(text, true),
+        warnings: made.warnings,
+    }
 }
 
 /// Where each target of the `old` template is in the `new` one, `None` when the new

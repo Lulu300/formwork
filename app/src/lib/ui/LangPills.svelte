@@ -10,9 +10,11 @@
     onselect?: (language: string) => void;
     /** Names the group for screen readers. */
     label: string;
+    /** Languages marked with a jade dot, e.g. while their preview is being made. */
+    marked?: string[];
   }
 
-  let { languages, selected, onselect, label }: Props = $props();
+  let { languages, selected, onselect, label, marked = [] }: Props = $props();
 
   let pills = $state<HTMLButtonElement[]>([]);
 
@@ -34,6 +36,7 @@
         type="button"
         role="radio"
         class="pill"
+        class:marked={marked.includes(language)}
         aria-checked={language === selected}
         tabindex={language === selected || (!selected && index === 0) ? 0 : -1}
         onclick={() => onselect(language)}
@@ -46,7 +49,7 @@
 {:else}
   <ul class="pills" aria-label={label}>
     {#each languages as language (language)}
-      <li class="pill">{language.toUpperCase()}</li>
+      <li class="pill" class:marked={marked.includes(language)}>{language.toUpperCase()}</li>
     {/each}
   </ul>
 {/if}
@@ -82,6 +85,22 @@
     padding: 0 8px;
     font-size: 11px;
     cursor: pointer;
+  }
+
+  .marked {
+    position: relative;
+  }
+
+  .marked::after {
+    content: "";
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 7px;
+    height: 7px;
+    border: 1.5px solid var(--card);
+    border-radius: 50%;
+    background: var(--jade);
   }
 
   button.pill[aria-checked="true"] {

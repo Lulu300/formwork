@@ -576,7 +576,7 @@ All paths are local and must be absolute: a relative path is a tool error asking
 | Screen | Content |
 |---|---|
 | **Convert** | Drop a `.md` or `.docx` → pick profile → metadata form (prefilled, missing required fields highlighted) → pick outputs (DOCX, PDF, MD) → convert → warnings panel |
-| **Profiles** | List · new from blank template · new from company template (inspect → mapping screen) · open template in Word · import / export |
+| **Profiles** | List grouped by organization or kind · preview · editor (General, Fields, Typography) · new from a company template or the blank one · languages and their templates · import / export |
 | **Settings** | Appearance (theme, interface size, UI language) · Home (start view, folder column, recent files) · Conversion (default profile, formats, output folder, existing file, after the conversion) · Advanced (PDF engine, profile folder, all profiles, version, settings file) |
 
 The look is described under "V3 look" below. The UI is in English and French and follows the OS language, else English.
@@ -611,6 +611,16 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Dialogs and messages.** Confirmations and windows are drawn by the app, not the OS; messages (toasts) show one at a time at the bottom right. Lists are custom drop-downs, usable with the keyboard and screen readers.
 - **Settings file.** `theme` (`auto`, `light`, `dark`, `oled`), `dark_variant` (`dark`, `oled`) and `ui_scale` (90, 100, 110, 120) join `settings.json`; a file written by 2.0 gets their defaults (`auto`, `dark`, 100).
 - **Local images.** The window may show images from the Formwork folder only (asset protocol); the content security policy allows nothing wider.
+
+**V3 Profiles** (`docs/work/V3.md` D4–D11, D13–D15):
+- **List.** Profile cards with the cover (the first preview image of the default language), name, organization · kind and languages, grouped by organization or by kind; profiles without one come last ("Sans organisation"). A search on name, organization and kind, and a language filter with the number of profiles per language. On hover or keyboard focus: Preview (the pages in large, per language), Edit, Export…. A profile file dropped on the tab is imported.
+- **Import.** The same window wherever a profile file is imported (Profiles, Convert, Settings): a `.formwork-profile` or `.formwork-profiles` file lists its profiles, new or already present with both modification dates; a present one is replaced, kept both (the default, under `<id>-2`) or skipped.
+- **Editor.** A header (back, path, Cancel, Save), the General, Fields and Typography sections, and the template preview of the language shown (pages, thumbnails, Open in Word, which opens a copy of the template from `cache/templates/` in the Formwork folder). Name, organization, kind (suggested from the values in use), output file name pattern with its live example (clean names applied), default language, fields and typography are a draft until Save; leaving with changes lists them and asks. Adding or removing a language and replacing a template change the installed profile at once: a new language copies the language shown, a replaced template shows the fields found, lost (disabled) and new (suggested) before it is applied.
+- **Fields.** Label and Markdown key (made from the label for a new field), the place picked among the template's places of a kind (Word input box, document property, template text, check boxes) with the fields already using each, the state, a date format (presets, or a custom one typed with French letters JJ, J, MM, MMM, MMMM, AA, AAAA, JJJJ and stored in LDML) or the first version's format, the default used when the document has no value (for a date: the conversion day, the file's day, a fixed value or none), and the allowed values of check boxes. Suggested fields join the list as optional.
+- **Typography.** The rules of the language shown, each at its language default until set; a sample sentence shows the engine's result.
+- **New profile.** It starts from a dropped or chosen Word template, whose language is detected and can be changed, or from the blank template; Save stays off until then.
+- **Previews.** When a language is added, a template replaced, a profile created or imported without images, the preview is made in the background through the PDF engine of the settings, one at a time; the language shows a dot and a banner says it is being made. A failed preview keeps the template and offers Retry.
+- **Warnings.** Package warnings (PRF-05) and the warnings of each action show in the window with their ID.
 
 **V3 Settings** (the "Mosaïque" design, `docs/work/V3.md` D1, D3, D12, D13, D17). A rail with four sections, one card per group; each change is saved at once and applies at once, the UI language too.
 - **Appearance.** Theme cards, the dark theme of the automatic theme, the interface size and the UI language (system, English or French).

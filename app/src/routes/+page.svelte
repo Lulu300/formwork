@@ -15,6 +15,7 @@
   import { reloadProfiles } from "$lib/profiles.svelte";
   import ConvertScreen from "$lib/screens/ConvertScreen.svelte";
   import ProfilesScreen from "$lib/screens/ProfilesScreen.svelte";
+  import ImportHost from "$lib/screens/profiles/ImportHost.svelte";
   import SettingsScreen from "$lib/screens/SettingsScreen.svelte";
   import { applyLanguage, loadSettings } from "$lib/settings.svelte";
   import AlertHost from "$lib/ui/AlertHost.svelte";
@@ -115,7 +116,7 @@
         aria-labelledby="tab-profiles"
         hidden={nav.tab !== "profiles"}
       >
-        <ProfilesScreen />
+        <ProfilesScreen active={nav.tab === "profiles"} />
       </div>
       <div
         class="panel"
@@ -135,6 +136,7 @@
       {/if}
     </main>
   </div>
+  <ImportHost />
   <AlertHost />
   <ToastHost />
 </div>

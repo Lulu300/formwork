@@ -11,9 +11,8 @@ use common::{CORP, Home, libreoffice_available, template};
 use formwork_ops::{
     DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, PdfEngine, PreviewRecord, Previews,
     ProfileStore, Warning, add_variant, check_preview_outputs, export_previews, export_profile,
-    export_profiles, import_profile, import_profiles, list_profiles, preview_files, remove_profile,
-    remove_variant, render_preview, replace_template, save_mapping, set_default_lang,
-    update_profile,
+    export_profiles, import_profiles, list_profiles, preview_files, remove_profile, remove_variant,
+    render_preview, replace_template, save_mapping, set_default_lang,
 };
 
 /// The first bytes of every PNG file.
@@ -272,7 +271,7 @@ fn export_and_import_keep_the_images() {
 
     export_profile(&store, CORP, &file, false).unwrap();
     remove_profile(&store, CORP).unwrap();
-    import_profile(&store, &file, false).unwrap();
+    import_profiles(&store, &file, &BTreeMap::new()).unwrap();
     assert_eq!(store.load(CORP).unwrap(), before);
 }
 
@@ -306,15 +305,10 @@ fn a_new_template_drops_the_images_of_the_old_one() {
     let home = Home::new();
     let store = home.store();
     store_previews(&store, CORP, previews(2, "old"));
-    let profile = store
-        .load(CORP)
-        .unwrap()
-        .resolve(None)
-        .unwrap()
-        .value
-        .profile;
+    let family = store.load(CORP).unwrap().family;
+    let mapping = Mapping::Variant(family.variants[&family.default_lang].clone());
 
-    update_profile(&store, profile, None).unwrap();
+    save_mapping(&store, CORP, mapping, None).unwrap();
     assert!(stored(&store, CORP).is_some(), "a mapping edit keeps them");
     let new_template = home.write("new.docx", template());
     replace_template(&store, CORP, None, &new_template, true).unwrap();
@@ -357,20 +351,8 @@ fn assert_prf_05(warnings: &[Warning], path: &str) {
 fn prf_05_every_path_that_saves_or_writes_a_package_says_what_it_leaves_out() {
     let home = Home::new();
     let store = home.store();
-    let profile = || {
-        store
-            .load(CORP)
-            .unwrap()
-            .resolve(None)
-            .unwrap()
-            .value
-            .profile
-    };
     let file = home.work().join("corp.formwork-profile");
-    let saving: [(&str, &dyn Fn() -> Vec<Warning>); 7] = [
-        ("update_profile", &|| {
-            update_profile(&store, profile(), None).unwrap().warnings
-        }),
+    let saving: [(&str, &dyn Fn() -> Vec<Warning>); 5] = [
         ("save_mapping", &|| {
             let family = store.load(CORP).unwrap().family;
             let mapping = Mapping::Variant(family.variants[&family.default_lang].clone());
@@ -392,10 +374,6 @@ fn prf_05_every_path_that_saves_or_writes_a_package_says_what_it_leaves_out() {
             replace_template(&store, CORP, None, &new_template, false)
                 .unwrap()
                 .warnings
-        }),
-        ("import_profile", &|| {
-            write_broken(&store, &file);
-            import_profile(&store, &file, true).unwrap().warnings
         }),
     ];
     // In this order: `remove_variant` removes the variant `add_variant` adds.

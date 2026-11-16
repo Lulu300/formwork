@@ -101,6 +101,12 @@ pub fn inspect_template(path: &Path) -> Result<Output<Profile>, Error> {
     formwork_docx::inspect(&read(path)?)
 }
 
+/// The language of a template file, as a new variant made from it gets it: its default
+/// proofing language reduced to its primary subtag (`fr-FR` → `fr`), else `und` (SPEC §6.1).
+pub fn template_language(path: &Path) -> Result<String, Error> {
+    Ok(template_lang(&read(path)?))
+}
+
 /// Creates a profile family from a template: inspects it, names the proposal and installs
 /// it as the only variant, in the language of `info` or of the template.
 ///
@@ -151,42 +157,29 @@ pub fn save_profile(
     install_new(store, template, read(template)?, profile, info)
 }
 
-/// Installs a copy of the built-in `default` profile (its template and fields) under a new
-/// `id` and `name`. An installed profile with the same id fails with
-/// [`Error::ProfileExists`] unless `force` is set. Returns the saved family.
-pub fn new_blank_profile(
+/// Installs a new profile started from the built-in `default` and edited before its first
+/// save (D14): `family` as given, each of its variants with the built-in template whatever
+/// its language. Nothing is written when a field is wrong; an installed profile with the
+/// same id fails with [`Error::ProfileExists`] unless `force` is set. Returns the saved
+/// family.
+pub fn save_blank_profile(
     store: &ProfileStore,
-    id: &str,
-    name: &str,
+    mut family: ProfileFamily,
     force: bool,
 ) -> Result<ProfileFamily, Error> {
-    ensure_new(store, id, force)?;
+    ensure_new(store, &family.id, force)?;
     let mut package = built_in_default()?;
-    package.family.id = id.to_string();
-    package.family.name = name.to_string();
+    let template = package.family.default_profile()?.template;
+    for variant in family.variants.values_mut() {
+        variant.template.clone_from(&template);
+    }
+    for key in family.variants.keys() {
+        if let Some(profile) = family.profile(key) {
+            check_fields(&profile)?;
+        }
+    }
+    package.family = family;
     store.save(&package)
-}
-
-/// Saves an edited variant of an installed profile: `lang`, else the default variant. The
-/// profile must keep its id; an unknown id fails with [`Error::ProfileNotFound`], a
-/// missing variant with [`Error::Profile`]. The family takes the profile's name and output
-/// name pattern; its other variants stay, and the variant keeps its template (a new one
-/// goes through [`crate::replace_template`]). The built-in `default` is installed by its
-/// first edit. Returns the saved variant, with the PRF-05 warnings of previews the save
-/// leaves out because they cannot be read.
-pub fn update_profile(
-    store: &ProfileStore,
-    profile: Profile,
-    lang: Option<&str>,
-) -> Result<Output<Profile>, Error> {
-    let mut package = store.load(&profile.id)?;
-    let key = variant_key(&package.family, lang)?;
-    let saved = set_variant(&mut package, &key, profile)?;
-    store.save(&package)?;
-    Ok(Output {
-        value: saved,
-        warnings: package.warnings,
-    })
 }
 
 /// Reads an edited `profile.yaml` for [`save_mapping`]: a whole family, or the settings
@@ -246,24 +239,6 @@ pub fn save_mapping(
     })
 }
 
-/// Installs a `.formwork-profile` file, format 1 (Formwork 2.0.0) or 2, and returns its
-/// family; it is stored in format 2 and keeps its `modified`. An installed profile with
-/// the same id fails with [`Error::ProfileExists`] unless `force` is set. Previews that
-/// cannot be read are left out, each with a PRF-05 warning.
-pub fn import_profile(
-    store: &ProfileStore,
-    file: &Path,
-    force: bool,
-) -> Result<Output<ProfileFamily>, Error> {
-    let package = FamilyPackage::from_bytes(&read(file)?)?;
-    ensure_new(store, &package.family.id, force)?;
-    store.install(&package)?;
-    Ok(Output {
-        value: package.family,
-        warnings: package.warnings,
-    })
-}
-
 /// Writes an installed profile to a `.formwork-profile` file. An existing file fails with
 /// [`Error::OutputExists`] unless `force` is set. Previews that cannot be read are left
 /// out, each with a PRF-05 warning.
@@ -282,15 +257,19 @@ pub fn export_profile(
     })
 }
 
-/// Writes the template of a profile's default variant to a file, to open it in Word. An
-/// existing file fails with [`Error::OutputExists`] unless `force` is set.
+/// Writes the template of a profile variant (`lang`, else the default one) to a file, to
+/// open it in Word. An existing file fails with [`Error::OutputExists`] unless `force` is
+/// set; a language the family lacks with [`Error::Profile`].
 pub fn export_template(
     store: &ProfileStore,
     id: &str,
+    lang: Option<&str>,
     out: &Path,
     force: bool,
 ) -> Result<(), Error> {
-    let variant = store.load(id)?.resolve(None)?.value;
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let variant = package.resolve(Some(&key))?.value;
     ensure_absent(out, force)?;
     write(out, &variant.template)
 }
@@ -447,19 +426,6 @@ pub(crate) fn variant_template(
         .cloned()
         .ok_or_else(|| Error::Profile(format!("package has no {}", profile.template)))?;
     Ok((profile, template))
-}
-
-/// Stores an edited variant `key` of `package`, which keeps its template. Returns the
-/// stored variant.
-fn set_variant(package: &mut FamilyPackage, key: &str, profile: Profile) -> Result<Profile, Error> {
-    check_fields(&profile)?;
-    let (current, _) = variant_template(package, key)?;
-    let profile = Profile {
-        template: current.template,
-        ..profile
-    };
-    package.family.set_profile(key, profile.clone());
-    Ok(profile)
 }
 
 /// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is

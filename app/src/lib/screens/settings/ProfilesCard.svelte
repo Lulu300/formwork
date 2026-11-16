@@ -71,8 +71,8 @@
 
   async function importFile() {
     try {
-      const imported = await importProfileFile();
-      if (imported) showToast({ message: t("profile.imported", { name: imported.name }) });
+      // The import window says what it installed.
+      await importProfileFile();
     } catch (failure) {
       showFailure(failure);
     }
@@ -101,7 +101,6 @@
     <Button size="small" disabled={installed === 0} onclick={() => exportEveryProfile().catch(showFailure)}>
       {t("settings.profilesExportAll")}
     </Button>
-    <!-- The import window of the Profiles tab; WP-40's dialog takes over through `importProfileFile`. -->
     <Button size="small" onclick={importFile}>{t("settings.profilesImport")}</Button>
     {#snippet end()}
       <LinkButton warn disabled={installed === 0} onclick={() => (deleting = true)}>

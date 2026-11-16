@@ -61,18 +61,23 @@ pub fn profile_places(
     let key = variant_key(&package.family, lang)?;
     let (profile, template) = variant_template(&package, &key)?;
     let places = formwork_docx::template_places(&template)?;
-    Ok(places
+    Ok(places_used_by(places, &profile.fields))
+}
+
+/// `places` with the keys of the `fields` whose target reaches each one, in mapping order:
+/// for the fields of an installed variant, or for fields being edited.
+pub fn places_used_by(places: Vec<Place>, fields: &IndexMap<String, Field>) -> Vec<ProfilePlace> {
+    places
         .into_iter()
         .map(|place| {
-            let used_by = profile
-                .fields
+            let used_by = fields
                 .iter()
                 .filter(|(_, field)| field.target.as_ref().is_some_and(|t| place.is_target_of(t)))
                 .map(|(key, _)| key.clone())
                 .collect();
             ProfilePlace { place, used_by }
         })
-        .collect())
+        .collect()
 }
 
 /// The fields `inspect` proposes for the template of a variant of the installed profile

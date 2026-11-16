@@ -38,6 +38,7 @@ impl TestApp {
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
+            .manage(formwork_app_lib::FormworkHome(home.root().to_path_buf()))
             .invoke_handler(formwork_app_lib::handler())
             .build(mock_context(tauri::test::noop_assets()))
             .expect("mock app");
@@ -575,8 +576,34 @@ fn a_default_profile_that_is_gone_falls_back_to_default() {
     }
 }
 
+/// The profile family `id` as the window gets it from the list.
+fn listed(app: &TestApp, id: &str) -> Value {
+    let listed = app.invoke("list_profiles", json!({})).expect("list");
+    listed["value"]
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap_or_else(|| panic!("{id} is not listed"))
+        .clone()
+}
+
+fn message(error: &Value) -> &str {
+    error["message"].as_str().expect("message")
+}
+
+/// The ids of `warnings`, in order.
+fn warning_ids(warnings: &Value) -> Vec<&str> {
+    warnings
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|w| w["id"].as_str().expect("id"))
+        .collect()
+}
+
 #[test]
-fn an_imported_profile_is_listed() {
+fn an_imported_profile_is_listed_as_a_family() {
     let app = TestApp::new();
     let package = common::package(Profile {
         id: "acme".into(),
@@ -588,30 +615,43 @@ fn an_imported_profile_is_listed() {
         package.to_bytes().expect("package"),
     );
 
+    let entries = app
+        .invoke("read_bundle", json!({ "file": file }))
+        .expect("read");
+    assert_eq!(
+        (&entries[0]["id"], &entries[0]["status"]),
+        (&json!("acme"), &json!("new"))
+    );
     let imported = app
-        .invoke("import_profile", json!({ "file": file }))
+        .invoke("import_profiles", json!({ "file": file, "choices": {} }))
         .expect("import");
-    assert_eq!(imported["id"], "acme");
-    assert_eq!(imported["name"], "ACME report");
+    assert_eq!(
+        (
+            &imported["value"][0]["outcome"],
+            &imported["value"][0]["installed_as"]
+        ),
+        (&json!("added"), &json!("acme"))
+    );
+    assert_eq!(imported["warnings"], json!([]));
 
-    let listed = app.invoke("list_profiles", json!({})).expect("list");
-    let ids: Vec<_> = listed["value"]
+    let all = app.invoke("list_profiles", json!({})).expect("list");
+    let ids: Vec<_> = all["value"]
         .as_array()
         .expect("profiles")
         .iter()
         .map(|p| p["id"].as_str())
         .collect();
     assert_eq!(ids, [Some("acme"), Some(CORP), Some("default")]);
+    assert_eq!(listed(&app, "acme")["name"], "ACME report");
 
-    let error = app
-        .invoke("import_profile", json!({ "file": file }))
-        .expect_err("already installed");
-    assert_eq!(
-        (&error["kind"], &error["subject"]),
-        (&json!("profile_exists"), &json!("acme"))
-    );
-    app.invoke("import_profile", json!({ "file": file, "force": true }))
+    let choices = json!({ "acme": "replace" });
+    let replaced = app
+        .invoke(
+            "import_profiles",
+            json!({ "file": file, "choices": choices }),
+        )
         .expect("replaced");
+    assert_eq!(replaced["value"][0]["outcome"], "replaced");
 }
 
 #[test]
@@ -737,30 +777,18 @@ fn every_profile_is_exported_then_deleted_and_the_built_in_default_stays() {
     assert_eq!(listed(&app, "default")["name"], "Default");
 }
 
-/// The profile `id` as the window gets it from the list.
-fn listed(app: &TestApp, id: &str) -> Value {
-    let listed = app.invoke("list_profiles", json!({})).expect("list");
-    listed["value"]
-        .as_array()
-        .expect("profiles")
-        .iter()
-        .find(|p| p["id"] == id)
-        .unwrap_or_else(|| panic!("{id} is not listed"))
-        .clone()
-}
-
-fn message(error: &Value) -> &str {
-    error["message"].as_str().expect("message")
-}
-
 #[test]
-fn the_list_carries_the_fields_and_tells_whether_default_is_installed() {
+fn the_list_gives_families_and_tells_whether_default_is_installed() {
     let app = TestApp::new();
     let corp = listed(&app, CORP);
-    let keys: Vec<_> = corp["fields"].as_object().expect("fields").keys().collect();
+    assert_eq!(corp["default_lang"], "en");
+    assert_eq!(corp["output_name"], "{title}-V{version}");
+    let fields = &corp["variants"]["en"]["fields"];
+    let keys: Vec<_> = fields.as_object().expect("fields").keys().collect();
     assert_eq!(keys, ["title", "version", "access", "status"]);
-    assert_eq!(corp["fields"]["title"]["target"], "text:TITRE");
-    assert_eq!(corp["fields"]["status"]["disabled"], true);
+    assert_eq!(fields["title"]["target"], "text:TITRE");
+    assert_eq!(fields["status"]["disabled"], true);
+    assert_eq!(fields["access"]["default"], "Internal");
 
     let installed = |id: &str| {
         app.invoke("is_installed", json!({ "id": id }))
@@ -777,26 +805,67 @@ fn the_list_carries_the_fields_and_tells_whether_default_is_installed() {
 }
 
 #[test]
-fn a_blank_profile_is_installed_under_a_new_id_and_name() {
+fn a_blank_profile_is_installed_as_edited_in_the_language_chosen() {
     let app = TestApp::new();
-    let created = app
-        .invoke("new_blank_profile", json!({ "id": "memo", "name": "Memo" }))
+    // The window's draft: the blank template's variant, moved to French and edited.
+    let blank = listed(&app, "default");
+    let mut variant = blank["variants"]["en"].clone();
+    variant["fields"]["memo-ref"] = json!({ "label": "Référence", "target": "text:REF" });
+    let family = |id: &str, name: &str, lang: &str| {
+        json!({ "id": id, "name": name, "organization": "ACME",
+                "default_lang": lang, "variants": { "fr": variant.clone() } })
+    };
+
+    let saved = app
+        .invoke(
+            "save_blank_profile",
+            json!({ "family": family("memo", "Memo", "fr") }),
+        )
         .expect("blank");
     assert_eq!(
-        (&created["id"], &created["name"]),
-        (&json!("memo"), &json!("Memo"))
+        (&saved["id"], &saved["name"], &saved["default_lang"]),
+        (&json!("memo"), &json!("Memo"), &json!("fr"))
     );
-    assert!(
-        !listed(&app, "memo")["fields"]
-            .as_object()
-            .expect("fields")
-            .is_empty()
+    let memo = listed(&app, "memo");
+    let languages: Vec<_> = memo["variants"]
+        .as_object()
+        .expect("variants")
+        .keys()
+        .collect();
+    assert_eq!(languages, ["fr"]);
+    assert_eq!(memo["organization"], "ACME");
+    assert_eq!(
+        memo["variants"]["fr"]["fields"]["memo-ref"]["label"],
+        "Référence"
+    );
+    // It converts with the built-in template.
+    let built_in = formwork_core::family::built_in_default().expect("built-in");
+    let template = &memo["variants"]["fr"]["template"];
+    assert_eq!(
+        app.home.store().load("memo").expect("memo").templates[template.as_str().expect("path")],
+        built_in.templates[template.as_str().expect("path")]
+    );
+
+    // A wrong save installs nothing: a default language without its variant, a bad target.
+    let mut bad = family("half", "Half", "en");
+    let error = app
+        .invoke("save_blank_profile", json!({ "family": bad.clone() }))
+        .expect_err("no en variant");
+    assert_eq!(error["kind"], "other");
+    bad["default_lang"] = json!("fr");
+    bad["variants"]["fr"]["fields"]["memo-ref"]["target"] = json!("nowhere:x");
+    app.invoke("save_blank_profile", json!({ "family": bad }))
+        .expect_err("bad target");
+    assert_eq!(
+        app.invoke("is_installed", json!({ "id": "half" }))
+            .expect("check"),
+        json!(false)
     );
 
     let error = app
         .invoke(
-            "new_blank_profile",
-            json!({ "id": "memo", "name": "Other" }),
+            "save_blank_profile",
+            json!({ "family": family("memo", "Other", "fr") }),
         )
         .expect_err("taken");
     assert_eq!(
@@ -804,28 +873,24 @@ fn a_blank_profile_is_installed_under_a_new_id_and_name() {
         (&json!("profile_exists"), &json!("memo"))
     );
     app.invoke(
-        "new_blank_profile",
-        json!({ "id": "memo", "name": "Other", "force": true }),
+        "save_blank_profile",
+        json!({ "family": family("memo", "Other", "fr"), "force": true }),
     )
     .expect("replaced");
     assert_eq!(listed(&app, "memo")["name"], "Other");
 
-    // An empty name takes the id; replacing `default` keeps `Default`.
+    // An empty name takes the id.
     let by_id = app
-        .invoke("new_blank_profile", json!({ "id": "plain", "name": " " }))
-        .expect("blank");
-    assert_eq!(by_id["name"], "plain");
-    let default = app
         .invoke(
-            "new_blank_profile",
-            json!({ "id": "default", "force": true }),
+            "save_blank_profile",
+            json!({ "family": family("plain", " ", "fr") }),
         )
         .expect("blank");
-    assert_eq!(default["name"], "Default");
+    assert_eq!(by_id["name"], "plain");
 }
 
 #[test]
-fn a_profile_from_a_template_is_inspected_edited_and_installed() {
+fn a_profile_from_a_template_is_inspected_mapped_and_installed() {
     let app = TestApp::new();
     let file = app.home.write("Company.dotx", template());
     let inspected = app
@@ -833,10 +898,30 @@ fn a_profile_from_a_template_is_inspected_edited_and_installed() {
         .expect("inspect");
     let mut profile = inspected["value"].clone();
     assert_eq!(profile["id"], "");
+    assert_eq!(
+        app.invoke("template_language", json!({ "file": file }))
+            .expect("language"),
+        "und"
+    );
+
+    // The places name the fields being edited that write there.
+    let fields = json!({ "heading": { "target": "text:TITRE" } });
+    let places = app
+        .invoke("template_places", json!({ "file": file, "fields": fields }))
+        .expect("places");
+    let titre = places
+        .as_array()
+        .expect("places")
+        .iter()
+        .find(|p| p["target"] == "text:TITRE")
+        .expect("TITRE");
+    assert_eq!(titre["used_by"], json!(["heading"]));
+    assert_eq!(titre["part"], "cover");
+
     profile["id"] = json!("company");
     profile["name"] = json!("");
-    profile["fields"]["owner"] = json!({ "target": "prop:Owner", "required": true });
-
+    profile["fields"]["owner"] =
+        json!({ "label": "Owner", "target": "prop:Owner", "required": true });
     let bad = |target: &str| {
         let mut bad = profile.clone();
         bad["fields"]["owner"]["target"] = json!(target);
@@ -847,20 +932,29 @@ fn a_profile_from_a_template_is_inspected_edited_and_installed() {
     assert!(message(&bad("")).contains("target"));
     assert!(app.home.store().load("company").is_err());
 
+    let info = json!({ "organization": "ACME", "kind": "Report", "lang": "fr-FR" });
     let saved = app
         .invoke(
             "save_new_profile",
-            json!({ "profile": profile, "file": file }),
+            json!({ "profile": profile, "file": file, "info": info }),
         )
         .expect("save");
     assert_eq!(saved["warnings"], json!([]));
-    let saved = &saved["value"];
-    assert_eq!(saved["name"], "company");
-    assert_eq!(saved["template"], "templates/und.dotx");
-    let stored = installed(&app.home.store(), "company").profile;
-    let keys: Vec<_> = stored.fields.keys().map(String::as_str).collect();
-    assert_eq!(keys.last(), Some(&"owner"));
-    assert!(stored.fields["owner"].required);
+    let family = &saved["value"];
+    assert_eq!(family["name"], "company");
+    assert_eq!(
+        (
+            &family["organization"],
+            &family["kind"],
+            &family["default_lang"]
+        ),
+        (&json!("ACME"), &json!("Report"), &json!("fr"))
+    );
+    assert_eq!(family["variants"]["fr"]["template"], "templates/fr.dotx");
+    assert_eq!(
+        family["variants"]["fr"]["fields"]["owner"]["label"],
+        "Owner"
+    );
 
     let error = app
         .invoke(
@@ -872,105 +966,300 @@ fn a_profile_from_a_template_is_inspected_edited_and_installed() {
 }
 
 #[test]
-fn an_edited_profile_keeps_its_template_and_the_order_of_its_fields() {
+fn an_edited_family_keeps_its_templates_and_the_order_of_its_fields() {
     let app = TestApp::new();
     let before = installed(&app.home.store(), CORP);
-    let mut profile = listed(&app, CORP);
-    profile["name"] = json!("Renamed");
-    profile["output_name"] = json!("{title}");
-    profile["template"] = json!("ignored.docx");
-    profile["fields"]["access"]["options"] = json!(["Internal", "Public", "Secret"]);
-    app.invoke("update_profile", json!({ "profile": profile }))
-        .expect("update");
+    let mut family = listed(&app, CORP);
+    family["name"] = json!("Renamed");
+    family["organization"] = json!("ACME");
+    family["output_name"] = json!("{title}");
+    let variant = &mut family["variants"]["en"];
+    variant["template"] = json!("ignored.docx");
+    variant["fields"]["access"]["options"] = json!(["Internal", "Public", "Secret"]);
+    variant["fields"]["version"]["label"] = json!("Revision");
+    variant["fields"]["issued"] = json!({
+        "target": "text:x.yz", "format": "d MMMM yyyy", "default": { "date": "conversion" }
+    });
+    variant["typography"] = json!({ "quotes": "german", "hyphenation": true });
+    let saved = app
+        .invoke("save_profile", json!({ "family": family }))
+        .expect("save");
+    assert_eq!(saved["warnings"], json!([]));
+    assert!(saved["value"]["modified"].is_string());
 
+    let stored = app.home.store().load(CORP).expect("stored").family;
+    assert_eq!(stored.name, "Renamed");
+    assert_eq!(stored.organization.as_deref(), Some("ACME"));
     let after = installed(&app.home.store(), CORP);
     assert_eq!(after.template, before.template);
     assert_eq!(after.profile.template, before.profile.template);
-    assert_eq!(after.profile.name, "Renamed");
-    assert_eq!(after.profile.fields["access"].options.len(), 3);
     let keys: Vec<_> = after.profile.fields.keys().map(String::as_str).collect();
-    assert_eq!(keys, ["title", "version", "access", "status"]);
+    assert_eq!(keys, ["title", "version", "access", "status", "issued"]);
+    assert_eq!(after.profile.fields["access"].options.len(), 3);
+    assert_eq!(
+        after.profile.fields["version"].label.as_deref(),
+        Some("Revision")
+    );
+    let listed_back = listed(&app, CORP);
+    let variant = &listed_back["variants"]["en"];
+    assert_eq!(
+        variant["fields"]["issued"]["default"],
+        json!({ "date": "conversion" })
+    );
+    assert_eq!(variant["typography"]["quotes"], "german");
 
-    profile["fields"]["title"]["target"] = json!("nowhere:x");
+    // A bad target leaves the profile as it was; a blank name becomes the id.
+    let mut bad = family.clone();
+    bad["variants"]["en"]["fields"]["title"]["target"] = json!("nowhere:x");
     let error = app
-        .invoke("update_profile", json!({ "profile": profile }))
+        .invoke("save_profile", json!({ "family": bad }))
         .expect_err("bad target");
     assert!(message(&error).contains("unknown kind"));
-    assert_eq!(installed(&app.home.store(), CORP).profile.name, "Renamed");
+    assert_eq!(listed(&app, CORP)["name"], "Renamed");
+    family["name"] = json!(" ");
+    app.invoke("save_profile", json!({ "family": family }))
+        .expect("save");
+    assert_eq!(listed(&app, CORP)["name"], CORP);
 }
 
 #[test]
-fn replacing_the_template_keeps_the_mapping_and_disables_the_fields_it_lacks() {
+fn languages_are_added_given_a_template_and_removed() {
     let app = TestApp::new();
-    let before = installed(&app.home.store(), CORP).profile;
-    // The new template has none of the placeholders: every field is lost (TPL-20).
-    let file = app.home.write("new.dotx", plain_docx());
-    let replaced = app
-        .invoke("replace_template", json!({ "id": CORP, "file": file }))
-        .expect("replace");
-    assert_eq!(replaced["value"]["template"], "templates/en.dotx");
-    let lost = replaced["warnings"]
+    let added = app
+        .invoke(
+            "add_variant",
+            json!({ "id": CORP, "lang": "fr", "copyFrom": "en" }),
+        )
+        .expect("add");
+    let languages: Vec<_> = added["value"]["variants"]
+        .as_object()
+        .expect("variants")
+        .keys()
+        .collect();
+    assert_eq!(languages, ["en", "fr"]);
+    let error = app
+        .invoke("add_variant", json!({ "id": CORP, "lang": "fr" }))
+        .expect_err("exists");
+    assert_eq!(error["kind"], "other");
+
+    // The places of the fr template name the fields being edited.
+    let fields = json!({ "titre": { "target": "text:TITRE" } });
+    let places = app
+        .invoke(
+            "profile_places",
+            json!({ "id": CORP, "lang": "fr", "fields": fields }),
+        )
+        .expect("places");
+    let users: Vec<_> = places
         .as_array()
-        .expect("warnings")
+        .expect("places")
         .iter()
-        .filter(|w| w["id"] == "TPL-20")
-        .count();
-    assert_eq!(lost, 3, "{}", replaced["warnings"]);
+        .filter(|p| p["used_by"] != json!([]))
+        .map(|p| &p["used_by"])
+        .collect();
+    assert_eq!(users, [&json!(["titre"])]);
 
-    let after = installed(&app.home.store(), CORP);
-    assert_eq!(after.template, fs::read(&file).expect("file"));
-    let mut expected = before.clone();
-    for field in expected.fields.values_mut() {
-        field.disabled = true;
-    }
-    assert_eq!(
-        Profile {
-            template: before.template.clone(),
-            ..after.profile
-        },
-        expected,
-        "the fields keep their targets and order"
-    );
+    // A dry run reports without saving; the replacement disables the lost fields.
+    let file = app.home.write("new.docx", plain_docx());
+    let request = json!({ "id": CORP, "lang": "fr", "file": file, "dryRun": true });
+    let report = app.invoke("replace_template", request).expect("dry run");
+    let lost: Vec<_> = report["value"]["lost"]
+        .as_array()
+        .expect("lost")
+        .iter()
+        .map(|f| f["key"].as_str())
+        .collect();
+    assert_eq!(lost, [Some("title"), Some("version"), Some("access")]);
+    assert_eq!(report["value"]["found"], json!([]));
+    let fr = |app: &TestApp| listed(app, CORP)["variants"]["fr"].clone();
+    assert_eq!(fr(&app)["fields"]["title"]["disabled"], Value::Null);
 
-    let junk = app.home.write("junk.docx", "not a zip");
-    app.invoke("replace_template", json!({ "id": CORP, "file": junk }))
-        .expect_err("not a Word file");
-    let kept = installed(&app.home.store(), CORP).template;
-    assert_eq!(kept, fs::read(&file).expect("file"));
+    let request = json!({ "id": CORP, "lang": "fr", "file": file });
+    let replaced = app.invoke("replace_template", request).expect("replace");
+    let ids = warning_ids(&replaced["warnings"]);
+    let lost = ids.iter().filter(|id| **id == "TPL-20").count();
+    assert_eq!(lost, 3, "{ids:?}");
+    assert_eq!(fr(&app)["fields"]["title"]["disabled"], true);
+    assert_eq!(fr(&app)["fields"]["title"]["target"], "text:TITRE");
+    let en = listed(&app, CORP)["variants"]["en"].clone();
+    assert_eq!(en["fields"]["title"]["disabled"], Value::Null);
+
+    let suggestions = app
+        .invoke("profile_suggestions", json!({ "id": CORP }))
+        .expect("suggestions");
+    assert!(suggestions["en"].is_object() && suggestions["fr"].is_object());
+
+    let removed = app
+        .invoke("remove_variant", json!({ "id": CORP, "lang": "en" }))
+        .expect("remove");
+    assert_eq!(removed["value"]["default_lang"], "fr");
+    assert_eq!(warning_ids(&removed["warnings"]), ["PRF-04"]);
+    let error = app
+        .invoke("remove_variant", json!({ "id": CORP, "lang": "fr" }))
+        .expect_err("last language");
+    assert_eq!(error["kind"], "other");
 }
 
 #[test]
-fn profiles_and_templates_are_exported_until_the_file_exists() {
+fn profiles_are_exported_and_templates_copied_to_open_them() {
     let app = TestApp::new();
-    for (cmd, name) in [
-        ("export_profile", "corp.formwork-profile"),
-        ("export_template", "corp.docx"),
-    ] {
-        let out = app.home.work().join(name);
-        app.invoke(cmd, json!({ "id": CORP, "out": out }))
-            .expect(cmd);
-        assert!(out.is_file(), "{cmd}");
-        let error = app
-            .invoke(cmd, json!({ "id": CORP, "out": out }))
-            .expect_err("exists");
-        assert_eq!(
-            (&error["kind"], &error["subject"]),
-            (&json!("output_exists"), &json!(out.display().to_string())),
-            "{cmd}"
-        );
-        app.invoke(cmd, json!({ "id": CORP, "out": out, "force": true }))
-            .expect(cmd);
-    }
-    let package = fs::read(app.home.work().join("corp.formwork-profile")).expect("package");
+    let out = app.home.work().join("corp.formwork-profile");
+    let exported = app
+        .invoke("export_profile", json!({ "id": CORP, "out": out }))
+        .expect("export");
+    assert_eq!(exported, json!({ "value": null, "warnings": [] }));
+    let error = app
+        .invoke("export_profile", json!({ "id": CORP, "out": out }))
+        .expect_err("exists");
     assert_eq!(
-        FamilyPackage::from_bytes(&package)
-            .expect("package")
-            .family
-            .id,
-        CORP
+        (&error["kind"], &error["subject"]),
+        (&json!("output_exists"), &json!(out.display().to_string()))
     );
-    let template = fs::read(app.home.work().join("corp.docx")).expect("template");
-    assert_eq!(template, installed(&app.home.store(), CORP).template);
+    app.invoke(
+        "export_profile",
+        json!({ "id": CORP, "out": out, "force": true }),
+    )
+    .expect("replaced");
+    let package = FamilyPackage::from_bytes(&fs::read(&out).expect("package")).expect("package");
+    assert_eq!(package.family.id, CORP);
+
+    // The copy goes to the cache of the Formwork folder and is replaced at each call.
+    for _ in 0..2 {
+        let copy = app
+            .invoke("template_copy", json!({ "id": CORP, "lang": "en" }))
+            .expect("copy");
+        let copy = std::path::PathBuf::from(copy.as_str().expect("path"));
+        assert_eq!(copy, app.home.root().join("cache/templates/corp-en.docx"));
+        assert_eq!(
+            fs::read(&copy).expect("copy"),
+            installed(&app.home.store(), CORP).template
+        );
+    }
+    let error = app
+        .invoke("template_copy", json!({ "id": CORP, "lang": "de" }))
+        .expect_err("no such language");
+    assert_eq!(error["kind"], "other");
+}
+
+#[test]
+fn a_bundle_is_read_then_imported_with_a_choice_per_installed_profile() {
+    let app = TestApp::new();
+    let out = app.home.work().join("corp.formwork-profile");
+    app.invoke("export_profile", json!({ "id": CORP, "out": out }))
+        .expect("export");
+    let entries = app
+        .invoke("read_bundle", json!({ "file": out }))
+        .expect("read");
+    let entry = &entries[0];
+    assert_eq!(
+        (&entry["id"], &entry["status"], &entry["languages"]),
+        (&json!(CORP), &json!("installed"), &json!(["en"]))
+    );
+    assert!(entry["installed_modified"].is_string());
+
+    let none = app
+        .invoke("import_profiles", json!({ "file": out, "choices": {} }))
+        .expect("no choice");
+    assert_eq!(none["value"][0]["outcome"], "conflict");
+
+    let choices = json!({ CORP: "keep_both" });
+    let imported = app
+        .invoke(
+            "import_profiles",
+            json!({ "file": out, "choices": choices }),
+        )
+        .expect("keep both");
+    let outcome = &imported["value"][0];
+    assert_eq!(
+        (&outcome["outcome"], &outcome["installed_as"]),
+        (&json!("kept_both"), &json!("corp-2"))
+    );
+    assert_eq!(listed(&app, "corp-2")["name"], "Corporate (2)");
+}
+
+#[test]
+fn the_editor_examples_come_from_the_engine() {
+    let app = TestApp::new();
+    let mut family = listed(&app, CORP);
+    let values = json!({ "title": "Révision du système", "version": "1.2" });
+    let name = |family: &Value| {
+        app.invoke(
+            "output_name_preview",
+            json!({ "family": family, "lang": "en", "values": values }),
+        )
+        .expect("name")
+    };
+    assert_eq!(name(&family), "Revision_du_systeme-V1.2");
+    family["variants"]["en"]["options"]["clean_file_names"] = json!(false);
+    assert_eq!(name(&family), "Révision du système-V1.2");
+    family["output_name"] = json!("{title}-{missing}");
+    assert_eq!(name(&family), Value::Null);
+
+    let date = |format: &str, lang: &str| {
+        app.invoke(
+            "date_example",
+            json!({ "date": "2026-11-12", "format": format, "lang": lang }),
+        )
+        .expect("date")
+    };
+    assert_eq!(
+        date("EEEE d MMMM yyyy", "fr")["value"],
+        "jeudi 12 novembre 2026"
+    );
+    assert_eq!(date("dd/MM/yy", "en")["value"], "12/11/26");
+
+    let defaults = app
+        .invoke("typography_defaults", json!({ "lang": "fr" }))
+        .expect("defaults");
+    assert_eq!(
+        (
+            &defaults["space_before"],
+            &defaults["quotes"],
+            &defaults["hyphenation"]
+        ),
+        (&json!("thin"), &json!("french"), &json!(false))
+    );
+    let sample = |typography: Value| {
+        app.invoke(
+            "typeset_sample",
+            json!({ "typography": typography, "lang": "fr", "text": "\"Oui\"..." }),
+        )
+        .expect("sample")["value"]
+            .clone()
+    };
+    assert_eq!(sample(json!({})), "«\u{202F}Oui\u{202F}»…");
+    assert_eq!(
+        sample(json!({ "quotes": "keep", "ellipsis": false })),
+        "\"Oui\"..."
+    );
+}
+
+#[test]
+fn previews_are_listed_and_rendered_into_the_formwork_folder() {
+    let app = TestApp::new();
+    let none = app
+        .invoke("profile_previews", json!({ "id": CORP, "lang": "en" }))
+        .expect("previews");
+    assert_eq!(none, json!({ "value": null, "warnings": [] }));
+    if !libreoffice_available() {
+        return;
+    }
+    let rendered = app
+        .invoke(
+            "render_preview",
+            json!({ "id": CORP, "lang": "en", "engine": "libreoffice" }),
+        )
+        .expect("render");
+    assert_eq!(rendered["value"]["engine"], "libreoffice");
+    let files = rendered["value"]["files"].as_array().expect("files");
+    assert!(!files.is_empty());
+    let first = std::path::PathBuf::from(files[0].as_str().expect("path"));
+    assert!(first.starts_with(app.home.root().join("cache/previews")));
+    assert!(first.is_file());
+    let listed = app
+        .invoke("profile_previews", json!({ "id": CORP, "lang": "en" }))
+        .expect("previews");
+    assert_eq!(listed["value"]["files"], rendered["value"]["files"]);
 }
 
 #[test]
@@ -1020,16 +1309,13 @@ fn a_template_without_styles_is_installed_and_replaced_with_its_warning() {
             json!({ "profile": profile, "file": bare }),
         )
         .expect("save");
-    assert_eq!(saved["warnings"][0]["id"], "TPL-15");
+    assert_eq!(warning_ids(&saved["warnings"]), ["TPL-15"]);
 
     let replaced = app
-        .invoke("replace_template", json!({ "id": CORP, "file": bare }))
+        .invoke(
+            "replace_template",
+            json!({ "id": CORP, "lang": "en", "file": bare }),
+        )
         .expect("replace");
-    let ids: Vec<_> = replaced["warnings"]
-        .as_array()
-        .expect("warnings")
-        .iter()
-        .map(|w| &w["id"])
-        .collect();
-    assert!(ids.contains(&&json!("TPL-15")), "{ids:?}");
+    assert!(warning_ids(&replaced["warnings"]).contains(&"TPL-15"));
 }

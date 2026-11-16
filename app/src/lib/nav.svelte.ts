@@ -4,8 +4,6 @@
 
 import type { Component } from "svelte";
 
-import type * as api from "./api";
-
 /** The tabs of the top bar, in order. */
 export const TABS = ["convert", "profiles", "settings"] as const;
 
@@ -16,8 +14,8 @@ export type Tab = (typeof TABS)[number];
 export type View =
   | { name: "convert" }
   | { name: "profiles" }
-  /** The mapping screen of a new profile (with its template file) or of an installed one. */
-  | { name: "mapping"; profile: api.Profile; file: string | null; warnings: api.Warning[] }
+  /** The profile editor: an installed profile by id, or a new profile (`null`). */
+  | { name: "profile"; id: string | null }
   | { name: "settings" };
 
 /** Says whether the current view may be left: it may ask the user first. */

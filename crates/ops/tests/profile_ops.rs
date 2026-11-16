@@ -13,7 +13,7 @@ use formwork_ops::{
     BundleStatus, Error, ImportChoice, ImportOutcome, Mapping, PlaceKind, add_variant,
     export_profiles, import_profiles, list_profiles, profile_places, read_bundle,
     remove_all_profiles, remove_variant, replace_template, save_mapping, set_default_lang,
-    suggested_fields, update_profile,
+    suggested_fields,
 };
 
 fn target(text: &str) -> Target {
@@ -127,9 +127,9 @@ fn places_name_the_fields_using_them_and_suggestions_the_unused_ones() {
     assert!(suggested_fields(&store, CORP, None).unwrap().is_empty());
 
     // Without its field, the version placeholder is suggested again.
-    let mut corp = installed(&store, CORP).profile;
-    corp.fields.shift_remove("version");
-    update_profile(&store, corp, None).unwrap();
+    let mut variant = store.load(CORP).unwrap().family.variants["en"].clone();
+    variant.fields.shift_remove("version");
+    save_mapping(&store, CORP, Mapping::Variant(variant), None).unwrap();
     let suggested = suggested_fields(&store, CORP, Some("en")).unwrap();
     assert_eq!(suggested.keys().collect::<Vec<_>>(), ["version"]);
     assert_eq!(suggested["version"].target, Some(target("text:x.yz")));

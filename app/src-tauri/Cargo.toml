@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 formwork-core.workspace = true
 formwork-ops.workspace = true
 formwork-pdf.workspace = true
+indexmap.workspace = true
 serde.workspace = true
 # `preserve_order` keeps the field order of a profile sent by the window.
 serde_json = { workspace = true, features = ["preserve_order"] }

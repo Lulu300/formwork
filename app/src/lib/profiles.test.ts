@@ -1,152 +1,260 @@
 import { describe, expect, it } from "vitest";
 
-import type { Profile } from "./api";
+import type * as api from "./api";
 import {
-  fieldCount,
-  fileStem,
-  isChoice,
+  changes,
+  filterProfiles,
+  formatKind,
+  fromLdml,
+  groupProfiles,
+  importChoices,
+  importCount,
+  languageCounts,
+  languageName,
   newRow,
-  parseOptions,
-  templateExtension,
+  patternKeys,
+  targetName,
   toFields,
-  toProfile,
+  toLdml,
   toRows,
+  uniqueKey,
+  usedValues,
 } from "./profiles";
 
-const profile: Profile = {
-  id: "corp",
-  name: "Corporate",
-  template: "template.docx",
-  output_name: "{title}-V{version}",
-  fields: {
-    title: { target: "text:TITRE", required: true, label: "Titre" },
-    version: { target: "text:x.yz", format: "x.yz", source: "rev" },
-    access: { target: "choice:Access", default: "Internal", options: ["Internal", "Public"] },
-    status: { disabled: true },
-  },
+const variant = (fields: Record<string, api.ProfileField> = {}): api.Variant => ({
+  template: "templates/fr.docx",
   body: { start: "marker" },
-  version_table: { order: "oldest-first" },
-  styles: { quote: "My Quote" },
-  options: { date_format: "dd/MM/yyyy" },
-};
-
-describe("field count", () => {
-  it("does not count the disabled fields", () => {
-    expect(fieldCount(profile)).toBe(3);
-    expect(fieldCount({ fields: {} })).toBe(0);
-  });
+  fields,
+  options: {},
 });
 
-describe("id proposal", () => {
-  it("starts from the file name without its extension", () => {
-    expect(fileStem("/docs/Company Template.dotx")).toBe("Company Template");
-    expect(fileStem("C:\\docs\\report.v2.docx")).toBe("report.v2");
-    expect(fileStem("/docs/.hidden")).toBe(".hidden");
-  });
-
-  it("reads the template extension", () => {
-    expect(templateExtension("template.dotx")).toBe("dotx");
-    expect(templateExtension("template.docx")).toBe("docx");
-  });
+const family = (
+  id: string,
+  name: string,
+  more: Partial<api.ProfileFamily> = {},
+  langs = ["fr"],
+): api.ProfileFamily => ({
+  id,
+  name,
+  default_lang: langs[0],
+  variants: Object.fromEntries(langs.map((lang) => [lang, variant()])),
+  ...more,
 });
 
-describe("mapping rows", () => {
-  it("show the state, and keep the field order", () => {
-    const rows = toRows(profile);
-    expect(rows.map((row) => [row.key, row.state])).toEqual([
-      ["title", "required"],
-      ["version", "optional"],
-      ["access", "optional"],
-      ["status", "disabled"],
-    ]);
-    expect(rows[2].options).toBe("Internal\nPublic");
+const PROFILES = [
+  family("audit", "Rapport d'audit", { organization: "Acme", kind: "Rapport" }),
+  family("annual", "Annual report", { organization: "acme", kind: "Rapport" }, ["en"]),
+  family("note", "Note interne", { organization: "Interne", kind: "Note" }, ["fr", "en"]),
+  family("default", "Default", {}, ["en"]),
+  family("proc", "Procédure", { organization: "Acme", kind: "Procédure" }, ["fr", "en", "de"]),
+];
+
+describe("the profile list", () => {
+  it("groups by organization, alphabetically, the profiles without one last", () => {
+    const groups = groupProfiles(PROFILES, "organization");
+    expect(groups.map((group) => group.name)).toEqual(["Acme", "Interne", null]);
+    // `Acme` and `acme` are one group; profiles by name.
+    expect(groups[0].profiles.map((p) => p.id)).toEqual(["annual", "proc", "audit"]);
+    expect(groups[2].profiles.map((p) => p.id)).toEqual(["default"]);
   });
 
-  it("give the same fields back when nothing is edited", () => {
-    const result = toFields(toRows(profile));
-    expect(result).toEqual({ fields: profile.fields });
-    if ("fields" in result) expect(Object.keys(result.fields)).toEqual(Object.keys(profile.fields));
+  it("groups by kind", () => {
+    const groups = groupProfiles(PROFILES, "kind");
+    expect(groups.map((group) => group.name)).toEqual(["Note", "Procédure", "Rapport", null]);
   });
 
-  it("apply the edits and keep what the row does not show", () => {
-    const rows = toRows(profile);
-    rows[1].state = "required";
-    rows[1].format = " ";
-    rows[3].state = "optional";
-    rows[3].target = "prop:Status";
-    rows[2].options = "Internal\n\n Public \nSecret";
-    const result = toFields(rows);
-    expect(result).toEqual({
-      fields: {
-        title: { target: "text:TITRE", required: true, label: "Titre" },
-        version: { target: "text:x.yz", required: true, source: "rev" },
-        access: {
-          target: "choice:Access",
-          default: "Internal",
-          options: ["Internal", "Public", "Secret"],
-        },
-        status: { target: "prop:Status" },
-      },
-    });
+  it("searches the name, organization and kind, ignoring case and accents", () => {
+    const ids = (search: string, lang = "") =>
+      filterProfiles(PROFILES, { search, lang }).map((p) => p.id);
+    expect(ids("procedure")).toEqual(["proc"]);
+    expect(ids("ACME rapport")).toEqual(["audit", "annual"]);
+    expect(ids("interne")).toEqual(["note"]);
+    expect(ids("")).toHaveLength(5);
+    expect(ids("", "de")).toEqual(["proc"]);
+    expect(ids("note", "de")).toEqual([]);
   });
 
-  it("add and delete fields", () => {
-    const rows = toRows(profile).filter((row) => row.key !== "status");
-    rows.push({ ...newRow(), key: "owner", target: "prop:Owner" });
-    const result = toFields(rows);
-    expect("fields" in result && Object.keys(result.fields)).toEqual([
-      "title",
-      "version",
-      "access",
-      "owner",
+  it("counts the profiles of each language, most used first", () => {
+    expect(languageCounts(PROFILES)).toEqual([
+      { lang: "en", count: 4 },
+      { lang: "fr", count: 3 },
+      { lang: "de", count: 1 },
     ]);
   });
 
-  it("refuse an empty or a duplicate key", () => {
-    const rows = toRows(profile);
-    expect(toFields([...rows, newRow()])).toEqual({ key: "mapping.errorEmptyKey", params: {} });
-    expect(toFields([...rows, { ...newRow(), key: " title " }])).toEqual({
-      key: "mapping.errorDuplicateKey",
+  it("names languages in themselves for lists, and in the UI language for sentences", () => {
+    expect(languageName("de")).toBe("Deutsch");
+    expect(languageName("de", "fr")).toBe("allemand");
+    expect(languageName("und")).toBe("UND");
+  });
+
+  it("suggests the organizations and kinds already used, once each", () => {
+    expect(usedValues(PROFILES, "organization")).toEqual(["Acme", "Interne"]);
+    expect(usedValues(PROFILES, "kind")).toEqual(["Note", "Procédure", "Rapport"]);
+  });
+});
+
+describe("field rows", () => {
+  const FIELDS: Record<string, api.ProfileField> = {
+    title: { label: "Titre", target: "cc:Titre", required: true },
+    date: { target: "text:JJ/MM/AAAA#1", format: "dd/MM/yyyy", default: { date: "conversion" } },
+    issued: { source: "date", target: "text:XX juin 2026", format: "d MMMM yyyy", default: { date: "file" } },
+    access: { target: "choice:Accès", options: ["Libre", "Limitée"], default: "Limitée" },
+    client: { target: "cc:Client", disabled: true },
+  };
+
+  it("give back the fields they come from, date defaults included", () => {
+    const rows = toRows(FIELDS);
+    expect(rows.map((row) => [row.key, row.state, row.defaultKind])).toEqual([
+      ["title", "required", "none"],
+      ["date", "optional", "conversion"],
+      ["issued", "optional", "file"],
+      ["access", "optional", "fixed"],
+      ["client", "disabled", "none"],
+    ]);
+    expect(toFields(rows)).toEqual({ fields: FIELDS });
+  });
+
+  it("write each default kind", () => {
+    const [row] = toRows({ date: { target: "text:JJ/MM/AAAA" } });
+    const defaultOf = (edit: Partial<typeof row>) => {
+      const result = toFields([{ ...row, ...edit }]);
+      return "fields" in result ? result.fields.date.default : "error";
+    };
+    expect(defaultOf({ defaultKind: "file" })).toEqual({ date: "file" });
+    expect(defaultOf({ defaultKind: "fixed", defaultValue: " 2026-01-01 " })).toBe("2026-01-01");
+    expect(defaultOf({ defaultKind: "fixed", defaultValue: " " })).toBeUndefined();
+    expect(defaultOf({ defaultKind: "none", defaultValue: "kept aside" })).toBeUndefined();
+  });
+
+  it("keep allowed values only for checkbox groups, and drop empty labels", () => {
+    const [row] = toRows({ status: { target: "text:XXX", options: ["A"], label: "Statut" } });
+    const result = toFields([{ ...row, label: " " }]);
+    expect(result).toEqual({ fields: { status: { target: "text:XXX" } } });
+  });
+
+  it("need a unique key and a place unless disabled", () => {
+    const [row] = toRows({ title: { target: "cc:Titre" } });
+    expect(toFields([{ ...row, key: " " }])).toEqual({ key: "fields.errorEmptyKey", params: {} });
+    expect(toFields([row, { ...row }])).toEqual({
+      key: "fields.errorDuplicateKey",
       params: { key: "title" },
     });
+    expect(toFields([{ ...row, target: "" }])).toEqual({
+      key: "fields.errorNoPlace",
+      params: { key: "title" },
+    });
+    expect(toFields([{ ...row, target: "", state: "disabled" }])).toEqual({
+      fields: { title: { disabled: true } },
+    });
   });
 
-  it("keep the options of a field that is not a choice", () => {
-    const rows = toRows({ fields: { x: { target: "cc:x", options: ["A"] } } });
-    expect(toFields(rows)).toEqual({ fields: { x: { target: "cc:x", options: ["A"] } } });
-    expect(isChoice(" choice:Level")).toBe(true);
-    expect(isChoice("cc:choice")).toBe(false);
-    expect(parseOptions("a\n\n b ")).toEqual(["a", "b"]);
+  it("start optional when added, even from a required suggestion", () => {
+    const row = newRow("reference", { target: "cc:Reference", required: true });
+    expect([row.origKey, row.state, row.target]).toEqual([null, "optional", "cc:Reference"]);
+  });
+
+  it("name what a target points at and tell dates from versions", () => {
+    expect(targetName("text:JJ/MM/AAAA#2")).toBe("JJ/MM/AAAA");
+    expect(targetName("cc:Titre#2")).toBe("Titre#2");
+    const kind = (key: string, format = "") => formatKind({ key, format, base: {} });
+    expect([kind("x", "x.yz"), kind("x", "MM/yy"), kind("version"), kind("date"), kind("x")]).toEqual(
+      ["version", "date", "version", "date", null],
+    );
   });
 });
 
-describe("edited profile", () => {
-  it("keeps the template, body start, version table, styles and options", () => {
-    const result = toProfile(profile, {
-      id: "corp-2",
-      name: " Renamed ",
-      outputName: "",
-      rows: toRows(profile),
-    });
-    expect("profile" in result).toBe(true);
-    if (!("profile" in result)) return;
-    expect(result.profile).toEqual({
-      ...profile,
-      id: "corp-2",
-      name: "Renamed",
-      output_name: undefined,
-    });
-    expect("output_name" in result.profile).toBe(false);
-    expect(result.profile.template).toBe("template.docx");
+describe("keys from labels", () => {
+  it("take the next free number when the key is taken", () => {
+    expect(uniqueKey("date", ["title"])).toBe("date");
+    expect(uniqueKey("date", ["date", "date-2"])).toBe("date-3");
   });
 
-  it("sets the output name pattern", () => {
-    const result = toProfile(profile, { id: "corp", name: "C", outputName: "{title}", rows: [] });
-    expect("profile" in result && result.profile.output_name).toBe("{title}");
+  it("list the keys of a file name pattern", () => {
+    expect(patternKeys("{title}-V{version}")).toEqual(["title", "version"]);
+    expect(patternKeys("report")).toEqual([]);
+  });
+});
+
+describe("date format letters", () => {
+  it("turn French letters into LDML and back", () => {
+    const pairs = [
+      ["JJ/MM/AAAA", "dd/MM/yyyy"],
+      ["JJJJ J MMMM AAAA", "EEEE d MMMM yyyy"],
+      ["J MMM AA", "d MMM yy"],
+      ["AAAA-MM-JJ", "yyyy-MM-dd"],
+      ["MM/AA", "MM/yy"],
+    ];
+    for (const [french, ldml] of pairs) {
+      expect(toLdml(french)).toBe(ldml);
+      expect(fromLdml(ldml)).toBe(french);
+    }
   });
 
-  it("reports a row error", () => {
-    const result = toProfile(profile, { id: "corp", name: "C", outputName: "", rows: [newRow()] });
-    expect(result).toEqual({ key: "mapping.errorEmptyKey", params: {} });
+  it("copy other characters", () => {
+    expect(toLdml("le J/MM, AAAA !")).toBe("le d/MM, yyyy !");
+  });
+});
+
+describe("unsaved changes", () => {
+  const saved = family("acme", "Rapport", { output_name: "{title}" }, ["fr", "en"]);
+  saved.variants.fr.fields = {
+    date: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" },
+    client: { label: "Client", target: "cc:Client" },
+  };
+
+  it("are none for the same profile", () => {
+    expect(changes(saved, structuredClone(saved))).toEqual([]);
+  });
+
+  it("name the family data, each field and its parts, and the typography", () => {
+    const edited = structuredClone(saved);
+    edited.name = "Rapport technique";
+    edited.organization = "Acme";
+    edited.variants.en.options.clean_file_names = false;
+    const fr = edited.variants.fr;
+    fr.fields.date = { ...fr.fields.date, format: "d MMMM yyyy", default: { date: "file" } };
+    delete fr.fields.client;
+    fr.fields.ref = { target: "cc:Ref" };
+    edited.variants.en.typography = { quotes: "german" };
+    expect(changes(saved, edited)).toEqual([
+      { kind: "name" },
+      { kind: "organization" },
+      { kind: "outputName" },
+      { kind: "field", name: "date", lang: "fr", parts: ["format", "default"] },
+      { kind: "fieldAdded", name: "ref", lang: "fr" },
+      { kind: "fieldRemoved", name: "Client", lang: "fr" },
+      { kind: "typography", lang: "en" },
+    ]);
+  });
+
+  it("do not name the variant of a profile with one language", () => {
+    const one = family("memo", "Memo");
+    one.variants.fr.fields = { title: { target: "cc:Title" } };
+    const edited = structuredClone(one);
+    edited.variants.fr.fields.title.required = true;
+    edited.default_lang = "fr";
+    expect(changes(one, edited)).toEqual([{ kind: "field", name: "title", lang: null, parts: ["state"] }]);
+  });
+});
+
+describe("import choices", () => {
+  const entry = (id: string, status: api.BundleEntry["status"]): api.BundleEntry => ({
+    id,
+    name: id,
+    languages: ["fr"],
+    status,
+  });
+  const entries = [entry("rapport", "installed"), entry("note", "new"), entry("memo", "installed")];
+
+  it("keep both by default for an installed profile, and nothing for a new one", () => {
+    const choices = importChoices(entries, { memo: "replace" });
+    expect(choices).toEqual({ rapport: "keep_both", memo: "replace" });
+    expect(importCount(entries, choices)).toBe(3);
+  });
+
+  it("count the profiles that are not skipped", () => {
+    const choices = importChoices(entries, { rapport: "skip" });
+    expect(importCount(entries, choices)).toBe(2);
   });
 });

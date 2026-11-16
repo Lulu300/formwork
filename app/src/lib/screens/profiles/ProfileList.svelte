@@ -1,0 +1,310 @@
+<!-- The profile list (04-01): profiles grouped by organization or kind, with a search, a
+     language filter, "Import…" and "New profile". A profile file dropped here is imported. -->
+<script lang="ts">
+  import * as api from "$lib/api";
+  import { t } from "$lib/i18n/current.svelte";
+  import { nav } from "$lib/nav.svelte";
+  import { filterProfiles, type GroupBy, groupProfiles, languageCounts, languageName } from "$lib/profiles";
+  import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
+  import Select from "$lib/ui/Select.svelte";
+  import { exportProfileFile, isProfileFile } from "./actions";
+  import { drops, takeDrops } from "./drops.svelte";
+  import PreviewWindow from "./PreviewWindow.svelte";
+  import ProfileCard from "./ProfileCard.svelte";
+  import { plural } from "./shared";
+
+  let search = $state("");
+  let groupBy = $state<GroupBy>("organization");
+  let lang = $state("");
+  /** Groups folded by the user, by name. */
+  let folded = $state<Record<string, boolean>>({});
+  let previewing = $state<api.ProfileFamily | null>(null);
+  let error = $state<string | null>(null);
+
+  const profiles = $derived(profileList.profiles);
+  const groups = $derived(groupProfiles(filterProfiles(profiles, { search, lang }), groupBy));
+  const organizations = $derived(groupProfiles(profiles, "organization").filter((g) => g.name).length);
+  const languageOptions = $derived([
+    { value: "", label: t("profiles.allLanguages") },
+    ...languageCounts(profiles).map(({ lang: code, count }) => ({
+      value: code,
+      label: languageName(code),
+      hint: String(count),
+    })),
+  ]);
+
+  $effect(() =>
+    takeDrops((paths) => {
+      const file = paths.find(isProfileFile);
+      if (file) void importProfiles(file);
+      else error = t("profiles.dropProfile");
+    }),
+  );
+
+  async function attempt(action: () => Promise<void>) {
+    error = null;
+    try {
+      await action();
+    } catch (e) {
+      error = t("error.prefix", { message: api.commandError(e).message });
+    }
+  }
+
+  const edit = (profile: api.ProfileFamily) => nav.push({ name: "profile", id: profile.id }, "profiles");
+
+  /** Leaves the preview window for the editor of the profile it shows. */
+  function editPreviewed() {
+    const shown = previewing;
+    previewing = null;
+    if (shown) void edit(shown);
+  }
+
+  const groupKey = (name: string | null) => name ?? "";
+  const groupName = (name: string | null) =>
+    name ?? t(groupBy === "organization" ? "profiles.noOrganization" : "profiles.noKind");
+</script>
+
+<div class="screen">
+  <section class="card" class:dragging={drops.dragging}>
+    <header class="head">
+      <div>
+        <h2>{t("tabs.profiles")}</h2>
+        <p class="sub">
+          {t("profiles.summary", {
+            profiles: plural(profiles.length, "profiles.countOne", "profiles.countOther"),
+            organizations: plural(organizations, "profiles.organizationsOne", "profiles.organizationsOther"),
+          })}
+        </p>
+      </div>
+      <div class="buttons">
+        <Button onclick={() => attempt(async () => void (await importProfileFile()))}>
+          {t("profiles.import")}
+        </Button>
+        <Button variant="primary" onclick={() => nav.push({ name: "profile", id: null }, "profiles")}>
+          <Icon name="plus" size={14} />{t("profiles.new")}
+        </Button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <label class="search">
+        <span class="sr-only">{t("profiles.search")}</span>
+        <Icon name="search" size={14} />
+        <input type="search" bind:value={search} placeholder={t("profiles.search")} />
+      </label>
+      <span class="caption" id="group-by">{t("profiles.groupBy")}</span>
+      <SegmentedControl
+        options={[
+          { value: "organization", label: t("profiles.byOrganization") },
+          { value: "kind", label: t("profiles.byKind") },
+        ]}
+        bind:value={groupBy}
+        labelledby="group-by"
+      />
+      <span class="spacer"></span>
+      <span class="caption" id="language-filter">{t("profiles.language")}</span>
+      <div class="language">
+        <Select options={languageOptions} bind:value={lang} labelledby="language-filter" />
+      </div>
+    </div>
+
+    {#if error}<Banner tone="error">{error}</Banner>{/if}
+
+    {#each groups as group (groupKey(group.name))}
+      {@const key = groupKey(group.name)}
+      <section class="group">
+        <h3>
+          <button
+            type="button"
+            class="fold"
+            aria-expanded={!folded[key]}
+            onclick={() => (folded = { ...folded, [key]: !folded[key] })}
+          >
+            <span class="chevron" class:closed={folded[key]}><Icon name="chevron" size={14} /></span>
+            {groupName(group.name)}
+            <span class="count">{group.profiles.length}</span>
+          </button>
+        </h3>
+        {#if !folded[key]}
+          <div class="grid">
+            {#each group.profiles as profile (profile.id)}
+              <ProfileCard
+                {profile}
+                onpreview={() => (previewing = profile)}
+                onedit={() => edit(profile)}
+                onexport={() => attempt(() => exportProfileFile(profile))}
+              />
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else}
+      <p class="empty">{t(profiles.length ? "profiles.noMatch" : "profiles.empty")}</p>
+    {/each}
+
+    {#each profileList.notes as note, index (index)}
+      <p class="note">{note}</p>
+    {/each}
+  </section>
+</div>
+
+{#if previewing}
+  {@const profile = previewing}
+  <PreviewWindow
+    {profile}
+    onclose={() => (previewing = null)}
+    onedit={editPreviewed}
+    onexport={() => attempt(() => exportProfileFile(profile))}
+  />
+{/if}
+
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 20px 20px;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .card.dragging {
+    box-shadow: inset 0 0 0 1.5px var(--jade), var(--shadow-card);
+  }
+
+  .head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 19px;
+  }
+
+  .sub {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 220px;
+    color: var(--muted);
+  }
+
+  .search :global(svg) {
+    position: absolute;
+    left: 10px;
+  }
+
+  .search input {
+    padding-left: 30px;
+  }
+
+  .caption {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .language {
+    width: 200px;
+  }
+
+  .group {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .group:last-of-type {
+    border-bottom: 0;
+  }
+
+  h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .fold {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: var(--head);
+    cursor: pointer;
+  }
+
+  .chevron {
+    display: inline-flex;
+    transition: transform 0.12s;
+  }
+
+  .chevron.closed {
+    transform: rotate(-90deg);
+  }
+
+  .count {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--list-card), 100%), var(--list-card)));
+    gap: 18px 16px;
+  }
+
+  .empty,
+  .note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  @container app (max-width: 1099.98px) {
+    .search {
+      width: 160px;
+    }
+
+    .spacer,
+    #language-filter {
+      display: none;
+    }
+  }
+</style>
