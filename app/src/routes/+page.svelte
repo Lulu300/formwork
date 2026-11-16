@@ -15,6 +15,7 @@
   import { TABS, type Tab, nav } from "$lib/nav.svelte";
   import { reloadProfiles } from "$lib/profiles.svelte";
   import ConvertScreen from "$lib/screens/ConvertScreen.svelte";
+  import ColumnToggle from "$lib/screens/home/ColumnToggle.svelte";
   import ProfilesScreen from "$lib/screens/ProfilesScreen.svelte";
   import ImportHost from "$lib/screens/profiles/ImportHost.svelte";
   import SettingsScreen from "$lib/screens/SettingsScreen.svelte";
@@ -73,6 +74,8 @@
 <div class="app" class:mac={onMac}>
   <div class="app-frame">
     <header class="top-bar" data-tauri-drag-region>
+      <!-- The folder column button of the home page, on the side of the column. -->
+      <ColumnToggle side="left" />
       <h1 class="brand"><Logo /></h1>
       <p class="tagline" data-tauri-drag-region>{t("app.tagline")}</p>
       <div class="organization" data-tauri-drag-region><OrganizationMenu /></div>
@@ -94,6 +97,7 @@
           </button>
         {/each}
       </div>
+      <ColumnToggle side="right" />
     </header>
 
     <main class="screens">

@@ -6,6 +6,7 @@ import type {
   CommandError,
   Converted,
   ExistingOutput,
+  FolderOutput,
   FormField,
   OnExisting,
   Output,
@@ -13,7 +14,7 @@ import type {
   PdfError,
 } from "./api";
 
-export { type OpenOptions, openFile } from "./work.svelte";
+export { type OpenOptions, openFile, reconvertFile } from "./work.svelte";
 
 /** A document format the app converts between. */
 export type DocumentFormat = "md" | "docx";
@@ -73,6 +74,19 @@ export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[]
 export function outputTarget(chosen: string | null, folder: string | null): { output_dir?: string } {
   const into = chosen ?? folder;
   return into ? { output_dir: into } : {};
+}
+
+/**
+ * The folder the outputs go to when none is chosen on the work screen: the one the pinned
+ * folder of the file sets (D20), else the Settings folder; `null` for next to the input.
+ */
+export function folderOutputDir(
+  folderOutput: FolderOutput | undefined,
+  general: string | null,
+): string | null {
+  if (folderOutput?.kind === "beside") return null;
+  if (folderOutput?.kind === "folder") return folderOutput.path;
+  return general;
 }
 
 /**

@@ -1,8 +1,9 @@
 // The flow of the Convert tab (D19): a file opened goes through the profile picker to the
-// work screen. The home page (WP-38), drops and "Choose a file…" all call `openFile`.
+// work screen, and back to the home page. The home page, drops and "Choose a file…" all
+// call `openFile`; "Convert again" calls `reconvertFile`.
 
 import * as api from "./api";
-import { fileName, inputFormat } from "./convert";
+import { type Format, fileName, inputFormat } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
 import type { PreselectReason } from "./screens/picker/picker";
@@ -12,6 +13,8 @@ import { showToast } from "./ui/toasts.svelte";
 export interface OpenOptions {
   /** The profile of the pinned folder the file comes from, preselected after the file's own. */
   folderProfile?: { id: string; lang?: string };
+  /** Where the pinned folder the file comes from puts its outputs (D20); absent: the settings. */
+  folderOutput?: api.FolderOutput;
 }
 
 /** A file on its way to the work screen: what the picker shows and preselects from. */
@@ -22,6 +25,7 @@ export interface OpenedFile {
   /** The language the file states or seems to be in. */
   detected: api.DetectedLanguage | null;
   folderProfile?: OpenOptions["folderProfile"];
+  folderOutput?: OpenOptions["folderOutput"];
 }
 
 /** The profile variant of the work screen, and why it is the one used. */
@@ -38,6 +42,8 @@ export interface WorkSession {
   id: number;
   file: OpenedFile;
   profile: WorkProfile;
+  /** A conversion to run again as soon as the screen is ready, with its formats and output. */
+  rerun?: { formats: Format[]; output: string };
 }
 
 /** What the Convert tab shows. */
@@ -84,9 +90,44 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
     api.detectLanguage(path).catch(() => null),
   ]);
   if (mine !== opening) return;
-  work.picking = { path, named, detected, folderProfile: options.folderProfile };
+  work.picking = {
+    path,
+    named,
+    detected,
+    folderProfile: options.folderProfile,
+    folderOutput: options.folderOutput,
+  };
   work.changing = false;
   work.stage = "picker";
+}
+
+/**
+ * Converts a file again as it was last converted (the home page's "Convert again"): the
+ * work screen opens with its profile, variant, formats and output, and converts at once
+ * through the same steps as the Convert button, existing-file question included.
+ */
+export function reconvertFile(conversion: api.Conversion): void {
+  nav.showTab("convert");
+  opening += 1;
+  sessions += 1;
+  work.session = {
+    id: sessions,
+    file: { path: conversion.input, named: null, detected: null },
+    profile: { id: conversion.profile, lang: conversion.lang, reason: "picked" },
+    rerun: { formats: conversion.formats, output: conversion.output },
+  };
+  work.picking = null;
+  work.changing = false;
+  work.stage = "work";
+}
+
+/** Closes the file of the work screen and goes back to the home page. */
+export function closeFile(): void {
+  opening += 1;
+  work.session = null;
+  work.picking = null;
+  work.changing = false;
+  work.stage = "home";
 }
 
 /** Opens the picker on the file of the work screen, to change its profile. */

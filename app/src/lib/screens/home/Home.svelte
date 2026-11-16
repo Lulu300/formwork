@@ -1,0 +1,233 @@
+<!-- The home page of the Convert tab (01-01 to 01-08): the folder column on the side the
+     settings choose, then one card with the drop zone and the recent files, or with a
+     pinned folder. A dropped or chosen Markdown or Word file opens through `openFile`; a
+     dropped folder is pinned; another file gets a message. The lists are read again when
+     the window gets the focus. -->
+<script lang="ts">
+  import { open as chooseFile } from "@tauri-apps/plugin-dialog";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { onMount, untrack } from "svelte";
+
+  import * as api from "$lib/api";
+  import { INPUT_EXTENSIONS, fileName, inputFormat } from "$lib/convert";
+  import { reloadHistory } from "$lib/history.svelte";
+  import { t } from "$lib/i18n/current.svelte";
+  import { nav } from "$lib/nav.svelte";
+  import { openFromHome, pinned, reloadPinned } from "$lib/pinned.svelte";
+  import { showFailure } from "$lib/screens/settings/save.svelte";
+  import { appSettings } from "$lib/settings.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import DropZone from "$lib/ui/DropZone.svelte";
+  import { showToast } from "$lib/ui/toasts.svelte";
+  import FolderColumn from "./FolderColumn.svelte";
+  import FolderView from "./FolderView.svelte";
+  import MissingDialog from "./MissingDialog.svelte";
+  import PinDialog from "./PinDialog.svelte";
+  import RecentList from "./RecentList.svelte";
+  import { columnShown, homeView } from "./view.svelte";
+
+  interface Props {
+    /** The Convert tab is the one shown. */
+    active: boolean;
+  }
+
+  let { active }: Props = $props();
+
+  let dragging = $state(false);
+  let pinning = $state(false);
+  let pinPath = $state("");
+  let missing = $state(false);
+  let missingPath = $state("");
+
+  const column = $derived(columnShown());
+  /** The pinned folder shown; Home when the column is hidden or the folder was unpinned. */
+  const folder = $derived(
+    column ? pinned.folders.find((pinnedFolder) => pinnedFolder.path === homeView.place) : undefined,
+  );
+
+  function refresh() {
+    void reloadHistory().catch(showFailure);
+    void reloadPinned().catch(showFailure);
+  }
+
+  // The lists are read again on each place chosen in the column, as on window focus.
+  $effect(() => {
+    void homeView.place;
+    untrack(refresh);
+  });
+
+  onMount(() => {
+    homeView.shown = true;
+    const stopFocus = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
+      if (focus) refresh();
+    });
+    const stopDrops = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      // The Profiles tab takes its own drops.
+      if (nav.tab === "profiles") return;
+      if (payload.type === "enter" || payload.type === "over") {
+        dragging = true;
+        return;
+      }
+      dragging = false;
+      if (payload.type === "drop") {
+        nav.showTab("convert");
+        void dropped(payload.paths);
+      }
+    });
+    return () => {
+      homeView.shown = false;
+      void stopFocus.then((stop) => stop());
+      void stopDrops.then((stop) => stop());
+    };
+  });
+
+  /** Opens a Markdown or Word file, with the profile and output of the pinned folder holding it. */
+  function openInput(path: string) {
+    void openFromHome(path);
+  }
+
+  async function dropped(paths: string[]) {
+    if (paths.length !== 1) {
+      showToast({ message: t("file.oneAtATime"), tone: "error" });
+      return;
+    }
+    const [path] = paths;
+    if (inputFormat(path)) openInput(path);
+    else if (await api.isFolder(path).catch(() => false)) pinOrShow(path);
+    else showToast({ message: t("home.unsupported", { name: fileName(path) }), tone: "error" });
+  }
+
+  /** Shows a pinned folder, or asks how to pin a new one. */
+  function pinOrShow(path: string) {
+    if (pinned.folders.some((pinnedFolder) => pinnedFolder.path === path)) {
+      homeView.column = true;
+      homeView.place = path;
+      return;
+    }
+    pinPath = path;
+    pinning = true;
+  }
+
+  async function pickFile() {
+    const path = await chooseFile({
+      multiple: false,
+      directory: false,
+      filters: [{ name: t("file.filter"), extensions: INPUT_EXTENSIONS }],
+    });
+    if (path) openInput(path);
+  }
+
+  async function pickFolder() {
+    const path = await chooseFile({ multiple: false, directory: true });
+    if (path) pinOrShow(path);
+  }
+
+  function openRecent(conversion: api.Conversion) {
+    if (conversion.status === "missing") {
+      missingPath = conversion.input;
+      missing = true;
+    } else openInput(conversion.input);
+  }
+</script>
+
+<div class="home" class:right={appSettings.settings.folder_column === "right"} class:simple={!column}>
+  {#if column}
+    <FolderColumn onpin={pickFolder} />
+  {/if}
+  <div class="stage">
+    <div class="card">
+      <div class="drop" class:compact={folder !== undefined}>
+        <DropZone
+          dragging={dragging && active}
+          compact={folder !== undefined}
+          title={t("home.dropTitle")}
+          hint={t("home.dropHint")}
+        >
+          <Button variant="primary" onclick={pickFile}>{t("file.choose")}</Button>
+        </DropZone>
+      </div>
+      {#if folder}
+        {#key folder.path}
+          <FolderView {folder} />
+        {/key}
+      {:else}
+        <div class="recent">
+          <RecentList onopen={openRecent} />
+        </div>
+      {/if}
+    </div>
+  </div>
+</div>
+
+<PinDialog
+  bind:open={pinning}
+  path={pinPath}
+  onsaved={() => {
+    homeView.column = true;
+    homeView.place = pinPath;
+  }}
+/>
+<MissingDialog bind:open={missing} path={missingPath} />
+
+<style>
+  .home {
+    display: grid;
+    grid-template-columns: var(--folder-col) minmax(0, 1fr);
+    height: 100%;
+  }
+
+  .home.right {
+    grid-template-columns: minmax(0, 1fr) var(--folder-col);
+  }
+
+  .home.right > :global(.column) {
+    order: 2;
+    border-left: 1px solid var(--rule);
+  }
+
+  .home:not(.right) > :global(.column) {
+    border-right: 1px solid var(--rule);
+  }
+
+  .home.simple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage {
+    min-width: 0;
+    overflow: auto;
+    padding: calc(var(--page-py) * var(--short)) var(--page-px);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    max-width: var(--home-max);
+    margin-inline: auto;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    box-shadow:
+      0 0 0 1px var(--card-edge),
+      0 1px 2px rgba(0, 0, 0, 0.04),
+      0 8px 24px -12px rgba(20, 40, 30, 0.18);
+  }
+
+  .simple .card {
+    max-width: var(--simple-max);
+  }
+
+  .drop {
+    padding: 14px 14px 10px;
+  }
+
+  .drop.compact {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .recent {
+    padding: 4px 14px 14px;
+  }
+</style>

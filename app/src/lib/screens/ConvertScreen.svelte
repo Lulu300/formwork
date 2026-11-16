@@ -1,6 +1,6 @@
-<!-- The Convert tab (SPEC §14): before a file, the drop zone (the home page of WP-38 takes
-     its place); then the profile picker (D19); then the work screen (03-01 to 03-03, D22):
-     01 File and 02 Profile, 03 Document fields, 04 Output with Convert and the result. -->
+<!-- The Convert tab (SPEC §14): before a file, the home page; then the profile picker
+     (D19); then the work screen (03-01 to 03-03, D22): 01 File and 02 Profile, 03 Document
+     fields, 04 Output with Convert and the result, and the way back to the home page. -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -23,6 +23,7 @@
     existingByKind,
     fileName,
     folderOf,
+    folderOutputDir,
     formValues,
     inputFormat,
     missingFields,
@@ -42,18 +43,19 @@
   import { nav } from "$lib/nav.svelte";
   import { fileStem } from "$lib/profiles";
   import { findProfile, profileList } from "$lib/profiles.svelte";
+  import Home from "$lib/screens/home/Home.svelte";
   import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
   import { preselect } from "$lib/screens/picker/picker";
   import PreviewWindow from "$lib/screens/profiles/PreviewWindow.svelte";
   import { appSettings, changeSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
-  import DropZone from "$lib/ui/DropZone.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import {
     changeProfile,
+    closeFile,
     closePicker,
     openFile,
     pickerHooks,
@@ -84,7 +86,6 @@
   let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
   let planned = $state<string[]>([]);
-  let dragging = $state(false);
   /** A conversion runs: the file cannot change until it ends. */
   let busy = $state(false);
   /** The running conversion exports a PDF. */
@@ -107,8 +108,12 @@
   /** Drops the forms of a profile or file that is no longer the chosen one. */
   const loads = newestOnly();
   let shownSession = 0;
+  /** The last session whose "Convert again" ran. */
+  let rerunDone = 0;
 
-  const folder = $derived(chosenFolder ?? settings.output_folder ?? (input ? folderOf(input) : ""));
+  /** The folder the outputs go to unless one is chosen here: the pinned folder's, else the Settings one. */
+  const baseFolder = $derived(folderOutputDir(session?.file.folderOutput, settings.output_folder));
+  const folder = $derived(chosenFolder ?? baseFolder ?? (input ? folderOf(input) : ""));
   const missing = $derived(form ? missingFields(form.fields, values) : []);
   const labels = $derived(
     Object.fromEntries(
@@ -150,7 +155,7 @@
           values: format === "md" && form ? formValues(form.fields, values) : undefined,
           write_back: format === "md" && writeBack,
           on_existing: settings.on_existing,
-          ...outputTarget(chosenFolder, settings.output_folder),
+          ...outputTarget(chosenFolder, baseFolder),
         }
       : null,
   );
@@ -165,12 +170,18 @@
         values = {};
         form = null;
         writeBack = true;
-        outputs = outputsFrom(settings.default_formats);
-        chosenFolder = null;
+        outputs = outputsFrom(current.rerun?.formats ?? settings.default_formats);
+        chosenFolder = current.rerun ? folderOf(current.rerun.output) : null;
         outcome = null;
         failureShown = false;
       }
-      void loadForm(current.file.path, current.profile.id, current.profile.lang);
+      void loadForm(current.file.path, current.profile.id, current.profile.lang).then(() => {
+        // "Convert again" from the home page converts at once, unless a field is missing.
+        if (current.rerun && current.id === shownSession && current.id !== rerunDone) {
+          rerunDone = current.id;
+          if (missing.length === 0 && !loadError) void convert();
+        }
+      });
     });
   });
 
@@ -198,13 +209,9 @@
 
   onMount(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === "enter" || payload.type === "over") {
-        dragging = true;
-        return;
-      }
-      dragging = false;
-      // The file cannot change while a conversion runs; the Profiles tab takes its own drops.
-      if (payload.type !== "drop" || busy || nav.tab === "profiles") return;
+      // The file cannot change while a conversion runs; the Profiles tab and the home page
+      // take their own drops.
+      if (payload.type !== "drop" || busy || nav.tab === "profiles" || work.stage === "home") return;
       if (payload.paths.length === 1) void openFile(payload.paths[0]);
       else showToast({ tone: "error", message: t("file.oneAtATime") });
     });
@@ -385,7 +392,10 @@
   }
 </script>
 
-<div class="screen convert" class:picking={work.stage === "picker"} class:empty={work.stage === "home"}>
+{#if work.stage === "home"}
+  <Home {active} />
+{:else}
+<div class="screen convert" class:picking={work.stage === "picker"}>
   {#if work.stage === "picker" && work.picking}
     {@const file = work.picking}
     <ProfilePicker
@@ -402,6 +412,12 @@
     />
   {:else if work.stage === "work" && session && input && format}
     <div class="main">
+      <div class="back">
+        <Button size="small" disabled={busy} onclick={closeFile}>
+          <Icon name="chevron-left" size={14} />
+          {t("home.home")}
+        </Button>
+      </div>
       <section class="source" aria-label={t("work.source")}>
         <FileSection path={input} disabled={busy} onchoose={pickFile} />
         {#if family}
@@ -485,14 +501,9 @@
         {/if}
       </div>
     </div>
-  {:else}
-    <section class="home">
-      <DropZone dragging={dragging && active} title={t("file.drop")}>
-        <Button variant="primary" onclick={pickFile}>{t("file.choose")}</Button>
-      </DropZone>
-    </section>
   {/if}
 </div>
+{/if}
 
 {#if asking}
   <ExistingDialog
@@ -528,14 +539,6 @@
     align-items: start;
   }
 
-  /* Before a file: the drop zone alone. */
-  .convert.empty {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: var(--simple-max);
-    width: 100%;
-    margin-inline: auto;
-  }
-
   /* The picker fills the tab, and its groups scroll. */
   .convert.picking {
     display: flex;
@@ -555,9 +558,12 @@
     min-width: 0;
   }
 
+  .back {
+    display: flex;
+  }
+
   .source,
-  .word-note,
-  .home {
+  .word-note {
     padding: 15px 20px 18px;
     border-radius: var(--radius-card);
     background: var(--card);

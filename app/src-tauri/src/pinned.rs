@@ -1,0 +1,595 @@
+//! Pinned folders (SPEC §14, V3 D20): `pinned.json` next to `settings.json`, the folder
+//! listings of the home page and the state of each file against the history. Only the app
+//! reads them.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
+
+use formwork_ops::{DocumentSummary, Error, message};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::commands::{CommandError, OpenablePaths, UiLanguage};
+use crate::history::{self, Recent, Status};
+use crate::json_file;
+use crate::settings::SettingsFile;
+
+/// How long a folder may take to answer before it counts as unreachable, e.g. a NAS that
+/// is not connected.
+const READ_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// A folder pinned to the home page, with its own profile and output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinnedFolder {
+    /// The folder.
+    pub path: PathBuf,
+    /// The profile its files take when they name none; `None` for the default profile.
+    #[serde(default)]
+    pub profile: Option<FolderProfile>,
+    /// Where the files converted from it go.
+    #[serde(default)]
+    pub output: FolderOutput,
+}
+
+/// The profile of a pinned folder, and the language of its variant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderProfile {
+    /// The profile id.
+    pub id: String,
+    /// `None`: the document's language, else the profile's default.
+    #[serde(default)]
+    pub lang: Option<String>,
+}
+
+/// Where the files converted from a pinned folder go.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FolderOutput {
+    /// Next to the original file.
+    #[default]
+    Beside,
+    /// The output folder of the settings.
+    General,
+    /// Another folder.
+    Folder {
+        /// The folder the files go to.
+        path: PathBuf,
+    },
+}
+
+/// Whether a folder can be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// It can be read.
+    Available,
+    /// Missing, or too slow to answer, e.g. an unplugged disk or a NAS that is not connected.
+    Unreachable,
+    /// The system refused, e.g. the user declined the macOS prompt for Documents.
+    Denied,
+}
+
+/// A pinned folder as the folder column shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FolderState {
+    /// The pinned folder.
+    pub path: PathBuf,
+    /// Whether it can be read.
+    pub access: Access,
+    /// The `.md` and `.docx` files at its top level.
+    pub files: usize,
+    /// The files under it modified since their last conversion.
+    pub modified: usize,
+}
+
+/// One level of a pinned folder: its subfolders, then its files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Listing {
+    /// Whether the folder could be read; `items` is empty when not.
+    pub access: Access,
+    /// Its subfolders, then its files.
+    pub items: Vec<Item>,
+}
+
+/// A subfolder or a `.md` or `.docx` file of a listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Item {
+    /// The file or folder name.
+    pub name: String,
+    /// Its full path.
+    pub path: PathBuf,
+    /// It is a folder.
+    pub folder: bool,
+    /// When the file was last modified, in milliseconds since the Unix epoch.
+    pub modified: Option<u64>,
+    /// The last conversion of the file in the history; `None` if never converted here.
+    pub conversion: Option<Recent>,
+    /// The file whose last conversion wrote this one, e.g. the Markdown of a DOCX.
+    pub source: Option<PathBuf>,
+}
+
+/// The pinned folders file of the Formwork folder `home`.
+fn path(home: &Path) -> PathBuf {
+    home.join("pinned.json")
+}
+
+/// The pinned folders, in the order of the column. A missing or unreadable file pins none.
+pub fn read(home: &Path) -> Vec<PinnedFolder> {
+    json_file::read(&path(home)).unwrap_or_default()
+}
+
+/// Whether `dir` is a pinned folder or lies inside one. A path that steps up (`..`) never
+/// does.
+fn is_pinned(pinned: &[PinnedFolder], dir: &Path) -> bool {
+    !dir.components().any(|part| part == Component::ParentDir)
+        && pinned.iter().any(|folder| dir.starts_with(&folder.path))
+}
+
+/// A directory entry, read with its metadata.
+#[derive(Clone)]
+struct Entry {
+    name: String,
+    path: PathBuf,
+    folder: bool,
+    modified: Option<u64>,
+}
+
+/// Whether the home page lists a file: a Markdown or Word file, not hidden and not a Word
+/// lock file (`~$name.docx`).
+fn is_listed(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.starts_with("~$")
+        && formwork_ops::format_of(Path::new(name)).is_ok()
+}
+
+/// What reading a folder gave: its entries, or why it cannot be read.
+type Reading = Result<Vec<Entry>, Access>;
+
+/// A folder reading in progress, shared by every call waiting for it.
+#[derive(Default)]
+struct Probe {
+    reading: Mutex<Option<Reading>>,
+    done: Condvar,
+}
+
+/// The folder readings still running, by folder. A folder that hangs (a NAS that went
+/// away) keeps its one reading: later calls wait on it instead of starting another thread.
+static RUNNING: Mutex<BTreeMap<PathBuf, Arc<Probe>>> = Mutex::new(BTreeMap::new());
+
+/// The entries of `dir`, read on another thread: a folder that does not answer within
+/// `timeout` is unreachable, and its reading goes on in the background.
+fn read_entries(dir: &Path, timeout: Duration) -> Reading {
+    probe(dir, timeout, read_now)
+}
+
+/// Reads `dir` with `read` on another thread, or joins the reading of `dir` still running,
+/// and waits for it at most `timeout`.
+fn probe(dir: &Path, timeout: Duration, read: fn(&Path) -> io::Result<Vec<Entry>>) -> Reading {
+    let probe = {
+        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        match running.get(dir) {
+            Some(probe) => Arc::clone(probe),
+            None => {
+                let probe = Arc::new(Probe::default());
+                running.insert(dir.to_path_buf(), Arc::clone(&probe));
+                start(dir.to_path_buf(), Arc::clone(&probe), read);
+                probe
+            }
+        }
+    };
+    let reading = probe.reading.lock().unwrap_or_else(PoisonError::into_inner);
+    let (reading, _) = probe
+        .done
+        .wait_timeout_while(reading, timeout, |reading| reading.is_none())
+        .unwrap_or_else(PoisonError::into_inner);
+    reading.clone().unwrap_or(Err(Access::Unreachable))
+}
+
+/// Runs the reading of `probe` on its own thread, then wakes its callers and forgets it.
+fn start(dir: PathBuf, probe: Arc<Probe>, read: fn(&Path) -> io::Result<Vec<Entry>>) {
+    thread::spawn(move || {
+        let reading = read(&dir).map_err(|error| match error.kind() {
+            io::ErrorKind::PermissionDenied => Access::Denied,
+            _ => Access::Unreachable,
+        });
+        *probe.reading.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
+        probe.done.notify_all();
+        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        if running
+            .get(&dir)
+            .is_some_and(|known| Arc::ptr_eq(known, &probe))
+        {
+            running.remove(&dir);
+        }
+    });
+}
+
+fn read_now(dir: &Path) -> io::Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let item = item?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let path = item.path();
+        // Follows links, so a linked folder or file shows like the others.
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        let folder = metadata.is_dir();
+        if (folder && name.starts_with('.')) || (!folder && !is_listed(&name)) {
+            continue;
+        }
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
+        entries.push(Entry {
+            name,
+            path,
+            folder,
+            modified,
+        });
+    }
+    Ok(entries)
+}
+
+/// One level of `dir`: subfolders first, then files, each by name ignoring case, with the
+/// last conversion of each file from `entries` (the history).
+pub fn list(dir: &Path, entries: &[history::Entry], timeout: Duration) -> Listing {
+    let found = match read_entries(dir, timeout) {
+        Ok(found) => found,
+        Err(access) => {
+            return Listing {
+                access,
+                items: Vec::new(),
+            };
+        }
+    };
+    let last = history::last_conversions(entries);
+    // The file each written file comes from, so an output does not look never converted.
+    let sources: BTreeMap<&Path, &Path> = last
+        .values()
+        .flat_map(|conversion| {
+            [Some(&conversion.output), conversion.pdf.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|written| (written.as_path(), conversion.input.as_path()))
+        })
+        .collect();
+    let mut items: Vec<Item> = found
+        .into_iter()
+        .map(|entry| Item {
+            conversion: last.get(&entry.path).cloned().map(Recent::from),
+            source: sources
+                .get(entry.path.as_path())
+                .map(|input| input.to_path_buf()),
+            name: entry.name,
+            path: entry.path,
+            folder: entry.folder,
+            modified: entry.modified,
+        })
+        .collect();
+    items.sort_by_cached_key(|item| (!item.folder, item.name.to_lowercase()));
+    Listing {
+        access: Access::Available,
+        items,
+    }
+}
+
+/// The state of a pinned folder: whether it can be read, its files at the top level, and
+/// the files under it that the history says changed since their conversion.
+pub fn state(folder: &Path, entries: &[history::Entry], timeout: Duration) -> FolderState {
+    let (access, files) = match read_entries(folder, timeout) {
+        Ok(found) => (
+            Access::Available,
+            found.iter().filter(|entry| !entry.folder).count(),
+        ),
+        Err(access) => (access, 0),
+    };
+    let modified = if access == Access::Available {
+        history::last_conversions(entries)
+            .values()
+            .filter(|entry| entry.input.starts_with(folder))
+            .filter(|entry| entry.status() == Status::Modified)
+            .count()
+    } else {
+        0
+    };
+    FolderState {
+        path: folder.to_path_buf(),
+        access,
+        files,
+        modified,
+    }
+}
+
+/// The pinned folders, in the order of the column.
+#[tauri::command(async)]
+pub fn pinned_folders(file: State<'_, SettingsFile>) -> Vec<PinnedFolder> {
+    read(file.home())
+}
+
+/// Replaces the pinned folders, e.g. after pinning, editing or removing one.
+#[tauri::command(async)]
+pub fn save_pinned_folders(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    folders: Vec<PinnedFolder>,
+) -> Result<(), CommandError> {
+    ui.value(json_file::write(&path(file.home()), &folders))
+}
+
+/// The state of each pinned folder, for the badges of the folder column. The folders are
+/// read at the same time, so unreachable ones cost one timeout in all.
+#[tauri::command(async)]
+pub fn pinned_states(file: State<'_, SettingsFile>) -> Vec<FolderState> {
+    states(
+        &read(file.home()),
+        &history::read(file.home()),
+        READ_TIMEOUT,
+    )
+}
+
+/// The state of each of `folders`, read at the same time.
+fn states(
+    folders: &[PinnedFolder],
+    entries: &[history::Entry],
+    timeout: Duration,
+) -> Vec<FolderState> {
+    thread::scope(|scope| {
+        let readers: Vec<_> = folders
+            .iter()
+            .map(|folder| scope.spawn(|| state(&folder.path, entries, timeout)))
+            .collect();
+        readers
+            .into_iter()
+            .map(|reader| reader.join().expect("a folder state does not panic"))
+            .collect()
+    })
+}
+
+/// One level of a pinned folder or of a folder inside one. Its files can then be opened.
+#[tauri::command(async)]
+pub fn list_folder(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    openable: State<'_, OpenablePaths>,
+    dir: PathBuf,
+) -> Result<Listing, CommandError> {
+    if !is_pinned(&read(file.home()), &dir) {
+        return ui.value(Err(Error::Usage(message::usage_not_openable(
+            dir.display(),
+        ))));
+    }
+    let entries = history::read(file.home());
+    let listing = list(&dir, &entries, READ_TIMEOUT);
+    openable.allow_listed(
+        listing
+            .items
+            .iter()
+            .filter(|item| !item.folder)
+            .map(|item| item.path.clone()),
+    );
+    Ok(listing)
+}
+
+/// What a Markdown or Word file says about itself (title, author, date, profile,
+/// language), for the file detail of the home page.
+#[tauri::command(async)]
+pub fn document_summary(
+    ui: State<'_, UiLanguage>,
+    path: PathBuf,
+) -> Result<DocumentSummary, CommandError> {
+    ui.value(formwork_ops::document_summary(&path))
+}
+
+/// Whether `path` is a folder, e.g. one dropped on the home page to pin it.
+#[tauri::command(async)]
+pub fn is_folder(path: PathBuf) -> bool {
+    path.is_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::{Entry as Conversion, FileState};
+    use formwork_ops::Format;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Instant;
+
+    fn pinned(path: &Path) -> PinnedFolder {
+        PinnedFolder {
+            path: path.to_path_buf(),
+            profile: None,
+            output: FolderOutput::default(),
+        }
+    }
+
+    fn converted(input: &Path) -> Conversion {
+        Conversion {
+            input: input.to_path_buf(),
+            time: 1,
+            profile: "corp".into(),
+            lang: "fr".into(),
+            formats: vec![Format::Docx],
+            output: input.with_extension("docx"),
+            pdf: None,
+            review: None,
+            state: FileState::of(input).expect("input"),
+        }
+    }
+
+    #[test]
+    fn pinned_folders_are_saved_and_read_back() {
+        let home = tempfile::tempdir().expect("home");
+        assert!(read(home.path()).is_empty());
+        let folders = vec![
+            pinned(Path::new("/work/notes")),
+            PinnedFolder {
+                path: "/nas/reports".into(),
+                profile: Some(FolderProfile {
+                    id: "corp".into(),
+                    lang: Some("en".into()),
+                }),
+                output: FolderOutput::Folder {
+                    path: "/nas/out".into(),
+                },
+            },
+        ];
+        json_file::write(&path(home.path()), &folders).expect("write");
+        assert_eq!(read(home.path()), folders);
+        // A folder saved without its settings takes the defaults.
+        fs::write(path(home.path()), r#"[{"path": "/work/a"}]"#).expect("file");
+        assert_eq!(read(home.path()), vec![pinned(Path::new("/work/a"))]);
+    }
+
+    #[test]
+    fn only_pinned_folders_and_their_subfolders_are_listed() {
+        let folders = vec![pinned(Path::new("/work/notes"))];
+        assert!(is_pinned(&folders, Path::new("/work/notes")));
+        assert!(is_pinned(&folders, Path::new("/work/notes/2026/q4")));
+        assert!(!is_pinned(&folders, Path::new("/work/notes-old")));
+        assert!(!is_pinned(&folders, Path::new("/work")));
+        assert!(!is_pinned(&folders, Path::new("/work/notes/../secrets")));
+    }
+
+    #[test]
+    fn a_listing_shows_one_level_of_folders_then_markdown_and_word_files() {
+        let root = tempfile::tempdir().expect("root");
+        let dir = root.path();
+        for name in [
+            "b.md",
+            "A.docx",
+            "c.markdown",
+            "d.pdf",
+            ".hidden.md",
+            "~$lock.docx",
+        ] {
+            fs::write(dir.join(name), "x").expect("file");
+        }
+        for name in ["Zeta", "archive", ".git"] {
+            fs::create_dir(dir.join(name)).expect("folder");
+        }
+        fs::write(dir.join("archive").join("deep.md"), "x").expect("deep");
+
+        let listing = list(dir, &[], READ_TIMEOUT);
+        assert_eq!(listing.access, Access::Available);
+        let names: Vec<_> = listing
+            .items
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert_eq!(names, ["archive", "Zeta", "A.docx", "b.md", "c.markdown"]);
+        assert!(listing.items[0].folder && listing.items[0].modified.is_some());
+
+        // A subfolder is read only when asked for.
+        let archive = list(&dir.join("archive"), &[], READ_TIMEOUT);
+        assert_eq!(archive.items.len(), 1);
+        assert_eq!(archive.items[0].name, "deep.md");
+    }
+
+    #[test]
+    fn a_listed_file_carries_its_last_conversion_and_status() {
+        let root = tempfile::tempdir().expect("root");
+        let file = root.path().join("a.md");
+        fs::write(&file, "x").expect("file");
+        fs::write(root.path().join("b.md"), "y").expect("file");
+        let entries = vec![converted(&file)];
+
+        let listing = list(root.path(), &entries, READ_TIMEOUT);
+        let a = &listing.items[0];
+        assert_eq!(
+            a.conversion.as_ref().map(|recent| recent.status),
+            Some(Status::UpToDate)
+        );
+        assert!(listing.items[1].conversion.is_none(), "never converted");
+
+        fs::write(&file, "x, edited").expect("edit");
+        let state = state(root.path(), &entries, READ_TIMEOUT);
+        assert_eq!(
+            (state.access, state.files, state.modified),
+            (Access::Available, 2, 1)
+        );
+    }
+
+    #[test]
+    fn an_unreachable_folder_shows_as_unavailable_not_empty() {
+        let root = tempfile::tempdir().expect("root");
+        let gone = root.path().join("unplugged");
+        let listing = list(&gone, &[], READ_TIMEOUT);
+        assert_eq!(listing.access, Access::Unreachable);
+        let state = state(&gone, &[], READ_TIMEOUT);
+        assert_eq!((state.access, state.files), (Access::Unreachable, 0));
+    }
+
+    static SLOW_READS: AtomicUsize = AtomicUsize::new(0);
+    static ANSWER: AtomicBool = AtomicBool::new(false);
+
+    /// A folder that answers only once `ANSWER` is set, e.g. a hung network volume.
+    fn slow(_: &Path) -> io::Result<Vec<Entry>> {
+        SLOW_READS.fetch_add(1, Ordering::SeqCst);
+        while !ANSWER.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(Vec::new())
+    }
+
+    /// Waits until no reading of `dir` runs any more, at most 10 s.
+    fn wait_until_done(dir: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while RUNNING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(dir)
+        {
+            assert!(Instant::now() < deadline, "the reading never ended");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_slow_folder_is_unreachable_and_read_once_at_a_time() {
+        let dir = Path::new("/formwork-test/slow");
+        let short = Duration::from_millis(20);
+        assert_eq!(probe(dir, short, slow).err(), Some(Access::Unreachable));
+        assert_eq!(probe(dir, short, slow).err(), Some(Access::Unreachable));
+        assert_eq!(
+            SLOW_READS.load(Ordering::SeqCst),
+            1,
+            "the second call joins the first"
+        );
+        // Once it answers, the reading ends; the next call reads it again.
+        ANSWER.store(true, Ordering::SeqCst);
+        assert_eq!(
+            probe(dir, Duration::from_secs(10), slow)
+                .ok()
+                .map(|e| e.len()),
+            Some(0)
+        );
+        wait_until_done(dir);
+        assert!(probe(dir, Duration::from_secs(10), slow).is_ok());
+        assert_eq!(SLOW_READS.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn pinned_folders_are_read_at_the_same_time() {
+        let root = tempfile::tempdir().expect("root");
+        let folders: Vec<_> = ["a", "b", "c"]
+            .iter()
+            .map(|name| pinned(&root.path().join(name)))
+            .collect();
+        fs::create_dir(&folders[1].path).expect("folder");
+        let found = states(&folders, &[], READ_TIMEOUT);
+        let access: Vec<_> = found.iter().map(|state| state.access).collect();
+        assert_eq!(
+            access,
+            [Access::Unreachable, Access::Available, Access::Unreachable]
+        );
+        assert_eq!(found[1].path, folders[1].path);
+    }
+}

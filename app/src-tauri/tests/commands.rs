@@ -161,7 +161,7 @@ fn an_existing_output_is_refused_until_forced() {
 }
 
 #[test]
-fn only_the_files_of_the_last_conversion_can_be_opened() {
+fn only_files_of_a_conversion_or_a_pinned_folder_can_be_opened() {
     let app = TestApp::new();
     let stranger = app.home.write("other.txt", "private");
     for cmd in ["open_path", "reveal_path"] {
@@ -169,7 +169,7 @@ fn only_the_files_of_the_last_conversion_can_be_opened() {
             .invoke(cmd, json!({ "path": stranger }))
             .expect_err("before any conversion");
         let refused = format!(
-            "{} is not a file of the last conversion",
+            "{} is not a file of a conversion or of a pinned folder",
             stranger.display()
         );
         assert_eq!(error["message"], refused, "{cmd}");
@@ -182,7 +182,7 @@ fn only_the_files_of_the_last_conversion_can_be_opened() {
             .invoke(cmd, json!({ "path": stranger }))
             .expect_err("after a conversion");
         let refused = format!(
-            "{} is not a file of the last conversion",
+            "{} is not a file of a conversion or of a pinned folder",
             stranger.display()
         );
         assert_eq!(error["message"], refused, "{cmd}");
@@ -1478,4 +1478,176 @@ fn a_template_without_styles_is_installed_and_replaced_with_its_warning() {
         )
         .expect("replace");
     assert!(warning_ids(&replaced["warnings"]).contains(&"TPL-15"));
+}
+
+/// The recent files of the history, as the home page reads them.
+fn recents(app: &TestApp) -> Value {
+    app.invoke("recent_files", json!({ "limit": 5 }))
+        .expect("recents")
+}
+
+#[test]
+fn a_conversion_joins_the_history_with_the_input_state_after_the_write_back() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let converted = app
+        .convert(
+            json!({ "input": input, "values": { "title": "Specification" }, "write_back": true }),
+        )
+        .expect("convert");
+    assert_eq!(converted["value"]["input_updated"], true);
+
+    let recent = &recents(&app)[0];
+    assert_eq!(recent["input"], json!(input));
+    assert_eq!(recent["profile"], CORP);
+    assert_eq!(recent["formats"], json!(["docx"]));
+    assert_eq!(
+        recent["status"], "up_to_date",
+        "the write-back is not an edit"
+    );
+    assert_eq!(recent["existing"], json!([converted["value"]["output"]]));
+    assert_eq!(
+        app.invoke("most_used_profiles", json!({})).expect("uses"),
+        json!([{ "profile": CORP, "count": 1 }])
+    );
+
+    fs::write(&input, format!("{SPEC}\nMore text.\n")).expect("edit");
+    assert_eq!(recents(&app)[0]["status"], "modified");
+
+    let moved = app.home.work().join("moved.md");
+    fs::rename(&input, &moved).expect("move");
+    assert_eq!(recents(&app)[0]["status"], "missing");
+    // A file the history would make openable must be a Markdown or Word file.
+    let script = app.home.write("run.txt", "echo");
+    let bundle = app.home.work().join("Tool.app");
+    fs::create_dir_all(&bundle).expect("bundle");
+    for target in [&script, &bundle] {
+        app.invoke("relocate_file", json!({ "from": input, "to": target }))
+            .expect_err("not a document");
+        recents(&app);
+        app.invoke("open_path", json!({ "path": target }))
+            .expect_err("still not openable");
+    }
+    app.invoke("relocate_file", json!({ "from": input, "to": moved }))
+        .expect("locate");
+    assert_eq!(recents(&app)[0]["input"], json!(moved));
+    assert_eq!(recents(&app)[0]["status"], "modified");
+
+    app.invoke("forget_file", json!({ "input": moved }))
+        .expect("forget");
+    assert_eq!(recents(&app), json!([]));
+    app.convert(json!({ "input": moved, "force": true }))
+        .expect("convert again");
+    assert_eq!(recents(&app).as_array().map(Vec::len), Some(1));
+    app.invoke("clear_history", json!({})).expect("clear");
+    assert_eq!(recents(&app), json!([]));
+}
+
+#[test]
+fn only_pinned_folders_are_listed_with_the_status_of_their_files() {
+    let app = TestApp::new();
+    let pinned = app.home.work().join("notes");
+    fs::create_dir_all(pinned.join("2026")).expect("folders");
+    let input = pinned.join("spec.md");
+    fs::write(&input, SPEC).expect("input");
+    fs::write(pinned.join("todo.txt"), "not listed").expect("text");
+    app.convert(json!({ "input": input })).expect("convert");
+
+    let refused = app
+        .invoke("list_folder", json!({ "dir": pinned }))
+        .expect_err("not pinned yet");
+    assert!(message(&refused).contains("pinned folder"), "{refused}");
+
+    let folders = json!([{
+        "path": pinned,
+        "profile": { "id": CORP, "lang": "en" },
+        "output": { "kind": "general" },
+    }]);
+    app.invoke("save_pinned_folders", json!({ "folders": folders }))
+        .expect("pin");
+    assert_eq!(
+        app.invoke("pinned_folders", json!({})).expect("pinned"),
+        folders
+    );
+
+    let listing = app
+        .invoke("list_folder", json!({ "dir": pinned }))
+        .expect("listing");
+    assert_eq!(listing["access"], "available");
+    let items = listing["items"].as_array().expect("items");
+    let names: Vec<_> = items
+        .iter()
+        .map(|item| item["name"].as_str().expect("name"))
+        .collect();
+    // The DOCX written next to the input is a Word file of the folder too.
+    assert_eq!(names, ["2026", "Spec-V1.2.docx", "spec.md"]);
+    assert_eq!(items[2]["conversion"]["status"], "up_to_date");
+    assert!(
+        items[1]["conversion"].is_null(),
+        "an output is not converted itself"
+    );
+    assert_eq!(items[1]["source"], json!(input), "but comes from the input");
+
+    fs::write(&input, format!("{SPEC}\nMore.\n")).expect("edit");
+    let states = app.invoke("pinned_states", json!({})).expect("states");
+    assert_eq!(states[0]["access"], "available");
+    assert_eq!(
+        (states[0]["files"].clone(), states[0]["modified"].clone()),
+        (json!(2), json!(1))
+    );
+
+    for cmd in ["open_path", "reveal_path"] {
+        let error = app
+            .invoke(cmd, json!({ "path": pinned.join("todo.txt") }))
+            .expect_err("not a listed file");
+        assert!(message(&error).contains("pinned folder"), "{cmd}");
+    }
+    let outside = app
+        .invoke("list_folder", json!({ "dir": pinned.join("..") }))
+        .expect_err("steps out");
+    assert!(message(&outside).contains("pinned folder"), "{outside}");
+}
+
+#[test]
+fn a_pdf_that_failed_is_not_recorded_in_the_history() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let partial = app
+        .convert(json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst" }))
+        .expect("partial result");
+    assert!(partial["value"]["pdf_error"].is_object());
+
+    let recent = &recents(&app)[0];
+    assert_eq!(
+        recent["formats"],
+        json!(["docx"]),
+        "only the document was written"
+    );
+    assert!(recent["pdf"].is_null());
+    assert_eq!(recent["existing"], json!([partial["value"]["output"]]));
+}
+
+#[test]
+fn a_pdf_exported_apart_joins_its_conversion_in_the_history() {
+    if !libreoffice_available() {
+        return;
+    }
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    // The first step of a conversion whose PDF is asked about apart: the document alone.
+    let document = app
+        .convert(json!({ "input": input, "to": ["docx"] }))
+        .expect("document");
+    let docx = document["value"]["output"].clone();
+    let exported = app
+        .invoke(
+            "export_pdf",
+            json!({ "docx": docx, "engine": "libreoffice", "onExisting": "replace" }),
+        )
+        .expect("PDF");
+
+    let recent = &recents(&app)[0];
+    assert_eq!(recent["formats"], json!(["docx", "pdf"]));
+    assert_eq!(recent["pdf"], exported["value"]["pdf"]);
+    assert_eq!(recent["existing"], json!([docx, exported["value"]["pdf"]]));
 }

@@ -1,0 +1,264 @@
+<!-- The recent files of the home page: the files converted last with their profile, their
+     state and the formats written (each opens its file), a button to convert again, and
+     the "Last N" menu, which the Settings count follows. -->
+<script lang="ts">
+  import * as api from "$lib/api";
+  import { fileName, inputFormat } from "$lib/convert";
+  import { reconvertFile } from "$lib/convert";
+  import { history } from "$lib/history.svelte";
+  import { t } from "$lib/i18n/current.svelte";
+  import { findProfile } from "$lib/profiles.svelte";
+  import { showFailure } from "$lib/screens/settings/save.svelte";
+  import { RECENT_COUNTS } from "$lib/screens/settings/sections";
+  import { changeSettings, appSettings } from "$lib/settings.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
+  import Select from "$lib/ui/Select.svelte";
+  import FormatTag from "./FormatTag.svelte";
+  import { FORMAT_NAMES, openTargets, profileName, shortWhen, shownRecents, statusText, statusTone } from "./home";
+
+  interface Props {
+    /** Opens a recent file, or asks what to do when it is missing. */
+    onopen: (conversion: api.Conversion) => void;
+  }
+
+  let { onopen }: Props = $props();
+
+  const id = $props.id();
+  /** The UI language; read where a `t` call makes the line follow its changes. */
+  const language = () => document.documentElement.lang || "en";
+  const recents = $derived(shownRecents(history.recents, appSettings.settings.recent_count));
+
+  /** The line under a file name: its profile and language, or "Word to Markdown", then when. */
+  function meta(conversion: api.Conversion): string {
+    const when = shortWhen(conversion.time, Date.now(), language());
+    if (inputFormat(conversion.input) === "docx") return `${t("home.wordToMarkdown")} · ${when}`;
+    const profile = profileName(findProfile(conversion.profile), conversion.profile);
+    return `${profile} · ${conversion.lang.toUpperCase()} · ${when}`;
+  }
+
+  function status(conversion: api.Conversion): string {
+    const text = statusText(conversion, language());
+    return t(text.key, text.params);
+  }
+
+  async function open(path: string) {
+    try {
+      await api.openPath(path);
+    } catch (failure) {
+      showFailure(failure);
+    }
+  }
+
+  async function again(conversion: api.Conversion) {
+    reconvertFile(conversion);
+  }
+
+  async function count(value: string) {
+    try {
+      await changeSettings({ recent_count: Number(value) });
+    } catch (failure) {
+      showFailure(failure);
+    }
+  }
+</script>
+
+<section class="recent" aria-labelledby="{id}-title">
+  <header>
+    <h2 class="eyebrow" id="{id}-title">{t("home.recent")}</h2>
+    <div class="count">
+      <span class="sr-only" id="{id}-count">{t("home.recentCount")}</span>
+      <Select
+        labelledby="{id}-count"
+        options={RECENT_COUNTS.map((value) => ({
+          value: String(value),
+          label: t("settings.recentLast", { count: value }),
+        }))}
+        value={String(appSettings.settings.recent_count)}
+        onchange={count}
+      />
+    </div>
+  </header>
+
+  {#if recents.length === 0}
+    <p class="empty">{t("home.recentEmpty")}</p>
+  {:else}
+    <ul>
+      {#each recents as conversion (conversion.input)}
+        {@const name = fileName(conversion.input)}
+        <li class="row">
+          <button type="button" class="file" title={conversion.input} onclick={() => onopen(conversion)}>
+            <FormatTag format={inputFormat(conversion.input) ?? "md"} />
+            <span class="texts">
+              <span class="name">{name}</span>
+              <span class="meta">{meta(conversion)}</span>
+            </span>
+          </button>
+          <span class="status {statusTone(conversion)}" title={status(conversion)}>{status(conversion)}</span>
+          <span class="actions">
+            {#each openTargets(conversion.input, conversion).filter((target) => target.path !== conversion.input) as target (target.path)}
+              <Button size="small" title={target.path} onclick={() => open(target.path)}>
+                {FORMAT_NAMES[target.format]}
+              </Button>
+            {/each}
+            {#if conversion.status !== "missing"}
+              <IconButton
+                icon="refresh"
+                size="small"
+                label={t("home.reconvertFile", { name })}
+                onclick={() => again(conversion)}
+              />
+            {/if}
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</section>
+
+<style>
+  .recent {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 4px;
+  }
+
+  .eyebrow {
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .count {
+    width: 140px;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 10px 6px 4px;
+    border-radius: 8px;
+  }
+
+  .row + .row {
+    box-shadow: 0 -1px 0 var(--rule);
+  }
+
+  .row:hover {
+    background: var(--hover);
+    box-shadow: none;
+  }
+
+  .row:hover + .row {
+    box-shadow: none;
+  }
+
+  .file {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .texts {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .name {
+    overflow: hidden;
+    color: var(--head);
+    font-size: 14px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .meta {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .status::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--line-in);
+  }
+
+  .status.ok::before {
+    background: var(--jade);
+  }
+
+  .status.changed {
+    color: var(--ink);
+  }
+
+  .status.changed::before {
+    background: var(--warn);
+  }
+
+  .actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .empty {
+    margin: 0;
+    padding: 18px 4px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  /* T0: the state as its dot alone, so the file name keeps its room. */
+  @container app (max-width: 1099.98px) {
+    .status {
+      font-size: 0;
+      gap: 0;
+    }
+  }
+</style>

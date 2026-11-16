@@ -240,8 +240,8 @@ catalog! {
         fr: "Aucun profil installé à exporter",
     }
     usage_not_openable(path) "usage.not-openable" {
-        en: "{path} is not a file of the last conversion",
-        fr: "{path} ne fait pas partie de la dernière conversion",
+        en: "{path} is not a file of a conversion or of a pinned folder",
+        fr: "{path} ne fait partie ni d’une conversion ni d’un dossier épinglé",
     }
     usage_config_unreadable(path, error) "usage.config-unreadable" {
         en: "cannot read the Formwork settings {path}: {error}",

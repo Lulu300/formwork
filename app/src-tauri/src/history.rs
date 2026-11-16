@@ -1,0 +1,567 @@
+//! The conversion history of the app (SPEC §14, V3 D20): `history.json` next to
+//! `settings.json`. It feeds the recent files of the home page, the status of the files in
+//! pinned folders and the "most used" profiles of the picker. Only the app writes it; the
+//! CLI and the MCP server never read it.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use formwork_ops::{Converted, Error, Format};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::commands::{CommandError, OpenablePaths, UiLanguage};
+use crate::json_file;
+use crate::settings::SettingsFile;
+
+/// The most conversions the history keeps; the oldest go first.
+const MAX_ENTRIES: usize = 500;
+
+/// Read, change and write the history one command at a time.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// One conversion done in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The file converted.
+    pub input: PathBuf,
+    /// When, in milliseconds since the Unix epoch.
+    pub time: u64,
+    /// The profile used.
+    pub profile: String,
+    /// The language of its variant, e.g. `fr`.
+    pub lang: String,
+    /// The formats asked for: the document format first, then PDF.
+    pub formats: Vec<Format>,
+    /// The document written, or the PDF when only a PDF was asked for.
+    pub output: PathBuf,
+    /// The PDF, when one was written.
+    pub pdf: Option<PathBuf>,
+    /// The review file of a Word input, when one was written.
+    pub review: Option<PathBuf>,
+    /// The input right after the conversion, write-back included, so a file is "modified"
+    /// only when it changed since.
+    pub state: FileState,
+}
+
+/// What tells whether a file changed: its size and modification time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileState {
+    /// Size in bytes.
+    pub size: u64,
+    /// Nanoseconds since the Unix epoch.
+    pub modified: u64,
+}
+
+impl FileState {
+    /// The state of the file at `path`; `None` when it cannot be read.
+    pub fn of(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path)
+            .ok()
+            .filter(|metadata| metadata.is_file())?;
+        let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(Self {
+            size: metadata.len(),
+            modified: u64::try_from(modified.as_nanos()).unwrap_or(u64::MAX),
+        })
+    }
+}
+
+/// Where a converted file stands against its last conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// Unchanged since the conversion.
+    UpToDate,
+    /// Changed since the conversion.
+    Modified,
+    /// Moved or deleted.
+    Missing,
+}
+
+impl Entry {
+    /// Where the input stands now against this conversion.
+    pub fn status(&self) -> Status {
+        match FileState::of(&self.input) {
+            None => Status::Missing,
+            Some(state) if state == self.state => Status::UpToDate,
+            Some(_) => Status::Modified,
+        }
+    }
+
+    /// The files the conversion wrote: the document (or PDF alone), the PDF, the review file.
+    fn written(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.output)
+            .chain(&self.pdf)
+            .chain(&self.review)
+    }
+
+    /// Every file of the conversion: the input, then the files written.
+    fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.input).chain(self.written())
+    }
+}
+
+/// The last conversion of a file as the window shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Recent {
+    /// The conversion.
+    #[serde(flatten)]
+    pub entry: Entry,
+    /// Where its input stands now.
+    pub status: Status,
+    /// The files written that still exist.
+    pub existing: Vec<PathBuf>,
+}
+
+impl From<Entry> for Recent {
+    fn from(entry: Entry) -> Self {
+        let existing = entry
+            .written()
+            .filter(|path| path.is_file())
+            .cloned()
+            .collect();
+        Self {
+            status: entry.status(),
+            existing,
+            entry,
+        }
+    }
+}
+
+/// How many conversions used a profile, for the "most used" profiles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileUse {
+    /// The profile id.
+    pub profile: String,
+    /// How many conversions used it.
+    pub count: usize,
+}
+
+/// The history file of the Formwork folder `home`.
+pub fn path(home: &Path) -> PathBuf {
+    home.join("history.json")
+}
+
+/// The conversions, oldest first. A missing or unreadable file is an empty history: it is
+/// a convenience, and the next conversion starts it again.
+pub fn read(home: &Path) -> Vec<Entry> {
+    json_file::read(&path(home)).unwrap_or_default()
+}
+
+/// Changes the history with `change` and writes it back.
+fn update(home: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), Error> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut entries = read(home);
+    change(&mut entries);
+    let excess = entries.len().saturating_sub(MAX_ENTRIES);
+    entries.drain(..excess);
+    json_file::write(&path(home), &entries)
+}
+
+/// Adds the conversion of `input`, with the files it wrote and the state of its input
+/// now, after the write-back. A PDF that failed is not recorded.
+pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Error> {
+    let input = input.to_path_buf();
+    let state = FileState::of(&input)
+        .ok_or_else(|| Error::Io(std::io::Error::from(ErrorKind::NotFound)))?;
+    let formats = written_formats(converted);
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        });
+    let entry = Entry {
+        input,
+        time,
+        profile: converted.profile.clone(),
+        lang: converted.lang.clone(),
+        formats,
+        output: converted.output.clone(),
+        pdf: converted.pdf.clone(),
+        review: converted.review.clone(),
+        state,
+    };
+    update(home, |entries| entries.push(entry))
+}
+
+/// The formats a conversion wrote: the document, unless only a PDF was asked for, then the
+/// PDF when it was written.
+fn written_formats(converted: &Converted) -> Vec<Format> {
+    let mut formats = Vec::new();
+    if converted.pdf.as_ref() != Some(&converted.output) {
+        formats.extend(formwork_ops::format_of(&converted.output).ok());
+    }
+    if converted.pdf.is_some() {
+        formats.push(Format::Pdf);
+    }
+    formats
+}
+
+/// Adds a PDF exported apart (the second step of a conversion, or "Retry the PDF") to the
+/// newest conversion whose document, or Word input, is `docx`.
+pub fn record_pdf(home: &Path, docx: &Path, pdf: &Path) -> Result<(), Error> {
+    update(home, |entries| {
+        let found = entries
+            .iter_mut()
+            .rev()
+            .find(|entry| entry.output == docx || entry.input == docx);
+        if let Some(entry) = found {
+            entry.pdf = Some(pdf.to_path_buf());
+            if !entry.formats.contains(&Format::Pdf) {
+                entry.formats.push(Format::Pdf);
+            }
+        }
+    })
+}
+
+/// The last conversion of each file, newest first, at most `limit`.
+pub fn recent(entries: &[Entry], limit: usize) -> Vec<Entry> {
+    latest_by_input(entries)
+        .into_values()
+        .rev()
+        .take(limit)
+        .collect()
+}
+
+/// The last conversion of each file, by file, in the order of those conversions.
+fn latest_by_input(entries: &[Entry]) -> indexmap::IndexMap<&Path, Entry> {
+    let mut latest = indexmap::IndexMap::new();
+    for entry in entries {
+        latest.shift_remove(entry.input.as_path());
+        latest.insert(entry.input.as_path(), entry.clone());
+    }
+    latest
+}
+
+/// The last conversion of each file, by file.
+pub fn last_conversions(entries: &[Entry]) -> BTreeMap<PathBuf, Entry> {
+    latest_by_input(entries)
+        .into_iter()
+        .map(|(path, entry)| (path.to_path_buf(), entry))
+        .collect()
+}
+
+/// How many conversions used each profile, most used first, then by id.
+pub fn profile_uses(entries: &[Entry]) -> Vec<ProfileUse> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for entry in entries {
+        *counts.entry(&entry.profile).or_default() += 1;
+    }
+    let mut uses: Vec<ProfileUse> = counts
+        .into_iter()
+        .map(|(profile, count)| ProfileUse {
+            profile: profile.to_owned(),
+            count,
+        })
+        .collect();
+    uses.sort_by(|a, b| b.count.cmp(&a.count));
+    uses
+}
+
+/// Lets the window open the files of every conversion of the history.
+fn allow_all(openable: &OpenablePaths, entries: &[Entry]) {
+    openable.allow_history(entries.iter().flat_map(Entry::paths).cloned());
+}
+
+/// The last conversion of the `limit` files converted last, newest first, with their
+/// status. Their files can then be opened.
+#[tauri::command(async)]
+pub fn recent_files(
+    file: State<'_, SettingsFile>,
+    openable: State<'_, OpenablePaths>,
+    limit: usize,
+) -> Vec<Recent> {
+    let entries = read(file.home());
+    allow_all(&openable, &entries);
+    recent(&entries, limit)
+        .into_iter()
+        .map(Recent::from)
+        .collect()
+}
+
+/// How many conversions used each profile, most used first: the "most used" profiles of
+/// the picker.
+#[tauri::command(async)]
+pub fn most_used_profiles(file: State<'_, SettingsFile>) -> Vec<ProfileUse> {
+    profile_uses(&read(file.home()))
+}
+
+/// Removes every conversion of `input` from the history ("Remove from list").
+#[tauri::command(async)]
+pub fn forget_file(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    input: PathBuf,
+) -> Result<(), CommandError> {
+    ui.value(update(file.home(), |entries| {
+        entries.retain(|entry| entry.input != input);
+    }))
+}
+
+/// Says that `from` now lives at `to` ("Locate…"): its conversions follow it.
+#[tauri::command(async)]
+pub fn relocate_file(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    from: PathBuf,
+    to: PathBuf,
+) -> Result<(), CommandError> {
+    ui.value(relocate(file.home(), &from, &to))
+}
+
+/// [`relocate_file`] in the Formwork folder `home`. The history files become openable, so
+/// `to` must be an existing Markdown or Word file: any other path is refused.
+fn relocate(home: &Path, from: &Path, to: &Path) -> Result<(), Error> {
+    formwork_ops::format_of(to)?;
+    if !to.is_file() {
+        return Err(Error::Io(std::io::Error::from(ErrorKind::NotFound)));
+    }
+    update(home, |entries| {
+        for entry in entries.iter_mut().filter(|entry| entry.input == from) {
+            entry.input = to.to_path_buf();
+        }
+    })
+}
+
+/// Empties the history. The files stay on disk.
+#[tauri::command(async)]
+pub fn clear_history(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+) -> Result<(), CommandError> {
+    ui.value(update(file.home(), Vec::clear))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(input: &Path, profile: &str, time: u64) -> Entry {
+        Entry {
+            input: input.to_path_buf(),
+            time,
+            profile: profile.into(),
+            lang: "fr".into(),
+            formats: vec![Format::Docx],
+            output: input.with_extension("docx"),
+            pdf: None,
+            review: None,
+            state: FileState::of(input).unwrap_or(FileState {
+                size: 0,
+                modified: 0,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_history_is_written_atomically_and_read_back() {
+        let home = tempfile::tempdir().expect("home");
+        assert!(read(home.path()).is_empty());
+        let first = entry(Path::new("/work/a.md"), "corp", 1);
+        update(home.path(), |entries| entries.push(first.clone())).expect("write");
+        assert_eq!(read(home.path()), vec![first]);
+        // Only the history file is left: the temporary file was renamed over it.
+        let names: Vec<_> = fs::read_dir(home.path())
+            .expect("folder")
+            .map(|item| item.expect("item").file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("history.json")]);
+    }
+
+    #[test]
+    fn an_unreadable_history_counts_as_empty() {
+        let home = tempfile::tempdir().expect("home");
+        fs::write(path(home.path()), "not json").expect("file");
+        assert!(read(home.path()).is_empty());
+    }
+
+    #[test]
+    fn the_history_keeps_the_newest_conversions() {
+        let home = tempfile::tempdir().expect("home");
+        update(home.path(), |entries| {
+            for n in 0..MAX_ENTRIES as u64 + 3 {
+                entries.push(entry(Path::new("/work/a.md"), "corp", n));
+            }
+        })
+        .expect("write");
+        let kept = read(home.path());
+        assert_eq!(kept.len(), MAX_ENTRIES);
+        assert_eq!(kept[0].time, 3);
+    }
+
+    #[test]
+    fn recent_files_are_the_last_conversion_of_each_file_newest_first() {
+        let a = Path::new("/work/a.md");
+        let b = Path::new("/work/b.md");
+        let c = Path::new("/work/c.md");
+        let entries = vec![
+            entry(a, "corp", 1),
+            entry(b, "corp", 2),
+            entry(a, "memo", 3),
+            entry(c, "corp", 4),
+        ];
+        let recents = recent(&entries, 2);
+        assert_eq!(
+            recents.iter().map(|e| e.time).collect::<Vec<_>>(),
+            vec![4, 3]
+        );
+        assert_eq!(recents[1].profile, "memo");
+        assert_eq!(recent(&entries, 10).len(), 3);
+    }
+
+    #[test]
+    fn the_status_compares_the_input_with_its_state_after_the_conversion() {
+        let work = tempfile::tempdir().expect("work");
+        let input = work.path().join("a.md");
+        fs::write(&input, "---\ntitle: A\n---\nText.\n").expect("input");
+        // The write-back rewrites the input during the conversion; the state is taken
+        // after it, so the file is up to date.
+        fs::write(&input, "---\ntitle: A\nauthor: Me\n---\nText.\n").expect("write-back");
+        let converted = entry(&input, "corp", 1);
+        assert_eq!(converted.status(), Status::UpToDate);
+
+        fs::write(&input, "---\ntitle: A\nauthor: Me\n---\nText, edited.\n").expect("edit");
+        assert_eq!(converted.status(), Status::Modified);
+
+        fs::remove_file(&input).expect("remove");
+        assert_eq!(converted.status(), Status::Missing);
+    }
+
+    #[test]
+    fn a_recorded_conversion_keeps_the_formats_and_files_written() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("a.md");
+        fs::write(&input, "text").expect("input");
+        let converted = Converted {
+            output: home.path().join("a.docx"),
+            images: vec![],
+            review: None,
+            profile: "corp".into(),
+            lang: "fr".into(),
+            input_updated: true,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: None,
+        };
+        record(home.path(), &input, &converted).expect("record");
+        let with_pdf = Converted {
+            pdf: Some(home.path().join("a.pdf")),
+            ..converted.clone()
+        };
+        record(home.path(), &input, &with_pdf).expect("record");
+
+        let entries = read(home.path());
+        assert_eq!(entries[0].formats, vec![Format::Docx]);
+        assert_eq!(entries[1].formats, vec![Format::Docx, Format::Pdf]);
+        assert_eq!(entries[1].output, converted.output);
+        assert_eq!(
+            (entries[1].profile.as_str(), entries[1].lang.as_str()),
+            ("corp", "fr")
+        );
+        assert_eq!(Some(entries[1].state), FileState::of(&input));
+        assert_eq!(
+            profile_uses(&entries),
+            vec![ProfileUse {
+                profile: "corp".into(),
+                count: 2
+            }]
+        );
+    }
+
+    #[test]
+    fn only_the_files_written_are_recorded_and_a_pdf_made_apart_joins_its_conversion() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("a.md");
+        fs::write(&input, "text").expect("input");
+        let docx = home.path().join("a.docx");
+        let converted = Converted {
+            output: docx.clone(),
+            images: vec![],
+            review: None,
+            profile: "corp".into(),
+            lang: "fr".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: None,
+        };
+        // A PDF asked for that failed is not recorded.
+        record(home.path(), &input, &converted).expect("record");
+        assert_eq!(read(home.path())[0].formats, vec![Format::Docx]);
+
+        // A PDF exported apart joins the newest conversion of its DOCX, once.
+        let pdf = home.path().join("a.pdf");
+        record_pdf(home.path(), &docx, &pdf).expect("PDF");
+        record_pdf(home.path(), &docx, &pdf).expect("PDF again");
+        let entry = &read(home.path())[0];
+        assert_eq!(entry.formats, vec![Format::Docx, Format::Pdf]);
+        assert_eq!(entry.pdf.as_deref(), Some(pdf.as_path()));
+
+        // A Word input is its own DOCX; a PDF alone records only the PDF.
+        let word = home.path().join("b.docx");
+        fs::write(&word, "x").expect("word");
+        let only_pdf = Converted {
+            output: home.path().join("b.pdf"),
+            pdf: Some(home.path().join("b.pdf")),
+            ..converted.clone()
+        };
+        record(home.path(), &word, &only_pdf).expect("record");
+        assert_eq!(read(home.path())[1].formats, vec![Format::Pdf]);
+        let to_markdown = Converted {
+            output: home.path().join("b.md"),
+            ..converted
+        };
+        record(home.path(), &word, &to_markdown).expect("record");
+        record_pdf(home.path(), &word, &home.path().join("b.pdf")).expect("PDF");
+        assert_eq!(read(home.path())[2].formats, vec![Format::Md, Format::Pdf]);
+    }
+
+    #[test]
+    fn a_file_is_located_only_at_an_existing_markdown_or_word_file() {
+        let home = tempfile::tempdir().expect("home");
+        let gone = home.path().join("a.md");
+        update(home.path(), |entries| entries.push(entry(&gone, "corp", 1))).expect("write");
+        let text = home.path().join("notes.txt");
+        fs::write(&text, "x").expect("text");
+        let app = home.path().join("Tool.app");
+        fs::create_dir(&app).expect("bundle");
+        let folder_named_md = home.path().join("folder.md");
+        fs::create_dir(&folder_named_md).expect("folder");
+        for refused in [
+            &text,
+            &app,
+            &folder_named_md,
+            &home.path().join("missing.md"),
+        ] {
+            assert!(
+                relocate(home.path(), &gone, refused).is_err(),
+                "{}",
+                refused.display()
+            );
+        }
+        assert_eq!(read(home.path())[0].input, gone);
+
+        let moved = home.path().join("moved.md");
+        fs::write(&moved, "x").expect("moved");
+        relocate(home.path(), &gone, &moved).expect("locate");
+        assert_eq!(read(home.path())[0].input, moved);
+    }
+
+    #[test]
+    fn profiles_are_counted_most_used_first() {
+        let a = Path::new("/work/a.md");
+        let entries = vec![
+            entry(a, "memo", 1),
+            entry(a, "corp", 2),
+            entry(a, "corp", 3),
+        ];
+        let uses = profile_uses(&entries);
+        assert_eq!(uses[0].profile, "corp");
+        assert_eq!((uses[1].profile.as_str(), uses[1].count), ("memo", 1));
+    }
+}

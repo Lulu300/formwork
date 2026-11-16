@@ -2,7 +2,7 @@
 //!
 //! Slow commands run off the main thread (`async`) so the window stays responsive.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -15,6 +15,7 @@ use formwork_ops::{
 use serde::Serialize;
 use tauri::State;
 
+use crate::history;
 use crate::settings::{LoadedSettings, Settings, SettingsFile};
 
 /// A failed command, as the window receives it.
@@ -105,7 +106,8 @@ impl UiLanguage {
 }
 
 /// The files the window may open or reveal, so a compromised webview cannot launch
-/// arbitrary files: those of the last conversion, and the newest template copied or inspected.
+/// arbitrary files: those of the last conversion, the newest template copied or inspected,
+/// the files of the conversions in the history, and the files listed in pinned folders.
 #[derive(Debug, Default)]
 pub struct OpenablePaths(Mutex<Openable>);
 
@@ -116,6 +118,8 @@ struct Openable {
     /// The DOCX of the last conversion: its output, or its Word input.
     docx: Option<PathBuf>,
     template: Option<PathBuf>,
+    history: HashSet<PathBuf>,
+    listed: HashSet<PathBuf>,
 }
 
 impl OpenablePaths {
@@ -154,6 +158,23 @@ impl OpenablePaths {
             .template = Some(path);
     }
 
+    /// Makes the files of the history the openable ones, in place of the previous history.
+    pub(crate) fn allow_history(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .history = paths.into_iter().collect();
+    }
+
+    /// Adds files listed in a pinned folder to the openable ones.
+    pub(crate) fn allow_listed(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .listed
+            .extend(paths);
+    }
+
     /// Accepts the DOCX of the last conversion, the one its PDF comes from: another file
     /// of that conversion is [`Error::Unsupported`], any other path an [`Error::Usage`].
     fn check_docx(&self, path: &Path) -> Result<(), Error> {
@@ -169,8 +190,8 @@ impl OpenablePaths {
         }
     }
 
-    /// Accepts a file of the last conversion or the newest template; any other path is an
-    /// [`Error::Usage`].
+    /// Accepts a file of the last conversion, the newest template, a file of the history
+    /// or a file listed in a pinned folder; any other path is an [`Error::Usage`].
     fn check(&self, path: &Path) -> Result<(), Error> {
         let openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if openable
@@ -178,6 +199,8 @@ impl OpenablePaths {
             .iter()
             .chain(&openable.template)
             .any(|known| known == path)
+            || openable.history.contains(path)
+            || openable.listed.contains(path)
         {
             return Ok(());
         }
@@ -468,28 +491,35 @@ pub fn remove_all_profiles(
     ui.value(formwork_ops::remove_all_profiles(&store))
 }
 
-/// Converts a file and writes the result. A PDF that failed after the document was
-/// written comes back in `pdf_error`, its message in the UI language (D18).
+/// Converts a file and writes the result, then adds the conversion to the history. A PDF
+/// that failed after the document was written comes back in `pdf_error`, its message in
+/// the UI language (D18).
 #[tauri::command(async)]
 pub fn convert(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
+    file: State<'_, SettingsFile>,
     request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
+    // The history is a convenience of the home page: the files are written either way.
+    let _ = history::record(file.home(), &request.input, &converted.value);
     openable.remember(request.input, &converted.value);
     Ok(converted)
 }
 
 /// Exports the PDF of the last conversion's DOCX (its output, or its Word input), e.g. to
 /// retry a failed PDF (D18): next to it, or in `output_dir` under the same name, where the
-/// conversion of a Word input puts its outputs. Any other file is refused.
+/// conversion of a Word input puts its outputs. Any other file is refused. The PDF joins the
+/// conversion of that DOCX in the history.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn export_pdf(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
+    file: State<'_, SettingsFile>,
     docx: PathBuf,
     engine: Option<PdfEngine>,
     on_existing: Option<OnExisting>,
@@ -502,7 +532,7 @@ pub fn export_pdf(
         Some(dir) => formwork_ops::convert(
             &store,
             &ConvertRequest {
-                input: docx,
+                input: docx.clone(),
                 output_dir: Some(dir),
                 to: vec![Format::Pdf],
                 pdf_engine: engine,
@@ -512,10 +542,17 @@ pub fn export_pdf(
         ),
     })?;
     openable.add(&exported.value);
+    let pdf = exported
+        .value
+        .pdf
+        .as_ref()
+        .unwrap_or(&exported.value.output);
+    // The history is a convenience of the home page: the PDF is written either way.
+    let _ = history::record_pdf(file.home(), &docx, pdf);
     Ok(exported)
 }
 
-/// Opens a file of the last conversion with its default app.
+/// Opens a file of a conversion or of a pinned folder with its default app.
 #[tauri::command]
 pub fn open_path(
     ui: State<'_, UiLanguage>,
@@ -527,7 +564,7 @@ pub fn open_path(
         .map_err(|error| CommandError::open(error, ui.get()))
 }
 
-/// Shows a file of the last conversion in the OS file manager.
+/// Shows a file of a conversion or of a pinned folder in the OS file manager.
 #[tauri::command]
 pub fn reveal_path(
     ui: State<'_, UiLanguage>,
@@ -662,6 +699,32 @@ mod tests {
 
         openable.remember("/work/b.md".into(), &converted("/work/b.docx"));
         assert!(openable.check(Path::new("/work/a.docx")).is_err());
+    }
+
+    #[test]
+    fn files_of_the_history_and_of_pinned_folder_listings_are_openable() {
+        let openable = OpenablePaths::default();
+        openable.allow_history(["/work/a.md".into(), "/work/a.docx".into()]);
+        openable.allow_listed(["/pinned/b.md".into()]);
+        openable.allow_listed(["/pinned/sub/c.docx".into()]);
+        for path in [
+            "/work/a.md",
+            "/work/a.docx",
+            "/pinned/b.md",
+            "/pinned/sub/c.docx",
+        ] {
+            assert!(openable.check(Path::new(path)).is_ok(), "{path}");
+        }
+        // Only the files themselves: not their folders, nor other files next to them.
+        for path in ["/pinned", "/pinned/other.txt", "/work/a.pdf", "/etc/passwd"] {
+            assert!(openable.check(Path::new(path)).is_err(), "{path}");
+        }
+
+        // The history read again replaces the previous one; listed files stay.
+        openable.allow_history(["/work/z.md".into()]);
+        assert!(openable.check(Path::new("/work/a.md")).is_err());
+        assert!(openable.check(Path::new("/work/z.md")).is_ok());
+        assert!(openable.check(Path::new("/pinned/b.md")).is_ok());
     }
 
     #[test]

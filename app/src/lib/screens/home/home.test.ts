@@ -1,0 +1,290 @@
+import { describe, expect, it } from "vitest";
+
+import type * as api from "$lib/api";
+import {
+  folderHolding,
+  documentDate,
+  folderProfile,
+  openOptions,
+  formatList,
+  openTargets,
+  pinChoices,
+  pinnedFrom,
+  shortWhen,
+  shownRecents,
+  statusText,
+  writtenFormats,
+  statusTone,
+  withPinned,
+} from "./home";
+import { FolderTree } from "./tree.svelte";
+import { folderOutputDir } from "$lib/convert";
+import { mostUsed } from "$lib/history.svelte";
+
+function conversion(input: string, change: Partial<api.Conversion> = {}): api.Conversion {
+  return {
+    input,
+    time: 0,
+    profile: "corp",
+    lang: "fr",
+    formats: ["docx"],
+    output: input.replace(/\.md$/, ".docx"),
+    pdf: null,
+    review: null,
+    status: "up_to_date",
+    existing: [],
+    ...change,
+  };
+}
+
+describe("recent files", () => {
+  const recents = ["a", "b", "c", "d", "e", "f"].map((name) => conversion(`/work/${name}.md`));
+
+  it("lists as many files as the Settings count, newest first", () => {
+    expect(shownRecents(recents, 5).map((recent) => recent.input)).toEqual([
+      "/work/a.md",
+      "/work/b.md",
+      "/work/c.md",
+      "/work/d.md",
+      "/work/e.md",
+    ]);
+    expect(shownRecents(recents, 3)).toHaveLength(3);
+    expect(shownRecents(recents, 20)).toHaveLength(6);
+    expect(shownRecents(recents, 0)).toEqual([]);
+  });
+});
+
+describe("most used profiles", () => {
+  it("come from the history counts, most used first", () => {
+    expect(mostUsed([{ profile: "corp", count: 3 }, { profile: "memo", count: 1 }])).toEqual([
+      { id: "corp", count: 3 },
+      { id: "memo", count: 1 },
+    ]);
+    expect(mostUsed([])).toEqual([]);
+  });
+});
+
+describe("status", () => {
+  it("names the formats up to date, in the UI language", () => {
+    const both = conversion("/a.md", { formats: ["docx", "pdf"], pdf: "/a.pdf" });
+    expect(statusText(both, "fr")).toEqual({ key: "home.upToDate", params: { formats: "Word et PDF" } });
+    expect(statusText(both, "en").params).toEqual({ formats: "Word and PDF" });
+    const back = conversion("/a.docx", { formats: ["md"], output: "/a.md" });
+    expect(statusText(back, "fr").params).toEqual({ formats: "Markdown" });
+    expect(formatList(["md", "pdf"], "en")).toBe("Markdown and PDF");
+  });
+
+  it("names only the files written, whatever was asked for", () => {
+    // A PDF asked for that failed: the document alone is up to date.
+    const failed = conversion("/a.md", { formats: ["docx", "pdf"], pdf: null });
+    expect(statusText(failed, "fr").params).toEqual({ formats: "Word" });
+    // A PDF made apart, after the document.
+    expect(writtenFormats(conversion("/a.md", { formats: ["docx"], pdf: "/a.pdf" }))).toEqual(["docx", "pdf"]);
+    // A PDF alone.
+    expect(writtenFormats(conversion("/a.md", { output: "/a.pdf", pdf: "/a.pdf" }))).toEqual(["pdf"]);
+  });
+
+  it("says when a file changed, went away or was never converted", () => {
+    expect(statusText(conversion("/a.md", { status: "modified" }), "fr")).toEqual({ key: "home.modified" });
+    expect(statusText(conversion("/a.md", { status: "missing" }), "fr")).toEqual({ key: "home.missing" });
+    expect(statusText(null, "fr")).toEqual({ key: "home.never" });
+    expect(statusText(null, "fr", "/w/a.md")).toEqual({ key: "home.writtenFrom", params: { name: "a.md" } });
+    expect(statusTone(conversion("/a.md"))).toBe("ok");
+    expect(statusTone(conversion("/a.md", { status: "modified" }))).toBe("changed");
+    expect(statusTone(null)).toBe("none");
+  });
+});
+
+describe("dates", () => {
+  const now = new Date(2026, 10, 16, 15, 30).getTime();
+
+  it("are relative today, then a day and a month, with the year of another year", () => {
+    // French puts no-break spaces in "il y a 2 h".
+    expect(shortWhen(now - 2 * 3_600_000, now, "fr")).toBe("il y a 2\u00a0h");
+    expect(shortWhen(now - 24 * 3_600_000, now, "fr")).toBe("hier");
+    expect(shortWhen(new Date(2026, 10, 2, 9).getTime(), now, "fr")).toBe("2 nov.");
+    expect(shortWhen(new Date(2025, 9, 27, 9).getTime(), now, "en")).toBe("Oct 27, 2025");
+  });
+});
+
+describe("document dates", () => {
+  it("are written in the UI language, other texts stay as written", () => {
+    expect(documentDate("2026-11-12", "fr")).toBe("12/11/2026");
+    expect(documentDate("2026-11-12", "en")).toBe("11/12/2026");
+    expect(documentDate("novembre 2026", "fr")).toBe("novembre 2026");
+    expect(documentDate("2026-02-30", "fr")).toBe("2026-02-30");
+  });
+});
+
+describe("files to open", () => {
+  it("are the file and what its last conversion wrote, Markdown, then Word, then PDF", () => {
+    const converted = conversion("/w/a.md", {
+      formats: ["docx", "pdf"],
+      pdf: "/w/a.pdf",
+      existing: ["/w/a.docx", "/w/a.pdf"],
+    });
+    expect(openTargets("/w/a.md", converted)).toEqual([
+      { format: "md", path: "/w/a.md" },
+      { format: "docx", path: "/w/a.docx" },
+      { format: "pdf", path: "/w/a.pdf" },
+    ]);
+  });
+
+  it("leave out what no longer exists and the review file", () => {
+    const back = conversion("/w/b.docx", {
+      formats: ["md"],
+      output: "/w/b.md",
+      review: "/w/b.review.md",
+      existing: ["/w/b.review.md"],
+    });
+    expect(openTargets("/w/b.docx", back)).toEqual([{ format: "docx", path: "/w/b.docx" }]);
+    expect(openTargets("/w/c.md", null)).toEqual([{ format: "md", path: "/w/c.md" }]);
+  });
+});
+
+describe("pinned folders", () => {
+  const notes: api.PinnedFolder = { path: "/docs/notes", profile: { id: "memo", lang: null }, output: { kind: "beside" } };
+  const deep: api.PinnedFolder = { path: "/docs/notes/2026", profile: null, output: { kind: "general" } };
+
+  it("hold the files inside them, the innermost first", () => {
+    expect(folderHolding([notes, deep], "/docs/notes/2026/q4/a.md")).toBe(deep);
+    expect(folderHolding([notes, deep], "/docs/notes/a.md")).toBe(notes);
+    expect(folderHolding([notes, deep], "/docs/notes-old/a.md")).toBeUndefined();
+  });
+
+  it("use the default profile once their profile is deleted", () => {
+    expect(folderProfile(notes, ["default", "memo"])).toEqual({ id: "memo", lang: null });
+    expect(folderProfile(notes, ["default"])).toBeNull();
+    expect(folderProfile(deep, ["default", "memo"])).toBeNull();
+  });
+
+  it("open their files with their profile and output (D19, D20)", () => {
+    const installed = ["default", "memo"];
+    expect(openOptions(notes, installed)).toEqual({
+      folderProfile: { id: "memo", lang: undefined },
+      folderOutput: { kind: "beside" },
+    });
+    expect(openOptions(deep, installed)).toEqual({ folderProfile: undefined, folderOutput: { kind: "general" } });
+    expect(openOptions({ ...notes, profile: { id: "memo", lang: "en" } }, installed).folderProfile).toEqual({
+      id: "memo",
+      lang: "en",
+    });
+    expect(openOptions(undefined, installed)).toEqual({});
+  });
+
+  it("send the outputs next to the original, to the general folder or to their own", () => {
+    expect(folderOutputDir({ kind: "beside" }, "/out")).toBeNull();
+    expect(folderOutputDir({ kind: "general" }, "/out")).toBe("/out");
+    expect(folderOutputDir({ kind: "general" }, null)).toBeNull();
+    expect(folderOutputDir({ kind: "folder", path: "/docs/pdf" }, "/out")).toBe("/docs/pdf");
+    // A file from no pinned folder follows the settings.
+    expect(folderOutputDir(undefined, "/out")).toBe("/out");
+  });
+
+  it("are added at the end, or replaced in place", () => {
+    const edited = { ...notes, output: { kind: "general" as const } };
+    expect(withPinned([notes], deep)).toEqual([notes, deep]);
+    expect(withPinned([notes, deep], edited)).toEqual([edited, deep]);
+  });
+});
+
+describe("pin dialog", () => {
+  it("starts on the default profile next to the original file", () => {
+    const choices = pinChoices();
+    expect(choices).toEqual({ profile: "default", profileId: null, lang: null, output: "beside", outputPath: null });
+    expect(pinnedFrom("/docs/a", choices)).toEqual({ path: "/docs/a", profile: null, output: { kind: "beside" } });
+  });
+
+  it("gives back the choices of a pinned folder", () => {
+    const folder: api.PinnedFolder = {
+      path: "/docs/cr",
+      profile: { id: "minutes", lang: "en" },
+      output: { kind: "folder", path: "/docs/cr/pdf" },
+    };
+    expect(pinnedFrom(folder.path, pinChoices(folder))).toEqual(folder);
+  });
+
+  it("waits for a profile or a folder to be chosen", () => {
+    const base = pinChoices();
+    expect(pinnedFrom("/docs/a", { ...base, profile: "folder" })).toBeNull();
+    expect(pinnedFrom("/docs/a", { ...base, output: "folder" })).toBeNull();
+    expect(pinnedFrom("/docs/a", { ...base, output: "general" })?.output).toEqual({ kind: "general" });
+  });
+});
+
+describe("folder tree", () => {
+  const file = (path: string): api.FolderItem => ({
+    name: path.split("/").pop() ?? path,
+    path,
+    folder: false,
+    modified: 1,
+    conversion: null,
+    source: null,
+  });
+  const folder = (path: string): api.FolderItem => ({ ...file(path), folder: true });
+
+  /** A folder tree over `disk`, counting how often each folder is read. */
+  function treeOver(disk: Record<string, api.FolderItem[] | "unreachable">) {
+    const reads: string[] = [];
+    const tree = new FolderTree("/root", async (dir) => {
+      reads.push(dir);
+      const items = disk[dir];
+      if (items === undefined) throw new Error("gone");
+      return items === "unreachable" ? { access: "unreachable", items: [] } : { access: "available", items };
+    });
+    return { tree, reads };
+  }
+
+  it("reads a subfolder only when it is opened, and once", async () => {
+    const disk = {
+      "/root": [folder("/root/a"), file("/root/x.md")],
+      "/root/a": [folder("/root/a/b"), file("/root/a/y.md")],
+      "/root/a/b": [file("/root/a/b/z.md")],
+    };
+    const { tree, reads } = treeOver(disk);
+    await tree.refresh();
+    expect(reads).toEqual(["/root"]);
+    expect(tree.rows.map((row) => row.item.path)).toEqual(["/root/a", "/root/x.md"]);
+
+    await tree.open("/root/a");
+    await tree.open("/root/a/b");
+    expect(tree.rows.map((row) => [row.item.path, row.level])).toEqual([
+      ["/root/a", 0],
+      ["/root/a/b", 1],
+      ["/root/a/b/z.md", 2],
+      ["/root/a/y.md", 1],
+      ["/root/x.md", 0],
+    ]);
+    tree.close("/root/a");
+    await tree.open("/root/a");
+    expect(reads).toEqual(["/root", "/root/a", "/root/a/b"]);
+  });
+
+  it("keeps the open folders open when read again, and closes those that went away", async () => {
+    const disk: Record<string, api.FolderItem[] | "unreachable"> = {
+      "/root": [folder("/root/a"), folder("/root/c")],
+      "/root/a": [file("/root/a/y.md")],
+      "/root/c": [file("/root/c/w.md")],
+    };
+    const { tree } = treeOver(disk);
+    await tree.refresh();
+    await tree.open("/root/a");
+    await tree.open("/root/c");
+
+    disk["/root/a"] = [file("/root/a/y.md"), file("/root/a/new.md")];
+    disk["/root"] = [folder("/root/a")];
+    delete disk["/root/c"];
+    await tree.refresh();
+    expect([...tree.expanded]).toEqual(["/root/a"]);
+    expect(tree.rows.map((row) => row.item.path)).toEqual(["/root/a", "/root/a/y.md", "/root/a/new.md"]);
+  });
+
+  it("shows a folder that cannot be read as unreachable, not empty", async () => {
+    const { tree } = treeOver({ "/root": [folder("/root/nas")], "/root/nas": "unreachable" });
+    await tree.refresh();
+    await tree.open("/root/nas");
+    expect(tree.listings.get("/root/nas")?.access).toBe("unreachable");
+    await tree.open("/root/gone");
+    expect(tree.listings.get("/root/gone")?.access).toBe("unreachable");
+  });
+});

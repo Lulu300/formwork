@@ -49,7 +49,7 @@ pub(crate) fn ensure_absent(path: &Path, force: bool) -> Result<(), Error> {
 
 /// The format of a file, from its extension: `.md` or `.markdown` is Markdown, `.docx` or
 /// `.docm` is a Word document (WRD-10). Any other file is [`Error::Unsupported`].
-pub(crate) fn format_of(path: &Path) -> Result<Format, Error> {
+pub fn format_of(path: &Path) -> Result<Format, Error> {
     let extension = path
         .extension()
         .map(|ext| ext.to_string_lossy().to_lowercase());

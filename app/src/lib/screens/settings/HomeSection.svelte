@@ -1,9 +1,12 @@
 <!-- Settings › Home: the start view, the side of the folder column and the number of
-     recent files, which the home page of the Convert tab reads. -->
+     recent files, which the home page of the Convert tab reads; clearing the history;
+     the pinned folders. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
+  import HistoryRow from "$lib/screens/home/HistoryRow.svelte";
+  import PinnedFoldersCard from "$lib/screens/home/PinnedFoldersCard.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Card from "$lib/ui/Card.svelte";
   import RadioCard from "$lib/ui/RadioCard.svelte";
@@ -84,10 +87,10 @@
         />
       {/snippet}
     </SettingRow>
-    <!-- WP-38: the "History" line with "Clear history…" (08-15) comes here. -->
+    <HistoryRow />
   </Card>
 
-  <!-- WP-38: the pinned folders card comes here, full width with the class `table`. -->
+  <PinnedFoldersCard />
 {/key}
 
 <style>

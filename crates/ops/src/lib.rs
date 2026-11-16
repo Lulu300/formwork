@@ -28,6 +28,7 @@ pub use convert::{
     output_paths,
 };
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
+pub use files::format_of;
 pub use formwork_core::family::Mapping;
 pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
 pub use formwork_core::front_matter::format_date;

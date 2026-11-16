@@ -5,5 +5,14 @@
 <dict>
   <key>NSAppleEventsUsageDescription</key>
   <string>Formwork asks Microsoft Word to export your documents to PDF.</string>
+  <!-- Shown once, the first time a pinned folder lies in one of these places. -->
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Formwork lists the Markdown and Word files of the folders you pin.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Formwork lists the Markdown and Word files of the folders you pin.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Formwork lists the Markdown and Word files of the folders you pin.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Formwork lists the Markdown and Word files of the folders you pin.</string>
 </dict>
 </plist>
