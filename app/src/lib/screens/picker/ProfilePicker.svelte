@@ -4,7 +4,7 @@
      the Settings default profile. The organization of the top bar filters the cards.
      Keyboard: Tab, or the arrows between the covers; Enter picks; Escape closes. -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import type * as api from "$lib/api";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
@@ -76,10 +76,16 @@
     return group.name;
   }
 
-  onMount(() => {
+  // The preselected cover takes the focus, so Enter confirms it; else the search. Again
+  // for each file, e.g. one picked with "Change…" while the picker is open.
+  const preselectedId = $derived(preselected?.id);
+  $effect(() => {
+    void file;
+    void preselectedId;
+    const preselectedCard = untrack(() => first !== undefined);
     void tick().then(() => {
       const cover = root?.querySelector<HTMLElement>("[data-picker-card]");
-      if (first && cover) cover.focus();
+      if (preselectedCard && cover) cover.focus();
       else searchField?.focus();
     });
   });

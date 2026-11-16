@@ -103,7 +103,7 @@
   let zooming = $state(false);
   let feedback = $state<HTMLElement>();
   /** How the last conversion asked for its PDF: for "Retry the PDF". */
-  let lastPdf: { engine?: api.PdfEngine; onExisting: api.OnExisting; outputDir?: string } | null = null;
+  let lastPdf: { onExisting: api.OnExisting; outputDir?: string } | null = null;
   /** Drops the forms of a profile or file that is no longer the chosen one. */
   const loads = newestOnly();
   let shownSession = 0;
@@ -278,14 +278,13 @@
    */
   async function convertAsking(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
     const policy = asked.on_existing ?? "fail";
-    lastPdf = { engine: asked.pdf_engine, onExisting: policy, outputDir: asked.output_dir };
+    lastPdf = { onExisting: policy, outputDir: asked.output_dir };
     if (policy !== "fail") return api.convert(asked);
     const existing = await api.existingOutputs(asked);
     if (existing.length === 0) return api.convert(asked);
     const answer = await askExisting(asked, existingByKind(existing));
     if (!answer) return null;
-    const remembered = answer.document ?? answer.pdf;
-    if (answer.remember && remembered) await changeSettings({ on_existing: remembered });
+    if (answer.remember) await changeSettings({ on_existing: answer.remember });
     const [first, pdfStep] = conversionSteps(asked.to ?? [], answer);
     lastPdf.onExisting = (pdfStep ?? first).on_existing;
     const document = await api.convert({ ...asked, to: first.to, on_existing: first.on_existing });
@@ -293,7 +292,10 @@
     return exportPdfOf(document, asked.input, pdfStep.on_existing);
   }
 
-  /** The PDF of a document just written, made apart: with its result, or with its failure. */
+  /**
+   * The PDF of a document just written, made apart: with its result, or with its failure.
+   * The engine is the one of the settings now, e.g. LibreOffice chosen after Word failed.
+   */
   async function exportPdfOf(
     document: api.Output<api.Converted>,
     from: string,
@@ -304,7 +306,7 @@
     const source = markdown ? document.value.output : from;
     const outputDir = markdown ? undefined : (lastPdf?.outputDir ?? folderOf(document.value.output));
     try {
-      return withPdf(document, await api.exportPdf(source, lastPdf?.engine, onExisting, outputDir));
+      return withPdf(document, await api.exportPdf(source, settings.pdf_engine ?? undefined, onExisting, outputDir));
     } catch (e) {
       return withPdf(document, pdfFailure(api.commandError(e)));
     }

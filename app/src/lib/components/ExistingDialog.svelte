@@ -3,7 +3,7 @@
      PDF exists too (else the window asks again for it), and "Don't ask again". -->
 <script lang="ts">
   import type { ExistingOutput } from "$lib/api";
-  import { type ExistingAnswer, type ExistingChoice, fileName, folderOf } from "$lib/convert";
+  import { type ExistingAnswer, type ExistingState, existingAnswer, fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
@@ -22,9 +22,11 @@
   let open = $state(true);
   // svelte-ignore state_referenced_locally
   let step = $state<"document" | "pdf">(existing.document ? "document" : "pdf");
-  let choices = $state<Record<"document" | "pdf", ExistingChoice>>({ document: "keep_both", pdf: "keep_both" });
-  let samePdf = $state(true);
-  let remember = $state(false);
+  let held = $state<ExistingState>({
+    choices: { document: "keep_both", pdf: "keep_both" },
+    samePdf: true,
+    rememberedOn: null,
+  });
   let answered = false;
 
   const file = $derived(existing[step] as ExistingOutput);
@@ -45,12 +47,11 @@
   }
 
   function next() {
-    if (askPdfToo && !samePdf) {
+    if (askPdfToo && !held.samePdf) {
       step = "pdf";
       return;
     }
-    const pdf = existing.pdf ? (existing.document && samePdf ? choices.document : choices.pdf) : undefined;
-    finish({ document: existing.document ? choices.document : undefined, pdf, remember });
+    finish(existingAnswer(existing, held));
   }
 
   function finish(answer: ExistingAnswer | null) {
@@ -63,8 +64,8 @@
 
 <Modal bind:open title={t("work.existsTitle", { name: fileName(file.path) })} {subtitle} onclose={() => finish(null)}>
   <div class="choices" role="radiogroup" aria-label={t("work.existsTitle", { name: fileName(file.path) })}>
-    <label class="choice" class:on={choices[step] === "keep_both"}>
-      <input type="radio" name="existing-{step}" value="keep_both" bind:group={choices[step]} />
+    <label class="choice" class:on={held.choices[step] === "keep_both"}>
+      <input type="radio" name="existing-{step}" value="keep_both" bind:group={held.choices[step]} />
       <span>
         <b>{t("work.keepBoth")}</b>
         {#if kept[step]}
@@ -72,19 +73,23 @@
         {/if}
       </span>
     </label>
-    <label class="choice" class:on={choices[step] === "replace"}>
-      <input type="radio" name="existing-{step}" value="replace" bind:group={choices[step]} />
+    <label class="choice" class:on={held.choices[step] === "replace"}>
+      <input type="radio" name="existing-{step}" value="replace" bind:group={held.choices[step]} />
       <span><b>{t("work.replaceExisting")}</b></span>
     </label>
   </div>
   {#if askPdfToo}
     <label class="check">
-      <input type="checkbox" bind:checked={samePdf} />
+      <input type="checkbox" bind:checked={held.samePdf} />
       {t("work.samePdf")}
     </label>
   {/if}
   <label class="check">
-    <input type="checkbox" bind:checked={remember} />
+    <input
+      type="checkbox"
+      checked={held.rememberedOn !== null}
+      onchange={(event) => (held.rememberedOn = event.currentTarget.checked ? step : null)}
+    />
     <span>
       {t("work.dontAsk")}
       <small>{t("work.dontAskHint")}</small>

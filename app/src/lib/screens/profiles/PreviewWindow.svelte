@@ -3,6 +3,7 @@
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import { profileDetails, profileTitle } from "$lib/profiles";
   import { imageUrl, loadPreview, previewOf, renderOf } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -28,9 +29,7 @@
 
   const languages = $derived(Object.keys(profile.variants));
   const preview = $derived(previewOf(profile.id, lang));
-  const title = $derived(
-    profile.organization ? `${profile.organization} — ${profile.name}` : profile.name,
-  );
+  const title = $derived(profileTitle(profile));
 
   $effect(() => {
     void loadPreview(profile.id, lang);
@@ -40,7 +39,7 @@
 <Modal
   bind:open
   {title}
-  subtitle={[profile.organization, profile.kind].filter(Boolean).join(" · ") || undefined}
+  subtitle={profileDetails(profile) || undefined}
   width="large"
   {onclose}
 >

@@ -156,8 +156,32 @@ export type ExistingChoice = "keep_both" | "replace";
 export interface ExistingAnswer {
   document?: ExistingChoice;
   pdf?: ExistingChoice;
-  /** "Don't ask again": the choice becomes the Settings rule. */
-  remember: boolean;
+  /** "Don't ask again": the choice that becomes the Settings rule; absent to ask again next time. */
+  remember?: ExistingChoice;
+}
+
+/** What the existing-file window holds when the user continues. */
+export interface ExistingState {
+  /** The choice of each step: the document, then the PDF. */
+  choices: Record<"document" | "pdf", ExistingChoice>;
+  /** "Do the same for the PDF": the PDF takes the document's choice. */
+  samePdf: boolean;
+  /** The step "Don't ask again" was ticked on; `null` when it is not ticked. */
+  rememberedOn: "document" | "pdf" | null;
+}
+
+/**
+ * The answer of the existing-file window for the outputs that exist: the choice of each,
+ * and the choice of the step "Don't ask again" was ticked on, which becomes the rule.
+ */
+export function existingAnswer(
+  existing: { document?: ExistingOutput; pdf?: ExistingOutput },
+  state: ExistingState,
+): ExistingAnswer {
+  const document = existing.document ? state.choices.document : undefined;
+  const pdf = existing.pdf ? (document && state.samePdf ? document : state.choices.pdf) : undefined;
+  const remember = state.rememberedOn === "pdf" ? pdf : state.rememberedOn === "document" ? document : undefined;
+  return { document, pdf, remember };
 }
 
 /** The existing outputs of a conversion as the window asks about them: the document, and the PDF. */

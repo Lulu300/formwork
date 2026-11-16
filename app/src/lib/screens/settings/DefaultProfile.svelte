@@ -4,6 +4,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { profileDetails } from "$lib/profiles";
   import { findProfile, profileList } from "$lib/profiles.svelte";
   import PickerScreen from "$lib/screens/picker/PickerScreen.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
@@ -21,7 +22,7 @@
   );
   const profile = $derived(findProfile(gone ? "default" : (chosen ?? "default")));
   const sub = $derived(
-    profile ? [profile.organization, profile.kind].filter(Boolean).join(" · ") || profile.id : "",
+    profile ? profileDetails(profile) || profile.id : "",
   );
 
   function pick() {

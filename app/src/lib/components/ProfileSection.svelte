@@ -5,7 +5,7 @@
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import { languageName } from "$lib/profiles";
+  import { languageName, profileDetails, profileTitle } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import type { WorkProfile } from "$lib/work.svelte";
@@ -32,8 +32,8 @@
   };
   const why = $derived(REASONS[reason]);
   const languages = $derived(Object.keys(profile.variants));
-  const title = $derived(profile.organization ? `${profile.organization} — ${profile.name}` : profile.name);
-  const sub = $derived([profile.organization, profile.kind].filter(Boolean).join(" · "));
+  const title = $derived(profileTitle(profile));
+  const sub = $derived(profileDetails(profile));
 </script>
 
 <div class="cell">

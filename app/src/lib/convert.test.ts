@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Converted, FormField, Output } from "./api";
 import {
   conversionSteps,
+  existingAnswer,
   existingByKind,
   filledCount,
   folderOf,
@@ -192,19 +193,35 @@ describe("existing outputs", () => {
   });
 
   it("run as one conversion when both get the same choice", () => {
-    expect(conversionSteps(["docx", "pdf"], { document: "keep_both", pdf: "keep_both", remember: false })).toEqual([
+    expect(conversionSteps(["docx", "pdf"], { document: "keep_both", pdf: "keep_both" })).toEqual([
       { to: ["docx", "pdf"], on_existing: "keep_both" },
     ]);
-    expect(conversionSteps(["docx", "pdf"], { pdf: "replace", remember: false })).toEqual([
+    expect(conversionSteps(["docx", "pdf"], { pdf: "replace" })).toEqual([
       { to: ["docx", "pdf"], on_existing: "replace" },
     ]);
-    expect(conversionSteps(["docx"], { document: "replace", pdf: "keep_both", remember: false })).toEqual([
+    expect(conversionSteps(["docx"], { document: "replace", pdf: "keep_both" })).toEqual([
       { to: ["docx"], on_existing: "replace" },
     ]);
   });
 
+  it("save as the rule the choice shown when Don't ask again was ticked", () => {
+    const both = { document: docx, pdf };
+    const state = (rememberedOn: "document" | "pdf" | null, samePdf = false) => ({
+      choices: { document: "replace" as const, pdf: "keep_both" as const },
+      samePdf,
+      rememberedOn,
+    });
+    expect(existingAnswer(both, state("pdf"))).toEqual({ document: "replace", pdf: "keep_both", remember: "keep_both" });
+    expect(existingAnswer(both, state("document"))).toMatchObject({ remember: "replace" });
+    expect(existingAnswer(both, state(null))).toMatchObject({ remember: undefined });
+    // "Do the same for the PDF" gives the PDF the document's choice.
+    expect(existingAnswer(both, state("document", true))).toEqual({ document: "replace", pdf: "replace", remember: "replace" });
+    // Only the PDF exists: its step is the only one.
+    expect(existingAnswer({ pdf }, state("pdf", true))).toEqual({ document: undefined, pdf: "keep_both", remember: "keep_both" });
+  });
+
   it("run the document, then the PDF alone, when the choices differ", () => {
-    expect(conversionSteps(["md", "pdf"], { document: "replace", pdf: "keep_both", remember: true })).toEqual([
+    expect(conversionSteps(["md", "pdf"], { document: "replace", pdf: "keep_both" })).toEqual([
       { to: ["md"], on_existing: "replace" },
       { to: ["pdf"], on_existing: "keep_both" },
     ]);

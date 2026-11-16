@@ -113,6 +113,8 @@ pub struct OpenablePaths(Mutex<Openable>);
 #[derive(Debug, Default)]
 struct Openable {
     conversion: Vec<PathBuf>,
+    /// The DOCX of the last conversion: its output, or its Word input.
+    docx: Option<PathBuf>,
     template: Option<PathBuf>,
 }
 
@@ -120,14 +122,17 @@ impl OpenablePaths {
     /// Replaces the openable files of a conversion with its input and outputs; the template
     /// stays.
     fn remember(&self, input: PathBuf, converted: &Converted) {
+        let docx = [&converted.output, &input]
+            .into_iter()
+            .find(|path| is_docx(path))
+            .cloned();
         let mut paths = vec![input, converted.output.clone()];
         paths.extend(converted.pdf.iter().cloned());
         paths.extend(converted.review.iter().cloned());
         paths.extend(converted.images.iter().cloned());
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .conversion = paths;
+        let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        openable.conversion = paths;
+        openable.docx = docx;
     }
 
     /// Adds the files of a PDF exported after the last conversion (D18) to its openable
@@ -147,6 +152,21 @@ impl OpenablePaths {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .template = Some(path);
+    }
+
+    /// Accepts the DOCX of the last conversion, the one its PDF comes from: another file
+    /// of that conversion is [`Error::Unsupported`], any other path an [`Error::Usage`].
+    fn check_docx(&self, path: &Path) -> Result<(), Error> {
+        let openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if openable.docx.as_deref() == Some(path) {
+            Ok(())
+        } else if openable.conversion.iter().any(|known| known == path) {
+            Err(Error::Unsupported(message::unsupported_extension(
+                path.display(),
+            )))
+        } else {
+            Err(Error::Usage(message::usage_not_openable(path.display())))
+        }
     }
 
     /// Accepts a file of the last conversion or the newest template; any other path is an
@@ -462,9 +482,9 @@ pub fn convert(
     Ok(converted)
 }
 
-/// Exports the PDF of a DOCX of the last conversion, e.g. to retry a failed PDF (D18):
-/// next to it, or in `output_dir` under the same name, where the conversion of a Word
-/// input puts its outputs. Any other file is refused, like `open_path`.
+/// Exports the PDF of the last conversion's DOCX (its output, or its Word input), e.g. to
+/// retry a failed PDF (D18): next to it, or in `output_dir` under the same name, where the
+/// conversion of a Word input puts its outputs. Any other file is refused.
 #[tauri::command(async)]
 pub fn export_pdf(
     ui: State<'_, UiLanguage>,
@@ -475,7 +495,7 @@ pub fn export_pdf(
     on_existing: Option<OnExisting>,
     output_dir: Option<PathBuf>,
 ) -> Result<Output<Converted>, CommandError> {
-    ui.value(openable.check(&docx))?;
+    ui.value(openable.check_docx(&docx))?;
     let on_existing = on_existing.unwrap_or_default();
     let exported = ui.converted(match output_dir {
         None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
@@ -517,6 +537,15 @@ pub fn reveal_path(
     ui.value(openable.check(&path))?;
     tauri_plugin_opener::reveal_item_in_dir(path)
         .map_err(|error| CommandError::open(error, ui.get()))
+}
+
+/// Whether `path` names a Word document by its extension, as `formwork-ops` reads it.
+fn is_docx(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("docx") || extension.eq_ignore_ascii_case("docm")
+        })
 }
 
 /// The ids of the profiles installed in `store`, without the built-in `default`.
@@ -633,6 +662,41 @@ mod tests {
 
         openable.remember("/work/b.md".into(), &converted("/work/b.docx"));
         assert!(openable.check(Path::new("/work/a.docx")).is_err());
+    }
+
+    #[test]
+    fn only_the_docx_of_the_last_conversion_can_give_a_pdf() {
+        let openable = OpenablePaths::default();
+        let markdown = Converted {
+            output: "/work/a.md".into(),
+            images: vec!["/work/img/one.png".into()],
+            review: Some("/work/a.review.md".into()),
+            profile: "default".into(),
+            lang: "en".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: None,
+        };
+        // A Word input: the input is the DOCX.
+        openable.remember("/work/a.DOCX".into(), &markdown);
+        openable.allow("/work/template.docx".into());
+        assert!(openable.check_docx(Path::new("/work/a.DOCX")).is_ok());
+        for other in ["/work/a.md", "/work/a.review.md", "/work/img/one.png"] {
+            let refused = openable.check_docx(Path::new(other));
+            assert!(matches!(refused, Err(Error::Unsupported(_))), "{other}");
+        }
+        let refused = openable.check_docx(Path::new("/work/template.docx"));
+        assert!(matches!(refused, Err(Error::Usage(_))));
+
+        // A Markdown input: the output is the DOCX.
+        let docx = Converted {
+            output: "/work/b.docx".into(),
+            ..markdown
+        };
+        openable.remember("/work/b.md".into(), &docx);
+        assert!(openable.check_docx(Path::new("/work/b.docx")).is_ok());
+        assert!(openable.check_docx(Path::new("/work/a.DOCX")).is_err());
     }
 
     #[test]

@@ -419,12 +419,26 @@ fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
     assert_eq!(retry["kind"], "other");
     assert!(!app.home.work().join("Spec-V1.2.pdf").exists());
 
-    // Only a DOCX of the last conversion is exported.
+    // Only the DOCX of the last conversion is exported: not another file, not its
+    // Markdown input, not the newest template copied to open in Word.
     let stranger = app.home.write("other.docx", template());
     let refused = app
         .invoke("export_pdf", json!({ "docx": stranger }))
         .expect_err("not a file of the last conversion");
     assert!(message(&refused).contains("other.docx"), "{refused}");
+    app.invoke("export_pdf", json!({ "docx": input }))
+        .expect_err("the Markdown input");
+    let copy = app
+        .invoke("template_copy", json!({ "id": CORP, "lang": "en" }))
+        .expect("template copy");
+    let refused = app
+        .invoke("export_pdf", json!({ "docx": copy }))
+        .expect_err("the template copy");
+    let name = copy
+        .as_str()
+        .and_then(|path| path.rsplit(['/', '\\']).next())
+        .expect("name");
+    assert!(message(&refused).contains(name), "{refused}");
 
     if libreoffice_available() {
         let pdf = app

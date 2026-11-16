@@ -3,6 +3,7 @@
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import { profileDetails, profileTitle } from "$lib/profiles";
   import { languageInText } from "$lib/profiles.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
@@ -22,8 +23,8 @@
   let { profile, lang, mark, onpick, whole = false }: Props = $props();
 
   const languages = $derived(Object.keys(profile.variants));
-  const title = $derived(profile.organization ? `${profile.organization} — ${profile.name}` : profile.name);
-  const sub = $derived([profile.organization, profile.kind].filter(Boolean).join(" · "));
+  const title = $derived(profileTitle(profile));
+  const sub = $derived(profileDetails(profile));
 </script>
 
 <div class="card" class:marked={mark}>

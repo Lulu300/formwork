@@ -25,6 +25,22 @@ export interface ProfileFilter {
   lang: string;
 }
 
+/** What names a profile in a list: its name, organization and kind. */
+type ProfileLabels = Pick<api.ProfileFamily, "name" | "organization" | "kind">;
+
+/** A profile's full name: `Acme — Rapport technique`, or the name alone without an organization. */
+export function profileTitle(profile: ProfileLabels): string {
+  return profile.organization ? `${profile.organization} — ${profile.name}` : profile.name;
+}
+
+/**
+ * The line under a profile's name: its organization, its kind and the `extra` texts that
+ * are not empty, separated by ` · `; empty when there is none.
+ */
+export function profileDetails(profile: Omit<ProfileLabels, "name">, ...extra: (string | null | undefined)[]): string {
+  return [profile.organization, profile.kind, ...extra].filter(Boolean).join(" · ");
+}
+
 /** `text` in lower case without accents, to compare what users type. */
 export function folded(text: string): string {
   return text
