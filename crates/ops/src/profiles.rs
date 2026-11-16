@@ -157,22 +157,6 @@ pub fn save_profile(
     install_new(store, template, read(template)?, profile, info)
 }
 
-/// Installs a copy of the built-in `default` profile (its template and fields) under a new
-/// `id` and `name`. An installed profile with the same id fails with
-/// [`Error::ProfileExists`] unless `force` is set. Returns the saved family.
-pub fn new_blank_profile(
-    store: &ProfileStore,
-    id: &str,
-    name: &str,
-    force: bool,
-) -> Result<ProfileFamily, Error> {
-    ensure_new(store, id, force)?;
-    let mut package = built_in_default()?;
-    package.family.id = id.to_string();
-    package.family.name = name.to_string();
-    store.save(&package)
-}
-
 /// Installs a new profile started from the built-in `default` and edited before its first
 /// save (D14): `family` as given, each of its variants with the built-in template whatever
 /// its language. Nothing is written when a field is wrong; an installed profile with the

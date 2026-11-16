@@ -15,8 +15,8 @@ use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderChange, FolderMode, Format,
     OnConflict, Output, ProfileFilter, add_variant, bump_version, check_file, convert,
     document_profile, export_profile, export_template, form, import_profile, inspect_template,
-    list_profiles, new_blank_profile, new_profile, output_paths, profile_name, remove_profile,
-    save_blank_profile, save_profile, set_profiles_dir, template_language, update_profile,
+    list_profiles, new_profile, output_paths, profile_name, remove_profile, save_blank_profile,
+    save_profile, set_profiles_dir, template_language, update_profile,
 };
 
 /// A French document of [`CORP`].
@@ -1088,37 +1088,6 @@ fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there()
 }
 
 #[test]
-fn a_blank_profile_is_a_copy_of_the_built_in_default_under_a_new_id() {
-    let home = Home::new();
-    let store = ProfileStore::new(home.root().join("fresh"));
-    let built_in = store.load("default").unwrap();
-
-    let created = new_blank_profile(&store, "memo", "Memo", false).unwrap();
-    assert_eq!(
-        (created.id.as_str(), created.name.as_str()),
-        ("memo", "Memo")
-    );
-    assert_eq!(created.variants, built_in.family.variants);
-    let stored = store.load("memo").unwrap();
-    assert_eq!(stored.templates, built_in.templates);
-    assert_eq!(stored.family, created);
-    assert!(!store.is_installed("default").unwrap());
-
-    assert!(matches!(
-        new_blank_profile(&store, "memo", "Other", false),
-        Err(Error::ProfileExists(id)) if id == "memo"
-    ));
-    new_blank_profile(&store, "memo", "Other", true).unwrap();
-    assert_eq!(store.load("memo").unwrap().family.name, "Other");
-
-    // Replacing the built-in default keeps its name when the caller leaves it empty.
-    let name = profile_name("default", None, "default");
-    let replaced = new_blank_profile(&store, "default", &name, false).unwrap();
-    assert_eq!(replaced.name, "Default");
-    assert!(store.is_installed("default").unwrap());
-}
-
-#[test]
 fn update_profile_keeps_the_template_and_what_the_screen_does_not_show() {
     let home = Home::new();
     let store = home.store();
@@ -1233,12 +1202,28 @@ fn a_blank_profile_is_saved_in_the_chosen_language_or_not_at_all() {
     let saved = save_blank_profile(&store, family.clone(), false).unwrap();
     assert_eq!(saved.variants.keys().collect::<Vec<_>>(), ["fr"]);
     let installed = store.load("memo").unwrap();
+    let built_in = formwork_core::family::built_in_default().unwrap();
+    assert_eq!(installed.templates, built_in.templates);
     let template = &installed.family.variants["fr"].template;
     assert!(installed.templates.contains_key(template));
+
+    // An installed id is replaced only with `force`.
+    family.name = "Other".into();
     assert!(matches!(
-        save_blank_profile(&store, family, false),
-        Err(Error::ProfileExists(_))
+        save_blank_profile(&store, family.clone(), false),
+        Err(Error::ProfileExists(id)) if id == "memo"
     ));
+    save_blank_profile(&store, family.clone(), true).unwrap();
+    assert_eq!(store.load("memo").unwrap().family.name, "Other");
+
+    // The built-in `default` can be replaced by an installed one, which keeps its name.
+    let fresh = ProfileStore::new(home.root().join("fresh"));
+    family.id = "default".into();
+    family.name = profile_name("default", None, "default");
+    assert!(!fresh.is_installed("default").unwrap());
+    let replaced = save_blank_profile(&fresh, family, false).unwrap();
+    assert_eq!(replaced.name, "Default");
+    assert!(fresh.is_installed("default").unwrap());
 }
 
 #[test]
