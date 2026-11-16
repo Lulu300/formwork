@@ -105,7 +105,9 @@ pub(crate) fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
 ///
 /// A moved occurrence is found by its surrounding text, as WRD-11 reads values back: the
 /// paragraph text around it, else the label next to it, in the same kind of part. A
-/// property target is also found when the new template defines the property.
+/// property target is also found when the new template defines the property. Texts are
+/// counted as filling counts them: where `text:` targets overlap, the longest one takes
+/// the text, so a text found only inside a longer target's text is lost.
 pub(crate) fn match_targets(
     old: &[u8],
     new: &[u8],
@@ -117,6 +119,13 @@ pub(crate) fn match_targets(
     let old_parsed = Parsed::new(&old_scan.parts, &old_roots);
     let new_parsed = Parsed::new(&new_scan.parts, &new_roots);
     let places = new_parsed.places(&new_scan.proposal);
+    let texts: Vec<&str> = targets
+        .iter()
+        .filter_map(|target| match target {
+            Target::Text { placeholder, .. } => Some(placeholder.as_str()),
+            _ => None,
+        })
+        .collect();
     let mut found = Vec::new();
     for target in targets {
         let exists = places.iter().any(|place| place.is_target_of(target));
@@ -124,9 +133,9 @@ pub(crate) fn match_targets(
             Target::Text {
                 placeholder,
                 occurrence: Some(n),
-            } => moved(&old_parsed, &new_parsed, placeholder, *n),
+            } => moved(&old_parsed, &new_parsed, placeholder, *n, &texts),
             Target::Text { placeholder, .. } => {
-                let any = !new_parsed.occurrences(placeholder).is_empty();
+                let any = !new_parsed.occurrences(placeholder, &texts).is_empty();
                 any.then(|| target.clone())
             }
             Target::Property(name) => {
@@ -141,14 +150,15 @@ pub(crate) fn match_targets(
 
 /// Occurrence `n` of `text` in the `old` template, found again in the `new` one: among
 /// the occurrences with the same surroundings, the one at the same rank when both
-/// templates have as many, else the only one.
-fn moved(old: &Parsed, new: &Parsed, text: &str, n: usize) -> Option<Target> {
+/// templates have as many, else the only one. Occurrences are counted among `texts`
+/// ([`Parsed::occurrences`]).
+fn moved(old: &Parsed, new: &Parsed, text: &str, n: usize, texts: &[&str]) -> Option<Target> {
     let target = |n: usize| Target::Text {
         placeholder: text.to_owned(),
         occurrence: Some(n),
     };
-    let old_all = old.occurrences(text);
-    let new_all = new.occurrences(text);
+    let old_all = old.occurrences(text, texts);
+    let new_all = new.occurrences(text, texts);
     let Some(&mine) = old_all.get(n - 1) else {
         // Not in the old template either: only the count can tell.
         return (new_all.len() >= n).then(|| target(n));
@@ -367,7 +377,7 @@ impl<'a> Parsed<'a> {
             }
         }
         for (at, text, kind) in found {
-            let all = self.occurrences(text);
+            let all = self.occurrences(text, &[]);
             let Some(n) = all.iter().position(|o| *o == at) else {
                 continue;
             };
@@ -408,12 +418,19 @@ impl<'a> Parsed<'a> {
     }
 
     /// Where `text` occurs in the kept paragraphs, in the order `text:…#n` counts them.
-    fn occurrences(&self, text: &str) -> Vec<At> {
+    /// Scanned with the `others` texts, as filling scans the texts of all its fields, an
+    /// occurrence inside a longer one of them does not count.
+    fn occurrences(&self, text: &str, others: &[&str]) -> Vec<At> {
+        let scanned: Vec<&str> = std::iter::once(text)
+            .chain(others.iter().copied())
+            .collect();
         let mut all = Vec::new();
         for (part, paragraphs) in self.kept.iter().enumerate() {
             for (index, paragraph) in paragraphs.iter().enumerate() {
-                for (at, _) in find_placeholders(&paragraph.text, &[text]) {
-                    all.push((part, index, at));
+                for (at, k) in find_placeholders(&paragraph.text, &scanned) {
+                    if scanned[k] == text {
+                        all.push((part, index, at));
+                    }
                 }
             }
         }
