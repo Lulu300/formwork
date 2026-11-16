@@ -619,12 +619,27 @@ impl Line {
         self.rewrite_matches(&ISO_DATE, |text, _, _| {
             write(parse_date(text, "yyyy-MM-dd", Some(lang)))
         });
+        // `parse_date` reads month names of every language; only those of `lang` count.
+        let in_lang = |text: &str, read: &str| {
+            let iso = parse_date(text, read, Some(lang))?;
+            let written = format_date(&iso, &read.replacen("dd", "d", 1), Some(lang)).value;
+            let words = |text: &str| {
+                text.split_whitespace()
+                    .map(str::to_lowercase)
+                    .collect::<Vec<_>>()
+            };
+            let day = |word: &String| word.trim_start_matches('0').to_owned();
+            let same = words(text)
+                .iter()
+                .map(day)
+                .eq(words(&written).iter().map(day));
+            same.then_some(iso)
+        };
         self.rewrite_matches(&DAY_MONTH_YEAR, |text, _, _| {
-            write(parse_date(text, "dd MMMM yyyy", Some(lang)))
+            write(in_lang(text, "dd MMMM yyyy"))
         });
         self.rewrite_matches(&MONTH_DAY_YEAR, |text, _, _| {
-            let text = text.replace(',', "");
-            write(parse_date(&text, "MMMM dd yyyy", Some(lang)))
+            write(in_lang(&text.replace(',', ""), "MMMM dd yyyy"))
         });
     }
 
