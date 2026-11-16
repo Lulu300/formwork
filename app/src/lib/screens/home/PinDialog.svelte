@@ -7,7 +7,7 @@
 
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
+  import { defaultProfileId, folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
   import { findProfile, profileList } from "$lib/profiles.svelte";
   import { languageName } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
@@ -42,7 +42,7 @@
   });
 
   const result = $derived(pinnedFrom(path, choices));
-  const defaultId = $derived(appSettings.settings.default_profile ?? "default");
+  const defaultId = $derived(defaultProfileId());
   const chosen = $derived(choices.profileId ? findProfile(choices.profileId) : undefined);
 
   function pickProfile(profileId: string) {

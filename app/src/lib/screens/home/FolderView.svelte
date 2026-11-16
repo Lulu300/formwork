@@ -11,7 +11,7 @@
   import { fileName, inputFormat, openFile } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import { findProfile } from "$lib/profiles.svelte";
-  import { folderName, profileOf, reloadStates } from "$lib/pinned.svelte";
+  import { defaultProfileId, folderName, profileOf, reloadStates } from "$lib/pinned.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -56,7 +56,7 @@
   /** The profile line of the header. */
   function profileLine(): string {
     if (!profile) {
-      const id = appSettings.settings.default_profile ?? "default";
+      const id = defaultProfileId();
       return `${profileTitle(findProfile(id), id)} · ${t("home.generalSetting")}`;
     }
     return profileTitle(findProfile(profile.id), profile.id);

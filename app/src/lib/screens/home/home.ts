@@ -77,6 +77,19 @@ export function shortWhen(time: number, now: number, language: string): string {
   return then.toLocaleDateString(language, options);
 }
 
+/**
+ * A document date as `language` writes it, e.g. `12/11/2026` in French for `2026-11-12`;
+ * any text that is not an ISO date stays as written.
+ */
+export function documentDate(text: string, language: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
+  if (!iso) return text;
+  const [year, month, day] = iso.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return text;
+  return date.toLocaleDateString(language, { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
 /** The day (`12/11`) and time (`14:32`) of a conversion in `language`. */
 export function dayAndTime(time: number, language: string): { date: string; time: string } {
   const when = new Date(time);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type * as api from "$lib/api";
 import {
   folderHolding,
+  documentDate,
   folderProfile,
   formatList,
   openTargets,
@@ -79,6 +80,15 @@ describe("dates", () => {
     expect(shortWhen(now - 24 * 3_600_000, now, "fr")).toBe("hier");
     expect(shortWhen(new Date(2026, 10, 2, 9).getTime(), now, "fr")).toBe("2 nov.");
     expect(shortWhen(new Date(2025, 9, 27, 9).getTime(), now, "en")).toBe("Oct 27, 2025");
+  });
+});
+
+describe("document dates", () => {
+  it("are written in the UI language, other texts stay as written", () => {
+    expect(documentDate("2026-11-12", "fr")).toBe("12/11/2026");
+    expect(documentDate("2026-11-12", "en")).toBe("11/12/2026");
+    expect(documentDate("novembre 2026", "fr")).toBe("novembre 2026");
+    expect(documentDate("2026-02-30", "fr")).toBe("2026-02-30");
   });
 });
 

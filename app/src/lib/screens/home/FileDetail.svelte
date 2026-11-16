@@ -7,15 +7,15 @@
   import { openFile } from "$lib/convert";
   import { reconvert } from "$lib/history.svelte";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import { defaultProfileId } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { languageName } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
-  import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, dayAndTime, openTargets, profileTitle } from "./home";
+  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, profileTitle } from "./home";
 
   interface Props {
     item: api.FolderItem;
@@ -50,8 +50,7 @@
     conversion?.profile ??
       summary?.profile ??
       folderProfile?.id ??
-      appSettings.settings.default_profile ??
-      "default",
+      defaultProfileId(),
   );
   const family = $derived(findProfile(profileId));
   const lang = $derived.by(() => {
@@ -102,7 +101,7 @@
       {/if}
       {#if summary?.date}
         <dt>{fieldLabel("date")}</dt>
-        <dd>{summary.date}</dd>
+        <dd>{documentDate(summary.date, document.documentElement.lang || "en")}</dd>
       {/if}
     </dl>
   </div>

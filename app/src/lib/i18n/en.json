@@ -493,7 +493,6 @@
   "home.reconvert": "Convert again",
   "home.reconvertFile": "Convert {name} again",
   "home.convertFile": "Convert {name}",
-  "home.openFile": "Open {name}",
   "home.open": "Open",
   "home.converted": "{name} converted",
   "home.pinnedFolder": "Pinned folder",

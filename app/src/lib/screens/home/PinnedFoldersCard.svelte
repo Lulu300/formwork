@@ -7,7 +7,7 @@
 
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { folderName, pinned, profileOf, reloadPinned, unpinFolder } from "$lib/pinned.svelte";
+  import { defaultProfileId, folderName, pinned, profileOf, reloadPinned, unpinFolder } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import LinkButton from "$lib/screens/settings/LinkButton.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
@@ -31,7 +31,7 @@
   function profileCell(pinnedFolder: api.PinnedFolder): { main: string; note: string } {
     const own = profileOf(pinnedFolder);
     if (!own) {
-      const id = appSettings.settings.default_profile ?? "default";
+      const id = defaultProfileId();
       return { main: findProfile(id)?.name ?? id, note: t("home.defaultProfile") };
     }
     const profile = findProfile(own.id);

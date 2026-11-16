@@ -6,6 +6,7 @@ import * as api from "./api";
 import { fileName } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { profileList, profileUsers } from "./profiles.svelte";
+import { appSettings } from "./settings.svelte";
 import { folderProfile, withPinned } from "./screens/home/home";
 import { showFailure } from "./screens/settings/save.svelte";
 import { showToast } from "./ui/toasts.svelte";
@@ -54,6 +55,9 @@ export async function unpinFolder(path: string): Promise<void> {
     },
   });
 }
+
+/** The profile a file takes when nothing else names one: the Settings default, else the built-in `default`. */
+export const defaultProfileId = () => appSettings.settings.default_profile ?? "default";
 
 /** The profile a pinned folder gives its files; `null` for the default profile. */
 export function profileOf(folder: api.PinnedFolder): api.FolderProfile | null {
