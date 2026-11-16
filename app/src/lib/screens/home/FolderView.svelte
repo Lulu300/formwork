@@ -1,0 +1,466 @@
+<!-- A pinned folder (01-02, 01-03): its name, path, profile and output, then its tree in
+     the Finder way (D20): subfolders open in place and each level is read when opened, the
+     columns Name, Modified and Last conversion, a convert button next to each file, and
+     the detail of the chosen file under its line. The tree is read again when the window
+     gets the focus. -->
+<script lang="ts">
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { onMount } from "svelte";
+
+  import * as api from "$lib/api";
+  import { fileName, inputFormat, openFile } from "$lib/convert";
+  import { t } from "$lib/i18n/current.svelte";
+  import { findProfile } from "$lib/profiles.svelte";
+  import { folderName, profileOf, reloadStates } from "$lib/pinned.svelte";
+  import { appSettings } from "$lib/settings.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
+  import Spinner from "$lib/ui/Spinner.svelte";
+  import FileDetail from "./FileDetail.svelte";
+  import FormatTag from "./FormatTag.svelte";
+  import { FORMAT_NAMES, profileTitle, shortWhen, statusText, statusTone } from "./home";
+  import { FolderTree, type TreeRow } from "./tree.svelte";
+
+  interface Props {
+    folder: api.PinnedFolder;
+  }
+
+  let { folder }: Props = $props();
+
+  const tree = $derived(new FolderTree(folder.path, api.listFolder));
+  let selected = $state<string | null>(null);
+  let focused = $state<string | null>(null);
+  let lines = $state<Record<string, HTMLElement>>({});
+
+  $effect(() => {
+    selected = null;
+    focused = null;
+    void tree.refresh();
+  });
+
+  onMount(() => {
+    const unlisten = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
+      if (focus) void tree.refresh();
+    });
+    return () => void unlisten.then((stop) => stop());
+  });
+
+  const root = $derived(tree.listings.get(folder.path));
+  const rows = $derived(tree.rows);
+  const current = $derived(focused ?? selected ?? rows[0]?.item.path ?? null);
+  const profile = $derived(profileOf(folder));
+  const language = () => document.documentElement.lang || "en";
+
+  /** The profile line of the header. */
+  function profileLine(): string {
+    if (!profile) {
+      const id = appSettings.settings.default_profile ?? "default";
+      return `${profileTitle(findProfile(id), id)} · ${t("home.generalSetting")}`;
+    }
+    return profileTitle(findProfile(profile.id), profile.id);
+  }
+
+  /** The output line of the header: the formats, then where they go. */
+  function outputLine(): string {
+    const formats = appSettings.settings.default_formats.map((format) => FORMAT_NAMES[format]).join(" + ");
+    const general = appSettings.settings.output_folder;
+    const where =
+      folder.output.kind === "folder"
+        ? folder.output.path
+        : folder.output.kind === "general" && general
+          ? general
+          : t("home.sameFolder");
+    return `${formats} · ${where}`;
+  }
+
+  function status(item: api.FolderItem): string {
+    const text = statusText(item.conversion, language());
+    return t(text.key, text.params);
+  }
+
+  function choose(row: TreeRow) {
+    if (row.item.folder) void tree.toggle(row.item.path);
+    else selected = selected === row.item.path ? null : row.item.path;
+  }
+
+  function convert(item: api.FolderItem) {
+    openFile(item.path, profile ? { folderProfile: { id: profile.id, lang: profile.lang ?? undefined } } : undefined);
+  }
+
+  function focus(path: string | undefined) {
+    if (!path) return;
+    focused = path;
+    lines[path]?.focus();
+  }
+
+  /** Up and Down move, Right opens or goes in, Left closes or goes up, Home and End jump, Enter chooses. */
+  function onkeydown(event: KeyboardEvent, row: TreeRow, index: number) {
+    // Keys pressed on the buttons of a line or of the detail are theirs.
+    if (event.target !== event.currentTarget) return;
+    const open = row.item.folder && tree.expanded.has(row.item.path);
+    switch (event.key) {
+      case "ArrowDown":
+        focus(rows[index + 1]?.item.path);
+        break;
+      case "ArrowUp":
+        focus(rows[index - 1]?.item.path);
+        break;
+      case "Home":
+        focus(rows[0]?.item.path);
+        break;
+      case "End":
+        focus(rows[rows.length - 1]?.item.path);
+        break;
+      case "ArrowRight":
+        if (!row.item.folder) break;
+        if (open) focus(rows[index + 1]?.parent === row.item.path ? rows[index + 1].item.path : undefined);
+        else void tree.open(row.item.path);
+        break;
+      case "ArrowLeft":
+        if (open) tree.close(row.item.path);
+        else if (row.parent !== folder.path) focus(row.parent);
+        break;
+      case "Enter":
+      case " ":
+        choose(row);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  async function converted() {
+    await Promise.all([tree.refresh(), reloadStates()]);
+  }
+</script>
+
+<header class="head">
+  <div class="title">
+    <p class="eyebrow"><Icon name="pin" size={12} />{t("home.pinnedFolder")}</p>
+    <h2 class="name">{folderName(folder.path)}</h2>
+    <p class="path mono" title={folder.path}>{folder.path}</p>
+  </div>
+  <dl class="meta">
+    <dt>{t("home.profile")}</dt>
+    <dd>{profileLine()}</dd>
+    <dt>{t("home.output")}</dt>
+    <dd>{outputLine()}</dd>
+  </dl>
+</header>
+
+<div class="body">
+  {#if !root}
+    <p class="loading"><Spinner label={t("tree.loading")} /></p>
+  {:else if root.access === "unreachable"}
+    <Banner tone="warn">{t("home.folderUnavailable")}</Banner>
+  {:else if root.access === "denied"}
+    <Banner tone="warn">{t("home.folderDenied")}</Banner>
+  {:else if root.items.length === 0}
+    <p class="empty">{t("home.folderEmpty")}</p>
+  {:else}
+    <div class="line columns" aria-hidden="true">
+      <span>{t("home.name")}</span>
+      <span class="modified">{t("home.modifiedColumn")}</span>
+      <span>{t("home.lastConversion")}</span>
+    </div>
+    <ul class="tree" role="tree" aria-label={t("home.folderContent", { name: folderName(folder.path) })}>
+      {#each rows as row, index (row.item.path)}
+        {@const item = row.item}
+        {@const open = item.folder && tree.expanded.has(item.path)}
+        {@const listing = item.folder ? tree.listings.get(item.path) : undefined}
+        <li
+          bind:this={lines[item.path]}
+          class="item level-{Math.min(row.level, 6)}"
+          class:selected={item.path === selected}
+          role="treeitem"
+          aria-level={row.level + 1}
+          aria-expanded={item.folder ? open : undefined}
+          aria-selected={item.path === selected}
+          tabindex={item.path === current ? 0 : -1}
+          onfocus={(event) => {
+            if (event.target === event.currentTarget) focused = item.path;
+          }}
+          onkeydown={(event) => onkeydown(event, row, index)}
+        >
+          <!-- The keyboard acts on the line, in `onkeydown`. -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="line" onclick={() => choose(row)}>
+            <span class="name-cell">
+              {#if item.folder}
+                <span class="twisty" class:open><Icon name="chevron-right" size={12} /></span>
+                <span class="folder-icon"><Icon name="folder" /></span>
+              {:else}
+                <FormatTag format={inputFormat(item.path) ?? "md"} />
+              {/if}
+              <span class="file-name">{item.name}</span>
+              {#if !item.folder}
+                <span class="convert">
+                  <IconButton
+                    icon="refresh"
+                    size="small"
+                    label={t("home.convertFile", { name: fileName(item.path) })}
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      convert(item);
+                    }}
+                  />
+                </span>
+              {/if}
+              {#if tree.loading.has(item.path)}<Spinner label={t("tree.loading")} />{/if}
+            </span>
+            <span class="modified">{item.modified ? shortWhen(item.modified, Date.now(), language()) : ""}</span>
+            {#if item.folder}
+              <span class="note">
+                {#if open && listing && listing.access !== "available"}
+                  {t(listing.access === "denied" ? "home.denied" : "home.unavailable")}
+                {/if}
+              </span>
+            {:else}
+              <span class="status {statusTone(item.conversion)}">{status(item)}</span>
+            {/if}
+          </div>
+          {#if item.path === selected}
+            <FileDetail {item} folderProfile={profile} onconverted={converted} />
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>
+
+<style>
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 16px 24px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .title {
+    min-width: 0;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--jade);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .name {
+    margin: 4px 0 2px;
+    color: var(--title);
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  .path {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .meta {
+    display: grid;
+    flex: none;
+    grid-template-columns: auto minmax(0, auto);
+    gap: 4px 14px;
+    max-width: 340px;
+    margin: 0;
+    font-size: 12.5px;
+  }
+
+  .meta dt {
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    line-height: 18px;
+    text-transform: uppercase;
+  }
+
+  .meta dd {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .body {
+    padding: 2px 12px 8px;
+  }
+
+  .loading,
+  .empty {
+    padding: 18px 12px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .body :global(.banner) {
+    margin: 12px 0;
+  }
+
+  .tree {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .line {
+    display: grid;
+    grid-template-columns: var(--files-cols);
+    align-items: center;
+    gap: 16px;
+    min-height: 38px;
+    padding: 0 12px;
+    cursor: pointer;
+  }
+
+  /* The last column of the design holds the convert button, next to the name here. */
+  .line > :last-child {
+    grid-column: span 2;
+  }
+
+  .columns {
+    min-height: 34px;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: default;
+  }
+
+  .item {
+    border-top: 1px solid var(--rule);
+    border-radius: 0;
+  }
+
+  .item:hover > .line,
+  .item.selected {
+    border-radius: 8px;
+    background: var(--hover);
+  }
+
+  .item:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .level-1 .name-cell { padding-left: 18px; }
+  .level-2 .name-cell { padding-left: 36px; }
+  .level-3 .name-cell { padding-left: 54px; }
+  .level-4 .name-cell { padding-left: 72px; }
+  .level-5 .name-cell { padding-left: 90px; }
+  .level-6 .name-cell { padding-left: 108px; }
+
+  .name-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .twisty {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 14px;
+    color: var(--muted);
+    transition: transform 0.12s;
+  }
+
+  .twisty.open {
+    transform: rotate(90deg);
+  }
+
+  .folder-icon {
+    display: grid;
+    color: var(--jade);
+  }
+
+  .file-name {
+    overflow: hidden;
+    color: var(--head);
+    font-size: 13.5px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .modified,
+  .note {
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .note {
+    color: var(--warn);
+  }
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .status::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--line-in);
+  }
+
+  .status.ok::before {
+    background: var(--jade);
+  }
+
+  .status.changed {
+    color: var(--ink);
+  }
+
+  .status.changed::before {
+    background: var(--warn);
+  }
+
+  /* T0: no Modified column, as in the design at 900 px. */
+  @container app (max-width: 1099.98px) {
+    .line {
+      grid-template-columns: minmax(0, 1fr) 176px 86px;
+    }
+
+    .modified,
+    .meta {
+      display: none;
+    }
+
+    .head {
+      padding: 12px 18px;
+    }
+  }
+</style>

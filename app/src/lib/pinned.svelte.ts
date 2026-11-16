@@ -1,0 +1,71 @@
+// The pinned folders of the home page (D20), shared by the folder column, the Settings
+// Home section and the delete-profile window: each folder with its profile and output,
+// and its state (reachable, files, files modified since their conversion).
+
+import * as api from "./api";
+import { fileName } from "./convert";
+import { t } from "./i18n/current.svelte";
+import { profileList, profileUsers } from "./profiles.svelte";
+import { folderProfile, withPinned } from "./screens/home/home";
+import { showToast } from "./ui/toasts.svelte";
+
+/** The pinned folders in column order, and the state of each by path. */
+export const pinned = $state<{ folders: api.PinnedFolder[]; states: Record<string, api.FolderState> }>({
+  folders: [],
+  states: {},
+});
+
+/** The name a pinned folder shows: its last path component. */
+export const folderName = (path: string) => fileName(path.replace(/[\\/]+$/, "")) || path;
+
+/** Reads the pinned folders and their states again, e.g. when the window gets the focus. */
+export async function reloadPinned(): Promise<void> {
+  pinned.folders = await api.pinnedFolders();
+  await reloadStates();
+}
+
+/** Reads the state of each pinned folder again: reachable, files, modified files. */
+export async function reloadStates(): Promise<void> {
+  const states = await api.pinnedStates();
+  pinned.states = Object.fromEntries(states.map((state) => [state.path, state]));
+}
+
+async function save(folders: api.PinnedFolder[]): Promise<void> {
+  await api.savePinnedFolders(folders);
+  pinned.folders = folders;
+  await reloadStates();
+}
+
+/** Pins a folder, or changes the profile and output of a pinned one. */
+export function pinFolder(folder: api.PinnedFolder): Promise<void> {
+  return save(withPinned(pinned.folders, folder));
+}
+
+/** Removes a folder from the column, with "Undo" in a message. */
+export async function unpinFolder(path: string): Promise<void> {
+  const before = pinned.folders;
+  await save(before.filter((folder) => folder.path !== path));
+  showToast({
+    message: t("home.unpinned", { name: folderName(path) }),
+    action: {
+      label: t("home.undo"),
+      run: () => void save(before).catch(() => undefined),
+    },
+  });
+}
+
+/** The profile a pinned folder gives its files; `null` for the default profile. */
+export function profileOf(folder: api.PinnedFolder): api.FolderProfile | null {
+  return folderProfile(
+    folder,
+    profileList.profiles.map((profile) => profile.id),
+  );
+}
+
+// The delete-profile window (WP-40) names the pinned folders that use the profile. Once
+// the profile is gone they use the default profile (`profileOf`), and the folder keeps
+// the id in case the profile comes back.
+profileUsers.pinnedFolders = async (id) => {
+  if (pinned.folders.length === 0) pinned.folders = await api.pinnedFolders();
+  return pinned.folders.filter((folder) => folder.profile?.id === id).map((folder) => folderName(folder.path));
+};

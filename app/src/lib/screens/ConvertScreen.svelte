@@ -1,4 +1,5 @@
-<!-- The Convert screen (SPEC §14): file → profile → fields → outputs → convert. -->
+<!-- The Convert screen (SPEC §14): the home page until a file is open, then file →
+     profile → fields → outputs → convert. -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open, save } from "@tauri-apps/plugin-dialog";
@@ -20,6 +21,8 @@
     inputFormat,
     missingFields,
     newestOnly,
+    onOpenFile,
+    type OpenOptions,
     outputFormat,
     outputFormats,
     outputTarget,
@@ -32,6 +35,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { importProfileFile, profileList } from "$lib/profiles.svelte";
+  import Home from "$lib/screens/home/Home.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -127,8 +131,18 @@
     if (result || error) feedback?.scrollIntoView({ block: "nearest" });
   });
 
+  // The home page and the other screens open files through `openFile`.
+  onMount(() =>
+    onOpenFile((path, options) => {
+      onshow();
+      void choose(path, options);
+    }),
+  );
+
   onMount(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      // The home page takes the drops while no file is open.
+      if (input === null) return;
       if (payload.type === "enter" || payload.type === "over") {
         dragging = true;
         return;
@@ -174,7 +188,7 @@
     if (loaded) values = prefill(loaded.fields, values);
   }
 
-  async function choose(path: string) {
+  async function choose(path: string, options?: OpenOptions) {
     if (busy) return;
     error = null;
     const fresh = loads.start();
@@ -197,8 +211,21 @@
     if (!fresh()) return;
     named = document;
     const installed = profileList.profiles.map((p) => p.id);
-    profile = preselectProfile(document, appSettings.settings.default_profile, installed);
+    const fallback = options?.folderProfile?.id ?? appSettings.settings.default_profile;
+    profile = preselectProfile(document, fallback, installed);
     if (kind === "md") await loadForm(fresh);
+  }
+
+  /** Closes the file and goes back to the home page. */
+  function closeFile() {
+    if (busy) return;
+    loads.start();
+    input = null;
+    format = null;
+    form = null;
+    result = null;
+    error = null;
+    picked = null;
   }
 
   async function pickFile() {
@@ -271,8 +298,17 @@
   }
 </script>
 
-<div class="screen convert" class:empty={!input || !format}>
+{#if input === null}
+  <Home {active} {onshow} />
+{:else}
+<div class="screen convert" class:empty={!format}>
   <div class="main">
+    <div class="back">
+      <Button size="small" disabled={busy} onclick={closeFile}>
+        <Icon name="chevron-left" size={14} />
+        {t("home.home")}
+      </Button>
+    </div>
     <FileSection path={input} dragging={dragging && active && !busy} disabled={busy} onchoose={pickFile} />
 
     {#if input && format}
@@ -331,6 +367,7 @@
     </div>
   </div>
 </div>
+{/if}
 
 <style>
   .convert {
@@ -353,6 +390,10 @@
     flex-direction: column;
     gap: var(--gap);
     min-width: 0;
+  }
+
+  .back {
+    display: flex;
   }
 
   .feedback {

@@ -29,6 +29,10 @@
     property: "M2 2h6l6.5 6.5-5.5 5.5L2.5 7.5zM5.3 5.3h.01",
     text: "M3 3.5h10M8 3.5v9",
     checkbox: "M2.5 2.5h11v11h-11zM5 8l2 2 4-4",
+    home: "M2 7.5L8 2.5l6 5M3.5 6.5v7h9v-7M6.5 13.5v-4h3v4",
+    pin: "M6 1.5h4l-.5 4 2.5 2.5v1H4v-1l2.5-2.5zM8 9v5.5",
+    refresh: "M13 2.5v3.5H9.5M3 13.5V10h3.5M12.6 6A5 5 0 0 0 3.4 6.5M3.4 10a5 5 0 0 0 9.2.5",
+    sidebar: "M1.5 2.5h13v11h-13zM5.5 2.5v11",
   } as const;
 
   /** The name of an icon. */

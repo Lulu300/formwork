@@ -1,0 +1,180 @@
+// The pure rules of the home page: the recent files shown, the status of a file, the dates
+// of the lists, the files a conversion lets the user open, the pinned folder holding a
+// file and its profile, and the choices of the pin dialog.
+
+import type * as api from "$lib/api";
+import { type Format, inputFormat } from "$lib/convert";
+import type { MessageKey } from "$lib/i18n";
+
+/** A UI string by key, with its values, so it follows the UI language. */
+export interface Text {
+  key: MessageKey;
+  params?: Record<string, string | number>;
+}
+
+/** The recent files the home page lists: the `count` converted last. */
+export function shownRecents(recents: api.Conversion[], count: number): api.Conversion[] {
+  return recents.slice(0, Math.max(0, count));
+}
+
+/** The name of each output format, as the buttons and status texts write it. */
+export const FORMAT_NAMES: Record<Format, string> = { docx: "Word", md: "Markdown", pdf: "PDF" };
+
+/** The formats of a conversion as one phrase of `language`, e.g. "Word et PDF". */
+export function formatList(formats: Format[], language: string): string {
+  return new Intl.ListFormat(language, { type: "conjunction" }).format(
+    formats.map((format) => FORMAT_NAMES[format]),
+  );
+}
+
+/** How a file stands, as the lists show it: "Word and PDF up to date", "Modified…", "Not found" or "Never converted". */
+export function statusText(conversion: Pick<api.Conversion, "status" | "formats"> | null, language: string): Text {
+  if (!conversion) return { key: "home.never" };
+  if (conversion.status === "modified") return { key: "home.modified" };
+  if (conversion.status === "missing") return { key: "home.missing" };
+  return { key: "home.upToDate", params: { formats: formatList(conversion.formats, language) } };
+}
+
+/** The colour of a status dot: jade when up to date, the warning colour when it changed or is gone. */
+export function statusTone(conversion: Pick<api.Conversion, "status"> | null): "ok" | "changed" | "none" {
+  if (!conversion) return "none";
+  return conversion.status === "up_to_date" ? "ok" : "changed";
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/**
+ * When something happened, as the lists of the home page write it in `language`: "now",
+ * "5 min ago" and "2 h ago" today, "yesterday", then the day and month, with the year when
+ * it is not this year.
+ */
+export function shortWhen(time: number, now: number, language: string): string {
+  const relative = new Intl.RelativeTimeFormat(language, { numeric: "auto", style: "short" });
+  const elapsed = now - time;
+  const then = new Date(time);
+  const today = new Date(now);
+  const sameDay = then.toDateString() === today.toDateString();
+  if (elapsed < MINUTE && elapsed >= 0) return relative.format(0, "second");
+  if (sameDay && elapsed >= 0) {
+    return elapsed < HOUR
+      ? relative.format(-Math.floor(elapsed / MINUTE), "minute")
+      : relative.format(-Math.floor(elapsed / HOUR), "hour");
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (then.toDateString() === yesterday.toDateString()) return relative.format(-1, "day");
+  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (then.getFullYear() !== today.getFullYear()) options.year = "numeric";
+  return then.toLocaleDateString(language, options);
+}
+
+/** The day (`12/11`) and time (`14:32`) of a conversion in `language`. */
+export function dayAndTime(time: number, language: string): { date: string; time: string } {
+  const when = new Date(time);
+  return {
+    date: when.toLocaleDateString(language, { day: "2-digit", month: "2-digit" }),
+    time: when.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }),
+  };
+}
+
+/** How the home page names a profile: "Organization — Name", its name, or its id when it is not installed. */
+export function profileTitle(profile: api.ProfileFamily | undefined, id: string): string {
+  if (!profile) return id;
+  return profile.organization ? `${profile.organization} — ${profile.name}` : profile.name;
+}
+
+/** A file the user may open from the home page, by format. */
+export interface OpenTarget {
+  format: "md" | "docx" | "pdf";
+  path: string;
+}
+
+/**
+ * The Markdown, Word and PDF files of a file and its last conversion that exist, at most
+ * one of each: the file itself, then what the conversion wrote.
+ */
+export function openTargets(path: string, conversion: api.Conversion | null): OpenTarget[] {
+  const targets: OpenTarget[] = [];
+  const add = (format: OpenTarget["format"], file: string | null | undefined) => {
+    if (file && !targets.some((target) => target.format === format)) targets.push({ format, path: file });
+  };
+  const own = inputFormat(path);
+  if (own) add(own, path);
+  for (const file of conversion?.existing ?? []) {
+    if (file === conversion?.pdf) add("pdf", file);
+    else if (file !== conversion?.review) add(inputFormat(file) ?? "pdf", file);
+  }
+  const order = ["md", "docx", "pdf"];
+  return targets.sort((a, b) => order.indexOf(a.format) - order.indexOf(b.format));
+}
+
+/** Whether `path` is `folder` or lies inside it, with `/` or `\` separators. */
+export function isInside(path: string, folder: string): boolean {
+  if (path === folder) return true;
+  const base = folder.replace(/[\\/]+$/, "");
+  return path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);
+}
+
+/** The pinned folder holding `path`, the innermost when pinned folders nest. */
+export function folderHolding(folders: api.PinnedFolder[], path: string): api.PinnedFolder | undefined {
+  return folders
+    .filter((folder) => isInside(path, folder.path))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+/**
+ * The profile a pinned folder gives its files: its own while it is installed (`installed`
+ * holds the listed ids), else `null`, the default profile, e.g. after the profile was
+ * deleted.
+ */
+export function folderProfile(folder: api.PinnedFolder, installed: string[]): api.FolderProfile | null {
+  return folder.profile && installed.includes(folder.profile.id) ? folder.profile : null;
+}
+
+/** The choices of the pin dialog (08-05) and of the folder dialog of Settings (06-06). */
+export interface PinChoices {
+  profile: "default" | "folder";
+  /** The folder's profile, when `profile` is `folder`. */
+  profileId: string | null;
+  /** The language of its variant; `null` for the document's. */
+  lang: string | null;
+  output: api.FolderOutput["kind"];
+  /** The other folder, when `output` is `folder`. */
+  outputPath: string | null;
+}
+
+/** The choices a dialog starts from: those of `folder`, else the default profile next to the original. */
+export function pinChoices(folder?: api.PinnedFolder): PinChoices {
+  return {
+    profile: folder?.profile ? "folder" : "default",
+    profileId: folder?.profile?.id ?? null,
+    lang: folder?.profile?.lang ?? null,
+    output: folder?.output.kind ?? "beside",
+    outputPath: folder?.output.kind === "folder" ? folder.output.path : null,
+  };
+}
+
+/** The pinned folder `path` with `choices`; `null` while a profile or a folder is still to choose. */
+export function pinnedFrom(path: string, choices: PinChoices): api.PinnedFolder | null {
+  let profile: api.FolderProfile | null = null;
+  if (choices.profile === "folder") {
+    if (!choices.profileId) return null;
+    profile = { id: choices.profileId, lang: choices.lang };
+  }
+  let output: api.FolderOutput;
+  if (choices.output === "folder") {
+    if (!choices.outputPath) return null;
+    output = { kind: "folder", path: choices.outputPath };
+  } else {
+    output = { kind: choices.output };
+  }
+  return { path, profile, output };
+}
+
+/** `folders` with `folder` added at the end, or in place of the pinned folder with its path. */
+export function withPinned(folders: api.PinnedFolder[], folder: api.PinnedFolder): api.PinnedFolder[] {
+  const index = folders.findIndex((pinned) => pinned.path === folder.path);
+  if (index < 0) return [...folders, folder];
+  return folders.map((pinned, at) => (at === index ? folder : pinned));
+}

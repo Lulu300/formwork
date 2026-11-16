@@ -145,3 +145,25 @@ export function folderOf(path: string): string {
   const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return end > 0 ? path.slice(0, end) : path.slice(0, end + 1);
 }
+
+/** What `openFile` knows about where a file comes from. */
+export interface OpenOptions {
+  /** The profile of the pinned folder holding the file, preselected when the file names none (D19). */
+  folderProfile?: { id: string; lang?: string };
+}
+
+/** The work screen, which takes the files `openFile` opens. */
+let opener: ((path: string, options?: OpenOptions) => void) | null = null;
+
+/** Lets the work screen take the files `openFile` opens; the returned function stops it. */
+export function onOpenFile(handler: (path: string, options?: OpenOptions) => void): () => void {
+  opener = handler;
+  return () => {
+    if (opener === handler) opener = null;
+  };
+}
+
+/** Opens a file on the Convert tab, e.g. from the home page: the work screen takes it. */
+export function openFile(path: string, options?: { folderProfile?: { id: string; lang?: string } }): void {
+  opener?.(path, options);
+}

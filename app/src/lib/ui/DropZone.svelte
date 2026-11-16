@@ -1,6 +1,7 @@
 <!-- Where files are dropped: a jade dashed area in light, a thin jade edge in the dark
      themes, highlighted while a file is dragged over the window. The files themselves come
-     through Tauri's drop events, which the screen listens to. -->
+     through Tauri's drop events, which the screen listens to. A compact zone is one row,
+     e.g. above a folder on the home page. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -13,15 +14,19 @@
     hint?: string;
     /** The buttons, e.g. "Choose a file…". */
     children?: Snippet;
+    /** One row: the icon, the texts, then the buttons on the right. */
+    compact?: boolean;
   }
 
-  let { dragging, title, hint, children }: Props = $props();
+  let { dragging, title, hint, children, compact = false }: Props = $props();
 </script>
 
-<div class="drop-zone" class:dragging>
+<div class="drop-zone" class:dragging class:compact>
   <span class="icon"><Icon name="file" size={22} /></span>
-  <p class="title">{title}</p>
-  {#if hint}<p class="hint">{hint}</p>{/if}
+  <div class="texts">
+    <p class="title">{title}</p>
+    {#if hint}<p class="hint">{hint}</p>{/if}
+  </div>
   {#if children}<div class="actions">{@render children()}</div>{/if}
 </div>
 
@@ -60,8 +65,43 @@
     color: var(--jade);
   }
 
+  .texts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
   p {
     margin: 0;
+  }
+
+  .compact {
+    flex-direction: row;
+    gap: 14px;
+    padding: 12px 14px;
+    text-align: left;
+  }
+
+  .compact .icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+  }
+
+  .compact .texts {
+    flex: 1;
+    gap: 2px;
+  }
+
+  .compact .hint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .compact .actions {
+    margin-top: 0;
   }
 
   .title {
