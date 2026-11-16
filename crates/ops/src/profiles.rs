@@ -101,6 +101,12 @@ pub fn inspect_template(path: &Path) -> Result<Output<Profile>, Error> {
     formwork_docx::inspect(&read(path)?)
 }
 
+/// The language of a template file, as a new variant made from it gets it: its default
+/// proofing language reduced to its primary subtag (`fr-FR` → `fr`), else `und` (SPEC §6.1).
+pub fn template_language(path: &Path) -> Result<String, Error> {
+    Ok(template_lang(&read(path)?))
+}
+
 /// Creates a profile family from a template: inspects it, names the proposal and installs
 /// it as the only variant, in the language of `info` or of the template.
 ///
@@ -282,15 +288,19 @@ pub fn export_profile(
     })
 }
 
-/// Writes the template of a profile's default variant to a file, to open it in Word. An
-/// existing file fails with [`Error::OutputExists`] unless `force` is set.
+/// Writes the template of a profile variant (`lang`, else the default one) to a file, to
+/// open it in Word. An existing file fails with [`Error::OutputExists`] unless `force` is
+/// set; a language the family lacks with [`Error::Profile`].
 pub fn export_template(
     store: &ProfileStore,
     id: &str,
+    lang: Option<&str>,
     out: &Path,
     force: bool,
 ) -> Result<(), Error> {
-    let variant = store.load(id)?.resolve(None)?.value;
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let variant = package.resolve(Some(&key))?.value;
     ensure_absent(out, force)?;
     write(out, &variant.template)
 }

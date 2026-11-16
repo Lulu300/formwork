@@ -13,10 +13,10 @@ use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderChange, FolderMode, Format,
-    OnConflict, Output, ProfileFilter, bump_version, check_file, convert, document_profile,
-    export_profile, export_template, form, import_profile, inspect_template, list_profiles,
-    new_blank_profile, new_profile, output_paths, profile_name, remove_profile, save_profile,
-    set_profiles_dir, update_profile,
+    OnConflict, Output, ProfileFilter, add_variant, bump_version, check_file, convert,
+    document_profile, export_profile, export_template, form, import_profile, inspect_template,
+    list_profiles, new_blank_profile, new_profile, output_paths, profile_name, remove_profile,
+    save_profile, set_profiles_dir, template_language, update_profile,
 };
 
 /// A French document of [`CORP`].
@@ -1201,16 +1201,52 @@ fn a_template_is_exported_unless_the_file_exists() {
     let home = Home::new();
     let store = home.store();
     let out = home.work().join("shared/corp.docx");
-    export_template(&store, CORP, &out, false).unwrap();
+    export_template(&store, CORP, None, &out, false).unwrap();
     assert_eq!(fs::read(&out).unwrap(), installed(&store, CORP).template);
 
-    already_exists(export_template(&store, CORP, &out, false), &out);
+    already_exists(export_template(&store, CORP, None, &out, false), &out);
     fs::write(&out, "old").unwrap();
-    export_template(&store, CORP, &out, true).unwrap();
+    export_template(&store, CORP, None, &out, true).unwrap();
     assert_ne!(fs::read(&out).unwrap(), b"old");
     assert!(matches!(
-        export_template(&store, "nope", &home.work().join("x.docx"), false),
+        export_template(&store, "nope", None, &home.work().join("x.docx"), false),
         Err(Error::ProfileNotFound(_))
+    ));
+}
+
+#[test]
+fn a_variant_template_is_exported_and_a_template_language_read() {
+    let home = Home::new();
+    let store = home.store();
+    // A template whose default proofing language is German.
+    let german = common::rewrite_parts(template(), |name, data| {
+        Some(match name {
+            "word/styles.xml" => data.replacen(
+                "<w:style ",
+                r#"<w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault></w:docDefaults><w:style "#,
+                1,
+            ),
+            _ => data,
+        })
+    });
+    let german = home.write("german.docx", german);
+    assert_eq!(template_language(&german).unwrap(), "de");
+    assert_eq!(
+        template_language(&home.write("plain.docx", plain_docx())).unwrap(),
+        "und"
+    );
+
+    add_variant(&store, CORP, "de", None, Some(&german)).unwrap();
+    let out = home.work().join("de.docx");
+    export_template(&store, CORP, Some("de-AT"), &out, false).unwrap();
+    let package = store.load(CORP).unwrap();
+    assert_eq!(
+        fs::read(&out).unwrap(),
+        package.templates["templates/de.docx"]
+    );
+    assert!(matches!(
+        export_template(&store, CORP, Some("it"), &out, true),
+        Err(Error::Profile(_))
     ));
 }
 
