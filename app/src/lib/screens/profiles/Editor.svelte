@@ -19,6 +19,7 @@
   import FieldsTab from "./FieldsTab.svelte";
   import GeneralTab from "./GeneralTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
+  import { plural } from "./shared";
   import TemplatePreview from "./TemplatePreview.svelte";
   import TypographyTab from "./TypographyTab.svelte";
   import UnsavedDialog from "./UnsavedDialog.svelte";
@@ -155,7 +156,10 @@
             {#if item.id === "general"}
               {t("editor.generalSummary")}
             {:else if item.id === "fields"}
-              {t("editor.fieldsSummary", { count: counts.all, disabled: counts.disabled })}
+              {t("editor.fieldsSummary", {
+                fields: plural(counts.all, "editor.fieldsOne", "editor.fieldsOther"),
+                disabled: plural(counts.disabled, "editor.disabledOne", "editor.disabledOther"),
+              })}
             {:else}
               {t("editor.typographySummary")}
             {/if}

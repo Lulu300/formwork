@@ -7,6 +7,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import { plural } from "./shared";
 
   interface Props {
     profile: api.ProfileFamily;
@@ -35,7 +36,7 @@
       <p>
         {t("delete.text", {
           profile: details || profile.id,
-          count: languages.length,
+          templates: plural(languages.length, "delete.templatesOne", "delete.templatesOther"),
           languages: languages.join(", "),
         })}
       </p>

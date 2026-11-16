@@ -7,7 +7,8 @@
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { placeTargetKind, TARGET_KINDS, type TargetKind, targetKind, targetName } from "$lib/profiles";
-  import Icon, { type IconName } from "$lib/ui/Icon.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import { PLACE_KINDS } from "./shared";
 
   interface Props {
     places: api.ProfilePlace[];
@@ -23,12 +24,6 @@
 
   let { places, target, self, labels, lang, onchange }: Props = $props();
 
-  const KINDS: Record<TargetKind, { icon: IconName; label: MessageKey }> = {
-    cc: { icon: "control", label: "place.control" },
-    prop: { icon: "property", label: "place.property" },
-    text: { icon: "text", label: "place.text" },
-    choice: { icon: "checkbox", label: "place.choice" },
-  };
   const PARTS: Record<api.ProfilePlace["part"], MessageKey> = {
     cover: "place.cover",
     header: "place.header",
@@ -59,8 +54,8 @@
       class="kind"
       onclick={() => (kind = option)}
     >
-      <Icon name={KINDS[option].icon} size={15} />
-      {t(KINDS[option].label)}
+      <Icon name={PLACE_KINDS[option].icon} size={15} />
+      {t(PLACE_KINDS[option].label)}
     </button>
   {/each}
 </div>

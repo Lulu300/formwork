@@ -20,6 +20,7 @@
   import { languageInText } from "$lib/profiles.svelte";
   import DateFormatDialog from "./DateFormatDialog.svelte";
   import PlacePicker from "./PlacePicker.svelte";
+  import { dateExamples, today } from "./shared";
 
   interface Props {
     row: FieldRow;
@@ -39,7 +40,6 @@
   let customFormat = $state(false);
   let examples = $state<Record<string, string>>({});
   const CUSTOM = "custom";
-  const today = new Date().toISOString().slice(0, 10);
 
   const kind = $derived(formatKind(row));
   const dateFormats = $derived(
@@ -70,7 +70,7 @@
   ]);
   const yaml = $derived(
     kind === "date"
-      ? `${row.key}: ${today}`
+      ? `${row.key}: ${today()}`
       : kind === "version"
         ? `${row.key}: "1.2"`
         : `${row.key}: ${row.label.trim() || fieldLabel(row.key)}`,
@@ -79,9 +79,7 @@
   // The examples of the date formats, written by the engine in the variant's language.
   $effect(() => {
     if (kind !== "date") return;
-    void Promise.all(
-      dateFormats.map(async (format) => [format, (await api.dateExample(today, format, lang)).value]),
-    ).then((pairs) => (examples = Object.fromEntries(pairs)));
+    void dateExamples(dateFormats, lang).then((written) => (examples = written));
   });
 
   async function labelTyped() {

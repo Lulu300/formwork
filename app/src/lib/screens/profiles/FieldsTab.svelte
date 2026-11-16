@@ -13,7 +13,6 @@
     VERSION_FORMATS,
     fromLdml,
     newRow,
-    type TargetKind,
     targetKind,
     targetName,
     toField,
@@ -21,10 +20,11 @@
   } from "$lib/profiles";
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
-  import Icon, { type IconName } from "$lib/ui/Icon.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
   import AddFieldDialog from "./AddFieldDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import FieldEditor from "./FieldEditor.svelte";
+  import { dateExamples, PLACE_KINDS } from "./shared";
   import VariantSwitch from "./VariantSwitch.svelte";
 
   interface Props {
@@ -50,12 +50,6 @@
       ([, field]) => !rows.some((row) => row.target === field.target),
     ),
   );
-  const KINDS: Record<TargetKind, { icon: IconName; label: MessageKey }> = {
-    cc: { icon: "control", label: "place.control" },
-    prop: { icon: "property", label: "place.property" },
-    text: { icon: "text", label: "place.text" },
-    choice: { icon: "checkbox", label: "place.choice" },
-  };
   const STATES: Record<FieldState, { label: MessageKey; tone: "jade" | "neutral" }> = {
     required: { label: "fields.required", tone: "jade" },
     optional: { label: "fields.optional", tone: "neutral" },
@@ -96,12 +90,8 @@
 
   // The examples of the date formats in the list, written by the engine.
   $effect(() => {
-    const today = new Date().toISOString().slice(0, 10);
     const formats = [...new Set(rows.map((row) => row.format).filter((format) => format && !isVersion(format)))];
-    const current = lang;
-    void Promise.all(
-      formats.map(async (format) => [format, (await api.dateExample(today, format, current)).value]),
-    ).then((pairs) => (examples = Object.fromEntries(pairs)));
+    void dateExamples(formats, lang).then((written) => (examples = written));
   });
 
   const isVersion = (format: string) => VERSION_FORMATS.some((version) => version.format === format);
@@ -109,7 +99,7 @@
   /** What the place column says about a row: its kind, then its format. */
   function placeLine(row: FieldRow): string {
     const kind = targetKind(row.target);
-    const parts = kind ? [t(KINDS[kind].label)] : [];
+    const parts = kind ? [t(PLACE_KINDS[kind].label)] : [];
     if (row.format) {
       const shown = isVersion(row.format)
         ? VERSION_FORMATS.find((version) => version.format === row.format)?.first
@@ -187,7 +177,7 @@
             <code>{row.key}</code>
           </span>
           <span class="place">
-            <span class="icon"><Icon name={kind ? KINDS[kind].icon : "warn"} size={14} /></span>
+            <span class="icon"><Icon name={kind ? PLACE_KINDS[kind].icon : "warn"} size={14} /></span>
             <span class="text">
               <span>{placeText(row)}</span>
               <small>{placeLine(row)}</small>
@@ -219,10 +209,10 @@
             <code>{key}</code>
           </span>
           <span class="place">
-            <span class="icon"><Icon name={kind ? KINDS[kind].icon : "warn"} size={14} /></span>
+            <span class="icon"><Icon name={kind ? PLACE_KINDS[kind].icon : "warn"} size={14} /></span>
             <span class="text">
               <span>{placeText(shown)}</span>
-              <small>{kind ? t(KINDS[kind].label) : ""}</small>
+              <small>{kind ? t(PLACE_KINDS[kind].label) : ""}</small>
             </span>
           </span>
           <span class="state">

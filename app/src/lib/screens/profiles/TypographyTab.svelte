@@ -9,6 +9,7 @@
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import { dateExamples } from "./shared";
   import VariantSwitch from "./VariantSwitch.svelte";
 
   interface Props {
@@ -30,7 +31,7 @@
 
   let defaults = $state<Rules | null>(null);
   let sample = $state("");
-  let dateExamples = $state<Record<string, string>>({});
+  let examples = $state<Record<string, string>>({});
 
   const lang = $derived(editor.lang);
   const variant = $derived(editor.variant);
@@ -43,10 +44,7 @@
       .typographyDefaults(lang)
       .then((read) => (defaults = read))
       .catch(() => (defaults = null));
-    const today = new Date().toISOString().slice(0, 10);
-    void Promise.all(
-      DATE_FORMATS.map(async (format) => [format, (await api.dateExample(today, format, lang)).value]),
-    ).then((pairs) => (dateExamples = Object.fromEntries(pairs)));
+    void dateExamples(DATE_FORMATS, lang).then((written) => (examples = written));
   });
 
   // The sample as the engine writes it with the rules shown.
@@ -120,7 +118,7 @@
   );
   const DATES = $derived<SelectOption[]>([
     ...[...new Set([...DATE_FORMATS, ...(value("dates") && value("dates") !== "keep" ? [value("dates") ?? ""] : [])])].map(
-      (format) => ({ value: format, label: dateExamples[format] ?? format, hint: fromLdml(format) }),
+      (format) => ({ value: format, label: examples[format] ?? format, hint: fromLdml(format) }),
     ),
     { value: "keep", label: t("typography.keep") },
   ]);

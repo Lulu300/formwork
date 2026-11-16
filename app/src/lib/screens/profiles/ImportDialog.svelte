@@ -14,6 +14,7 @@
   import Modal from "$lib/ui/Modal.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
+  import { plural } from "./shared";
 
   interface Props {
     /** The `.formwork-profile` or `.formwork-profiles` file. */
@@ -64,7 +65,7 @@
       noteWarnings(done.warnings);
       const installed = done.value.flatMap((profile) => profile.installed_as ?? []);
       for (const id of installed) await renderMissingPreviews(id);
-      showToast({ message: t("import.done", { count: installed.length }) });
+      showToast({ message: plural(installed.length, "import.doneOne", "import.doneOther") });
       open = false;
     } catch (e) {
       error = api.commandError(e).message;
@@ -77,7 +78,10 @@
 <Modal
   bind:open
   title={t("import.title")}
-  subtitle={t("import.subtitle", { file: fileName(file), count: entries.length })}
+  subtitle={t("import.subtitle", {
+    file: fileName(file),
+    profiles: plural(entries.length, "profiles.countOne", "profiles.countOther"),
+  })}
   width="wide"
   {onclose}
 >
@@ -117,7 +121,7 @@
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
     <Button variant="primary" disabled={busy || count === 0} onclick={importAll}>
-      {t("import.confirm", { count })}
+      {plural(count, "import.confirmOne", "import.confirmOther")}
     </Button>
   {/snippet}
 </Modal>

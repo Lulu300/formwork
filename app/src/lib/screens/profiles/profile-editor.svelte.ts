@@ -263,15 +263,9 @@ export class ProfileEditor {
       const file = this.template.file;
       return installOrAsk((force) => api.saveNewProfile(profile, file, info, force));
     }
-    const blank = await installOrAsk((force) => api.newBlankProfile(id, edited.name, force));
-    if (!blank) return undefined;
-    const variants = Object.fromEntries(
-      Object.entries(blank.variants).map(([lang, variant]) => [
-        lang,
-        { ...(edited.variants[lang] ?? variant), template: variant.template },
-      ]),
-    );
-    return api.saveProfile({ ...edited, id, modified: blank.modified, variants });
+    const family = { ...edited, id };
+    const saved = await installOrAsk((force) => api.saveBlankProfile(family, force));
+    return saved && { value: saved, warnings: [] };
   }
 
   // Languages and templates of an installed profile

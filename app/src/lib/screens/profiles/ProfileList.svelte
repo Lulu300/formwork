@@ -16,6 +16,7 @@
   import ImportDialog from "./ImportDialog.svelte";
   import PreviewWindow from "./PreviewWindow.svelte";
   import ProfileCard from "./ProfileCard.svelte";
+  import { plural } from "./shared";
 
   let search = $state("");
   let groupBy = $state<GroupBy>("organization");
@@ -55,8 +56,14 @@
     }
   }
 
-  const edit = (profile: api.ProfileFamily | null) =>
-    nav.push({ name: "profile", id: profile?.id ?? null }, "profiles");
+  const edit = (profile: api.ProfileFamily) => nav.push({ name: "profile", id: profile.id }, "profiles");
+
+  /** Leaves the preview window for the editor of the profile it shows. */
+  function editPreviewed() {
+    const shown = previewing;
+    previewing = null;
+    if (shown) void edit(shown);
+  }
 
   const groupKey = (name: string | null) => name ?? "";
   const groupName = (name: string | null) =>
@@ -69,7 +76,10 @@
       <div>
         <h2>{t("tabs.profiles")}</h2>
         <p class="sub">
-          {t("profiles.summary", { count: profiles.length, organizations })}
+          {t("profiles.summary", {
+            profiles: plural(profiles.length, "profiles.countOne", "profiles.countOther"),
+            organizations: plural(organizations, "profiles.organizationsOne", "profiles.organizationsOther"),
+          })}
         </p>
       </div>
       <div class="buttons">
@@ -81,7 +91,7 @@
         >
           {t("profiles.import")}
         </Button>
-        <Button variant="primary" onclick={() => edit(null)}>
+        <Button variant="primary" onclick={() => nav.push({ name: "profile", id: null }, "profiles")}>
           <Icon name="plus" size={14} />{t("profiles.new")}
         </Button>
       </div>
@@ -154,10 +164,7 @@
   <PreviewWindow
     {profile}
     onclose={() => (previewing = null)}
-    onedit={() => {
-      previewing = null;
-      void edit(profile);
-    }}
+    onedit={editPreviewed}
     onexport={() => attempt(() => exportProfileFile(profile))}
   />
 {/if}

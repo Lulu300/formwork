@@ -2,11 +2,11 @@
      letter group insertable with a click, the result written by the engine in the
      variant's language; stored in LDML letters. -->
 <script lang="ts">
-  import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { DATE_LETTERS, fromLdml, toLdml } from "$lib/profiles";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import { dateExamples } from "./shared";
 
   interface Props {
     /** The format in LDML letters; empty for none yet. */
@@ -27,21 +27,17 @@
   let input = $state<HTMLInputElement>();
   let example = $state("");
   let letters = $state<Record<string, string>>({});
-  const today = new Date().toISOString().slice(0, 10);
-
   $effect(() => {
-    void Promise.all(
-      DATE_LETTERS.map(async ([french, ldml]) => [french, (await api.dateExample(today, ldml, lang)).value]),
-    ).then((pairs) => (letters = Object.fromEntries(pairs)));
+    void dateExamples(
+      DATE_LETTERS.map(([, ldml]) => ldml),
+      lang,
+    ).then((written) => (letters = Object.fromEntries(DATE_LETTERS.map(([french, ldml]) => [french, written[ldml] ?? ""]))));
   });
 
   $effect(() => {
     const ldml = toLdml(typed);
     const timer = setTimeout(() => {
-      api
-        .dateExample(today, ldml, lang)
-        .then((written) => (example = written.value))
-        .catch(() => (example = ""));
+      void dateExamples([ldml], lang).then((written) => (example = written[ldml] ?? ""));
     }, 150);
     return () => clearTimeout(timer);
   });

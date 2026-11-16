@@ -327,9 +327,12 @@ export const profilePlaces = (id: string, lang: string, fields: Record<string, P
 export const profileSuggestions = (id: string) =>
   invoke<Record<string, Record<string, ProfileField>>>("profile_suggestions", { id });
 
-/** Installs a copy of the built-in `default` under a new id; an empty name takes the id. */
-export const newBlankProfile = (id: string, name: string, force = false) =>
-  invoke<ProfileFamily>("new_blank_profile", { id, name, force });
+/**
+ * Installs a new profile started from the blank template, as edited, in one write: nothing
+ * is installed when it fails. An empty name takes the id.
+ */
+export const saveBlankProfile = (family: ProfileFamily, force = false) =>
+  invoke<ProfileFamily>("save_blank_profile", { family, force });
 
 /** Installs a new profile: the variant edited after `inspectTemplate`, with its template file. */
 export const saveNewProfile = (profile: Profile, file: string, info: FamilyInfo, force = false) =>

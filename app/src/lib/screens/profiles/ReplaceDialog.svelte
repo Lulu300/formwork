@@ -9,6 +9,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import { plural } from "./shared";
 
   interface Props {
     lang: string;
@@ -37,13 +38,13 @@
   <p>{t("replace.intro")}</p>
   <div class="item done">
     <Icon name="check" />
-    <span>{t("replace.found", { count: report.found.length })}</span>
+    <span>{plural(report.found.length, "replace.foundOne", "replace.foundOther")}</span>
   </div>
   {#if report.lost.length > 0}
     <div class="item lost">
       <Icon name="warn" />
       <div>
-        <span>{t("replace.lost", { count: report.lost.length, names: lostNames })}</span>
+        <span>{plural(report.lost.length, "replace.lostOne", "replace.lostOther", { names: lostNames })}</span>
         <small>
           {report.lost.map((field) => field.target).join(" · ")} · {t("replace.lostHint")}
         </small>
@@ -54,7 +55,7 @@
     <div class="item new">
       <Icon name="plus" />
       <div>
-        <span>{t("replace.new", { count: newTexts.length })}</span>
+        <span>{plural(newTexts.length, "replace.newOne", "replace.newOther")}</span>
         <small>{newTexts.join(", ")} · {t("replace.newHint")}</small>
       </div>
     </div>
