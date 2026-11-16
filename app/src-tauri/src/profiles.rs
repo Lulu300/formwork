@@ -77,16 +77,7 @@ pub fn template_places(
     fields: Fields,
 ) -> Result<Vec<ProfilePlace>, CommandError> {
     let places = ui.value(formwork_ops::template_places(&file))?;
-    Ok(used_by(
-        places
-            .into_iter()
-            .map(|place| ProfilePlace {
-                place,
-                used_by: Vec::new(),
-            })
-            .collect(),
-        &fields,
-    ))
+    Ok(formwork_ops::places_used_by(places, &fields))
 }
 
 /// The places of the template of a variant of an installed profile, each with the keys
@@ -100,7 +91,8 @@ pub fn profile_places(
     fields: Fields,
 ) -> Result<Vec<ProfilePlace>, CommandError> {
     let places = ui.value(formwork_ops::profile_places(&store, &id, Some(&lang)))?;
-    Ok(used_by(places, &fields))
+    let places = places.into_iter().map(|place| place.place).collect();
+    Ok(formwork_ops::places_used_by(places, &fields))
 }
 
 /// The fields each variant's template suggests that no field uses yet, by language.
@@ -113,22 +105,21 @@ pub fn profile_suggestions(
     ui.value(formwork_ops::profile_suggestions(&store, &id))
 }
 
-/// Installs a copy of the built-in `default` under a new id. An empty name is the id, or
-/// `Default` for the built-in id. An installed profile with the same id is replaced only
-/// with `force`.
+/// Installs a new profile started from the blank template and edited before its first
+/// save, its variants in the languages the window chose, in one write: nothing is
+/// installed when it fails. An empty name is the id, or `Default` for the built-in id. An
+/// installed profile with the same id is replaced only with `force`.
 #[tauri::command(async)]
-pub fn new_blank_profile(
+pub fn save_blank_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
-    id: String,
-    name: Option<String>,
+    family: serde_json::Value,
     force: Option<bool>,
 ) -> Result<ProfileFamily, CommandError> {
-    let name = formwork_ops::profile_name(&id, name.filter(|n| !n.trim().is_empty()), &id);
-    ui.value(formwork_ops::new_blank_profile(
+    let family = ui.value(parsed_family(family))?;
+    ui.value(formwork_ops::save_blank_profile(
         &store,
-        &id,
-        &name,
+        family,
         force.unwrap_or(false),
     ))
 }
@@ -168,10 +159,7 @@ pub fn save_profile(
     store: State<'_, ProfileStore>,
     family: serde_json::Value,
 ) -> Result<Output<ProfileFamily>, CommandError> {
-    let mut family: ProfileFamily = ui.value(parsed(family))?;
-    if family.name.trim().is_empty() {
-        family.name = formwork_ops::profile_name(&family.id, None, &family.id);
-    }
+    let family = ui.value(parsed_family(family))?;
     let id = family.id.clone();
     ui.output(formwork_ops::save_mapping(
         &store,
@@ -419,19 +407,14 @@ pub fn typography_defaults(lang: String) -> Typography {
     formwork_ops::typography_defaults(&lang)
 }
 
-/// `places` with the keys of the `fields` that write to each one, in mapping order.
-fn used_by(places: Vec<ProfilePlace>, fields: &Fields) -> Vec<ProfilePlace> {
-    places
-        .into_iter()
-        .map(|ProfilePlace { place, .. }| {
-            let used_by = fields
-                .iter()
-                .filter(|(_, field)| field.target.as_ref().is_some_and(|t| place.is_target_of(t)))
-                .map(|(key, _)| key.clone())
-                .collect();
-            ProfilePlace { place, used_by }
-        })
-        .collect()
+/// A family edited in the window; an empty name becomes the id (`Default` for the
+/// built-in id).
+fn parsed_family(value: serde_json::Value) -> Result<ProfileFamily, Error> {
+    let mut family: ProfileFamily = parsed(value)?;
+    if family.name.trim().is_empty() {
+        family.name = formwork_ops::profile_name(&family.id, None, &family.id);
+    }
+    Ok(family)
 }
 
 /// A profile or family sent by the window, parsed here so a bad target is an ops error in

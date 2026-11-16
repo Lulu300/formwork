@@ -48,15 +48,16 @@ pub use previews::{
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
     export_template, import_profile, inspect_template, list_profiles, new_blank_profile,
-    new_profile, profile_name, read_mapping, remove_all_profiles, remove_profile, save_mapping,
-    save_profile, set_profiles_dir, template_language, update_profile,
+    new_profile, profile_name, read_mapping, remove_all_profiles, remove_profile,
+    save_blank_profile, save_mapping, save_profile, set_profiles_dir, template_language,
+    update_profile,
 };
 pub use summary::{
     DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
 pub use templates::{
-    ProfilePlace, ReplacedField, TemplateReport, profile_places, profile_suggestions,
-    replace_template, suggested_fields, template_places,
+    ProfilePlace, ReplacedField, TemplateReport, places_used_by, profile_places,
+    profile_suggestions, replace_template, suggested_fields, template_places,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{add_variant, remove_variant, set_default_lang};

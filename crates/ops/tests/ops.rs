@@ -16,7 +16,7 @@ use formwork_ops::{
     OnConflict, Output, ProfileFilter, add_variant, bump_version, check_file, convert,
     document_profile, export_profile, export_template, form, import_profile, inspect_template,
     list_profiles, new_blank_profile, new_profile, output_paths, profile_name, remove_profile,
-    save_profile, set_profiles_dir, template_language, update_profile,
+    save_blank_profile, save_profile, set_profiles_dir, template_language, update_profile,
 };
 
 /// A French document of [`CORP`].
@@ -1211,6 +1211,33 @@ fn a_template_is_exported_unless_the_file_exists() {
     assert!(matches!(
         export_template(&store, "nope", None, &home.work().join("x.docx"), false),
         Err(Error::ProfileNotFound(_))
+    ));
+}
+
+#[test]
+fn a_blank_profile_is_saved_in_the_chosen_language_or_not_at_all() {
+    let home = Home::new();
+    let store = home.store();
+    let blank = formwork_core::family::built_in_default().unwrap().family;
+    let mut family = blank.clone();
+    family.id = "memo".into();
+    let variant = family.variants.shift_remove(&blank.default_lang).unwrap();
+    family.variants.insert("fr".into(), variant);
+
+    // A default language without its variant fails before anything is written.
+    let error = save_blank_profile(&store, family.clone(), false).unwrap_err();
+    assert!(matches!(error, Error::Profile(_)), "{error}");
+    assert!(!store.is_installed("memo").unwrap());
+
+    family.default_lang = "fr".into();
+    let saved = save_blank_profile(&store, family.clone(), false).unwrap();
+    assert_eq!(saved.variants.keys().collect::<Vec<_>>(), ["fr"]);
+    let installed = store.load("memo").unwrap();
+    let template = &installed.family.variants["fr"].template;
+    assert!(installed.templates.contains_key(template));
+    assert!(matches!(
+        save_blank_profile(&store, family, false),
+        Err(Error::ProfileExists(_))
     ));
 }
 

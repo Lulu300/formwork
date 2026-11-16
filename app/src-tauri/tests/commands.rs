@@ -542,26 +542,67 @@ fn the_list_gives_families_and_tells_whether_default_is_installed() {
 }
 
 #[test]
-fn a_blank_profile_is_installed_under_a_new_id_and_name() {
+fn a_blank_profile_is_installed_as_edited_in_the_language_chosen() {
     let app = TestApp::new();
-    let created = app
-        .invoke("new_blank_profile", json!({ "id": "memo", "name": "Memo" }))
+    // The window's draft: the blank template's variant, moved to French and edited.
+    let blank = listed(&app, "default");
+    let mut variant = blank["variants"]["en"].clone();
+    variant["fields"]["memo-ref"] = json!({ "label": "Référence", "target": "text:REF" });
+    let family = |id: &str, name: &str, lang: &str| {
+        json!({ "id": id, "name": name, "organization": "ACME",
+                "default_lang": lang, "variants": { "fr": variant.clone() } })
+    };
+
+    let saved = app
+        .invoke(
+            "save_blank_profile",
+            json!({ "family": family("memo", "Memo", "fr") }),
+        )
         .expect("blank");
     assert_eq!(
-        (&created["id"], &created["name"]),
-        (&json!("memo"), &json!("Memo"))
+        (&saved["id"], &saved["name"], &saved["default_lang"]),
+        (&json!("memo"), &json!("Memo"), &json!("fr"))
     );
-    assert!(
-        !listed(&app, "memo")["variants"]["en"]["fields"]
-            .as_object()
-            .expect("fields")
-            .is_empty()
+    let memo = listed(&app, "memo");
+    let languages: Vec<_> = memo["variants"]
+        .as_object()
+        .expect("variants")
+        .keys()
+        .collect();
+    assert_eq!(languages, ["fr"]);
+    assert_eq!(memo["organization"], "ACME");
+    assert_eq!(
+        memo["variants"]["fr"]["fields"]["memo-ref"]["label"],
+        "Référence"
+    );
+    // It converts with the built-in template.
+    let built_in = formwork_core::family::built_in_default().expect("built-in");
+    let template = &memo["variants"]["fr"]["template"];
+    assert_eq!(
+        app.home.store().load("memo").expect("memo").templates[template.as_str().expect("path")],
+        built_in.templates[template.as_str().expect("path")]
+    );
+
+    // A wrong save installs nothing: a default language without its variant, a bad target.
+    let mut bad = family("half", "Half", "en");
+    let error = app
+        .invoke("save_blank_profile", json!({ "family": bad.clone() }))
+        .expect_err("no en variant");
+    assert_eq!(error["kind"], "other");
+    bad["default_lang"] = json!("fr");
+    bad["variants"]["fr"]["fields"]["memo-ref"]["target"] = json!("nowhere:x");
+    app.invoke("save_blank_profile", json!({ "family": bad }))
+        .expect_err("bad target");
+    assert_eq!(
+        app.invoke("is_installed", json!({ "id": "half" }))
+            .expect("check"),
+        json!(false)
     );
 
     let error = app
         .invoke(
-            "new_blank_profile",
-            json!({ "id": "memo", "name": "Other" }),
+            "save_blank_profile",
+            json!({ "family": family("memo", "Other", "fr") }),
         )
         .expect_err("taken");
     assert_eq!(
@@ -569,24 +610,20 @@ fn a_blank_profile_is_installed_under_a_new_id_and_name() {
         (&json!("profile_exists"), &json!("memo"))
     );
     app.invoke(
-        "new_blank_profile",
-        json!({ "id": "memo", "name": "Other", "force": true }),
+        "save_blank_profile",
+        json!({ "family": family("memo", "Other", "fr"), "force": true }),
     )
     .expect("replaced");
     assert_eq!(listed(&app, "memo")["name"], "Other");
 
-    // An empty name takes the id; replacing `default` keeps `Default`.
+    // An empty name takes the id.
     let by_id = app
-        .invoke("new_blank_profile", json!({ "id": "plain", "name": " " }))
-        .expect("blank");
-    assert_eq!(by_id["name"], "plain");
-    let default = app
         .invoke(
-            "new_blank_profile",
-            json!({ "id": "default", "force": true }),
+            "save_blank_profile",
+            json!({ "family": family("plain", " ", "fr") }),
         )
         .expect("blank");
-    assert_eq!(default["name"], "Default");
+    assert_eq!(by_id["name"], "plain");
 }
 
 #[test]

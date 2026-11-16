@@ -173,6 +173,31 @@ pub fn new_blank_profile(
     store.save(&package)
 }
 
+/// Installs a new profile started from the built-in `default` and edited before its first
+/// save (D14): `family` as given, each of its variants with the built-in template whatever
+/// its language. Nothing is written when a field is wrong; an installed profile with the
+/// same id fails with [`Error::ProfileExists`] unless `force` is set. Returns the saved
+/// family.
+pub fn save_blank_profile(
+    store: &ProfileStore,
+    mut family: ProfileFamily,
+    force: bool,
+) -> Result<ProfileFamily, Error> {
+    ensure_new(store, &family.id, force)?;
+    let mut package = built_in_default()?;
+    let template = package.family.default_profile()?.template;
+    for variant in family.variants.values_mut() {
+        variant.template.clone_from(&template);
+    }
+    for key in family.variants.keys() {
+        if let Some(profile) = family.profile(key) {
+            check_fields(&profile)?;
+        }
+    }
+    package.family = family;
+    store.save(&package)
+}
+
 /// Saves an edited variant of an installed profile: `lang`, else the default variant. The
 /// profile must keep its id; an unknown id fails with [`Error::ProfileNotFound`], a
 /// missing variant with [`Error::Profile`]. The family takes the profile's name and output

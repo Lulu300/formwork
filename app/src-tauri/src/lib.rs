@@ -29,7 +29,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         profiles::template_places,
         profiles::profile_places,
         profiles::profile_suggestions,
-        profiles::new_blank_profile,
+        profiles::save_blank_profile,
         profiles::save_new_profile,
         profiles::save_profile,
         profiles::add_variant,
@@ -68,8 +68,8 @@ pub fn run() {
         // The window shows the preview images of the Formwork folder in use, which
         // `FORMWORK_HOME` may move out of the static asset scope.
         .setup({
-            let cache = home.join("cache");
-            move |app| Ok(app.asset_protocol_scope().allow_directory(cache, true)?)
+            let previews = home.join("cache").join("previews");
+            move |app| Ok(app.asset_protocol_scope().allow_directory(previews, true)?)
         })
         .manage(formwork_ops::profile_store())
         .manage(SettingsFile::in_folder(&home))
