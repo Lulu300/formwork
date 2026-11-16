@@ -372,16 +372,6 @@ pub fn output_paths(
     ui.value(formwork_ops::output_paths(&store, &request))
 }
 
-/// The PDF engines found on this computer (`word`, `libreoffice`), in the order `auto`
-/// tries them. Looked up on each call, so a newly installed engine shows up.
-#[tauri::command(async)]
-pub fn pdf_engines() -> Vec<&'static str> {
-    formwork_pdf::available()
-        .into_iter()
-        .map(formwork_pdf::Engine::id)
-        .collect()
-}
-
 /// The app settings, with what loading them found.
 #[tauri::command(async)]
 pub fn settings(file: State<'_, SettingsFile>, store: State<'_, ProfileStore>) -> LoadedSettings {

@@ -577,7 +577,7 @@ All paths are local and must be absolute: a relative path is a tool error asking
 |---|---|
 | **Convert** | Drop a `.md` or `.docx` → pick profile → metadata form (prefilled, missing required fields highlighted) → pick outputs (DOCX, PDF, MD) → convert → warnings panel |
 | **Profiles** | List · new from blank template · new from company template (inspect → mapping screen) · open template in Word · import / export |
-| **Settings** | Theme · interface size · default profile · PDF engine · default output folder · UI language (EN, FR) |
+| **Settings** | Appearance (theme, interface size, UI language) · Home (start view, folder column, recent files) · Conversion (default profile, formats, output folder, existing file, after the conversion) · Advanced (PDF engine, profile folder, all profiles, version, settings file) |
 
 The look is described under "V3 look" below. The UI is in English and French and follows the OS language, else English.
 
@@ -611,6 +611,22 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Dialogs and messages.** Confirmations and windows are drawn by the app, not the OS; messages (toasts) show one at a time at the bottom right. Lists are custom drop-downs, usable with the keyboard and screen readers.
 - **Settings file.** `theme` (`auto`, `light`, `dark`, `oled`), `dark_variant` (`dark`, `oled`) and `ui_scale` (90, 100, 110, 120) join `settings.json`; a file written by 2.0 gets their defaults (`auto`, `dark`, 100).
 - **Local images.** The window may show images from the Formwork folder only (asset protocol); the content security policy allows nothing wider.
+
+**V3 Settings** (the "Mosaïque" design, `docs/work/V3.md` D1, D3, D12, D13, D17). A rail with four sections, one card per group; each change is saved at once and applies at once, the UI language too.
+- **Appearance.** Theme cards, the dark theme of the automatic theme, the interface size and the UI language (system, English or French).
+- **Home.** `start_view` (`advanced`, `simple`), `folder_column` (`left`, `right`) and `recent_count` (3, 5, 10 or 20), which the home page of the Convert tab reads.
+- **Conversion.**
+  - The default profile (`default_profile`).
+  - `default_formats`, the formats checked at first on the work screen: `docx` (the document: Markdown for a Word input) and `pdf`, at least one.
+  - "Save next to the original file": off, the outputs go to `output_folder`; turning it on keeps that folder in `chosen_folder`, so turning it off again brings it back.
+  - `on_existing`, the `formwork-ops` rule of §12: `fail` (the app asks, the default), `keep_both` (add a number) or `replace`.
+  - `after_conversion`: `show_result` (default), `open_file`, `open_folder` or `nothing`.
+- **Advanced.**
+  - **PDF engine:** Automatic, Word or LibreOffice, each with the state found on this computer and its version when the engine's files tell it without starting it (on macOS the app bundle, on Linux the folder of the libreoffice.org packages). "Redetect" looks again and shows the time.
+  - **Profile folder** (§12): shown with "Open" and "Change…", which uses the new folder as it is, or copies or moves the current profiles there. For each profile id both folders hold, the user chooses: mine replaces theirs, or the folder keeps its own; nothing changes until each has a choice. With `FORMWORK_HOME` set, the folder is only shown.
+  - **All profiles:** export them as one bundle, import a package or bundle, or delete them all after a word typed in the UI language ("delete", "supprimer"), with an export offered first; the built-in `default` stays.
+  - **Formwork:** the version; automatic updates and "Check" are disabled until a later version (D1: no network code). The settings can be exported to a JSON file and imported: an imported folder that does not exist on this computer is kept and marked (`missing_folders`), and a default profile that is not installed falls back to `default` as at load. "Reset…" puts every setting back to its default; the profiles, the profile folder (`config.json`), the history and the user's files stay.
+- **Older files.** A `settings.json` without the newer keys loads with their defaults.
 
 ## 15. Quality
 

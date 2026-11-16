@@ -16,6 +16,14 @@
       .filter((profile) => profile.id !== "default")
       .map((profile) => ({ value: profile.id, label: `${profile.name} (${profile.id})` })),
   ]);
+  const chosen = $derived(appSettings.settings.default_profile);
+  /** The chosen profile is no longer installed, e.g. after deleting every profile. */
+  const gone = $derived(
+    appSettings.missing_profile ??
+      (chosen && profileList.profiles.length > 0 && !options.some((option) => option.value === chosen)
+        ? chosen
+        : null),
+  );
 </script>
 
 <SettingRow label={t("settings.profileLabel")}>
@@ -23,13 +31,13 @@
     <Select
       labelledby={labelId}
       {options}
-      value={appSettings.settings.default_profile ?? ""}
+      value={gone ? "" : (chosen ?? "")}
       onchange={(id) => save({ default_profile: id || null })}
     />
   {/snippet}
 </SettingRow>
-{#if appSettings.missing_profile}
-  <p class="gone" role="status">{t("settings.profileGone", { id: appSettings.missing_profile })}</p>
+{#if gone}
+  <p class="gone" role="status">{t("settings.profileGone", { id: gone })}</p>
 {/if}
 
 <style>

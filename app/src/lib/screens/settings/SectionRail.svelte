@@ -70,7 +70,10 @@
 </nav>
 
 <style>
+  /* The rail stays in view while the cards scroll. */
   .rail {
+    position: sticky;
+    top: 12px;
     align-self: start;
     padding: 8px 6px;
     border-radius: var(--radius-card);
@@ -148,6 +151,10 @@
   }
 
   @container app (max-width: 1099.98px) {
+    .rail {
+      padding: 8px 4px;
+    }
+
     .name {
       font-size: 9.5px;
     }

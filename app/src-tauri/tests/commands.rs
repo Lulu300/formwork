@@ -304,17 +304,6 @@ fn markdown_converts_to_docx_and_pdf() {
     assert!(fs::read(pdf).expect("PDF").starts_with(b"%PDF"));
 }
 
-#[test]
-fn pdf_engines_are_the_ones_found_here() {
-    let app = TestApp::new();
-    let engines = app.invoke("pdf_engines", json!({})).expect("engines");
-    let expected: Vec<_> = formwork_pdf::available()
-        .into_iter()
-        .map(formwork_pdf::Engine::id)
-        .collect();
-    assert_eq!(engines, json!(expected));
-}
-
 /// Every setting with its default, as the window receives them.
 fn default_settings() -> Value {
     json!({

@@ -37,7 +37,6 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::convert,
         commands::open_path,
         commands::reveal_path,
-        commands::pdf_engines,
         commands::settings,
         commands::save_settings,
         commands::detect_pdf_engines,

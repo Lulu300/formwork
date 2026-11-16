@@ -273,9 +273,6 @@ export const openPath = (path: string) => invoke<void>("open_path", { path });
 /** Shows a file in the OS file manager. */
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
 
-/** The PDF engines found on this computer, looked up again on each call. */
-export const pdfEngines = () => invoke<PdfEngine[]>("pdf_engines");
-
 /** The app settings from `settings.json` in the Formwork folder. */
 export const settings = () => invoke<LoadedSettings>("settings");
 
