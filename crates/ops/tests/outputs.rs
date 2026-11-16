@@ -110,7 +110,7 @@ fn d8_date_defaults_give_the_conversion_or_file_day_in_the_variant_language() {
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
 
     // The form shows each default as its day.
-    let fields = form(&store, &input, None).unwrap().fields;
+    let fields = form(&store, &input, None, None).unwrap().fields;
     let default = |key: &str| {
         let field = fields.iter().find(|f| f.key == key).unwrap();
         field.default.clone()

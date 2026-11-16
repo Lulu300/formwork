@@ -368,7 +368,7 @@ fn form_lists_enabled_fields_with_current_values() {
         "doc.md",
         "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
     );
-    let form = form(&home.store(), &input, None).unwrap();
+    let form = form(&home.store(), &input, None, None).unwrap();
     assert_eq!(form.profile, CORP);
     let summary: Vec<_> = form
         .fields
@@ -387,12 +387,12 @@ fn form_lists_enabled_fields_with_current_values() {
     assert_eq!(form.fields[2].default.as_deref(), Some("Internal"));
     assert_eq!(form.fields[2].options, ["Internal", "Public"]);
 
-    let other = formwork_ops::form(&home.store(), &input, Some("default")).unwrap();
+    let other = formwork_ops::form(&home.store(), &input, Some("default"), None).unwrap();
     assert_eq!((other.profile.as_str(), other.fields.len()), ("default", 0));
 
     let docx = home.write("doc.docx", template());
     assert!(matches!(
-        formwork_ops::form(&home.store(), &docx, None),
+        formwork_ops::form(&home.store(), &docx, None, None),
         Err(Error::Unsupported(_))
     ));
 }
