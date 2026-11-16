@@ -807,8 +807,11 @@ async fn exports_and_imports_profiles() {
     assert_eq!(exported["ids"], json!(["corp", "default"]));
     let single = home.work().join("corp.formwork-profile");
     let arguments = json!({ "ids": ["corp"], "output": path(&single) });
-    ok(&client, "export_profiles", arguments).await;
+    ok(&client, "export_profiles", arguments.clone()).await;
     assert!(single.is_file());
+    // An existing file: the hint names only `force`, the tool has no `on_existing`.
+    let refused = error(&client, "export_profiles", arguments).await;
+    assert!(refused.ends_with("(set force to overwrite)"), "{refused}");
 
     let listed = ok(
         &client,
@@ -847,6 +850,33 @@ async fn saves_an_edited_mapping_over_an_installed_profile() {
         saved["profile"]["variants"]["en"]["fields"]["title"]["label"],
         "Titre"
     );
+    // D2: the settings alone, or with family keys that change nothing, as in the CLI.
+    let settings =
+        json!({ "body": { "start": "marker" }, "fields": { "title": { "target": "cc:title" } } });
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": settings, "lang": "en" }),
+    )
+    .await;
+    assert_eq!(
+        saved["profile"]["variants"]["en"]["fields"]["title"]["target"],
+        "cc:title"
+    );
+    let mut renaming = settings.clone();
+    renaming["id"] = json!("zzz");
+    renaming["name"] = json!("X");
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": renaming }),
+    )
+    .await;
+    assert_eq!(saved["profile"]["id"], "corp");
+    assert_eq!(saved["profile"]["name"], "Corporate");
+    let named = json!({ "id": "corp", "name": "X", "mapping": settings });
+    let refused = error(&client, "save_profile", named).await;
+    assert!(refused.contains("variants"), "{refused}");
 
     let mut family = shown["profile"].clone();
     family["name"] = json!("Renamed");

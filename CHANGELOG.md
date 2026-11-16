@@ -12,9 +12,15 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Changed
 
 - Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
-- Typography rules per variant (`typography` in `profile.yaml`: spaces before `; : ! ?`, quotes, apostrophe, ellipsis, em dash, dates, numbers, hyphenation), with defaults for French, English and German; existing profiles in those languages, French ones included, get them at their next conversion, and `convert --typography off` (MCP `typography: false`) skips them.
+- Typography rules per variant (`typography` in `profile.yaml`: spaces before `; : ! ?`, quotes, apostrophe, ellipsis, em dash, dates, numbers, hyphenation), with defaults for French, English and German, hyphenation off unless a profile turns it on; existing profiles in those languages, French ones included, get them at their next conversion, and `convert --typography off` (MCP `typography: false`) skips them.
 - Field defaults can be the conversion day or the file's day; dates gain `d`, `MMM` and `EEEE` with names in seven languages; versions can be `x.y.z`; output names from `output_name` are cleaned (`clean_file_names: false` keeps them); `--on-existing keep-both` and MCP `on_existing` keep existing outputs; a failed PDF keeps the DOCX and reports `pdf_error`; `formwork info` and MCP `document_info` show a file's summary and language.
 - The app has a new look: Automatic, Light, Dark and OLED themes, bundled Nunito Sans and IBM Plex Mono fonts, a 1200 × 680 window with the macOS window buttons in the top bar, an interface size from 90 to 120 % (⌘+ / ⌘− / ⌘0), and in-app confirmations and messages.
+
+### Fixed
+
+- A template's language comes from its `Normal` style before its document defaults, so a company template with French proofing on `Normal` and English defaults gives a `fr` variant (2.0.0 profiles, `profile new`, `formwork info`).
+- Rendering a profile preview no longer changes the profile's modification date.
+- `profile save --mapping` with the settings of one variant needs no `id`, `name` or `template`, and no longer renames the profile; MCP `save_profile` follows the same rule.
 
 ## [2.0.0] - 2026-11-12
 

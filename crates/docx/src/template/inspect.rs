@@ -45,6 +45,8 @@ pub(super) struct ScannedPart {
     pub xml: String,
     /// The replaced body and the version table samples; main document only (steps 5, 6).
     pub skipped: Vec<Range<usize>>,
+    /// The header row of the version table; main document only (step 6).
+    pub version_header: Option<Range<usize>>,
 }
 
 impl ScannedPart {
@@ -129,8 +131,10 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
     if let Some(chain) = headings::chain(&package, &profile)? {
         warnings.extend(headings::extend(&mut package, &profile, &chain, 1..=6)?);
     }
-    if let Some((table, samples)) = detect_version_table(&main, &main_xml, &body_part) {
+    let mut version_header = None;
+    if let Some((table, header, samples)) = detect_version_table(&main, &main_xml, &body_part) {
         profile.version_table = Some(table);
+        version_header = Some(header);
         skipped.push(samples);
     }
     skipped.push(body_part);
@@ -138,11 +142,13 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
     let mut scanned = vec![ScannedPart {
         xml: main_xml,
         skipped,
+        version_header,
     }];
     for part in &parts[1..] {
         scanned.push(ScannedPart {
             xml: props::text_part(&package, part)?,
             skipped: Vec::new(),
+            version_header: None,
         });
     }
     let roots = scanned
@@ -182,21 +188,6 @@ fn learning_warning(learned: Learned) -> Option<Warning> {
     Some(Warning::new(text))
 }
 
-/// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken. A renamed
-/// field still reads the front matter key `key`.
-fn add(profile: &mut Profile, key: String, mut field: Field) {
-    let mut unique = key.clone();
-    let mut n = 1;
-    while profile.fields.contains_key(&unique) {
-        n += 1;
-        unique = format!("{key}-{n}");
-    }
-    if unique != key {
-        field.source = Some(key);
-    }
-    profile.fields.insert(unique, field);
-}
-
 fn has_target(profile: &Profile, target: &Target) -> bool {
     profile
         .fields
@@ -223,8 +214,7 @@ fn add_controls(profile: &mut Profile, root: &Element, xml: &str, kept: impl Fn(
             .child("w:sdtPr")
             .and_then(|pr| pr.child("w:date"))
             .and_then(|date| date.child_val(xml, "w:dateFormat"));
-        add(
-            profile,
+        profile.add_field(
             key_of(&name),
             Field {
                 target: Some(target),
@@ -263,7 +253,7 @@ fn add_properties(
                 target: Some(target),
                 ..Field::default()
             };
-            add(profile, key_of(&name), field);
+            profile.add_field(key_of(&name), field);
         }
     }
 }
@@ -344,7 +334,7 @@ fn add_placeholders(
                 format: f.format.clone(),
                 ..Field::default()
             };
-            add(profile, f.key.clone(), field);
+            profile.add_field(f.key.clone(), field);
             if shared {
                 break;
             }
@@ -512,7 +502,7 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
             default,
             ..Field::default()
         };
-        add(profile, key_of(&group.label), field);
+        profile.add_field(key_of(&group.label), field);
     }
 }
 
@@ -523,7 +513,7 @@ fn detect_version_table(
     root: &Element,
     xml: &str,
     body: &Range<usize>,
-) -> Option<(VersionTable, Range<usize>)> {
+) -> Option<(VersionTable, Range<usize>, Range<usize>)> {
     let found = version_table::locate(root, xml, |row, cells| {
         !body.contains(&row.span.start) && columns_of(cells).is_some()
     })?;
@@ -561,7 +551,7 @@ fn detect_version_table(
         date_format,
         order,
     };
-    Some((table, rows))
+    Some((table, found.header.span.clone(), rows))
 }
 
 /// The history column of each header cell, when the row looks like a version table:

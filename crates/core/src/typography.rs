@@ -202,10 +202,11 @@ impl TypographyRules {
             numbers: Numbers::Keep,
             hyphenation: false,
         };
+        // Hyphenation stays off in every language: Word hyphenates the whole document, the
+        // template's cover included, and breaks its labels in narrow cells.
         let common = Self {
             apostrophe: true,
             ellipsis: true,
-            hyphenation: true,
             ..keep.clone()
         };
         match primary_subtag(lang).as_str() {
@@ -273,7 +274,7 @@ mod tests {
         assert_eq!(fr.em_dash, EmDash::Semicolon);
         assert_eq!(fr.dates, Dates::Format("d MMMM yyyy".into()));
         assert_eq!(fr.numbers, Numbers::French);
-        assert!(fr.apostrophe && fr.ellipsis && fr.hyphenation);
+        assert!(fr.apostrophe && fr.ellipsis && !fr.hyphenation);
 
         let en = TypographyRules::defaults("en");
         assert_eq!(en.space_before, SpaceBefore::NoSpace);
@@ -282,12 +283,13 @@ mod tests {
             (en.em_dash, en.dates.clone(), en.numbers),
             (EmDash::Keep, Dates::Keep, Numbers::Keep)
         );
-        assert!(en.apostrophe && en.ellipsis && en.hyphenation);
+        assert!(en.apostrophe && en.ellipsis && !en.hyphenation);
 
         let de = TypographyRules::defaults("de");
         assert_eq!(de.quotes, Quotes::German);
         assert_eq!(de.space_before, SpaceBefore::NoSpace);
         assert_eq!(de.numbers, Numbers::Keep);
+        assert!(!de.hyphenation);
 
         for lang in ["it", "und", ""] {
             let other = TypographyRules::defaults(lang);

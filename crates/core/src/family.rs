@@ -160,13 +160,47 @@ impl Previews {
     }
 }
 
-/// An edited `profile.yaml`, to save over an installed profile (`formwork profile save`).
+/// An edited `profile.yaml`, to save over an installed profile (`formwork profile save`,
+/// MCP `save_profile`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mapping {
-    /// The settings of one variant, with format 1 keys.
-    Variant(Profile),
+    /// The settings of one variant. Its `template` is empty: the installed variant keeps
+    /// its own. Family keys in the file (`id`, `name`, `output_name`…) are ignored, since a
+    /// variant mapping changes only that variant.
+    Variant(Variant),
     /// A whole family, in format 2.
     Family(ProfileFamily),
+}
+
+/// The settings of one variant in an edited mapping: a variant without its template.
+/// Other keys, such as the family keys of a format 1 file, are ignored.
+#[derive(Deserialize)]
+struct VariantSettings {
+    body: Body,
+    #[serde(default)]
+    fields: IndexMap<String, Field>,
+    #[serde(default)]
+    version_table: Option<VersionTable>,
+    #[serde(default)]
+    styles: BTreeMap<StyleRole, String>,
+    #[serde(default)]
+    options: Options,
+    #[serde(default)]
+    typography: Typography,
+}
+
+impl From<VariantSettings> for Variant {
+    fn from(settings: VariantSettings) -> Self {
+        Self {
+            template: String::new(),
+            body: settings.body,
+            fields: settings.fields,
+            version_table: settings.version_table,
+            styles: settings.styles,
+            options: settings.options,
+            typography: settings.typography,
+        }
+    }
 }
 
 /// Reads the `format_version` of a `profile.yaml`, before the rest.
@@ -283,7 +317,8 @@ impl ProfileFamily {
 
 impl Mapping {
     /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or
-    /// `variants`, as `formwork profile show` prints it, else the settings of one variant.
+    /// `variants`, as `formwork profile show` prints it, else the settings of one variant
+    /// ([`Mapping::Variant`]). JSON is YAML, so MCP mappings are read here too.
     pub fn from_yaml(yaml: &str) -> Result<Self, Error> {
         /// What tells the two forms apart.
         #[derive(Deserialize)]
@@ -306,7 +341,9 @@ impl Mapping {
                 serde_saphyr::from_str(yaml).map_err(parse_error)?,
             )),
             _ => Ok(Self::Variant(
-                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+                serde_saphyr::from_str::<VariantSettings>(yaml)
+                    .map_err(parse_error)?
+                    .into(),
             )),
         }
     }
@@ -545,27 +582,44 @@ pub fn built_in_default() -> Result<FamilyPackage, Error> {
         .map_err(|e| Error::Profile(format!("built-in profile: {e}")))
 }
 
-/// The default proofing language of a template: the `w:lang` of the default run
-/// properties in `word/styles.xml`, reduced to its primary subtag (`fr-FR` → `fr`).
-/// [`UNDETERMINED`] when the template states none.
+/// The default proofing language of a template, reduced to its primary subtag (`fr-FR` →
+/// `fr`): the `w:lang` of its `Normal` style (the default paragraph style) in
+/// `word/styles.xml`, else the one of the default run properties, else [`UNDETERMINED`].
+/// Word users set the proofing language on `Normal`, and often leave English in the
+/// defaults.
 pub fn template_lang(docx: &[u8]) -> String {
+    static STYLE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?s)<w:style\b([^>]*)>(.*?)</w:style>").expect("valid regex")
+    });
+    static PARAGRAPH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\sw:type="paragraph""#).expect("valid regex"));
+    static DEFAULT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\sw:default="(?:1|true|on)""#).expect("valid regex"));
     static DEFAULTS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?s)<w:rPrDefault\b.*?</w:rPrDefault>").expect("valid regex")
     });
     static LANG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<w:lang\b[^>]*?\sw:val="([^"]*)""#).expect("valid regex"));
-    let styles = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
+    let Some(styles) = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
         let mut xml = String::new();
         zip.by_name("word/styles.xml")
             .ok()?
             .read_to_string(&mut xml)
             .ok()?;
         Some(xml)
-    });
-    styles
-        .as_deref()
-        .and_then(|xml| DEFAULTS.find(xml))
-        .and_then(|defaults| LANG.captures(defaults.as_str()))
+    }) else {
+        return UNDETERMINED.to_owned();
+    };
+    let normal = STYLE
+        .captures_iter(&styles)
+        .find(|style| PARAGRAPH.is_match(&style[1]) && DEFAULT.is_match(&style[1]))
+        .and_then(|style| style.get(2))
+        .map(|body| body.as_str());
+    let defaults = DEFAULTS.find(&styles).map(|defaults| defaults.as_str());
+    [normal, defaults]
+        .into_iter()
+        .flatten()
+        .find_map(|xml| LANG.captures(xml))
         .map_or_else(|| UNDETERMINED.to_owned(), |lang| primary_subtag(&lang[1]))
 }
 

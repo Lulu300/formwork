@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::{Mapping, Variant, built_in_default, primary_subtag, template_lang};
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
-use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily};
+use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, message};
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, read_text, write};
@@ -195,12 +196,13 @@ pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
 }
 
 /// Saves an edited `profile.yaml` over the installed profile `id`, keeping its templates
-/// (`formwork profile save`). The settings of one variant go to the variant `lang`, else
-/// the default one, as [`update_profile`] saves them. A whole family gives the installed
-/// one its family data and the variants it holds: its id stays `id`, and each of its
-/// variants must be installed, since it keeps that variant's template. A variant the file
-/// leaves out stays as installed; only [`crate::remove_variant`] removes one. Returns the
-/// saved family, with the PRF-05 warnings of previews that cannot be read.
+/// (`formwork profile save`, MCP `save_profile`). The settings of one variant go to the
+/// variant `lang`, else the default one, and change only that variant: the family keeps
+/// its id, name and other data. A whole family gives the installed one its family data and
+/// the variants it holds: its id stays `id`, and each of its variants must be installed,
+/// since it keeps that variant's template. A variant the file leaves out stays as
+/// installed; only [`crate::remove_variant`] removes one. Returns the saved family, with
+/// the PRF-05 warnings of previews that cannot be read.
 pub fn save_mapping(
     store: &ProfileStore,
     id: &str,
@@ -208,41 +210,36 @@ pub fn save_mapping(
     lang: Option<&str>,
 ) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
-    match mapping {
-        Mapping::Variant(profile) => {
+    let (mut family, edited) = match mapping {
+        Mapping::Variant(variant) => {
             let key = variant_key(&package.family, lang)?;
-            let profile = Profile {
-                id: id.to_owned(),
-                ..profile
-            };
-            set_variant(&mut package, &key, profile)?;
+            (package.family.clone(), IndexMap::from([(key, variant)]))
         }
         Mapping::Family(family) => {
-            let mut variants = package.family.variants.clone();
-            for (key, edited) in family.variants {
-                let variant = variants.get_mut(&key).ok_or_else(|| {
-                    Error::Profile(format!(
-                        "profile {id} has no {key} variant; add it with `formwork profile variant add`"
-                    ))
-                })?;
-                *variant = Variant {
-                    template: variant.template.clone(),
-                    ..edited
-                };
-            }
-            let edited = ProfileFamily {
+            let edited = family.variants.clone();
+            let family = ProfileFamily {
                 id: id.to_owned(),
-                variants,
+                variants: package.family.variants.clone(),
                 ..family
             };
-            for key in edited.variants.keys() {
-                if let Some(profile) = edited.profile(key) {
-                    check_fields(&profile)?;
-                }
-            }
-            package.family = edited;
+            (family, edited)
+        }
+    };
+    for (key, edited) in edited {
+        let variant = family.variants.get_mut(&key).ok_or_else(|| {
+            Error::Profile(format!(
+                "profile {id} has no {key} variant; add it with `formwork profile variant add`"
+            ))
+        })?;
+        *variant = Variant {
+            template: variant.template.clone(),
+            ..edited
+        };
+        if let Some(profile) = family.profile(&key) {
+            check_fields(&profile)?;
         }
     }
+    package.family = family;
     Ok(Output {
         value: store.save(&package)?,
         warnings: package.warnings,
@@ -330,7 +327,8 @@ pub fn profile_name(id: &str, name: Option<String>, stem: &str) -> String {
 /// Changes the profile folder of the Formwork folder `home` to `dir`, or back to the
 /// default `profiles/` when `None`, and records it in `config.json` (D12).
 ///
-/// The new folder is created when missing. With [`FolderMode::Copy`] or
+/// The new folder is created when missing; one that cannot be created or written fails
+/// with an [`Error::Usage`] naming it, before anything changes. With [`FolderMode::Copy`] or
 /// [`FolderMode::Move`], the profile files of the current folder go there first; a
 /// moved file is deleted only after every copy was read back and found identical. When
 /// both folders hold a profile id and `on_conflict` is [`OnConflict::Ask`], nothing is
@@ -346,6 +344,7 @@ pub fn set_profiles_dir(
         None => default_profiles_dir(home),
     };
     let mut config = Config::load(home)?;
+    ensure_writable(&target)?;
     let mut copied = Vec::new();
     // Originals to delete once the new folder is recorded (move).
     let mut moved = Vec::new();
@@ -364,7 +363,6 @@ pub fn set_profiles_dir(
             if !conflicts.is_empty() && on_conflict == OnConflict::Ask {
                 return Ok(FolderChange::Conflicts { ids: conflicts });
             }
-            fs::create_dir_all(&target)?;
             for (id, file) in &packages {
                 if on_conflict == OnConflict::Keep && conflicts.contains(id) {
                     continue;
@@ -376,7 +374,7 @@ pub fn set_profiles_dir(
                 }
             }
         }
-        _ => fs::create_dir_all(&target)?,
+        _ => {}
     }
     config.profiles_dir = (target != default_profiles_dir(home)).then(|| target.clone());
     config.save(home)?;
@@ -388,6 +386,19 @@ pub fn set_profiles_dir(
         dir: target,
         copied,
     })
+}
+
+/// Creates the profile folder `dir` when missing and checks that a file can be written
+/// there; either failure is an [`Error::Usage`] that names the folder.
+fn ensure_writable(dir: &Path) -> Result<(), Error> {
+    let unusable =
+        |e: std::io::Error| Error::Usage(message::usage_profiles_dir_unusable(dir.display(), e));
+    fs::create_dir_all(dir).map_err(unusable)?;
+    // A plain file probe: its error is the OS message alone, without the probe's path.
+    let probe = dir.join(format!(".formwork-write-probe-{}", std::process::id()));
+    fs::File::create_new(&probe).map_err(unusable)?;
+    fs::remove_file(&probe).map_err(unusable)?;
+    Ok(())
 }
 
 impl ProfileFilter {

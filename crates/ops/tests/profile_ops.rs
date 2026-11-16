@@ -8,7 +8,7 @@ use std::fs;
 
 use common::{CORP, Home, docx_of, installed, template, template_without_styles};
 use formwork_core::FamilyPackage;
-use formwork_core::profile::{Field, Target};
+use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
     BundleStatus, Error, ImportChoice, ImportOutcome, Mapping, PlaceKind, add_variant,
     export_profiles, import_profiles, list_profiles, profile_places, read_bundle,
@@ -145,7 +145,7 @@ fn install_signatures(home: &Home) {
     let mut profile = common::default_profile();
     profile.id = "sig".into();
     profile.name = "Signatures".into();
-    profile.body.start = formwork_core::profile::BodyStart::Marker;
+    profile.body.start = BodyStart::Marker;
     for (key, text) in [
         ("title", "text:TITRE"),
         ("owner", "text:Prénom NOM#1"),
@@ -174,6 +174,56 @@ fn new_signatures() -> Vec<u8> {
         "Reference: [Ref]",
         "{{body}}",
     ])
+}
+
+#[test]
+fn a_suggestion_whose_key_is_taken_gets_the_next_free_one() {
+    // O3: `reference` is taken by a field the new template lacks.
+    let home = Home::new();
+    install_signatures(&home);
+    let store = home.store();
+    let mut package = store.load("sig").unwrap();
+    package.family.variants["en"]
+        .fields
+        .insert("reference".into(), field("text:OLDREF"));
+    store.save(&package).unwrap();
+    let file = home.write("new.docx", new_signatures());
+    let report = replace_template(&store, "sig", None, &file, true)
+        .unwrap()
+        .value;
+    let new: Vec<(&str, Option<&str>)> = report
+        .new
+        .iter()
+        .map(|(key, field)| (key.as_str(), field.source.as_deref()))
+        .collect();
+    assert_eq!(new, [("reference-2", Some("reference"))]);
+}
+
+#[test]
+fn tpl_20_only_enabled_fields_take_the_texts_they_overlap() {
+    // D4: `b` is lost inside the enabled `a`, found when `a` is disabled.
+    let home = Home::new();
+    let store = home.store();
+    let mut profile = common::default_profile();
+    profile.id = "dates".into();
+    profile.body.start = BodyStart::Marker;
+    profile.fields.clear();
+    profile.fields.insert("a".into(), field("text:JJ/MM/AAAA"));
+    profile.fields.insert("b".into(), field("text:JJ/MM/AA"));
+    let old = docx_of(&["Le JJ/MM/AAAA", "Revu JJ/MM/AA", "{{body}}"]);
+    store
+        .save(&FamilyPackage::single(profile, "fr".into(), old))
+        .unwrap();
+    let file = home.write("new.docx", docx_of(&["Le JJ/MM/AAAA", "{{body}}"]));
+    let lost = |store: &formwork_ops::ProfileStore| -> Vec<String> {
+        let report = replace_template(store, "dates", None, &file, true).unwrap();
+        report.value.lost.into_iter().map(|f| f.key).collect()
+    };
+    assert_eq!(lost(&store), ["b"]);
+    let mut package = store.load("dates").unwrap();
+    package.family.variants["fr"].fields["a"].disabled = true;
+    store.save(&package).unwrap();
+    assert!(lost(&store).is_empty());
 }
 
 #[test]
@@ -255,11 +305,26 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     let saved = save_mapping(&store, CORP, Mapping::from_yaml(yaml).unwrap(), Some("fr"))
         .unwrap()
         .value;
+    // D2: family keys in a variant mapping change nothing but that variant.
     assert_eq!(saved.id, CORP);
-    assert_eq!(saved.name, "Renamed");
+    assert_eq!(saved.name, before.family.name);
+    assert_eq!(saved.output_name, before.family.output_name);
     assert_eq!(saved.variants["fr"].template, "templates/fr.docx");
     assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.variants["en"], before.family.variants["en"]);
+    // The settings alone, without `id`, `name` or `template`.
+    let settings = "body:\n  start: after-toc\n";
+    let saved = save_mapping(
+        &store,
+        CORP,
+        Mapping::from_yaml(settings).unwrap(),
+        Some("fr"),
+    )
+    .unwrap()
+    .value;
+    assert_eq!(saved.variants["fr"].body.start, BodyStart::AfterToc);
+    assert!(saved.variants["fr"].fields.is_empty());
+    assert_eq!(saved.name, before.family.name);
 
     // A whole family: a variant left out stays as installed, with its template.
     let english = saved.variants["en"].clone();

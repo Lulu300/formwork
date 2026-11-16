@@ -439,9 +439,34 @@ fn prf_02_a_clean_name_that_comes_out_empty_names_the_output_after_the_input() {
         .iter()
         .find(|w| w.id == "PRF-02")
         .expect("PRF-02");
-    assert_eq!(warning.text.key(), "PRF-02.empty-name");
+    assert_eq!(warning.text.key(), "PRF-02.empty-value");
     let values = IndexMap::from([("title".to_string(), "« ? » !".to_string())]);
     assert_eq!(output_name_preview(&profile, &values), None);
+}
+
+#[test]
+fn prf_02_a_value_without_letter_or_digit_once_cleaned_names_the_output_after_the_input() {
+    // O4: `{title}-V{version}` never gives `-V…`.
+    let mut profile = common::corp_profile();
+    profile.output_name = Some("{title}-V{version}".into());
+    let values = |title: &str, version: &str| {
+        IndexMap::from([
+            ("title".to_string(), title.to_string()),
+            ("version".to_string(), version.to_string()),
+        ])
+    };
+    assert_eq!(output_name_preview(&profile, &values("?!", "1.0")), None);
+    assert_eq!(output_name_preview(&profile, &values("Plan", "—")), None);
+    assert_eq!(
+        output_name_preview(&profile, &values("Plan", "1.0")).as_deref(),
+        Some("Plan-V1.0")
+    );
+    // With clean names off, the values stay as written.
+    profile.options.clean_file_names = Some(false);
+    assert_eq!(
+        output_name_preview(&profile, &values("?!", "1.0")).as_deref(),
+        Some("_!-V1.0")
+    );
 }
 
 #[test]

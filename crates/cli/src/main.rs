@@ -202,7 +202,7 @@ enum ProfileCommand {
         /// Profile id.
         id: String,
         /// The edited profile.yaml: a whole profile, as `profile show` prints it, or the
-        /// settings of one variant (format 1).
+        /// settings of one variant (body, fields…), which change only that variant.
         #[arg(long, value_name = "FILE")]
         mapping: PathBuf,
         /// Variant that receives the settings of one variant. Default: the default one.
@@ -381,7 +381,8 @@ fn main() -> ExitCode {
             };
         }
     };
-    run(cli.command, cli.json).unwrap_or_else(|e| fail(&e, cli.json))
+    let on_existing = matches!(cli.command, Command::Convert(_));
+    run(cli.command, cli.json).unwrap_or_else(|e| fail(&e, cli.json, on_existing))
 }
 
 /// Runs one command and prints its result.
@@ -730,13 +731,15 @@ fn report<T: Serialize>(
 }
 
 /// Prints an error, as `{"error": …}` with `--json`, and returns exit code `1`.
-/// A file or profile that exists gets a hint.
-fn fail(error: &Error, json: bool) -> ExitCode {
+/// A file or profile that exists gets a hint, which names `--on-existing` only for a
+/// command that has it (`on_existing`).
+fn fail(error: &Error, json: bool, on_existing: bool) -> ExitCode {
     let mut message = error.to_string();
     match error {
-        Error::OutputExists(_) => {
+        Error::OutputExists(_) if on_existing => {
             message.push_str(" (use --force to overwrite, or --on-existing keep-both)");
         }
+        Error::OutputExists(_) => message.push_str(" (use --force to overwrite)"),
         Error::ProfileExists(_) => message.push_str(" (use --force to replace it)"),
         _ => {}
     }

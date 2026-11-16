@@ -436,6 +436,23 @@ pub const DEFAULT_PROFILE_ID: &str = "default";
 pub const DEFAULT_PROFILE_NAME: &str = "Default";
 
 impl Profile {
+    /// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken, and
+    /// returns the key used (SPEC §10). A renamed field still reads the front matter key
+    /// `key`, unless it already reads another one.
+    pub fn add_field(&mut self, key: String, mut field: Field) -> String {
+        let mut unique = key.clone();
+        let mut n = 1;
+        while self.fields.contains_key(&unique) {
+            n += 1;
+            unique = format!("{key}-{n}");
+        }
+        if unique != key {
+            field.source.get_or_insert(key);
+        }
+        self.fields.insert(unique.clone(), field);
+        unique
+    }
+
     /// Name of the style to use for `role`: the override, else the default name.
     pub fn style(&self, role: StyleRole) -> &str {
         self.styles

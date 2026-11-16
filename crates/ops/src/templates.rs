@@ -126,7 +126,14 @@ pub fn replace_template(
         .filter_map(|(key, field)| Some((key.clone(), field.target.clone()?)))
         .collect();
     let targets: Vec<Target> = targeted.iter().map(|(_, target)| target.clone()).collect();
-    let matched = formwork_docx::match_targets(&old, &new, &targets)?;
+    // Only enabled fields are filled, so only their texts take overlapping ones.
+    let filled: Vec<Target> = profile
+        .fields
+        .values()
+        .filter(|field| !field.disabled)
+        .filter_map(|field| field.target.clone())
+        .collect();
+    let matched = formwork_docx::match_targets(&old, &new, &targets, &filled)?;
     let mut report = TemplateReport::default();
     for ((key, target), found) in targeted.into_iter().zip(matched) {
         let field = profile.fields.get_mut(&key).expect("a key of the mapping");
@@ -195,7 +202,8 @@ fn variant_suggestions(
 }
 
 /// The fields of `proposal`, inspected from `template`, that reach no place a field of
-/// `profile` already uses.
+/// `profile` already uses. A suggestion whose key a field of `profile` has takes the next
+/// free one (`date-2`, reading `date`), as two fields of one template do (SPEC §10).
 fn suggestions(
     template: &[u8],
     proposal: Profile,
@@ -213,9 +221,13 @@ fn suggestions(
             .filter(|place| place.is_target_of(target))
             .any(|place| used.iter().any(|t| place.is_target_of(t)))
     };
-    Ok(proposal
-        .fields
-        .into_iter()
-        .filter(|(_, field)| field.target.as_ref().is_some_and(|t| !taken(t)))
-        .collect())
+    let mut keys = profile.clone();
+    let mut suggested = IndexMap::new();
+    for (key, field) in proposal.fields {
+        if field.target.as_ref().is_some_and(|t| !taken(t)) {
+            let key = keys.add_field(key, field);
+            suggested.insert(key.clone(), keys.fields[&key].clone());
+        }
+    }
+    Ok(suggested)
 }

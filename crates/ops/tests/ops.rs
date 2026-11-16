@@ -1272,6 +1272,57 @@ fn profiles_dir_used_as_is_changes_the_folder_and_reset_brings_back_the_default(
 }
 
 #[test]
+fn profiles_dir_that_cannot_be_created_is_an_error_naming_it() {
+    // D5: a folder under a file can be neither created nor written.
+    let (home, store, _) = two_folders();
+    let blocker = home.root().join("blocker");
+    fs::write(&blocker, "a file").unwrap();
+    let wanted = blocker.join("profiles");
+    let error = set_profiles_dir(
+        home.root(),
+        Some(&wanted),
+        FolderMode::Copy,
+        OnConflict::Ask,
+    )
+    .unwrap_err();
+    assert!(matches!(error, Error::Usage(_)), "{error:?}");
+    let message = error.to_string();
+    assert!(
+        message.contains(&wanted.display().to_string()) && message.contains("choose another"),
+        "{message}"
+    );
+    assert_eq!(store.dir().unwrap(), home.root().join("profiles"));
+}
+
+/// A folder that exists but cannot be written: the error names it, and only it.
+#[cfg(unix)]
+#[test]
+fn profiles_dir_that_cannot_be_written_is_an_error_naming_only_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let (home, store, _) = two_folders();
+    let locked = home.root().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    if tempfile::tempfile_in(&locked).is_ok() {
+        // Running as root: permissions do not stop a write.
+        return;
+    }
+    let error = set_profiles_dir(
+        home.root(),
+        Some(&locked),
+        FolderMode::UseAsIs,
+        OnConflict::Ask,
+    )
+    .unwrap_err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    let message = error.to_string();
+    let path = locked.display().to_string();
+    assert!(message.contains(&path), "{message}");
+    assert!(!message.contains(&format!("{path}/")), "{message}");
+    assert_eq!(store.dir().unwrap(), home.root().join("profiles"));
+}
+
+#[test]
 fn profiles_dir_conflicts_are_reported_and_nothing_changes() {
     let (home, store, target) = two_folders();
     for mode in [FolderMode::Copy, FolderMode::Move] {

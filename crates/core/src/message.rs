@@ -251,6 +251,10 @@ catalog! {
         en: "the profile folder {path} cannot be reached: {error}; reconnect it, or choose another folder",
         fr: "Le dossier des profils {path} est inaccessible : {error} ; reconnectez-le ou choisissez un autre dossier",
     }
+    usage_profiles_dir_unusable(path, error) "usage.profiles-dir-unusable" {
+        en: "cannot use {path} as the profile folder: {error}; choose another folder",
+        fr: "Impossible d’utiliser {path} comme dossier des profils : {error} ; choisissez un autre dossier",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -472,6 +476,10 @@ catalog! {
     prf_02_missing_key(pattern, key) "PRF-02.missing-key" {
         en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
         fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
+    }
+    prf_02_empty_value(pattern, key) "PRF-02.empty-value" {
+        en: "output name pattern {pattern}: `{key}` has no letter or digit once cleaned; the output is named after the input",
+        fr: "Le nom de sortie {pattern} : `{key}` n’a ni lettre ni chiffre une fois nettoyé ; la sortie prend le nom du fichier d’entrée",
     }
     prf_02_empty_name(pattern) "PRF-02.empty-name" {
         en: "output name pattern {pattern} gives an empty file name once cleaned; the output is named after the input",

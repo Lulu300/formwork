@@ -136,6 +136,19 @@ fn short_fixed_texts_are_places_but_body_toc_fields_and_samples_are_not() {
 }
 
 #[test]
+fn version_table_header_cells_are_labelled_by_their_own_text() {
+    // O3: not by the cell on their left.
+    let places = places();
+    for header in ["Version", "Date", "Suivi des versions"] {
+        let cell = places
+            .iter()
+            .find(|p| p.kind == PlaceKind::Text && p.part == PlacePart::Cover && p.text == header)
+            .unwrap_or_else(|| panic!("no place {header} in {places:#?}"));
+        assert_eq!(cell.label, header);
+    }
+}
+
+#[test]
 fn a_paragraph_with_an_inline_control_is_the_control_place_only() {
     let line = format!(
         r#"<w:p>{}<w:sdt><w:sdtPr><w:tag w:val="author"/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt></w:p>"#,
@@ -196,7 +209,7 @@ fn tpl_20_targets_are_found_moved_or_lost_in_a_new_template() {
     ]
     .map(target)
     .to_vec();
-    let found: Vec<Option<String>> = match_targets(&old, &new, &targets)
+    let found: Vec<Option<String>> = match_targets(&old, &new, &targets, &targets)
         .unwrap()
         .into_iter()
         .map(|t| t.map(|t| t.to_string()))
@@ -217,9 +230,30 @@ fn tpl_20_targets_are_found_moved_or_lost_in_a_new_template() {
         ]
     );
     // The same template finds every target where it was.
-    let same = match_targets(&old, &old, &targets[..3]).unwrap();
+    let same = match_targets(&old, &old, &targets[..3], &targets[..3]).unwrap();
     assert_eq!(
         same,
         targets[..3].iter().cloned().map(Some).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn tpl_20_a_text_found_only_inside_a_longer_target_is_lost() {
+    // D4: the new template has `JJ/MM/AAAA` only; filling gives it to the longer target.
+    let dated = |text: &str| template_with(&document().replacen(">TITRE<", text, 1));
+    let old = dated(">Le JJ/MM/AAAA, revu le JJ/MM/AA<");
+    let new = dated(">Le JJ/MM/AAAA<");
+    let targets = ["text:JJ/MM/AAAA", "text:JJ/MM/AA"].map(target).to_vec();
+    let found = match_targets(&old, &new, &targets, &targets).unwrap();
+    assert_eq!(found, [Some(targets[0].clone()), None]);
+    // Alone, the shorter text is found inside the longer one, as filling would find it.
+    let alone = match_targets(&old, &new, &targets[1..], &targets[1..]).unwrap();
+    assert_eq!(alone, [Some(targets[1].clone())]);
+    // An occurrence number counts only what the longer target leaves.
+    let numbered = ["text:JJ/MM/AAAA", "text:JJ/MM/AA#1"].map(target).to_vec();
+    let found = match_targets(&old, &new, &numbered, &numbered).unwrap();
+    assert_eq!(found[1], None);
+    // A disabled field fills nothing: its longer text does not take the shorter one.
+    let found = match_targets(&old, &new, &targets, &targets[1..]).unwrap();
+    assert_eq!(found, [Some(targets[0].clone()), Some(targets[1].clone())]);
 }

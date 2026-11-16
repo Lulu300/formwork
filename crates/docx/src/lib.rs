@@ -200,11 +200,13 @@ pub fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
 
 /// Where each target of the `old` template is in the `new` one, `None` when the new
 /// template lacks it; a `text:…#n` whose occurrence moved is found by its surrounding text
-/// (SPEC §10, TPL-20).
+/// (SPEC §10, TPL-20). `filled` are the targets a conversion fills, those of the enabled
+/// fields: a text found only inside a longer one of their texts is lost, as in filling.
 pub fn match_targets(
     old: &[u8],
     new: &[u8],
     targets: &[Target],
+    filled: &[Target],
 ) -> Result<Vec<Option<Target>>, Error> {
-    template::places::match_targets(old, new, targets)
+    template::places::match_targets(old, new, targets, filled)
 }
