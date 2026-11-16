@@ -26,7 +26,7 @@ export interface ProfileList {
 export const profileList = $state<ProfileList>({ profiles: [], builtInDefault: true, notes: [] });
 
 /** A warning as one line of the UI: its ID, then its message. */
-export const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
+const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
 
 /**
  * Reads the profile list again: after an import, an edit or a removal, or when the UI
@@ -48,11 +48,6 @@ export const languageInText = (lang: string) => languageName(lang, document.docu
 /** The listed profile `id`, if any. */
 export function findProfile(id: string): api.ProfileFamily | undefined {
   return profileList.profiles.find((profile) => profile.id === id);
-}
-
-/** The language a profile shows first: `lang` when it has it, else its default one. */
-export function shownLanguage(profile: api.ProfileFamily, lang?: string): string {
-  return lang && lang in profile.variants ? lang : profile.default_lang;
 }
 
 // Preview images
