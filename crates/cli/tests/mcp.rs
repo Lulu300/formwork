@@ -807,8 +807,11 @@ async fn exports_and_imports_profiles() {
     assert_eq!(exported["ids"], json!(["corp", "default"]));
     let single = home.work().join("corp.formwork-profile");
     let arguments = json!({ "ids": ["corp"], "output": path(&single) });
-    ok(&client, "export_profiles", arguments).await;
+    ok(&client, "export_profiles", arguments.clone()).await;
     assert!(single.is_file());
+    // An existing file: the hint names only `force`, the tool has no `on_existing`.
+    let refused = error(&client, "export_profiles", arguments).await;
+    assert!(refused.ends_with("(set force to overwrite)"), "{refused}");
 
     let listed = ok(
         &client,

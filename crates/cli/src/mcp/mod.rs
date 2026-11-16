@@ -580,7 +580,7 @@ impl Formwork {
             &absolute(&args.output)?,
             args.force.unwrap_or(false),
         )
-        .map_err(message)?;
+        .map_err(message_without_on_existing)?;
         Ok(reply(Some("ids"), exported))
     }
 
@@ -795,11 +795,24 @@ fn convert(request: ConvertRequest) -> Result<CallToolResult, String> {
 
 /// The tool error text for an ops error. A file or profile that exists gets a hint.
 fn message(error: Error) -> String {
+    hinted(error, true)
+}
+
+/// [`message`] for a tool that writes a file but has no `on_existing`: its hint names
+/// only `force`.
+fn message_without_on_existing(error: Error) -> String {
+    hinted(error, false)
+}
+
+/// The tool error text for an ops error, with a hint for a file or profile that exists;
+/// the hint names `on_existing` only when the tool has it.
+fn hinted(error: Error, on_existing: bool) -> String {
     let mut message = error.to_string();
     match error {
-        Error::OutputExists(_) => {
+        Error::OutputExists(_) if on_existing => {
             message.push_str(" (set force to overwrite, or on_existing to keep_both)");
         }
+        Error::OutputExists(_) => message.push_str(" (set force to overwrite)"),
         Error::ProfileExists(_) => message.push_str(" (set force to replace it)"),
         _ => {}
     }
