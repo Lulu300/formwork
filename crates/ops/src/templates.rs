@@ -126,7 +126,14 @@ pub fn replace_template(
         .filter_map(|(key, field)| Some((key.clone(), field.target.clone()?)))
         .collect();
     let targets: Vec<Target> = targeted.iter().map(|(_, target)| target.clone()).collect();
-    let matched = formwork_docx::match_targets(&old, &new, &targets)?;
+    // Only enabled fields are filled, so only their texts take overlapping ones.
+    let filled: Vec<Target> = profile
+        .fields
+        .values()
+        .filter(|field| !field.disabled)
+        .filter_map(|field| field.target.clone())
+        .collect();
+    let matched = formwork_docx::match_targets(&old, &new, &targets, &filled)?;
     let mut report = TemplateReport::default();
     for ((key, target), found) in targeted.into_iter().zip(matched) {
         let field = profile.fields.get_mut(&key).expect("a key of the mapping");

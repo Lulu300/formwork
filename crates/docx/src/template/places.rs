@@ -106,12 +106,14 @@ pub(crate) fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
 /// A moved occurrence is found by its surrounding text, as WRD-11 reads values back: the
 /// paragraph text around it, else the label next to it, in the same kind of part. A
 /// property target is also found when the new template defines the property. Texts are
-/// counted as filling counts them: where `text:` targets overlap, the longest one takes
-/// the text, so a text found only inside a longer target's text is lost.
+/// counted as filling counts them: where a text overlaps a `text:` target of `filled`
+/// (the targets a conversion fills), the longest one takes the text, so a text found only
+/// inside a longer filled text is lost.
 pub(crate) fn match_targets(
     old: &[u8],
     new: &[u8],
     targets: &[Target],
+    filled: &[Target],
 ) -> Result<Vec<Option<Target>>, Error> {
     let old_scan = Scan::new(old)?;
     let new_scan = Scan::new(new)?;
@@ -119,7 +121,7 @@ pub(crate) fn match_targets(
     let old_parsed = Parsed::new(&old_scan.parts, &old_roots);
     let new_parsed = Parsed::new(&new_scan.parts, &new_roots);
     let places = new_parsed.places(&new_scan.proposal);
-    let texts: Vec<&str> = targets
+    let texts: Vec<&str> = filled
         .iter()
         .filter_map(|target| match target {
             Target::Text { placeholder, .. } => Some(placeholder.as_str()),

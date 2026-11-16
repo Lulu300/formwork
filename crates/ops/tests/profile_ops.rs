@@ -200,6 +200,33 @@ fn a_suggestion_whose_key_is_taken_gets_the_next_free_one() {
 }
 
 #[test]
+fn tpl_20_only_enabled_fields_take_the_texts_they_overlap() {
+    // D4: `b` is lost inside the enabled `a`, found when `a` is disabled.
+    let home = Home::new();
+    let store = home.store();
+    let mut profile = common::default_profile();
+    profile.id = "dates".into();
+    profile.body.start = BodyStart::Marker;
+    profile.fields.clear();
+    profile.fields.insert("a".into(), field("text:JJ/MM/AAAA"));
+    profile.fields.insert("b".into(), field("text:JJ/MM/AA"));
+    let old = docx_of(&["Le JJ/MM/AAAA", "Revu JJ/MM/AA", "{{body}}"]);
+    store
+        .save(&FamilyPackage::single(profile, "fr".into(), old))
+        .unwrap();
+    let file = home.write("new.docx", docx_of(&["Le JJ/MM/AAAA", "{{body}}"]));
+    let lost = |store: &formwork_ops::ProfileStore| -> Vec<String> {
+        let report = replace_template(store, "dates", None, &file, true).unwrap();
+        report.value.lost.into_iter().map(|f| f.key).collect()
+    };
+    assert_eq!(lost(&store), ["b"]);
+    let mut package = store.load("dates").unwrap();
+    package.family.variants["fr"].fields["a"].disabled = true;
+    store.save(&package).unwrap();
+    assert!(lost(&store).is_empty());
+}
+
+#[test]
 fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
     let home = Home::new();
     install_signatures(&home);
