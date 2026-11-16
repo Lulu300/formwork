@@ -1637,6 +1637,7 @@ dependencies = [
  "image",
  "lopdf",
  "percent-encoding",
+ "plist",
  "regex",
  "serde_json",
  "tempfile",

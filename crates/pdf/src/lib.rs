@@ -12,6 +12,7 @@ use formwork_core::{Error, Output};
 mod libreoffice;
 mod process;
 mod raster;
+mod version;
 mod word;
 #[cfg(any(target_os = "macos", test))]
 mod word_macos;
@@ -59,6 +60,13 @@ pub fn available() -> Vec<Engine> {
         engines.push(Engine::LibreOffice);
     }
     engines
+}
+
+/// The version of `engine` on this computer, e.g. `16.89`, where it can be read from its
+/// files without starting it: on macOS for both engines, and on Linux for the
+/// libreoffice.org packages. `None` otherwise.
+pub fn version(engine: Engine) -> Option<String> {
+    version::of(engine)
 }
 
 /// Exports `docx` to `pdf` with the engine `choice` names, replacing `pdf` if it exists.

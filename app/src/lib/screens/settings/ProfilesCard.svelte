@@ -1,0 +1,142 @@
+<!-- Settings › Advanced › Profiles: the profile folder with "Open" and "Change…" (D12;
+     read-only, without "Change…", when FORMWORK_HOME is set), and every profile at once:
+     export, import and delete (D13). -->
+<script lang="ts">
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { untrack } from "svelte";
+
+  import * as api from "$lib/api";
+  import { fileName } from "$lib/convert";
+  import type { MessageKey } from "$lib/i18n";
+  import { t } from "$lib/i18n/current.svelte";
+  import { importProfileFile, profileList, reloadProfiles } from "$lib/profiles.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
+  import Button from "$lib/ui/Button.svelte";
+  import Card from "$lib/ui/Card.svelte";
+  import PathField from "$lib/ui/PathField.svelte";
+  import { showToast } from "$lib/ui/toasts.svelte";
+  import DeleteAllDialog from "./DeleteAllDialog.svelte";
+  import ActionBar from "./ActionBar.svelte";
+  import { exportEveryProfile } from "./exports";
+  import FolderDialog from "./FolderDialog.svelte";
+  import LinkButton from "./LinkButton.svelte";
+  import { showFailure } from "./save.svelte";
+
+  interface Props {
+    /** The section is shown: the folder is read again each time. */
+    active: boolean;
+  }
+
+  let { active }: Props = $props();
+
+  let folder = $state<api.ProfilesFolder | null>(null);
+  let target = $state("");
+  let changing = $state(false);
+  let deleting = $state(false);
+
+  /** The installed profiles, without the built-in default. */
+  const installed = $derived(profileList.profiles.length - (profileList.builtInDefault ? 1 : 0));
+
+  $effect(() => {
+    if (active) untrack(refresh);
+  });
+
+  async function refresh() {
+    folder = await api.profilesFolder().catch(() => null);
+  }
+
+  async function pickFolder() {
+    const picked = await open({ directory: true, multiple: false, defaultPath: folder?.dir });
+    if (!picked || picked === folder?.dir) return;
+    target = picked;
+    changing = true;
+  }
+
+  const CHANGED: Record<api.FolderMode, MessageKey> = {
+    use_as_is: "settings.folderChanged",
+    copy: "settings.folderChangedCopied",
+    move: "settings.folderChangedMoved",
+  };
+
+  async function changed(change: { copied: string[] }, mode: api.FolderMode, warnings: api.Warning[]) {
+    await refresh();
+    await reloadProfiles().catch(showFailure);
+    showToast({
+      message: [
+        t(CHANGED[mode], { count: change.copied.length }),
+        ...warnings.map((warning) => `${warning.id}: ${warning.message}`),
+      ].join("\n"),
+    });
+  }
+
+  async function importFile() {
+    try {
+      const imported = await importProfileFile();
+      if (imported) showToast({ message: t("profile.imported", { name: imported.name }) });
+    } catch (failure) {
+      showFailure(failure);
+    }
+  }
+</script>
+
+<Card title={t("settings.profilesHeading")}>
+  <div class="label">
+    <span class="name">{t("settings.profilesFolder")}</span>
+    <span class="hint">{t("settings.profilesFolderHint")}</span>
+  </div>
+  {#if folder}
+    <PathField kind="folder" name={fileName(folder.dir)} path={folder.dir}>
+      <Button size="small" disabled={!!folder.problem} onclick={() => api.openProfilesDir().catch(showFailure)}>
+        {t("settings.profilesOpen")}
+      </Button>
+      {#if !folder.fixed}
+        <Button size="small" onclick={pickFolder}>{t("settings.profilesChange")}</Button>
+      {/if}
+    </PathField>
+    {#if folder.fixed}<p class="hint fixed">{t("settings.profilesFixed")}</p>{/if}
+    {#if folder.problem}<Banner tone="warn">{folder.problem}</Banner>{/if}
+  {/if}
+
+  <ActionBar>
+    <Button size="small" disabled={installed === 0} onclick={() => exportEveryProfile().catch(showFailure)}>
+      {t("settings.profilesExportAll")}
+    </Button>
+    <!-- The import window of the Profiles tab; WP-40's dialog takes over through `importProfileFile`. -->
+    <Button size="small" onclick={importFile}>{t("settings.profilesImport")}</Button>
+    {#snippet end()}
+      <LinkButton warn disabled={installed === 0} onclick={() => (deleting = true)}>
+        {t("settings.profilesDeleteAll")}
+      </LinkButton>
+    {/snippet}
+  </ActionBar>
+</Card>
+
+{#if folder}
+  <FolderDialog bind:open={changing} {target} mine={installed} onchanged={changed} />
+{/if}
+<DeleteAllDialog bind:open={deleting} count={installed} />
+
+<style>
+  .label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 8px;
+  }
+
+  .name {
+    color: var(--head);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .hint {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .fixed {
+    margin: 6px 0 0;
+  }
+</style>

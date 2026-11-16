@@ -14,9 +14,14 @@ percent-encoding.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Reads the version of the engines' app bundles.
+plist = "1.8"
+
 [dev-dependencies]
 formwork-docx.workspace = true
 image.workspace = true
 lopdf.workspace = true
 regex.workspace = true
 zip.workspace = true
+plist = "1.8"
