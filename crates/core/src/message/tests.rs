@@ -189,6 +189,10 @@ fn english_texts_are_unchanged() {
             usage_profiles_dir_unreachable("/nas/profiles", "not found"),
             "the profile folder /nas/profiles cannot be reached: not found; reconnect it, or choose another folder",
         ),
+        (
+            usage_profiles_dir_unusable("/ro/profiles", "Read-only file system (os error 30)"),
+            "cannot use /ro/profiles as the profile folder: Read-only file system (os error 30); choose another folder",
+        ),
         // Warnings.
         (
             brk_02_inline_marker(),
@@ -395,6 +399,10 @@ fn english_texts_are_unchanged() {
         (
             prf_02_missing_key(r#""{title}-V{version}""#, "version"),
             r#"output name pattern "{title}-V{version}" needs `version`, which has no value; the output is named after the input"#,
+        ),
+        (
+            prf_02_empty_value(r#""{title}-V{version}""#, "title"),
+            r#"output name pattern "{title}-V{version}": `title` has no letter or digit once cleaned; the output is named after the input"#,
         ),
         (
             prf_02_empty_name(r#""{title}""#),

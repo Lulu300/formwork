@@ -477,6 +477,10 @@ catalog! {
         en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
         fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
     }
+    prf_02_empty_value(pattern, key) "PRF-02.empty-value" {
+        en: "output name pattern {pattern}: `{key}` has no letter or digit once cleaned; the output is named after the input",
+        fr: "Le nom de sortie {pattern} : `{key}` n’a ni lettre ni chiffre une fois nettoyé ; la sortie prend le nom du fichier d’entrée",
+    }
     prf_02_empty_name(pattern) "PRF-02.empty-name" {
         en: "output name pattern {pattern} gives an empty file name once cleaned; the output is named after the input",
         fr: "Le nom de sortie {pattern} donne un nom de fichier vide une fois nettoyé ; la sortie prend le nom du fichier d’entrée",

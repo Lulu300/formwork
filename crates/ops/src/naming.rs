@@ -27,7 +27,8 @@ pub fn output_name_preview(profile: &Profile, values: &IndexMap<String, String>)
 /// `{key}` filled from the front matter, else the input name. A name built from the
 /// pattern is cleaned unless `clean_file_names` is off ([`clean_file_name`]); the input
 /// name is never changed. A pattern key without a value, or a name that comes out empty,
-/// falls back to the input name with a PRF-02 warning.
+/// falls back to the input name with a PRF-02 warning; so does a cleaned name with a value
+/// or a whole name left without any letter or digit (`-V`).
 pub(crate) fn docx_name(
     profile: &Profile,
     front_matter: &FrontMatter,
@@ -49,12 +50,16 @@ pub(crate) fn docx_name(
 }
 
 /// The name the profile pattern gives the document: `Ok(None)` without a pattern, else
-/// the PRF-02 message when a pattern key has no value or the name comes out empty.
+/// the PRF-02 message when a pattern key has no value or the name comes out empty; once
+/// cleaned, a value or a name without a letter or digit counts as empty.
 fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<String>, Text> {
     let Some(pattern) = &profile.output_name else {
         return Ok(None);
     };
     let quoted = format!("{pattern:?}");
+    let options = profile.options.with_overrides(&front_matter.formwork);
+    let clean = options.clean_file_names != Some(false);
+    let has_word = |text: &str| text.chars().any(char::is_alphanumeric);
     let mut name = String::new();
     let mut rest = pattern.as_str();
     while let Some((before, after)) = rest.split_once('{') {
@@ -64,18 +69,20 @@ fn pattern_name(profile: &Profile, front_matter: &FrontMatter) -> Result<Option<
         let value = front_matter
             .text(key, profile)
             .ok_or_else(|| message::prf_02_missing_key(&quoted, key))?;
+        if clean && !has_word(&clean_file_name(&value)) {
+            return Err(message::prf_02_empty_value(&quoted, key));
+        }
         name.push_str(before);
         name.push_str(&value);
         rest = after;
     }
     name.push_str(rest);
-    let options = profile.options.with_overrides(&front_matter.formwork);
-    let name = if options.clean_file_names == Some(false) {
-        file_name_safe(&name)
-    } else {
+    let name = if clean {
         clean_file_name(&name)
+    } else {
+        file_name_safe(&name)
     };
-    if name.is_empty() {
+    if name.is_empty() || (clean && !has_word(&name)) {
         return Err(message::prf_02_empty_name(&quoted));
     }
     Ok(Some(name))
