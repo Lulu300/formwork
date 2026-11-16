@@ -19,6 +19,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - A template's language comes from its `Normal` style before its document defaults, so a company template with French proofing on `Normal` and English defaults gives a `fr` variant (2.0.0 profiles, `profile new`, `formwork info`).
+- Rendering a profile preview no longer changes the profile's modification date.
 
 ## [2.0.0] - 2026-11-12
 

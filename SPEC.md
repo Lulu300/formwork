@@ -186,7 +186,7 @@ variants:                    # keyed by language code
 
 **Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options and template, under `templates/<lang>.docx`; it can get its own template at once. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
 
-**Modification date (V3).** `modified` records when the family was last saved, in UTC. Every save sets it; an import keeps the one of the file. It is not content: the profile hash leaves it out. Files saved before 3.0.0 have none and load fine.
+**Modification date (V3).** `modified` records when the family was last saved, in UTC. Every save sets it; an import keeps the one of the file, and rendering previews leaves it, since the profile itself does not change. It is not content: the profile hash leaves it out. Files saved before 3.0.0 have none and load fine.
 
 **Field labels** (`label`, V3): the name shown in the conversion form. Without one, the app shows its usual name for a reserved key, else the key.
 

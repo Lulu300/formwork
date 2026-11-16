@@ -43,7 +43,8 @@ pub struct Preview {
 /// (same engines, locks, time limit and Word folder), and its first [`PREVIEW_PAGES`]
 /// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed.
 ///
-/// The images go into the profile package; its hash does not change. The built-in
+/// The images go into the profile package; its hash and its `modified` date do not
+/// change, since the profile itself did not. The built-in
 /// `default`, when no profile replaces it, stays uninstalled: its images go to the cache,
 /// under the hash of the built-in profile. A failure changes nothing: the earlier images,
 /// if any, stay, and the error is the engine's. A retry is a new call. Previews of the
@@ -104,7 +105,7 @@ pub fn render_preview(
             )));
         }
         current.previews.insert(key.clone(), previews);
-        store.save(&current)?;
+        store.install(&current)?;
     }
     let shown = preview_files(store, home, id, Some(&key))?;
     warnings.extend(shown.warnings);

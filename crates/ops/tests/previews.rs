@@ -65,7 +65,10 @@ fn entries(folder: &Path) -> Vec<String> {
 fn render_and_check(engine: PdfEngine, engine_id: &str) {
     let home = Home::new();
     let store = home.store();
-    let hash = store.load(CORP).unwrap().hash().unwrap();
+    let mut installed = store.load(CORP).unwrap();
+    installed.family.modified = Some("2020-01-02T03:04:05Z".into());
+    store.install(&installed).unwrap();
+    let hash = installed.hash().unwrap();
 
     let preview = render_preview(&store, home.root(), CORP, None, Some(engine))
         .unwrap()
@@ -84,6 +87,8 @@ fn render_and_check(engine: PdfEngine, engine_id: &str) {
         "images do not change the hash"
     );
     assert_eq!(package.previews["en"].images.len(), kept);
+    // The profile itself did not change, so its modification date stays.
+    assert_eq!(package.family.modified, installed.family.modified);
     let shown = preview_files(&store, home.root(), CORP, None)
         .unwrap()
         .value;
