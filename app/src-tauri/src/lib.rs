@@ -53,9 +53,19 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::convert,
         commands::open_path,
         commands::reveal_path,
-        commands::pdf_engines,
         commands::settings,
         commands::save_settings,
+        commands::detect_pdf_engines,
+        commands::app_version,
+        commands::export_settings,
+        commands::import_settings,
+        commands::reset_settings,
+        commands::profiles_folder,
+        commands::installed_profiles,
+        commands::change_profiles_dir,
+        commands::open_profiles_dir,
+        commands::export_all_profiles,
+        commands::remove_all_profiles,
     ]
 }
 

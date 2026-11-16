@@ -2,11 +2,14 @@
 //!
 //! Slow commands run off the main thread (`async`) so the window stays responsive.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
-    ConvertRequest, Converted, Error, Form, Language, Output, ProfileStore, message,
+    ConvertRequest, Converted, Error, FolderChange, FolderMode, Form, ImportChoice, Language,
+    OnConflict, Output, ProfileStore, Warning, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -179,16 +182,6 @@ pub fn output_paths(
     ui.value(formwork_ops::output_paths(&store, &request))
 }
 
-/// The PDF engines found on this computer (`word`, `libreoffice`), in the order `auto`
-/// tries them. Looked up on each call, so a newly installed engine shows up.
-#[tauri::command(async)]
-pub fn pdf_engines() -> Vec<&'static str> {
-    formwork_pdf::available()
-        .into_iter()
-        .map(formwork_pdf::Engine::id)
-        .collect()
-}
-
 /// The app settings, with what loading them found.
 #[tauri::command(async)]
 pub fn settings(file: State<'_, SettingsFile>, store: State<'_, ProfileStore>) -> LoadedSettings {
@@ -203,6 +196,180 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<(), CommandError> {
     ui.value(file.save(&settings))
+}
+
+/// A PDF engine found on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FoundEngine {
+    /// `word` or `libreoffice`.
+    pub engine: &'static str,
+    /// Its version, e.g. `16.89`, when its files tell it.
+    pub version: Option<String>,
+}
+
+/// The PDF engines found on this computer with their versions, in the order `auto` tries
+/// them. Looked up on each call, for "Redetect".
+#[tauri::command(async)]
+pub fn detect_pdf_engines() -> Vec<FoundEngine> {
+    formwork_pdf::available()
+        .into_iter()
+        .map(|engine| FoundEngine {
+            engine: engine.id(),
+            version: formwork_pdf::version(engine),
+        })
+        .collect()
+}
+
+/// The version of the app, e.g. `3.0.0`.
+#[tauri::command]
+pub fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Writes the settings in effect to `out`. An existing file is replaced only with `force`.
+#[tauri::command(async)]
+pub fn export_settings(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    store: State<'_, ProfileStore>,
+    out: PathBuf,
+    force: Option<bool>,
+) -> Result<(), CommandError> {
+    ui.value(file.export(&store, &out, force.unwrap_or(false)))
+}
+
+/// Replaces the settings with those of an exported file; its folders that do not exist
+/// here are kept and named.
+#[tauri::command(async)]
+pub fn import_settings(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    store: State<'_, ProfileStore>,
+    from: PathBuf,
+) -> Result<LoadedSettings, CommandError> {
+    ui.value(file.import(&store, &from))
+}
+
+/// Puts every setting back to its default; the profiles, the profile folder and the
+/// history stay.
+#[tauri::command(async)]
+pub fn reset_settings(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    store: State<'_, ProfileStore>,
+) -> Result<LoadedSettings, CommandError> {
+    ui.value(file.reset(&store))
+}
+
+/// The profile folder, as Settings shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfilesFolder {
+    /// The folder in use, or the one `config.json` names when it cannot be reached.
+    pub dir: PathBuf,
+    /// `FORMWORK_HOME` is set: the folder is shown, not changed.
+    pub fixed: bool,
+    /// Why the folder cannot be used, in the UI language.
+    pub problem: Option<String>,
+}
+
+/// The profile folder in use, and whether it can be changed here.
+#[tauri::command(async)]
+pub fn profiles_folder(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    store: State<'_, ProfileStore>,
+) -> ProfilesFolder {
+    let fixed = std::env::var_os(formwork_ops::HOME_VARIABLE).is_some_and(|home| !home.is_empty());
+    match store.dir() {
+        Ok(dir) => ProfilesFolder {
+            dir,
+            fixed,
+            problem: None,
+        },
+        Err(error) => {
+            let home = file.home();
+            let dir = Config::load(home)
+                .ok()
+                .and_then(|config| config.profiles_dir)
+                .unwrap_or_else(|| default_profiles_dir(home));
+            ProfilesFolder {
+                dir,
+                fixed,
+                problem: Some(CommandError::new(&error, ui.get()).message),
+            }
+        }
+    }
+}
+
+/// The ids of the profiles installed in `dir`, or in the profile folder in use when `None`.
+#[tauri::command(async)]
+pub fn installed_profiles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    dir: Option<PathBuf>,
+) -> Result<Vec<String>, CommandError> {
+    let store = dir.map_or_else(|| store.inner().clone(), ProfileStore::new);
+    ui.value(installed_ids(&store))
+}
+
+/// Changes the profile folder to `dir` (`None`: the default one) and copies or moves the
+/// current profiles there with `mode` (D12). When both folders hold a profile id, nothing
+/// changes until `choices` says, for each such id, whether the current profile replaces
+/// the other one or the new folder keeps its own.
+#[tauri::command(async)]
+pub fn change_profiles_dir(
+    ui: State<'_, UiLanguage>,
+    file: State<'_, SettingsFile>,
+    store: State<'_, ProfileStore>,
+    dir: Option<PathBuf>,
+    mode: FolderMode,
+    choices: BTreeMap<String, OnConflict>,
+) -> Result<Output<FolderChange>, CommandError> {
+    ui.output(change_folder(
+        file.home(),
+        &store,
+        dir.as_deref(),
+        mode,
+        &choices,
+    ))
+}
+
+/// Shows the profile folder in the OS file manager, creating it when missing.
+#[tauri::command(async)]
+pub fn open_profiles_dir(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+) -> Result<(), CommandError> {
+    let dir = ui.value(store.dir())?;
+    ui.value(std::fs::create_dir_all(&dir).map_err(Error::from))?;
+    tauri_plugin_opener::open_path(dir, None::<&str>)
+        .map_err(|error| CommandError::open(error, ui.get()))
+}
+
+/// Writes every installed profile to `out`, a bundle (D13). An existing file is replaced
+/// only with `force`. Returns the ids written.
+#[tauri::command(async)]
+pub fn export_all_profiles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    out: PathBuf,
+    force: Option<bool>,
+) -> Result<Output<Vec<String>>, CommandError> {
+    ui.output(formwork_ops::export_profiles(
+        &store,
+        None,
+        &out,
+        force.unwrap_or(false),
+    ))
+}
+
+/// Deletes every installed profile; the built-in `default` stays. Returns the ids deleted.
+#[tauri::command(async)]
+pub fn remove_all_profiles(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+) -> Result<Vec<String>, CommandError> {
+    ui.value(formwork_ops::remove_all_profiles(&store))
 }
 
 /// Converts a file and writes the result.
@@ -240,6 +407,86 @@ pub fn reveal_path(
     ui.value(openable.check(&path))?;
     tauri_plugin_opener::reveal_item_in_dir(path)
         .map_err(|error| CommandError::open(error, ui.get()))
+}
+
+/// The ids of the profiles installed in `store`, without the built-in `default`.
+fn installed_ids(store: &ProfileStore) -> Result<Vec<String>, Error> {
+    let mut ids = Vec::new();
+    for family in store.list()?.value {
+        if store.is_installed(&family.id)? {
+            ids.push(family.id);
+        }
+    }
+    Ok(ids)
+}
+
+/// [`change_profiles_dir`] for the Formwork folder `home`. `set_profiles_dir` takes one
+/// choice for every id in both folders, so when the choices differ, the new folder keeps
+/// its own profiles first, then the profiles to replace go over through a bundle.
+fn change_folder(
+    home: &Path,
+    store: &ProfileStore,
+    dir: Option<&Path>,
+    mode: FolderMode,
+    choices: &BTreeMap<String, OnConflict>,
+) -> Result<Output<FolderChange>, Error> {
+    let plain = |value| Output {
+        value,
+        warnings: Vec::new(),
+    };
+    let current = store.dir();
+    let ids = match formwork_ops::set_profiles_dir(home, dir, mode, OnConflict::Ask)? {
+        FolderChange::Conflicts { ids } => ids,
+        changed => return Ok(plain(changed)),
+    };
+    let choice = |id: &String| choices.get(id).copied().unwrap_or_default();
+    if ids.iter().any(|id| choice(id) == OnConflict::Ask) {
+        return Ok(plain(FolderChange::Conflicts { ids }));
+    }
+    let replaced: Vec<String> = ids
+        .iter()
+        .filter(|id| choice(id) == OnConflict::Replace)
+        .cloned()
+        .collect();
+    if replaced.is_empty() || replaced.len() == ids.len() {
+        let all = choice(&ids[0]);
+        return formwork_ops::set_profiles_dir(home, dir, mode, all).map(plain);
+    }
+    let current = ProfileStore::new(current?);
+    let mut change = formwork_ops::set_profiles_dir(home, dir, mode, OnConflict::Keep)?;
+    let warnings = replace_profiles(&current, store, &replaced, mode)?;
+    if let FolderChange::Changed { copied, .. } = &mut change {
+        copied.extend(replaced);
+        copied.sort();
+    }
+    Ok(Output {
+        value: change,
+        warnings,
+    })
+}
+
+/// Copies the profiles `ids` of `from` over those of `to` through a temporary bundle, and
+/// with [`FolderMode::Move`] deletes them from `from`. Returns the warnings of the bundle.
+fn replace_profiles(
+    from: &ProfileStore,
+    to: &ProfileStore,
+    ids: &[String],
+    mode: FolderMode,
+) -> Result<Vec<Warning>, Error> {
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    let bundle = work.path().join("profiles.formwork-profiles");
+    let mut warnings = formwork_ops::export_profiles(from, Some(ids), &bundle, false)?.warnings;
+    let replace = ids
+        .iter()
+        .map(|id| (id.clone(), ImportChoice::Replace))
+        .collect();
+    warnings.extend(formwork_ops::import_profiles(to, &bundle, &replace)?.warnings);
+    if mode == FolderMode::Move {
+        for id in ids {
+            from.remove(id)?;
+        }
+    }
+    Ok(warnings)
 }
 
 #[cfg(test)]
