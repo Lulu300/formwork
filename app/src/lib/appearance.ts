@@ -10,17 +10,6 @@ export type DarkVariant = "dark" | "oled";
 /** The theme in effect, as `data-theme` on `<html>` names it. */
 export type ResolvedTheme = "light" | "dark" | "oled";
 
-/** The appearance settings (`settings::Settings` in the app backend). */
-export interface Appearance {
-  theme: Theme;
-  dark_variant: DarkVariant;
-  /** Interface size in percent: one of `UI_SCALES`. */
-  ui_scale: number;
-}
-
-/** The appearance of a settings file that has none. */
-export const DEFAULT_APPEARANCE: Appearance = { theme: "auto", dark_variant: "dark", ui_scale: 100 };
-
 /** The interface sizes, in percent: small, normal, large, very large. */
 export const UI_SCALES = [90, 100, 110, 120] as const;
 

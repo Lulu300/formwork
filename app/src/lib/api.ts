@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+import type { DarkVariant, Theme } from "./appearance";
 import type { Format } from "./convert";
 import type { Language } from "./i18n";
 
@@ -108,7 +109,19 @@ export interface ConvertRequest {
   write_back?: boolean;
 }
 
-/** The app settings (`settings::Settings`); `null` is the default of each. */
+/** What a conversion does when an output file exists (`formwork_ops::OnExisting`): `fail` makes the app ask. */
+export type OnExisting = "fail" | "replace" | "keep_both";
+
+/** The view of the Convert tab at start (`settings::StartView`). */
+export type StartView = "advanced" | "simple";
+
+/** The side of the folder column on the home page (`settings::ColumnSide`). */
+export type ColumnSide = "left" | "right";
+
+/** What the app does once a conversion is done (`settings::AfterConversion`). */
+export type AfterConversion = "show_result" | "open_file" | "open_folder" | "nothing";
+
+/** The app settings (`settings::Settings`); `null` is the default of each that may be unset. */
 export interface Settings {
   /** Profile preselected when the document names none; `null` for `default`. */
   default_profile: string | null;
@@ -116,8 +129,23 @@ export interface Settings {
   pdf_engine: PdfEngine | null;
   /** Folder the outputs go to; `null` for next to the input. */
   output_folder: string | null;
+  /** The folder chosen last, kept while the outputs go next to the input. */
+  chosen_folder: string | null;
   /** `null` to follow the OS. */
   language: Language | null;
+  theme: Theme;
+  /** The dark theme of the automatic theme. */
+  dark_variant: DarkVariant;
+  /** Interface size in percent: one of `UI_SCALES`. */
+  ui_scale: number;
+  start_view: StartView;
+  folder_column: ColumnSide;
+  /** How many recent files the home page lists. */
+  recent_count: number;
+  /** The formats checked at first on the work screen: `docx` stands for the document, and `pdf`. */
+  default_formats: Format[];
+  on_existing: OnExisting;
+  after_conversion: AfterConversion;
 }
 
 /** The settings and what loading them found (`settings::LoadedSettings`). */
@@ -129,7 +157,38 @@ export interface LoadedSettings {
   unreadable: boolean;
   /** The default profile the file names, which is not installed any more. */
   missing_profile: string | null;
+  /** The folders the settings name that do not exist on this computer; they stay in the settings. */
+  missing_folders: string[];
 }
+
+/** A PDF engine found on this computer (`commands::FoundEngine`). */
+export interface FoundEngine {
+  engine: PdfEngine;
+  /** e.g. `16.89`, when the engine's files tell it. */
+  version: string | null;
+}
+
+/** The profile folder, as Settings shows it (`commands::ProfilesFolder`). */
+export interface ProfilesFolder {
+  /** The folder in use, or the one `config.json` names when it cannot be reached. */
+  dir: string;
+  /** `FORMWORK_HOME` is set: the folder is shown, not changed. */
+  fixed: boolean;
+  /** Why the folder cannot be used, in the UI language. */
+  problem: string | null;
+}
+
+/** What happens to the current profiles when the profile folder changes (`formwork_ops::FolderMode`). */
+export type FolderMode = "use_as_is" | "copy" | "move";
+
+/** For a profile id in both folders: mine replaces the other one, or the new folder keeps its own. */
+export type FolderChoice = "replace" | "keep";
+
+/** The outcome of a profile folder change (`formwork_ops::FolderChange`). */
+export type FolderChange =
+  | { status: "changed"; dir: string; copied: string[] }
+  /** Both folders hold these ids: nothing changed until each has a choice. */
+  | { status: "conflicts"; ids: string[] };
 
 /** What failed: the window asks before retrying an existing output or profile (`ErrorKind`). */
 export type ErrorKind = "output_exists" | "profile_exists" | "other";
@@ -222,6 +281,48 @@ export const settings = () => invoke<LoadedSettings>("settings");
 
 /** Saves the app settings, replacing the file. */
 export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
+
+/** The PDF engines found on this computer with their versions, looked up again on each call. */
+export const detectPdfEngines = () => invoke<FoundEngine[]>("detect_pdf_engines");
+
+/** The version of the app, e.g. `3.0.0`. */
+export const appVersion = () => invoke<string>("app_version");
+
+/** Writes the settings in effect to a file; an existing file is replaced only with `force`. */
+export const exportSettings = (out: string, force = false) =>
+  invoke<void>("export_settings", { out, force });
+
+/** Replaces the settings with those of an exported file. */
+export const importSettings = (from: string) => invoke<LoadedSettings>("import_settings", { from });
+
+/** Puts every setting back to its default; profiles, profile folder and history stay. */
+export const resetSettings = () => invoke<LoadedSettings>("reset_settings");
+
+/** The profile folder in use. */
+export const profilesFolder = () => invoke<ProfilesFolder>("profiles_folder");
+
+/** The ids of the profiles installed in `dir`, or in the profile folder in use. */
+export const installedProfiles = (dir?: string) => invoke<string[]>("installed_profiles", { dir });
+
+/**
+ * Changes the profile folder (`null`: the default one), with the current profiles used as
+ * they are, copied or moved. Ids in both folders need a choice each, else nothing changes.
+ */
+export const changeProfilesDir = (
+  dir: string | null,
+  mode: FolderMode,
+  choices: Record<string, FolderChoice> = {},
+) => invoke<Output<FolderChange>>("change_profiles_dir", { dir, mode, choices });
+
+/** Shows the profile folder in the OS file manager. */
+export const openProfilesDir = () => invoke<void>("open_profiles_dir");
+
+/** Writes every installed profile to a `.formwork-profiles` bundle; see `exportProfile` for `force`. */
+export const exportAllProfiles = (out: string, force = false) =>
+  invoke<Output<string[]>>("export_all_profiles", { out, force });
+
+/** Deletes every installed profile; the built-in `default` stays. Returns the ids deleted. */
+export const removeAllProfiles = () => invoke<string[]>("remove_all_profiles");
 
 /** A rejected command as a `CommandError`; any other error is of kind `other`. */
 export function commandError(error: unknown): CommandError {
