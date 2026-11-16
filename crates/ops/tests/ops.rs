@@ -1294,6 +1294,34 @@ fn profiles_dir_that_cannot_be_created_is_an_error_naming_it() {
     assert_eq!(store.dir().unwrap(), home.root().join("profiles"));
 }
 
+/// A folder that exists but cannot be written: the error names it, and only it.
+#[cfg(unix)]
+#[test]
+fn profiles_dir_that_cannot_be_written_is_an_error_naming_only_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let (home, store, _) = two_folders();
+    let locked = home.root().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    if tempfile::tempfile_in(&locked).is_ok() {
+        // Running as root: permissions do not stop a write.
+        return;
+    }
+    let error = set_profiles_dir(
+        home.root(),
+        Some(&locked),
+        FolderMode::UseAsIs,
+        OnConflict::Ask,
+    )
+    .unwrap_err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    let message = error.to_string();
+    let path = locked.display().to_string();
+    assert!(message.contains(&path), "{message}");
+    assert!(!message.contains(&format!("{path}/")), "{message}");
+    assert_eq!(store.dir().unwrap(), home.root().join("profiles"));
+}
+
 #[test]
 fn profiles_dir_conflicts_are_reported_and_nothing_changes() {
     let (home, store, target) = two_folders();

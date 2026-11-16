@@ -394,10 +394,11 @@ fn ensure_writable(dir: &Path) -> Result<(), Error> {
     let unusable =
         |e: std::io::Error| Error::Usage(message::usage_profiles_dir_unusable(dir.display(), e));
     fs::create_dir_all(dir).map_err(unusable)?;
+    // The probe error names its random file: keep only the OS message.
     tempfile::Builder::new()
         .prefix("formwork-")
         .tempfile_in(dir)
-        .map_err(unusable)?;
+        .map_err(|e| unusable(std::io::Error::from(e.kind())))?;
     Ok(())
 }
 
