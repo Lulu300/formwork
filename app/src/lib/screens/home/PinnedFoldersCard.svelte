@@ -16,7 +16,6 @@
   import Card from "$lib/ui/Card.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
-  import { profileTitle } from "./home";
   import PinDialog from "./PinDialog.svelte";
 
   let editing = $state(false);

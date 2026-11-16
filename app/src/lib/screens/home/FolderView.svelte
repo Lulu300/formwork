@@ -19,7 +19,7 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import FileDetail from "./FileDetail.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, profileTitle, shortWhen, statusText, statusTone } from "./home";
+  import { FORMAT_NAMES, profileName, shortWhen, statusText, statusTone } from "./home";
   import { FolderTree, type TreeRow } from "./tree.svelte";
 
   interface Props {
@@ -57,9 +57,9 @@
   function profileLine(): string {
     if (!profile) {
       const id = defaultProfileId();
-      return `${profileTitle(findProfile(id), id)} · ${t("home.generalSetting")}`;
+      return `${profileName(findProfile(id), id)} · ${t("home.generalSetting")}`;
     }
-    return profileTitle(findProfile(profile.id), profile.id);
+    return profileName(findProfile(profile.id), profile.id);
   }
 
   /** The output line of the header: the formats, then where they go. */

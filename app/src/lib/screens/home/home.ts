@@ -5,6 +5,7 @@
 import type * as api from "$lib/api";
 import { type Format, type OpenOptions, fileName, inputFormat } from "$lib/convert";
 import type { MessageKey } from "$lib/i18n";
+import { profileTitle } from "$lib/profiles";
 
 /** A UI string by key, with its values, so it follows the UI language. */
 export interface Text {
@@ -99,10 +100,9 @@ export function dayAndTime(time: number, language: string): { date: string; time
   };
 }
 
-/** How the home page names a profile: "Organization — Name", its name, or its id when it is not installed. */
-export function profileTitle(profile: api.ProfileFamily | undefined, id: string): string {
-  if (!profile) return id;
-  return profile.organization ? `${profile.organization} — ${profile.name}` : profile.name;
+/** How the home page names a profile: its title (`profileTitle`), or its id when it is not installed. */
+export function profileName(profile: api.ProfileFamily | undefined, id: string): string {
+  return profile ? profileTitle(profile) : id;
 }
 
 /** A file the user may open from the home page, by format. */

@@ -9,7 +9,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import { defaultProfileId, folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
   import { findProfile, profileList } from "$lib/profiles.svelte";
-  import { languageName } from "$lib/profiles";
+  import { languageName, profileTitle } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LinkButton from "$lib/screens/settings/LinkButton.svelte";
   import RadioRow from "$lib/screens/settings/RadioRow.svelte";
@@ -18,7 +18,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
   import Select from "$lib/ui/Select.svelte";
-  import { type PinChoices, pinChoices, pinnedFrom, profileTitle } from "./home";
+  import { type PinChoices, pinChoices, pinnedFrom, profileName } from "./home";
 
   interface Props {
     /** The window is shown. */
@@ -96,7 +96,7 @@
       checked={choices.profile === "default"}
       onselect={() => (choices.profile = "default")}
       label={t("home.defaultProfile")}
-      hint={t("home.profileDefaultHint", { name: profileTitle(findProfile(defaultId), defaultId) })}
+      hint={t("home.profileDefaultHint", { name: profileName(findProfile(defaultId), defaultId) })}
     />
     <RadioRow
       name="{id}-profile"
@@ -118,7 +118,7 @@
             labelledby="{id}-profile-label"
             options={profileList.profiles.map((profile) => ({
               value: profile.id,
-              label: profileTitle(profile, profile.id),
+              label: profileTitle(profile),
             }))}
             value={choices.profileId ?? ""}
             onchange={pickProfile}

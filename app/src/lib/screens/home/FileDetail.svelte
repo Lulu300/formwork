@@ -14,7 +14,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, profileTitle } from "./home";
+  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, profileName } from "./home";
 
   interface Props {
     item: api.FolderItem;
@@ -102,7 +102,7 @@
 
   <div class="profile">
     <p class="caption">{t("home.profile")}</p>
-    <p class="name">{profileTitle(family, profileId)}</p>
+    <p class="name">{profileName(family, profileId)}</p>
     {#if lang}
       <p class="lang"><span class="code mono">{lang.toUpperCase()}</span>{languageName(lang)}</p>
     {/if}

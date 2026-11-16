@@ -15,7 +15,7 @@
   import IconButton from "$lib/ui/IconButton.svelte";
   import Select from "$lib/ui/Select.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, openTargets, profileTitle, shortWhen, shownRecents, statusText, statusTone } from "./home";
+  import { FORMAT_NAMES, openTargets, profileName, shortWhen, shownRecents, statusText, statusTone } from "./home";
 
   interface Props {
     /** Opens a recent file, or asks what to do when it is missing. */
@@ -33,7 +33,7 @@
   function meta(conversion: api.Conversion): string {
     const when = shortWhen(conversion.time, Date.now(), language());
     if (inputFormat(conversion.input) === "docx") return `${t("home.wordToMarkdown")} · ${when}`;
-    const profile = profileTitle(findProfile(conversion.profile), conversion.profile);
+    const profile = profileName(findProfile(conversion.profile), conversion.profile);
     return `${profile} · ${conversion.lang.toUpperCase()} · ${when}`;
   }
 
