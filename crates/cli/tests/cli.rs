@@ -263,7 +263,7 @@ fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_docx() {
     home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
     let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
     assert_eq!(run.code, 1);
-    assert_eq!(run.stdout.trim_end(), "./doc.docx");
+    assert_eq!(Path::new(run.stdout.trim_end()), Path::new("./doc.docx"));
     assert!(
         run.stderr.contains("error: ") && run.stderr.contains("Typst"),
         "{}",
@@ -278,7 +278,10 @@ fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_docx() {
     );
     assert_eq!(run.code, 1);
     let value = &run.json()["value"];
-    assert_eq!(value["output"], "./doc.docx");
+    assert_eq!(
+        Path::new(value["output"].as_str().unwrap()),
+        Path::new("./doc.docx")
+    );
     assert_eq!(value["pdf_error"]["key"], "unsupported.typst");
     assert!(value["pdf"].is_null());
 
@@ -295,9 +298,15 @@ fn d17_on_existing_keeps_both_replaces_or_fails() {
     assert_eq!(formwork(&home, &["convert", "spec.md"]).code, 0);
     let run = formwork(&home, &["convert", "spec.md", "--on-existing", "keep-both"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout.trim_end(), "./Spec-V1.09_2.docx");
+    assert_eq!(
+        Path::new(run.stdout.trim_end()),
+        Path::new("./Spec-V1.09_2.docx")
+    );
     let run = formwork(&home, &["convert", "spec.md", "--on-existing", "replace"]);
-    assert_eq!(run.stdout.trim_end(), "./Spec-V1.09.docx");
+    assert_eq!(
+        Path::new(run.stdout.trim_end()),
+        Path::new("./Spec-V1.09.docx")
+    );
     let run = formwork(&home, &["convert", "spec.md", "--on-existing", "fail"]);
     assert_eq!(run.code, 1);
     assert!(
