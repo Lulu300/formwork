@@ -1,5 +1,5 @@
-<!-- A profile's template in large (04-02): the preview pages of the chosen language, with
-     "Export…" and "Edit". -->
+<!-- A profile's template in large (04-02, 03-02): the preview pages of the chosen language,
+     with "Export…" and "Edit" when the screen offers them. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -13,16 +13,18 @@
 
   interface Props {
     profile: api.ProfileFamily;
+    /** The language shown first; the default one when absent. */
+    initialLang?: string;
     onclose: () => void;
-    onedit: () => void;
-    onexport: () => void;
+    onedit?: () => void;
+    onexport?: () => void;
   }
 
-  let { profile, onclose, onedit, onexport }: Props = $props();
+  let { profile, initialLang, onclose, onedit, onexport }: Props = $props();
 
   let open = $state(true);
   // svelte-ignore state_referenced_locally
-  let lang = $state(profile.default_lang);
+  let lang = $state(initialLang ?? profile.default_lang);
 
   const languages = $derived(Object.keys(profile.variants));
   const preview = $derived(previewOf(profile.id, lang));
@@ -50,8 +52,12 @@
         label={t("profiles.languages")}
       />
     {/if}
-    <Button size="small" onclick={onexport}><Icon name="export" size={14} />{t("profiles.export")}</Button>
-    <Button size="small" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</Button>
+    {#if onexport}
+      <Button size="small" onclick={onexport}><Icon name="export" size={14} />{t("profiles.export")}</Button>
+    {/if}
+    {#if onedit}
+      <Button size="small" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</Button>
+    {/if}
   {/snippet}
   <div class="pages">
     {#if preview?.files.length}

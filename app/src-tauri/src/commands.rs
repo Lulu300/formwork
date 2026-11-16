@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
-    ConvertRequest, Converted, DetectedLanguage, Error, FolderChange, FolderMode, Form,
+    ConvertRequest, Converted, DetectedLanguage, Error, FolderChange, FolderMode, Form, Format,
     ImportChoice, Language, OnConflict, OnExisting, Output, PdfEngine, ProfileStore, Warning,
     message,
 };
@@ -462,8 +462,9 @@ pub fn convert(
     Ok(converted)
 }
 
-/// Exports the PDF of a DOCX of the last conversion next to it, e.g. to retry a failed
-/// PDF (D18). Any other file is refused, like `open_path`.
+/// Exports the PDF of a DOCX of the last conversion, e.g. to retry a failed PDF (D18):
+/// next to it, or in `output_dir` under the same name, where the conversion of a Word
+/// input puts its outputs. Any other file is refused, like `open_path`.
 #[tauri::command(async)]
 pub fn export_pdf(
     ui: State<'_, UiLanguage>,
@@ -472,14 +473,24 @@ pub fn export_pdf(
     docx: PathBuf,
     engine: Option<PdfEngine>,
     on_existing: Option<OnExisting>,
+    output_dir: Option<PathBuf>,
 ) -> Result<Output<Converted>, CommandError> {
     ui.value(openable.check(&docx))?;
-    let exported = ui.converted(formwork_ops::export_pdf(
-        &store,
-        &docx,
-        engine,
-        on_existing.unwrap_or_default(),
-    ))?;
+    let on_existing = on_existing.unwrap_or_default();
+    let exported = ui.converted(match output_dir {
+        None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
+        Some(dir) => formwork_ops::convert(
+            &store,
+            &ConvertRequest {
+                input: docx,
+                output_dir: Some(dir),
+                to: vec![Format::Pdf],
+                pdf_engine: engine,
+                on_existing,
+                ..ConvertRequest::default()
+            },
+        ),
+    })?;
     openable.add(&exported.value);
     Ok(exported)
 }

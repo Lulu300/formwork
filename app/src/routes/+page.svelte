@@ -1,5 +1,5 @@
-<!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization slot
-     and the Convert, Profiles and Settings tabs; the screens below; the overlay slot, the
+<!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization
+     filter and the Convert, Profiles and Settings tabs; the screens below; the overlay slot, the
      confirmations and the messages above them. The three screens stay mounted, so
      switching tabs keeps what each one shows. On macOS the top bar is the title bar: the
      window buttons sit in it and it moves the window. -->
@@ -8,6 +8,7 @@
   import { onMount } from "svelte";
 
   import * as api from "$lib/api";
+  import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
   import { onMac, startAppearance } from "$lib/appearance.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -74,8 +75,7 @@
     <header class="top-bar" data-tauri-drag-region>
       <h1 class="brand"><Logo /></h1>
       <p class="tagline" data-tauri-drag-region>{t("app.tagline")}</p>
-      <!-- The organization selector comes here (WP-39). -->
-      <div class="organization" data-tauri-drag-region></div>
+      <div class="organization" data-tauri-drag-region><OrganizationMenu /></div>
       <div class="tabs" role="tablist">
         {#each TABS as id, index (id)}
           <button
@@ -107,7 +107,7 @@
         aria-labelledby="tab-convert"
         hidden={nav.tab !== "convert"}
       >
-        <ConvertScreen active={nav.tab === "convert"} onshow={() => nav.showTab("convert")} />
+        <ConvertScreen active={nav.tab === "convert"} />
       </div>
       <div
         class="panel"
@@ -128,8 +128,9 @@
         <SettingsScreen active={nav.tab === "settings"} />
       </div>
 
-      <!-- The overlay slot: a full view above the screens, e.g. the profile picker (WP-39). -->
-      {#if nav.overlay}
+      <!-- The overlay slot: a full view above the screen of its tab, e.g. the profile picker
+           of Settings. -->
+      {#if nav.overlay && nav.overlay.tab === nav.tab}
         <div class="overlay">
           <nav.overlay.component {...nav.overlay.props} />
         </div>
@@ -188,7 +189,10 @@
   }
 
   .organization {
+    display: flex;
     flex: 1;
+    align-items: center;
+    justify-content: flex-end;
     align-self: stretch;
   }
 

@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: api.Settings = {
   default_formats: ["docx"],
   on_existing: "fail",
   after_conversion: "show_result",
+  organization: null,
 };
 
 /** The settings in effect, and what loading them found. Change them with `changeSettings`. */

@@ -430,12 +430,22 @@ fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
         let pdf = app
             .invoke(
                 "export_pdf",
-                json!({ "docx": docx, "engine": "libreoffice", "on_existing": "replace" }),
+                json!({ "docx": docx, "engine": "libreoffice", "onExisting": "replace" }),
             )
             .expect("PDF");
         let path = app.home.work().join("Spec-V1.2.pdf");
         assert_eq!(pdf["value"]["pdf"], json!(path));
         assert!(fs::read(path).expect("PDF").starts_with(b"%PDF"));
+
+        // Where a Word input puts its outputs: another folder, the same name.
+        let folder = app.home.root().join("out");
+        let moved = app
+            .invoke(
+                "export_pdf",
+                json!({ "docx": docx, "engine": "libreoffice", "outputDir": folder }),
+            )
+            .expect("PDF in a folder");
+        assert_eq!(moved["value"]["pdf"], json!(folder.join("Spec-V1.2.pdf")));
     }
 }
 
