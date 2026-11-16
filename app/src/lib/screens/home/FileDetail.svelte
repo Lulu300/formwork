@@ -4,10 +4,9 @@
      and "Convert again". -->
 <script lang="ts">
   import * as api from "$lib/api";
-  import { openFile } from "$lib/convert";
-  import { reconvert } from "$lib/history.svelte";
+  import { reconvertFile } from "$lib/convert";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { defaultProfileId } from "$lib/pinned.svelte";
+  import { defaultProfileId, openFromHome } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { languageName } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
@@ -21,11 +20,9 @@
     item: api.FolderItem;
     /** The profile of the pinned folder; `null` for the default profile. */
     folderProfile: api.FolderProfile | null;
-    /** Runs after the file was converted again. */
-    onconverted: () => void;
   }
 
-  let { item, folderProfile, onconverted }: Props = $props();
+  let { item, folderProfile }: Props = $props();
 
   let summary = $state<api.DocumentSummary | null>(null);
 
@@ -76,11 +73,8 @@
   }
 
   async function again() {
-    if (!conversion) {
-      openFile(item.path, folderProfile ? { folderProfile: { id: folderProfile.id, lang: folderProfile.lang ?? undefined } } : undefined);
-      return;
-    }
-    if (await reconvert(conversion)) onconverted();
+    if (conversion) reconvertFile(conversion);
+    else await openFromHome(item.path);
   }
 </script>
 

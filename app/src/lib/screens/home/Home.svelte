@@ -10,11 +10,11 @@
   import { onMount, untrack } from "svelte";
 
   import * as api from "$lib/api";
-  import { INPUT_EXTENSIONS, fileName, inputFormat, openFile } from "$lib/convert";
+  import { INPUT_EXTENSIONS, fileName, inputFormat } from "$lib/convert";
   import { reloadHistory } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { pinned, profileOf, reloadPinned, reloadStates } from "$lib/pinned.svelte";
+  import { openFromHome, pinned, reloadPinned } from "$lib/pinned.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -22,7 +22,6 @@
   import { showToast } from "$lib/ui/toasts.svelte";
   import FolderColumn from "./FolderColumn.svelte";
   import FolderView from "./FolderView.svelte";
-  import { folderHolding } from "./home";
   import MissingDialog from "./MissingDialog.svelte";
   import PinDialog from "./PinDialog.svelte";
   import RecentList from "./RecentList.svelte";
@@ -31,11 +30,9 @@
   interface Props {
     /** The Convert tab is the one shown. */
     active: boolean;
-    /** Shows the Convert tab, e.g. when a file is dropped on another one. */
-    onshow: () => void;
   }
 
-  let { active, onshow }: Props = $props();
+  let { active }: Props = $props();
 
   let dragging = $state(false);
   let pinning = $state(false);
@@ -74,7 +71,7 @@
       }
       dragging = false;
       if (payload.type === "drop") {
-        onshow();
+        nav.showTab("convert");
         void dropped(payload.paths);
       }
     });
@@ -85,11 +82,9 @@
     };
   });
 
-  /** Opens a Markdown or Word file, with the profile of the pinned folder holding it. */
+  /** Opens a Markdown or Word file, with the profile and output of the pinned folder holding it. */
   function openInput(path: string) {
-    const holder = folderHolding(pinned.folders, path);
-    const profile = holder ? profileOf(holder) : null;
-    openFile(path, profile ? { folderProfile: { id: profile.id, lang: profile.lang ?? undefined } } : undefined);
+    void openFromHome(path);
   }
 
   async function dropped(paths: string[]) {
@@ -158,7 +153,7 @@
         {/key}
       {:else}
         <div class="recent">
-          <RecentList onopen={openRecent} onconverted={() => void reloadStates().catch(showFailure)} />
+          <RecentList onopen={openRecent} />
         </div>
       {/if}
     </div>

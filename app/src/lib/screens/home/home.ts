@@ -3,7 +3,7 @@
 // file and its profile, and the choices of the pin dialog.
 
 import type * as api from "$lib/api";
-import { type Format, fileName, inputFormat } from "$lib/convert";
+import { type Format, type OpenOptions, fileName, inputFormat } from "$lib/convert";
 import type { MessageKey } from "$lib/i18n";
 
 /** A UI string by key, with its values, so it follows the UI language. */
@@ -151,6 +151,19 @@ export function folderHolding(folders: api.PinnedFolder[], path: string): api.Pi
  */
 export function folderProfile(folder: api.PinnedFolder, installed: string[]): api.FolderProfile | null {
   return folder.profile && installed.includes(folder.profile.id) ? folder.profile : null;
+}
+
+/**
+ * How a file of the pinned folder `folder` opens (D19, D20): with the folder's profile while
+ * it is installed (`installed` holds the listed ids), and with the folder's output.
+ */
+export function openOptions(folder: api.PinnedFolder | undefined, installed: string[]): OpenOptions {
+  if (!folder) return {};
+  const profile = folderProfile(folder, installed);
+  return {
+    folderProfile: profile ? { id: profile.id, lang: profile.lang ?? undefined } : undefined,
+    folderOutput: folder.output,
+  };
 }
 
 /** The choices of the pin dialog (08-05) and of the folder dialog of Settings (06-06). */

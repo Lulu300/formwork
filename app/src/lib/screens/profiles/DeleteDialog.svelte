@@ -3,6 +3,7 @@
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import { profileDetails } from "$lib/profiles";
   import { profileUsers } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -22,7 +23,7 @@
   let folders = $state<string[]>([]);
 
   const languages = $derived(Object.keys(profile.variants).map((lang) => lang.toUpperCase()));
-  const details = $derived([profile.organization, profile.kind].filter(Boolean).join(" · "));
+  const details = $derived(profileDetails(profile));
 
   $effect(() => {
     void profileUsers.pinnedFolders(profile.id).then((names) => (folders = names));

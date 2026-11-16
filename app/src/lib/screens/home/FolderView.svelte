@@ -8,10 +8,10 @@
   import { onMount, untrack } from "svelte";
 
   import * as api from "$lib/api";
-  import { fileName, inputFormat, openFile } from "$lib/convert";
+  import { fileName, inputFormat } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import { findProfile } from "$lib/profiles.svelte";
-  import { defaultProfileId, folderName, profileOf, reloadStates } from "$lib/pinned.svelte";
+  import { defaultProfileId, folderName, openFromHome, profileOf } from "$lib/pinned.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -86,7 +86,7 @@
   }
 
   function convert(item: api.FolderItem) {
-    openFile(item.path, profile ? { folderProfile: { id: profile.id, lang: profile.lang ?? undefined } } : undefined);
+    void openFromHome(item.path);
   }
 
   function focus(path: string | undefined) {
@@ -132,9 +132,6 @@
     event.preventDefault();
   }
 
-  async function converted() {
-    await Promise.all([tree.refresh(), reloadStates()]);
-  }
 </script>
 
 <header class="head">
@@ -223,7 +220,7 @@
             {/if}
           </div>
           {#if item.path === selected}
-            <FileDetail {item} folderProfile={profile} onconverted={converted} />
+            <FileDetail {item} folderProfile={profile} />
           {/if}
         </li>
       {/each}

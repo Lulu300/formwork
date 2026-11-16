@@ -5,6 +5,7 @@ import {
   folderHolding,
   documentDate,
   folderProfile,
+  openOptions,
   formatList,
   openTargets,
   pinChoices,
@@ -16,6 +17,8 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
+import { folderOutputDir } from "$lib/convert";
+import { mostUsed } from "$lib/history.svelte";
 
 function conversion(input: string, change: Partial<api.Conversion> = {}): api.Conversion {
   return {
@@ -47,6 +50,16 @@ describe("recent files", () => {
     expect(shownRecents(recents, 3)).toHaveLength(3);
     expect(shownRecents(recents, 20)).toHaveLength(6);
     expect(shownRecents(recents, 0)).toEqual([]);
+  });
+});
+
+describe("most used profiles", () => {
+  it("come from the history counts, most used first", () => {
+    expect(mostUsed([{ profile: "corp", count: 3 }, { profile: "memo", count: 1 }])).toEqual([
+      { id: "corp", count: 3 },
+      { id: "memo", count: 1 },
+    ]);
+    expect(mostUsed([])).toEqual([]);
   });
 });
 
@@ -132,6 +145,29 @@ describe("pinned folders", () => {
     expect(folderProfile(notes, ["default", "memo"])).toEqual({ id: "memo", lang: null });
     expect(folderProfile(notes, ["default"])).toBeNull();
     expect(folderProfile(deep, ["default", "memo"])).toBeNull();
+  });
+
+  it("open their files with their profile and output (D19, D20)", () => {
+    const installed = ["default", "memo"];
+    expect(openOptions(notes, installed)).toEqual({
+      folderProfile: { id: "memo", lang: undefined },
+      folderOutput: { kind: "beside" },
+    });
+    expect(openOptions(deep, installed)).toEqual({ folderProfile: undefined, folderOutput: { kind: "general" } });
+    expect(openOptions({ ...notes, profile: { id: "memo", lang: "en" } }, installed).folderProfile).toEqual({
+      id: "memo",
+      lang: "en",
+    });
+    expect(openOptions(undefined, installed)).toEqual({});
+  });
+
+  it("send the outputs next to the original, to the general folder or to their own", () => {
+    expect(folderOutputDir({ kind: "beside" }, "/out")).toBeNull();
+    expect(folderOutputDir({ kind: "general" }, "/out")).toBe("/out");
+    expect(folderOutputDir({ kind: "general" }, null)).toBeNull();
+    expect(folderOutputDir({ kind: "folder", path: "/docs/pdf" }, "/out")).toBe("/docs/pdf");
+    // A file from no pinned folder follows the settings.
+    expect(folderOutputDir(undefined, "/out")).toBe("/out");
   });
 
   it("are added at the end, or replaced in place", () => {

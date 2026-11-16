@@ -4,7 +4,8 @@
 <script lang="ts">
   import * as api from "$lib/api";
   import { fileName, inputFormat } from "$lib/convert";
-  import { history, reconvert } from "$lib/history.svelte";
+  import { reconvertFile } from "$lib/convert";
+  import { history } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
@@ -19,11 +20,9 @@
   interface Props {
     /** Opens a recent file, or asks what to do when it is missing. */
     onopen: (conversion: api.Conversion) => void;
-    /** Runs after a conversion made from the list. */
-    onconverted: () => void;
   }
 
-  let { onopen, onconverted }: Props = $props();
+  let { onopen }: Props = $props();
 
   const id = $props.id();
   /** The UI language; read where a `t` call makes the line follow its changes. */
@@ -52,7 +51,7 @@
   }
 
   async function again(conversion: api.Conversion) {
-    if (await reconvert(conversion)) onconverted();
+    reconvertFile(conversion);
   }
 
   async function count(value: string) {

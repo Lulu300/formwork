@@ -1,8 +1,7 @@
-<!-- The message (toast) shown, at the bottom right, with its optional action and ✕.
+<!-- The message (toast) shown, at the bottom right, with its optional actions and ✕.
      Screen readers hear each new message. Lives once in the shell. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import Button from "./Button.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import { dismissToast, toasts } from "./toasts.svelte";
@@ -15,21 +14,22 @@
     {#key toast.id}
       <div class="toast" class:error={toast.tone === "error"}>
         <span class="icon"><Icon name={toast.tone === "error" ? "warn" : "done"} size={15} /></span>
-        <p>{toast.message}</p>
-        {#if toast.action}
-          {@const action = toast.action}
-          <Button
-            size="small"
+        <div class="text">
+          <p>{toast.message}</p>
+          {#if toast.detail}<p class="detail">{toast.detail}</p>{/if}
+        </div>
+        {#each toast.actions ?? [] as action (action.label)}
+          <button
+            type="button"
+            class="action"
             onclick={() => {
-              // Taken first: `action` follows the toast shown, which dismissing empties.
-              const { run } = action;
               dismissToast();
-              run();
+              action.run();
             }}
           >
             {action.label}
-          </Button>
-        {/if}
+          </button>
+        {/each}
         <IconButton icon="close" size="small" label={t("dialog.close")} onclick={dismissToast} />
       </div>
     {/key}
@@ -78,12 +78,36 @@
     color: var(--warn);
   }
 
-  p {
+  .text {
     flex: 1;
     min-width: 0;
+  }
+
+  p {
     margin: 0;
     color: var(--head);
     font-size: 13px;
     overflow-wrap: anywhere;
+  }
+
+  .detail {
+    margin-top: 1px;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  .action {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--line-in);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    cursor: pointer;
   }
 </style>

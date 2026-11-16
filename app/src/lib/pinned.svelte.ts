@@ -7,7 +7,8 @@ import { fileName } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { profileList, profileUsers } from "./profiles.svelte";
 import { appSettings } from "./settings.svelte";
-import { folderProfile, withPinned } from "./screens/home/home";
+import { openFile } from "./convert";
+import { folderHolding, folderProfile, openOptions, withPinned } from "./screens/home/home";
 import { showFailure } from "./screens/settings/save.svelte";
 import { showToast } from "./ui/toasts.svelte";
 
@@ -49,15 +50,18 @@ export async function unpinFolder(path: string): Promise<void> {
   await save(before.filter((folder) => folder.path !== path));
   showToast({
     message: t("home.unpinned", { name: folderName(path) }),
-    action: {
-      label: t("home.undo"),
-      run: () => void save(before).catch(showFailure),
-    },
+    actions: [{ label: t("home.undo"), run: () => void save(before).catch(showFailure) }],
   });
 }
 
 /** The profile a file takes when nothing else names one: the Settings default, else the built-in `default`. */
 export const defaultProfileId = () => appSettings.settings.default_profile ?? "default";
+
+/** Opens a file from the home page, with the profile and output of the pinned folder holding it. */
+export function openFromHome(path: string): Promise<void> {
+  const holder = folderHolding(pinned.folders, path);
+  return openFile(path, openOptions(holder, profileList.profiles.map((profile) => profile.id)));
+}
 
 /** The profile a pinned folder gives its files; `null` for the default profile. */
 export function profileOf(folder: api.PinnedFolder): api.FolderProfile | null {

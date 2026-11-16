@@ -1,29 +1,42 @@
 import { describe, expect, it } from "vitest";
 
-import type { Converted, FormField } from "./api";
+import type { Converted, FormField, Output } from "./api";
 import {
-  DEFAULT_OUTPUTS,
+  conversionSteps,
+  existingAnswer,
+  existingByKind,
+  filledCount,
   folderOf,
+  formValues,
   inputFormat,
   missingFields,
   newestOnly,
+  outcomeOf,
   outputFormat,
   outputFormats,
   outputTarget,
+  outputsFrom,
+  pdfFailure,
   prefill,
-  preselectProfile,
   resultFiles,
+  switchValues,
   toggleOutput,
+  withPdf,
 } from "./convert";
 
+const DOCUMENT_ONLY = outputsFrom(["docx"]);
+
 describe("output check boxes", () => {
-  it("start with the document only", () => {
-    expect(outputFormats("md", DEFAULT_OUTPUTS)).toEqual(["docx"]);
-    expect(outputFormats("docx", DEFAULT_OUTPUTS)).toEqual(["md"]);
+  it("start with the Settings formats, the document standing for either format", () => {
+    expect(outputFormats("md", DOCUMENT_ONLY)).toEqual(["docx"]);
+    expect(outputFormats("docx", DOCUMENT_ONLY)).toEqual(["md"]);
+    expect(outputsFrom(["docx", "pdf"])).toEqual({ document: true, pdf: true });
+    expect(outputsFrom(["pdf"])).toEqual({ document: false, pdf: true });
+    expect(outputsFrom([])).toEqual(DOCUMENT_ONLY);
   });
 
   it("list the document first, then the PDF", () => {
-    const both = toggleOutput(DEFAULT_OUTPUTS, "pdf", true);
+    const both = toggleOutput(DOCUMENT_ONLY, "pdf", true);
     expect(outputFormats("md", both)).toEqual(["docx", "pdf"]);
     expect(outputFormats("docx", both)).toEqual(["md", "pdf"]);
     const pdf = toggleOutput(both, "document", false);
@@ -31,24 +44,9 @@ describe("output check boxes", () => {
   });
 
   it("keep at least one box checked", () => {
-    expect(toggleOutput(DEFAULT_OUTPUTS, "document", false)).toEqual(DEFAULT_OUTPUTS);
+    expect(toggleOutput(DOCUMENT_ONLY, "document", false)).toEqual(DOCUMENT_ONLY);
     const pdf = { document: false, pdf: true };
     expect(toggleOutput(pdf, "pdf", false)).toEqual(pdf);
-  });
-});
-
-describe("profile preselection", () => {
-  const installed = ["corp", "default", "memo"];
-
-  it("lets the conversion take the profile the document names, installed or not", () => {
-    expect(preselectProfile("corp", "memo", installed)).toBe("");
-    expect(preselectProfile("gone", "memo", installed)).toBe("");
-  });
-
-  it("falls back to the Settings default, then to default", () => {
-    expect(preselectProfile(null, "memo", installed)).toBe("memo");
-    expect(preselectProfile(null, null, installed)).toBe("default");
-    expect(preselectProfile(null, "gone", installed)).toBe("default");
   });
 });
 
@@ -61,8 +59,9 @@ describe("output folder", () => {
     expect(outputTarget(null, "/out")).toEqual({ output_dir: "/out" });
   });
 
-  it("keeps a path picked with the save dialog", () => {
-    expect(outputTarget("/docs/x.docx", "/out")).toEqual({ output: "/docs/x.docx" });
+  it("prefers the folder chosen for this file", () => {
+    expect(outputTarget("/mine", "/out")).toEqual({ output_dir: "/mine" });
+    expect(outputTarget("/mine", null)).toEqual({ output_dir: "/mine" });
   });
 });
 
@@ -157,5 +156,107 @@ describe("required fields", () => {
       title: "Typed",
       version: "1.2",
     });
+  });
+});
+
+describe("variant switch", () => {
+  const french = [field("titre", { value: "Rapport" }), field("auteur")];
+  const english = [field("title", { value: "Report" }), field("titre", { value: "Rapport" })];
+
+  it("keeps what the user typed, also for fields the other variant lacks", () => {
+    let values = switchValues(french, {});
+    expect(values).toEqual({ titre: "Rapport", auteur: "" });
+    values = { ...values, titre: "Typed", auteur: "Lulu" };
+
+    values = switchValues(english, values);
+    expect(values).toEqual({ titre: "Typed", auteur: "Lulu", title: "Report" });
+    // The conversion sends the fields of the variant shown only.
+    expect(formValues(english, values)).toEqual({ title: "Report", titre: "Typed" });
+
+    values = switchValues(french, values);
+    expect(formValues(french, values)).toEqual({ titre: "Typed", auteur: "Lulu" });
+  });
+
+  it("counts the fields filled, a profile default included", () => {
+    const fields = [field("title"), field("access", { default: "Internal" }), field("client")];
+    expect(filledCount(fields, { title: "Spec", client: " " })).toBe(2);
+  });
+});
+
+describe("existing outputs", () => {
+  const docx = { path: "/out/a.docx", modified: 1 };
+  const pdf = { path: "/out/a.PDF", modified: null };
+
+  it("are asked about as the document and the PDF", () => {
+    expect(existingByKind([docx, pdf])).toEqual({ document: docx, pdf });
+    expect(existingByKind([pdf])).toEqual({ document: undefined, pdf });
+  });
+
+  it("run as one conversion when both get the same choice", () => {
+    expect(conversionSteps(["docx", "pdf"], { document: "keep_both", pdf: "keep_both" })).toEqual([
+      { to: ["docx", "pdf"], on_existing: "keep_both" },
+    ]);
+    expect(conversionSteps(["docx", "pdf"], { pdf: "replace" })).toEqual([
+      { to: ["docx", "pdf"], on_existing: "replace" },
+    ]);
+    expect(conversionSteps(["docx"], { document: "replace", pdf: "keep_both" })).toEqual([
+      { to: ["docx"], on_existing: "replace" },
+    ]);
+  });
+
+  it("save as the rule the choice shown when Don't ask again was ticked", () => {
+    const both = { document: docx, pdf };
+    const state = (rememberedOn: "document" | "pdf" | null, samePdf = false) => ({
+      choices: { document: "replace" as const, pdf: "keep_both" as const },
+      samePdf,
+      rememberedOn,
+    });
+    expect(existingAnswer(both, state("pdf"))).toEqual({ document: "replace", pdf: "keep_both", remember: "keep_both" });
+    expect(existingAnswer(both, state("document"))).toMatchObject({ remember: "replace" });
+    expect(existingAnswer(both, state(null))).toMatchObject({ remember: undefined });
+    // "Do the same for the PDF" gives the PDF the document's choice.
+    expect(existingAnswer(both, state("document", true))).toEqual({ document: "replace", pdf: "replace", remember: "replace" });
+    // Only the PDF exists: its step is the only one.
+    expect(existingAnswer({ pdf }, state("pdf", true))).toEqual({ document: undefined, pdf: "keep_both", remember: "keep_both" });
+  });
+
+  it("run the document, then the PDF alone, when the choices differ", () => {
+    expect(conversionSteps(["md", "pdf"], { document: "replace", pdf: "keep_both" })).toEqual([
+      { to: ["md"], on_existing: "replace" },
+      { to: ["pdf"], on_existing: "keep_both" },
+    ]);
+  });
+});
+
+describe("result states", () => {
+  const written = (extra: Partial<Converted> = {}): Output<Converted> => ({
+    value: { output: "/out/a.docx", images: [], review: null, profile: "corp", lang: "fr", input_updated: true, ...extra },
+    warnings: [{ id: "IMG-01", message: "missing", location: null }],
+  });
+  const failure = { key: "unsupported.typst", message: "Typst comes later", detail: "typst" };
+
+  it("are done, or partial when the PDF failed after the document", () => {
+    expect(outcomeOf("/in/a.md", written()).status).toBe("done");
+    const partial = outcomeOf("/in/a.md", written({ pdf_error: failure }));
+    expect(partial.status).toBe("partial");
+  });
+
+  it("become done once the PDF is made again, with the warnings of both", () => {
+    const pdf: Output<Converted> = {
+      value: { ...written().value, output: "/out/a.pdf", pdf: "/out/a.pdf", pdf_engine: "libreoffice" },
+      warnings: [{ id: "PDF-01", message: "slow", location: null }],
+    };
+    const retried = withPdf(written({ pdf_error: failure }), pdf);
+    expect(retried.value).toMatchObject({ output: "/out/a.docx", pdf: "/out/a.pdf", pdf_engine: "libreoffice" });
+    expect(retried.value.pdf_error).toBeUndefined();
+    expect(retried.warnings.map((w) => w.id)).toEqual(["IMG-01", "PDF-01"]);
+    expect(outcomeOf("/in/a.md", retried).status).toBe("done");
+  });
+
+  it("stay partial with the new error when the PDF fails again", () => {
+    const again = withPdf(written(), pdfFailure({ message: "Word is busy", kind: "other", subject: null }));
+    expect(again.value.pdf_error).toEqual({ key: "", message: "Word is busy", detail: "Word is busy" });
+    expect(again.value.pdf).toBeUndefined();
+    expect(outcomeOf("/in/a.md", again).status).toBe("partial");
   });
 });

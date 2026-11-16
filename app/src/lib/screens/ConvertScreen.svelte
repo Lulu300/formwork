@@ -1,119 +1,200 @@
-<!-- The Convert screen (SPEC §14): the home page until a file is open, then file →
-     profile → fields → outputs → convert. -->
+<!-- The Convert tab (SPEC §14): before a file, the home page; then the profile picker
+     (D19); then the work screen (03-01 to 03-03, D22): 01 File and 02 Profile, 03 Document
+     fields, 04 Output with Convert and the result, and the way back to the home page. -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { open, save } from "@tauri-apps/plugin-dialog";
-  import { onMount } from "svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { onMount, untrack } from "svelte";
 
   import * as api from "$lib/api";
+  import ExistingDialog from "$lib/components/ExistingDialog.svelte";
   import FieldsSection from "$lib/components/FieldsSection.svelte";
   import FileSection from "$lib/components/FileSection.svelte";
   import OutputSection from "$lib/components/OutputSection.svelte";
+  import PdfFailedDialog from "$lib/components/PdfFailedDialog.svelte";
   import ProfileSection from "$lib/components/ProfileSection.svelte";
   import ResultSection from "$lib/components/ResultSection.svelte";
   import {
-    DEFAULT_OUTPUTS,
-    type DocumentFormat,
+    type ExistingAnswer,
     INPUT_EXTENSIONS,
+    type Outcome,
     type Outputs,
-    extensions,
+    conversionSteps,
+    existingByKind,
+    fileName,
     folderOf,
+    folderOutputDir,
+    formValues,
     inputFormat,
     missingFields,
     newestOnly,
-    onOpenFile,
-    type OpenOptions,
+    outcomeOf,
     outputFormat,
     outputFormats,
     outputTarget,
-    prefill,
-    preselectProfile,
+    outputsFrom,
+    pdfFailure,
+    resultFiles,
+    switchValues,
     toggleOutput,
+    withPdf,
   } from "$lib/convert";
-  import { writeOrAsk } from "$lib/dialogs";
-  import type { MessageKey } from "$lib/i18n";
-  import { t } from "$lib/i18n/current.svelte";
+  import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { importProfileFile, profileList } from "$lib/profiles.svelte";
+  import { fileStem } from "$lib/profiles";
+  import { findProfile, profileList } from "$lib/profiles.svelte";
   import Home from "$lib/screens/home/Home.svelte";
-  import { appSettings } from "$lib/settings.svelte";
+  import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
+  import { preselect } from "$lib/screens/picker/picker";
+  import PreviewWindow from "$lib/screens/profiles/PreviewWindow.svelte";
+  import { appSettings, changeSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
+  import { showToast } from "$lib/ui/toasts.svelte";
+  import {
+    changeProfile,
+    closeFile,
+    closePicker,
+    openFile,
+    pickerHooks,
+    revealLabel,
+    useProfile,
+    useVariant,
+    work,
+  } from "$lib/work.svelte";
 
   interface Props {
     /** The screen is the one shown. */
     active: boolean;
-    /** Shows this screen, e.g. when a file is dropped on another one. */
-    onshow: () => void;
   }
 
-  let { active, onshow }: Props = $props();
+  let { active }: Props = $props();
 
-  let input = $state<string | null>(null);
-  let format = $state<DocumentFormat | null>(null);
-  /** The chosen profile id; empty to let the conversion take the document's. */
-  let profile = $state("");
-  /** The profile the document names, installed or not. */
-  let named = $state<string | null>(null);
-  /** A note under the profile, kept as a message so that it follows the UI language. */
-  let profileNote = $state<{ key: MessageKey; params: Record<string, string> } | null>(null);
+  const settings = $derived(appSettings.settings);
+  const session = $derived(work.session);
+  const input = $derived(session?.file.path ?? null);
+  const format = $derived(input ? inputFormat(input) : null);
+  const family = $derived(session ? findProfile(session.profile.id) : undefined);
+
   let form = $state<api.Form | null>(null);
   let values = $state<Record<string, string>>({});
-  let allowMissing = $state(false);
   let writeBack = $state(true);
-  let outputs = $state<Outputs>({ ...DEFAULT_OUTPUTS });
-  /** The output picked with the save dialog. */
-  let picked = $state<string | null>(null);
+  let outputs = $state<Outputs>({ document: true, pdf: false });
+  /** The folder chosen with "Modify…" for this file; `null` for the Settings one. */
+  let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
   let planned = $state<string[]>([]);
-  let dragging = $state(false);
   /** A conversion runs: the file cannot change until it ends. */
   let busy = $state(false);
   /** The running conversion exports a PDF. */
   let exporting = $state(false);
-  let error = $state<string | null>(null);
-  /** The last conversion, with the file it converted. */
-  let result = $state<{ input: string; output: api.Output<api.Converted> } | null>(null);
+  let retrying = $state(false);
+  let loadError = $state<string | null>(null);
+  let outcome = $state<Outcome | null>(null);
+  /** The partial-result window is open. */
+  let failureShown = $state(false);
+  /** The existing-file window, while it asks. */
+  let asking = $state<{
+    existing: ReturnType<typeof existingByKind>;
+    kept: { document?: string; pdf?: string };
+    resolve: (answer: ExistingAnswer | null) => void;
+  } | null>(null);
+  let zooming = $state(false);
   let feedback = $state<HTMLElement>();
-  /** Drops the answers about a file or profile that is no longer the chosen one. */
+  /** How the last conversion asked for its PDF: for "Retry the PDF". */
+  let lastPdf: { onExisting: api.OnExisting; outputDir?: string } | null = null;
+  /** Drops the forms of a profile or file that is no longer the chosen one. */
   const loads = newestOnly();
+  let shownSession = 0;
+  /** The last session whose "Convert again" ran. */
+  let rerunDone = 0;
 
-  const folder = $derived(appSettings.settings.output_folder);
+  /** The folder the outputs go to unless one is chosen here: the pinned folder's, else the Settings one. */
+  const baseFolder = $derived(folderOutputDir(session?.file.folderOutput, settings.output_folder));
+  const folder = $derived(chosenFolder ?? baseFolder ?? (input ? folderOf(input) : ""));
   const missing = $derived(form ? missingFields(form.fields, values) : []);
-  const canConvert = $derived(input !== null && !busy && (missing.length === 0 || allowMissing));
-  const notes = $derived(
-    profileNote ? [...profileList.notes, t(profileNote.key, profileNote.params)] : profileList.notes,
+  const labels = $derived(
+    Object.fromEntries(
+      (form?.fields ?? []).map((field) => [
+        field.key,
+        family?.variants[session?.profile.lang ?? ""]?.fields[field.key]?.label || fieldLabel(field.key),
+      ]),
+    ),
+  );
+  /** The profile the picker shows first (D19): the file's, the folder's, else the default one. */
+  const preselected = $derived.by(() => {
+    const file = work.picking;
+    if (!file) return null;
+    const stated = file.detected && file.detected.source !== "guess" ? file.detected.lang : undefined;
+    return preselect({
+      named: file.named,
+      namedLang: stated,
+      folder: file.folderProfile,
+      defaultProfile: settings.default_profile,
+      available: profileList.profiles.map((profile) => profile.id),
+    });
+  });
+  /** The profile the file names when it is not installed: the conversion uses another one. */
+  const profileNotes = $derived(
+    session?.file.named && !findProfile(session.file.named)
+      ? [t("work.namedMissing", { id: session.file.named })]
+      : [],
   );
 
-  /** What the Convert button runs, without the output and `force`. */
+  /** What Convert runs, without `allow_missing`. */
   const request = $derived<api.ConvertRequest | null>(
-    input && format
+    session && input && format
       ? {
           input,
           to: outputFormats(format, outputs),
-          pdf_engine: appSettings.settings.pdf_engine ?? undefined,
-          profile: profile || undefined,
-          values: format === "md" ? { ...values } : undefined,
-          allow_missing: allowMissing,
+          pdf_engine: settings.pdf_engine ?? undefined,
+          profile: session.profile.id,
+          lang: session.profile.lang,
+          values: format === "md" && form ? formValues(form.fields, values) : undefined,
           write_back: format === "md" && writeBack,
+          on_existing: settings.on_existing,
+          ...outputTarget(chosenFolder, baseFolder),
         }
       : null,
   );
+
+  // A new file starts afresh; a new profile or variant reloads the form and keeps the values.
+  $effect(() => {
+    const current = work.session;
+    if (!current) return;
+    untrack(() => {
+      if (current.id !== shownSession) {
+        shownSession = current.id;
+        values = {};
+        form = null;
+        writeBack = true;
+        outputs = outputsFrom(current.rerun?.formats ?? settings.default_formats);
+        chosenFolder = current.rerun ? folderOf(current.rerun.output) : null;
+        outcome = null;
+        failureShown = false;
+      }
+      void loadForm(current.file.path, current.profile.id, current.profile.lang).then(() => {
+        // "Convert again" from the home page converts at once, unless a field is missing.
+        if (current.rerun && current.id === shownSession && current.id !== rerunDone) {
+          rerunDone = current.id;
+          if (missing.length === 0 && !loadError) void convert();
+        }
+      });
+    });
+  });
 
   // The exact files the conversion will write, from the same rules as the conversion;
   // unknown while the input cannot be read. A stale answer is ignored.
   $effect(() => {
     const current = request;
-    const chosen = picked;
-    const into = folder;
     if (!current) {
       planned = [];
       return;
     }
     let stale = false;
-    api.outputPaths({ ...current, ...outputTarget(chosen, into) }).then(
+    api.outputPaths(current).then(
       (paths) => {
         if (!stale) planned = paths;
       },
@@ -126,106 +207,37 @@
     };
   });
 
-  // Bring a new result or error into view: they appear below the Convert button.
-  $effect(() => {
-    if (result || error) feedback?.scrollIntoView({ block: "nearest" });
-  });
-
-  // The home page and the other screens open files through `openFile`.
-  onMount(() =>
-    onOpenFile((path, options) => {
-      onshow();
-      void choose(path, options);
-    }),
-  );
-
   onMount(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      // The home page takes the drops while no file is open.
-      if (input === null) return;
-      if (payload.type === "enter" || payload.type === "over") {
-        dragging = true;
-        return;
-      }
-      dragging = false;
-      // The file cannot change while a conversion runs; the Profiles tab takes its own drops.
-      if (payload.type === "drop" && !busy && nav.tab !== "profiles") {
-        onshow();
-        if (payload.paths.length === 1) choose(payload.paths[0]);
-        else error = t("file.oneAtATime");
-      }
+      // The file cannot change while a conversion runs; the Profiles tab and the home page
+      // take their own drops.
+      if (payload.type !== "drop" || busy || nav.tab === "profiles" || work.stage === "home") return;
+      if (payload.paths.length === 1) void openFile(payload.paths[0]);
+      else showToast({ tone: "error", message: t("file.oneAtATime") });
     });
     return () => unlisten.then((stop) => stop());
   });
 
   /** The text shown for a failed command. */
-  function describe(failure: api.CommandError): string {
-    return t("error.prefix", { message: failure.message });
+  function describe(failure: unknown): string {
+    return t("error.prefix", { message: api.commandError(failure).message });
   }
 
-  /**
-   * Runs a command, showing its error instead of throwing. When `fresh` turns false meanwhile,
-   * the answer is stale: its error is not shown.
-   */
-  async function attempt<T>(
-    run: () => Promise<T>,
-    fresh: () => boolean = () => true,
-  ): Promise<T | undefined> {
-    try {
-      return await run();
-    } catch (e) {
-      if (fresh()) error = describe(api.commandError(e));
-      return undefined;
-    }
-  }
-
-  /** Loads the form of the Markdown input for the chosen profile, unless `fresh` turns false. */
-  async function loadForm(fresh: () => boolean) {
-    if (!input) return;
-    const loaded = await attempt(() => api.form(input!, profile || undefined), fresh);
-    if (!fresh()) return;
-    form = loaded ?? null;
-    if (loaded) values = prefill(loaded.fields, values);
-  }
-
-  async function choose(path: string, options?: OpenOptions) {
-    if (busy) return;
-    error = null;
-    const fresh = loads.start();
-    const kind = inputFormat(path);
-    if (!kind) {
-      // The engine refuses the file and says why, in the UI language.
-      await attempt(() => api.outputPaths({ input: path }), fresh);
+  async function loadForm(path: string, id: string, lang: string) {
+    loadError = null;
+    if (inputFormat(path) !== "md") {
+      form = null;
       return;
     }
-    input = path;
-    format = kind;
-    picked = null;
-    planned = [];
-    result = null;
-    form = null;
-    values = {};
-    profileNote = null;
-    named = null;
-    const document = (await attempt(() => api.documentProfile(path), fresh)) ?? null;
-    if (!fresh()) return;
-    named = document;
-    const installed = profileList.profiles.map((p) => p.id);
-    const fallback = options?.folderProfile?.id ?? appSettings.settings.default_profile;
-    profile = preselectProfile(document, fallback, installed);
-    if (kind === "md") await loadForm(fresh);
-  }
-
-  /** Closes the file and goes back to the home page. */
-  function closeFile() {
-    if (busy) return;
-    loads.start();
-    input = null;
-    format = null;
-    form = null;
-    result = null;
-    error = null;
-    picked = null;
+    const fresh = loads.start();
+    try {
+      const loaded = await api.form(path, id, lang);
+      if (!fresh()) return;
+      form = loaded;
+      values = switchValues(loaded.fields, values);
+    } catch (e) {
+      if (fresh()) loadError = describe(e);
+    }
   }
 
   async function pickFile() {
@@ -234,139 +246,290 @@
       directory: false,
       filters: [{ name: t("file.filter"), extensions: INPUT_EXTENSIONS }],
     });
-    if (path) await choose(path);
+    if (path) await openFile(path);
   }
 
-  async function selectProfile(id: string) {
-    error = null;
-    profile = id;
-    profileNote = null;
-    result = null;
-    if (format === "md") await loadForm(loads.start());
-  }
-
-  async function importProfile() {
-    error = null;
-    const [imported] = (await attempt(importProfileFile)) ?? [];
-    if (!imported) return;
-    if (input) await selectProfile(imported.id);
-    profileNote = { key: "profile.imported", params: { name: imported.name } };
+  async function pickFolder() {
+    const picked = await open({ directory: true, multiple: false, defaultPath: folder || undefined });
+    if (picked) chosenFolder = picked;
   }
 
   function toggle(box: keyof Outputs, checked: boolean) {
     outputs = toggleOutput(outputs, box, checked);
-    // A picked name has the extension of the old main output.
-    picked = null;
   }
 
-  async function pickOutput() {
-    if (!input || !format) return;
-    const main = outputs.document ? outputFormat(format) : "pdf";
-    const filter = { docx: "output.docx", md: "output.md", pdf: "output.pdf" } as const;
-    const path = await save({
-      defaultPath: picked ?? planned[0] ?? folder ?? folderOf(input),
-      filters: [{ name: t(filter[main]), extensions: extensions(main) }],
-    });
-    if (path) picked = path;
-  }
-
-  async function convert() {
-    if (!request) return;
+  async function convert(allowMissing = false) {
+    if (!request || busy) return;
     // Taken once: what changes on the screen meanwhile does not apply to this conversion.
-    const asked: api.ConvertRequest = { ...request, ...outputTarget(picked, folder) };
-    error = null;
-    result = null;
+    const asked: api.ConvertRequest = { ...request, allow_missing: allowMissing };
+    outcome = null;
     busy = true;
     exporting = asked.to?.includes("pdf") ?? false;
     try {
-      const output = await convertOrAsk(asked);
-      if (output) result = { input: asked.input, output };
+      const result = await convertAsking(asked);
+      if (result) {
+        outcome = outcomeOf(asked.input, result);
+        afterConversion(outcome);
+      }
     } catch (e) {
-      error = describe(api.commandError(e));
+      outcome = { status: "failed", message: describe(e) };
     } finally {
       busy = false;
     }
   }
 
   /**
-   * Converts `asked`. An existing output is replaced only after the user confirms, with the
-   * same request and `force`; `null` when the user declines.
+   * Converts `asked`. With the "Ask" rule, existing outputs are asked about first (08-01),
+   * and different choices for the document and the PDF run as two steps. `null` when the
+   * user cancels.
    */
-  async function convertOrAsk(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
-    const written = await writeOrAsk((force) => api.convert(force ? { ...asked, force } : asked));
-    return written?.value ?? null;
+  async function convertAsking(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
+    const policy = asked.on_existing ?? "fail";
+    lastPdf = { onExisting: policy, outputDir: asked.output_dir };
+    if (policy !== "fail") return api.convert(asked);
+    const existing = await api.existingOutputs(asked);
+    if (existing.length === 0) return api.convert(asked);
+    const answer = await askExisting(asked, existingByKind(existing));
+    if (!answer) return null;
+    if (answer.remember) await changeSettings({ on_existing: answer.remember });
+    const [first, pdfStep] = conversionSteps(asked.to ?? [], answer);
+    lastPdf.onExisting = (pdfStep ?? first).on_existing;
+    const document = await api.convert({ ...asked, to: first.to, on_existing: first.on_existing });
+    if (!pdfStep) return document;
+    return exportPdfOf(document, asked.input, pdfStep.on_existing);
+  }
+
+  /**
+   * The PDF of a document just written, made apart: with its result, or with its failure.
+   * The engine is the one of the settings now, e.g. LibreOffice chosen after Word failed.
+   */
+  async function exportPdfOf(
+    document: api.Output<api.Converted>,
+    from: string,
+    onExisting: api.OnExisting,
+  ): Promise<api.Output<api.Converted>> {
+    // A Markdown input gives the DOCX the PDF comes from; a Word input is that DOCX.
+    const markdown = inputFormat(from) === "md";
+    const source = markdown ? document.value.output : from;
+    const outputDir = markdown ? undefined : (lastPdf?.outputDir ?? folderOf(document.value.output));
+    try {
+      return withPdf(document, await api.exportPdf(source, settings.pdf_engine ?? undefined, onExisting, outputDir));
+    } catch (e) {
+      return withPdf(document, pdfFailure(api.commandError(e)));
+    }
+  }
+
+  /** Shows the existing-file window and resolves with the answer, `null` when cancelled. */
+  async function askExisting(
+    asked: api.ConvertRequest,
+    existing: ReturnType<typeof existingByKind>,
+  ): Promise<ExistingAnswer | null> {
+    const names = await api.outputPaths({ ...asked, on_existing: "keep_both" }).catch(() => []);
+    const kept = {
+      document: existing.document && names[0] ? fileName(names[0]) : undefined,
+      pdf: existing.pdf && names.length > 0 ? fileName(names[names.length - 1]) : undefined,
+    };
+    return new Promise((resolve) => {
+      asking = { existing, kept, resolve };
+    });
+  }
+
+  /** Runs the Settings action once a conversion is done (D18 for a partial result). */
+  function afterConversion(done: Outcome) {
+    if (done.status === "partial") {
+      failureShown = true;
+      return;
+    }
+    if (done.status !== "done") return;
+    const main = done.result.value.output;
+    const action = settings.after_conversion;
+    if (action === "open_file") void attempt(() => api.openPath(main));
+    if (action === "open_folder") void attempt(() => api.revealPath(main));
+    const seen = active && work.stage === "work" && action === "show_result";
+    if (seen) feedback?.scrollIntoView({ block: "nearest" });
+    else toastDone(done.input, done.result.value);
+  }
+
+  /** The message of a conversion done, with Open and Show in folder (08-03). */
+  function toastDone(from: string, converted: api.Converted) {
+    const formats = resultFiles(converted)
+      .filter((file) => file.kind === "document" || file.kind === "pdf")
+      .map((file) => (file.kind === "pdf" ? "PDF" : t(format === "md" ? "work.word" : "work.markdown")));
+    const main = converted.output;
+    showToast({
+      message: t("work.converted", { name: fileStem(from) }),
+      detail: `${formats.join(" · ")} · ${fileName(folderOf(main))}`,
+      actions: [
+        { label: t("convert.open"), run: () => void attempt(() => api.openPath(main)) },
+        { label: revealLabel(), run: () => void attempt(() => api.revealPath(main)) },
+      ],
+    });
+  }
+
+  async function retryPdf() {
+    const shown = outcome;
+    if (shown?.status !== "partial" || retrying) return;
+    retrying = true;
+    try {
+      const result = await exportPdfOf(shown.result, shown.input, lastPdf?.onExisting ?? "fail");
+      outcome = outcomeOf(shown.input, result, shown.at);
+      if (outcome.status === "done") {
+        failureShown = false;
+        toastDone(shown.input, result.value);
+      }
+    } finally {
+      retrying = false;
+    }
+  }
+
+  /** Runs a command, showing its failure as a message. */
+  async function attempt(run: () => Promise<unknown>) {
+    try {
+      await run();
+    } catch (e) {
+      showToast({ tone: "error", message: describe(e) });
+    }
   }
 </script>
 
-{#if input === null}
-  <Home {active} {onshow} />
+{#if work.stage === "home"}
+  <Home {active} />
 {:else}
-<div class="screen convert" class:empty={!format}>
-  <div class="main">
-    <div class="back">
-      <Button size="small" disabled={busy} onclick={closeFile}>
-        <Icon name="chevron-left" size={14} />
-        {t("home.home")}
-      </Button>
-    </div>
-    <FileSection path={input} dragging={dragging && active && !busy} disabled={busy} onchoose={pickFile} />
+<div class="screen convert" class:picking={work.stage === "picker"}>
+  {#if work.stage === "picker" && work.picking}
+    {@const file = work.picking}
+    <ProfilePicker
+      mode="use"
+      file={file.path}
+      detected={file.detected}
+      {preselected}
+      current={work.changing ? session?.profile.id : null}
+      mostUsed={pickerHooks.mostUsed()}
+      onpick={(id, lang) =>
+        useProfile({ id, lang, reason: preselected?.id === id ? preselected.reason : "picked" })}
+      onclose={closePicker}
+      onchangefile={pickFile}
+    />
+  {:else if work.stage === "work" && session && input && format}
+    <div class="main">
+      <div class="back">
+        <Button size="small" disabled={busy} onclick={closeFile}>
+          <Icon name="chevron-left" size={14} />
+          {t("home.home")}
+        </Button>
+      </div>
+      <section class="source" aria-label={t("work.source")}>
+        <FileSection path={input} disabled={busy} onchoose={pickFile} />
+        {#if family}
+          <ProfileSection
+            profile={family}
+            lang={session.profile.lang}
+            reason={session.profile.reason}
+            notes={profileNotes}
+            disabled={busy}
+            onchange={changeProfile}
+            onvariant={useVariant}
+            onzoom={() => (zooming = true)}
+          />
+        {:else}
+          <div class="gone">
+            <p>{t("work.profileGone", { id: session.profile.id })}</p>
+            <Button onclick={changeProfile}>{t("work.changeShort")}</Button>
+          </div>
+        {/if}
+      </section>
 
-    {#if input && format}
-      <ProfileSection
-        profiles={profileList.profiles}
-        selected={profile}
-        fromDocument={named}
-        {notes}
-        onselect={selectProfile}
-        onimport={importProfile}
-      />
-
-      {#if form}
-        <FieldsSection fields={form.fields} bind:values {missing} bind:allowMissing bind:writeBack />
+      {#if format === "md"}
+        {#if form}
+          <FieldsSection {input} fields={form.fields} {labels} bind:values {missing} bind:writeBack />
+        {:else if loadError}
+          <Banner tone="error">{loadError}</Banner>
+        {/if}
+      {:else}
+        <section class="word-note">
+          <h2 class="step-title"><span class="step">03</span>{t("form.heading")}</h2>
+          <p>{t("work.wordFields")}</p>
+        </section>
       {/if}
-    {/if}
-  </div>
+    </div>
 
-  <div class="side">
-    {#if input && format}
+    <div class="side">
       <OutputSection
         format={outputFormat(format)}
         {outputs}
-        folder={folder ?? folderOf(input)}
+        {folder}
         {planned}
-        picked={picked !== null}
+        chosen={chosenFolder !== null}
+        disabled={busy}
         ontoggle={toggle}
-        onchange={pickOutput}
-        onreset={() => (picked = null)}
+        onchange={pickFolder}
+        onreset={() => (chosenFolder = null)}
       >
-        <Button variant="primary" size="large" disabled={!canConvert} onclick={() => convert()}>
+        <Button variant="primary" size="large" disabled={busy || missing.length > 0} onclick={() => convert()}>
           {t("convert.button")}
           <Icon name="arrow-right" size={18} />
         </Button>
-        {#if busy}
+        {#if missing.length > 0 && !busy}
+          <div class="missing">
+            <p>{t("form.missing", { fields: missing.map((key) => labels[key]).join(", ") })}</p>
+            <Button size="small" onclick={() => convert(true)}>{t("work.convertAnyway")}</Button>
+          </div>
+        {/if}
+        {#if busy && !asking}
           <p class="busy" role="status">
             <Spinner label={t("convert.busy")} />
             {t(exporting ? "convert.busyPdf" : "convert.busy")}
           </p>
         {/if}
       </OutputSection>
-    {/if}
 
-    <div class="feedback" bind:this={feedback} aria-live="polite">
-      {#if error}
-        <Banner tone="error">{error}</Banner>
-      {/if}
-      {#if result}
-        <ResultSection
-          result={result.output}
-          input={result.input}
-          onopen={(path) => attempt(() => api.openPath(path))}
-          onreveal={(path) => attempt(() => api.revealPath(path))}
-        />
-      {/if}
+      <div class="feedback" bind:this={feedback} aria-live="polite">
+        {#if outcome?.status === "failed"}
+          <Banner tone="error">{outcome.message}</Banner>
+        {:else if outcome}
+          {@const shown = outcome}
+          <ResultSection
+            result={shown.result}
+            input={shown.input}
+            at={shown.at}
+            {retrying}
+            onopen={(path) => attempt(() => api.openPath(path))}
+            onreveal={(path) => attempt(() => api.revealPath(path))}
+            onretry={retryPdf}
+            ondetail={() => (failureShown = true)}
+          />
+        {/if}
+      </div>
     </div>
-  </div>
+  {/if}
 </div>
+{/if}
+
+{#if asking}
+  <ExistingDialog
+    existing={asking.existing}
+    kept={asking.kept}
+    onanswer={(answer) => {
+      const resolve = asking?.resolve;
+      asking = null;
+      resolve?.(answer);
+    }}
+  />
+{/if}
+
+{#if failureShown && outcome?.status === "partial" && outcome.result.value.pdf_error}
+  <PdfFailedDialog
+    input={outcome.input}
+    document={outcome.result.value.output}
+    failure={outcome.result.value.pdf_error}
+    {retrying}
+    onretry={retryPdf}
+    onclose={() => (failureShown = false)}
+  />
+{/if}
+
+{#if zooming && family && session}
+  <PreviewWindow profile={family} initialLang={session.profile.lang} onclose={() => (zooming = false)} />
 {/if}
 
 <style>
@@ -376,12 +539,15 @@
     align-items: start;
   }
 
-  /* Before a file is chosen: the drop zone alone, then what refused the file. */
-  .convert.empty {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: var(--simple-max);
-    width: 100%;
-    margin-inline: auto;
+  /* The picker fills the tab, and its groups scroll. */
+  .convert.picking {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+  }
+
+  .convert.picking > :global(.picker) {
+    flex: 1;
   }
 
   .main,
@@ -396,6 +562,50 @@
     display: flex;
   }
 
+  .source,
+  .word-note {
+    padding: 15px 20px 18px;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .source {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 14px 22px;
+  }
+
+  .word-note p,
+  .gone p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .gone {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .convert :global(.step-title) {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    margin: 0 0 10px;
+    color: var(--head);
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+
+  .convert :global(.step) {
+    color: var(--jade);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
   .feedback {
     display: flex;
     flex-direction: column;
@@ -406,12 +616,32 @@
     display: none;
   }
 
+  .missing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    color: var(--warn);
+    font-size: 12.5px;
+  }
+
+  .missing p {
+    flex: 1 1 12rem;
+    margin: 0;
+  }
+
   .busy {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 12px 0 0;
+    margin: 0;
     color: var(--muted);
     font-size: 13px;
+  }
+
+  @container app (max-width: 1099.98px) {
+    .source {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

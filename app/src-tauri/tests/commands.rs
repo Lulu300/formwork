@@ -305,6 +305,164 @@ fn markdown_converts_to_docx_and_pdf() {
     assert!(fs::read(pdf).expect("PDF").starts_with(b"%PDF"));
 }
 
+#[test]
+fn the_form_follows_the_variant_asked_for() {
+    let app = TestApp::new();
+    app.invoke(
+        "add_variant",
+        json!({ "id": CORP, "lang": "fr", "copyFrom": "en" }),
+    )
+    .expect("add fr");
+    let mut family = listed(&app, CORP);
+    family["variants"]["fr"]["fields"]
+        .as_object_mut()
+        .expect("fields")
+        .remove("access");
+    app.invoke("save_profile", json!({ "family": family }))
+        .expect("save");
+    let input = app.home.write("spec.md", SPEC);
+
+    let keys = |lang: Option<&str>| {
+        let form = app
+            .invoke(
+                "form",
+                json!({ "input": input, "profile": CORP, "lang": lang }),
+            )
+            .expect("form");
+        form["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .map(|f| f["key"].as_str().expect("key").to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(Some("fr")), ["title", "version"]);
+    assert_eq!(keys(Some("en")), ["title", "version", "access"]);
+    // Without a language: the document has none, so the default variant.
+    assert_eq!(keys(None), ["title", "version", "access"]);
+}
+
+#[test]
+fn the_language_of_a_file_comes_with_its_source() {
+    let app = TestApp::new();
+    let tagged = app
+        .home
+        .write("tagged.md", "---\nlang: fr-FR\n---\nCorps du texte.\n");
+    let detected = app
+        .invoke("detect_language", json!({ "input": tagged }))
+        .expect("detect");
+    assert_eq!(
+        detected,
+        json!({ "lang": "fr-FR", "source": "front_matter" })
+    );
+    let short = app.home.write("short.md", "Hello.\n");
+    let detected = app
+        .invoke("detect_language", json!({ "input": short }))
+        .expect("detect");
+    assert_eq!(detected, Value::Null);
+}
+
+#[test]
+fn the_outputs_a_conversion_would_replace_are_listed_with_their_date() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let request = json!({ "input": input, "to": ["docx", "pdf"] });
+    let existing = |request: &Value| {
+        app.invoke("existing_outputs", json!({ "request": request }))
+            .expect("existing outputs")
+    };
+    assert_eq!(existing(&request), json!([]));
+
+    let docx = app.home.write("Spec-V1.2.docx", "old");
+    let found = existing(&request);
+    assert_eq!(found[0]["path"], json!(docx));
+    assert!(found[0]["modified"].as_u64().is_some_and(|ms| ms > 0));
+    assert_eq!(found.as_array().map(Vec::len), Some(1));
+
+    // Keeping both writes under a free name: nothing is replaced.
+    let both = json!({ "input": input, "to": ["docx", "pdf"], "on_existing": "keep_both" });
+    assert_eq!(existing(&both), json!([]));
+    let kept = app.convert(both).expect("keep both");
+    assert_eq!(
+        kept["value"]["output"],
+        json!(app.home.work().join("Spec-V1.2_2.docx"))
+    );
+}
+
+#[test]
+fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
+    let app = TestApp::new();
+    let input = app.home.write("spec.md", SPEC);
+    let request = json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst" });
+    let english = app.convert(request.clone()).expect("partial result");
+    let docx = app.home.work().join("Spec-V1.2.docx");
+    assert_eq!(english["value"]["output"], json!(docx));
+    assert!(docx.is_file());
+    let failure = &english["value"]["pdf_error"];
+    assert_eq!(failure["key"], "unsupported.typst");
+    assert!(failure["detail"].is_string());
+
+    // The PDF message follows the UI language, like the warnings.
+    app.invoke("set_language", json!({ "language": "fr" }))
+        .expect("set language");
+    let french = app
+        .convert(
+            json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst", "force": true }),
+        )
+        .expect("partial result");
+    assert_ne!(french["value"]["pdf_error"]["message"], failure["message"]);
+
+    // Retrying the PDF fails the same way and writes nothing.
+    let retry = app
+        .invoke("export_pdf", json!({ "docx": docx, "engine": "typst" }))
+        .expect_err("still Typst");
+    assert_eq!(retry["kind"], "other");
+    assert!(!app.home.work().join("Spec-V1.2.pdf").exists());
+
+    // Only the DOCX of the last conversion is exported: not another file, not its
+    // Markdown input, not the newest template copied to open in Word.
+    let stranger = app.home.write("other.docx", template());
+    let refused = app
+        .invoke("export_pdf", json!({ "docx": stranger }))
+        .expect_err("not a file of the last conversion");
+    assert!(message(&refused).contains("other.docx"), "{refused}");
+    app.invoke("export_pdf", json!({ "docx": input }))
+        .expect_err("the Markdown input");
+    let copy = app
+        .invoke("template_copy", json!({ "id": CORP, "lang": "en" }))
+        .expect("template copy");
+    let refused = app
+        .invoke("export_pdf", json!({ "docx": copy }))
+        .expect_err("the template copy");
+    let name = copy
+        .as_str()
+        .and_then(|path| path.rsplit(['/', '\\']).next())
+        .expect("name");
+    assert!(message(&refused).contains(name), "{refused}");
+
+    if libreoffice_available() {
+        let pdf = app
+            .invoke(
+                "export_pdf",
+                json!({ "docx": docx, "engine": "libreoffice", "onExisting": "replace" }),
+            )
+            .expect("PDF");
+        let path = app.home.work().join("Spec-V1.2.pdf");
+        assert_eq!(pdf["value"]["pdf"], json!(path));
+        assert!(fs::read(path).expect("PDF").starts_with(b"%PDF"));
+
+        // Where a Word input puts its outputs: another folder, the same name.
+        let folder = app.home.root().join("out");
+        let moved = app
+            .invoke(
+                "export_pdf",
+                json!({ "docx": docx, "engine": "libreoffice", "outputDir": folder }),
+            )
+            .expect("PDF in a folder");
+        assert_eq!(moved["value"]["pdf"], json!(folder.join("Spec-V1.2.pdf")));
+    }
+}
+
 /// Every setting with its default, as the window receives them.
 fn default_settings() -> Value {
     json!({
@@ -321,7 +479,8 @@ fn default_settings() -> Value {
         "recent_count": 5,
         "default_formats": ["docx"],
         "on_existing": "fail",
-        "after_conversion": "show_result"
+        "after_conversion": "show_result",
+        "organization": null
     })
 }
 
@@ -368,7 +527,8 @@ fn settings_are_saved_and_read_back() {
         "recent_count": 20,
         "default_formats": ["docx", "pdf"],
         "on_existing": "keep_both",
-        "after_conversion": "open_folder"
+        "after_conversion": "open_folder",
+        "organization": "ACME"
     });
     app.invoke("save_settings", json!({ "settings": settings }))
         .expect("save");
