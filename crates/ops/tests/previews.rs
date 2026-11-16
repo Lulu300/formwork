@@ -372,7 +372,8 @@ fn prf_05_every_path_that_saves_or_writes_a_package_says_what_it_leaves_out() {
             update_profile(&store, profile(), None).unwrap().warnings
         }),
         ("save_mapping", &|| {
-            let mapping = Mapping::Variant(profile());
+            let family = store.load(CORP).unwrap().family;
+            let mapping = Mapping::Variant(family.variants[&family.default_lang].clone());
             save_mapping(&store, CORP, mapping, None).unwrap().warnings
         }),
         ("set_default_lang", &|| {

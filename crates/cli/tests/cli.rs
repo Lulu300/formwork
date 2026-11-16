@@ -1047,10 +1047,10 @@ fn profile_save_writes_an_edited_mapping_over_the_profile() {
     assert_eq!(json["value"]["name"], "Edited corporate");
     assert_eq!(json["value"]["variants"]["en"]["template"], "template.docx");
 
-    // The settings of one variant, format 1 keys.
+    // The settings of one variant, format 1 keys: the family keys change nothing (D2).
     home.write(
         "variant.yaml",
-        "id: corp\nname: One\ntemplate: x.docx\nbody:\n  start: marker\n",
+        "id: zzz\nname: One\ntemplate: x.docx\nbody:\n  start: marker\n",
     );
     let args = [
         "profile",
@@ -1063,10 +1063,23 @@ fn profile_save_writes_an_edited_mapping_over_the_profile() {
     ];
     assert_eq!(formwork(&home, &args).code, 0);
     let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
-    assert_eq!(json["value"]["name"], "One");
+    assert_eq!(json["value"]["name"], "Edited corporate");
     assert_eq!(
         json["value"]["variants"]["en"]["fields"],
         serde_json::json!({})
+    );
+    assert_eq!(json["value"]["variants"]["en"]["template"], "template.docx");
+    // The settings alone, as MCP `save_profile` takes them.
+    home.write(
+        "variant.yaml",
+        "body: {start: marker}\nfields:\n  title: {target: \"cc:title\"}\n",
+    );
+    let saved = formwork(&home, &args);
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+    let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    assert_eq!(
+        json["value"]["variants"]["en"]["fields"]["title"]["target"],
+        "cc:title"
     );
     let missing = formwork(
         &home,

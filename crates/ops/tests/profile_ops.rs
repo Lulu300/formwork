@@ -8,7 +8,7 @@ use std::fs;
 
 use common::{CORP, Home, docx_of, installed, template, template_without_styles};
 use formwork_core::FamilyPackage;
-use formwork_core::profile::{Field, Target};
+use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
     BundleStatus, Error, ImportChoice, ImportOutcome, Mapping, PlaceKind, add_variant,
     export_profiles, import_profiles, list_profiles, profile_places, read_bundle,
@@ -145,7 +145,7 @@ fn install_signatures(home: &Home) {
     let mut profile = common::default_profile();
     profile.id = "sig".into();
     profile.name = "Signatures".into();
-    profile.body.start = formwork_core::profile::BodyStart::Marker;
+    profile.body.start = BodyStart::Marker;
     for (key, text) in [
         ("title", "text:TITRE"),
         ("owner", "text:Prénom NOM#1"),
@@ -255,11 +255,26 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     let saved = save_mapping(&store, CORP, Mapping::from_yaml(yaml).unwrap(), Some("fr"))
         .unwrap()
         .value;
+    // D2: family keys in a variant mapping change nothing but that variant.
     assert_eq!(saved.id, CORP);
-    assert_eq!(saved.name, "Renamed");
+    assert_eq!(saved.name, before.family.name);
+    assert_eq!(saved.output_name, before.family.output_name);
     assert_eq!(saved.variants["fr"].template, "templates/fr.docx");
     assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.variants["en"], before.family.variants["en"]);
+    // The settings alone, without `id`, `name` or `template`.
+    let settings = "body:\n  start: after-toc\n";
+    let saved = save_mapping(
+        &store,
+        CORP,
+        Mapping::from_yaml(settings).unwrap(),
+        Some("fr"),
+    )
+    .unwrap()
+    .value;
+    assert_eq!(saved.variants["fr"].body.start, BodyStart::AfterToc);
+    assert!(saved.variants["fr"].fields.is_empty());
+    assert_eq!(saved.name, before.family.name);
 
     // A whole family: a variant left out stays as installed, with its template.
     let english = saved.variants["en"].clone();

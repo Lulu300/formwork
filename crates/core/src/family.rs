@@ -160,13 +160,47 @@ impl Previews {
     }
 }
 
-/// An edited `profile.yaml`, to save over an installed profile (`formwork profile save`).
+/// An edited `profile.yaml`, to save over an installed profile (`formwork profile save`,
+/// MCP `save_profile`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mapping {
-    /// The settings of one variant, with format 1 keys.
-    Variant(Profile),
+    /// The settings of one variant. Its `template` is empty: the installed variant keeps
+    /// its own. Family keys in the file (`id`, `name`, `output_name`…) are ignored, since a
+    /// variant mapping changes only that variant.
+    Variant(Variant),
     /// A whole family, in format 2.
     Family(ProfileFamily),
+}
+
+/// The settings of one variant in an edited mapping: a variant without its template.
+/// Other keys, such as the family keys of a format 1 file, are ignored.
+#[derive(Deserialize)]
+struct VariantSettings {
+    body: Body,
+    #[serde(default)]
+    fields: IndexMap<String, Field>,
+    #[serde(default)]
+    version_table: Option<VersionTable>,
+    #[serde(default)]
+    styles: BTreeMap<StyleRole, String>,
+    #[serde(default)]
+    options: Options,
+    #[serde(default)]
+    typography: Typography,
+}
+
+impl From<VariantSettings> for Variant {
+    fn from(settings: VariantSettings) -> Self {
+        Self {
+            template: String::new(),
+            body: settings.body,
+            fields: settings.fields,
+            version_table: settings.version_table,
+            styles: settings.styles,
+            options: settings.options,
+            typography: settings.typography,
+        }
+    }
 }
 
 /// Reads the `format_version` of a `profile.yaml`, before the rest.
@@ -283,7 +317,8 @@ impl ProfileFamily {
 
 impl Mapping {
     /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or
-    /// `variants`, as `formwork profile show` prints it, else the settings of one variant.
+    /// `variants`, as `formwork profile show` prints it, else the settings of one variant
+    /// ([`Mapping::Variant`]). JSON is YAML, so MCP mappings are read here too.
     pub fn from_yaml(yaml: &str) -> Result<Self, Error> {
         /// What tells the two forms apart.
         #[derive(Deserialize)]
@@ -306,7 +341,9 @@ impl Mapping {
                 serde_saphyr::from_str(yaml).map_err(parse_error)?,
             )),
             _ => Ok(Self::Variant(
-                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+                serde_saphyr::from_str::<VariantSettings>(yaml)
+                    .map_err(parse_error)?
+                    .into(),
             )),
         }
     }

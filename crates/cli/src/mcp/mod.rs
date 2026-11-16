@@ -236,15 +236,18 @@ struct SaveProfileArgs {
     /// Profile id. With `template`, an installed profile with this id is replaced only with
     /// `force`.
     id: String,
-    /// Display name. Default: the id for a new profile, else the mapping's or the
-    /// installed one.
+    /// Display name of a new profile (default: the id), or of a whole profile given as
+    /// `mapping` (default: the mapping's, else the installed one). The settings of one
+    /// variant take none.
     name: Option<String>,
-    /// The settings of one variant as JSON: `body`, `fields`, `version_table`, `styles`,
-    /// `options`, `output_name`; start from `inspect_template` or a variant of
-    /// `get_profile`. Without `template`, it may also be a whole profile as `get_profile`
-    /// returns it, with `variants`: each variant must be installed, and a variant left out
-    /// stays as it is (`remove_variant` removes one). With `template`, the default is the
-    /// inspect proposal and it becomes the profile's only variant.
+    /// The settings of one variant as JSON, without `id`, `name` or `template`: `body`,
+    /// `fields`, `version_table`, `styles`, `options`, `typography`, and `output_name` for
+    /// a new profile; start from `inspect_template` or a variant of `get_profile`. With
+    /// `template`, the default is the inspect proposal and it becomes the profile's only
+    /// variant. Without `template`, the settings change only the variant `lang` (profile
+    /// keys in them are ignored), or `mapping` is a whole profile as `get_profile` returns
+    /// it, with `variants`: each variant must be installed, and a variant left out stays as
+    /// it is (`remove_variant` removes one).
     mapping: Option<Value>,
     /// Organization of a new profile.
     organization: Option<String>,
@@ -839,9 +842,10 @@ fn mapped_profile(mapping: Value, id: String, name: String) -> Result<Profile, S
     serde_json::from_value(Value::Object(profile)).map_err(|e| format!("invalid mapping: {e}"))
 }
 
-/// Reads a `mapping` argument to save over the installed profile `id`: a whole profile
-/// when it has `variants`, else the settings of one variant. Its id is `id`, and its name
-/// `name`, else the mapping's, else the installed profile's.
+/// Reads a `mapping` argument to save over the installed profile `id`, by the rule of CLI
+/// `profile save` ([`Mapping::from_yaml`], since JSON is YAML). A whole profile, with
+/// `variants`, gets the id `id` and the name `name`, else its own, else the installed
+/// profile's. The settings of one variant change only that variant, so they take no `name`.
 fn edited_mapping(
     store: &ProfileStore,
     mapping: Value,
@@ -851,17 +855,20 @@ fn edited_mapping(
     let Value::Object(mut fields) = mapping else {
         return Err("`mapping` must be a JSON object".into());
     };
-    let name = match (name, fields.get("name").and_then(Value::as_str)) {
-        (Some(name), _) => name,
-        (None, Some(name)) => name.to_owned(),
-        (None, None) => store.load(id).map_err(message)?.family.name,
-    };
-    if !fields.contains_key("variants") {
-        return mapped_profile(Value::Object(fields), id.to_owned(), name).map(Mapping::Variant);
+    if fields.contains_key("variants") {
+        let name = match (name, fields.get("name").and_then(Value::as_str)) {
+            (Some(name), _) => name,
+            (None, Some(name)) => name.to_owned(),
+            (None, None) => store.load(id).map_err(message)?.family.name,
+        };
+        fields.insert("id".into(), id.into());
+        fields.insert("name".into(), name.into());
+    } else if name.is_some() {
+        return Err(
+            "`name` needs a whole profile with `variants` as `mapping`: the settings of one variant change only that variant"
+                .into(),
+        );
     }
-    fields.insert("id".into(), id.into());
-    fields.insert("name".into(), name.into());
-    serde_json::from_value(Value::Object(fields))
-        .map(Mapping::Family)
-        .map_err(|e| format!("invalid mapping: {e}"))
+    Mapping::from_yaml(&Value::Object(fields).to_string())
+        .map_err(|e| format!("invalid mapping: {}", message(e)))
 }

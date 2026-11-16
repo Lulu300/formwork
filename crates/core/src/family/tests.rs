@@ -430,10 +430,23 @@ fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
     // `profile show` prints a family without `format_version`.
     let shown = serde_saphyr::to_string(&family).unwrap();
     assert_eq!(Mapping::from_yaml(&shown).unwrap(), Mapping::Family(family));
+    // The settings of one variant: format 1 keys, whose family keys are ignored (D2).
+    let Mapping::Variant(variant) = Mapping::from_yaml(SPEC_YAML).unwrap() else {
+        panic!("format 1 keys are one variant");
+    };
+    let expected = ProfileFamily::single(spec_profile(), "fr".into()).variants["fr"].clone();
     assert_eq!(
-        Mapping::from_yaml(SPEC_YAML).unwrap(),
-        Mapping::Variant(spec_profile())
+        variant,
+        Variant {
+            template: String::new(),
+            ..expected
+        }
     );
+    // Without `id`, `name` or `template`.
+    let Mapping::Variant(variant) = Mapping::from_yaml("body: {start: marker}\n").unwrap() else {
+        panic!("settings alone are one variant");
+    };
+    assert_eq!(variant.body.start, BodyStart::Marker);
     let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
     assert!(matches!(Mapping::from_yaml(&newer), Err(Error::Profile(_))));
 }
