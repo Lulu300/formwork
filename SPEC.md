@@ -354,7 +354,7 @@ typography:              # in a variant; every key is optional
   em_dash: semicolon     # spaced —         keep | semicolon | comma | colon | en_dash | parentheses
   dates: "d MMMM yyyy"   # keep | a date format
   numbers: french        # keep | french | german | english | plain
-  hyphenation: true      # Word's automatic hyphenation
+  hyphenation: true      # Word's automatic hyphenation (off unless set)
 ```
 
 | Rule | Choices |
@@ -366,7 +366,7 @@ typography:              # in a variant; every key is optional
 | `numbers` | `french` `1 234,56` (U+202F) · `german` `1.234,56` · `english` `1,234.56` · `plain` `1234,56` |
 | `hyphenation` | On adds `w:autoHyphenation` to `settings.xml`, off removes it |
 
-**Defaults.** A variant without a record, or a rule the record leaves unset, takes the default of the variant language (its primary subtag). Existing profiles get them too.
+**Defaults.** A variant without a record, or a rule the record leaves unset, takes the default of the variant language (its primary subtag). Existing profiles get them too. Hyphenation is off in every language and a profile turns it on explicitly: Word hyphenates the whole document, the template's cover included, and would break its labels in narrow cells.
 
 | | `fr` | `en` | `de` | Other languages, `und` |
 |---|---|---|---|---|
@@ -376,7 +376,7 @@ typography:              # in a variant; every key is optional
 | `em_dash` | `semicolon` | `keep` | `keep` | `keep` |
 | `dates` | `d MMMM yyyy` | `keep` | `keep` | `keep` |
 | `numbers` | `french` | `keep` | `keep` | `keep` |
-| `hyphenation` | on | on | on | off |
+| `hyphenation` | off | off | off | off |
 
 **Where the rules apply:** the text of the body (paragraphs, headings, lists, tables, quotes, callouts, footnotes, link text) and the field values a profile fills. A rule sees the whole paragraph across its formatting runs (`**Note** :`). In a field value, the dates and numbers rules skip a value shaped by the field `format` and the version; `choice:` values are left. Heading slugs come from the Markdown text, so `#anchor` links keep their target.
 

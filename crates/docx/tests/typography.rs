@@ -137,10 +137,8 @@ fn french_typography_reaches_the_body_and_the_fields() {
     // The date field keeps its own format; the version stays as written.
     assert!(document.contains(">20/10/2026<"));
     assert!(document.contains(">1.2<"));
-    assert!(
-        part(&docx, "word/settings.xml")
-            .contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>")
-    );
+    // Hyphenation is off unless the profile turns it on.
+    assert!(!part(&docx, "word/settings.xml").contains("autoHyphenation"));
 }
 
 #[test]
@@ -204,7 +202,7 @@ fn a_record_overrides_the_language_defaults() {
         "fr",
         Typography {
             quotes: Some(Quotes::Keep),
-            hyphenation: Some(false),
+            hyphenation: Some(true),
             ..Typography::default()
         },
     );
@@ -214,7 +212,10 @@ fn a_record_overrides_the_language_defaults() {
         document.contains(&format!("&quot;Bonjour{NNBSP}! Voici l’exemple")),
         "{document}"
     );
-    assert!(!part(&docx, "word/settings.xml").contains("autoHyphenation"));
+    assert!(
+        part(&docx, "word/settings.xml")
+            .contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>")
+    );
 }
 
 #[test]
