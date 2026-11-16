@@ -1,12 +1,13 @@
 <!-- Settings › Advanced › Profiles: the profile folder with "Open" and "Change…" (D12;
-     shown only when FORMWORK_HOME sets it), and every profile at once: export, import and
-     delete (D13). -->
+     read-only, without "Change…", when FORMWORK_HOME is set), and every profile at once:
+     export, import and delete (D13). -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
 
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
+  import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { importProfileFile, profileList, reloadProfiles } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -51,12 +52,18 @@
     changing = true;
   }
 
-  async function changed(change: { dir: string; copied: string[] }, warnings: api.Warning[]) {
+  const CHANGED: Record<api.FolderMode, MessageKey> = {
+    use_as_is: "settings.folderChanged",
+    copy: "settings.folderChangedCopied",
+    move: "settings.folderChangedMoved",
+  };
+
+  async function changed(change: { copied: string[] }, mode: api.FolderMode, warnings: api.Warning[]) {
     await refresh();
     await reloadProfiles().catch(showFailure);
     showToast({
       message: [
-        t("settings.folderChanged", { count: change.copied.length }),
+        t(CHANGED[mode], { count: change.copied.length }),
         ...warnings.map((warning) => `${warning.id}: ${warning.message}`),
       ].join("\n"),
     });

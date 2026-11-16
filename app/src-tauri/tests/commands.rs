@@ -481,14 +481,32 @@ fn settings_are_exported_and_imported_with_their_missing_folders() {
     let loaded = app.invoke("settings", json!({})).expect("settings");
     assert_eq!(loaded["settings"]["output_folder"], gone);
 
-    // A file that is not settings changes nothing.
-    let bad = app.home.write("notes.json", "[1, 2]");
+    // A file that holds no setting changes nothing: not JSON settings, an empty object,
+    // another tool's settings.
+    for (name, content) in [
+        ("notes.json", "[1, 2]"),
+        ("empty.json", "{}"),
+        (
+            "editor.json",
+            r#"{ "editor.fontSize": 14, "files.autoSave": "off" }"#,
+        ),
+    ] {
+        let bad = app.home.write(name, content);
+        let error = app
+            .invoke("import_settings", json!({ "from": bad }))
+            .expect_err(name);
+        assert_eq!(error["kind"], "other", "{name}");
+        assert!(message(&error).contains(name), "{name}: {error}");
+        let loaded = app.invoke("settings", json!({})).expect("settings");
+        assert_eq!(loaded["settings"]["theme"], "dark", "{name}");
+    }
     let error = app
-        .invoke("import_settings", json!({ "from": bad }))
-        .expect_err("not settings");
-    assert_eq!(error["kind"], "other");
-    let loaded = app.invoke("settings", json!({})).expect("settings");
-    assert_eq!(loaded["settings"]["theme"], "dark");
+        .invoke(
+            "import_settings",
+            json!({ "from": app.home.work().join("empty.json") }),
+        )
+        .expect_err("empty");
+    assert!(message(&error).contains("no Formwork setting"), "{error}");
 }
 
 #[test]

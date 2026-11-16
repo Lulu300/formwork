@@ -6,7 +6,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use formwork_ops::{
-    DEFAULT_PROFILE_ID, Error, Format, Language, OnExisting, PdfEngine, ProfileStore,
+    DEFAULT_PROFILE_ID, Error, Format, Language, OnExisting, PdfEngine, ProfileStore, message,
 };
 use serde::{Deserialize, Serialize};
 
@@ -213,7 +213,7 @@ impl SettingsFile {
 
     /// Reads the settings of the file; a file that is not settings JSON is an
     /// [`ErrorKind::InvalidData`] error.
-    pub fn read(&self) -> io::Result<Settings> {
+    fn read(&self) -> io::Result<Settings> {
         let bytes = fs::read(&self.0)?;
         serde_json::from_slice(&bytes).map_err(io::Error::from)
     }
@@ -242,9 +242,12 @@ impl SettingsFile {
 
     /// Replaces the settings with those of the file `from`. Folders that do not exist
     /// here are kept and named in [`LoadedSettings::missing_folders`]. A file that cannot
-    /// be read as settings fails, and the settings stay as they were.
+    /// be read as settings fails with an [`Error::Usage`] naming it, and the settings stay
+    /// as they were.
     pub fn import(&self, store: &ProfileStore, from: &Path) -> Result<LoadedSettings, Error> {
-        let settings = Self::at(from.to_path_buf()).read()?;
+        let settings = read_export(from).map_err(|reason| {
+            Error::Usage(message::usage_config_unreadable(from.display(), reason))
+        })?;
         self.save(&settings)?;
         Ok(self.load(store))
     }
@@ -255,4 +258,22 @@ impl SettingsFile {
         self.save(&Settings::default())?;
         Ok(self.load(store))
     }
+}
+
+/// The settings of an exported file. It must be a JSON object holding at least one
+/// setting of this version, so an empty object or another tool's file is refused rather
+/// than resetting every setting. The error is the reason, in English as OS errors are.
+fn read_export(path: &Path) -> Result<Settings, String> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let known = serde_json::to_value(Settings::default()).map_err(|error| error.to_string())?;
+    let holds_a_setting = value
+        .as_object()
+        .zip(known.as_object())
+        .is_some_and(|(object, known)| object.keys().any(|key| known.contains_key(key)));
+    if !holds_a_setting {
+        return Err("it holds no Formwork setting".into());
+    }
+    serde_json::from_value(value).map_err(|error| error.to_string())
 }

@@ -19,8 +19,12 @@
     target: string;
     /** How many profiles the current folder holds. */
     mine: number;
-    /** Runs after the folder changed, with the outcome. */
-    onchanged: (change: Extract<api.FolderChange, { status: "changed" }>, warnings: api.Warning[]) => void;
+    /** Runs after the folder changed, with the outcome and how the profiles went there. */
+    onchanged: (
+      change: Extract<api.FolderChange, { status: "changed" }>,
+      mode: api.FolderMode,
+      warnings: api.Warning[],
+    ) => void;
   }
 
   let { open = $bindable(), target, mine, onchanged }: Props = $props();
@@ -57,7 +61,7 @@
         conflicts = Object.fromEntries(result.value.ids.map((id) => [id, "keep" as const]));
       } else {
         open = false;
-        onchanged(result.value, result.warnings);
+        onchanged(result.value, mode, result.warnings);
       }
     } catch (failure) {
       showFailure(failure);
