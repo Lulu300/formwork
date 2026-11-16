@@ -318,13 +318,61 @@ fn single_quotes_pair_as_second_level_quotes() {
     assert_eq!(apply(&french, r#""il dit 'oui'""#), ws("«^il dit “oui”^»"));
     // A single quote that closes nothing is an apostrophe.
     assert_eq!(apply(&french, "the students' books"), "the students’ books");
+    // A quoted phrase pairs, at each level of each language.
+    for (quotes, expected) in [
+        (Quotes::French, "un “mot cité” ici"),
+        (Quotes::English, "un ‘mot cité’ ici"),
+        (Quotes::German, "un ‚mot cité‘ ici"),
+    ] {
+        let t = only("fr", |r| {
+            r.quotes = quotes;
+            r.apostrophe = true;
+        });
+        assert_eq!(apply(&t, "un 'mot cité' ici"), expected);
+    }
+}
+
+#[test]
+fn typ_03_single_quotes_in_doubt_are_apostrophes() {
+    for quotes in [
+        Quotes::French,
+        Quotes::English,
+        Quotes::German,
+        Quotes::Keep,
+    ] {
+        let t = only("en", |r| {
+            r.quotes = quotes;
+            r.apostrophe = true;
+        });
+        for (text, expected) in [
+            // Elisions, possessives and decades: apostrophes.
+            (
+                "Back in the '90s, the students' books",
+                "Back in the ’90s, the students’ books",
+            ),
+            ("rock 'n' roll", "rock ’n’ roll"),
+            // A foot mark after a digit stays.
+            ("'tis 5' long", "’tis 5' long"),
+            ("a 5' board and 'tis", "a 5' board and ’tis"),
+            // A pair across two sentences, or with a stray quote in the paragraph: none
+            // pairs.
+            ("'Yes. No' he said", "’Yes. No’ he said"),
+            (
+                "'yes' and the students' books",
+                "’yes’ and the students’ books",
+            ),
+        ] {
+            assert_eq!(apply(&t, text), expected, "{quotes:?}: {text:?}");
+        }
+    }
 }
 
 #[test]
 fn apostrophe_and_ellipsis() {
     let apostrophe = only("fr", |r| r.apostrophe = true);
     assert_eq!(apply(&apostrophe, "l'été, don't"), "l’été, don’t");
-    unchanged(&apostrophe, &["'tis", "5'"]);
+    assert_eq!(apply(&apostrophe, "'tis"), "’tis");
+    unchanged(&apostrophe, &["5'", "a ' b"]);
     let ellipsis = only("fr", |r| r.ellipsis = true);
     assert_eq!(apply(&ellipsis, "Et puis..."), "Et puis…");
     unchanged(&ellipsis, &["....", ".."]);

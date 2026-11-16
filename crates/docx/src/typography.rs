@@ -674,10 +674,10 @@ impl Line {
     /// paragraph do not pair up, they all stay. French guillemets get a thin no-break space
     /// inside.
     fn quotes(&mut self, style: Quotes) {
-        let pairs = self.quote_pairs('"').into_iter().chain(
-            self.quote_pairs('\'')
+        let pairs = self.double_quote_pairs().into_iter().chain(
+            self.single_quote_pairs()
                 .into_iter()
-                .map(|(open, close, _)| (open, close, 2)),
+                .map(|(open, close)| (open, close, 2)),
         );
         let mut edits = Vec::new();
         for (open_at, close_at, level) in pairs {
@@ -708,23 +708,15 @@ impl Line {
         self.apply(edits);
     }
 
-    /// The straight quotes `mark` that pair up, with their nesting level (1 for the outer
+    /// The straight double quotes that pair up, with their nesting level (1 for the outer
     /// pair). A quote after a space or an opening sign, before a word, opens; a quote after
-    /// a word closes the last one open; a quote between spaces closes, else opens. Double
-    /// quotes that do not all pair up give no pair (TYP-03). A single quote between two
-    /// letters, or one that closes nothing, is an apostrophe.
-    fn quote_pairs(&self, mark: char) -> Vec<(usize, usize, usize)> {
+    /// a word closes the last one open; a quote between spaces closes, else opens. Quotes
+    /// that do not all pair up give no pair (TYP-03).
+    fn double_quote_pairs(&self) -> Vec<(usize, usize, usize)> {
         let mut pairs = Vec::new();
         let mut open: Vec<usize> = Vec::new();
-        let mut doubt = false;
-        for i in (0..self.chars.len()).filter(|&i| self.chars[i].c == mark && self.is_free(i)) {
+        for i in (0..self.chars.len()).filter(|&i| self.chars[i].c == '"' && self.is_free(i)) {
             let (before, after) = (self.before(i), self.get(i + 1));
-            if mark == '\''
-                && before.is_some_and(char::is_alphanumeric)
-                && after.is_some_and(char::is_alphanumeric)
-            {
-                continue;
-            }
             let word_before = before.is_some_and(|c| !c.is_whitespace() && !OPENERS.contains(c));
             let word_after = after.is_some_and(|c| !c.is_whitespace() && !CLOSERS.contains(c));
             match (word_before, word_after) {
@@ -733,31 +725,83 @@ impl Line {
                 // footnote mark), else it is an inch mark or a typo.
                 (true, _) | (false, false) => match open.pop() {
                     Some(start) => pairs.push((start, i, open.len() + 1)),
-                    None if !word_before && mark == '"' => open.push(i),
-                    None => doubt |= mark == '"',
+                    None if !word_before => open.push(i),
+                    None => return Vec::new(),
                 },
             }
         }
-        if mark == '"' && (doubt || !open.is_empty()) {
-            return Vec::new();
-        }
-        pairs
+        if open.is_empty() { pairs } else { Vec::new() }
     }
 
-    /// A straight apostrophe after a letter becomes `’`; a single quote that pairs with
-    /// another is a quote, left to the quotes rule.
+    /// The straight single quotes that pair up as quotes (TYP-03). When in doubt, a single
+    /// quote is an apostrophe: one between two letters always is, one next to a digit never
+    /// marks a quote (`'90s`, a foot mark `5'`). The others pair only when they all form
+    /// clean pairs: an opener at a word start, then a closer at a word end in the same
+    /// sentence, with at least two letters between; else none pairs.
+    fn single_quote_pairs(&self) -> Vec<(usize, usize)> {
+        let candidates: Vec<usize> = (0..self.chars.len())
+            .filter(|&i| self.chars[i].c == '\'' && self.is_free(i))
+            .filter(|&i| {
+                let (before, after) = (self.before(i), self.get(i + 1));
+                let between_letters = before.is_some_and(char::is_alphabetic)
+                    && after.is_some_and(char::is_alphabetic);
+                let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+                !between_letters && !digit(before) && !digit(after)
+            })
+            .collect();
+        let opens = |i: usize| {
+            self.before(i)
+                .is_none_or(|c| c.is_whitespace() || OPENERS.contains(c))
+                && self.get(i + 1).is_some_and(char::is_alphabetic)
+        };
+        let closes = |i: usize| {
+            self.before(i)
+                .is_some_and(|c| !c.is_whitespace() && !OPENERS.contains(c))
+                && self.get(i + 1).is_none_or(|c| !c.is_alphanumeric())
+        };
+        let ends = self.sentence_ends();
+        let clean = |open: usize, close: usize| {
+            let letters = self.chars[open + 1..close]
+                .iter()
+                .filter(|ch| ch.c.is_alphabetic())
+                .count();
+            opens(open)
+                && closes(close)
+                && letters >= 2
+                && !ends.iter().any(|&end| open < end && end < close)
+        };
+        let pairs: Vec<(usize, usize)> = candidates
+            .chunks(2)
+            .filter_map(|pair| match *pair {
+                [open, close] if clean(open, close) => Some((open, close)),
+                _ => None,
+            })
+            .collect();
+        if pairs.len() * 2 == candidates.len() {
+            pairs
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// A straight single quote that marks no quote becomes `’`: after a letter (`l'été`,
+    /// `students'`) or at a word start (`'tis`, `'90s`). One after a digit, a foot mark,
+    /// stays.
     fn apostrophe(&mut self) {
         let quotes: Vec<usize> = self
-            .quote_pairs('\'')
+            .single_quote_pairs()
             .into_iter()
-            .flat_map(|(open, close, _)| [open, close])
+            .flat_map(|(open, close)| [open, close])
             .collect();
         let edits = (0..self.chars.len())
             .filter(|&i| {
+                let (before, after) = (self.before(i), self.get(i + 1));
                 self.chars[i].c == '\''
                     && self.is_free(i)
                     && !quotes.contains(&i)
-                    && self.before(i).is_some_and(char::is_alphabetic)
+                    && (before.is_some_and(char::is_alphabetic)
+                        || (before.is_none_or(|c| !c.is_ascii_digit())
+                            && after.is_some_and(char::is_alphanumeric)))
             })
             .map(|i| (i..i + 1, "’".to_owned()))
             .collect();
