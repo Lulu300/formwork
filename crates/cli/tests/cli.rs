@@ -258,13 +258,82 @@ fn convert_arguments_are_checked() {
 }
 
 #[test]
-fn a_failed_pdf_export_exits_with_1_and_writes_nothing() {
+fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_docx() {
     let home = Home::new();
     home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
     let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
     assert_eq!(run.code, 1);
-    assert!(run.stderr.contains("Typst"), "{}", run.stderr);
-    assert!(!home.work().join("doc.docx").exists());
+    assert_eq!(run.stdout.trim_end(), "./doc.docx");
+    assert!(
+        run.stderr.contains("error: ") && run.stderr.contains("Typst"),
+        "{}",
+        run.stderr
+    );
+    assert!(home.work().join("doc.docx").is_file());
+
+    // With --json, both: the written document and the PDF error.
+    let run = formwork(
+        &home,
+        &["convert", "doc.md", "--to", "docx,pdf", "--force", "--json"],
+    );
+    assert_eq!(run.code, 1);
+    let value = &run.json()["value"];
+    assert_eq!(value["output"], "./doc.docx");
+    assert_eq!(value["pdf_error"]["key"], "unsupported.typst");
+    assert!(value["pdf"].is_null());
+
+    // A PDF alone writes nothing.
+    let run = formwork(&home, &["convert", "doc.md", "--to", "pdf"]);
+    assert_eq!(run.code, 1);
+    assert!(!home.work().join("doc.pdf").exists());
+}
+
+#[test]
+fn d17_on_existing_keeps_both_replaces_or_fails() {
+    let home = Home::new();
+    home.write("spec.md", SPEC);
+    assert_eq!(formwork(&home, &["convert", "spec.md"]).code, 0);
+    let run = formwork(&home, &["convert", "spec.md", "--on-existing", "keep-both"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.trim_end(), "./Spec-V1.09_2.docx");
+    let run = formwork(&home, &["convert", "spec.md", "--on-existing", "replace"]);
+    assert_eq!(run.stdout.trim_end(), "./Spec-V1.09.docx");
+    let run = formwork(&home, &["convert", "spec.md", "--on-existing", "fail"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("--on-existing keep-both"),
+        "{}",
+        run.stderr
+    );
+    let both = ["convert", "spec.md", "--force", "--on-existing", "fail"];
+    assert_eq!(formwork(&home, &both).code, 1);
+}
+
+#[test]
+fn info_prints_the_summary_and_the_language() {
+    let home = Home::new();
+    home.write(
+        "spec.md",
+        "---\ntitle: Spec\nauthor: [Ann, Bob]\nversion: \"1.2\"\nprofile: corp\nlang: fr\nclient: ACME\n---\nBody\n",
+    );
+    let run = formwork(&home, &["info", "spec.md"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    for line in [
+        "title: Spec",
+        "author: Ann, Bob",
+        "version: 1.2",
+        "profile: corp",
+        "lang: fr (front matter)",
+        "  client: ACME",
+    ] {
+        assert!(run.stdout.contains(line), "{line}: {}", run.stdout);
+    }
+    let json = formwork(&home, &["info", "spec.md", "--json"]).json();
+    assert_eq!(json["value"]["lang"]["source"], "front_matter");
+    assert_eq!(json["value"]["fields"]["client"], "ACME");
+
+    home.write("notes.txt", "x");
+    assert_eq!(formwork(&home, &["info", "notes.txt"]).code, 1);
 }
 
 #[test]

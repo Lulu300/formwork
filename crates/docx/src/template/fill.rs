@@ -26,6 +26,8 @@ pub(crate) struct Context<'a> {
     /// Authors joined with the profile separator (FMT-06).
     pub authors: &'a str,
     pub fields: &'a [ResolvedField],
+    /// The language of month and day names ([`front_matter::date_lang`]).
+    pub date_lang: Option<&'a str>,
     /// The time written into the core properties (TPL-12).
     pub now: SystemTime,
 }
@@ -60,7 +62,14 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
     // The version table goes first, so its sample rows never count as `text:` occurrences.
     if let Some(table) = &cx.profile.version_table {
         edit_part(package, main, |xml| {
-            version_table::fill(xml, cx.profile, table, cx.front_matter, &mut warnings)
+            version_table::fill(
+                xml,
+                cx.profile,
+                table,
+                cx.front_matter,
+                cx.date_lang,
+                &mut warnings,
+            )
         })?;
     }
     props::reset_core(package, cx.front_matter, cx.authors, cx.now)?;

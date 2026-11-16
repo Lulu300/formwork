@@ -3,14 +3,15 @@
 use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::{self, FrontMatter};
-use formwork_core::message;
+use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{Options, PdfEngine, ProfileStore};
-use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Warning};
-use formwork_pdf::Engine;
+use formwork_core::{EmbeddedMetadata, Error, Output, ProfilePackage, Warning};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use crate::document::default_dates;
 use crate::files::{ensure_absent, folder_of, format_of, read, read_text, write, write_new};
+use crate::naming::{docx_name, with_suffix};
 use crate::{DEFAULT_PROFILE_ID, Format, chosen_profile, chosen_variant};
 
 /// What to convert and how. Only `input` is required.
@@ -44,11 +45,28 @@ pub struct ConvertRequest {
     pub values: IndexMap<String, String>,
     /// Convert even when required fields are empty. Markdown input only.
     pub allow_missing: bool,
-    /// Overwrite existing output files.
+    /// What to do when an output file already exists (D17).
+    pub on_existing: OnExisting,
+    /// Replace existing output files: the older spelling of [`OnExisting::Replace`], which
+    /// it overrides.
     pub force: bool,
     /// Write `values` into the input front matter after converting (SPEC §6.2).
     /// Markdown input only.
     pub write_back: bool,
+}
+
+/// What a conversion does when an output file already exists (D17).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnExisting {
+    /// Fail with [`Error::OutputExists`] before writing anything.
+    #[default]
+    Fail,
+    /// Replace the existing files.
+    Replace,
+    /// Add the first suffix `_2`, `_3`… that is free for every output of the conversion,
+    /// so that they keep one base name.
+    KeepBoth,
 }
 
 /// What a conversion wrote.
@@ -69,12 +87,44 @@ pub struct Converted {
     pub lang: String,
     /// The input front matter was rewritten with the explicit values (`write_back`).
     pub input_updated: bool,
-    /// The PDF, when one was asked for. Left out of the JSON otherwise.
+    /// The PDF, when one was written. Left out of the JSON otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf: Option<PathBuf>,
     /// The engine that exported the PDF: `word` or `libreoffice`. Left out with `pdf`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_engine: Option<String>,
+    /// Why the PDF asked for next to the document was not written; the document was (D18).
+    /// Left out of the JSON when there is no such failure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdf_error: Option<PdfError>,
+}
+
+/// A PDF export that failed after the document was written (D18).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PdfError {
+    /// The catalog message, serialized as `key` and `args`, to show it in any language.
+    #[serde(flatten)]
+    pub text: Text,
+    /// The message in English.
+    pub message: String,
+    /// The technical detail: what the engine or the system reported, else the message.
+    pub detail: String,
+}
+
+impl From<&Error> for PdfError {
+    fn from(error: &Error) -> Self {
+        let text = error.text();
+        let message = text.render(Language::En);
+        let detail = text
+            .arg("detail")
+            .or(text.arg("error"))
+            .map_or_else(|| message.clone(), str::to_owned);
+        Self {
+            text,
+            message,
+            detail,
+        }
+    }
 }
 
 /// Converts a file and writes the result.
@@ -90,19 +140,23 @@ pub struct Converted {
 ///   profile's default language. The document's language counts only for a profile with
 ///   several variants; a language the profile lacks gives its default variant and a
 ///   PRF-03 warning.
+/// - **Values.** A field without a value takes its profile default; a date default is
+///   the day of the conversion or the day the input was last modified (D8).
 /// - **Output.** See [`output_paths`].
-/// - **PDF.** Markdown goes through a DOCX in a temporary folder, which is kept as the
-///   output only when the DOCX was asked for. The engine is `pdf_engine`, else the
-///   document's, else the profile's, else auto (SPEC §11).
-/// - **Overwrite.** An existing output file fails with [`Error::OutputExists`] unless
-///   `force` is set. An output that is the input file fails with [`Error::Usage`], even
-///   with `force`. Images are never replaced (SPEC §9): an image whose name is taken by a
-///   different file gets a new name. Every output is checked, and the PDF is exported,
-///   before anything is written, so a failed conversion writes nothing.
+/// - **Existing files.** `on_existing` (`force` means replace) applies to every output,
+///   checked before anything is written: fail with [`Error::OutputExists`], replace, or
+///   keep both with one `_2`, `_3`… suffix for the document, the PDF and the review
+///   file. An output that is the input file fails with [`Error::Usage`], even when
+///   replacing. Images are never replaced (SPEC §9): an image whose name is taken by a
+///   different file gets a new name.
+/// - **PDF.** The document is written first, then the PDF is exported from it with
+///   `pdf_engine`, else the document's engine, else the profile's, else auto (SPEC §11).
+///   When the export fails, the document stays and the result reports the failure in
+///   `pdf_error` (D18). When only a PDF is asked for, a Markdown input goes through a
+///   temporary DOCX and a failed export is an error that leaves nothing behind.
 /// - **Review file.** A DOCX with comments or tracked changes also gives
-///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). It follows the same
-///   overwrite rule. Without comments or changes no review file is made and an older one
-///   is left alone.
+///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
+///   changes no review file is made and an older one is left alone.
 pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
     let plan = Plan::of(request)?;
     match plan.from {
@@ -111,21 +165,52 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
     }
 }
 
+/// Exports the PDF of an existing DOCX next to it, e.g. to retry the PDF of a partial
+/// result (D18): a DOCX → PDF [`convert`]. The engine is `engine`, else the one the DOCX
+/// records in its front matter, else its profile's, else auto. `on_existing` applies to
+/// the PDF. A failed export is an error, and writes nothing.
+pub fn export_pdf(
+    store: &ProfileStore,
+    docx: &Path,
+    engine: Option<PdfEngine>,
+    on_existing: OnExisting,
+) -> Result<Output<Converted>, Error> {
+    if format_of(docx)? != Format::Docx {
+        return Err(Error::Unsupported(message::unsupported_extension(
+            docx.display(),
+        )));
+    }
+    convert(
+        store,
+        &ConvertRequest {
+            input: docx.to_path_buf(),
+            to: vec![Format::Pdf],
+            pdf_engine: engine,
+            on_existing,
+            ..ConvertRequest::default()
+        },
+    )
+}
+
 /// The files [`convert`] writes for `request`, the document first, then the PDF, e.g. to
-/// show them before converting or to start a save dialog. The review file and images of a
-/// DOCX input depend on its content and are not listed.
+/// show them before converting or to start a save dialog. With
+/// [`OnExisting::KeepBoth`] they carry the suffix the conversion will add. The review file
+/// and images of a DOCX input depend on its content and are not listed.
 ///
 /// `output` names the document when one is asked for, else the PDF. Otherwise the files sit
 /// in `output_dir`, else next to the input: a DOCX is named by the profile `output_name`
-/// pattern, filled from the front matter and the explicit values, else after the input;
-/// Markdown is named after the input. A PDF takes the name the document has, with `.pdf`.
+/// pattern, filled from the front matter and the explicit values and cleaned (D16), else
+/// after the input; Markdown is named after the input. A PDF takes the name the document
+/// has, with `.pdf`.
 pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {
     let plan = Plan::of(request)?;
     let document = match plan.from {
         Format::Md => docx_job(store, request, &read_text(&request.input)?)?.output,
         _ => markdown_output(request),
     };
-    let paths = plan.paths(request, &document)?;
+    let paths = plan
+        .paths(request, &document)?
+        .keeping_both(request.on_existing());
     Ok(paths.document.into_iter().chain(paths.pdf).collect())
 }
 
@@ -139,6 +224,17 @@ pub fn document_profile(input: &Path) -> Result<Option<String>, Error> {
             Ok(front_matter.profile)
         }
         _ => Ok(embedded_choice(&read(input)?)?.profile),
+    }
+}
+
+impl ConvertRequest {
+    /// What to do with existing outputs: `force` means [`OnExisting::Replace`].
+    fn on_existing(&self) -> OnExisting {
+        if self.force {
+            OnExisting::Replace
+        } else {
+            self.on_existing
+        }
     }
 }
 
@@ -168,7 +264,7 @@ fn embedded_choice(docx: &[u8]) -> Result<EmbeddedChoice, Error> {
 }
 
 /// The front matter embedded in a DOCX's metadata; `None` when it cannot be read.
-fn embedded_front_matter(metadata: &EmbeddedMetadata) -> Option<FrontMatter> {
+pub(crate) fn embedded_front_matter(metadata: &EmbeddedMetadata) -> Option<FrontMatter> {
     let markdown = format!("---\n{}\n---\n", metadata.front_matter);
     Some(front_matter::parse(&markdown).ok()?.value.0)
 }
@@ -203,7 +299,7 @@ impl Plan {
     ///
     /// `output` names the document when one is asked for, and the PDF otherwise; with a PDF,
     /// its extension must match the format it names. The PDF next to a document takes the
-    /// document's name.
+    /// document's name, and so does the review file of a Markdown document.
     fn paths(&self, request: &ConvertRequest, default_document: &Path) -> Result<Paths, Error> {
         let named = request.output.as_deref();
         if let (true, Some(output)) = (self.pdf, named) {
@@ -221,14 +317,19 @@ impl Plan {
                 Some(output) if !self.document => output.to_path_buf(),
                 _ => document.with_extension("pdf"),
             }),
+            review: (self.document && self.from == Format::Docx)
+                .then(|| document.with_extension("review.md")),
         })
     }
 }
 
-/// The files a conversion writes.
+/// The files a conversion may write.
 struct Paths {
     document: Option<PathBuf>,
     pdf: Option<PathBuf>,
+    /// The review file a DOCX → MD conversion writes when the DOCX has comments or
+    /// tracked changes.
+    review: Option<PathBuf>,
 }
 
 impl Paths {
@@ -240,10 +341,34 @@ impl Paths {
             .expect("a conversion has an output")
     }
 
-    /// Checks every output before anything is written (see [`ensure_output`]).
-    fn check(&self, input: &Path, force: bool) -> Result<(), Error> {
+    /// Every path, the review file included.
+    fn all(&self) -> impl Iterator<Item = &PathBuf> {
+        self.document.iter().chain(&self.pdf).chain(&self.review)
+    }
+
+    /// With [`OnExisting::KeepBoth`], the paths with the first suffix `_2`, `_3`… under
+    /// which none of them exists; the same paths otherwise, or when none exists.
+    fn keeping_both(self, policy: OnExisting) -> Paths {
+        if policy != OnExisting::KeepBoth {
+            return self;
+        }
+        let free = |paths: &Paths| paths.all().all(|path| !path.exists());
+        let suffixed = |n| Paths {
+            document: self.document.as_deref().map(|path| with_suffix(path, n)),
+            pdf: self.pdf.as_deref().map(|path| with_suffix(path, n)),
+            review: self.review.as_deref().map(|path| with_suffix(path, n)),
+        };
+        if free(&self) {
+            return self;
+        }
+        (2..).map(suffixed).find(free).expect("some suffix is free")
+    }
+
+    /// Checks the document and the PDF before anything is written (see [`ensure_output`]).
+    /// The review file is checked once the DOCX is read, as only then is it known.
+    fn check(&self, input: &Path, policy: OnExisting) -> Result<(), Error> {
         for path in self.document.iter().chain(&self.pdf) {
-            ensure_output(input, path, force)?;
+            ensure_output(input, path, policy)?;
         }
         Ok(())
     }
@@ -259,6 +384,7 @@ impl Paths {
             input_updated,
             pdf: None,
             pdf_engine: None,
+            pdf_error: None,
         }
     }
 }
@@ -288,30 +414,38 @@ fn engine_choice(request: &ConvertRequest, document: &Options, profile: &Options
         .unwrap_or(PdfEngine::Auto)
 }
 
-/// A PDF exported but not yet written.
-struct Exported {
-    path: PathBuf,
-    bytes: Vec<u8>,
-    engine: Engine,
+/// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
+/// only written once the export succeeded. Returns the engine id.
+fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'static str>, Error> {
+    let work = temp_folder()?;
+    let exported = work.path().join("export.pdf");
+    let engine = formwork_pdf::export(docx, &exported, choice)?;
+    write(pdf, &read(&exported)?)?;
+    Ok(Output {
+        value: engine.value.id(),
+        warnings: engine.warnings,
+    })
 }
 
-/// Exports `docx` to a PDF in a temporary folder and reads it back, so that nothing is
-/// written at the final path until every output of the conversion succeeded.
-fn export_pdf(
-    docx: &Path,
-    path: PathBuf,
-    choice: PdfEngine,
+/// Records the outcome of the PDF export in `converted`. A failure next to a written
+/// document becomes `pdf_error` (D18); without a document it is the conversion's error.
+fn record_pdf(
+    export: Result<Output<&'static str>, Error>,
+    pdf: &Path,
+    document_written: bool,
+    converted: &mut Converted,
     warnings: &mut Vec<Warning>,
-) -> Result<Exported, Error> {
-    let work = temp_folder()?;
-    let pdf = work.path().join("export.pdf");
-    let engine = formwork_pdf::export(docx, &pdf, choice)?;
-    warnings.extend(engine.warnings);
-    Ok(Exported {
-        path,
-        bytes: read(&pdf)?,
-        engine: engine.value,
-    })
+) -> Result<(), Error> {
+    match export {
+        Ok(engine) => {
+            warnings.extend(engine.warnings);
+            converted.pdf = Some(pdf.to_path_buf());
+            converted.pdf_engine = Some(engine.value.to_owned());
+        }
+        Err(error) if document_written => converted.pdf_error = Some(PdfError::from(&error)),
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 
 /// A temporary folder that is removed when dropped.
@@ -319,18 +453,9 @@ fn temp_folder() -> Result<tempfile::TempDir, Error> {
     Ok(tempfile::Builder::new().prefix("formwork-").tempdir()?)
 }
 
-/// Writes the exported PDF, if any, and tells it in `converted`.
-fn write_pdf(exported: Option<&Exported>, converted: &mut Converted) -> Result<(), Error> {
-    if let Some(pdf) = exported {
-        write(&pdf.path, &pdf.bytes)?;
-        converted.pdf = Some(pdf.path.clone());
-        converted.pdf_engine = Some(pdf.engine.id().to_string());
-    }
-    Ok(())
-}
-
 /// An MD → DOCX conversion before it runs: what [`output_paths`] and [`convert`] share.
 struct DocxJob {
+    /// The variant to convert with, its date defaults settled.
     package: ProfilePackage,
     /// The front matter with the explicit values applied.
     front_matter: FrontMatter,
@@ -340,7 +465,8 @@ struct DocxJob {
     warnings: Vec<Warning>,
 }
 
-/// Picks the profile of `markdown`, applies the explicit values and names the output.
+/// Picks the profile of `markdown`, settles its date defaults, applies the explicit values
+/// and names the output.
 fn docx_job(
     store: &ProfileStore,
     request: &ConvertRequest,
@@ -353,13 +479,14 @@ fn docx_job(
         front_matter.profile.as_deref(),
     ))?;
     let Output {
-        value: package,
+        value: mut package,
         mut warnings,
     } = chosen_variant(
         &family,
         request.lang.as_deref(),
         front_matter.lang.as_deref(),
     )?;
+    front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
     let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
     let output = match &request.output {
         Some(output) => output.clone(),
@@ -411,8 +538,9 @@ fn markdown_to_docx(
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
     let job = docx_job(store, request, &markdown)?;
-    let paths = plan.paths(request, &job.output)?;
-    paths.check(&request.input, request.force)?;
+    let policy = request.on_existing();
+    let paths = plan.paths(request, &job.output)?.keeping_both(policy);
+    paths.check(&request.input, policy)?;
 
     let docx = formwork_docx::markdown_to_docx(
         &markdown,
@@ -423,32 +551,35 @@ fn markdown_to_docx(
     )?;
     let mut warnings = docx.warnings;
     warnings.extend(job.warnings);
-    let exported = match &paths.pdf {
-        Some(path) => {
-            let work = temp_folder()?;
-            let source = work.path().join("document.docx");
-            write(&source, &docx.value)?;
-            let choice = engine_choice(
-                request,
-                &job.front_matter.formwork,
-                &job.package.profile.options,
-            );
-            Some(export_pdf(&source, path.clone(), choice, &mut warnings)?)
-        }
-        None => None,
-    };
+    let mut converted = paths.converted(&job.package, false);
     if let Some(path) = &paths.document {
         write(path, &docx.value)?;
     }
+    if let Some(pdf) = &paths.pdf {
+        let choice = engine_choice(
+            request,
+            &job.front_matter.formwork,
+            &job.package.profile.options,
+        );
+        let export = match &paths.document {
+            Some(document) => export_to(document, pdf, choice),
+            None => {
+                let work = temp_folder()?;
+                let source = work.path().join("document.docx");
+                write(&source, &docx.value)?;
+                export_to(&source, pdf, choice)
+            }
+        };
+        let document_written = paths.document.is_some();
+        record_pdf(export, pdf, document_written, &mut converted, &mut warnings)?;
+    }
 
-    let input_updated = request.write_back && job.changed;
-    if input_updated {
+    converted.input_updated = request.write_back && job.changed;
+    if converted.input_updated {
         let rewritten = front_matter::update(&markdown, &job.front_matter)?;
         warnings.extend(rewritten.warnings);
         write(&request.input, rewritten.value.as_bytes())?;
     }
-    let mut converted = paths.converted(&job.package, input_updated);
-    write_pdf(exported.as_ref(), &mut converted)?;
     Ok(Output {
         value: converted,
         warnings,
@@ -472,33 +603,23 @@ fn docx_to_markdown(
         value: package,
         mut warnings,
     } = docx_profile(store, request, &docx)?;
-    let output = markdown_output(request);
-    let paths = plan.paths(request, &output)?;
-    paths.check(&request.input, request.force)?;
-
-    let markdown = paths
-        .document
-        .as_deref()
-        .map(|path| markdown_files(request, &docx, &package, path, &mut warnings))
-        .transpose()?;
-    let exported = match &paths.pdf {
-        Some(path) => {
-            let choice = engine_choice(request, &embedded_options(&docx), &package.profile.options);
-            Some(export_pdf(
-                &request.input,
-                path.clone(),
-                choice,
-                &mut warnings,
-            )?)
-        }
-        None => None,
-    };
+    let policy = request.on_existing();
+    let paths = plan
+        .paths(request, &markdown_output(request))?
+        .keeping_both(policy);
+    paths.check(&request.input, policy)?;
 
     let mut converted = paths.converted(&package, false);
-    if let (Some(markdown), Some(path)) = (&markdown, &paths.document) {
-        write_markdown(markdown, path, &mut converted)?;
+    if let Some(path) = &paths.document {
+        let markdown = markdown_files(request, &docx, &package, path, &paths, &mut warnings)?;
+        write_markdown(&markdown, path, &mut converted)?;
     }
-    write_pdf(exported.as_ref(), &mut converted)?;
+    if let Some(pdf) = &paths.pdf {
+        let choice = engine_choice(request, &embedded_options(&docx), &package.profile.options);
+        let export = export_to(&request.input, pdf, choice);
+        let document_written = paths.document.is_some();
+        record_pdf(export, pdf, document_written, &mut converted, &mut warnings)?;
+    }
     Ok(Output {
         value: converted,
         warnings,
@@ -511,23 +632,22 @@ fn markdown_files(
     docx: &[u8],
     package: &ProfilePackage,
     output: &Path,
+    paths: &Paths,
     warnings: &mut Vec<Warning>,
 ) -> Result<MarkdownFiles, Error> {
     let files = formwork_docx::docx_to_markdown(docx, &package.profile, output)?;
     warnings.extend(files.warnings);
-    let review = files.value.review.as_ref().map(|review| {
-        let source = request
-            .input
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        (
-            output.with_extension("review.md"),
-            review.render(&source, &local_time()),
-        )
-    });
-    if let Some((path, _)) = &review {
-        ensure_absent(path, request.force)?;
-    }
+    let review = match (&files.value.review, &paths.review) {
+        (Some(review), Some(path)) => {
+            let source = request
+                .input
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            ensure_absent(path, request.on_existing() != OnExisting::Fail)?;
+            Some((path.clone(), review.render(&source, &local_time())))
+        }
+        _ => None,
+    };
     Ok(MarkdownFiles {
         files: files.value,
         review,
@@ -570,16 +690,16 @@ fn local_time() -> String {
     chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-/// Checks that `output` may be written: never the input file, whatever `force` says
-/// ([`Error::Usage`]), and not an existing file unless `force` is set.
-fn ensure_output(input: &Path, output: &Path, force: bool) -> Result<(), Error> {
+/// Checks that `output` may be written: never the input file, whatever the policy
+/// ([`Error::Usage`]), and not an existing file when the policy is to fail.
+fn ensure_output(input: &Path, output: &Path, policy: OnExisting) -> Result<(), Error> {
     // Fails when either file is missing, and then they cannot be the same file.
     if same_file::is_same_file(input, output).unwrap_or(false) {
         return Err(Error::Usage(message::usage_output_is_input(
             output.display(),
         )));
     }
-    ensure_absent(output, force)
+    ensure_absent(output, policy != OnExisting::Fail)
 }
 
 /// The profile variant to read a DOCX with. The profile is the request's, else the
@@ -613,68 +733,4 @@ fn docx_profile(
         value: variant.value,
         warnings,
     })
-}
-
-/// The DOCX file name, without extension: the profile `output_name` pattern with each
-/// `{key}` filled from the front matter, else the input name. A pattern key without a
-/// value falls back to the input name with a PRF-02 warning.
-fn docx_name(
-    profile: &Profile,
-    front_matter: &FrontMatter,
-    input: &Path,
-    warnings: &mut Vec<Warning>,
-) -> String {
-    let input_name = input.file_stem().map_or_else(
-        || "output".into(),
-        |stem| stem.to_string_lossy().into_owned(),
-    );
-    let Some(pattern) = &profile.output_name else {
-        return input_name;
-    };
-    let mut name = String::new();
-    let mut rest = pattern.as_str();
-    while let Some((before, after)) = rest.split_once('{') {
-        let Some((key, after)) = after.split_once('}') else {
-            break;
-        };
-        let Some(value) = front_matter.text(key, profile) else {
-            warnings.push(Warning::new(message::prf_02_missing_key(
-                format!("{pattern:?}"),
-                key,
-            )));
-            return input_name;
-        };
-        name.push_str(before);
-        name.push_str(&value);
-        rest = after;
-    }
-    name.push_str(rest);
-    let name = file_name_safe(&name);
-    if name.is_empty() { input_name } else { name }
-}
-
-/// Replaces the characters that Windows, macOS or Linux refuse in a file name with `_`,
-/// and trims the spaces and dots Windows drops at the ends.
-fn file_name_safe(name: &str) -> String {
-    let replaced: String = name
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    replaced.trim().trim_end_matches(['.', ' ']).to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalid_file_name_characters_are_replaced() {
-        assert_eq!(file_name_safe("A/B: C?*"), "A_B_ C__");
-        assert_eq!(file_name_safe(" Report v1. "), "Report v1");
-        assert_eq!(file_name_safe("tab\there"), "tab_here");
-    }
 }

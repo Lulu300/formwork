@@ -73,6 +73,11 @@ impl Text {
         self.key.split_once('.').map_or(self.key, |(id, _)| id)
     }
 
+    /// The value of the argument `name`, e.g. the engine output of `pdf.failed`.
+    pub fn arg(&self, name: &str) -> Option<&str> {
+        self.args.get(name).map(String::as_str)
+    }
+
     /// The message in `language`, with each `{name}` replaced by its value.
     pub fn render(&self, language: Language) -> String {
         static PLACEHOLDER: LazyLock<Regex> =
@@ -467,6 +472,10 @@ catalog! {
     prf_02_missing_key(pattern, key) "PRF-02.missing-key" {
         en: "output name pattern {pattern} needs `{key}`, which has no value; the output is named after the input",
         fr: "Le nom de sortie {pattern} demande `{key}`, qui n’a pas de valeur ; la sortie prend le nom du fichier d’entrée",
+    }
+    prf_02_empty_name(pattern) "PRF-02.empty-name" {
+        en: "output name pattern {pattern} gives an empty file name once cleaned; the output is named after the input",
+        fr: "Le nom de sortie {pattern} donne un nom de fichier vide une fois nettoyé ; la sortie prend le nom du fichier d’entrée",
     }
     prf_03_missing_lang(id, lang, default) "PRF-03.missing-lang" {
         en: "profile {id} has no {lang} variant; its {default} variant is used",

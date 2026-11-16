@@ -93,6 +93,7 @@ async fn lists_the_tools_with_schemas() {
             "check_markdown",
             "convert_docx",
             "convert_markdown",
+            "document_info",
             "export_profiles",
             "get_profile",
             "import_profiles",
@@ -116,6 +117,68 @@ async fn lists_the_tools_with_schemas() {
     let schema = Value::Object(convert.input_schema.as_ref().clone());
     assert_eq!(schema["required"], json!(["path"]));
     assert!(schema["properties"]["values"]["description"].is_string());
+}
+
+#[tokio::test]
+async fn d17_d18_on_existing_and_a_partial_result_are_no_tool_errors() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write("spec.md", SPEC);
+    let args = |on_existing: &str| json!({ "path": path(&input), "on_existing": on_existing });
+    ok(&client, "convert_markdown", args("fail")).await;
+    let kept = ok(&client, "convert_markdown", args("keep_both")).await;
+    assert_eq!(kept["output"], path(&home.work().join("Spec-V1.09_2.docx")));
+    let replaced = ok(&client, "convert_markdown", args("replace")).await;
+    assert_eq!(
+        replaced["output"],
+        path(&home.work().join("Spec-V1.09.docx"))
+    );
+    let message = error(&client, "convert_markdown", args("fail")).await;
+    assert!(message.contains("on_existing"), "{message}");
+    // `force` is `replace`; giving both is refused, as in the CLI.
+    for tool in ["convert_markdown", "convert_docx"] {
+        let both = json!({ "path": path(&input), "force": true, "on_existing": "keep_both" });
+        let message = error(&client, tool, both).await;
+        assert!(message.contains("not both"), "{tool}: {message}");
+    }
+    let forced = json!({ "path": path(&input), "force": true });
+    ok(&client, "convert_markdown", forced).await;
+
+    // The PDF export fails, the DOCX is written: the agent gets both, not a tool error.
+    let typst = home.write(
+        "typst.md",
+        "---\nformwork:\n  pdf_engine: typst\n---\nBody\n",
+    );
+    let partial = ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&typst), "formats": ["docx", "pdf"] }),
+    )
+    .await;
+    assert_eq!(partial["output"], path(&home.work().join("typst.docx")));
+    assert_eq!(partial["pdf_error"]["key"], "unsupported.typst");
+    assert!(partial["pdf_error"]["detail"].is_string());
+    assert!(home.work().join("typst.docx").is_file());
+}
+
+#[tokio::test]
+async fn document_info_reads_a_summary() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let input = home.write(
+        "spec.md",
+        "---\ntitle: Spec\nversion: \"1.2\"\nprofile: corp\nlang: fr-FR\nclient: ACME\n---\nBody\n",
+    );
+    let info = ok(&client, "document_info", json!({ "path": path(&input) })).await;
+    assert_eq!(info["title"], "Spec");
+    assert_eq!(info["profile"], "corp");
+    assert_eq!(
+        info["lang"],
+        json!({ "lang": "fr-FR", "source": "front_matter" })
+    );
+    assert_eq!(info["fields"]["client"], "ACME");
+    let message = error(&client, "document_info", json!({ "path": "spec.md" })).await;
+    assert!(message.contains("absolute"), "{message}");
 }
 
 #[tokio::test]
@@ -528,6 +591,7 @@ async fn the_guide_covers_every_front_matter_key_and_option() {
             styles_from_samples: Some(true),
             thematic_break: Some(ThematicBreak::Hidden),
             page_break_after_toc: Some(true),
+            clean_file_names: Some(false),
         },
         custom: Vec::new(),
     };
@@ -597,7 +661,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(15),
+        Some(16),
         "{tools}"
     );
 
@@ -957,15 +1021,16 @@ async fn formats_and_engines_are_checked() {
         }
     }
 
-    // An engine that fails stops the whole request: no DOCX is left behind.
+    // An engine that fails alone stops the request: nothing is left behind.
     let message = error(
         &client,
         "convert_markdown",
-        json!({ "path": path(&markdown), "formats": ["docx", "pdf"] }),
+        json!({ "path": path(&markdown), "formats": ["pdf"] }),
     )
     .await;
     assert!(message.contains("Typst"), "{message}");
     assert!(!home.work().join("doc.docx").exists());
+    assert!(!home.work().join("doc.pdf").exists());
 
     // An empty `formats` still means the default format.
     let default = ok(

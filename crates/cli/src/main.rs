@@ -11,9 +11,10 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
-    BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, Error, FamilyInfo,
-    FolderMode, Format, ImportChoice, ImportedProfile, Location, OnConflict, Output, PdfEngine,
-    ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore, Warning, message, profile_store,
+    BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, DocumentSummary, Error,
+    FamilyInfo, FolderMode, Format, ImportChoice, ImportedProfile, LanguageSource, Location,
+    OnConflict, OnExisting, Output, PdfEngine, ProfileFamily, ProfileFilter, ProfilePlace,
+    ProfileStore, Warning, message, profile_store,
 };
 use serde::Serialize;
 
@@ -35,6 +36,12 @@ enum Command {
     /// Lint a Markdown file against the known pitfalls, without writing anything.
     Check {
         /// Markdown file.
+        file: PathBuf,
+    },
+    /// Print what a Markdown or Word file says about itself: title, author, date, version,
+    /// profile, language and filled fields, without converting it.
+    Info {
+        /// Markdown or Word file.
         file: PathBuf,
     },
     /// Detect the fields of a template and print the proposed profile.yaml.
@@ -84,12 +91,24 @@ struct ConvertArgs {
     /// Convert even when required fields are empty.
     #[arg(long)]
     allow_missing: bool,
-    /// Overwrite existing output files.
-    #[arg(long)]
+    /// Overwrite existing output files; the same as --on-existing replace.
+    #[arg(long, conflicts_with = "on_existing")]
     force: bool,
+    /// What to do when an output file exists: fail (default), replace, or keep-both,
+    /// which adds the first free _2, _3… to every output.
+    #[arg(long, value_enum)]
+    on_existing: Option<Existing>,
     /// Write the --set values into the Markdown front matter.
     #[arg(long)]
     write_back: bool,
+}
+
+/// `--on-existing` values.
+#[derive(Clone, Copy, ValueEnum)]
+enum Existing {
+    Fail,
+    Replace,
+    KeepBoth,
 }
 
 /// `--to` values.
@@ -337,8 +356,24 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
         }
         Command::Convert(args) => {
             let output = formwork_ops::convert(&store, &args.request())?;
-            report(json, output, written)
+            // A failed PDF next to a written document still fails the command (D18).
+            let pdf_error = output.value.pdf_error.clone();
+            let code = report(json, output, written);
+            match pdf_error {
+                Some(error) => {
+                    if !json {
+                        eprintln!("error: {}", error.message);
+                    }
+                    ExitCode::FAILURE
+                }
+                None => code,
+            }
         }
+        Command::Info { file } => report(
+            json,
+            plain(formwork_ops::document_summary(&file)?),
+            summary_text,
+        ),
         Command::Check { file } => {
             let warnings = formwork_ops::check_file(&file)?;
             report(
@@ -591,6 +626,11 @@ impl ConvertArgs {
             }),
             values: self.values.into_iter().collect(),
             allow_missing: self.allow_missing,
+            on_existing: match self.on_existing {
+                None | Some(Existing::Fail) => OnExisting::Fail,
+                Some(Existing::Replace) => OnExisting::Replace,
+                Some(Existing::KeepBoth) => OnExisting::KeepBoth,
+            },
             force: self.force,
             write_back: self.write_back,
         }
@@ -625,7 +665,9 @@ fn report<T: Serialize>(
 fn fail(error: &Error, json: bool) -> ExitCode {
     let mut message = error.to_string();
     match error {
-        Error::OutputExists(_) => message.push_str(" (use --force to overwrite)"),
+        Error::OutputExists(_) => {
+            message.push_str(" (use --force to overwrite, or --on-existing keep-both)");
+        }
         Error::ProfileExists(_) => message.push_str(" (use --force to replace it)"),
         _ => {}
     }
@@ -670,6 +712,39 @@ fn written(converted: &Converted) -> String {
             format!("{}{engine}\n", path.display())
         })
         .collect()
+}
+
+/// A document summary, one `key: value` line per value it has, the filled fields last.
+/// A guessed language says so.
+fn summary_text(summary: &DocumentSummary) -> String {
+    let mut lines = Vec::new();
+    let mut line = |key: &str, value: Option<&str>| {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            lines.push(format!("{key}: {value}\n"));
+        }
+    };
+    line("title", summary.title.as_deref());
+    line("author", Some(&summary.author.join(", ")));
+    line("date", summary.date.as_deref());
+    line("version", summary.version.as_deref());
+    line("profile", summary.profile.as_deref());
+    let lang = summary.lang.as_ref().map(|lang| {
+        let source = match lang.source {
+            LanguageSource::FrontMatter => "front matter",
+            LanguageSource::Variant => "profile variant",
+            LanguageSource::Proofing => "proofing language",
+            LanguageSource::Guess => "guess from the text",
+        };
+        format!("{} ({source})", lang.lang)
+    });
+    line("lang", lang.as_deref());
+    if !summary.fields.is_empty() {
+        lines.push("fields:\n".into());
+        for (key, value) in &summary.fields {
+            lines.push(format!("  {key}: {value}\n"));
+        }
+    }
+    lines.concat()
 }
 
 /// A profile, or a profile family, as YAML.

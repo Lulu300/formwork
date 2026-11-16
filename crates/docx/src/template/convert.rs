@@ -53,7 +53,8 @@ pub(crate) fn markdown_to_docx(
     to_file_lines(&mut parse_warnings, markdown, source);
     warnings.extend(parse_warnings);
     first_h1(&mut blocks, &mut fm, options.first_h1);
-    let resolved = front_matter::resolve_fields(profile, &fm, values, allow_missing)?;
+    let resolved =
+        front_matter::resolve_fields(profile, &fm, values, allow_missing, &package.lang)?;
     warnings.extend(resolved.warnings);
 
     let mut docx = Package::open(&package.template)?;
@@ -113,6 +114,7 @@ pub(crate) fn markdown_to_docx(
             front_matter: &fm,
             authors: &authors,
             fields: &resolved.value,
+            date_lang: front_matter::date_lang(fm.lang.as_deref(), &package.lang),
             now,
         },
     )?;

@@ -9,7 +9,9 @@ mod bundles;
 mod convert;
 mod document;
 mod files;
+mod naming;
 mod profiles;
+mod summary;
 mod templates;
 mod variants;
 
@@ -19,7 +21,10 @@ pub use bundles::{
     BUNDLE_EXTENSION, BundleEntry, BundleStatus, ImportChoice, ImportOutcome, ImportedProfile,
     export_profiles, import_profiles, read_bundle,
 };
-pub use convert::{ConvertRequest, Converted, convert, document_profile, output_paths};
+pub use convert::{
+    ConvertRequest, Converted, OnExisting, PdfError, convert, document_profile, export_pdf,
+    output_paths,
+};
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use formwork_core::family::Mapping;
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
@@ -31,11 +36,15 @@ pub use formwork_core::{
     Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
 };
 pub use formwork_docx::{Place, PlaceKind, PlacePart};
+pub use naming::output_name_preview;
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
     export_template, import_profile, inspect_template, list_profiles, new_blank_profile,
     new_profile, profile_name, read_mapping, remove_all_profiles, remove_profile, save_mapping,
     save_profile, set_profiles_dir, update_profile,
+};
+pub use summary::{
+    DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
 pub use templates::{
     ProfilePlace, ReplacedField, TemplateReport, profile_places, profile_suggestions,

@@ -74,10 +74,8 @@ fn markdown_output_is_named_from_the_output_name_pattern() {
         "---\ntitle: \"Spec: billing\"\nversion: \"1.2\"\nprofile: corp\n---\nBody\n",
     );
     let out = converted(&home, &request(&input));
-    assert_eq!(
-        out.value.output,
-        home.work().join("Spec_ billing-V1.2.docx")
-    );
+    // The name is cleaned (D16): spaces become `_`, the colon goes.
+    assert_eq!(out.value.output, home.work().join("Spec_billing-V1.2.docx"));
     assert!(out.value.output.is_file());
     assert_eq!(out.value.profile, CORP);
     assert!(out.value.images.is_empty());

@@ -252,7 +252,9 @@ fn profile() -> Profile {
 fn filled() -> Package {
     let profile = profile();
     let fm = front_matter();
-    let fields = resolve_fields(&profile, &fm, &[], false).unwrap().value;
+    let fields = resolve_fields(&profile, &fm, &[], false, "und")
+        .unwrap()
+        .value;
     let mut package = Package::open(&template()).unwrap();
     let warnings = fill(
         &mut package,
@@ -261,6 +263,7 @@ fn filled() -> Package {
             front_matter: &fm,
             authors: "Jean Dupont",
             fields: &fields,
+            date_lang: fm.lang.as_deref(),
             now: now(),
         },
     )
@@ -333,7 +336,7 @@ fn inspect_proposes_the_expected_mapping() {
     assert_eq!(profile.fields["date-2"].source.as_deref(), Some("date"));
     let choice = &profile.fields["accessibilite"];
     assert_eq!(choice.options, ["Libre", "Groupe", "Limitée"]);
-    assert_eq!(choice.default.as_deref(), Some("Libre"));
+    assert_eq!(choice.default, Some("Libre".into()));
     assert_eq!(
         profile.version_table,
         Some(VersionTable {
@@ -504,7 +507,9 @@ fn missing_targets_warn() {
         occurrence: None,
     });
     let fm = front_matter();
-    let fields = resolve_fields(&profile, &fm, &[], false).unwrap().value;
+    let fields = resolve_fields(&profile, &fm, &[], false, "und")
+        .unwrap()
+        .value;
     let mut package = Package::open(&template()).unwrap();
     let warnings = fill(
         &mut package,
@@ -513,6 +518,7 @@ fn missing_targets_warn() {
             front_matter: &fm,
             authors: "",
             fields: &fields,
+            date_lang: fm.lang.as_deref(),
             now: now(),
         },
     )
@@ -525,7 +531,9 @@ fn missing_targets_warn() {
 /// The template filled from `markdown`, with the warnings, `allow_missing` set.
 fn filled_from(profile: &Profile, markdown: &str) -> (Package, Vec<Warning>) {
     let fm = front_matter::parse(markdown).unwrap().value.0;
-    let fields = resolve_fields(profile, &fm, &[], true).unwrap().value;
+    let fields = resolve_fields(profile, &fm, &[], true, "und")
+        .unwrap()
+        .value;
     let mut package = Package::open(&template()).unwrap();
     let warnings = fill(
         &mut package,
@@ -534,6 +542,7 @@ fn filled_from(profile: &Profile, markdown: &str) -> (Package, Vec<Warning>) {
             front_matter: &fm,
             authors: "",
             fields: &fields,
+            date_lang: fm.lang.as_deref(),
             now: now(),
         },
     )

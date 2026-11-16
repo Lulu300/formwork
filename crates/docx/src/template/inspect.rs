@@ -502,7 +502,7 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
         }
         let mut checked = group.options.iter().filter(|o| o.checked);
         let default = match (checked.next(), checked.next()) {
-            (Some(one), None) => Some(one.label.clone()),
+            (Some(one), None) => Some(one.label.as_str().into()),
             _ => None,
         };
         let field = Field {

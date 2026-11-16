@@ -457,6 +457,7 @@ mod tests {
             input_updated: false,
             pdf: Some("/work/a.pdf".into()),
             pdf_engine: Some("libreoffice".into()),
+            pdf_error: None,
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
         for path in [
@@ -493,6 +494,7 @@ mod tests {
             input_updated: false,
             pdf: None,
             pdf_engine: None,
+            pdf_error: None,
         };
         openable.remember("/work/a.md".into(), &converted);
         assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());

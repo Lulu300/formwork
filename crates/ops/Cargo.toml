@@ -12,10 +12,13 @@ formwork-docx.workspace = true
 formwork-pdf.workspace = true
 chrono.workspace = true
 indexmap.workspace = true
+quick-xml.workspace = true
 same-file.workspace = true
 serde.workspace = true
 tempfile.workspace = true
+whatlang.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+regex.workspace = true
 serde_json.workspace = true
