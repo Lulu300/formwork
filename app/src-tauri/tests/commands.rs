@@ -1357,6 +1357,17 @@ fn a_conversion_joins_the_history_with_the_input_state_after_the_write_back() {
     let moved = app.home.work().join("moved.md");
     fs::rename(&input, &moved).expect("move");
     assert_eq!(recents(&app)[0]["status"], "missing");
+    // A file the history would make openable must be a Markdown or Word file.
+    let script = app.home.write("run.txt", "echo");
+    let bundle = app.home.work().join("Tool.app");
+    fs::create_dir_all(&bundle).expect("bundle");
+    for target in [&script, &bundle] {
+        app.invoke("relocate_file", json!({ "from": input, "to": target }))
+            .expect_err("not a document");
+        recents(&app);
+        app.invoke("open_path", json!({ "path": target }))
+            .expect_err("still not openable");
+    }
     app.invoke("relocate_file", json!({ "from": input, "to": moved }))
         .expect("locate");
     assert_eq!(recents(&app)[0]["input"], json!(moved));

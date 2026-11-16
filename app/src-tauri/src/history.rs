@@ -93,12 +93,16 @@ impl Entry {
         }
     }
 
-    /// Every file of the conversion: the input, then the files written.
-    fn paths(&self) -> impl Iterator<Item = &PathBuf> {
-        [&self.input, &self.output]
-            .into_iter()
+    /// The files the conversion wrote: the document (or PDF alone), the PDF, the review file.
+    fn written(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.output)
             .chain(&self.pdf)
             .chain(&self.review)
+    }
+
+    /// Every file of the conversion: the input, then the files written.
+    fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.input).chain(self.written())
     }
 }
 
@@ -116,10 +120,8 @@ pub struct Recent {
 
 impl From<Entry> for Recent {
     fn from(entry: Entry) -> Self {
-        let existing = [&entry.output]
-            .into_iter()
-            .chain(&entry.pdf)
-            .chain(&entry.review)
+        let existing = entry
+            .written()
             .filter(|path| path.is_file())
             .cloned()
             .collect();
@@ -287,11 +289,21 @@ pub fn relocate_file(
     from: PathBuf,
     to: PathBuf,
 ) -> Result<(), CommandError> {
-    ui.value(update(file.home(), |entries| {
+    ui.value(relocate(file.home(), &from, &to))
+}
+
+/// [`relocate_file`] in the Formwork folder `home`. The history files become openable, so
+/// `to` must be an existing Markdown or Word file: any other path is refused.
+fn relocate(home: &Path, from: &Path, to: &Path) -> Result<(), Error> {
+    formwork_ops::format_of(to)?;
+    if !to.is_file() {
+        return Err(Error::Io(std::io::Error::from(ErrorKind::NotFound)));
+    }
+    update(home, |entries| {
         for entry in entries.iter_mut().filter(|entry| entry.input == from) {
-            entry.input.clone_from(&to);
+            entry.input = to.to_path_buf();
         }
-    }))
+    })
 }
 
 /// Empties the history. The files stay on disk.
@@ -441,6 +453,37 @@ mod tests {
                 count: 2
             }]
         );
+    }
+
+    #[test]
+    fn a_file_is_located_only_at_an_existing_markdown_or_word_file() {
+        let home = tempfile::tempdir().expect("home");
+        let gone = home.path().join("a.md");
+        update(home.path(), |entries| entries.push(entry(&gone, "corp", 1))).expect("write");
+        let text = home.path().join("notes.txt");
+        fs::write(&text, "x").expect("text");
+        let app = home.path().join("Tool.app");
+        fs::create_dir(&app).expect("bundle");
+        let folder_named_md = home.path().join("folder.md");
+        fs::create_dir(&folder_named_md).expect("folder");
+        for refused in [
+            &text,
+            &app,
+            &folder_named_md,
+            &home.path().join("missing.md"),
+        ] {
+            assert!(
+                relocate(home.path(), &gone, refused).is_err(),
+                "{}",
+                refused.display()
+            );
+        }
+        assert_eq!(read(home.path())[0].input, gone);
+
+        let moved = home.path().join("moved.md");
+        fs::write(&moved, "x").expect("moved");
+        relocate(home.path(), &gone, &moved).expect("locate");
+        assert_eq!(read(home.path())[0].input, moved);
     }
 
     #[test]
