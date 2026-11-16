@@ -40,6 +40,7 @@
   } from "$lib/convert";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { fileStem } from "$lib/profiles";
   import { findProfile, profileList } from "$lib/profiles.svelte";
   import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
   import { preselect } from "$lib/screens/picker/picker";
@@ -347,7 +348,7 @@
       .map((file) => (file.kind === "pdf" ? "PDF" : t(format === "md" ? "work.word" : "work.markdown")));
     const main = converted.output;
     showToast({
-      message: t("work.converted", { name: fileName(from) }),
+      message: t("work.converted", { name: fileStem(from) }),
       detail: `${formats.join(" · ")} · ${fileName(folderOf(main))}`,
       actions: [
         { label: t("convert.open"), run: () => void attempt(() => api.openPath(main)) },
@@ -456,7 +457,7 @@
             <Button size="small" onclick={() => convert(true)}>{t("work.convertAnyway")}</Button>
           </div>
         {/if}
-        {#if busy}
+        {#if busy && !asking}
           <p class="busy" role="status">
             <Spinner label={t("convert.busy")} />
             {t(exporting ? "convert.busyPdf" : "convert.busy")}
@@ -492,13 +493,13 @@
 </div>
 
 {#if asking}
-  {@const question = asking}
   <ExistingDialog
-    existing={question.existing}
-    kept={question.kept}
+    existing={asking.existing}
+    kept={asking.kept}
     onanswer={(answer) => {
+      const resolve = asking?.resolve;
       asking = null;
-      question.resolve(answer);
+      resolve?.(answer);
     }}
   />
 {/if}
@@ -536,6 +537,7 @@
   /* The picker fills the tab, and its groups scroll. */
   .convert.picking {
     display: flex;
+    align-items: stretch;
     height: 100%;
   }
 

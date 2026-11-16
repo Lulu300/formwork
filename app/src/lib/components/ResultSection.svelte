@@ -91,7 +91,7 @@
   {/if}
   {#if notes.length > 0 || result.warnings.length > 0}
     <div class="notes">
-      {#if notes.length > 0}<p>{notes.join(" · ")}</p>{/if}
+      {#each notes as note (note)}<p>{note}</p>{/each}
       <WarningList warnings={result.warnings} />
     </div>
   {/if}
