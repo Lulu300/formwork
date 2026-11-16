@@ -238,12 +238,34 @@ fn template_language_is_the_default_run_language() {
     assert_eq!(template_lang(&docx_in("EN")), "en");
     assert_eq!(template_lang(&fake_docx()), UNDETERMINED);
     assert_eq!(template_lang(b"not a zip"), UNDETERMINED);
-    // A language set on a style, not on the defaults, does not count.
+    // A language set on a style other than Normal does not count.
     let styled = zip_of(&[(
         "word/styles.xml",
-        br#"<w:styles><w:docDefaults/><w:style><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style></w:styles>"#,
+        br#"<w:styles><w:docDefaults/><w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style></w:styles>"#,
     )]);
     assert_eq!(template_lang(&styled), UNDETERMINED);
+}
+
+#[test]
+fn template_language_of_the_normal_style_comes_before_the_defaults() {
+    // D1: English proofing in the defaults, French on Normal, as many company templates.
+    let normal = |lang: &str| {
+        format!(
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr>{lang}</w:rPr></w:style>"#
+        )
+    };
+    let styles = |normal: &str| {
+        format!(
+            r#"<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="en-US"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style>{normal}</w:styles>"#
+        )
+    };
+    let docx = |xml: String| zip_of(&[("word/styles.xml", xml.as_bytes())]);
+    let french = docx(styles(&normal(
+        r#"<w:lang w:val="fr-FR" w:eastAsia="zh-CN"/>"#,
+    )));
+    assert_eq!(template_lang(&french), "fr");
+    // Normal without a language: the defaults decide.
+    assert_eq!(template_lang(&docx(styles(&normal("")))), "en");
 }
 
 #[test]

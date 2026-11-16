@@ -545,27 +545,44 @@ pub fn built_in_default() -> Result<FamilyPackage, Error> {
         .map_err(|e| Error::Profile(format!("built-in profile: {e}")))
 }
 
-/// The default proofing language of a template: the `w:lang` of the default run
-/// properties in `word/styles.xml`, reduced to its primary subtag (`fr-FR` → `fr`).
-/// [`UNDETERMINED`] when the template states none.
+/// The default proofing language of a template, reduced to its primary subtag (`fr-FR` →
+/// `fr`): the `w:lang` of its `Normal` style (the default paragraph style) in
+/// `word/styles.xml`, else the one of the default run properties, else [`UNDETERMINED`].
+/// Word users set the proofing language on `Normal`, and often leave English in the
+/// defaults.
 pub fn template_lang(docx: &[u8]) -> String {
+    static STYLE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?s)<w:style\b([^>]*)>(.*?)</w:style>").expect("valid regex")
+    });
+    static PARAGRAPH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\sw:type="paragraph""#).expect("valid regex"));
+    static DEFAULT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\sw:default="(?:1|true|on)""#).expect("valid regex"));
     static DEFAULTS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?s)<w:rPrDefault\b.*?</w:rPrDefault>").expect("valid regex")
     });
     static LANG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<w:lang\b[^>]*?\sw:val="([^"]*)""#).expect("valid regex"));
-    let styles = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
+    let Some(styles) = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
         let mut xml = String::new();
         zip.by_name("word/styles.xml")
             .ok()?
             .read_to_string(&mut xml)
             .ok()?;
         Some(xml)
-    });
-    styles
-        .as_deref()
-        .and_then(|xml| DEFAULTS.find(xml))
-        .and_then(|defaults| LANG.captures(defaults.as_str()))
+    }) else {
+        return UNDETERMINED.to_owned();
+    };
+    let normal = STYLE
+        .captures_iter(&styles)
+        .find(|style| PARAGRAPH.is_match(&style[1]) && DEFAULT.is_match(&style[1]))
+        .and_then(|style| style.get(2))
+        .map(|body| body.as_str());
+    let defaults = DEFAULTS.find(&styles).map(|defaults| defaults.as_str());
+    [normal, defaults]
+        .into_iter()
+        .flatten()
+        .find_map(|xml| LANG.captures(xml))
         .map_or_else(|| UNDETERMINED.to_owned(), |lang| primary_subtag(&lang[1]))
 }
 
