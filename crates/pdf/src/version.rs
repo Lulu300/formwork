@@ -34,7 +34,18 @@ fn libreoffice(soffice: &Path) -> Option<String> {
     if let Some(version) = bundle_version(&install.join("Info.plist")) {
         return Some(version);
     }
-    folder_version(install)
+    // A wrapper script, such as Homebrew's `soffice`, runs the app of the Applications folder.
+    folder_version(install).or_else(libreoffice_app)
+}
+
+/// The version of the LibreOffice app in the Applications folder of macOS.
+fn libreoffice_app() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return bundle_version(Path::new(
+        "/Applications/LibreOffice.app/Contents/Info.plist",
+    ));
+    #[cfg(not(target_os = "macos"))]
+    return None;
 }
 
 /// The version in the name of a libreoffice.org install folder, e.g. `25.2` for

@@ -41,7 +41,9 @@
     border-top: 1px solid var(--rule);
   }
 
-  .row:first-child {
+  /* No rule above the first line, under the card heading. */
+  .row:first-child,
+  :global(header) + .row {
     border-top: 0;
   }
 
