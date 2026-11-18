@@ -7,13 +7,16 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
+For 3.0.0: `Formwork-3.0.0-macos-universal.pkg`, `Formwork-3.0.0-windows-x64-setup.exe`, `formwork_3.0.0_amd64.deb` and `formwork-3.0.0-linux-x64.tar.gz`.
+
 ## 1. Bump the version
 
 - Set `version` in `[workspace.package]` of `Cargo.toml`. Every crate and the app take it from there: `tauri.conf.json` and `app/package.json` have no version.
-- Run `cargo update --workspace` to write the new version to `Cargo.lock`.
-- In `CHANGELOG.md`, replace `unreleased` with today's date on the new entry.
-- Update the file names in the README Install section.
-- If `profiles/default/` changed since the last release, run `scripts/default-previews.sh` (Word on the Mac, else LibreOffice) and commit the new `profiles/default/previews/`.
+- Run `cargo update --workspace` to write the new version to `Cargo.lock`. It changes only the versions of the workspace crates.
+- Keep the new `CHANGELOG.md` entry as `## [<version>] - unreleased`: the date goes in at the tag (step 6).
+- Update the file names in the README Install section, in the first lines of the GUIDE and at the top of this file, and the version in the GUIDE's first line.
+- If `rust-version` in `Cargo.toml` changed since the last release, update the `msrv` job of `.forgejo/workflows/ci.yml` and the README "From source" line (Rust 1.92 for 3.0.0).
+- If `profiles/default/` changed since the last release, run `scripts/default-previews.sh` (Word on the Mac, else LibreOffice) and commit the new `profiles/default/previews/`. `cargo test` fails while the shipped previews do not match the built-in profile.
 - Commit: `release: <version>`.
 
 ## 2. Run the checks
@@ -31,13 +34,16 @@ scripts/libreoffice-check.sh                          # finds soffice via $SOFFI
 cargo run --release -p formwork-ops --example perf    # under 2 s each way
 ```
 
-Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (every push), the `macos` job of `ci.yml` on the Mac runner and `windows.yml` on the Windows runner (both by dispatch). Start the Mac runner before the macOS jobs and stop it after.
+Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (every push: tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `linux.yml` (pull requests and dispatch), the `macos` job of `ci.yml` on the Mac runner and `windows.yml` on the Windows runner (both by dispatch). Start the Mac runner before the macOS jobs and stop it after.
 
-Locally on the Mac, also run `scripts/samples-check.sh` (real files in `samples/`, never committed or quoted) and `scripts/app-memory.sh` (idle memory of the release app, target under 100 MB).
+Locally on the Mac, also run:
+
+- `scripts/samples-check.sh` on the real files in `samples/`, never committed or quoted. It prints only counts, exit codes and warning IDs.
+- `scripts/app-memory.sh` on the release app (`cd app && npm run tauri build -- --bundles app` builds it), with `FORMWORK_HOME` set to an empty temporary folder so that your own settings and profiles stay out of it: idle memory, target under 100 MB of physical footprint.
 
 ## 3. Check the output in Word
 
-SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template. Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields and images. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and, once a Windows machine with Word is available, on Windows: the PDF through Word on Windows was not verified for 2.0.0.
+SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template, and a document with `lang: fr` through a French variant, so that the typography rules show (`tests/fixtures/typ/`). Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields, images, and the no-break spaces and quotes of the French text. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and, once a Windows machine with Word is available, on Windows: the PDF through Word on Windows was not verified for 2.0.0.
 
 ## 4. Build the package
 
@@ -129,6 +135,8 @@ On an Ubuntu 22.04 or Debian 12 machine that never had Formwork, run `sudo apt i
 - `sudo apt remove formwork` removes `/usr/bin/formwork`.
 
 ## 6. Tag and publish
+
+In `CHANGELOG.md`, replace `unreleased` with the release date, and commit it on top of the release commit (`docs: date the <version> changelog`). Tag that commit:
 
 ```sh
 git tag -a v<version> -m "Formwork <version>"
