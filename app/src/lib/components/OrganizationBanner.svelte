@@ -1,7 +1,7 @@
 <!-- The line at the top of a profile list filtered by the organization of the top bar
      (D23), with the way back to every organization. Nothing without a filter. -->
 <script lang="ts">
-  import { t } from "$lib/i18n/current.svelte";
+  import { elided, t } from "$lib/i18n/current.svelte";
   import { NO_ORGANIZATION } from "$lib/organization";
   import { chooseOrganization, chosenOrganization } from "$lib/organization.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -17,7 +17,7 @@
       {#if chosen === NO_ORGANIZATION}
         {t("organization.bannerNone")}
       {:else}
-        {before}<b>{chosen}</b>{after}
+        {elided(before, chosen)}<b>{chosen}</b>{after}
       {/if}
     </span>
     <button type="button" class="link" onclick={() => chooseOrganization(null)}>

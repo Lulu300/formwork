@@ -609,6 +609,7 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Interface size.** Small 90 %, Normal 100 %, Large 110 % and Very large 120 %, through the webview zoom. `⌘+`, `⌘−` and `⌘0` (Ctrl on Windows and Linux) change it, and on macOS the View menu too. It is saved with the other settings.
 - **Layout.** Cards on a stage background. The layout adapts to the width of the window at 1100, 1440, 1800 and 2400 points (container queries); the text never grows with the window.
 - **Dialogs and messages.** Confirmations and windows are drawn by the app, not the OS; messages (toasts) show one at a time at the bottom right. Lists are custom drop-downs, usable with the keyboard and screen readers. A file chosen in the system save dialog (the exports) is replaced after that dialog's own question; the app does not ask again.
+- **French texts.** "de" and "le" before a name that starts with a vowel or a mute h elide to "d’" and "l’" ("les profils d’Acme").
 - **Settings file.** `theme` (`auto`, `light`, `dark`, `oled`), `dark_variant` (`dark`, `oled`) and `ui_scale` (90, 100, 110, 120) join `settings.json`; a file written by 2.0 gets their defaults (`auto`, `dark`, 100).
 - **Local images.** The window may show images from the Formwork folder only (asset protocol); the content security policy allows nothing wider.
 

@@ -28,7 +28,7 @@
     options: "changes.partOptions",
   };
 
-  /** One change as a line of the list. */
+  /** One change as a line of the list, before its punctuation. */
   function line(change: Change): string {
     switch (change.kind) {
       case "field": {
@@ -63,7 +63,7 @@
     <p>{t("changes.intro", { name })}</p>
     <ul>
       {#each changes as change, index (index)}
-        <li>{line(change)}</li>
+        <li>{t(index === changes.length - 1 ? "changes.lastLine" : "changes.line", { change: line(change) })}</li>
       {/each}
     </ul>
   {/if}
