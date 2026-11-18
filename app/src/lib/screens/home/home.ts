@@ -3,7 +3,16 @@
 // file and its profile, and the choices of the pin dialog.
 
 import type * as api from "$lib/api";
-import { type Format, type OpenOptions, fileName, folderOf, inputFormat } from "$lib/convert";
+import {
+  type ExistingAnswer,
+  type ExistingChoice,
+  type Format,
+  type OpenOptions,
+  existingByKind,
+  fileName,
+  folderOf,
+  inputFormat,
+} from "$lib/convert";
 import type { MessageKey } from "$lib/i18n";
 import { profileTitle } from "$lib/profiles";
 
@@ -15,28 +24,29 @@ export interface Text {
 
 /**
  * `read` run one at a time, so the lists stay cheap to read again (window focus, tab
- * switch): a call while a read runs waits for it and asks for one more read after it, which
- * sees what changed meanwhile; further calls join that one.
+ * switch): a call while a read runs gets one more read after it, which sees what changed
+ * meanwhile; further calls join that one. Each call's promise settles with the read it
+ * waits for, its failure included, so the caller reports it.
  */
 export function oneAtATime(read: () => Promise<void>): () => Promise<void> {
   let running: Promise<void> | null = null;
-  let again = false;
-  const start = (): Promise<void> => {
-    const current = read().finally(() => {
-      running = null;
-      if (again) {
-        again = false;
-        void start().catch(() => undefined);
-      }
-    });
-    running = current;
-    return current;
+  let next: Promise<void> | null = null;
+  const call = (): Promise<void> => {
+    if (!running) {
+      running = read().finally(() => {
+        running = null;
+      });
+      return running;
+    }
+    next ??= running
+      .catch(() => undefined)
+      .then(() => {
+        next = null;
+        return call();
+      });
+    return next;
   };
-  return () => {
-    if (!running) return start();
-    again = true;
-    return running;
-  };
+  return call;
 }
 
 /** The recent files the home page lists: the `count` converted last. */
@@ -77,6 +87,42 @@ export function statusText(
 export interface PdfRetry {
   docx: string;
   outputDir?: string;
+}
+
+/** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
+export interface PdfRetrySteps {
+  /** The outputs the PDF export would write over. */
+  existing: () => Promise<api.ExistingOutput[]>;
+  /** The name the PDF gets when both are kept. */
+  keptName: () => Promise<string | undefined>;
+  /** Shows the existing-file window (08-01) and resolves with the answer, `null` when cancelled. */
+  ask: (existing: { pdf?: api.ExistingOutput }, kept: { pdf?: string }) => Promise<ExistingAnswer | null>;
+  /** Saves "Don't ask again" as the Settings rule. */
+  remember: (choice: ExistingChoice) => Promise<void>;
+  /** Exports the PDF with a rule for an existing file. */
+  exportPdf: (onExisting: api.OnExisting) => Promise<api.Output<api.Converted>>;
+}
+
+/**
+ * "Retry the PDF" from the home page with the Settings rule `rule` (D17), like the work
+ * screen: with "Ask", an existing PDF is asked about first (keep both or replace); with
+ * another rule it applies. `null` when the user cancels.
+ */
+export async function retryPdfWith(
+  rule: api.OnExisting,
+  steps: PdfRetrySteps,
+): Promise<api.Output<api.Converted> | null> {
+  let onExisting = rule;
+  if (rule === "fail") {
+    const { pdf } = existingByKind(await steps.existing());
+    if (pdf) {
+      const answer = await steps.ask({ pdf }, { pdf: await steps.keptName() });
+      if (!answer?.pdf) return null;
+      if (answer.remember) await steps.remember(answer.remember);
+      onExisting = answer.pdf;
+    }
+  }
+  return steps.exportPdf(onExisting);
 }
 
 /**

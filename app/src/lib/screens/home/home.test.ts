@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type * as api from "$lib/api";
 import {
@@ -7,8 +7,11 @@ import {
   folderProfile,
   openOptions,
   formatList,
+  oneAtATime,
+  type PdfRetrySteps,
   openTargets,
   pdfRetry,
+  retryPdfWith,
   pinChoices,
   pinnedFrom,
   shortWhen,
@@ -19,7 +22,7 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
-import { folderOutputDir } from "$lib/convert";
+import { type ExistingAnswer, folderOutputDir } from "$lib/convert";
 import { mostUsed } from "$lib/history.svelte";
 
 function conversion(input: string, change: Partial<api.Conversion> = {}): api.Conversion {
@@ -104,6 +107,59 @@ describe("status", () => {
     // No failure, nothing to retry.
     expect(pdfRetry(conversion("/w/c.md", { existing: ["/w/c.docx"] }))).toBeNull();
     expect(pdfRetry(null)).toBeNull();
+  });
+
+  describe("retrying the PDF over an existing one", () => {
+    const stale: api.ExistingOutput = { path: "/w/a.pdf", modified: 1 };
+    /** The steps of a retry, recording what they were asked. */
+    function steps(existing: api.ExistingOutput[], answer: ExistingAnswer | null) {
+      const done = { asked: [] as unknown[], remembered: [] as string[], exported: [] as string[] };
+      const result = { value: { output: "/w/a.pdf", pdf: "/w/a.pdf" }, warnings: [] } as unknown as api.Output<api.Converted>;
+      const retry: PdfRetrySteps = {
+        existing: async () => existing,
+        keptName: async () => "a_2.pdf",
+        ask: async (shown, kept) => {
+          done.asked.push({ shown, kept });
+          return answer;
+        },
+        remember: async (choice) => void done.remembered.push(choice),
+        exportPdf: async (onExisting) => {
+          done.exported.push(onExisting);
+          return result;
+        },
+      };
+      return { retry, done };
+    }
+
+    it('asks with "Ask" before writing over a PDF, as the work screen does', async () => {
+      const { retry, done } = steps([stale], { pdf: "keep_both" });
+      expect(await retryPdfWith("fail", retry)).not.toBeNull();
+      expect(done.asked).toEqual([{ shown: { pdf: stale }, kept: { pdf: "a_2.pdf" } }]);
+      expect(done.exported).toEqual(["keep_both"]);
+      expect(done.remembered).toEqual([]);
+    });
+
+    it('saves "Don\'t ask again" and replaces when asked to', async () => {
+      const { retry, done } = steps([stale], { pdf: "replace", remember: "replace" });
+      await retryPdfWith("fail", retry);
+      expect(done.remembered).toEqual(["replace"]);
+      expect(done.exported).toEqual(["replace"]);
+    });
+
+    it("writes nothing when the window is cancelled", async () => {
+      const { retry, done } = steps([stale], null);
+      expect(await retryPdfWith("fail", retry)).toBeNull();
+      expect(done.exported).toEqual([]);
+    });
+
+    it("asks nothing when no PDF is in the way, or when the rule decides", async () => {
+      const free = steps([], null);
+      await retryPdfWith("fail", free.retry);
+      expect(free.done).toMatchObject({ asked: [], exported: ["fail"] });
+      const ruled = steps([stale], null);
+      await retryPdfWith("keep_both", ruled.retry);
+      expect(ruled.done).toMatchObject({ asked: [], exported: ["keep_both"] });
+    });
   });
 
   it("says when a file changed, went away or was never converted", () => {
@@ -327,11 +383,32 @@ describe("folder tree", () => {
     const third = tree.refresh();
     expect(reads).toEqual(["/root"]);
     release();
-    await Promise.all([first, second, third]);
+    await first;
     // One more reading after the running one, for what changed meanwhile; not one per call.
-    await Promise.resolve();
-    expect(reads).toEqual(["/root", "/root"]);
+    await vi.waitFor(() => expect(reads).toEqual(["/root", "/root"]));
     release();
+    await Promise.all([second, third]);
+    expect(reads).toEqual(["/root", "/root"]);
+  });
+
+  it("hands the failure of the reading a call waits for to that call, the one after too", async () => {
+    // The first reading succeeds, the one after it fails.
+    const settles: Array<() => void> = [];
+    let reads = 0;
+    const read = oneAtATime(() => {
+      reads += 1;
+      const fails = reads > 1;
+      return new Promise<void>((resolve, reject) => {
+        settles.push(() => (fails ? reject(new Error("gone")) : resolve()));
+      });
+    });
+    const first = read();
+    const second = read();
+    settles[0]();
+    await first;
+    await vi.waitFor(() => expect(reads).toBe(2));
+    settles[1]();
+    await expect(second).rejects.toThrow("gone");
   });
 
   it("shows a folder that cannot be read as unreachable, not empty", async () => {
