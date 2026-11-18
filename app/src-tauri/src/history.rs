@@ -43,6 +43,10 @@ pub struct Entry {
     pub pdf: Option<PathBuf>,
     /// The review file of a Word input, when one was written.
     pub review: Option<PathBuf>,
+    /// The catalog key of the error of a PDF asked for that failed (D18), e.g. `pdf.failed`,
+    /// until a PDF of the document is made; `None` when no PDF failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_error: Option<String>,
     /// The input right after the conversion, write-back included, so a file is "modified"
     /// only when it changed since.
     pub state: FileState,
@@ -104,6 +108,11 @@ impl Entry {
     fn paths(&self) -> impl Iterator<Item = &PathBuf> {
         std::iter::once(&self.input).chain(self.written())
     }
+
+    /// Whether `docx` is the DOCX of this conversion: its document, or its Word input.
+    fn has_docx(&self, docx: &Path) -> bool {
+        self.output == docx || self.input == docx
+    }
 }
 
 /// The last conversion of a file as the window shows it.
@@ -164,12 +173,12 @@ fn update(home: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), Error
 }
 
 /// Adds the conversion of `input`, with the files it wrote and the state of its input
-/// now, after the write-back. A PDF that failed is not recorded.
+/// now, after the write-back. A PDF that failed is recorded as asked for, with its error.
 pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Error> {
     let input = input.to_path_buf();
     let state = FileState::of(&input)
         .ok_or_else(|| Error::Io(std::io::Error::from(ErrorKind::NotFound)))?;
-    let formats = written_formats(converted);
+    let formats = asked_formats(converted);
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| {
@@ -184,39 +193,66 @@ pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Er
         output: converted.output.clone(),
         pdf: converted.pdf.clone(),
         review: converted.review.clone(),
+        pdf_error: converted
+            .pdf_error
+            .as_ref()
+            .map(|failure| failure.text.key().to_owned()),
         state,
     };
     update(home, |entries| entries.push(entry))
 }
 
-/// The formats a conversion wrote: the document, unless only a PDF was asked for, then the
-/// PDF when it was written.
-fn written_formats(converted: &Converted) -> Vec<Format> {
+/// The formats a conversion asked for: the document, unless only a PDF was asked for, then
+/// the PDF when it was written or failed.
+fn asked_formats(converted: &Converted) -> Vec<Format> {
     let mut formats = Vec::new();
     if converted.pdf.as_ref() != Some(&converted.output) {
         formats.extend(formwork_ops::format_of(&converted.output).ok());
     }
-    if converted.pdf.is_some() {
+    if converted.pdf.is_some() || converted.pdf_error.is_some() {
         formats.push(Format::Pdf);
     }
     formats
 }
 
 /// Adds a PDF exported apart (the second step of a conversion, or "Retry the PDF") to the
-/// newest conversion whose document, or Word input, is `docx`.
+/// newest conversion whose document, or Word input, is `docx`; an earlier PDF failure of
+/// that conversion is over.
 pub fn record_pdf(home: &Path, docx: &Path, pdf: &Path) -> Result<(), Error> {
+    update_pdf(home, docx, |entry| {
+        entry.pdf = Some(pdf.to_path_buf());
+        entry.pdf_error = None;
+    })
+}
+
+/// Says that the PDF of `docx` failed with the error `key`, exported apart (the second step
+/// of a conversion, or "Retry the PDF"): the newest conversion of `docx` keeps it, so the
+/// home page offers "Retry the PDF" after a restart.
+pub fn record_pdf_failure(home: &Path, docx: &Path, key: &str) -> Result<(), Error> {
+    update_pdf(home, docx, |entry| entry.pdf_error = Some(key.to_owned()))
+}
+
+/// Changes the newest conversion whose document, or Word input, is `docx` with `change`, and
+/// adds PDF to the formats it asked for.
+fn update_pdf(home: &Path, docx: &Path, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
     update(home, |entries| {
-        let found = entries
-            .iter_mut()
-            .rev()
-            .find(|entry| entry.output == docx || entry.input == docx);
-        if let Some(entry) = found {
-            entry.pdf = Some(pdf.to_path_buf());
+        if let Some(entry) = entries.iter_mut().rev().find(|entry| entry.has_docx(docx)) {
+            change(entry);
             if !entry.formats.contains(&Format::Pdf) {
                 entry.formats.push(Format::Pdf);
             }
         }
     })
+}
+
+/// Whether the newest conversion of `docx` (its document, or its Word input) has a PDF that
+/// failed: "Retry the PDF" may then export it, after a restart too.
+pub fn pdf_failed(entries: &[Entry], docx: &Path) -> bool {
+    entries
+        .iter()
+        .rev()
+        .find(|entry| entry.has_docx(docx))
+        .is_some_and(|entry| entry.pdf_error.is_some())
 }
 
 /// The last conversion of each file, newest first, at most `limit`.
@@ -351,6 +387,7 @@ mod tests {
             output: input.with_extension("docx"),
             pdf: None,
             review: None,
+            pdf_error: None,
             state: FileState::of(input).unwrap_or(FileState {
                 size: 0,
                 modified: 0,
@@ -490,7 +527,7 @@ mod tests {
             pdf_engine: None,
             pdf_error: None,
         };
-        // A PDF asked for that failed is not recorded.
+        // A document alone records only its format.
         record(home.path(), &input, &converted).expect("record");
         assert_eq!(read(home.path())[0].formats, vec![Format::Docx]);
 
@@ -519,6 +556,63 @@ mod tests {
         record(home.path(), &word, &to_markdown).expect("record");
         record_pdf(home.path(), &word, &home.path().join("b.pdf")).expect("PDF");
         assert_eq!(read(home.path())[2].formats, vec![Format::Md, Format::Pdf]);
+    }
+
+    #[test]
+    fn a_failed_pdf_is_recorded_until_a_pdf_of_the_document_is_made() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("a.md");
+        fs::write(&input, "text").expect("input");
+        let docx = home.path().join("a.docx");
+        let failure = Error::Io(std::io::Error::other("the engine stopped"));
+        let partial = Converted {
+            output: docx.clone(),
+            images: vec![],
+            review: None,
+            profile: "corp".into(),
+            lang: "fr".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: Some(formwork_ops::PdfError::from(&failure)),
+        };
+        // The PDF was asked for and failed: the entry says so, with the error key, and
+        // keeps it in the file, so a restart still knows.
+        record(home.path(), &input, &partial).expect("record");
+        let entries = read(home.path());
+        assert_eq!(entries[0].formats, vec![Format::Docx, Format::Pdf]);
+        assert_eq!(entries[0].pdf, None);
+        assert_eq!(entries[0].pdf_error.as_deref(), Some(failure.text().key()));
+        assert!(pdf_failed(&entries, &docx));
+        assert!(!pdf_failed(&entries, &home.path().join("other.docx")));
+        let recent = serde_json::to_value(Recent::from(entries[0].clone())).expect("JSON");
+        assert_eq!(recent["pdf_error"], failure.text().key());
+
+        // "Retry the PDF" failed again: the entry keeps the new key.
+        record_pdf_failure(home.path(), &docx, "pdf.failed").expect("failure");
+        assert_eq!(
+            read(home.path())[0].pdf_error.as_deref(),
+            Some("pdf.failed")
+        );
+
+        // A PDF made at last ends the failure.
+        let pdf = home.path().join("a.pdf");
+        record_pdf(home.path(), &docx, &pdf).expect("PDF");
+        let entries = read(home.path());
+        assert_eq!(entries[0].pdf_error, None);
+        assert_eq!(entries[0].pdf.as_deref(), Some(pdf.as_path()));
+        assert_eq!(entries[0].formats, vec![Format::Docx, Format::Pdf]);
+        assert!(!pdf_failed(&entries, &docx));
+    }
+
+    #[test]
+    fn a_history_written_before_pdf_failures_were_recorded_still_reads() {
+        let home = tempfile::tempdir().expect("home");
+        let old = r#"[{"input":"/work/a.md","time":1,"profile":"corp","lang":"fr","formats":["docx"],"output":"/work/a.docx","pdf":null,"review":null,"state":{"size":1,"modified":2}}]"#;
+        fs::write(path(home.path()), old).expect("file");
+        let entries = read(home.path());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].pdf_error, None);
     }
 
     #[test]

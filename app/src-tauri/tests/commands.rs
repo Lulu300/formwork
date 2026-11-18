@@ -1609,22 +1609,55 @@ fn only_pinned_folders_are_listed_with_the_status_of_their_files() {
 }
 
 #[test]
-fn a_pdf_that_failed_is_not_recorded_in_the_history() {
+fn a_pdf_that_failed_stays_in_the_history_and_can_be_retried_later() {
     let app = TestApp::new();
     let input = app.home.write("spec.md", SPEC);
     let partial = app
         .convert(json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst" }))
         .expect("partial result");
-    assert!(partial["value"]["pdf_error"].is_object());
+    let failure = &partial["value"]["pdf_error"];
+    let docx = partial["value"]["output"].clone();
 
     let recent = &recents(&app)[0];
     assert_eq!(
         recent["formats"],
-        json!(["docx"]),
-        "only the document was written"
+        json!(["docx", "pdf"]),
+        "the PDF was asked for"
     );
-    assert!(recent["pdf"].is_null());
-    assert_eq!(recent["existing"], json!([partial["value"]["output"]]));
+    assert!(recent["pdf"].is_null(), "and not written");
+    assert_eq!(recent["pdf_error"], failure["key"]);
+    assert_eq!(recent["existing"], json!([docx]));
+
+    // Another file converted since, as after a restart: the window no longer holds that
+    // conversion, yet its DOCX may still give its PDF, since the history says it failed.
+    let other = app
+        .home
+        .write("other.md", "---\ntitle: Other\n---\nText.\n");
+    app.convert(json!({ "input": other })).expect("other");
+    let again = app
+        .invoke("export_pdf", json!({ "docx": docx, "engine": "typst" }))
+        .expect_err("still no PDF");
+    assert!(!message(&again).is_empty());
+    let recent = &recents(&app)[1];
+    assert_eq!(recent["input"], json!(input));
+    assert_eq!(recent["pdf_error"], failure["key"]);
+    // Any other DOCX is not the window's to export.
+    let elsewhere = app.home.write("elsewhere.docx", "");
+    app.invoke("export_pdf", json!({ "docx": elsewhere }))
+        .expect_err("not a conversion");
+
+    if !libreoffice_available() {
+        return;
+    }
+    let exported = app
+        .invoke(
+            "export_pdf",
+            json!({ "docx": docx, "engine": "libreoffice", "onExisting": "replace" }),
+        )
+        .expect("PDF");
+    let recent = &recents(&app)[1];
+    assert!(recent["pdf_error"].is_null());
+    assert_eq!(recent["pdf"], exported["value"]["pdf"]);
 }
 
 #[test]
