@@ -444,14 +444,14 @@ impl<'a> Converter<'a> {
                 level: heading.level,
                 content: self.inlines(node),
             }),
-            NodeValue::CodeBlock(code) => out.push(Block::CodeBlock {
-                language: code.info.split_whitespace().next().map(str::to_string),
-                code: code
-                    .literal
-                    .strip_suffix('\n')
-                    .unwrap_or(&code.literal)
-                    .to_string(),
-            }),
+            NodeValue::CodeBlock(code) => {
+                // CRLF source lines give the same code as LF ones (ENC-02).
+                let literal = code.literal.replace("\r\n", "\n");
+                out.push(Block::CodeBlock {
+                    language: code.info.split_whitespace().next().map(str::to_string),
+                    code: literal.strip_suffix('\n').unwrap_or(&literal).to_string(),
+                });
+            }
             NodeValue::List(list) => out.push(Block::List(List {
                 kind: match list.list_type {
                     comrak::nodes::ListType::Bullet => ListKind::Bullet,

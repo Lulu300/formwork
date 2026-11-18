@@ -395,9 +395,46 @@ fn convert_keeps_extra_cells_and_warns_at_the_lines_check_gives() {
     assert_eq!(checked, converted);
 }
 
+/// ENC-02: every fixture with CRLF line endings reads as with LF, code blocks included,
+/// and its body comes back byte for byte, CRLF kept.
+#[test]
+fn enc_02_crlf_fixtures_read_as_lf_and_come_back_as_written() {
+    let package = profile_package();
+    check_fixtures(|fixture| {
+        if SKIPPED_CATEGORIES.contains(&fixture.category.as_str()) {
+            return Ok(());
+        }
+        let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
+        let crlf = source.replace('\n', "\r\n");
+        if parse_markdown(&crlf).value != parse_markdown(&source).value {
+            return Err("CRLF line endings change the model".into());
+        }
+        round_trip_of(fixture, &crlf, &package)
+    });
+}
+
+/// ENC-02: a CRLF document comes back in CRLF, front matter and edited blocks included.
+#[test]
+fn enc_02_a_crlf_document_comes_back_in_crlf() {
+    let markdown =
+        "---\r\ntitle: T\r\n---\r\n\r\nChange this.\r\n\r\n```\r\ncode\r\nlines\r\n```\r\n";
+    let back = edited(markdown, |xml| {
+        xml.replace(">Change this.<", ">Changed this.<")
+    });
+    assert_eq!(
+        back.value.markdown,
+        markdown.replace("Change this", "Changed this")
+    );
+}
+
 fn round_trip(fixture: &Fixture, package: &ProfilePackage) -> Result<(), String> {
     let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
-    let docx = markdown_to_docx(&source, &fixture.dir, package, &[], true)
+    round_trip_of(fixture, &source, package)
+}
+
+/// Converts `source`, the Markdown of `fixture`, to DOCX and back, and compares bodies.
+fn round_trip_of(fixture: &Fixture, source: &str, package: &ProfilePackage) -> Result<(), String> {
+    let docx = markdown_to_docx(source, &fixture.dir, package, &[], true)
         .map_err(|e| format!("MD → DOCX failed: {e}"))?;
     let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
         .map_err(|e| format!("DOCX → MD failed: {e}"))?;
@@ -406,7 +443,7 @@ fn round_trip(fixture: &Fixture, package: &ProfilePackage) -> Result<(), String>
     if !written.is_empty() {
         return Err(format!("images to write again: {written:?}"));
     }
-    let before = body(&source)?;
+    let before = body(source)?;
     let after = body(&back.value.markdown)?;
     if before == after {
         Ok(())

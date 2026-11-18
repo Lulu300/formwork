@@ -144,11 +144,7 @@ pub fn update(markdown: &str, front_matter: &FrontMatter) -> Result<Output<Strin
     let head = &markdown[..markdown.len() - body.len()];
     // A document without front matter has a head without line breaks: use the body's.
     let source = if head.contains('\n') { head } else { markdown };
-    let eol = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let eol = line_ending(source);
     let patched = patch(head, &old, front_matter, eol).map(|head| head + body);
     if let Some(text) = patched.filter(|text| reads_as(text, front_matter, body)) {
         return Ok(Output {
@@ -338,6 +334,11 @@ fn history_patch(
         out.push_str(&with_eol(&history_entry(entry, flow, dash, keys), eol));
     }
     Some(out)
+}
+
+/// The line ending `text` uses: `\r\n` when it holds one, else `\n` (ENC-02).
+pub fn line_ending(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
 /// `text` with its `\n` line endings replaced by `eol`.

@@ -72,7 +72,8 @@ pub fn markdown_to_docx(
 /// Converts a DOCX to Markdown and images (SPEC §8, `formwork convert`).
 ///
 /// `markdown_path` is where the caller will write the Markdown: it gives the image
-/// folder and `<name>_assets/`. Existing files there are read, never written.
+/// folder and `<name>_assets/`. Existing files there are read, never written. The
+/// Markdown has the line endings of the embedded source, else LF (ENC-02).
 pub fn docx_to_markdown(
     docx: &[u8],
     profile: &Profile,
@@ -126,6 +127,13 @@ pub fn docx_to_markdown(
         markdown.push('\n');
     }
     markdown.push_str(&emitted);
+    // The Markdown comes back with the line endings of its source (ENC-02).
+    let eol = metadata.as_ref().map_or("\n", |m| {
+        formwork_core::front_matter::line_ending(&m.source)
+    });
+    if eol != "\n" {
+        markdown = markdown.replace("\r\n", "\n").replace('\n', eol);
+    }
     Ok(Output {
         value: MarkdownFiles {
             markdown,

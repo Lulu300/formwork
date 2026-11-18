@@ -411,7 +411,7 @@ Rules:
 
 A value that differs from the embedded one wins: it goes to the front matter, with a warning naming the field and both values. The embedded value is what the document showed, after typography (§7.1), so a value that only got typography is not a change. A date is parsed back with the field's `format`. The version table is not read back: `history` stays as embedded.
 
-**Canonical Markdown output:** ATX headings · `-` bullets · `1.` ordered · `*italic*` · `**bold**` · `~~strike~~` · fenced ` ``` ` code · pipe tables · one line per paragraph · `\` for hard breaks · one blank line between blocks · UTF-8 without BOM · LF line endings.
+**Canonical Markdown output:** ATX headings · `-` bullets · `1.` ordered · `*italic*` · `**bold**` · `~~strike~~` · fenced ` ``` ` code · pipe tables · one line per paragraph · `\` for hard breaks · one blank line between blocks · UTF-8 without BOM · LF line endings, or CRLF when the embedded source used them (ENC-02).
 
 ## 9. Images
 
