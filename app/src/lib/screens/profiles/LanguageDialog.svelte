@@ -1,5 +1,5 @@
 <!-- Adding a language from a Word template: its language, detected from the template and
-     editable, among those the profile does not have yet. -->
+     editable, among those the profile does not have yet. The language is saved at once. -->
 <script lang="ts">
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
@@ -39,6 +39,7 @@
       ? t("language.notDetected")
       : t("language.detected", { language: languageInText(detected) })}
   </p>
+  <p class="hint">{t("editor.savedAtOnce")}</p>
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
     <Button

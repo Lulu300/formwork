@@ -286,6 +286,20 @@ fn the_built_in_default_is_format_2_in_english() {
     assert_eq!(template_lang(&built_in.templates["template.docx"]), "en");
 }
 
+#[test]
+fn the_built_in_default_carries_its_shipped_previews() {
+    let built_in = built_in_default().unwrap();
+    assert!(built_in.warnings.is_empty(), "{:?}", built_in.warnings);
+    let previews = &built_in.previews["en"];
+    assert!(!previews.images.is_empty());
+    assert_eq!(
+        previews.images.len(),
+        previews.record.pages.min(PREVIEW_PAGES)
+    );
+    assert!(previews.record.hash.is_some());
+    assert!(["word", "libreoffice"].contains(&previews.record.engine.as_str()));
+}
+
 /// Previews of `pages` pages with fake PNG images, as `engine` made them.
 fn previews(pages: usize, engine: &str) -> Previews {
     Previews {
@@ -293,6 +307,7 @@ fn previews(pages: usize, engine: &str) -> Previews {
             pages,
             engine: engine.into(),
             date: "2026-11-16T10:00:00".into(),
+            hash: None,
         },
         images: (1..=pages.min(PREVIEW_PAGES)).map(png).collect(),
     }

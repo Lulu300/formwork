@@ -1234,6 +1234,16 @@ fn a_blank_profile_is_saved_in_the_chosen_language_or_not_at_all() {
 }
 
 #[test]
+fn a_blank_profile_does_not_take_the_previews_of_the_built_in() {
+    let home = Home::new();
+    let store = home.store();
+    let mut family = formwork_core::family::built_in_default().unwrap().family;
+    family.id = "memo".into();
+    save_blank_profile(&store, family, false).unwrap();
+    assert!(store.load("memo").unwrap().previews.is_empty());
+}
+
+#[test]
 fn a_variant_template_is_exported_and_a_template_language_read() {
     let home = Home::new();
     let store = home.store();

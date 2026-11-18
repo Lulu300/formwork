@@ -27,13 +27,16 @@
     label?: string;
     /** A title above the items. */
     heading?: string;
+    /** A short line under the title, e.g. what the items do beyond their label. */
+    note?: string;
     /** The side the menu lines up with. */
     align?: "left" | "right";
   }
 
-  let { items, trigger, label, heading, align = "left" }: Props = $props();
+  let { items, trigger, label, heading, note, align = "left" }: Props = $props();
 
   const menuId = $props.id();
+  const noteId = `${menuId}-note`;
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
   let entries = $state<HTMLButtonElement[]>([]);
@@ -99,8 +102,9 @@
   >
     {@render trigger()}
   </button>
-  <div id={menuId} class="menu {align}" role="menu" hidden={!open}>
+  <div id={menuId} class="menu {align}" role="menu" hidden={!open} aria-describedby={note ? noteId : undefined}>
     {#if heading}<p class="heading" aria-hidden="true">{heading}</p>{/if}
+    {#if note}<p class="note" id={noteId}>{note}</p>{/if}
     {#each items as item, index (item.label)}
       <button
         bind:this={entries[index]}
@@ -182,6 +186,14 @@
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
+  }
+
+  .note {
+    max-width: 260px;
+    margin: 0 10px 4px;
+    color: var(--muted);
+    font-size: 11.5px;
+    white-space: normal;
   }
 
   .item {

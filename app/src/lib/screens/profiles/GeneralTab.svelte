@@ -135,11 +135,11 @@
       const fallback = family.default_lang === lang ? others[0] : family.default_lang;
       const removing = await confirm({
         title: t("language.removeTitle", { language: languageInText(lang) }),
-        message: t("language.removeText", {
+        message: `${t("language.removeText", {
           file: templateName(lang),
           language: languageInText(lang),
           fallback: languageInText(fallback ?? ""),
-        }),
+        })}\n\n${t("editor.savedAtOnce")}`,
         confirmLabel: t("language.removeConfirm"),
       });
       if (removing) await editor.removeLanguage(lang);

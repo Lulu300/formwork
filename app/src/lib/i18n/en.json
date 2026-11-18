@@ -104,6 +104,7 @@
   "editor.replace": "Replace…",
   "editor.addLanguage": "Add a language",
   "editor.addLanguageFrom": "Add a language · copy of {lang}",
+  "editor.savedAtOnce": "Saved at once, even if you cancel afterwards.",
   "editor.languagesAfterSave": "Save the profile to add other languages.",
   "editor.dropTitle": "Drop a Word template here",
   "editor.dropHint": ".dotx or .docx file · you then give its language",

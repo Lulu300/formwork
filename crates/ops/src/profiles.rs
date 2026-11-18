@@ -159,9 +159,9 @@ pub fn save_profile(
 
 /// Installs a new profile started from the built-in `default` and edited before its first
 /// save (D14): `family` as given, each of its variants with the built-in template whatever
-/// its language. Nothing is written when a field is wrong; an installed profile with the
-/// same id fails with [`Error::ProfileExists`] unless `force` is set. Returns the saved
-/// family.
+/// its language, and no previews (it renders its own). Nothing is written when a field is
+/// wrong; an installed profile with the same id fails with [`Error::ProfileExists`] unless
+/// `force` is set. Returns the saved family.
 pub fn save_blank_profile(
     store: &ProfileStore,
     mut family: ProfileFamily,
@@ -179,6 +179,8 @@ pub fn save_blank_profile(
         }
     }
     package.family = family;
+    // The built-in previews show the built-in fields: the new profile renders its own.
+    package.previews.clear();
     store.save(&package)
 }
 

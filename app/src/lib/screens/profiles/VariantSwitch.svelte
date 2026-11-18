@@ -1,5 +1,5 @@
 <!-- The language variant the Fields and Typography tabs edit, and "+" to add a language by
-     copying the variant shown: its template, fields and typography (D5). -->
+     copying the variant shown: its template, fields and typography (D5), saved at once. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { LANGUAGES, languageName } from "$lib/profiles";
@@ -28,6 +28,7 @@
   {#if !editor.isNew && free.length > 0}
     <Menu
       heading={t("editor.addLanguageFrom", { lang: editor.lang.toUpperCase() })}
+      note={t("editor.savedAtOnce")}
       label={t("editor.addLanguage")}
       align="right"
       items={free.map((lang) => ({

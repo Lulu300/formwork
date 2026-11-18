@@ -1,7 +1,8 @@
 //! The default profile of `profiles/default/`: a generator that builds its template and
 //! settings in code, and the checks that the committed files match it (WP-13).
 //!
-//! Run with `FORMWORK_REGENERATE=1` to rewrite the committed files.
+//! Run with `FORMWORK_REGENERATE=1` to rewrite the committed files, then
+//! `scripts/default-previews.sh` to render the previews shipped with them.
 
 mod common;
 
@@ -590,6 +591,59 @@ fn committed_files_match_the_generator() {
             );
         }
     }
+}
+
+/// Fails when the shipped previews, rendered from the profile of hash `recorded`, do not
+/// show the built-in profile of hash `built_in`. The message names the script to run.
+fn check_shipped_previews(recorded: Option<&str>, built_in: &str) -> Result<(), String> {
+    if recorded == Some(built_in) {
+        return Ok(());
+    }
+    Err(format!(
+        "profiles/default/previews/ were rendered from profile hash {}, but the built-in \
+         profile has hash {built_in}; run scripts/default-previews.sh",
+        recorded.unwrap_or("(none)")
+    ))
+}
+
+#[test]
+fn the_staleness_check_fails_on_another_hash() {
+    assert_eq!(check_shipped_previews(Some("abc"), "abc"), Ok(()));
+    for recorded in [Some("abd"), None] {
+        let error = check_shipped_previews(recorded, "abc").unwrap_err();
+        assert!(error.contains("scripts/default-previews.sh"), "{error}");
+    }
+}
+
+/// The shipped previews show the committed profile, and every image in their folder is
+/// built into Formwork.
+#[test]
+fn the_shipped_previews_match_the_built_in_profile() {
+    let built_in = ProfileStore::new(profile_dir().join("none"))
+        .load("default")
+        .expect("built-in default");
+    assert!(built_in.warnings.is_empty(), "{:?}", built_in.warnings);
+    let previews = &built_in.previews["en"];
+    let hash = built_in.hash().expect("hash");
+    if let Err(error) = check_shipped_previews(previews.record.hash.as_deref(), &hash) {
+        panic!("{error}");
+    }
+    let folder = profile_dir().join("previews/en");
+    let images = fs::read_dir(&folder)
+        .expect("previews folder")
+        .filter(|entry| {
+            let path = entry.as_ref().expect("entry").path();
+            path.extension().is_some_and(|extension| extension == "png")
+        })
+        .count();
+    assert_eq!(
+        images,
+        previews.images.len(),
+        "{} holds {images} images, Formwork embeds {}: update DEFAULT_PREVIEW_IMAGES in \
+         crates/core/src/family.rs",
+        folder.display(),
+        previews.images.len()
+    );
 }
 
 #[test]
