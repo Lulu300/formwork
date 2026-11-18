@@ -1056,6 +1056,7 @@ fn profile_save_writes_an_edited_mapping_over_the_profile() {
     let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
     assert_eq!(json["value"]["name"], "Edited corporate");
     assert_eq!(json["value"]["variants"]["en"]["template"], "template.docx");
+    let fields = json["value"]["variants"]["en"]["fields"].clone();
 
     // The settings of one variant, format 1 keys: the family keys change nothing (D2).
     home.write(
@@ -1074,11 +1075,17 @@ fn profile_save_writes_an_edited_mapping_over_the_profile() {
     assert_eq!(formwork(&home, &args).code, 0);
     let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
     assert_eq!(json["value"]["name"], "Edited corporate");
-    assert_eq!(
-        json["value"]["variants"]["en"]["fields"],
-        serde_json::json!({})
-    );
+    // The fields the settings leave out stay as installed.
+    assert_eq!(json["value"]["variants"]["en"]["fields"], fields);
     assert_eq!(json["value"]["variants"]["en"]["template"], "template.docx");
+    // A small change: the typography alone, without `body`.
+    home.write("variant.yaml", "typography:\n  ellipsis: false\n");
+    let saved = formwork(&home, &args);
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+    let json = formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    let english = &json["value"]["variants"]["en"];
+    assert_eq!(english["typography"]["ellipsis"], false);
+    assert_eq!(english["fields"], fields);
     // The settings alone, as MCP `save_profile` takes them.
     home.write(
         "variant.yaml",

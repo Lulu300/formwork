@@ -245,7 +245,8 @@ struct SaveProfileArgs {
     /// a new profile; start from `inspect_template` or a variant of `get_profile`. With
     /// `template`, the default is the inspect proposal and it becomes the profile's only
     /// variant. Without `template`, the settings change only the variant `lang` (profile
-    /// keys in them are ignored), or `mapping` is a whole profile as `get_profile` returns
+    /// keys in them are ignored) and may hold only the parts that change, e.g.
+    /// `typography` alone; or `mapping` is a whole profile as `get_profile` returns
     /// it, with `variants`: each variant must be installed, and a variant left out stays as
     /// it is (`remove_variant` removes one).
     mapping: Option<Value>,

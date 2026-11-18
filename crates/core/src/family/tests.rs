@@ -444,26 +444,66 @@ fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
     assert_eq!(family.default_lang, "fr");
     // `profile show` prints a family without `format_version`.
     let shown = serde_saphyr::to_string(&family).unwrap();
-    assert_eq!(Mapping::from_yaml(&shown).unwrap(), Mapping::Family(family));
-    // The settings of one variant: format 1 keys, whose family keys are ignored (D2).
-    let Mapping::Variant(variant) = Mapping::from_yaml(SPEC_YAML).unwrap() else {
+    assert_eq!(
+        Mapping::from_yaml(&shown).unwrap(),
+        Mapping::Family(family.clone())
+    );
+    // The settings of one variant: format 1 keys, whose family keys are ignored (D2). The
+    // installed variant keeps its template and the typography the file leaves out.
+    let Mapping::Variant(settings) = Mapping::from_yaml(SPEC_YAML).unwrap() else {
         panic!("format 1 keys are one variant");
     };
+    let installed = &family.variants["en"];
     let expected = ProfileFamily::single(spec_profile(), "fr".into()).variants["fr"].clone();
     assert_eq!(
-        variant,
+        settings.apply(installed),
         Variant {
-            template: String::new(),
+            template: installed.template.clone(),
+            typography: installed.typography.clone(),
             ..expected
         }
     );
     // Without `id`, `name` or `template`.
-    let Mapping::Variant(variant) = Mapping::from_yaml("body: {start: marker}\n").unwrap() else {
+    let Mapping::Variant(settings) = Mapping::from_yaml("body: {start: marker}\n").unwrap() else {
         panic!("settings alone are one variant");
     };
-    assert_eq!(variant.body.start, BodyStart::Marker);
+    assert_eq!(settings.body.unwrap().start, BodyStart::Marker);
     let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
     assert!(matches!(Mapping::from_yaml(&newer), Err(Error::Profile(_))));
+}
+
+/// A small change, such as the typography alone, keeps the other parts of the installed
+/// variant; `version_table: null` removes the table; a file that sets nothing is an error.
+#[test]
+fn variant_settings_keep_the_parts_they_leave_out() {
+    let Mapping::Family(family) = Mapping::from_yaml(FAMILY_YAML).unwrap() else {
+        panic!("format 2 is a family");
+    };
+    let mut installed = family.variants["fr"].clone();
+    installed.version_table = spec_profile().version_table;
+    let settings = |yaml: &str| match Mapping::from_yaml(yaml).unwrap() {
+        Mapping::Variant(settings) => settings,
+        Mapping::Family(_) => panic!("{yaml} is one variant"),
+    };
+
+    let saved = settings("typography:\n  ellipsis: false\n").apply(&installed);
+    assert_eq!(saved.typography.ellipsis, Some(false));
+    assert_eq!(
+        saved,
+        Variant {
+            typography: saved.typography.clone(),
+            ..installed.clone()
+        }
+    );
+    let saved = settings("version_table: null\n").apply(&installed);
+    assert_eq!(saved.version_table, None);
+    assert_eq!(saved.fields, installed.fields);
+    for nothing in ["{}", "id: corp\nname: Corp\n"] {
+        assert!(matches!(
+            Mapping::from_yaml(nothing),
+            Err(Error::Profile(_))
+        ));
+    }
 }
 
 #[test]

@@ -5,7 +5,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use formwork_core::family::{Mapping, Variant, built_in_default, primary_subtag, template_lang};
+use formwork_core::family::{
+    Mapping, VariantSettings, built_in_default, primary_subtag, template_lang,
+};
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
 use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, message};
@@ -193,7 +195,8 @@ pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
 /// Saves an edited `profile.yaml` over the installed profile `id`, keeping its templates
 /// (`formwork profile save`, MCP `save_profile`). The settings of one variant go to the
 /// variant `lang`, else the default one, and change only that variant: the family keeps
-/// its id, name and other data. A whole family gives the installed one its family data and
+/// its id, name and other data, and the variant keeps the parts the settings leave out. A
+/// whole family gives the installed one its family data and
 /// the variants it holds: its id stays `id`, and each of its variants must be installed,
 /// since it keeps that variant's template. A variant the file leaves out stays as
 /// installed; only [`crate::remove_variant`] removes one. Returns the saved family, with
@@ -211,7 +214,11 @@ pub fn save_mapping(
             (package.family.clone(), IndexMap::from([(key, variant)]))
         }
         Mapping::Family(family) => {
-            let edited = family.variants.clone();
+            let edited: IndexMap<_, VariantSettings> = family
+                .variants
+                .iter()
+                .map(|(key, variant)| (key.clone(), variant.clone().into()))
+                .collect();
             let family = ProfileFamily {
                 id: id.to_owned(),
                 variants: package.family.variants.clone(),
@@ -226,10 +233,7 @@ pub fn save_mapping(
                 "profile {id} has no {key} variant; add it with `formwork profile variant add`"
             ))
         })?;
-        *variant = Variant {
-            template: variant.template.clone(),
-            ..edited
-        };
+        *variant = edited.apply(variant);
         if let Some(profile) = family.profile(&key) {
             check_fields(&profile)?;
         }

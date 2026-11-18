@@ -877,6 +877,18 @@ async fn saves_an_edited_mapping_over_an_installed_profile() {
     let named = json!({ "id": "corp", "name": "X", "mapping": settings });
     let refused = error(&client, "save_profile", named).await;
     assert!(refused.contains("variants"), "{refused}");
+    // A small change: the typography alone keeps the rest of the variant.
+    let typography = json!({ "typography": { "ellipsis": false } });
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": typography, "lang": "en" }),
+    )
+    .await;
+    let english = &saved["profile"]["variants"]["en"];
+    assert_eq!(english["typography"]["ellipsis"], false);
+    assert_eq!(english["fields"]["title"]["target"], "cc:title");
+    assert_eq!(english["body"]["start"], "marker");
 
     let mut family = shown["profile"].clone();
     family["name"] = json!("Renamed");

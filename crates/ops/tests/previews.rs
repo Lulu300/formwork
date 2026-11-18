@@ -344,7 +344,7 @@ fn a_new_template_drops_the_images_of_the_old_one() {
     let store = home.store();
     store_previews(&store, CORP, previews(2, "old"));
     let family = store.load(CORP).unwrap().family;
-    let mapping = Mapping::Variant(family.variants[&family.default_lang].clone());
+    let mapping = Mapping::Variant(family.variants[&family.default_lang].clone().into());
 
     save_mapping(&store, CORP, mapping, None).unwrap();
     assert!(stored(&store, CORP).is_some(), "a mapping edit keeps them");
@@ -393,7 +393,7 @@ fn prf_05_every_path_that_saves_or_writes_a_package_says_what_it_leaves_out() {
     let saving: [(&str, &dyn Fn() -> Vec<Warning>); 5] = [
         ("save_mapping", &|| {
             let family = store.load(CORP).unwrap().family;
-            let mapping = Mapping::Variant(family.variants[&family.default_lang].clone());
+            let mapping = Mapping::Variant(family.variants[&family.default_lang].clone().into());
             save_mapping(&store, CORP, mapping, None).unwrap().warnings
         }),
         ("set_default_lang", &|| {

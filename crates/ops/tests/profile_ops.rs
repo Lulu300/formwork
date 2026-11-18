@@ -129,7 +129,7 @@ fn places_name_the_fields_using_them_and_suggestions_the_unused_ones() {
     // Without its field, the version placeholder is suggested again.
     let mut variant = store.load(CORP).unwrap().family.variants["en"].clone();
     variant.fields.shift_remove("version");
-    save_mapping(&store, CORP, Mapping::Variant(variant), None).unwrap();
+    save_mapping(&store, CORP, Mapping::Variant(variant.into()), None).unwrap();
     let suggested = suggested_fields(&store, CORP, Some("en")).unwrap();
     assert_eq!(suggested.keys().collect::<Vec<_>>(), ["version"]);
     assert_eq!(suggested["version"].target, Some(target("text:x.yz")));
@@ -323,8 +323,18 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     .unwrap()
     .value;
     assert_eq!(saved.variants["fr"].body.start, BodyStart::AfterToc);
-    assert!(saved.variants["fr"].fields.is_empty());
+    // The parts the settings leave out stay as installed.
+    assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.name, before.family.name);
+    // A small change: the typography alone, without `body`.
+    let typography = Mapping::from_yaml("typography:\n  ellipsis: false\n").unwrap();
+    let saved = save_mapping(&store, CORP, typography, Some("fr"))
+        .unwrap()
+        .value;
+    assert_eq!(saved.variants["fr"].typography.ellipsis, Some(false));
+    assert_eq!(saved.variants["fr"].body.start, BodyStart::AfterToc);
+    assert_eq!(saved.variants["fr"].fields.len(), 1);
+    assert_eq!(saved.variants["en"], before.family.variants["en"]);
 
     // A whole family: a variant left out stays as installed, with its template.
     let english = saved.variants["en"].clone();

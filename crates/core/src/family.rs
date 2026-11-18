@@ -179,41 +179,75 @@ impl Previews {
 /// MCP `save_profile`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mapping {
-    /// The settings of one variant. Its `template` is empty: the installed variant keeps
-    /// its own. Family keys in the file (`id`, `name`, `output_name`…) are ignored, since a
-    /// variant mapping changes only that variant.
-    Variant(Variant),
+    /// The settings of one variant. Family keys in the file (`id`, `name`, `output_name`…)
+    /// are ignored, since a variant mapping changes only that variant.
+    Variant(VariantSettings),
     /// A whole family, in format 2.
     Family(ProfileFamily),
 }
 
-/// The settings of one variant in an edited mapping: a variant without its template.
-/// Other keys, such as the family keys of a format 1 file, are ignored.
-#[derive(Deserialize)]
-struct VariantSettings {
-    body: Body,
-    #[serde(default)]
-    fields: IndexMap<String, Field>,
-    #[serde(default)]
-    version_table: Option<VersionTable>,
-    #[serde(default)]
-    styles: BTreeMap<StyleRole, String>,
-    #[serde(default)]
-    options: Options,
-    #[serde(default)]
-    typography: Typography,
+/// The settings of one variant in an edited mapping, without its template: the installed
+/// variant keeps its own, and each part the mapping leaves out (`None`) keeps its installed
+/// value, so `typography:` alone changes only the typography. Other keys, such as the family
+/// keys of a format 1 file, are ignored.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct VariantSettings {
+    /// Where the generated body goes in the template.
+    pub body: Option<Body>,
+    /// Front matter key → place in the template.
+    pub fields: Option<IndexMap<String, Field>>,
+    /// The version table; `Some(None)` (`version_table: null`) removes it.
+    #[serde(default, deserialize_with = "present")]
+    pub version_table: Option<Option<VersionTable>>,
+    /// Style name overrides.
+    pub styles: Option<BTreeMap<StyleRole, String>>,
+    /// Tool options.
+    pub options: Option<Options>,
+    /// Typography rules.
+    pub typography: Option<Typography>,
 }
 
-impl From<VariantSettings> for Variant {
-    fn from(settings: VariantSettings) -> Self {
+/// Reads a key that is present, `null` included, as `Some`: a missing key stays `None`.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+impl VariantSettings {
+    /// The `installed` variant with these settings: its template and the parts left out
+    /// stay as installed.
+    pub fn apply(self, installed: &Variant) -> Variant {
+        let installed = installed.clone();
+        Variant {
+            template: installed.template,
+            body: self.body.unwrap_or(installed.body),
+            fields: self.fields.unwrap_or(installed.fields),
+            version_table: self.version_table.unwrap_or(installed.version_table),
+            styles: self.styles.unwrap_or(installed.styles),
+            options: self.options.unwrap_or(installed.options),
+            typography: self.typography.unwrap_or(installed.typography),
+        }
+    }
+
+    /// Whether the mapping sets no part at all.
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Every part of `variant`, as when a whole family is saved.
+impl From<Variant> for VariantSettings {
+    fn from(variant: Variant) -> Self {
         Self {
-            template: String::new(),
-            body: settings.body,
-            fields: settings.fields,
-            version_table: settings.version_table,
-            styles: settings.styles,
-            options: settings.options,
-            typography: settings.typography,
+            body: Some(variant.body),
+            fields: Some(variant.fields),
+            version_table: Some(variant.version_table),
+            styles: Some(variant.styles),
+            options: Some(variant.options),
+            typography: Some(variant.typography),
         }
     }
 }
@@ -333,7 +367,8 @@ impl ProfileFamily {
 impl Mapping {
     /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or
     /// `variants`, as `formwork profile show` prints it, else the settings of one variant
-    /// ([`Mapping::Variant`]). JSON is YAML, so MCP mappings are read here too.
+    /// ([`Mapping::Variant`]), of which there must be at least one. JSON is YAML, so MCP
+    /// mappings are read here too.
     pub fn from_yaml(yaml: &str) -> Result<Self, Error> {
         /// What tells the two forms apart.
         #[derive(Deserialize)]
@@ -355,11 +390,17 @@ impl Mapping {
             _ if shape.variants.is_some() => Ok(Self::Family(
                 serde_saphyr::from_str(yaml).map_err(parse_error)?,
             )),
-            _ => Ok(Self::Variant(
-                serde_saphyr::from_str::<VariantSettings>(yaml)
-                    .map_err(parse_error)?
-                    .into(),
-            )),
+            _ => {
+                let settings: VariantSettings =
+                    serde_saphyr::from_str(yaml).map_err(parse_error)?;
+                if settings.is_empty() {
+                    return Err(Error::Profile(format!(
+                        "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, or \
+                         variant settings (body, fields, version_table, styles, options, typography)"
+                    )));
+                }
+                Ok(Self::Variant(settings))
+            }
         }
     }
 }
