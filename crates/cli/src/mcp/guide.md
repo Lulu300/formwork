@@ -79,5 +79,5 @@ formwork:                    # options for this document only
 - **Do not merge cells or put lists in table cells.** GFM cannot express them (TBL-01).
 - **Use only local images**, with paths that exist. Remote URLs are never fetched (IMG-08). Give every image an alt text.
 - **Quote `version`** (`"1.10"`), or YAML reads it as the number 1.1 (FMT-01).
-- **Keep typography as is.** Non-breaking spaces and curly quotes are preserved, so do not "fix" them (TXT-06, TXT-07).
+- **Write plain punctuation.** The profile variant applies its language's typography to the Word output (French: thin no-break spaces before `; ! ?`, « » quotes, curly apostrophes), and the Markdown stays as written. Non-breaking spaces and curly quotes you type are kept, so do not "fix" them (TXT-06, TXT-07). `convert_markdown` with `typography: false` skips the rules for one conversion.
 - **Use UTF-8 only.**
