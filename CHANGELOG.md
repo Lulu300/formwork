@@ -2,7 +2,7 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [3.0.0] - unreleased
+## [3.0.0] - 2026-11-18
 
 ### Added
 

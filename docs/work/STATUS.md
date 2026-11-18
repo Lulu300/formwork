@@ -79,3 +79,5 @@ Current phase: **14 — release candidate ready**, waiting for the user's Word c
 - App idle memory 105–112 MB, above the 100 MB target (2.0.0: 91 MB); reduce in a later version.
 - After a failed first Word export in a new Formwork folder (no access grant yet), Word stays open.
 - `profile save --mapping` with one variant's settings needs `body`, even for a small change.
+- Word for Mac writes some internal PDF links without a destination (TOC entries, body links to headings); seen with a document made in Word alone, so not a Formwork defect: add a PDF pitfall note.
+- The built-in profile's table style does not set the header row apart visually.
