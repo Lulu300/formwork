@@ -13,6 +13,7 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - Run `cargo update --workspace` to write the new version to `Cargo.lock`.
 - In `CHANGELOG.md`, replace `unreleased` with today's date on the new entry.
 - Update the file names in the README Install section.
+- If `profiles/default/` changed since the last release, run `scripts/default-previews.sh` (Word on the Mac, else LibreOffice) and commit the new `profiles/default/previews/`.
 - Commit: `release: <version>`.
 
 ## 2. Run the checks
