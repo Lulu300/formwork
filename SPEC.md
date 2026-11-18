@@ -608,7 +608,8 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Window.** About 1200 × 680 at first, at least 900 × 600. On macOS the window buttons sit in the app's top bar, which moves the window; Windows and Linux keep the native title bar. The window shows once its theme and interface size are applied.
 - **Interface size.** Small 90 %, Normal 100 %, Large 110 % and Very large 120 %, through the webview zoom. `⌘+`, `⌘−` and `⌘0` (Ctrl on Windows and Linux) change it, and on macOS the View menu too. It is saved with the other settings.
 - **Layout.** Cards on a stage background. The layout adapts to the width of the window at 1100, 1440, 1800 and 2400 points (container queries); the text never grows with the window.
-- **Dialogs and messages.** Confirmations and windows are drawn by the app, not the OS; messages (toasts) show one at a time at the bottom right. Lists are custom drop-downs, usable with the keyboard and screen readers.
+- **Dialogs and messages.** Confirmations and windows are drawn by the app, not the OS; messages (toasts) show one at a time at the bottom right. Lists are custom drop-downs, usable with the keyboard and screen readers. A file chosen in the system save dialog (the exports) is replaced after that dialog's own question; the app does not ask again.
+- **French texts.** "de" before a name that starts with a vowel or a mute h elides to "d’" ("les profils d’Acme"). Texts never put "le" or "de" before a date, a number or a phrase that would elide.
 - **Settings file.** `theme` (`auto`, `light`, `dark`, `oled`), `dark_variant` (`dark`, `oled`) and `ui_scale` (90, 100, 110, 120) join `settings.json`; a file written by 2.0 gets their defaults (`auto`, `dark`, 100).
 - **Local images.** The window may show images from the Formwork folder only (asset protocol); the content security policy allows nothing wider.
 
@@ -634,7 +635,7 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Appearance.** Theme cards, the dark theme of the automatic theme, the interface size and the UI language (system, English or French).
 - **Home.** `start_view` (`advanced`, `simple`), `folder_column` (`left`, `right`) and `recent_count` (3, 5, 10 or 20), which the home page of the Convert tab reads.
 - **Conversion.**
-  - The default profile (`default_profile`).
+  - The default profile (`default_profile`): one line with its cover, name, organization · kind and languages, "Back to the built-in profile" when another one is chosen, and "Change…", which opens the picker.
   - `default_formats`, the formats checked at first on the work screen: `docx` (the document: Markdown for a Word input) and `pdf`, at least one.
   - "Save next to the original file": off, the outputs go to `output_folder`; turning it on keeps that folder in `chosen_folder`, so turning it off again brings it back.
   - `on_existing`, the `formwork-ops` rule of §12: `fail` (the app asks, the default), `keep_both` (add a number) or `replace`.

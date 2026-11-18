@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - The built-in template sets the header row of tables apart (bold, shaded, ruled); `profile save --mapping` and MCP `save_profile` accept a small change such as `typography:` alone; CRLF Markdown gives code blocks without CR and comes back in CRLF; dates shown as `MM/yy` read back from Word; `inspect` no longer takes a placeholder such as `[Nom du vérificateur]` for a date.
+- App: the default profile row of Settings › Conversion shows the profile's languages and "Back to the built-in profile"; an export asks only the save dialog's question before replacing a file; French texts elide "de" before a vowel ("les profils d’Acme") and the unsaved-changes list ends with a full stop.
 
 ## [3.0.0] - 2026-11-18
 

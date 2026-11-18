@@ -1,6 +1,8 @@
 // The pure rules of the Settings screen: its sections and the keys that move between
-// them, the default formats, the typed confirmation and the backup file name.
+// them, the default profile row, the default formats, the typed confirmation and the
+// backup file name.
 
+import type * as api from "$lib/api";
 import type { Format } from "$lib/convert";
 
 /** The sections of the Settings rail, in order. */
@@ -28,6 +30,40 @@ export function sectionForKey(current: Section, key: string): Section | null {
   };
   if (!(key in target)) return null;
   return SECTIONS[(target[key] + SECTIONS.length) % SECTIONS.length];
+}
+
+/** What the default profile row of Settings › Conversion shows. */
+export interface DefaultProfileRow {
+  /** The profile in use; `undefined` until the profile list is read. */
+  profile: api.ProfileFamily | undefined;
+  /** Its languages, as pills. */
+  languages: string[];
+  /** The chosen profile when it is no longer installed: `default` is used instead. */
+  gone: string | null;
+  /** Another profile than the built-in one is chosen: "Back to the built-in profile" shows. */
+  chosenOther: boolean;
+}
+
+/**
+ * The default profile row: `chosen` is the `default_profile` setting (`null` for the
+ * built-in `default`), `missing` the one the settings file named but is not installed,
+ * and `profiles` every installed profile with `default`.
+ */
+export function defaultProfileRow(
+  chosen: string | null,
+  missing: string | null,
+  profiles: api.ProfileFamily[],
+): DefaultProfileRow {
+  const find = (id: string) => profiles.find((profile) => profile.id === id);
+  // An empty list is not read yet: nothing is gone before it is.
+  const gone = missing ?? (chosen && profiles.length > 0 && !find(chosen) ? chosen : null);
+  const profile = find(gone ? "default" : (chosen ?? "default"));
+  return {
+    profile,
+    languages: profile ? Object.keys(profile.variants) : [],
+    gone,
+    chosenOther: chosen !== null && chosen !== "default",
+  };
 }
 
 /** The default formats the Settings chips offer: the document, then PDF. */

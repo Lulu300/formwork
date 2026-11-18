@@ -50,13 +50,12 @@
       .finally(() => (busy = false));
   });
 
-  /** A modification date as the UI writes a day, e.g. 10/11; empty when unknown. */
-  function day(date: string | undefined): string {
-    if (!date) return t("import.unknownDate");
-    const parsed = new Date(date);
-    return Number.isNaN(parsed.getTime())
-      ? date
-      : parsed.toLocaleDateString(document.documentElement.lang || undefined, { day: "2-digit", month: "2-digit" });
+  /** When a profile was modified, e.g. "modifié le 10/11", or that the date is unknown. */
+  function modified(date: string | undefined): string {
+    const parsed = new Date(date ?? "");
+    if (Number.isNaN(parsed.getTime())) return t("import.modifiedUnknown");
+    const day = parsed.toLocaleDateString(document.documentElement.lang || undefined, { day: "2-digit", month: "2-digit" });
+    return t("import.modifiedOn", { date: day });
   }
 
   async function importAll() {
@@ -100,7 +99,7 @@
           </div>
           {#if present}
             <p class="dates">
-              {t("import.present", { theirs: day(entry.modified), yours: day(entry.installed_modified) })}
+              {t("import.present", { theirs: modified(entry.modified), yours: modified(entry.installed_modified) })}
             </p>
           {/if}
         </div>
