@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App: a PDF that failed stays in the history ("Word up to date · PDF not created") with "Retry the PDF" after a restart; file statuses are read again on a tab switch; "Convert again" lists the names it will really write and no longer offers "Use the default"; an opened subfolder's chevron points down; the work screen reloads its fields when its profile is saved meanwhile.
+
 ## [3.0.0] - 2026-11-18
 
 ### Added
