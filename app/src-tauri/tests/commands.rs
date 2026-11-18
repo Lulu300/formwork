@@ -1641,10 +1641,17 @@ fn a_pdf_that_failed_stays_in_the_history_and_can_be_retried_later() {
     let recent = &recents(&app)[1];
     assert_eq!(recent["input"], json!(input));
     assert_eq!(recent["pdf_error"], failure["key"]);
-    // Any other DOCX is not the window's to export.
-    let elsewhere = app.home.write("elsewhere.docx", "");
-    app.invoke("export_pdf", json!({ "docx": elsewhere }))
+    // Any other DOCX, a copy of that one included, is not the window's to export.
+    let bytes = fs::read(docx.as_str().expect("path")).expect("DOCX");
+    let copy = app.home.write("copy.docx", bytes);
+    let refused = app
+        .invoke("export_pdf", json!({ "docx": copy, "engine": "typst" }))
         .expect_err("not a conversion");
+    assert!(
+        message(&refused).contains("is not a file of a conversion"),
+        "{refused}"
+    );
+    assert!(message(&refused).contains("copy.docx"), "{refused}");
 
     if !libreoffice_available() {
         return;
@@ -1658,6 +1665,14 @@ fn a_pdf_that_failed_stays_in_the_history_and_can_be_retried_later() {
     let recent = &recents(&app)[1];
     assert!(recent["pdf_error"].is_null());
     assert_eq!(recent["pdf"], exported["value"]["pdf"]);
+    // Its PDF made, the DOCX is no longer the window's to export.
+    let again = app
+        .invoke("export_pdf", json!({ "docx": docx, "engine": "libreoffice" }))
+        .expect_err("PDF made");
+    assert!(
+        message(&again).contains("is not a file of a conversion"),
+        "{again}"
+    );
 }
 
 #[test]
