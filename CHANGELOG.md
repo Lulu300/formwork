@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- The built-in template sets the header row of tables apart (bold, shaded, ruled); `profile save --mapping` and MCP `save_profile` accept a small change such as `typography:` alone; CRLF Markdown gives code blocks without CR and comes back in CRLF; dates shown as `MM/yy` read back from Word; `inspect` no longer takes a placeholder such as `[Nom du vérificateur]` for a date.
+
 ## [3.0.0] - 2026-11-18
 
 ### Added
