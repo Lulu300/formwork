@@ -1,6 +1,7 @@
 // Navigation (SPEC §14): the tab shown, a stack of views per tab with a way back, and the
-// overlay slot above the screens. The screens stay mounted, so switching tabs keeps what
-// each one shows; a view with unsaved changes can only block leaving it within its tab.
+// overlay slot above the screens. A screen stays mounted once its tab was shown, so
+// switching tabs keeps what each one shows; a view with unsaved changes can only block
+// leaving it within its tab.
 
 import type { Component } from "svelte";
 
@@ -48,6 +49,8 @@ export class Navigation {
     settings: [ROOTS.settings],
   });
   #guards: Partial<Record<Tab, Guard>> = {};
+  // The tabs shown so far, the first one included.
+  #shown = $state.raw<Tab[]>([this.tab]);
 
   /** The view `tab` shows. */
   view(tab: Tab = this.tab): View {
@@ -63,6 +66,15 @@ export class Navigation {
   /** Shows a tab. Its views stay as they were, so this is never blocked. */
   showTab(tab: Tab): void {
     this.tab = tab;
+    if (!this.#shown.includes(tab)) this.#shown = [...this.#shown, tab];
+  }
+
+  /**
+   * Whether `tab` was ever shown. A screen mounts at the first showing of its tab, so the
+   * screens never opened take no memory.
+   */
+  wasShown(tab: Tab): boolean {
+    return this.#shown.includes(tab);
   }
 
   /** Opens `view` in `tab`, above its current view. `false` when the current view refused. */

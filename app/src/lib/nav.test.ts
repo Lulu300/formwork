@@ -12,6 +12,16 @@ describe("navigation", () => {
     expect(nav.canGoBack("profiles")).toBe(false);
   });
 
+  it("tells which tabs were shown, so their screens mount only then", () => {
+    const nav = new Navigation();
+    expect(nav.wasShown("convert")).toBe(true);
+    expect(nav.wasShown("profiles")).toBe(false);
+    nav.showTab("profiles");
+    nav.showTab("convert");
+    expect(nav.wasShown("profiles")).toBe(true);
+    expect(nav.wasShown("settings")).toBe(false);
+  });
+
   it("keeps a back stack per tab", async () => {
     const nav = new Navigation();
     expect(await nav.push(editor, "profiles")).toBe(true);
