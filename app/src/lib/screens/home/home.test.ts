@@ -8,6 +8,7 @@ import {
   openOptions,
   formatList,
   openTargets,
+  pdfRetry,
   pinChoices,
   pinnedFrom,
   shortWhen,
@@ -82,6 +83,27 @@ describe("status", () => {
     expect(writtenFormats(conversion("/a.md", { formats: ["docx"], pdf: "/a.pdf" }))).toEqual(["docx", "pdf"]);
     // A PDF alone.
     expect(writtenFormats(conversion("/a.md", { output: "/a.pdf", pdf: "/a.pdf" }))).toEqual(["pdf"]);
+  });
+
+  it("never shows a PDF that failed as up to date, and offers to retry it while its DOCX exists", () => {
+    // As read from the history after a restart: the PDF was asked for and failed.
+    const failed = conversion("/w/a.md", {
+      formats: ["docx", "pdf"],
+      pdf_error: "pdf.failed",
+      existing: ["/w/a.docx"],
+    });
+    expect(statusText(failed, "fr")).toEqual({ key: "home.upToDatePdfFailed", params: { formats: "Word" } });
+    expect(statusTone(failed)).toBe("changed");
+    expect(pdfRetry(failed)).toEqual({ docx: "/w/a.docx" });
+    // The DOCX is gone: nothing to export the PDF from.
+    expect(pdfRetry({ ...failed, existing: [] })).toBeNull();
+    // A Word input is its own DOCX; its PDF goes where its outputs went.
+    const word = conversion("/w/b.docx", { output: "/out/b.md", formats: ["md", "pdf"], pdf_error: "pdf.failed" });
+    expect(pdfRetry(word)).toEqual({ docx: "/w/b.docx", outputDir: "/out" });
+    expect(pdfRetry({ ...word, status: "missing" })).toBeNull();
+    // No failure, nothing to retry.
+    expect(pdfRetry(conversion("/w/c.md", { existing: ["/w/c.docx"] }))).toBeNull();
+    expect(pdfRetry(null)).toBeNull();
   });
 
   it("says when a file changed, went away or was never converted", () => {
@@ -277,6 +299,39 @@ describe("folder tree", () => {
     await tree.refresh();
     expect([...tree.expanded]).toEqual(["/root/a"]);
     expect(tree.rows.map((row) => row.item.path)).toEqual(["/root/a", "/root/a/y.md", "/root/a/new.md"]);
+  });
+
+  it("marks an opened subfolder as expanded, for its chevron, and a closed one as not", async () => {
+    const { tree } = treeOver({ "/root": [folder("/root/a")], "/root/a": [file("/root/a/y.md")] });
+    await tree.refresh();
+    expect(tree.expanded.has("/root/a")).toBe(false);
+    await tree.toggle("/root/a");
+    expect(tree.expanded.has("/root/a")).toBe(true);
+    await tree.refresh();
+    expect(tree.expanded.has("/root/a")).toBe(true);
+    await tree.toggle("/root/a");
+    expect(tree.expanded.has("/root/a")).toBe(false);
+  });
+
+  it("reads one folder at a time when asked again meanwhile (focus and tab switch)", async () => {
+    let release = () => {};
+    const reads: string[] = [];
+    const tree = new FolderTree("/root", (dir) => {
+      reads.push(dir);
+      return new Promise((resolve) => {
+        release = () => resolve({ access: "available", items: [] });
+      });
+    });
+    const first = tree.refresh();
+    const second = tree.refresh();
+    const third = tree.refresh();
+    expect(reads).toEqual(["/root"]);
+    release();
+    await Promise.all([first, second, third]);
+    // One more reading after the running one, for what changed meanwhile; not one per call.
+    await Promise.resolve();
+    expect(reads).toEqual(["/root", "/root"]);
+    release();
   });
 
   it("shows a folder that cannot be read as unreachable, not empty", async () => {

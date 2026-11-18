@@ -2,7 +2,7 @@
      settings choose, then one card with the drop zone and the recent files, or with a
      pinned folder. A dropped or chosen Markdown or Word file opens through `openFile`; a
      dropped folder is pinned; another file gets a message. The lists are read again when
-     the window gets the focus. -->
+     the window gets the focus and when the Convert tab is shown again. -->
 <script lang="ts">
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -25,7 +25,8 @@
   import MissingDialog from "./MissingDialog.svelte";
   import PinDialog from "./PinDialog.svelte";
   import RecentList from "./RecentList.svelte";
-  import { columnShown, homeView } from "./view.svelte";
+  import { oneAtATime } from "./home";
+  import { columnShown, homeView, readAgain } from "./view.svelte";
 
   interface Props {
     /** The Convert tab is the one shown. */
@@ -46,21 +47,26 @@
     column ? pinned.folders.find((pinnedFolder) => pinnedFolder.path === homeView.place) : undefined,
   );
 
-  function refresh() {
-    void reloadHistory().catch(showFailure);
-    void reloadPinned().catch(showFailure);
-  }
+  // One read of each list at a time, however many reasons to read come at once.
+  const readHistory = oneAtATime(reloadHistory);
+  const readPinned = oneAtATime(reloadPinned);
 
-  // The lists are read again on each place chosen in the column, as on window focus.
+  // The lists are read again on each place chosen in the column, on window focus, and when
+  // the Convert tab shows the home page again.
   $effect(() => {
     void homeView.place;
-    untrack(refresh);
+    void homeView.reads;
+    if (!active) return;
+    untrack(() => {
+      void readHistory().catch(showFailure);
+      void readPinned().catch(showFailure);
+    });
   });
 
   onMount(() => {
     homeView.shown = true;
     const stopFocus = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
-      if (focus) refresh();
+      if (focus) readAgain();
     });
     const stopDrops = getCurrentWebview().onDragDropEvent(({ payload }) => {
       // The Profiles tab takes its own drops.
@@ -149,7 +155,7 @@
       </div>
       {#if folder}
         {#key folder.path}
-          <FolderView {folder} />
+          <FolderView {folder} {active} />
         {/key}
       {:else}
         <div class="recent">

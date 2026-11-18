@@ -5,6 +5,7 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
 import type * as api from "$lib/api";
+import { oneAtATime } from "./home";
 
 /** A line of the tree: an item and its depth, from 0 for the pinned folder's own items. */
 export interface TreeRow {
@@ -64,8 +65,11 @@ export class FolderTree {
   /**
    * Reads the pinned folder and every open subfolder again, e.g. when the window gets the
    * focus. The folders still there stay open; the closed ones are read again when opened.
+   * One reading at a time: a call while one runs reads once more after it.
    */
-  async refresh(): Promise<void> {
+  readonly refresh = oneAtATime(() => this.#readAll());
+
+  async #readAll(): Promise<void> {
     const shown = new Set([this.root, ...this.expanded]);
     for (const dir of [...this.listings.keys()]) if (!shown.has(dir)) this.listings.delete(dir);
     await this.#read(this.root);

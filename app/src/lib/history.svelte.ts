@@ -1,8 +1,16 @@
 // The conversion history of the app (D20), shared by the home page, the pinned folders
 // and the profile picker: the recent files with their status and the "most used"
-// profiles. Converting again goes through the work screen (`reconvertFile`).
+// profiles. Converting again goes through the work screen (`reconvertFile`); a failed PDF
+// is retried from here (`retryPdf`).
 
 import * as api from "./api";
+import { ENGINE_NAMES, fileName } from "./convert";
+import { t } from "./i18n/current.svelte";
+import type { PdfRetry } from "./screens/home/home";
+import { readAgain } from "./screens/home/view.svelte";
+import { showFailure } from "./screens/settings/save.svelte";
+import { appSettings } from "./settings.svelte";
+import { showToast } from "./ui/toasts.svelte";
 import { pickerHooks } from "./work.svelte";
 
 /** The most recent files a list may show (Settings › Home). */
@@ -39,6 +47,30 @@ export async function forgetFile(input: string): Promise<void> {
 export async function relocateFile(from: string, to: string): Promise<void> {
   await api.relocateFile(from, to);
   await reloadHistory();
+}
+
+/**
+ * "Retry the PDF" of a conversion whose PDF failed (D18), from the home page, after a
+ * restart too: the same `export_pdf` as the work screen, with the settings' engine and
+ * existing-file rule. The history records the PDF, or its new failure; a message says
+ * which, and the home page reads its lists again.
+ */
+export async function retryPdf(retry: PdfRetry): Promise<void> {
+  const { pdf_engine, on_existing } = appSettings.settings;
+  try {
+    const exported = await api.exportPdf(retry.docx, pdf_engine ?? undefined, on_existing, retry.outputDir);
+    const { pdf, output, pdf_engine: engine } = exported.value;
+    const file = pdf ?? output;
+    showToast({
+      message: engine ? t("work.pdfWith", { engine: ENGINE_NAMES[engine] }) : fileName(file),
+      detail: engine ? fileName(file) : undefined,
+      actions: [{ label: t("convert.open"), run: () => void api.openPath(file).catch(showFailure) }],
+    });
+  } catch (failure) {
+    showToast({ tone: "error", message: t("work.pdfNotWritten"), detail: api.commandError(failure).message });
+  } finally {
+    readAgain();
+  }
 }
 
 /** Empties the history; the files stay on disk. */

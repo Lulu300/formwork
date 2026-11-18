@@ -104,15 +104,16 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
 /**
  * Converts a file again as it was last converted (the home page's "Convert again"): the
  * work screen opens with its profile, variant, formats and output, and converts at once
- * through the same steps as the Convert button, existing-file question included.
+ * through the same steps as the Convert button, existing-file question included. The
+ * options give the pinned folder's output, the default one of the work screen.
  */
-export function reconvertFile(conversion: api.Conversion): void {
+export function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): void {
   nav.showTab("convert");
   opening += 1;
   sessions += 1;
   work.session = {
     id: sessions,
-    file: { path: conversion.input, named: null, detected: null },
+    file: { path: conversion.input, named: null, detected: null, folderOutput: options.folderOutput },
     profile: { id: conversion.profile, lang: conversion.lang, reason: "picked" },
     rerun: { formats: conversion.formats, output: conversion.output },
   };

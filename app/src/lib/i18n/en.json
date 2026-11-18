@@ -468,6 +468,7 @@
   "home.recentEmpty": "The files you convert show here, with their state.",
   "home.wordToMarkdown": "Word to Markdown",
   "home.upToDate": "{formats} up to date",
+  "home.upToDatePdfFailed": "{formats} up to date · PDF not created",
   "home.modified": "Modified since the conversion",
   "home.missing": "Not found",
   "home.never": "Never converted",

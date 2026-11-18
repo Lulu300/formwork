@@ -2,10 +2,9 @@
      the Finder way (D20): subfolders open in place and each level is read when opened, the
      columns Name, Modified and Last conversion, a convert button next to each file, and
      the detail of the chosen file under its line. The tree is read again when the window
-     gets the focus. -->
+     gets the focus and when the Convert tab is shown again. -->
 <script lang="ts">
-  import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
 
   import * as api from "$lib/api";
   import { fileName, inputFormat } from "$lib/convert";
@@ -21,12 +20,15 @@
   import FormatTag from "./FormatTag.svelte";
   import { FORMAT_NAMES, profileName, shortWhen, statusText, statusTone } from "./home";
   import { FolderTree, type TreeRow } from "./tree.svelte";
+  import { homeView } from "./view.svelte";
 
   interface Props {
     folder: api.PinnedFolder;
+    /** The Convert tab is the one shown. */
+    active: boolean;
   }
 
-  let { folder }: Props = $props();
+  let { folder, active }: Props = $props();
 
   // One tree per folder: the home page shows each folder in its own view (`{#key}`), and
   // a reloaded pinned folder (same path, new object) keeps its tree and what is open.
@@ -38,13 +40,11 @@
   let focused = $state<string | null>(null);
   let lines = $state<Record<string, HTMLElement>>({});
 
-  // The home page shows each folder in its own view (`{#key}`), so it is read once here.
-  onMount(() => {
-    void tree.refresh();
-    const unlisten = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
-      if (focus) void tree.refresh();
-    });
-    return () => void unlisten.then((stop) => stop());
+  // Read when shown, then each time the home page reads its lists again (window focus, the
+  // Convert tab shown again, a PDF retried).
+  $effect(() => {
+    void homeView.reads;
+    if (active) untrack(() => void tree.refresh());
   });
 
   const root = $derived(tree.listings.get(folder.path));
