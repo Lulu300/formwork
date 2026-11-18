@@ -120,9 +120,9 @@ impl From<&Error> for PdfError {
         let text = error.text();
         let message = text.render(Language::En);
         let detail = text
-            .arg("detail")
-            .or(text.arg("error"))
-            .map_or_else(|| message.clone(), str::to_owned);
+            .render_apart(Language::En)
+            .1
+            .unwrap_or_else(|| message.clone());
         Self {
             text,
             message,

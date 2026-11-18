@@ -49,7 +49,7 @@ pub enum ErrorKind {
 }
 
 impl CommandError {
-    /// `error` with its message in `language`. A file failure is said by its kind.
+    /// `error` with its message in `language`.
     fn new(error: &Error, language: Language) -> Self {
         let (kind, subject) = match error {
             Error::OutputExists(path) => {
@@ -58,11 +58,7 @@ impl CommandError {
             Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
             _ => (ErrorKind::Other, None),
         };
-        let text = match error {
-            Error::Io(error) => message::io(error),
-            error => error.text(),
-        };
-        Self::with_text(&text, language, kind, subject)
+        Self::with_text(&error.text(), language, kind, subject)
     }
 
     /// A file that the OS could not open or reveal, with its message in `language`.
