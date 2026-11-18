@@ -1,6 +1,6 @@
 # Formwork — Specification
 
-Status: 2.0.0 (V2 complete) · 2026-11-12 · License: MIT OR Apache-2.0
+Status: 3.0.0 (V3 complete, release pending) · 2026-11-18 · License: MIT OR Apache-2.0
 Related: [docs/PITFALLS.md](docs/PITFALLS.md) (Markdown ⇄ Word traps and the rule for each)
 
 ---
@@ -40,7 +40,7 @@ All three call the same core library and offer the same features, unless noted o
 |---|---|
 | **V1** | CommonMark + GFM ⇄ DOCX · GitHub alerts (callouts) · multiple profiles, created from a company template (`inspect`, `profile new`), shared as `.formwork-profile` files (import, export) · template injection (cover page, fields, version table) · version history (`version bump`) · TOC · syntax highlighting · embedded metadata · images · footnotes · `check` lint · CLI + MCP server (8 tools) · app with the Convert screen and profile import · macOS installer (released 2026-11-04) |
 | **V2** | App screens for profiles (list, new, mapping, export, remove) and settings · engine messages in French in the app · PDF (Word, LibreOffice) · review file (comments, tracked changes) · source reuse · field values edited in Word read back · body start at the first heading · merged table cells both ways · content controls keep their data binding · heading chain through profile style mappings · OOXML schema check in CI · installers for Windows and Linux |
-| **V3** | New app design (home page with recent files and pinned folders, profile picker, profile editor, settings, three themes) · profile format 2: language variants, organization and document kind, field labels and default values, template previews · typography rules per language · file name cleaning, existing-file policy, partial results · several profiles per import or export file · configurable profile folder. Details: `docs/work/V3.md` |
+| **V3** | New app design (home page with recent files and pinned folders, profile picker, profile editor, settings, three themes) · profile format 2: language variants, organization and document kind, field labels and default values, template previews · typography rules per language · file name cleaning, existing-file policy, partial results · several profiles per import or export file · configurable profile folder · the CLI and MCP for each (MCP: 17 tools) · previews shipped with the built-in profile. Details: `docs/work/V3.md` |
 | **V4** | Math (LaTeX → native Word equations) · Mermaid diagrams · built-in PDF engine (Typst) · app updates from the GitHub mirror |
 
 The app's visual design comes in V3. It covers the empty window shown for a few seconds at launch.
@@ -78,7 +78,7 @@ CI builds and checks each installer on its OS: the Mac, Linux and Windows Forgej
 | SVG → PNG | `resvg` | Fallback images for SVG |
 | MCP | `rmcp` (official Rust SDK), stdio transport | |
 | Desktop app | Tauri 2 + Svelte | Small install, low RAM, modern UI |
-| PDF fallback (V3) | Typst | Embeddable, offline, fast |
+| PDF fallback (V4) | Typst | Embeddable, offline, fast |
 
 **Layering.** `core` knows no output format. `docx` depends on `core`. `ops` depends on both and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
 
@@ -168,7 +168,7 @@ variants:                    # keyed by language code
       date_format: "dd/MM/yyyy"
       code_theme: "InspiredGitHub"
       thematic_break: rule   # rule | hidden   (see PITFALLS BRK-01)
-      pdf_engine: auto       # auto | word | libreoffice | typst
+      pdf_engine: auto       # auto | word | libreoffice (typst in V4)
       styles_from_samples: true  # styles take the look of the template samples (TPL-16)
       page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
       clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
@@ -474,7 +474,7 @@ Engine chain with `pdf_engine: auto`. The first available engine is used:
 |---|---|---|
 | Microsoft Word | Windows (COM), macOS (JXA) | Identical to "Save as PDF" in Word |
 | LibreOffice (if installed, not bundled) | All | Very close |
-| Typst, built in (V3) | All | Clean, not identical |
+| Typst, built in (V4) | All | Clean, not identical |
 
 The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports, then closes without saving. The output always states which engine was used.
 

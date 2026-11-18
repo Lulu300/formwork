@@ -1,8 +1,8 @@
 # Formwork guide
 
-Reference for Formwork 2.0. For installation and a first conversion, start with the [README](../README.md).
+Reference for Formwork 3.0. For installation and a first conversion, start with the [README](../README.md#install); the 3.0.0 installers are `Formwork-3.0.0-macos-universal.pkg` (macOS), `Formwork-3.0.0-windows-x64-setup.exe` (Windows), `formwork_3.0.0_amd64.deb` and `formwork-3.0.0-linux-x64.tar.gz` (Linux).
 
-Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Warnings](#warnings) · [Known limitations](#known-limitations)
+Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
 ## Front matter
 
@@ -42,13 +42,13 @@ Other keys:
 
 | Key | Example | Notes |
 |---|---|---|
-| `lang` | `lang: fr-FR` | Word proofing language. |
+| `lang` | `lang: fr-FR` | Word proofing language. It also picks the profile's [language variant](#language-variants) and the language of month and day names. |
 | `profile` | `profile: corp` | The profile to use. `--profile` wins over it. Without either, `default` is used. |
 | `toc` | `toc: true` | Adds a table of contents. Same as `<!-- toc -->` in the body. |
 | `history` | see [Version history](#version-history) | Fills the version table. |
 | any other | `client: ACME` | A custom key. A profile can map it to a place in its template. It is kept when you convert back. |
 
-A required field with no value stops the conversion and the error names the missing keys. Give the value in the front matter or with `--set key=value`. With `--allow-missing` the conversion goes on and the template text stays in place, with a warning. An optional field without a value is left empty in Word.
+A field with no value takes the profile's [default](#editing-profileyaml) for it, if it has one: a fixed text, or for a date the day of the conversion or of the file. A required field with no value stops the conversion and the error names the missing keys. Give the value in the front matter or with `--set key=value`. With `--allow-missing` the conversion goes on and the template text stays in place, with a warning. An optional field without a value is left empty in Word.
 
 ### Fields edited in Word
 
@@ -81,6 +81,8 @@ Options go under `formwork:` in the front matter. They override the options of t
 | `code_theme` | a theme name | Colors of code blocks. | `code_theme: InspiredGitHub` |
 | `author_separator` | text | Joins several authors. | `author_separator: " and "` |
 | `styles_from_samples` | `true` (default), `false` | Styles take the look of the sample text in the template. | `styles_from_samples: false` |
+| `pdf_engine` | `auto` (default), `word`, `libreoffice` | The PDF engine, when `--pdf-engine` does not name one. | `pdf_engine: libreoffice` |
+| `clean_file_names` | `true` (default), `false` | `false` keeps spaces and accents in a name built from the profile's `output_name` (see [Output names](#convert)). | `clean_file_names: false` |
 
 ## Markdown features
 
@@ -159,6 +161,9 @@ formwork convert report.md --set status=Approved --set version=2.0 --write-back
 formwork convert report.docx -o report.md
 formwork convert report.md --to pdf
 formwork convert report.md --to docx,pdf --pdf-engine libreoffice
+formwork convert report.md --lang en
+formwork convert report.md --on-existing keep-both
+formwork convert report.md --typography off
 ```
 
 | Option | Meaning |
@@ -167,18 +172,36 @@ formwork convert report.md --to docx,pdf --pdf-engine libreoffice
 | `--to <formats>` | Comma-separated: `docx`, `md`, `pdf`. A Markdown file gives `docx`, `pdf` or both; a Word file gives `md`, `pdf` or both. Default: `docx` from Markdown, `md` from Word. A format equal to the input type is an error. |
 | `--pdf-engine <engine>` | `auto`, `word` or `libreoffice`. Default: the `formwork: pdf_engine` option of the document, else the profile option, else `auto`. A named engine that is not installed is an error. |
 | `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |
+| `--lang <lang>` | The language variant of the profile, e.g. `fr` or `fr-FR`. Default: the document's language, else the profile's default language. See [Language variants](#language-variants). |
 | `--set key=value` | A field value that wins over the front matter. Repeat it for several fields. |
 | `--allow-missing` | Convert even if required fields are empty. |
 | `--write-back` | Write the `--set` values into the Markdown front matter. The body is not touched. |
-| `--force` | Overwrite existing output files. The input file is never overwritten. |
+| `--on-existing <rule>` | What to do when an output file exists: `fail` (the default: the command stops and names the file), `replace`, or `keep-both`, which adds the first `_2`, `_3`… under which every output of the conversion is free, so they keep one base name (`report_2.docx`, `report_2.pdf`). The input file is never overwritten. |
+| `--force` | The same as `--on-existing replace`. |
+| `--typography <on\|off>` | `off` skips the [typography](#typography) rules of the profile for this conversion, hyphenation included. Default: `on`. |
 
-The command prints the path of each file it wrote; the PDF line ends with the engine that made it, e.g. `report.pdf (libreoffice)`. With `--json`, the result has `output` (the DOCX or Markdown, or the PDF when only a PDF is asked for) and, for a PDF, `pdf` and `pdf_engine`.
+The command prints the path of each file it wrote; the PDF line ends with the engine that made it, e.g. `report.pdf (libreoffice)`. With `--json`, the result has `output` (the DOCX or Markdown, or the PDF when only a PDF is asked for), `profile`, `lang` (the variant used) and, for a PDF, `pdf` and `pdf_engine`.
 
-**PDF.** A Markdown file goes through a DOCX first. That DOCX is kept only with `--to docx,pdf`; otherwise it lives in a temporary folder and is removed. A Word file converts directly. The PDF is exported before anything is written, so a failed export (no engine, a timeout, the engine's own error) leaves no DOCX, Markdown, image or review file behind. `--force` and the existing-file check apply to every output, and are checked before the conversion starts. The PDF is named like the document it comes from, with `.pdf`: from Markdown after the DOCX name (the profile `output_name`), from Word after the input. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
+**Output names.** A name built from the profile's `output_name` is cleaned: accents are removed, runs of spaces become one `_`, and characters other than letters, digits, `-`, `_` and `.` are dropped. `Évaluation : coût-V1.2` gives `Evaluation_cout-V1.2.docx`. The option `clean_file_names: false`, in the profile or in the document's `formwork:` block, keeps the 2.0 rule: only the characters not allowed in file names become `_`. A name that comes out empty, or a pattern key without a value, gives the input name instead, with a PRF-02 warning. A name taken from the input file is never changed.
 
-**Round trip.** A DOCX made by Formwork gives back your Markdown. Each block left unchanged in Word (a heading, a paragraph, or a whole list, table or quote) comes back exactly as you wrote it: line wrapping, `*` bullets, nested quotes and remote images included. Moving a block, or adding or deleting others, does not count as a change. A block you changed or added in Word is written in canonical Markdown (`-` bullets, `**bold**`, one line per paragraph). A Word file not made by Formwork gives canonical Markdown throughout.
+**PDF.** A Markdown file goes through a DOCX first. That DOCX is kept only with `--to docx,pdf`; otherwise it lives in a temporary folder and is removed. A Word file converts directly. The existing-file rule applies to every output and is checked before the conversion starts. The PDF is named like the document it comes from, with `.pdf`: from Markdown after the DOCX name (the profile `output_name`), from Word after the input. Images found in a DOCX go to a `<name>_assets/` folder next to the Markdown file, or back to their original path when Formwork knows it.
 
-**Review file.** When the DOCX has comments or tracked changes, the command also writes `<name>.review.md` next to the Markdown and prints its path. It lists each comment with its author, date, the text it is anchored to and its replies (`(resolved)` when closed), then each tracked change (insert, delete, move, format). The changes are already accepted in the Markdown; the comments are not written into it, and the next Markdown to DOCX conversion does not recreate them. An existing review file is replaced only with `--force`. A DOCX with neither gives no review file, and an older one is left alone.
+**When the PDF fails.** With `--to docx,pdf` (or `md,pdf`), the document is written first. When the PDF export then fails (no engine, a timeout, the engine's own error), the document stays: the command prints its path, then the PDF error, and exits with `1`. With `--json`, the value has both `output` and `pdf_error` (`key`, `args`, `message` and the engine's `detail`). When only a PDF was asked for, a failure leaves nothing behind.
+
+**Round trip.** A DOCX made by Formwork gives back your Markdown. Each block left unchanged in Word (a heading, a paragraph, or a whole list, table or quote) comes back exactly as you wrote it: line wrapping, `*` bullets, nested quotes and remote images included. Typography added at conversion does not count as a change. Moving a block, or adding or deleting others, does not count as a change either. A block you changed or added in Word is written in canonical Markdown (`-` bullets, `**bold**`, one line per paragraph), as Word wrote it. A Word file not made by Formwork gives canonical Markdown throughout.
+
+**Review file.** When the DOCX has comments or tracked changes, the command also writes `<name>.review.md` next to the Markdown and prints its path. It lists each comment with its author, date, the text it is anchored to and its replies (`(resolved)` when closed), then each tracked change (insert, delete, move, format). The changes are already accepted in the Markdown; the comments are not written into it, and the next Markdown to DOCX conversion does not recreate them. An existing review file follows `--on-existing` like the other outputs. A DOCX with neither gives no review file, and an older one is left alone.
+
+### info
+
+Prints what a Markdown or Word file says about itself, without converting it: title, author, date, version, profile, language and every front matter field with a value.
+
+```sh
+formwork info report.md
+formwork info report.docx --json
+```
+
+It reads the front matter of a Markdown file, the data Formwork stores in its DOCX, or the title and author of a plain Word file. The language line names where the language comes from: the front matter (`front_matter`), the variant a Formwork DOCX was made with (`variant`), the proofing language of a plain Word file (`proofing`), or a guess from the text (`guess`). Formwork guesses only for a text of 20 words or more, among English, French, German, Spanish, Italian, Dutch and Portuguese, offline.
 
 ### check
 
@@ -206,18 +229,100 @@ formwork version bump report.md -m "Added the security chapter"
 
 ### profile
 
+Profiles are described under [Profiles](#profiles). Every `profile` command works on the installed profiles of the [profile folder](#where-profiles-live).
+
+**List and show.**
+
 ```sh
-formwork profile list                                    # id and name of each profile
-formwork profile show corp                               # its profile.yaml
-formwork profile new --from template.docx --id corp --name "Corporate report"
-formwork profile export corp -o corp.formwork-profile
-formwork profile import corp.formwork-profile
-formwork profile remove corp                             # delete an installed profile
+formwork profile list                          # one line per profile
+formwork profile list --organization ACME --kind Report --lang fr
+formwork profile show corp                     # the profile and its variants, as YAML
+formwork profile show corp --suggestions       # plus the fields each template suggests
+formwork profile places corp --lang fr         # the places of the fr template a field can target
 ```
 
-`profile remove` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed, and an unknown id is an error. Replacing `default` with `profile new --id default` and no `--name` keeps the name `Default`.
+`profile list` prints, tab separated, the id, name, organization, kind (`-` when unset) and the languages of each profile's variants. `--organization` and `--kind` ignore case; `--lang` keeps the profiles with a variant in that language. With `--json`, each profile comes with its variants and fields.
 
-`profile new` and `profile import` refuse to replace an installed profile with the same id unless you add `--force`. Without `--id`, `new` takes the id from the template file name. `export` writes `<id>.formwork-profile` in the current folder when `-o` is missing.
+`profile show --suggestions` adds `suggestions`: for each variant, the fields its template suggests (detected by `inspect`) that no field uses yet. `profile places` prints one line per place of the template, tab separated: the target, its kind (`control`, `property`, `text`, `choice`), its part (`cover`, `header`, `footer`), its label and the fields using it (`-` when none). Without `--lang`, both use the default variant.
+
+**Create.**
+
+```sh
+formwork profile new --from template.docx --id corp --name "Corporate report" --organization ACME --kind Report
+formwork profile new --from template-en.docx --id corp-en --lang en
+```
+
+`profile new` makes a profile of one variant from a template, with the fields `inspect` detects. Without `--id`, the id comes from the template file name; without `--name`, the name does too. Without `--lang`, the language is the template's proofing language (the one of its `Normal` style). An installed profile with the same id is replaced only with `--force`. Replacing `default` with `profile new --id default` and no `--name` keeps the name `Default`.
+
+**Edit.**
+
+```sh
+formwork profile variant add corp --lang en --template template-en.docx
+formwork profile variant add corp --lang de --copy en
+formwork profile variant default corp --lang en
+formwork profile variant remove corp --lang de
+formwork profile template replace corp new-template.docx --lang fr --dry-run
+formwork profile save corp --mapping corp.yaml
+formwork profile save corp --mapping fr-fields.yaml --lang fr
+```
+
+- `variant add` adds a language: a copy of another variant (`--copy`, else the default one), its fields, body start, version table, styles, options and typography included. `--template` gives it its own template at once; without it, the new variant uses a copy of the copied one's template, to replace later.
+- `variant default` makes a variant the one used when no language is asked for.
+- `variant remove` removes a variant. The last one cannot be removed. When the default variant goes, the first remaining one becomes the default, with a PRF-04 warning.
+- `template replace` gives a variant (`--lang`, else the default one) a new template and prints a report as YAML: the fields `found` in the new template, the fields `lost` (they are disabled and keep their target, so you can fix them) and the `new` places, which become suggestions. `--dry-run` prints the report and saves nothing. The variant's preview images are removed, since they show the old template.
+- `save` saves an edited `profile.yaml` over an installed profile and keeps its templates. The file is either a whole profile, as `profile show` prints it (a variant it leaves out stays as it is), or the settings of one variant (`body`, `fields`, `version_table`, `styles`, `options`, `typography`), saved to `--lang`, else to the default variant. Settings of one variant need no `id`, `name` or `template`, so a 2.0 `profile.yaml` can be saved as it is.
+
+The `variant` commands print the profile as `profile list` does, `save` prints its id, and `template replace` its report.
+
+**Previews.**
+
+```sh
+formwork profile preview corp --lang fr
+formwork profile preview corp --pdf-engine libreoffice -o previews/
+```
+
+`profile preview` renders a sample document of a variant (`--lang`, else the default one) to PDF through Word or LibreOffice, and stores PNG images of its first 4 pages in the profile. This takes a few seconds. The engine is `--pdf-engine`, else the variant's `pdf_engine` option, else `auto`. The command prints the image files: the copies the app shows, or with `-o` copies in that folder named `<id>-<lang>-<n>.png`. With `-o`, an existing image file stops the command before anything is rendered, unless you add `--force`. A failed render keeps the template and the earlier images.
+
+**Share.**
+
+```sh
+formwork profile export corp -o corp.formwork-profile
+formwork profile export corp memo -o team.formwork-profiles
+formwork profile export --all -o all.formwork-profiles
+formwork profile import corp.formwork-profile
+formwork profile import team.formwork-profiles --keep-both
+```
+
+`export` writes one profile to a `.formwork-profile` package, and several (or `--all`, every installed profile) to a `.formwork-profiles` bundle. Without `-o`, the file is `<id>.formwork-profile`, or `profiles.formwork-profiles` for several, in the current folder. An existing file is replaced only with `--force`.
+
+`import` installs a package or a bundle and prints the ids it installed. Each profile keeps the modification date it had. When a profile with the same id is already installed, nothing is imported and the error names those ids, unless a flag decides for all of them:
+
+| Flag | For an installed id |
+|---|---|
+| `--force` | Replace the installed profile. |
+| `--keep-both` | Import the new one as `<id>-2` (`-3`…), named `<name> (2)`. |
+| `--skip-existing` | Keep the installed profile and skip that one. |
+
+The profiles of the file that are not installed yet are always imported.
+
+**Remove.**
+
+```sh
+formwork profile remove corp
+formwork profile remove --all --yes
+```
+
+`profile remove` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed, and an unknown id is an error. `--all --yes` deletes every installed profile; the built-in `default` stays. Export them first if you may want them back.
+
+**Profile folder.**
+
+```sh
+formwork profile dir                           # the folder in use
+formwork profile dir --set ~/Shared/formwork-profiles
+formwork profile dir --reset                   # back to the default folder
+```
+
+See [Where profiles live](#where-profiles-live).
 
 ### mcp
 
@@ -225,23 +330,88 @@ formwork profile remove corp                             # delete an installed p
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). `convert_markdown` and `convert_docx` take `formats` (`["docx"]` or `["pdf"]` or both, `["md"]` or `["pdf"]` or both) and `pdf_engine`. Its tools are `convert_markdown`, `convert_docx`, `check_markdown`, `list_profiles`, `get_profile`, `inspect_template`, `save_profile`, `remove_profile` and `bump_version`. `convert_docx` also returns the path of the review file in `review`. They do what the commands above do. A tool replaces an existing output or profile only when the agent passes `force`.
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 17 tools call the same code as the commands above:
+
+| Tool | Same as |
+|---|---|
+| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`["docx"]`, `["pdf"]` or both), `pdf_engine`, `on_existing`, `force` and `typography` (`false` skips the rules). |
+| `convert_docx` | `convert` of a `.docx` file. Takes `lang`, `formats` (`["md"]`, `["pdf"]` or both), `pdf_engine`, `on_existing` and `force`; returns the `images` and the `review` file too. |
+| `document_info` | `info` |
+| `check_markdown` | `check`, on a file or a Markdown string |
+| `bump_version` | `version bump` |
+| `inspect_template` | `inspect` |
+| `list_profiles` | `profile list --json`, with the same filters, and `dir`, the profile folder in use |
+| `get_profile` | `profile show --suggestions` |
+| `template_places` | `profile places`, for an installed variant or a template file |
+| `save_profile` | `profile new` with a `template`; `profile save` without one |
+| `add_variant`, `remove_variant` | `profile variant add`, `profile variant remove` |
+| `replace_template` | `profile template replace`, with `dry_run` |
+| `render_profile_preview` | `profile preview` without `-o` |
+| `export_profiles` | `profile export`; without `ids`, every installed profile |
+| `import_profiles` | `profile import`, with a `choices` entry (`replace`, `keep_both` or `skip`) for each installed id; `dry_run` lists the profiles of the file, new or installed, with both modification dates |
+| `remove_profile` | `profile remove` |
+
+The convert tools return `lang`, the variant used, and `pdf_error` when the document is written but its PDF fails. A tool replaces an existing output or profile only when the agent passes `force` (or `on_existing` for outputs). All paths must be absolute.
 
 ## Desktop app
 
-The app does what the CLI does, in three tabs. Settings and profiles are shared with the CLI; the Settings are not.
+The app does what the CLI does, in three tabs, in English or French. It shares the profiles and the [profile folder](#where-profiles-live) with the CLI and the MCP server; its own settings are not shared.
 
-- **Convert.** Drop a `.md` or `.docx` file on the window. For Markdown, pick the profile, check the fields (prefilled from the front matter, required ones highlighted) and tick DOCX, PDF or both. For Word, tick Markdown, PDF or both. The result lists every file written, the review file included, with "Open" and "Show in folder", and the warnings under it. An existing output is replaced only after you confirm.
-- **Profiles.** The installed profiles and the built-in `default`, with their field counts. Create one from the blank template or from a company template, edit its fields on the mapping screen (key, target, required, optional or disabled, format, default), open its template in Word, export it, import one, or remove it after a confirmation.
-- **Settings.** The default profile (used when the document names none), the PDF engine (`auto`, Word or LibreOffice, with the engines found on this computer), the default output folder (next to the input, or a chosen folder) and the language (system, English or French). They are saved in `settings.json` in the Formwork configuration folder (the folder that holds `profiles`, see [Where profiles live](#where-profiles-live)). Only the app reads this file; the CLI and the MCP server ignore it.
+### Convert
 
-What the app adds to the CLI: French warnings and errors (the CLI and MCP stay in English), a form for the fields, a mapping screen for profiles, and the output folder setting.
+The Convert tab opens on a **home page**:
+
+- a drop zone: drop a `.md` or `.docx` file on it, or choose one;
+- the **recent files**: the last conversion of each file, newest first, with its profile, language, state (up to date, modified since the conversion, not found), a button per output that still exists, and "Convert again", which converts at once with the same profile, language, formats and output folder. A file that was moved or deleted can be removed from the list or located again;
+- the **pinned folders**, in a column on the side: "Pin a folder…" adds one, with its own profile (and language) and its own output folder (next to the file, the general output folder of the Settings, or a folder of its own). A pinned folder shows its Markdown and Word files as a tree, with their last conversion, and the detail of the file you pick: its profile's cover, its title, author and date, and its outputs. A badge counts the files modified since their conversion. The column button of the top bar hides the column.
+
+Only conversions made in the app show here, not those of the CLI or MCP.
+
+An opened file goes to the **profile picker**: the profile the file names comes first, else the pinned folder's, else the default one of the Settings. Enter or a click confirms it. The others follow, with "Most used" first, grouped by organization or by kind, with a search. The file's language shows at the top, with its source (a guess from the text says so). A click on a cover picks the variant in the file's language, else the profile's default one; a language pill picks another.
+
+Then the **work screen**, in four cards:
+
+1. **File**, with "Change…".
+2. **Profile**, with its cover (click it to see the template pages large), "Change", and the language switch, which reloads the fields and keeps what you typed.
+3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter.
+4. **Output**: the formats (Word and PDF for a Markdown file, Markdown and PDF for a Word file), the folder with "Modify…", and the exact names of the files the conversion will write.
+
+Convert stays off while a required field is empty; "Convert anyway" converts with the template text left in place. The **result** lists each file written, with "Open" and "Show in folder", what else happened and the warnings by ID. When the document is written but its PDF fails, the result says so, shows the engine's message, and offers "Retry the PDF". When an output exists, the app asks whether to keep both (it shows the name the new file gets) or replace it; "Don't ask again" saves the answer in the Settings.
+
+The **organization** pill of the top bar narrows the profile lists of the picker, the Profiles tab and the Settings to one organization, or to the profiles without one. The built-in `default` and the profile a file names stay listed. The choice is kept across restarts.
+
+### Profiles
+
+The profiles, as cards with their cover, grouped by organization or by kind, with a search and a language filter. Each card offers Preview (the pages in large, per language), Edit and Export. Drop a `.formwork-profile` or `.formwork-profiles` file on the tab to import it: each profile of the file shows as new or already installed, with both modification dates, and an installed one is replaced, kept both (under `<id>-2`) or skipped.
+
+**New profile** starts from a Word template you drop or choose (its language is detected and can be changed) or from the blank template.
+
+**The editor** has three sections, and the preview of the language shown on the side, with "Open in Word":
+
+- **General**: name, organization and kind (suggested from the values in use), the output file name pattern with a live example, and the languages, each with its template: add a language (a copy of the one shown), replace its template (the app shows the fields found, lost and new before it applies), make it the default, or remove it.
+- **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the allowed values of check boxes. Suggested fields, found in the template but not used, can be added in one click.
+- **Typography**: the rules of the language shown, each at its language default until you change it, with a sample sentence as the conversion writes it.
+
+Name, organization, kind, output names, fields and typography are a draft until you click Save; leaving with changes lists them and asks. Adding or removing a language and replacing a template change the installed profile at once, and the editor says so. Previews are made in the background, through the PDF engine of the Settings, when a profile is created or imported without images, a language is added or a template replaced; a failed preview keeps the template and offers Retry.
+
+### Settings
+
+Four sections. Each change is saved and applies at once.
+
+- **Appearance**: the theme (Automatic, Light, Dark or OLED, and which dark theme the automatic one uses), the interface size (90 to 120 %, also with ⌘+, ⌘− and ⌘0, or Ctrl on Windows and Linux) and the interface language (system, English or French).
+- **Home**: the start view (with or without the folder column), the side of the folder column, the number of recent files shown, "Clear history…", and the pinned folders table.
+- **Conversion**: the default profile, the formats checked at first, where the outputs go (next to the original file, or a folder you choose), what to do when an output exists (ask, add a number, replace) and after a conversion (show the result, open the file, show it in its folder, or nothing).
+- **Advanced**: the PDF engine (Automatic, Word or LibreOffice, with what was found on this computer and its version); the profile folder, with "Open" and "Change…", which uses the new folder as it is or copies or moves your profiles there; export, import or delete all profiles; the version of Formwork; and export, import or reset the settings.
+
+The settings live in `settings.json` in the Formwork folder, next to `history.json` (the conversions) and `pinned.json` (the pinned folders). Only the app reads them. The profile folder setting lives in `config.json`, which the CLI and the MCP server read too.
+
+What the app adds to the CLI: French warnings and errors (the CLI and MCP stay in English), the home page, the forms, the profile editor, and the settings above.
 
 ## Version history
 
 `formwork version bump` keeps the version table of the document up to date. Each call:
 
-- raises the last part of `version`, keeping the width you wrote (`1.2` becomes `1.3`, `1.09` becomes `1.10`);
+- raises the last part of `version`, keeping the width you wrote (`1.2` becomes `1.3`, `1.09` becomes `1.10`, `1.2.9` becomes `1.2.10`);
 - adds an entry to `history` with the date, the author and your note;
 - sets `date` to today.
 
@@ -250,7 +420,7 @@ formwork version bump report.md -m "Added the security chapter"
 formwork version bump report.md -m "New structure" --major --author "Marie Martin"
 ```
 
-`--major` raises the first part and resets the last one: `1.2` becomes `2.0`. Without `--author`, the first author of the front matter is used. The command prints the new version. Only the lines it changes are edited; the rest of the front matter, comments included, stays as you wrote it.
+`--major` raises the first part and resets the others: `1.2` becomes `2.0`, `1.2.3` becomes `2.0.0`. Without `--author`, the first author of the front matter is used. A document without a version gets the first version of its profile's format: `1.0` (`x.y`), `1.00` (`x.yz`) or `1.0.0` (`x.y.z`). The command prints the new version. Only the lines it changes are edited; the rest of the front matter, comments included, stays as you wrote it.
 
 The resulting front matter:
 
@@ -265,79 +435,160 @@ The version table of the template is filled from `history`, oldest first by defa
 
 ## Profiles
 
-A profile is a Word template plus its settings. It is one file, `<id>.formwork-profile`, which is a zip with two files: `profile.yaml` and `template.docx`.
+A profile is a Word template plus its settings, with one **variant** per language. The profile holds its id, name, organization, kind, output name pattern and default language. Each variant holds its own Word template, fields, body start, version table, styles, options and typography: the texts of a template differ between languages (`Version :` in French, `Version:` in English).
+
+A profile is one file, `<id>.formwork-profile`, a zip:
+
+```
+corp.formwork-profile
+├── profile.yaml
+├── templates/
+│   ├── fr.docx          (one per variant, .docx or .dotx)
+│   └── en.docx
+└── previews/            (optional: images of a sample document, per variant)
+    └── fr/
+        ├── previews.yaml
+        ├── 1.png
+        └── 2.png
+```
+
+Several profiles travel together in a `.formwork-profiles` file (see [`profile export`](#profile)).
 
 ### Where profiles live
 
-Installed profiles are in the `profiles` folder of the Formwork configuration folder:
+Formwork keeps its files in the Formwork folder:
 
-| System | Folder |
+| System | Formwork folder |
 |---|---|
-| macOS | `~/Library/Application Support/Formwork/profiles` |
-| Linux | `~/.config/formwork/profiles` |
-| Windows | `%APPDATA%\Formwork\config\profiles` |
+| macOS | `~/Library/Application Support/Formwork` |
+| Linux | `~/.config/formwork` |
+| Windows | `%APPDATA%\Formwork\config` |
 
-Set `FORMWORK_HOME` to use another folder: profiles are then read from `$FORMWORK_HOME/profiles`. This is handy to try things in a temporary folder.
+Installed profiles are in its `profiles` folder, unless you chose another one: `formwork profile dir --set <path>` (or Settings → Advanced in the app) uses that folder from now on, as it is, and creates it when missing. The choice is saved as `profiles_dir` in `config.json` in the Formwork folder, and the CLI, the MCP server and the app all follow it. `formwork profile dir` prints the folder in use, and `--reset` goes back to the default. A chosen folder that cannot be reached is an error that names it: Formwork never falls back to the default folder on its own.
+
+Set `FORMWORK_HOME` to move the whole Formwork folder, `config.json` included. This is handy to try things in a temporary folder:
 
 ```sh
 FORMWORK_HOME=/tmp/fw-test formwork profile list
 ```
 
-A package is found by its file name. If the file name differs from the `id` inside, the package is skipped with a PRF-01 warning.
+A package is found by its file name. If the file name differs from the `id` inside, the package is skipped with a PRF-01 warning. Each save writes a temporary file, then renames it over the package, so a reader never sees half a file.
 
 ### The default profile
 
-`default` is built into Formwork: a blank A4 template with a cover page, a version table, a table of contents and numbered headings. To replace it with your own template, install a profile with the id `default`:
+`default` is built into Formwork: a blank A4 template, in English, with a cover page, a version table, a table of contents and numbered headings. It ships with its previews, so the app shows its pages at once. To replace it with your own template, install a profile with the id `default`; removing it brings the built-in one back:
 
 ```sh
 formwork profile new --from template.docx --id default --force
 ```
 
+### Profiles made with Formwork 2.0
+
+A 2.0 profile is read as it is: a profile with one variant, in the language of its template's `Normal` style. Formwork rewrites it in the new format (`format_version: 2`) only when it is saved, edited or imported, and Formwork 2.0 cannot read that format. Documents made with 2.0 convert back as before.
+
+### Language variants
+
+The variant used for a conversion is, in order:
+
+1. the language asked for: `convert --lang`, MCP `lang`, or the language picked in the app;
+2. the document's language: the front matter `lang` of a Markdown file, or the variant a Formwork DOCX was made with;
+3. the profile's default language (`default_lang`).
+
+Languages match by their first part: `fr-FR` finds `fr`. A language the profile lacks gives its default variant, with a PRF-03 warning naming both languages. A profile of one variant has nothing to choose: a document `lang` alone gives it no warning, a language asked for explicitly does.
+
 ### Editing profile.yaml
 
-`profile new` proposes the fields it detects. To change them, export the profile, edit `profile.yaml` in the package, and import it again:
+The app's profile editor changes every setting. From the command line, print the profile, edit it and save it back; the templates stay:
 
 ```sh
-formwork profile export corp -o corp.formwork-profile
-mkdir corp && cd corp && unzip ../corp.formwork-profile
-# edit profile.yaml, then:
-zip ../corp-new.formwork-profile profile.yaml template.docx
-cd .. && formwork profile import corp-new.formwork-profile --force
+formwork profile show corp > corp.yaml
+# edit corp.yaml, then:
+formwork profile save corp --mapping corp.yaml
 ```
 
-Example:
+Example, with two variants, field labels, date defaults and typography:
 
 ```yaml
+format_version: 2
 id: corp
 name: Corporate report
-template: template.docx
+organization: ACME
+kind: Report
 output_name: "{title}-V{version}"
-body:
-  start: marker
-fields:
-  title:
-    target: text:TITRE
-    required: true
-  version:
-    target: text:x.yz
-    format: x.yz
-  issued:
-    source: date
-    target: text:JJ/MM/AAAA
-    format: dd/MM/yyyy
-  access:
-    target: choice:Accessibility
-    options: [Free, Group, Restricted]
-    default: Restricted
-  status:
-    disabled: true
-options:
-  strip_heading_numbers: false
+default_lang: fr
+variants:
+  fr:
+    template: templates/fr.docx
+    body:
+      start: marker
+    fields:
+      title:
+        label: Titre
+        target: text:TITRE
+        required: true
+      version:
+        label: Version
+        target: text:x.yz
+        format: x.yz
+      issued:
+        label: Date de diffusion
+        source: date
+        target: text:JJ/MM/AAAA
+        format: d MMMM yyyy
+        default:
+          date: conversion
+      applicable:
+        label: Date d'application
+        target: text:XX/XX/XXXX
+        format: dd/MM/yyyy
+        default:
+          date: file
+      access:
+        label: Accessibilité
+        target: choice:Accessibilité
+        options: [Libre, Groupe, Limitée]
+        default: Limitée
+      status:
+        disabled: true
+    options:
+      strip_heading_numbers: false
+    typography:
+      em_dash: parentheses
+      hyphenation: true
+  en:
+    template: templates/en.docx
+    body:
+      start: marker
+    fields:
+      title:
+        label: Title
+        target: text:TITLE
+        required: true
+      version:
+        target: text:x.yz
+        format: x.yz
+      issued:
+        label: Issue date
+        source: date
+        target: text:DD/MM/YYYY
+        format: MMMM d, yyyy
+        default:
+          date: conversion
 ```
 
-How the file works:
+The profile keys:
 
+- **`id`**, **`name`**: the id used in `profile: corp` and on the command line, and the name shown in the app.
+- **`organization`**, **`kind`**: optional; the app groups and filters profiles by them, and `profile list` can too.
+- **`output_name`** names the DOCX. `{key}` is filled from the front matter and `--set`. The name is cleaned (see [Output names](#convert)). A key without a value falls back to the input name, with a PRF-02 warning.
+- **`default_lang`**: the variant used when no language is asked for.
+- **`modified`**: when the profile was last saved, in UTC. Formwork sets it; leave it out.
+
+The keys of each variant:
+
+- **`template`**: the template's path inside the package.
 - **`fields`** maps a front matter key (the name of the field) to a place in the template.
+- **`label`** is the name the app shows in its forms. Without one, the app shows its usual name for a reserved key (Title, Author…), else the key.
 - **`target`** says where the value goes:
 
   | Target | Meaning |
@@ -347,15 +598,84 @@ How the file works:
   | `text:<placeholder>` | The placeholder text, found in the body, headers and footers. `#2` after it picks the second occurrence. A label next to it, like `Version :`, stays. |
   | `choice:<label>` | A group of checkboxes next to a label. The option that matches the value is checked. |
 
+  `formwork profile places corp` lists the places of a template, with the fields using each one.
 - **`source`** reads another front matter key. Without it, the field reads the key of the same name.
-- **`format`** sets the date format (`dd/MM/yyyy`, `dd MMMM yyyy`). A version is shown exactly as written; its format only shapes the first version of a document (`x.yz` gives `1.00`).
+- **`format`** sets the date format (see [Date formats](#date-formats)). A version is shown exactly as written; its format (`x.y`, `x.yz` or `x.y.z`) only shapes the first version of a document (`1.0`, `1.00`, `1.0.0`).
+- **`default`** is the value used when the document has none: a fixed text (`default: Limitée`), or for a date field the day of the conversion (`default: {date: conversion}`) or the day the input file was last changed (`default: {date: file}`). A value in the document, in `--set` or in the app's form always wins.
+- **`options`** (in a field) lists the allowed values of a `choice:` field.
 - **`required: true`** stops the conversion when the value is missing. **`disabled: true`** turns a field off.
-- **`output_name`** names the DOCX. `{key}` is filled from the front matter and `--set`. Characters not allowed in file names become `_`. A key without a value falls back to the input name, with a PRF-02 warning.
 - **`body.start`** says where the text goes: `marker` (a content control tagged `formwork:body`, or a paragraph `{{body}}`), `after-toc` (after the template table of contents), `first-heading` (at the first `Heading 1` paragraph, found by its built-in name or by the profile's `styles` mapping; the sample content from there on is removed) or `replace-all` (the whole template body is replaced, headers and footers stay).
 - **`version_table`** says how the version table is filled from `history`.
-- **`options`** are the options of the [front matter](#options), as defaults for the profile.
+- **`options`** (at the variant level) are the options of the [front matter](#options), as defaults for the profile, plus `clean_file_names`.
+- **`typography`**: the [typography](#typography) rules of the variant.
 
 Everything outside the body (cover page, signatures, headers, the table of contents) is kept as it is in the template.
+
+### Date formats
+
+A date `format` uses these letters; other characters are copied as they are.
+
+| Letters | Gives | Example (French) |
+|---|---|---|
+| `d` | day | `5` |
+| `dd` | day, two digits | `05` |
+| `MM` | month, two digits | `11` |
+| `MMM` | short month name | `nov.` |
+| `MMMM` | month name | `novembre` |
+| `yy` | year, two digits | `26` |
+| `yyyy` | year | `2026` |
+| `EEEE` | day name | `jeudi` |
+
+Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above.
+
+### Previews
+
+A variant can carry PNG images of the first 4 pages of a sample document made from it, and the page count: the app shows them as the profile's cover and in its preview window. `formwork profile preview` (or the app, in the background) makes them through Word or LibreOffice. The sample fills every field with a sample value and has two heading levels, so the cover, the version table and the table of contents show. The images travel with the profile when you export it. Nothing renders on its own from the command line: `profile new` and `profile import` never start an engine. Replacing a template removes its variant's images.
+
+## Typography
+
+Each variant can make the Word output follow its language's typography, rule by rule. The rules run at Markdown to DOCX only: the Markdown source never changes, and a document converted back gives your Markdown byte for byte.
+
+```yaml
+typography:              # in a variant; every key is optional
+  space_before: thin     # before ; : ! ?   thin | nbsp | none | keep
+  quotes: french         # straight "…"     french | english | german | keep
+  apostrophe: true       # ' → ’ (l’été)
+  ellipsis: true         # ... → …
+  em_dash: semicolon     # spaced —         keep | semicolon | comma | colon | en_dash | parentheses
+  dates: "d MMMM yyyy"   # keep | a date format
+  numbers: french        # keep | french | german | english | plain
+  hyphenation: false     # Word's automatic hyphenation
+```
+
+| Rule | What it does |
+|---|---|
+| `space_before` | `thin`: a thin no-break space before `; ! ?` and a no-break space before `:` · `nbsp`: a no-break space before all four · `none`: spaces there are removed · `keep` |
+| `quotes` | Straight quotes that pair up become `« … »` with thin no-break spaces (`french`), `“ … ”` (`english`) or `„ … “` (`german`); nested quotes take the second level (`“ … ”`, `‘ … ’`, `‚ … ‘`) |
+| `apostrophe` | A straight `'` that is not a quote mark becomes `’` |
+| `ellipsis` | `...` becomes `…` |
+| `em_dash` | An em dash with a space on each side, between two words, becomes `;`, `,`, `:`, a spaced en dash `–`, or parentheses around the remark |
+| `dates` | ISO dates (`2026-11-12`) and dates with a month name of the variant language are written in this format |
+| `numbers` | `french` `1 234,56` · `german` `1.234,56` · `english` `1,234.56` · `plain` `1234,56` |
+| `hyphenation` | Turns on Word's automatic hyphenation for the whole document |
+
+**Defaults by language.** A rule the variant leaves unset takes the default of the variant's language. Existing profiles get these defaults too.
+
+| | `fr` | `en` | `de` | Other languages |
+|---|---|---|---|---|
+| `space_before` | `thin` | `none` | `none` | `keep` |
+| `quotes` | `french` | `english` | `german` | `keep` |
+| `apostrophe`, `ellipsis` | on | on | on | off |
+| `em_dash` | `semicolon` | `keep` | `keep` | `keep` |
+| `dates` | `d MMMM yyyy` | `keep` | `keep` | `keep` |
+| `numbers` | `french` | `keep` | `keep` | `keep` |
+| `hyphenation` | off | off | off | off |
+
+Hyphenation is off in every language: Word hyphenates the whole document, the template's cover included, and would break its labels in narrow cells. Turn it on with `hyphenation: true`.
+
+**Where the rules apply:** the text of the body (paragraphs, headings, lists, tables, quotes, callouts, footnotes, link text) and the field values. **Where they never apply:** code spans and blocks, URLs and e-mail addresses, link targets, times such as `14:30`, HTML tags, comments, front matter keys, Word field codes and the template's own text (TYP-01). When a value can be read two ways, it is left as written (TYP-03): `03/04/2026`, `1,234` and `1.2` stay, and so do quotes that do not pair up.
+
+**Turning it off.** `formwork convert --typography off` (MCP `typography: false`) skips every rule for one conversion, hyphenation included. `enabled: false` in a variant's `typography` turns it off for that variant. In the app, each rule can be set to "Leave as written".
 
 ## Warnings
 
@@ -376,6 +696,14 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
 - **A block changed in Word comes back as canonical Markdown, whole.** Change one item and the whole list is rewritten in one style. When kept text would read differently next to an edited block (for example, a footnote label used both by a kept block and by an edited one), the whole body is canonical, with a TXT-05 warning. A DOCX made by Formwork 1.0.0 keeps the text of unchanged blocks, but not nested quotes or remote images.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
-- **The app window can stay empty for a few seconds at launch**, mostly the first time, while macOS checks the unsigned app and the interface loads.
 - **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet. The PDF through Word on Windows is not verified yet; use LibreOffice there.
+- **No updates yet.** The "automatic updates" switch and the "Check" button of the app's Settings are disabled until a later version. Download each new version from the releases page.
+- **In the app:**
+  - some engine messages stay in English in the French interface;
+  - a failed PDF is forgotten after a restart: the recent file shows as up to date and "Retry the PDF" is gone; convert again to get the PDF;
+  - file states on the home page refresh when the window gets the focus or a folder is clicked, not when you switch tabs;
+  - after "Convert again" from the recent files, the output card may list the earlier names instead of the `_2` ones it writes;
+  - Settings › Conversion has no button to go back to the built-in default profile: pick `default` in the profile picker;
+  - two French texts read wrong: one banner does not elide "de" before a vowel, and the last line of the cancel summary ends with ";";
+  - the app's idle memory is about 105–112 MB, above the 100 MB target (2.0.0: 91 MB); a later version will reduce it.
 - **The installers are unsigned** (macOS, Windows and Linux). See the [README](../README.md#install) for the first opening on each system.
