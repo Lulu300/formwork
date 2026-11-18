@@ -353,12 +353,12 @@ catalog! {
         fr: "Impossible de lire les réglages de Formwork {path} : {error}",
     }
     usage_profiles_dir_unreachable(path, error) "usage.profiles-dir-unreachable" {
-        en: "the profile folder {path} cannot be reached: {error}; reconnect it, or choose another folder",
-        fr: "Le dossier des profils {path} est inaccessible : {error} ; reconnectez-le ou choisissez un autre dossier",
+        en: "the profile folder {path} cannot be reached; reconnect it, or choose another folder: {error}",
+        fr: "Le dossier des profils {path} est inaccessible ; reconnectez-le ou choisissez un autre dossier : {error}",
     }
     usage_profiles_dir_unusable(path, error) "usage.profiles-dir-unusable" {
-        en: "cannot use {path} as the profile folder: {error}; choose another folder",
-        fr: "Impossible d’utiliser {path} comme dossier des profils : {error} ; choisissez un autre dossier",
+        en: "cannot use {path} as the profile folder; choose another folder: {error}",
+        fr: "Impossible d’utiliser {path} comme dossier des profils ; choisissez un autre dossier : {error}",
     }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----

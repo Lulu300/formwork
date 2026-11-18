@@ -72,7 +72,7 @@ fn render_fills_each_argument_once_in_the_language() {
 /// message is listed, so a changed or new text must be checked here.
 #[test]
 fn english_texts_are_unchanged() {
-    let io = std::io::Error::new(std::io::ErrorKind::NotFound, "gone");
+    let io = std::io::Error::other("gone");
     let cases: Vec<(Text, &str)> = vec![
         // Errors.
         (Error::Io(io).text(), "gone"),
@@ -232,11 +232,11 @@ fn english_texts_are_unchanged() {
         ),
         (
             usage_profiles_dir_unreachable("/nas/profiles", "not found"),
-            "the profile folder /nas/profiles cannot be reached: not found; reconnect it, or choose another folder",
+            "the profile folder /nas/profiles cannot be reached; reconnect it, or choose another folder: not found",
         ),
         (
             usage_profiles_dir_unusable("/ro/profiles", "Read-only file system (os error 30)"),
-            "cannot use /ro/profiles as the profile folder: Read-only file system (os error 30); choose another folder",
+            "cannot use /ro/profiles as the profile folder; choose another folder: Read-only file system (os error 30)",
         ),
         // Warnings.
         (
@@ -740,12 +740,21 @@ fn render_apart_keeps_a_final_detail_out_of_the_sentence() {
         io.render_apart(Language::En),
         ("Interrupted".to_string(), None)
     );
-    // A detail inside the sentence, or no detail at all: the whole message.
-    let inside = usage_profiles_dir_unreachable("/nas", "gone");
+    // The profile folder messages end with their detail too.
+    let unreachable = usage_profiles_dir_unreachable("/nas", "gone");
     assert_eq!(
-        inside.render_apart(Language::Fr),
-        (inside.render(Language::Fr), None)
+        unreachable.render_apart(Language::Fr),
+        (
+            "Le dossier des profils /nas est inaccessible ; reconnectez-le ou choisissez un autre dossier".to_string(),
+            Some("gone".to_string())
+        )
     );
+    let unusable = usage_profiles_dir_unusable("/ro", "Read-only file system (os error 30)");
+    assert_eq!(
+        unusable.render_apart(Language::Fr).0,
+        "Impossible d’utiliser /ro comme dossier des profils ; choisissez un autre dossier"
+    );
+    // No detail at all: the whole message.
     let none = pdf_no_message("Word");
     assert_eq!(
         none.render_apart(Language::Fr),
@@ -796,6 +805,13 @@ fn io_errors_are_said_by_their_kind() {
     assert_eq!(key(ErrorKind::ResourceBusy), "error.io-in-use");
     assert_eq!(key(ErrorKind::ExecutableFileBusy), "error.io-in-use");
     assert_eq!(key(ErrorKind::Interrupted), "error.io");
+    // An `Error::Io` says its kind the same way, in the CLI and MCP too.
+    let missing = Error::Io(IoError::new(ErrorKind::NotFound, "missing.md"));
+    assert_eq!(missing.text().key(), "error.io-not-found");
+    assert_eq!(
+        missing.to_string(),
+        "a file or folder was not found: missing.md"
+    );
     // The OS text stays, as the detail.
     let text = io(&IoError::new(ErrorKind::NotFound, "missing.md: not found"));
     assert_eq!(text.arg("detail"), Some("missing.md: not found"));
