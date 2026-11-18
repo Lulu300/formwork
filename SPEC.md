@@ -1,6 +1,6 @@
 # Formwork — Specification
 
-Status: 3.0.0 (V3 complete, release pending) · 2026-11-18 · License: MIT OR Apache-2.0
+Status: 3.0.0 (V3 complete, released 2026-11-18) · 2026-11-18 · License: MIT OR Apache-2.0
 Related: [docs/PITFALLS.md](docs/PITFALLS.md) (Markdown ⇄ Word traps and the rule for each)
 
 ---
