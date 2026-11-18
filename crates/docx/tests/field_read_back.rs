@@ -162,3 +162,21 @@ fn fmt_06_wrd_11_authors_split_with_a_word_separator() {
     );
     assert_eq!(warnings.len(), 1);
 }
+
+/// A date shown without its day (`MM/yy`) reads back as the first of the month, and an
+/// unedited one leaves the front matter date as written.
+#[test]
+fn wrd_11_a_date_without_a_day_reads_back() {
+    let mut package = default_profile();
+    let date = package.profile.fields.get_mut("date").expect("date field");
+    date.format = Some("MM/yy".into());
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false).unwrap();
+    let (unedited, warnings) = back(&docx.value, &package);
+    assert_eq!(unedited, MARKDOWN);
+    assert_eq!(warnings, []);
+    let docx = edited(&docx.value, &[("word/document.xml", ">10/26<", ">12/26<")]);
+    let (markdown, warnings) = back(&docx, &package);
+    assert_eq!(markdown, MARKDOWN.replace("2026-10-20", "2026-12-01"));
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["WRD-11.changed"]);
+}
