@@ -80,17 +80,71 @@ impl Text {
 
     /// The message in `language`, with each `{name}` replaced by its value.
     pub fn render(&self, language: Language) -> String {
-        static PLACEHOLDER: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"\{(\w+)\}").expect("valid regex"));
-        let message = CATALOG
+        self.fill(self.template(language))
+    }
+
+    /// The message in `language` and, apart from it, its technical detail: the text a
+    /// library, the OS or an engine gave (YAML, zip, I/O, engine output), kept as it is.
+    /// Front ends show the detail under its own label, never inside a sentence in the UI
+    /// language (SPEC §14).
+    ///
+    /// The detail is the `detail` or `error` argument when it ends the text after a
+    /// colon, as in `invalid DOCX: {detail}`. Otherwise, or when the text holds nothing
+    /// else, the whole message comes with no detail.
+    pub fn render_apart(&self, language: Language) -> (String, Option<String>) {
+        let template = self.template(language);
+        for name in ["detail", "error"] {
+            let Some(value) = self.args.get(name) else {
+                continue;
+            };
+            let sentence = template
+                .strip_suffix(&format!("{{{name}}}"))
+                .and_then(|rest| rest.trim_end().strip_suffix(':'))
+                .map(str::trim_end)
+                .filter(|sentence| !sentence.is_empty());
+            if let Some(sentence) = sentence {
+                return (self.fill(sentence), Some(value.clone()));
+            }
+        }
+        (self.render(language), None)
+    }
+
+    /// The catalog text of the message in `language`, with its placeholders.
+    fn template(&self, language: Language) -> &'static str {
+        CATALOG
             .iter()
             .find(|m| m.key == self.key)
-            .expect("a Text is only built from a catalog entry");
+            .expect("a Text is only built from a catalog entry")
+            .text(language)
+    }
+
+    /// `template` with each `{name}` replaced by its value.
+    fn fill(&self, template: &str) -> String {
+        static PLACEHOLDER: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\{(\w+)\}").expect("valid regex"));
         PLACEHOLDER
-            .replace_all(message.text(language), |caps: &regex::Captures| {
+            .replace_all(template, |caps: &regex::Captures| {
                 self.args.get(&caps[1]).cloned().unwrap_or_default()
             })
             .into_owned()
+    }
+}
+
+/// The catalog message of an I/O error. The common kinds (not found, permission denied,
+/// disk full, file in use) are said in words, with the OS text as their detail; any other
+/// kind is `error.io`.
+pub fn io(error: &std::io::Error) -> Text {
+    use std::io::ErrorKind;
+
+    // Windows gives no kind for a file another program holds open or locked.
+    let held_on_windows = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
+    match error.kind() {
+        ErrorKind::NotFound => error_io_not_found(error),
+        ErrorKind::PermissionDenied => error_io_permission_denied(error),
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => error_io_disk_full(error),
+        ErrorKind::ResourceBusy | ErrorKind::ExecutableFileBusy => error_io_in_use(error),
+        _ if held_on_windows => error_io_in_use(error),
+        _ => error_io(error),
     }
 }
 
@@ -154,6 +208,29 @@ catalog! {
         fr: "Ouverture impossible : {error}",
     }
 
+    // ---- Common I/O errors (`message::io`): the OS text is the detail ----
+    error_io_not_found(detail) "error.io-not-found" {
+        en: "a file or folder was not found: {detail}",
+        fr: "Fichier ou dossier introuvable : {detail}",
+    }
+    error_io_permission_denied(detail) "error.io-permission-denied" {
+        en: "access to a file or folder was denied: {detail}",
+        fr: "Accès refusé à un fichier ou à un dossier : {detail}",
+    }
+    error_io_disk_full(detail) "error.io-disk-full" {
+        en: "the disk is full: {detail}",
+        fr: "Le disque est plein : {detail}",
+    }
+    error_io_in_use(detail) "error.io-in-use" {
+        en: "a file is in use by another app; close it, then try again: {detail}",
+        fr: "Un fichier est utilisé par une autre application ; fermez-le, puis réessayez : {detail}",
+    }
+    // A message with its technical detail apart, for a front end that shows it on one line.
+    error_with_detail(message, detail) "error.with-detail" {
+        en: "{message}. Technical detail: {detail}",
+        fr: "{message}. Détail technique : {detail}",
+    }
+
     // ---- `Error::Unsupported`: input files Formwork does not read ----
     unsupported_extension(path) "unsupported.extension" {
         en: "unsupported input: {path}: expected a .md or .docx file",
@@ -196,6 +273,34 @@ catalog! {
     pdf_failed(engine, detail) "pdf.failed" {
         en: "{engine} could not export the PDF: {detail}",
         fr: "{engine} n’a pas pu exporter le PDF : {detail}",
+    }
+    pdf_no_message(engine) "pdf.no-message" {
+        en: "{engine} could not export the PDF and stopped without a message",
+        fr: "{engine} n’a pas pu exporter le PDF et s’est arrêté sans message",
+    }
+    pdf_no_output(engine) "pdf.no-output" {
+        en: "{engine} could not export the PDF: it wrote no PDF file",
+        fr: "{engine} n’a pas pu exporter le PDF : il n’a écrit aucun fichier PDF",
+    }
+    pdf_not_opened(engine) "pdf.not-opened" {
+        en: "{engine} could not open the document to export the PDF",
+        fr: "{engine} n’a pas pu ouvrir le document pour exporter le PDF",
+    }
+    pdf_word_not_opened(folder) "pdf.word-not-opened" {
+        en: "Word could not open the document to export the PDF; if Word asked for access to {folder}, grant it, then try again",
+        fr: "Word n’a pas pu ouvrir le document pour exporter le PDF ; si Word a demandé l’accès à {folder}, accordez-le, puis réessayez",
+    }
+    pdf_unreadable(engine) "pdf.unreadable" {
+        en: "{engine} wrote a PDF that cannot be read",
+        fr: "{engine} a écrit un PDF illisible",
+    }
+    pdf_page_not_drawn(engine) "pdf.page-not-drawn" {
+        en: "{engine} wrote a PDF with a page that cannot be drawn",
+        fr: "{engine} a écrit un PDF dont une page ne peut pas être dessinée",
+    }
+    pdf_libreoffice_profile() "pdf.libreoffice-profile" {
+        en: "LibreOffice could not export the PDF: its new private profile has no Basic library",
+        fr: "LibreOffice n’a pas pu exporter le PDF : son nouveau profil privé n’a pas de bibliothèque Basic",
     }
 
     // ---- `Error::Usage`: requests that cannot run as asked ----
