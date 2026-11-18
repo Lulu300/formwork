@@ -199,7 +199,7 @@ Target syntax:
 | `text:<placeholder>` | Literal text, searched in body, headers and footers. `#n` picks the n-th occurrence. Only the placeholder is replaced (`Version : x.yz` keeps its label) |
 | `choice:<label>` | Group of checkboxes next to a label. The option matching the value is checked, the others unchecked |
 
-Field keys: `source` reads another front matter key (default: the field key). `format` sets the date format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`). A version is always shown exactly as written. Its `format` (`x.y`, `x.yz` or `x.y.z`, V3) only shapes the first version, when the document has none yet (`1.0`, `1.00`, `1.0.0`).
+Field keys: `source` reads another front matter key (default: the field key). `format` sets the date format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`); a placeholder that does not look like a date, such as `[Nom du vérificateur]`, gets none. A version is always shown exactly as written. Its `format` (`x.y`, `x.yz` or `x.y.z`, V3) only shapes the first version, when the document has none yet (`1.0`, `1.00`, `1.0.0`).
 
 **Date formats** (LDML letters, V3 D9): `d` (day, `5`), `dd` (`05`), `MM` (`03`), `MMM` (abbreviated month: `Nov` in English, `nov.` in French), `MMMM` (`novembre`), `yy` (`26`), `yyyy` (`2026`) and `EEEE` (weekday, `jeudi`); other characters are copied. Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document `lang`, else the language of the profile variant; a language without names gives English, with a warning only when the document asked for it (FMT-07). The app shows custom formats with French letters (JJ, MM, AAAA…) and stores them in LDML.
 

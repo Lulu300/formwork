@@ -624,6 +624,23 @@ fn inspect_keys_drop_elisions_plurals_and_edge_stop_words() {
     }
 }
 
+/// TPL-05: a bracket placeholder of several words is a text field, not a date.
+#[test]
+fn tpl_05_a_bracket_placeholder_of_several_words_is_no_date() {
+    let labels = table(
+        2,
+        &[row(&[&p("Vérificateur"), &p("[Nom du vérificateur]")])],
+    );
+    let document = document().replacen("<w:body>", &format!("<w:body>{labels}"), 1);
+    let profile = inspect(&template_with(&document)).unwrap().value;
+    let field = &profile.fields["verificateur"];
+    assert_eq!(
+        field.target.as_ref().unwrap().to_string(),
+        "text:[Nom du vérificateur]"
+    );
+    assert_eq!(field.format, None);
+}
+
 #[test]
 fn inspect_skips_the_whole_body_for_replace_all() {
     let document = document();

@@ -216,7 +216,7 @@ Found in a real company template (`samples/`).
 | TPL-02 | → | The same placeholder appears twice (`Prénom NOM et rôle` for owner and approver). | Occurrence index: `text:…#1`, `#2`. |
 | TPL-03 | → | Placeholder inside a label (`Version : x.yz`). | Replace only the placeholder, keep the label and its formatting. |
 | TPL-04 | → | Placeholders in headers and footers (`XX juin 2026`). | Search headers and footers too. |
-| TPL-05 | → | Each placeholder uses its own date format (`JJ/MM/AAAA`, `MM/AA`, `XX juin 2026`). | Date format per field, guessed from the placeholder. Month and day names follow the document `lang`, else the variant language (FMT-07). |
+| TPL-05 | → | Each placeholder uses its own date format (`JJ/MM/AAAA`, `MM/AA`, `XX juin 2026`). | Date format per field, guessed from the placeholder. Only a date-like placeholder is a date: digits or `JJ`, `MM`, `AAAA` with separators, or a day, a month name and a year; `[Nom du vérificateur]` is text. Month and day names follow the document `lang`, else the variant language (FMT-07). |
 | TPL-06 | → | Legacy checkboxes: `AUTOTEXTLIST` fields showing `[ ]` / `[X]`. | `choice:` target. Change the displayed text, keep the field. |
 | TPL-07 | → | The version history is a section of a larger table (signatures + history). | Find the header row anywhere in any table. Rows below it, up to the table end, are history rows. |
 | TPL-08 | → | Sample rows in the version table (`1.00`, `1.01`). | Clone the first sample row's formatting, then remove all sample rows. |
