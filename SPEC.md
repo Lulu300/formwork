@@ -78,7 +78,7 @@ CI builds and checks each installer on its OS: the Mac, Linux and Windows Forgej
 | SVG → PNG | `resvg` | Fallback images for SVG |
 | MCP | `rmcp` (official Rust SDK), stdio transport | |
 | Desktop app | Tauri 2 + Svelte | Small install, low RAM, modern UI |
-| PDF fallback (V3) | Typst | Embeddable, offline, fast |
+| PDF fallback (V4) | Typst | Embeddable, offline, fast |
 
 **Layering.** `core` knows no output format. `docx` depends on `core`. `ops` depends on both and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
 
@@ -168,7 +168,7 @@ variants:                    # keyed by language code
       date_format: "dd/MM/yyyy"
       code_theme: "InspiredGitHub"
       thematic_break: rule   # rule | hidden   (see PITFALLS BRK-01)
-      pdf_engine: auto       # auto | word | libreoffice | typst
+      pdf_engine: auto       # auto | word | libreoffice (typst in V4)
       styles_from_samples: true  # styles take the look of the template samples (TPL-16)
       page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
       clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
@@ -474,7 +474,7 @@ Engine chain with `pdf_engine: auto`. The first available engine is used:
 |---|---|---|
 | Microsoft Word | Windows (COM), macOS (JXA) | Identical to "Save as PDF" in Word |
 | LibreOffice (if installed, not bundled) | All | Very close |
-| Typst, built in (V3) | All | Clean, not identical |
+| Typst, built in (V4) | All | Clean, not identical |
 
 The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports, then closes without saving. The output always states which engine was used.
 
