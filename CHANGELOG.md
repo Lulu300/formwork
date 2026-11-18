@@ -2,30 +2,69 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [3.0.0] - unreleased
 
 ### Added
 
-- Profile previews: `formwork profile preview` and the MCP tool `render_profile_preview` render a sample document of a profile variant through Word or LibreOffice and keep images of its first 4 pages in the profile, which travel with its export.
-- The built-in `default` profile ships with its previews, so it shows its pages at once with no render on the user's machine.
-- The app's Convert tab opens on a home page: drop or choose a file, the recent conversions with their state (up to date, modified, not found), outputs and "Convert again", and pinned folders browsed as a tree with each file's last conversion, a file detail with its profile's cover, per-folder profile and output, and their settings (pinned folders table, clear history).
-- The app's Profiles tab: profiles grouped by organization or document kind with their cover, search and a language filter, a large preview, and an editor for the name, organization, kind, output file names, each language's Word template, the fields (label, key, place picked in the template, format, default value, allowed values, suggested fields) and the typography with a live sample; new profiles start from a Word template or the blank one, previews are made in the background, and import shows each profile with replace, keep both or skip.
-- Profile editing from the CLI and MCP: add or remove a language variant (`profile variant`), list the places of a template a field can target and the suggested fields (`profile places`, `profile show --suggestions`), replace a template with a report of the fields found, lost and new (`profile template replace --dry-run`), save an edited `profile.yaml` (`profile save`), export and import several profiles as one `.formwork-profiles` file with replace, keep both or skip, and delete every profile (`profile remove --all`); profiles record when they were last saved.
+- Installers with the 3.0.0 names: `Formwork-3.0.0-macos-universal.pkg`, `Formwork-3.0.0-windows-x64-setup.exe`, `formwork_3.0.0_amd64.deb` and `formwork-3.0.0-linux-x64.tar.gz`, each with a `.sha256` file.
+- Language variants: a profile is a family with one variant per language, each with its own Word template, fields, body start, version table, options and typography. `profile variant add|remove|default` (MCP `add_variant`, `remove_variant`) manage them. The variant comes from `convert --lang` (MCP `lang`), else the document's `lang`, else the profile's default language; the result names it.
+- Organization and document kind on each profile (`profile new --organization --kind`), and `profile list --organization --kind --lang`.
+- Field labels, shown in the app's forms, and field defaults used when the document has no value: a fixed text, or for a date the conversion day (`{date: conversion}`) or the file's day (`{date: file}`).
+- Date tokens `d`, `MMM` and `EEEE`, with month and day names in English, French, German, Spanish, Italian, Dutch and Portuguese; versions in the form `x.y.z`.
+- Typography rules per variant (`typography` in `profile.yaml`): the space before `; : ! ?`, quotes, apostrophe, ellipsis, em dash, dates, numbers and hyphenation, each on or off, with defaults for French, English and German. They apply to the Word output only; the Markdown source never changes, and a document converted back comes out byte for byte. `convert --typography off` (MCP `typography: false`) skips them for one conversion.
+- Profile previews: `formwork profile preview` (MCP `render_profile_preview`) renders a sample document of a variant through Word or LibreOffice and keeps images of its first 4 pages in the profile; they travel with its export. The built-in `default` profile ships with its previews.
+- Profile editing from the CLI and MCP: the places of a template a field can target, with the fields using each (`profile places`, MCP `template_places`); the suggested fields (`profile show --suggestions`); a new template for a variant with a report of the fields found, lost and new (`profile template replace --dry-run`, MCP `replace_template`); an edited `profile.yaml` saved over an installed profile (`profile save --mapping`, MCP `save_profile` without `template`).
+- Bundles: several profiles in one `.formwork-profiles` file (`profile export <id>... | --all`, MCP `export_profiles`). `profile import` takes a package or a bundle; for a profile already installed, `--force` replaces it, `--keep-both` installs it as `<id>-2` and `--skip-existing` skips it (MCP `import_profiles` with `choices`). Profiles record when they were last saved.
+- `profile remove --all --yes` deletes every installed profile; the built-in `default` stays.
+- A configurable profile folder: `profile dir` prints it, `--set` changes it and `--reset` goes back to the default. The setting lives in `config.json` in the Formwork folder and is shared by the CLI, the MCP server and the app.
+- `convert --on-existing fail|replace|keep-both` (MCP `on_existing`): `keep-both` adds the first free `_2`, `_3`… to every output of the conversion.
+- Partial results: when the PDF export fails after the document is written, the document stays and the result reports the PDF error (`pdf_error` in JSON and MCP); the CLI exits with `1`.
+- `formwork info` (MCP `document_info`): the title, author, date, version, profile, language and fields of a Markdown or Word file, without converting it. The language can be guessed from the text, offline.
+- The MCP server has 17 tools.
+- A new desktop app:
+  - the Convert tab opens on a home page: drop or choose a file, the recent conversions with their state (up to date, modified, not found), their outputs and "Convert again", and pinned folders browsed as a tree, each with its own profile and output folder;
+  - an opened file goes through a profile picker (covers grouped by organization or kind, the file's profile first, its language detected) to a work screen with the file, the profile and its language, the fields under their labels, the exact output names, and the result;
+  - an existing output asks keep both or replace; a failed PDF keeps the document and offers "Retry the PDF";
+  - the organization chosen in the top bar filters the profile lists everywhere;
+  - the Profiles tab lists the profiles with their cover, grouped by organization or kind, with search, a language filter and a large preview; its editor has General (name, organization, kind, output names, languages and their templates), Fields (label, key, place picked in the template, format, default, suggested fields) and Typography (with a live sample); previews are made in the background;
+  - Settings in four sections: Appearance, Home, Conversion and Advanced (PDF engines with their versions, profile folder, export, import or delete all profiles, export, import or reset the settings);
+  - Automatic, Light, Dark and OLED themes, bundled Nunito Sans and IBM Plex Mono fonts, a 1200 × 680 window with the macOS window buttons in the top bar, and an interface size from 90 to 120 % (⌘+ / ⌘− / ⌘0).
 
 ### Changed
 
-- Profile format 2: a profile is a family of language variants with an optional organization and kind, field labels, `--lang`/`lang` to pick the variant, `profile list` filters, and a configurable profile folder (`profile dir`); 2.0.0 profiles and documents still load.
-- Typography rules per variant (`typography` in `profile.yaml`: spaces before `; : ! ?`, quotes, apostrophe, ellipsis, em dash, dates, numbers, hyphenation), with defaults for French, English and German, hyphenation off unless a profile turns it on; existing profiles in those languages, French ones included, get them at their next conversion, and `convert --typography off` (MCP `typography: false`) skips them.
-- Field defaults can be the conversion day or the file's day; dates gain `d`, `MMM` and `EEEE` with names in seven languages; versions can be `x.y.z`; output names from `output_name` are cleaned (`clean_file_names: false` keeps them); `--on-existing keep-both` and MCP `on_existing` keep existing outputs; a failed PDF keeps the DOCX and reports `pdf_error`; `formwork info` and MCP `document_info` show a file's summary and language.
-- The app has a new look: Automatic, Light, Dark and OLED themes, bundled Nunito Sans and IBM Plex Mono fonts, a 1200 × 680 window with the macOS window buttons in the top bar, an interface size from 90 to 120 % (⌘+ / ⌘− / ⌘0), and in-app confirmations and messages.
-- The app's Convert tab: an opened file goes through a profile picker (covers grouped by organization or kind, the file's profile first, a click picks the detected language and a pill another one) to a work screen with the file, the profile and its language switch, the fields under their labels with how many are filled, the exact output names, "Convert anyway" for empty required fields, and a result card; an existing output asks keep both or replace, a failed PDF keeps the document and offers "Retry the PDF", and the organization chosen in the top bar filters the profile lists everywhere.
-- The app's Settings have four sections: Appearance, Home (start view, folder column side, recent files), Conversion (default formats, output folder, what to do when a file exists and after a conversion) and Advanced (PDF engines with their versions, profile folder change with copy or move, export, import or delete all profiles, export, import or reset the settings).
+- Profiles are saved in format 2. Formwork 3.0.0 reads the profiles and documents of 2.0.0 as they are and writes format 2 at their next save, which 2.0.0 cannot read.
+- French profiles now get French typography at conversion (see "Upgrading from 2.0").
+- Output names built from a profile's `output_name` are cleaned: accents removed, spaces turned into `_`, other symbols dropped. `clean_file_names: false` keeps the earlier names.
+- `convert --force` is now the same as `--on-existing replace`.
+- `profile list` prints the id, name, organization, kind and languages of each profile; `profile show` prints the family and its variants.
+- A profile save writes a temporary file, then renames it over the package.
+- A template's language comes from its `Normal` style before its document defaults, so a company template with French proofing on `Normal` gives a `fr` variant.
+- Building from source needs Rust 1.92 or later.
 
 ### Fixed
 
-- A template's language comes from its `Normal` style before its document defaults, so a company template with French proofing on `Normal` and English defaults gives a `fr` variant (2.0.0 profiles, `profile new`, `formwork info`).
-- Rendering a profile preview no longer changes the profile's modification date.
-- `profile save --mapping` with the settings of one variant needs no `id`, `name` or `template`, and no longer renames the profile; MCP `save_profile` follows the same rule.
+- The app window no longer shows empty at launch: it appears once drawn in its theme and size.
+
+### Upgrading from 2.0
+
+- Your profiles are kept and read as they are. Each one becomes a profile with one language variant, in the language of its template. It is rewritten in format 2 only when you save, edit or import it.
+- French profiles now get French typography: thin no-break spaces before `; ! ?`, a no-break space before `:`, « » quotes, curly apostrophes, `…`, dates written out and French numbers. Turn it off in the profile with `typography: {enabled: false}` in its `profile.yaml`, rule by rule in the Typography section of the app's editor, or for one conversion with `--typography off` (MCP `typography: false`).
+- Output names are cleaned. To keep the names of 2.0, set `clean_file_names: false` in the profile options or in the document's `formwork:` block.
+- Hyphenation is off by default. A profile turns it on with `typography: {hyphenation: true}`.
+- Building from source needs Rust 1.92 or later.
+
+### Known limitations
+
+- The PDF through Word on Windows has not been tested yet (no Word on the CI runner). Use LibreOffice there.
+- The app has no updates yet: the "automatic updates" switch and the "Check" button in Settings are disabled until a later version. Download each new version from the releases page.
+- None of the installers is signed: each system warns at the first opening.
+- Some engine messages stay in English in the French interface, e.g. "the engine stopped without a message".
+- A failed PDF is forgotten after a restart of the app: the recent file shows as up to date and "Retry the PDF" is gone. Convert again to get the PDF.
+- File states on the home page refresh when the window gets the focus or a folder is clicked, not when you switch tabs.
+- After "Convert again" from the recent files, the output card may list the earlier names instead of the `_2` ones it writes.
+- Settings › Conversion has no button to go back to the built-in default profile; choose `default` in the picker.
+- Formwork has no PDF engine of its own: it needs Word or LibreOffice.
+- Colors, fonts and layout edited in Word are dropped on the way back, with a warning. A block changed in Word comes back as canonical Markdown, whole. The version table is not read back from Word.
 
 ## [2.0.0] - 2026-11-12
 
