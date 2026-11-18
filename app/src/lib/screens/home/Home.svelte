@@ -183,8 +183,10 @@
     existing={question.existing}
     kept={question.kept}
     onanswer={(answer) => {
+      // Read before the window goes: `question` follows `retryQuestion.current`.
+      const { resolve } = question;
       retryQuestion.current = null;
-      question.resolve(answer);
+      resolve(answer);
     }}
   />
 {/if}
