@@ -144,11 +144,7 @@ pub fn update(markdown: &str, front_matter: &FrontMatter) -> Result<Output<Strin
     let head = &markdown[..markdown.len() - body.len()];
     // A document without front matter has a head without line breaks: use the body's.
     let source = if head.contains('\n') { head } else { markdown };
-    let eol = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let eol = line_ending(source);
     let patched = patch(head, &old, front_matter, eol).map(|head| head + body);
     if let Some(text) = patched.filter(|text| reads_as(text, front_matter, body)) {
         return Ok(Output {
@@ -338,6 +334,11 @@ fn history_patch(
         out.push_str(&with_eol(&history_entry(entry, flow, dash, keys), eol));
     }
     Some(out)
+}
+
+/// The line ending `text` uses: `\r\n` when it holds one, else `\n` (ENC-02).
+pub fn line_ending(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
 /// `text` with its `\n` line endings replaced by `eol`.
@@ -1288,7 +1289,9 @@ fn apply_date_format(iso: &str, format: &str, names: &DateNames) -> Option<Strin
 /// Names follow `lang` (English when it has none), then every other language Formwork
 /// writes, and ignore case. A space matches any whitespace, and a day or month may have
 /// one digit. A weekday must be the weekday of the date: it is checked, never trusted.
-/// `None` when `text` does not fit the format or is not a real date.
+/// A format without a day (`MM/yy`, `MMMM yyyy`) reads as the first of the month, one
+/// without a month as January. `None` when `text` does not fit the format, has no year
+/// or is not a real date.
 pub fn parse_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
     let first = date_names(lang).unwrap_or(&NAMES[0].1);
     std::iter::once(first)
@@ -1314,7 +1317,8 @@ fn parse_with(text: &str, format: &str, names: &DateNames) -> Option<String> {
             DatePart::Run(..) => return None,
         }
     }
-    let (year, month, day) = (year?, month?, day?);
+    // A format without a day (`MM/yy`) or a month shows their first one.
+    let (year, month, day) = (year?, month.unwrap_or(1), day.unwrap_or(1));
     let weekday = weekday(year, month, day)?;
     let weekday_fits = weekday_read.is_none_or(|read| read as usize == weekday);
     (rest.is_empty() && weekday_fits).then(|| format!("{year:04}-{month:02}-{day:02}"))
@@ -2136,10 +2140,15 @@ mod tests {
             ("31/02/2026", "dd/MM/yyyy"),
             ("12/06/2026 x", "dd/MM/yyyy"),
             ("12 juin 2026", "dd/MM/yyyy"),
-            // No day: not a full date.
-            ("06/26", "MM/yy"),
+            // No year: not a date.
+            ("12/06", "dd/MM"),
         ] {
             assert_eq!(parse_date(text, format, fr), None, "{text}");
+        }
+        // No day: the first of the month.
+        for (text, format) in [("06/26", "MM/yy"), ("juin 2026", "MMMM yyyy")] {
+            let iso = parse_date(text, format, fr);
+            assert_eq!(iso.as_deref(), Some("2026-06-01"), "{text}");
         }
         assert_eq!(
             parse_date("29 février 2028", "dd MMMM yyyy", fr).as_deref(),

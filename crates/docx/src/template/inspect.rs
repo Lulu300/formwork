@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use formwork_core::front_matter::parse_date;
 use formwork_core::profile::{
     Body, BodyStart, Field, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
@@ -613,12 +614,18 @@ fn column_of(cell: &str) -> Option<HistoryColumn> {
 
 /// The date format a placeholder or a sample date shows: `JJ/MM/AAAA` → `dd/MM/yyyy`,
 /// `MM/AA` → `MM/yy`, `XX juin 2026` → `dd MMMM yyyy`, `01/26` → `MM/yy` (TPL-05).
+/// Other text, such as `[Nom du vérificateur]`, is no date.
 fn date_format_of(text: &str) -> Option<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
-    if let [_, month, _] = words.as_slice()
-        && month.chars().all(char::is_alphabetic)
-    {
-        return Some("dd MMMM yyyy".into());
+    if let [day, month, year] = words.as_slice() {
+        let digits = |word: &str, len: usize| {
+            (1..=len).contains(&word.len()) && word.chars().all(|c| c.is_ascii_digit())
+        };
+        let day = matches!(*day, "XX" | "JJ" | "DD") || digits(day, 2);
+        let year = matches!(*year, "AAAA" | "YYYY") || (year.len() == 4 && digits(year, 4));
+        // Month names of every language Formwork writes dates in.
+        let month = parse_date(&format!("1 {month} 2000"), "d MMMM yyyy", None).is_some();
+        return (day && month && year).then(|| "dd MMMM yyyy".into());
     }
     let parts: Vec<&str> = text.split(['/', '.', '-']).collect();
     let separators: Vec<char> = text
@@ -681,6 +688,14 @@ mod tests {
         assert_eq!(date_format_of("01/26").as_deref(), Some("MM/yy"));
         assert_eq!(date_format_of("2026-01-31").as_deref(), Some("yyyy-MM-dd"));
         assert_eq!(date_format_of("Libre"), None);
+        assert_eq!(
+            date_format_of("15 March 2026").as_deref(),
+            Some("dd MMMM yyyy")
+        );
+        // Three words are a date only with a day, a month name and a year.
+        for text in ["[Nom du vérificateur]", "XX du 2026", "Le juin prochain"] {
+            assert_eq!(date_format_of(text), None, "{text}");
+        }
     }
 
     #[test]

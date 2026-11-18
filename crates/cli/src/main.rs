@@ -202,7 +202,8 @@ enum ProfileCommand {
         /// Profile id.
         id: String,
         /// The edited profile.yaml: a whole profile, as `profile show` prints it, or the
-        /// settings of one variant (body, fields…), which change only that variant.
+        /// settings of one variant (body, fields, typography…), which change only that
+        /// variant; the parts they leave out keep their installed values.
         #[arg(long, value_name = "FILE")]
         mapping: PathBuf,
         /// Variant that receives the settings of one variant. Default: the default one.

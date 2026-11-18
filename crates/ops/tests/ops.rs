@@ -1127,7 +1127,7 @@ fn save_mapping_keeps_the_template_and_what_the_edit_leaves_out() {
         save_mapping(&store, "nope", mapping(), None),
         Err(Error::ProfileNotFound(_))
     ));
-    let variant = Mapping::Variant(edited.variants["und"].clone());
+    let variant = Mapping::Variant(edited.variants["und"].clone().into());
     assert!(matches!(
         save_mapping(&store, "company", variant, Some("de")),
         Err(Error::Profile(_))

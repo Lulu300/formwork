@@ -188,6 +188,10 @@ fn footer() -> String {
 
 // ---- Styles and numbering ----
 
+/// The header row of the table style: bold text on a light tint of the accent color, over
+/// an accent rule. Tables mark their first row with `w:tblLook w:firstRow="1"`.
+const TABLE_HEADER: &str = r#"<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/></w:rPr><w:tcPr><w:tcBorders><w:bottom w:val="single" w:sz="12" w:space="0" w:color="1B6B63" w:themeColor="accent1"/></w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="D1E1E0" w:themeFill="accent1" w:themeFillTint="33"/></w:tcPr></w:tblStylePr>"#;
+
 /// A style Formwork has no default for, and the base styles every template needs.
 fn style(kind: &str, id: &str, name: &str, body: &str) -> String {
     let based = if kind == "paragraph" && id != "Normal" {
@@ -205,8 +209,12 @@ fn style(kind: &str, id: &str, name: &str, body: &str) -> String {
 }
 
 /// Links a Formwork default style to its numbering: headings to the multilevel list,
-/// list styles to their own, and gives headings the accent color.
+/// list styles to their own, gives headings the accent color, and sets the header row of
+/// tables apart.
 fn native(style: String) -> String {
+    if style.contains(r#"w:styleId="TableGrid""#) {
+        return style.replace("</w:style>", &format!("{TABLE_HEADER}</w:style>"));
+    }
     for level in 1..=6 {
         if style.contains(&format!(r#"w:styleId="Heading{level}""#)) {
             let numbering = format!(
@@ -815,6 +823,45 @@ fn fixtures_convert_with_the_default_profile() {
             Err(format!("model changed\nback:\n{}", back.value.markdown))
         }
     });
+}
+
+/// A table converted with the built-in profile has a header row set apart: its style makes
+/// the first row bold, shaded and ruled, and the table turns that row on.
+#[test]
+fn a_table_header_row_stands_apart() {
+    let package = ProfileStore::new(profile_dir().join("none"))
+        .load("default")
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
+    let markdown = "| Name | Value |\n|---|---|\n| a | 1 |\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD to DOCX");
+    let mut archive = zip::ZipArchive::new(Cursor::new(docx.value)).expect("zip");
+    let mut part = |name: &str| {
+        let mut text = String::new();
+        archive
+            .by_name(name)
+            .expect(name)
+            .read_to_string(&mut text)
+            .expect("UTF-8 part");
+        text
+    };
+    let document = part("word/document.xml");
+    let body_table = &document[document.rfind("<w:tbl>").expect("body table")..];
+    assert!(body_table.starts_with(r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>"#));
+    assert!(body_table.contains(r#"w:firstRow="1""#));
+    let styles = part("word/styles.xml");
+    let start = styles
+        .find(r#"<w:style w:type="table" w:styleId="TableGrid">"#)
+        .expect("table style");
+    let style = &styles[start..start + styles[start..].find("</w:style>").expect("style end")];
+    let header = &style[style
+        .find(r#"<w:tblStylePr w:type="firstRow">"#)
+        .expect("header")..];
+    for property in ["<w:b/>", "<w:shd ", "<w:bottom "] {
+        assert!(header.contains(property), "{property} missing: {header}");
+    }
 }
 
 /// A conversion fills the cover, the header title and the table of contents.
