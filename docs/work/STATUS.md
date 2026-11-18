@@ -68,7 +68,7 @@ Current phase: **14 — complete**. Release 3.0.0 published on 2026-11-18 after 
 | FIX-12 | review | fix/12-home-history | 3.0.1: failed PDF kept in the history, status refresh on tab switch, reconvert output card, tree chevron, form reload after a profile edit |
 | FIX-13 | review | fix/13-settings-texts | 3.0.1: default profile row, one question per file action, French elision and punctuation |
 | FIX-14 | review | fix/14-pdf-messages | 3.0.1: engine texts in the catalog, technical details apart, Word quit after a failed export, PITFALLS note on Word PDF links |
-| FIX-15 | review | fix/15-engine-template | 3.0.1: built-in table header row (template and previews), small mapping save, CRLF, MM/yy read-back, bracket placeholders |
+| FIX-15 | done | merged | Verifier PASS round 2 (round 1: GUIDE wording for variant settings; a `--workspace` test made order-independent). Built-in table header row (bold, accent tint and rule), template and shipped previews regenerated with Word; variant settings save keeps the parts left out (`version_table: null` removes); CRLF code blocks without CR and CRLF kept on the way back; `MM/yy` read back (was not fixed); bracket placeholders of several words are not dates. CI: Linux 408, 412 |
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
