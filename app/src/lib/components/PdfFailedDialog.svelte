@@ -48,10 +48,12 @@
       <small>{failure.message}</small>
     </span>
   </div>
-  <details>
-    <summary>{t("preview.details")}</summary>
-    <pre>{failure.detail}</pre>
-  </details>
+  {#if failure.detail !== failure.message}
+    <details>
+      <summary>{t("preview.details")}</summary>
+      <pre>{failure.detail}</pre>
+    </details>
+  {/if}
   {#snippet footer()}
     <button type="button" class="link" onclick={copy}>
       {t(copied ? "work.copied" : "work.copyDetail")}

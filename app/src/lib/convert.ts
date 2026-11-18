@@ -237,9 +237,10 @@ export function outcomeOf(input: string, result: Output<Converted>, at = new Dat
   return { status: result.value.pdf_error ? "partial" : "done", input, result, at };
 }
 
-/** A failed PDF command as the PDF failure of a partial result. */
+/** A failed PDF command as the PDF failure of a partial result, its technical detail apart. */
 export function pdfFailure(error: CommandError): PdfError {
-  return { key: "", message: error.message, detail: error.message };
+  const message = error.summary ?? error.message;
+  return { key: "", message, detail: error.detail ?? message };
 }
 
 /**

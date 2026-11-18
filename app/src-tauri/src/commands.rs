@@ -21,8 +21,15 @@ use crate::settings::{LoadedSettings, Settings, SettingsFile};
 /// A failed command, as the window receives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandError {
-    /// Readable explanation, in the UI language.
+    /// Readable explanation, in the UI language. A technical detail comes last, under its
+    /// own label ("Détail technique"), never inside the sentence (SPEC §14).
     pub message: String,
+    /// The explanation without its technical detail. Only with a detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// What a library, the OS or an engine reported, kept as it is. Only with a detail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// What failed, so the window can ask before trying again.
     pub kind: ErrorKind,
     /// The existing output file (`output_exists`) or profile id (`profile_exists`).
@@ -42,7 +49,7 @@ pub enum ErrorKind {
 }
 
 impl CommandError {
-    /// `error` with its message in `language`.
+    /// `error` with its message in `language`. A file failure is said by its kind.
     fn new(error: &Error, language: Language) -> Self {
         let (kind, subject) = match error {
             Error::OutputExists(path) => {
@@ -51,19 +58,42 @@ impl CommandError {
             Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
             _ => (ErrorKind::Other, None),
         };
-        Self {
-            message: error.text().render(language),
-            kind,
-            subject,
-        }
+        let text = match error {
+            Error::Io(error) => message::io(error),
+            error => error.text(),
+        };
+        Self::with_text(&text, language, kind, subject)
     }
 
     /// A file that the OS could not open or reveal, with its message in `language`.
     fn open(error: tauri_plugin_opener::Error, language: Language) -> Self {
+        let text = message::error_open(error);
+        Self::with_text(&text, language, ErrorKind::Other, None)
+    }
+
+    /// `text` in `language`, with its technical detail apart.
+    fn with_text(
+        text: &message::Text,
+        language: Language,
+        kind: ErrorKind,
+        subject: Option<String>,
+    ) -> Self {
+        let (summary, detail) = text.render_apart(language);
+        let Some(detail) = detail else {
+            return Self {
+                message: summary,
+                summary: None,
+                detail: None,
+                kind,
+                subject,
+            };
+        };
         Self {
-            message: message::error_open(error).render(language),
-            kind: ErrorKind::Other,
-            subject: None,
+            message: message::error_with_detail(&summary, &detail).render(language),
+            summary: Some(summary),
+            detail: Some(detail),
+            kind,
+            subject,
         }
     }
 }
@@ -99,7 +129,10 @@ impl UiLanguage {
     ) -> Result<Output<Converted>, CommandError> {
         let mut converted = self.output(result)?;
         if let Some(failure) = &mut converted.value.pdf_error {
-            failure.message = failure.text.render(self.get());
+            // The window shows the detail apart; without one, it shows the message alone.
+            let (summary, detail) = failure.text.render_apart(self.get());
+            failure.detail = detail.unwrap_or_else(|| summary.clone());
+            failure.message = summary;
         }
         Ok(converted)
     }
@@ -812,5 +845,42 @@ mod tests {
         openable.remember("/work/a.md".into(), &converted);
         assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());
         assert!(openable.check(Path::new("/work/a.docx")).is_ok());
+    }
+
+    #[test]
+    fn a_technical_detail_comes_apart_from_the_sentence() {
+        let failed = Error::Pdf(message::pdf_failed(
+            "Word",
+            "Error: Can’t get object. (-1728)",
+        ));
+        let error = CommandError::new(&failed, Language::Fr);
+        assert_eq!(
+            error.message,
+            "Word n’a pas pu exporter le PDF. Détail technique : Error: Can’t get object. (-1728)"
+        );
+        assert_eq!(
+            error.summary.as_deref(),
+            Some("Word n’a pas pu exporter le PDF")
+        );
+        assert_eq!(
+            error.detail.as_deref(),
+            Some("Error: Can’t get object. (-1728)")
+        );
+
+        // A file failure is said by its kind; the OS text is the detail.
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let error = CommandError::new(&Error::Io(denied), Language::Fr);
+        assert_eq!(
+            error.message,
+            "Accès refusé à un fichier ou à un dossier. Détail technique : permission denied"
+        );
+
+        // A message without a detail stays as it is.
+        let error = CommandError::new(&Error::Pdf(message::pdf_no_message("Word")), Language::Fr);
+        assert_eq!(
+            error.message,
+            "Word n’a pas pu exporter le PDF et s’est arrêté sans message"
+        );
+        assert_eq!((error.summary, error.detail), (None, None));
     }
 }
