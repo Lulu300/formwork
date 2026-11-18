@@ -304,8 +304,6 @@
   "result.image": "Image:",
   "convert.inputUpdated": "The values were saved to {name}.",
   "convert.open": "Open",
-  "overwrite.title": "Replace the file?",
-  "overwrite.question": "{name} already exists in {folder}.\n\nReplace it?",
   "overwrite.confirm": "Replace",
   "warnings.heading": "Warnings ({count})",
   "warnings.line": "line {line}",

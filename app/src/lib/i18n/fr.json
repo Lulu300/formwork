@@ -304,8 +304,6 @@
   "result.image": "Image :",
   "convert.inputUpdated": "Les valeurs ont été enregistrées dans {name}.",
   "convert.open": "Ouvrir",
-  "overwrite.title": "Remplacer le fichier ?",
-  "overwrite.question": "{name} existe déjà dans {folder}.\n\nLe remplacer ?",
   "overwrite.confirm": "Remplacer",
   "warnings.heading": "Avertissements ({count})",
   "warnings.line": "ligne {line}",

@@ -4,16 +4,16 @@
 import { save } from "@tauri-apps/plugin-dialog";
 
 import * as api from "$lib/api";
-import { writeOrAsk } from "$lib/dialogs";
 import { t } from "$lib/i18n/current.svelte";
 import { PROFILE_EXTENSIONS } from "$lib/profiles";
 import { noteWarnings } from "$lib/profiles.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
 
 /**
- * Asks where to write the profile and exports it, after the user confirms replacing an
- * existing file. A message says where it went; its warnings join the list notes. A failure
- * rejects with the command error.
+ * Asks where to write the profile and exports it. The save dialog already asks before
+ * replacing an existing file, so the export replaces it without asking again. A message
+ * says where it went; its warnings join the list notes. A failure rejects with the
+ * command error.
  */
 export async function exportProfileFile(profile: api.ProfileFamily): Promise<void> {
   const out = await save({
@@ -21,9 +21,8 @@ export async function exportProfileFile(profile: api.ProfileFamily): Promise<voi
     filters: [{ name: t("profile.exportFilter"), extensions: ["formwork-profile"] }],
   });
   if (!out) return;
-  const written = await writeOrAsk((force) => api.exportProfile(profile.id, out, force));
-  if (!written) return;
-  noteWarnings(written.value.warnings);
+  const written = await api.exportProfile(profile.id, out, true);
+  noteWarnings(written.warnings);
   showToast({ message: t("profiles.exported", { name: profile.name }) });
 }
 
