@@ -498,6 +498,13 @@ fn variant_settings_keep_the_parts_they_leave_out() {
     let saved = settings("version_table: null\n").apply(&installed);
     assert_eq!(saved.version_table, None);
     assert_eq!(saved.fields, installed.fields);
+    // Only `version_table` takes null as "remove": another part left empty stays.
+    let saved = settings("fields:\ntypography: ~\nbody: {start: marker}\n").apply(&installed);
+    assert_eq!(saved.fields, installed.fields);
+    assert_eq!(saved.typography, installed.typography);
+    // An empty map is a value: no fields.
+    let saved = settings("fields: {}\n").apply(&installed);
+    assert!(saved.fields.is_empty());
     for nothing in ["{}", "id: corp\nname: Corp\n"] {
         assert!(matches!(
             Mapping::from_yaml(nothing),

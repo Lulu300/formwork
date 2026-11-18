@@ -188,8 +188,9 @@ pub enum Mapping {
 
 /// The settings of one variant in an edited mapping, without its template: the installed
 /// variant keeps its own, and each part the mapping leaves out (`None`) keeps its installed
-/// value, so `typography:` alone changes only the typography. Other keys, such as the family
-/// keys of a format 1 file, are ignored.
+/// value, so `typography:` alone changes only the typography. A part set to null counts as
+/// left out, except `version_table`, where null removes the table. Other keys, such as the
+/// family keys of a format 1 file, are ignored.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct VariantSettings {
     /// Where the generated body goes in the template.
