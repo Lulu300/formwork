@@ -354,23 +354,22 @@ fn a_result_without_a_pdf_has_no_pdf_fields() {
     let input = home.write("spec.md", SPEC);
     let out = convert(&home.store(), &request(&input, &[])).unwrap();
     let json = serde_json::to_value(&out.value).unwrap();
-    let keys: Vec<&str> = json
+    // Compared as a set: key order depends on serde_json's `preserve_order` feature.
+    let keys: std::collections::BTreeSet<&str> = json
         .as_object()
         .unwrap()
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(
-        keys,
-        [
-            "images",
-            "input_updated",
-            "lang",
-            "output",
-            "profile",
-            "review"
-        ]
-    );
+    let expected = [
+        "images",
+        "input_updated",
+        "lang",
+        "output",
+        "profile",
+        "review",
+    ];
+    assert_eq!(keys, expected.into_iter().collect());
     assert_eq!(out.value.profile, CORP);
 }
 
