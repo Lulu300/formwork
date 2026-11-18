@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Measures the desktop app's idle memory on macOS (SPEC §15: under 100 MB).
+# Measures the desktop app's memory on macOS (SPEC §15: under 100 MB idle).
 #
-# Launches the built app, waits 10 s, then sums the memory of the app process and of its
-# WebKit helper processes (WebContent, Networking, GPU), in two measures:
+# Launches the built app in the background (`open -g -n`: a new instance, which never takes
+# the screen and never reuses a Formwork already running), waits 10 s, then sums the memory
+# of the app process and of its WebKit helper processes (WebContent, Networking, GPU), in
+# two measures:
 # - resident memory (RSS), which also counts the system libraries every process shares;
 # - physical footprint (`footprint`), the memory charged to the process, as Activity
 #   Monitor shows it.
-# WebKit runs the helpers as XPC services whose parent is launchd, so they are found as
-# the helper processes that appeared after the launch: do not open other apps that start
-# web views during the measurement. Quits the app at the end. The result is a report:
-# the script fails only when it cannot measure.
+# The app process is the one running this bundle's executable, found by its path, so
+# another installed Formwork is never measured. WebKit runs the helpers as XPC services
+# whose parent is launchd; they are the helper processes that share the app's launchd
+# domain (`launchctl print pid/<pid>`), which is unique to each app instance.
+# `FORMWORK_HOME`, when set, is passed to the app. Quits the app at the end. The result is
+# a report: the script fails only when it cannot measure.
 #
-# Usage: scripts/app-memory.sh [Formwork.app]
-# Default: the release bundle, else the debug bundle, built with `npm run tauri build`.
+# Usage: scripts/app-memory.sh [--browse] [Formwork.app]
+#   --browse  after the idle measure, waits for Return while you visit every screen once
+#             (Convert: home, a pinned folder, a file's work screen and its profile picker;
+#             Profiles: the list, a preview window, the editor; Settings: each section),
+#             then measures again.
+# Default bundle: the release bundle, else the debug bundle, built with `npm run tauri build`.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +30,12 @@ idle_seconds=10
 if [[ $(uname) != Darwin ]]; then
     echo "error: this script measures the macOS app" >&2
     exit 1
+fi
+
+browse=false
+if [[ ${1:-} == --browse ]]; then
+    browse=true
+    shift
 fi
 
 app=${1:-}
@@ -37,29 +51,57 @@ if [[ -z $app || ! -d $app ]]; then
     echo "error: no Formwork.app; build it with: cd app && npm run tauri build -- --bundles app" >&2
     exit 1
 fi
+app=$(cd "$app" && pwd)
 executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
 
-# PIDs of the running WebKit helper processes, one per line.
-webkit_helpers() {
-    ps -axo pid=,comm= | awk '/com\.apple\.WebKit\./ {print $1}' | sort
+# The launchd domain of a process, e.g. `application.<bundle id>.<numbers>.<UUID>`.
+launchd_domain() {
+    launchctl print "pid/$1" 2>/dev/null | awk '$1 == "name" && $3 ~ /^application\./ {print $3; exit}'
 }
 
-before=$(webkit_helpers)
-"$executable" >/dev/null 2>&1 &
-app_pid=$!
+# PIDs of the WebKit helper processes of the app, one per line.
+webkit_helpers() {
+    local domain pid
+    domain=$(launchd_domain "$app_pid")
+    for pid in $(ps -axo pid=,comm= | awk '/com\.apple\.WebKit\./ {print $1}'); do
+        [[ -n $domain && $(launchd_domain "$pid") == "$domain" ]] && echo "$pid"
+    done
+    return 0
+}
+
+# PIDs of the processes running this bundle's executable, one per line.
+app_processes() {
+    ps -axo pid=,comm= | awk -v exe="$executable" '{pid = $1; sub(/^ *[0-9]+ /, "")} $0 == exe {print pid}'
+}
+
+if [[ -n $(app_processes) ]]; then
+    echo "error: this bundle is already running; quit it first: $app" >&2
+    exit 1
+fi
+
+launch=(open -g -n "$app")
+[[ -n ${FORMWORK_HOME:-} ]] && launch+=(--env "FORMWORK_HOME=$FORMWORK_HOME")
+"${launch[@]}"
+app_pid=
+for _ in $(seq 50); do
+    app_pid=$(app_processes | head -n 1)
+    [[ -n $app_pid ]] && break
+    sleep 0.1
+done
+if [[ -z $app_pid ]]; then
+    echo "error: the app did not start: $app" >&2
+    exit 1
+fi
 trap 'kill "$app_pid" 2>/dev/null || true' EXIT
 sleep "$idle_seconds"
 if ! kill -0 "$app_pid" 2>/dev/null; then
     echo "error: the app exited during the idle wait" >&2
     exit 1
 fi
-helpers=$(comm -13 <(echo "$before") <(webkit_helpers))
 
 # Bytes as MB (10^6 bytes), one decimal.
 mb() { echo "scale=1; $1 / 1000000" | bc; }
 
-rss_total=0
-footprint_total=0
 # Prints the RSS and the physical footprint of one process and adds them to the totals.
 measure() {
     local pid=$1 rss bytes
@@ -71,8 +113,28 @@ measure() {
     footprint_total=$((footprint_total + bytes))
     printf '%10s %10s  %s\n' "$(mb "$rss")" "$(mb "$bytes")" "$(basename "$(ps -o comm= -p "$pid")")"
 }
-echo "Memory after $idle_seconds s idle, in MB:"
-printf '%10s %10s  %s\n' RSS footprint process
-measure "$app_pid"
-for pid in $helpers; do measure "$pid"; done
-printf '%10s %10s  total (target: under %s MB)\n' "$(mb "$rss_total")" "$(mb "$footprint_total")" "$target_mb"
+
+# Prints the memory of the app and of its helpers.
+report() {
+    local helpers
+    helpers=$(webkit_helpers)
+    if [[ -z $helpers ]]; then
+        echo "error: no WebKit helper process found for the app" >&2
+        exit 1
+    fi
+    rss_total=0
+    footprint_total=0
+    echo "Memory $1, in MB (app PID $app_pid, $executable):"
+    printf '%10s %10s  %s\n' RSS footprint process
+    measure "$app_pid"
+    for pid in $helpers; do measure "$pid"; done
+    printf '%10s %10s  total (target: under %s MB idle)\n' "$(mb "$rss_total")" "$(mb "$footprint_total")" "$target_mb"
+}
+
+report "after $idle_seconds s idle"
+if $browse; then
+    echo
+    read -r -p "Visit every screen once, then press Return to measure again. "
+    sleep "$idle_seconds"
+    report "after browsing, then $idle_seconds s idle"
+fi
