@@ -361,8 +361,12 @@ export type ErrorKind = "output_exists" | "profile_exists" | "other";
 
 /** A failed command (`CommandError`). */
 export interface CommandError {
-  /** The engine message, in the UI language. */
+  /** The engine message, in the UI language, with any technical detail last, under its label. */
   message: string;
+  /** The message without its technical detail; only with a detail. */
+  summary?: string;
+  /** What a library, the OS or an engine reported, kept as it is; only with a detail. */
+  detail?: string;
   kind: ErrorKind;
   /** The existing output file (`output_exists`) or profile id (`profile_exists`). */
   subject: string | null;

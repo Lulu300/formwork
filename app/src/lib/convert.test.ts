@@ -259,4 +259,15 @@ describe("result states", () => {
     expect(again.value.pdf).toBeUndefined();
     expect(outcomeOf("/in/a.md", again).status).toBe("partial");
   });
+
+  it("keep the technical detail of a failed retry apart from its sentence", () => {
+    const error = {
+      message: "Word n’a pas pu exporter le PDF. Détail technique : (-1728)",
+      summary: "Word n’a pas pu exporter le PDF",
+      detail: "(-1728)",
+      kind: "other" as const,
+      subject: null,
+    };
+    expect(pdfFailure(error)).toEqual({ key: "", message: "Word n’a pas pu exporter le PDF", detail: "(-1728)" });
+  });
 });

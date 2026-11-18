@@ -89,11 +89,9 @@ pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engin
 /// The error of `engine` failing with `detail`, its message or console output.
 fn failed(engine: Engine, detail: &str) -> Error {
     let detail = detail.trim();
-    let detail = if detail.is_empty() {
-        "the engine stopped without a message"
-    } else {
-        detail
-    };
+    if detail.is_empty() {
+        return Error::Pdf(message::pdf_no_message(engine));
+    }
     Error::Pdf(message::pdf_failed(engine, detail))
 }
 
@@ -119,6 +117,8 @@ fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
 
 #[cfg(test)]
 mod tests {
+    use formwork_core::message::Language;
+
     use super::*;
 
     fn key(result: Result<Engine, Error>) -> &'static str {
@@ -168,7 +168,12 @@ mod tests {
         );
         assert_eq!(
             failed(Engine::Word, "  ").to_string(),
-            "Word could not export the PDF: the engine stopped without a message"
+            "Word could not export the PDF and stopped without a message"
+        );
+        let text = failed(Engine::Word, "").text();
+        assert_eq!(
+            text.render(Language::Fr),
+            "Word n’a pas pu exporter le PDF et s’est arrêté sans message"
         );
     }
 

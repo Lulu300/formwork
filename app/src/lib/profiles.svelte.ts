@@ -101,8 +101,8 @@ export function noteWarnings(warnings: api.Warning[]): void {
 
 // Previews rendered in the background (D11)
 
-/** A preview render: running, or failed with the engine's message. */
-export type RenderState = { status: "running" } | { status: "failed"; message: string };
+/** A preview render: running, or failed with the engine's message and its technical detail apart. */
+export type RenderState = { status: "running" } | { status: "failed"; message: string; detail?: string };
 
 /** The renders running or failed, by `id/lang`. A render that succeeds leaves the map. */
 export const renders = new SvelteMap<string, RenderState>();
@@ -138,7 +138,8 @@ export function renderInBackground(id: string, lang: string): void {
         renderInBackground(id, lang);
         return;
       }
-      renders.set(key, { status: "failed", message: api.commandError(e).message });
+      const failure = api.commandError(e);
+      renders.set(key, { status: "failed", message: failure.summary ?? failure.message, detail: failure.detail });
     }
   });
 }

@@ -205,6 +205,7 @@
   <PreviewFailed
     lang={key.slice(key.lastIndexOf("/") + 1)}
     message={state.status === "failed" ? state.message : ""}
+    detail={state.status === "failed" ? state.detail : undefined}
     id={editor.id ?? ""}
     onclose={() => (dismissed = [...dismissed, state])}
   />

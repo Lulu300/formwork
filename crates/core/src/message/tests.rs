@@ -72,7 +72,7 @@ fn render_fills_each_argument_once_in_the_language() {
 /// message is listed, so a changed or new text must be checked here.
 #[test]
 fn english_texts_are_unchanged() {
-    let io = std::io::Error::new(std::io::ErrorKind::NotFound, "gone");
+    let io = std::io::Error::other("gone");
     let cases: Vec<(Text, &str)> = vec![
         // Errors.
         (Error::Io(io).text(), "gone"),
@@ -103,6 +103,23 @@ fn english_texts_are_unchanged() {
             "profile corp is already installed",
         ),
         (error_open("denied"), "denied"),
+        (
+            error_io_not_found("gone"),
+            "a file or folder was not found: gone",
+        ),
+        (
+            error_io_permission_denied("denied"),
+            "access to a file or folder was denied: denied",
+        ),
+        (error_io_disk_full("full"), "the disk is full: full"),
+        (
+            error_io_in_use("busy"),
+            "a file is in use by another app; close it, then try again: busy",
+        ),
+        (
+            error_with_detail("invalid DOCX", "bad zip"),
+            "invalid DOCX. Technical detail: bad zip",
+        ),
         (
             unsupported_extension("/w/a.txt"),
             "unsupported input: /w/a.txt: expected a .md or .docx file",
@@ -139,6 +156,34 @@ fn english_texts_are_unchanged() {
         (
             pdf_failed("LibreOffice", "bad file"),
             "LibreOffice could not export the PDF: bad file",
+        ),
+        (
+            pdf_no_message("Word"),
+            "Word could not export the PDF and stopped without a message",
+        ),
+        (
+            pdf_no_output("Word"),
+            "Word could not export the PDF: it wrote no PDF file",
+        ),
+        (
+            pdf_not_opened("LibreOffice"),
+            "LibreOffice could not open the document to export the PDF",
+        ),
+        (
+            pdf_word_not_opened("/u/Formwork/word-export"),
+            "Word could not open the document to export the PDF; if Word asked for access to /u/Formwork/word-export, grant it, then try again",
+        ),
+        (
+            pdf_unreadable("Word"),
+            "Word wrote a PDF that cannot be read",
+        ),
+        (
+            pdf_page_not_drawn("Word"),
+            "Word wrote a PDF with a page that cannot be drawn",
+        ),
+        (
+            pdf_libreoffice_profile(),
+            "LibreOffice could not export the PDF: its new private profile has no Basic library",
         ),
         (
             usage_already_markdown("/w/a.md"),
@@ -187,11 +232,11 @@ fn english_texts_are_unchanged() {
         ),
         (
             usage_profiles_dir_unreachable("/nas/profiles", "not found"),
-            "the profile folder /nas/profiles cannot be reached: not found; reconnect it, or choose another folder",
+            "the profile folder /nas/profiles cannot be reached; reconnect it, or choose another folder: not found",
         ),
         (
             usage_profiles_dir_unusable("/ro/profiles", "Read-only file system (os error 30)"),
-            "cannot use /ro/profiles as the profile folder: Read-only file system (os error 30); choose another folder",
+            "cannot use /ro/profiles as the profile folder; choose another folder: Read-only file system (os error 30)",
         ),
         // Warnings.
         (
@@ -294,7 +339,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_01_unreadable("a.png", "denied"),
-            "Image `a.png` cannot be read (denied); its alt text is kept",
+            "Image `a.png` cannot be read; its alt text is kept: denied",
         ),
         (
             img_04_bad_data_uri(),
@@ -310,7 +355,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_04_invalid_svg("a.svg", "bad tag"),
-            "Image `a.svg` is not embedded: invalid SVG: bad tag; its alt text is kept",
+            "Image `a.svg` is not embedded because its SVG is invalid; its alt text is kept: bad tag",
         ),
         (
             img_04_svg_size("a.svg"),
@@ -318,7 +363,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_04_undecodable("a.png", "truncated"),
-            "Image `a.png` is not embedded: truncated; its alt text is kept",
+            "Image `a.png` is not embedded because it cannot be decoded; its alt text is kept: truncated",
         ),
         (
             img_08_remote("https://x/a.png"),
@@ -613,4 +658,188 @@ fn english_texts_are_unchanged() {
     for (text, english) in &cases {
         assert_eq!(text.render(Language::En), *english, "{}", text.key());
     }
+}
+
+/// The French texts of the messages added for the PDF engines and the common I/O errors
+/// (3.0.1), so that no engine text stays in English in the French app.
+#[test]
+fn engine_and_io_texts_are_in_french() {
+    let cases: Vec<(Text, &str)> = vec![
+        (
+            error_io_not_found("gone"),
+            "Fichier ou dossier introuvable : gone",
+        ),
+        (
+            error_io_permission_denied("denied"),
+            "Accès refusé à un fichier ou à un dossier : denied",
+        ),
+        (error_io_disk_full("full"), "Le disque est plein : full"),
+        (
+            error_io_in_use("busy"),
+            "Un fichier est utilisé par une autre application ; fermez-le, puis réessayez : busy",
+        ),
+        (
+            error_with_detail("Fichier DOCX non valide", "bad zip"),
+            "Fichier DOCX non valide. Détail technique : bad zip",
+        ),
+        (
+            pdf_no_message("Word"),
+            "Word n’a pas pu exporter le PDF et s’est arrêté sans message",
+        ),
+        (
+            pdf_no_output("Word"),
+            "Word n’a pas pu exporter le PDF : il n’a écrit aucun fichier PDF",
+        ),
+        (
+            pdf_not_opened("LibreOffice"),
+            "LibreOffice n’a pas pu ouvrir le document pour exporter le PDF",
+        ),
+        (
+            pdf_word_not_opened("/u/Formwork/word-export"),
+            "Word n’a pas pu ouvrir le document pour exporter le PDF ; si Word a demandé l’accès à /u/Formwork/word-export, accordez-le, puis réessayez",
+        ),
+        (pdf_unreadable("Word"), "Word a écrit un PDF illisible"),
+        (
+            pdf_page_not_drawn("Word"),
+            "Word a écrit un PDF dont une page ne peut pas être dessinée",
+        ),
+        (
+            pdf_libreoffice_profile(),
+            "LibreOffice n’a pas pu exporter le PDF : son nouveau profil privé n’a pas de bibliothèque Basic",
+        ),
+    ];
+    for (text, french) in &cases {
+        assert_eq!(text.render(Language::Fr), *french, "{}", text.key());
+    }
+}
+
+#[test]
+fn render_apart_keeps_a_final_detail_out_of_the_sentence() {
+    let text = pdf_failed("Word", "Error: Can’t get object. (-1728)");
+    assert_eq!(
+        text.render_apart(Language::Fr),
+        (
+            "Word n’a pas pu exporter le PDF".to_string(),
+            Some("Error: Can’t get object. (-1728)".to_string())
+        )
+    );
+    assert_eq!(
+        text.render_apart(Language::En).0,
+        "Word could not export the PDF"
+    );
+    // `error` counts too; a text that is only the detail stays whole.
+    let io = error_io("Interrupted");
+    assert_eq!(
+        io.render_apart(Language::Fr),
+        (
+            "Lecture ou écriture impossible".to_string(),
+            Some("Interrupted".to_string())
+        )
+    );
+    assert_eq!(
+        io.render_apart(Language::En),
+        ("Interrupted".to_string(), None)
+    );
+    // The profile folder messages end with their detail too.
+    let unreachable = usage_profiles_dir_unreachable("/nas", "gone");
+    assert_eq!(
+        unreachable.render_apart(Language::Fr),
+        (
+            "Le dossier des profils /nas est inaccessible ; reconnectez-le ou choisissez un autre dossier".to_string(),
+            Some("gone".to_string())
+        )
+    );
+    let unusable = usage_profiles_dir_unusable("/ro", "Read-only file system (os error 30)");
+    assert_eq!(
+        unusable.render_apart(Language::Fr).0,
+        "Impossible d’utiliser /ro comme dossier des profils ; choisissez un autre dossier"
+    );
+    // Image warnings keep the library error apart too.
+    let svg = img_04_invalid_svg("a.svg", "bad tag");
+    assert_eq!(
+        svg.render_apart(Language::Fr),
+        (
+            "L’image `a.svg` n’est pas intégrée, car son SVG n’est pas valide ; son texte de remplacement est gardé".to_string(),
+            Some("bad tag".to_string())
+        )
+    );
+    for text in [
+        img_01_unreadable("a.png", "denied"),
+        img_04_undecodable("a.png", "truncated"),
+    ] {
+        for language in [Language::En, Language::Fr] {
+            assert!(
+                text.render_apart(language).1.is_some(),
+                "{} {language:?}",
+                text.key()
+            );
+        }
+    }
+    // No detail at all: the whole message.
+    let none = pdf_no_message("Word");
+    assert_eq!(
+        none.render_apart(Language::Fr),
+        (none.render(Language::Fr), None)
+    );
+}
+
+#[test]
+fn every_engine_and_io_detail_ends_its_message_in_both_languages() {
+    for message in CATALOG {
+        let engine_or_io = message.key.starts_with("pdf.") || message.key.starts_with("error.io");
+        if !engine_or_io || !message.args.contains(&"detail") {
+            continue;
+        }
+        let text = Text::new(
+            message.key,
+            message
+                .args
+                .iter()
+                .map(|&a| (a, a.to_uppercase()))
+                .collect(),
+        );
+        for language in [Language::En, Language::Fr] {
+            let (sentence, detail) = text.render_apart(language);
+            assert_eq!(
+                detail.as_deref(),
+                Some("DETAIL"),
+                "{} {language:?}",
+                message.key
+            );
+            assert!(!sentence.contains("DETAIL"), "{} {language:?}", message.key);
+        }
+    }
+}
+
+#[test]
+fn io_errors_are_said_by_their_kind() {
+    use std::io::{Error as IoError, ErrorKind};
+
+    let key = |kind: ErrorKind| io(&IoError::new(kind, "os text")).key();
+    assert_eq!(key(ErrorKind::NotFound), "error.io-not-found");
+    assert_eq!(
+        key(ErrorKind::PermissionDenied),
+        "error.io-permission-denied"
+    );
+    assert_eq!(key(ErrorKind::StorageFull), "error.io-disk-full");
+    assert_eq!(key(ErrorKind::QuotaExceeded), "error.io-disk-full");
+    assert_eq!(key(ErrorKind::ResourceBusy), "error.io-in-use");
+    assert_eq!(key(ErrorKind::ExecutableFileBusy), "error.io-in-use");
+    assert_eq!(key(ErrorKind::Interrupted), "error.io");
+    // An `Error::Io` says its kind the same way, in the CLI and MCP too.
+    let missing = Error::Io(IoError::new(ErrorKind::NotFound, "missing.md"));
+    assert_eq!(missing.text().key(), "error.io-not-found");
+    assert_eq!(
+        missing.to_string(),
+        "a file or folder was not found: missing.md"
+    );
+    // The OS text stays, as the detail.
+    let text = io(&IoError::new(ErrorKind::NotFound, "missing.md: not found"));
+    assert_eq!(
+        text.render_apart(Language::En).1.as_deref(),
+        Some("missing.md: not found")
+    );
+    // Windows: a file another program holds open (32) or locked (33).
+    let held = io(&IoError::from_raw_os_error(32)).key();
+    assert_eq!(held == "error.io-in-use", cfg!(windows), "{held}");
 }

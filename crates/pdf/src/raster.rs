@@ -2,7 +2,7 @@
 //! a PDF renderer in pure Rust, so every OS gives the same images without any program
 //! or library on the user's computer (PDF-06).
 
-use formwork_core::Error;
+use formwork_core::{Error, message};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
@@ -27,8 +27,7 @@ pub fn page_images(
     max_pages: usize,
     width: u32,
 ) -> Result<PageImages, Error> {
-    let unreadable = |detail: &str| crate::failed(engine, &format!("the PDF {detail}"));
-    let pdf = Pdf::new(pdf.to_vec()).map_err(|_| unreadable("cannot be read"))?;
+    let pdf = Pdf::new(pdf.to_vec()).map_err(|_| Error::Pdf(message::pdf_unreadable(engine)))?;
     let pages = pdf.pages();
     let cache = RenderCache::new();
     let settings = InterpreterSettings::default();
@@ -51,7 +50,7 @@ pub fn page_images(
             );
             pixmap
                 .into_png()
-                .map_err(|_| unreadable("has a page that cannot be drawn"))
+                .map_err(|_| Error::Pdf(message::pdf_page_not_drawn(engine)))
         })
         .collect::<Result<_, _>>()?;
     Ok(PageImages {
@@ -135,9 +134,6 @@ mod tests {
     #[test]
     fn a_broken_pdf_is_the_engine_failure() {
         let error = page_images(b"not a pdf", Engine::Word, 4, 800).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Word could not export the PDF: the PDF cannot be read"
-        );
+        assert_eq!(error.to_string(), "Word wrote a PDF that cannot be read");
     }
 }

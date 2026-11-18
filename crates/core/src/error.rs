@@ -56,7 +56,7 @@ impl Error {
     /// The catalog message of this error, to show it in any language.
     pub fn text(&self) -> Text {
         match self {
-            Error::Io(e) => message::error_io(e),
+            Error::Io(e) => message::io(e),
             Error::FrontMatter(detail) => message::error_front_matter(detail),
             Error::Profile(detail) => message::error_profile(detail),
             Error::ProfileNotFound(id) => message::error_profile_not_found(id),
