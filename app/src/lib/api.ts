@@ -429,9 +429,12 @@ export const removeVariant = (id: string, lang: string) =>
 export const replaceTemplate = (id: string, lang: string, file: string, dryRun = false) =>
   invoke<Output<TemplateReport>>("replace_template", { id, lang, file, dryRun });
 
-/** Writes a profile to a `.formwork-profile` file; an existing file is replaced only with `force`. */
-export const exportProfile = (id: string, out: string, force = false) =>
-  invoke<Output<null>>("export_profile", { id, out, force });
+/**
+ * Writes a profile to a `.formwork-profile` file chosen in the save dialog. An existing
+ * file is replaced: the native save dialog already asked.
+ */
+export const exportProfile = (id: string, out: string) =>
+  invoke<Output<null>>("export_profile", { id, out, force: true });
 
 /** Writes a copy of a variant's template to the Formwork cache, to open in Word; returns its path. */
 export const templateCopy = (id: string, lang: string) =>
@@ -538,9 +541,11 @@ export const detectPdfEngines = () => invoke<FoundEngine[]>("detect_pdf_engines"
 /** The version of the app, e.g. `3.0.0`. */
 export const appVersion = () => invoke<string>("app_version");
 
-/** Writes the settings in effect to a file; an existing file is replaced only with `force`. */
-export const exportSettings = (out: string, force = false) =>
-  invoke<void>("export_settings", { out, force });
+/**
+ * Writes the settings in effect to a file chosen in the save dialog. An existing file is
+ * replaced: the native save dialog already asked.
+ */
+export const exportSettings = (out: string) => invoke<void>("export_settings", { out, force: true });
 
 /** Replaces the settings with those of an exported file. */
 export const importSettings = (from: string) => invoke<LoadedSettings>("import_settings", { from });
@@ -567,9 +572,12 @@ export const changeProfilesDir = (
 /** Shows the profile folder in the OS file manager. */
 export const openProfilesDir = () => invoke<void>("open_profiles_dir");
 
-/** Writes every installed profile to a `.formwork-profiles` bundle; see `exportProfile` for `force`. */
-export const exportAllProfiles = (out: string, force = false) =>
-  invoke<Output<string[]>>("export_all_profiles", { out, force });
+/**
+ * Writes every installed profile to a `.formwork-profiles` bundle chosen in the save
+ * dialog. An existing file is replaced: the native save dialog already asked.
+ */
+export const exportAllProfiles = (out: string) =>
+  invoke<Output<string[]>>("export_all_profiles", { out, force: true });
 
 /** Deletes every installed profile; the built-in `default` stays. Returns the ids deleted. */
 export const removeAllProfiles = () => invoke<string[]>("remove_all_profiles");

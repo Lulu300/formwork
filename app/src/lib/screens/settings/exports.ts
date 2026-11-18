@@ -19,7 +19,7 @@ export async function exportEveryProfile(): Promise<boolean> {
     filters: [{ name: t("settings.bundleFilter"), extensions: ["formwork-profiles"] }],
   });
   if (!out) return false;
-  const { value: ids, warnings } = await api.exportAllProfiles(out, true);
+  const { value: ids, warnings } = await api.exportAllProfiles(out);
   showToast({
     message: [
       t("settings.profilesExported", { count: ids.length }),
@@ -36,7 +36,7 @@ export async function exportSettingsFile(): Promise<boolean> {
     filters: [{ name: t("settings.settingsFilter"), extensions: ["json"] }],
   });
   if (!out) return false;
-  await api.exportSettings(out, true);
+  await api.exportSettings(out);
   showToast({ message: t("settings.settingsExported") });
   return true;
 }

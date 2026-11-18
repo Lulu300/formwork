@@ -21,7 +21,7 @@ export async function exportProfileFile(profile: api.ProfileFamily): Promise<voi
     filters: [{ name: t("profile.exportFilter"), extensions: ["formwork-profile"] }],
   });
   if (!out) return;
-  const written = await api.exportProfile(profile.id, out, true);
+  const written = await api.exportProfile(profile.id, out);
   noteWarnings(written.warnings);
   showToast({ message: t("profiles.exported", { name: profile.name }) });
 }
