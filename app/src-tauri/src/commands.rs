@@ -22,7 +22,7 @@ use crate::settings::{LoadedSettings, Settings, SettingsFile};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandError {
     /// Readable explanation, in the UI language. A technical detail comes last, under its
-    /// own label ("Détail technique"), never inside the sentence (SPEC §14).
+    /// own label ("Détail technique"), never inside the sentence (SPEC §11).
     pub message: String,
     /// The explanation without its technical detail. Only with a detail.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -86,7 +86,7 @@ impl Text {
     /// The message in `language` and, apart from it, its technical detail: the text a
     /// library, the OS or an engine gave (YAML, zip, I/O, engine output), kept as it is.
     /// Front ends show the detail under its own label, never inside a sentence in the UI
-    /// language (SPEC §14).
+    /// language (SPEC §11, "Messages").
     ///
     /// The detail is the `detail` or `error` argument when it ends the text after a
     /// colon, as in `invalid DOCX: {detail}`. Otherwise, or when the text holds nothing
