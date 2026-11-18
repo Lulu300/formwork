@@ -7,46 +7,51 @@
 
 Formwork turns Markdown into Word documents that follow your company template, and turns the Word file back into Markdown. It runs on your computer, offline. People use the app, scripts use the CLI, and AI agents use the MCP server.
 
-Version 2 covers:
+Version 3 covers:
 
 - Markdown ⇄ DOCX, with cover page, fields, version table and table of contents filled from the Markdown front matter;
 - the way back: unchanged blocks return as you wrote them, field values edited in Word return to the front matter, and comments and tracked changes go to a review file;
 - PDF, through Microsoft Word or LibreOffice;
-- profiles: one Word template plus its settings, shared as a `.formwork-profile` file;
-- a CLI (`formwork`), an MCP server (`formwork mcp`) and a desktop app with three tabs: Convert, Profiles (create, edit the field mapping, export, import, remove) and Settings (default profile, PDF engine, output folder, language);
+- profiles: a Word template plus its settings, with one variant per language (`fr`, `en`…), an organization and a kind of document, field labels and default values, and preview images of their pages; shared as a `.formwork-profile` file, or several at once as a `.formwork-profiles` file;
+- typography per language: French profiles get thin no-break spaces before `; ! ?`, « » quotes, curly apostrophes and French numbers in the Word output, while the Markdown stays as you wrote it;
+- clean output file names (no accents, spaces or symbols), and a choice when an output file exists: stop, replace, or keep both;
+- a CLI (`formwork`), an MCP server (`formwork mcp`) and a desktop app:
+  - **Convert** opens on a home page: drop a file, find your recent conversions with their state, or browse pinned folders, each with its own profile and output folder. An opened file goes through a profile picker (covers grouped by organization or kind, the file's language detected) to a work screen with its fields, the exact output names and the result;
+  - **Profiles** lists your profiles with their cover and a large preview, and edits them: name, organization, kind, languages and their templates, fields picked in the template, typography;
+  - **Settings**: appearance (Automatic, Light, Dark or OLED theme, interface size, language), home page, conversion defaults, PDF engine and profile folder;
 - installers for macOS, Windows and Linux.
 
 ## Install
 
 **macOS (app and CLI).**
 
-1. Download `Formwork-2.0.0-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
+1. Download `Formwork-3.0.0-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
 2. Open it. The package is not signed, so macOS may block it the first time. Then either:
    - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
-   - run `xattr -d com.apple.quarantine Formwork-2.0.0-macos-universal.pkg` in a terminal, then open the package again.
+   - run `xattr -d com.apple.quarantine Formwork-3.0.0-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
 
 **Windows (app and CLI).**
 
-1. Download `Formwork-2.0.0-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
+1. Download `Formwork-3.0.0-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
 2. Open it. The file is not signed, so Microsoft Defender SmartScreen may warn you: click "More info", then "Run anyway".
 3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
 4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
 
 **Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
 
-1. Download `formwork_2.0.0_amd64.deb` from the releases page.
-2. Run `sudo apt install ./formwork_2.0.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
+1. Download `formwork_3.0.0_amd64.deb` from the releases page.
+2. Run `sudo apt install ./formwork_3.0.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
 
 The `.deb` is not signed: `apt` installs a local file without a signature check, and nothing else warns you. Check the download against its `.sha256` file if you want to be sure.
 
-For the CLI alone, download `formwork-2.0.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
+For the CLI alone, download `formwork-3.0.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
 
 Each file comes with a `.sha256` file on the releases page. To check a download, run `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows PowerShell) and compare.
 
 **PDF.** To write PDFs, Formwork needs Microsoft Word (macOS, Windows) or LibreOffice (all three). On the first PDF, macOS asks twice: let the calling app control Word, and let Word read the Formwork folder. The PDF through Word on Windows is not verified yet: use LibreOffice there for now.
 
-**From source (developers).** You need a recent Rust toolchain.
+**From source (developers).** You need Rust 1.92 or later.
 
 ```sh
 cargo install --path crates/cli
@@ -79,9 +84,9 @@ formwork convert report.docx -o back.md
 formwork convert report.md --to docx,pdf   # a PDF too, with Word or LibreOffice
 ```
 
-Warnings are printed as `ID: message` and make the exit code `2`. An existing output file needs `--force`.
+Warnings are printed as `ID: message` and make the exit code `2`. An existing output file stops the conversion: add `--on-existing replace` (or `--force`) to replace it, or `--on-existing keep-both` to write `report_2.docx` next to it.
 
-**With the app.** Open Formwork, drop `report.md` on the window (or choose the file), check the profile and the fields, and click Convert. The result shows the path, with "Open" and "Show in folder". Tick DOCX, PDF or both before converting. Drop a `.docx` to go back to Markdown; comments and tracked changes go to a `.review.md` file. The Profiles tab manages your templates and the Settings tab keeps your defaults.
+**With the app.** Open Formwork and drop `report.md` on the home page (or choose it there). Pick a profile in the picker: the one the file names comes first, and a language pill picks another language. On the work screen, check the fields and the output names, tick Word, PDF or both, and click Convert. The result lists each file written, with "Open" and "Show in folder". Drop a `.docx` to go back to Markdown; comments and tracked changes go to a `.review.md` file. The file then shows in the recent files of the home page, with its state and "Convert again".
 
 Both use the built-in `default` profile, a blank A4 template, unless the front matter names another profile.
 
@@ -97,11 +102,13 @@ Both use the built-in `default` profile, a blank A4 template, unless the front m
 2. Create the profile:
 
    ```sh
-   formwork profile new --from template.docx --id corp --name "Corporate report"
+   formwork profile new --from template.docx --id corp --name "Corporate report" --organization ACME --kind Report
    formwork profile show corp
    ```
 
-   Check the fields in the output. To change them, edit the `profile.yaml` inside the exported package (see [the guide](docs/GUIDE.md#profiles)).
+   Check the fields in the output. To change them, edit the profile in the app's Profiles tab, or write it to a file with `formwork profile show corp > profile.yaml`, edit it, and save it back with `formwork profile save corp --mapping profile.yaml` (see [the guide](docs/GUIDE.md#profiles)).
+   To see what the profile looks like, `formwork profile preview corp` renders images of its first pages through Word or LibreOffice.
+   For a version of the template in another language, add a variant: `formwork profile variant add corp --lang en --template template-en.docx`. A document with `lang: en` then uses it.
 3. Use it in a document with `profile: corp` in the front matter, or with `formwork convert report.md --profile corp`.
 4. Share it with a colleague:
 
@@ -110,11 +117,11 @@ Both use the built-in `default` profile, a blank A4 template, unless the front m
    formwork profile import corp.formwork-profile
    ```
 
-   The second command is for the colleague. In the app, use "Import a profile…". To delete a profile you no longer use, run `formwork profile remove corp`.
+   The second command is for the colleague; in the app, drop the file on the Profiles tab. `formwork profile export --all -o team.formwork-profiles` puts every profile in one file. To delete a profile you no longer use, run `formwork profile remove corp`.
 
 ## Use with an AI agent
 
-The MCP server lets an agent convert files, check Markdown, list, create and remove profiles, and bump versions. It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
+The MCP server lets an agent convert files, check Markdown, read a file's summary, list, create, edit, preview, export, import and remove profiles, and bump versions (17 tools). It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
 
 **Claude Code**
 
@@ -137,6 +144,16 @@ claude mcp add formwork -- /usr/local/bin/formwork mcp
 
 You can then ask: "Write a specification of the billing module and give it to me as a Word document with the `corp` profile." Paths given to the tools must be absolute.
 
+## Upgrading from 2.0
+
+Install 3.0.0 over 2.0.0 with the installer of your system. Then:
+
+- **Your profiles are kept** and read as they are. Each one becomes a profile with one language variant, the language of its template. Formwork rewrites it in the new format only when you save, edit or import it, and Formwork 2.0.0 cannot read the new format.
+- **French profiles now get French typography** in the Word output: thin no-break spaces before `; ! ?`, « » quotes, curly apostrophes, `…`, dates written out and French numbers. Turn it off in the profile (`typography: {enabled: false}` in its `profile.yaml`, or rule by rule in the Typography section of the app's editor), or for one conversion with `formwork convert report.md --typography off`.
+- **Output names are cleaned**: a name built from the profile's `output_name` loses its accents, spaces and symbols (`Évaluation : coût-V1.2` gives `Evaluation_cout-V1.2`). To keep the names of 2.0, set `clean_file_names: false` in the profile options or in the document's `formwork:` block.
+- **Hyphenation is off by default.** A profile turns it on with `typography: {hyphenation: true}`.
+- **Building from source** needs Rust 1.92 or later.
+
 ## Uninstall
 
 **macOS.**
@@ -150,7 +167,7 @@ sudo pkgutil --forget io.github.lulu300.formwork
 
 **Linux.** Run `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
 
-Your profiles stay. They live in `~/Library/Application Support/Formwork/profiles` on macOS, in `%APPDATA%\Formwork\config\profiles` on Windows and in `~/.config/formwork/profiles` on Linux (or in `$FORMWORK_HOME/profiles` when that variable is set). Delete that folder too if you want them gone.
+Your profiles and settings stay. They live in the Formwork folder: `~/Library/Application Support/Formwork` on macOS, `%APPDATA%\Formwork\config` on Windows and `~/.config/formwork` on Linux (or `$FORMWORK_HOME` when that variable is set). The profiles are in its `profiles` folder, unless you chose another one: `formwork profile dir` prints it. Delete those folders too if you want them gone.
 
 ## More
 
