@@ -44,7 +44,7 @@ fn libreoffice_exports_a_pdf_with_toc_page_numbers_and_leaves_nothing_behind() {
     .to_string();
     assert_eq!(
         error,
-        "LibreOffice could not export the PDF: the document cannot be opened"
+        "LibreOffice could not open the document to export the PDF"
     );
     assert!(!dir.path().join("broken.pdf").exists());
     assert_eq!(
