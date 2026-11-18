@@ -73,11 +73,6 @@ impl Text {
         self.key.split_once('.').map_or(self.key, |(id, _)| id)
     }
 
-    /// The value of the argument `name`, e.g. the engine output of `pdf.failed`.
-    pub fn arg(&self, name: &str) -> Option<&str> {
-        self.args.get(name).map(String::as_str)
-    }
-
     /// The message in `language`, with each `{name}` replaced by its value.
     pub fn render(&self, language: Language) -> String {
         self.fill(self.template(language))
@@ -467,8 +462,8 @@ catalog! {
         fr: "Image `{src}` introuvable ; son texte de remplacement est gardé",
     }
     img_01_unreadable(src, error) "IMG-01.unreadable" {
-        en: "Image `{src}` cannot be read ({error}); its alt text is kept",
-        fr: "L’image `{src}` ne peut pas être lue ({error}) ; son texte de remplacement est gardé",
+        en: "Image `{src}` cannot be read; its alt text is kept: {error}",
+        fr: "L’image `{src}` ne peut pas être lue ; son texte de remplacement est gardé : {error}",
     }
     img_04_bad_data_uri() "IMG-04.bad-data-uri" {
         en: "An image `data:` URI cannot be decoded; its alt text is kept",
@@ -483,16 +478,16 @@ catalog! {
         fr: "L’image `{src}` n’est pas intégrée : format d’image inconnu ; son texte de remplacement est gardé",
     }
     img_04_invalid_svg(src, error) "IMG-04.invalid-svg" {
-        en: "Image `{src}` is not embedded: invalid SVG: {error}; its alt text is kept",
-        fr: "L’image `{src}` n’est pas intégrée : SVG non valide : {error} ; son texte de remplacement est gardé",
+        en: "Image `{src}` is not embedded because its SVG is invalid; its alt text is kept: {error}",
+        fr: "L’image `{src}` n’est pas intégrée, car son SVG n’est pas valide ; son texte de remplacement est gardé : {error}",
     }
     img_04_svg_size(src) "IMG-04.svg-size" {
         en: "Image `{src}` is not embedded: SVG has no drawable size; its alt text is kept",
         fr: "L’image `{src}` n’est pas intégrée : le SVG n’a pas de taille affichable ; son texte de remplacement est gardé",
     }
     img_04_undecodable(src, error) "IMG-04.undecodable" {
-        en: "Image `{src}` is not embedded: {error}; its alt text is kept",
-        fr: "L’image `{src}` n’est pas intégrée : {error} ; son texte de remplacement est gardé",
+        en: "Image `{src}` is not embedded because it cannot be decoded; its alt text is kept: {error}",
+        fr: "L’image `{src}` n’est pas intégrée, car elle ne peut pas être décodée ; son texte de remplacement est gardé : {error}",
     }
     img_08_remote(url) "IMG-08.remote" {
         en: "Remote image is not fetched: {url}",

@@ -339,7 +339,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_01_unreadable("a.png", "denied"),
-            "Image `a.png` cannot be read (denied); its alt text is kept",
+            "Image `a.png` cannot be read; its alt text is kept: denied",
         ),
         (
             img_04_bad_data_uri(),
@@ -355,7 +355,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_04_invalid_svg("a.svg", "bad tag"),
-            "Image `a.svg` is not embedded: invalid SVG: bad tag; its alt text is kept",
+            "Image `a.svg` is not embedded because its SVG is invalid; its alt text is kept: bad tag",
         ),
         (
             img_04_svg_size("a.svg"),
@@ -363,7 +363,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_04_undecodable("a.png", "truncated"),
-            "Image `a.png` is not embedded: truncated; its alt text is kept",
+            "Image `a.png` is not embedded because it cannot be decoded; its alt text is kept: truncated",
         ),
         (
             img_08_remote("https://x/a.png"),
@@ -754,6 +754,27 @@ fn render_apart_keeps_a_final_detail_out_of_the_sentence() {
         unusable.render_apart(Language::Fr).0,
         "Impossible d’utiliser /ro comme dossier des profils ; choisissez un autre dossier"
     );
+    // Image warnings keep the library error apart too.
+    let svg = img_04_invalid_svg("a.svg", "bad tag");
+    assert_eq!(
+        svg.render_apart(Language::Fr),
+        (
+            "L’image `a.svg` n’est pas intégrée, car son SVG n’est pas valide ; son texte de remplacement est gardé".to_string(),
+            Some("bad tag".to_string())
+        )
+    );
+    for text in [
+        img_01_unreadable("a.png", "denied"),
+        img_04_undecodable("a.png", "truncated"),
+    ] {
+        for language in [Language::En, Language::Fr] {
+            assert!(
+                text.render_apart(language).1.is_some(),
+                "{} {language:?}",
+                text.key()
+            );
+        }
+    }
     // No detail at all: the whole message.
     let none = pdf_no_message("Word");
     assert_eq!(
@@ -814,7 +835,10 @@ fn io_errors_are_said_by_their_kind() {
     );
     // The OS text stays, as the detail.
     let text = io(&IoError::new(ErrorKind::NotFound, "missing.md: not found"));
-    assert_eq!(text.arg("detail"), Some("missing.md: not found"));
+    assert_eq!(
+        text.render_apart(Language::En).1.as_deref(),
+        Some("missing.md: not found")
+    );
     // Windows: a file another program holds open (32) or locked (33).
     let held = io(&IoError::from_raw_os_error(32)).key();
     assert_eq!(held == "error.io-in-use", cfg!(windows), "{held}");
