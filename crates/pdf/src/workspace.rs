@@ -90,7 +90,7 @@ impl Workspace {
     pub(crate) fn deliver(&self, pdf: &Path, engine: Engine) -> Result<(), Error> {
         let output = self.output();
         if !fs::metadata(&output).is_ok_and(|m| m.len() > 0) {
-            return Err(crate::failed(engine, "no PDF was written"));
+            return Err(Error::Pdf(formwork_core::message::pdf_no_output(engine)));
         }
         // A rename fails across volumes, e.g. from the work folder to another disk.
         if fs::rename(&output, pdf).is_err() {
@@ -164,7 +164,7 @@ mod tests {
         let error = workspace.deliver(&pdf, Engine::LibreOffice).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "LibreOffice could not export the PDF: no PDF was written"
+            "LibreOffice could not export the PDF: it wrote no PDF file"
         );
 
         fs::write(workspace.output(), "%PDF").unwrap();

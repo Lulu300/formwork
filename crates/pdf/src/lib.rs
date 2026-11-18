@@ -75,11 +75,12 @@ pub fn version(engine: Engine) -> Option<String> {
 /// and each run stops after 120 s. Nothing is left behind in the temp folder.
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
     let engine = choose(choice, &available())?;
-    let _lock = process::lock(engine)?;
+    let _lock = process::lock(engine).map_err(explained)?;
     match engine {
-        Engine::Word => word::export(docx, pdf)?,
-        Engine::LibreOffice => libreoffice::export(docx, pdf)?,
+        Engine::Word => word::export(docx, pdf),
+        Engine::LibreOffice => libreoffice::export(docx, pdf),
     }
+    .map_err(explained)?;
     Ok(Output {
         value: engine,
         warnings: Vec::new(),
@@ -89,12 +90,18 @@ pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engin
 /// The error of `engine` failing with `detail`, its message or console output.
 fn failed(engine: Engine, detail: &str) -> Error {
     let detail = detail.trim();
-    let detail = if detail.is_empty() {
-        "the engine stopped without a message"
-    } else {
-        detail
-    };
+    if detail.is_empty() {
+        return Error::Pdf(message::pdf_no_message(engine));
+    }
     Error::Pdf(message::pdf_failed(engine, detail))
+}
+
+/// `error` with a file or folder failure said by its kind, the OS text as its detail.
+fn explained(error: Error) -> Error {
+    match error {
+        Error::Io(error) => Error::Pdf(message::io(&error)),
+        error => error,
+    }
 }
 
 /// The engine to use for `choice`, given the engines found on this computer.
@@ -119,6 +126,8 @@ fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
 
 #[cfg(test)]
 mod tests {
+    use formwork_core::message::Language;
+
     use super::*;
 
     fn key(result: Result<Engine, Error>) -> &'static str {
@@ -168,8 +177,28 @@ mod tests {
         );
         assert_eq!(
             failed(Engine::Word, "  ").to_string(),
-            "Word could not export the PDF: the engine stopped without a message"
+            "Word could not export the PDF and stopped without a message"
         );
+        let text = failed(Engine::Word, "").text();
+        assert_eq!(
+            text.render(Language::Fr),
+            "Word n’a pas pu exporter le PDF et s’est arrêté sans message"
+        );
+    }
+
+    #[test]
+    fn a_file_failure_is_said_by_its_kind_with_the_os_text_apart() {
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let Error::Pdf(text) = explained(Error::Io(denied)) else {
+            panic!("not a PDF error");
+        };
+        assert_eq!(text.key(), "error.io-permission-denied");
+        let (sentence, detail) = text.render_apart(Language::Fr);
+        assert_eq!(sentence, "Accès refusé à un fichier ou à un dossier");
+        assert_eq!(detail.as_deref(), Some("permission denied"));
+        // Other errors stay as they are.
+        let other = explained(Error::Pdf(message::pdf_no_engine()));
+        assert!(matches!(other, Error::Pdf(text) if text.key() == "pdf.no-engine"));
     }
 
     #[test]

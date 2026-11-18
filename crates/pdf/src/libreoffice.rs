@@ -92,7 +92,7 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
 
     match fs::read_to_string(&status) {
         Ok(text) if text.trim() == "ok" => workspace.deliver(pdf, Engine::LibreOffice),
-        Ok(text) => Err(failed(text.trim())),
+        Ok(text) => Err(status_error(&text)),
         Err(_) => Err(failed(
             &fs::read_to_string(workspace.log()).unwrap_or_default(),
         )),
@@ -121,6 +121,14 @@ fn run(
 
 fn failed(detail: &str) -> Error {
     crate::failed(Engine::LibreOffice, detail)
+}
+
+/// The error the export macro wrote to its status file.
+fn status_error(status: &str) -> Error {
+    match status.trim() {
+        NOT_OPENED => Error::Pdf(message::pdf_not_opened(Engine::LibreOffice)),
+        status => failed(status),
+    }
 }
 
 /// The options every run takes: the private profile, no window, no recovery prompt.
@@ -155,12 +163,15 @@ fn export_args(profile: &Path, input: &Path, output: &Path, status: &Path) -> Ve
 fn install_macro(profile: &Path) -> Result<(), Error> {
     let library = profile.join("user/basic/Standard");
     if !library.is_dir() {
-        return Err(failed("the new profile has no Basic library"));
+        return Err(Error::Pdf(message::pdf_libreoffice_profile()));
     }
     fs::write(library.join("script.xlb"), LIBRARY)?;
     fs::write(library.join("Formwork.xba"), MODULE)?;
     Ok(())
 }
+
+/// What the macro reports when LibreOffice cannot open the document.
+const NOT_OPENED: &str = "the document cannot be opened";
 
 /// The `Standard` library index, with the `Formwork` module only.
 const LIBRARY: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -321,5 +332,22 @@ mod tests {
         assert!(update < store);
         assert!(MODULE.contains("StarDesktop.terminate()"));
         assert!(LIBRARY.contains(r#"library:name="Formwork""#));
+    }
+
+    #[test]
+    fn a_document_the_macro_cannot_open_is_said_in_the_catalog() {
+        assert!(MODULE.contains(&format!("&quot;{NOT_OPENED}&quot;")));
+        let key = |error: Error| match error {
+            Error::Pdf(text) => text.key(),
+            error => panic!("unexpected error {error:?}"),
+        };
+        assert_eq!(
+            key(status_error(&format!("{NOT_OPENED}\n"))),
+            "pdf.not-opened"
+        );
+        assert_eq!(
+            key(status_error("Basic error 1 on line 9: x")),
+            "pdf.failed"
+        );
     }
 }

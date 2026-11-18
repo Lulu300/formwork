@@ -202,7 +202,7 @@ mod tests {
         );
         assert_eq!(
             script_error("formwork-word-pid 4120\r\n").to_string(),
-            "Word could not export the PDF: the engine stopped without a message"
+            "Word could not export the PDF and stopped without a message"
         );
     }
 }

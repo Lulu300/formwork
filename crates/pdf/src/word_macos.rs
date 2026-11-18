@@ -3,6 +3,7 @@
 //! Formwork that the user grants it once (PDF-01). The first run also asks the user to let
 //! the calling app control Word (PDF-02).
 
+use std::ffi::OsStr;
 use std::path::Path;
 
 use formwork_core::{Error, message};
@@ -23,24 +24,28 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
     // Quit Word at the end only if Formwork started it.
     let quit = !is_running();
     let script = export_script(folder, &workspace.input(), &workspace.output(), quit);
-    match process::run(osascript(&script), &workspace.log(), process::TIMEOUT)? {
-        Run::Exited { success: true, .. } => workspace.deliver(pdf, Engine::Word),
-        Run::Exited { output, .. } => Err(script_error(&output)),
-        Run::TimedOut => {
-            // Word may still hold the document: close it, and stop a Word Formwork started.
-            let closed = process::run(
-                osascript(&clean_up_script(folder, quit)),
-                &workspace.log(),
-                std::time::Duration::from_secs(20),
-            );
-            if quit && !matches!(closed, Ok(Run::Exited { success: true, .. })) {
-                let _ = Command::new("pkill")
-                    .args(["-KILL", "-x", PROCESS])
-                    .status();
-            }
-            Err(timeout(folder))
-        }
+    let run = process::run(osascript(&script), &workspace.log(), process::TIMEOUT)?;
+    let timed_out = run == Run::TimedOut;
+    let error = match run {
+        Run::Exited { success: true, .. } => return workspace.deliver(pdf, Engine::Word),
+        Run::Exited { output, .. } => script_error(&output, folder),
+        Run::TimedOut => timeout(folder),
+    };
+    // The script cleans up as it ends, but a stopped script, or a Word that was busy at
+    // that moment, may leave the document open or a Word Formwork started running: close
+    // the document, and quit that Word if it has no other document open.
+    let cleaned = process::run(
+        osascript(&clean_up_script(folder, quit)),
+        &workspace.log(),
+        std::time::Duration::from_secs(20),
+    );
+    // After a timeout Word may be stuck: stop a Word Formwork started.
+    if timed_out && quit && !matches!(cleaned, Ok(Run::Exited { success: true, .. })) {
+        let _ = Command::new("pkill")
+            .args(["-KILL", "-x", PROCESS])
+            .status();
     }
+    Err(error)
 }
 
 /// Whether Word is installed in the Applications folder.
@@ -115,21 +120,26 @@ function cleanUp() {{
     )
 }
 
+/// What the export script throws when Word did not open the document.
+const NOT_OPENED: &str = "Word did not open the document";
+
 /// The export script: open the copy with alerts off, update every field and table of
-/// contents (PDF-03), save as PDF, then clean up even on failure. Only the export's own
-/// error fails the script: restoring the alerts and cleaning up never throw.
+/// contents (PDF-03), save as PDF, then clean up even on failure, including a failure of
+/// the first call to a Word that is still starting. Only the export's own error fails the
+/// script: restoring the alerts and cleaning up never throw.
 ///
 /// Page numbers need a layout: the script repaginates, updates the fields, rebuilds each
 /// table of contents, repaginates again, then refreshes the page numbers of each table.
 /// Word lists an empty collection as null, so every list goes through `list`.
 fn export_script(folder: &Path, input: &Path, output: &Path, quit: bool) -> String {
     format!(
-        r#"{prelude}const alerts = word.displayAlerts();
-word.displayAlerts = "alerts none";
+        r#"{prelude}let alerts = null;
 try {{
+    alerts = word.displayAlerts();
+    word.displayAlerts = "alerts none";
     word.open(Path({input}));
     const doc = docs().find((d) => d.posixFullName() === {input});
-    if (!doc) throw new Error("Word did not open the document");
+    if (!doc) throw new Error({not_opened});
     word.repaginate(doc);
     for (const field of list(doc.fields())) word.updateField(field);
     for (const toc of list(doc.tablesOfContents())) word.update(toc);
@@ -138,7 +148,7 @@ try {{
     word.saveAs(doc, {{ fileName: {output}, fileFormat: "format PDF" }});
 }} finally {{
     try {{
-        if (word.running()) word.displayAlerts = alerts;
+        if (alerts !== null && word.running()) word.displayAlerts = alerts;
     }} catch (e) {{}}
     cleanUp();
 }}
@@ -146,6 +156,7 @@ try {{
         prelude = prelude(folder, quit),
         input = js_string(input),
         output = js_string(output),
+        not_opened = js_string(NOT_OPENED),
     )
 }
 
@@ -158,16 +169,20 @@ fn clean_up_script(folder: &Path, quit: bool) -> String {
     )
 }
 
-/// A path as a JavaScript string literal.
-fn js_string(path: &Path) -> String {
-    serde_json::to_string(&path.to_string_lossy()).expect("a string serializes")
+/// A path or a text as a JavaScript string literal.
+fn js_string(text: impl AsRef<OsStr>) -> String {
+    serde_json::to_string(&text.as_ref().to_string_lossy()).expect("a string serializes")
 }
 
 /// The error of a failed script: error -1743 means the user did not let the calling app
-/// control Word (PDF-02).
-fn script_error(output: &str) -> Error {
+/// control Word (PDF-02). Word may not open a document in `folder` before the user grants
+/// it access (PDF-01).
+fn script_error(output: &str, folder: &Path) -> Error {
     if output.contains("-1743") {
         return Error::Pdf(message::pdf_automation());
+    }
+    if output.contains(NOT_OPENED) {
+        return Error::Pdf(message::pdf_word_not_opened(folder.display()));
     }
     crate::failed(
         Engine::Word,
@@ -315,6 +330,85 @@ const fakeWord = {
         );
     }
 
+    /// Runs the export script of `/f/input.docx` against `fake`, catching its error, and
+    /// returns what the fake Word recorded, then `failed: <the error>`.
+    #[cfg(target_os = "macos")]
+    fn failed_export_events(fake: &str, quit: bool) -> String {
+        let script = export_script(
+            Path::new("/f"),
+            Path::new("/f/input.docx"),
+            Path::new("/f/output.pdf"),
+            quit,
+        );
+        let script = format!(
+            "try {{\n{script}\n}} catch (e) {{ events.push('failed: ' + e.message); }}\nevents.join(',');"
+        );
+        let (ok, printed) = run_with_fake_word(fake, &script);
+        assert!(ok, "{printed}");
+        printed
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_export_quits_a_word_formwork_started_with_no_document_open() {
+        // Word did not open the document (no access granted yet), or was still starting.
+        let not_opened = r#"let events = [];
+const fakeWord = {
+    running: () => true,
+    displayAlerts: () => "alerts all",
+    open: () => {},
+    documents: () => null,
+    quit: () => events.push("quit"),
+};"#;
+        assert_eq!(
+            failed_export_events(not_opened, true),
+            format!("quit,failed: {NOT_OPENED}")
+        );
+        let starting = not_opened.replace(
+            r#"displayAlerts: () => "alerts all","#,
+            r#"displayAlerts: () => { throw new Error("busy"); },"#,
+        );
+        assert_eq!(failed_export_events(&starting, true), "quit,failed: busy");
+        // A Word that Formwork did not start stays open.
+        assert_eq!(
+            failed_export_events(not_opened, false),
+            format!("failed: {NOT_OPENED}")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_export_leaves_word_and_its_own_documents_open() {
+        let fake = r#"let events = [];
+const report = {
+    posixFullName: () => "/Users/u/report.docx",
+    close: () => events.push("closed report"),
+};
+let open = [report];
+const input = {
+    posixFullName: () => "/f/input.docx",
+    fields: () => null,
+    tablesOfContents: () => null,
+    close: () => {
+        open = open.filter((d) => d !== input);
+        events.push("closed input");
+    },
+};
+const fakeWord = {
+    running: () => true,
+    displayAlerts: () => "alerts all",
+    open: () => open.push(input),
+    documents: () => (open.length ? open : null),
+    repaginate: () => {},
+    saveAs: () => { throw new Error("disk full"); },
+    quit: () => events.push("quit"),
+};"#;
+        assert_eq!(
+            failed_export_events(fake, true),
+            "closed input,failed: disk full"
+        );
+    }
+
     #[test]
     fn paths_are_escaped_as_javascript_strings() {
         let script = export_script(
@@ -352,6 +446,7 @@ const fakeWord = {
     fn a_refused_automation_says_where_to_allow_it() {
         let error = script_error(
             "execution error: Error: Error: Not authorized to send Apple events to Microsoft Word. (-1743)",
+            Path::new("/f"),
         );
         assert!(matches!(&error, Error::Pdf(text) if text.key() == "pdf.automation"));
         assert!(
@@ -362,15 +457,33 @@ const fakeWord = {
     }
 
     #[test]
-    fn other_script_failures_carry_the_message() {
+    fn a_document_word_did_not_open_says_to_grant_access_to_the_folder() {
+        let output = format!("execution error: Error: {NOT_OPENED} (-2700)\n");
+        let error = script_error(&output, Path::new("/u/Formwork/word-export"));
+        let Error::Pdf(text) = &error else {
+            panic!("not a PDF error: {error:?}");
+        };
+        assert_eq!(text.key(), "pdf.word-not-opened");
         assert_eq!(
-            script_error("execution error: Error: Word did not open the document (-2700)\n")
-                .to_string(),
-            "Word could not export the PDF: Error: Word did not open the document (-2700)"
+            text.render(formwork_core::message::Language::Fr),
+            "Word n’a pas pu ouvrir le document pour exporter le PDF ; si Word a demandé l’accès à /u/Formwork/word-export, accordez-le, puis réessayez"
+        );
+    }
+
+    #[test]
+    fn other_script_failures_carry_the_message() {
+        let folder = Path::new("/f");
+        assert_eq!(
+            script_error(
+                "execution error: Error: Can’t get object. (-1728)\n",
+                folder
+            )
+            .to_string(),
+            "Word could not export the PDF: Error: Can’t get object. (-1728)"
         );
         assert_eq!(
-            script_error("").to_string(),
-            "Word could not export the PDF: the engine stopped without a message"
+            script_error("", folder).to_string(),
+            "Word could not export the PDF and stopped without a message"
         );
     }
 }
