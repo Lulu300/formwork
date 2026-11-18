@@ -57,5 +57,5 @@ fi
 rm -rf "$out"
 mkdir -p "$out"
 cp "${rendered[0]}previews.yaml" "${rendered[0]}"*.png "$out/"
-echo "Wrote $(ls "$out" | wc -l | tr -d ' ') files to $out ($engine):"
+echo "Wrote $out ($engine):"
 cat "$out/previews.yaml"
