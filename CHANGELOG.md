@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- PDF engine failures read fully in the app's language, with what the engine or the system reported shown apart as a technical detail; a Word that Formwork started is quit after a failed export too; a pitfall note (PDF-07) on the PDF links without destination that Word for Mac writes.
+
 ## [3.0.0] - 2026-11-18
 
 ### Added
