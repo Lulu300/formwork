@@ -48,8 +48,11 @@ export function translate(
   return text;
 }
 
-/** "de" or "le" as the last word of a text, before the value that follows it. */
-const ELIDABLE = /(^|[\s«(])([dl])e $/iu;
+/**
+ * "de" as the last word of a text, before the value that follows it. French texts put "de"
+ * only before names; "le" comes before dates, which never elide, so it is left alone.
+ */
+const ELIDABLE = /(^|[\s«(])(d)e $/iu;
 
 /**
  * The start of a word that elides the one before it: a vowel, a `y` before a consonant, or
@@ -60,8 +63,8 @@ const ELIDING_START =
   /^(?:[aeiouàâäéèêëîïôöùûüœæ]|y[^aeiouy]|h(?:abit|armon|ebdo|[ée]berg|[ée]lic|[ée]rit|eur|isto|iver|omm|onn|onor|[ôo]pital|orai|orizon|orlog|ospi|[ôo]tel|uil|uma|umi|umo|yd|ygi|ymn|yp))/iu;
 
 /**
- * `before` ready to be followed by `value`. In French, a last word "de" or "le" becomes
- * "d’" or "l’" when `value` starts with a vowel or a mute h: "les profils d’Acme".
+ * `before` ready to be followed by `value`. In French, a last word "de" becomes "d’"
+ * when `value` starts with a vowel or a mute h: "les profils d’Acme".
  * Unchanged in any other case and in English.
  */
 export function elide(language: Language, before: string, value: string): string {

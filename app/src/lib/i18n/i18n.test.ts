@@ -31,10 +31,9 @@ describe("translate", () => {
 });
 
 describe("elide", () => {
-  it("elides de and le before a vowel in French", () => {
+  it("elides de before a vowel in French", () => {
     expect(elide("fr", "Seuls les profils de ", "Acme")).toBe("Seuls les profils d’");
     expect(elide("fr", "Que faire de ", "Été 2026")).toBe("Que faire d’");
-    expect(elide("fr", "le ", "outil")).toBe("l’");
     expect(elide("fr", "De ", "Acme")).toBe("D’");
     expect(elide("fr", "« de ", "Yvelines")).toBe("« d’");
   });
@@ -53,6 +52,11 @@ describe("elide", () => {
     expect(elide("fr", "garde ", "Acme")).toBe("garde ");
   });
 
+  it("leaves le alone: French texts put it only before dates", () => {
+    expect(elide("fr", "le ", "outil")).toBe("le ");
+    expect(elide("fr", "Converti le ", "1er décembre")).toBe("Converti le ");
+  });
+
   it("changes nothing in English", () => {
     expect(elide("en", "Copy of de ", "Acme")).toBe("Copy of de ");
   });
@@ -69,6 +73,25 @@ describe("elide", () => {
     );
     expect(translate("fr", "import.choiceFor", { name: "Acme FR" })).toBe("Que faire d’Acme FR");
     expect(translate("en", "organization.banner", { name: "Acme" })).toBe("Only the profiles of Acme are shown.");
+  });
+
+  it("keeps every French date, number and phrase text right", () => {
+    expect(translate("fr", "home.convertedOn", { date: "18/11/2026", time: "21:30" })).toBe(
+      "Converti le 18/11/2026 à 21:30",
+    );
+    expect(translate("fr", "work.modifiedOn", { date: "08/11/2026", time: "09:05" })).toBe(
+      "modifié le 08/11/2026 à 09:05",
+    );
+    const unknown = translate("fr", "import.modifiedUnknown");
+    const known = translate("fr", "import.modifiedOn", { date: "10/11" });
+    expect(translate("fr", "import.present", { theirs: known, yours: unknown })).toBe(
+      "Existe déjà · importé modifié le 10/11, le vôtre modifié à une date inconnue",
+    );
+    const theirs = translate("en", "import.modifiedUnknown");
+    const yours = translate("en", "import.modifiedOn", { date: "10/11" });
+    expect(translate("en", "import.present", { theirs, yours })).toBe(
+      "Already present · imported one modified on an unknown date, yours modified on 10/11",
+    );
   });
 });
 
