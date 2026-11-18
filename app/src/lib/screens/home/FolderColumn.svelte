@@ -181,10 +181,11 @@
     cursor: pointer;
   }
 
+  /* No transition: WebKit holds transitions while the window is in the background, which
+     left the chevron pointing the old way. */
   .twisty {
     display: grid;
     place-items: center;
-    transition: transform 0.12s;
   }
 
   .twisty.open {

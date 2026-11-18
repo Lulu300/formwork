@@ -376,13 +376,14 @@
     min-width: 0;
   }
 
+  /* No transition: WebKit holds transitions while the window is in the background, which
+     left an opened subfolder's chevron pointing right. */
   .twisty {
     display: grid;
     flex: none;
     place-items: center;
     width: 14px;
     color: var(--muted);
-    transition: transform 0.12s;
   }
 
   .twisty.open {
