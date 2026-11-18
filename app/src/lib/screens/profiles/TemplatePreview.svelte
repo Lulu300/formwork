@@ -1,5 +1,6 @@
 <!-- The template preview column of the editor: the language pills, the page shown, the
-     page thumbnails and "Open in Word". A language whose preview is being made has a dot. -->
+     page thumbnails and "Open in Word". A language whose preview is being made has a dot.
+     A preview, once made, is saved at once in the profile. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -100,12 +101,14 @@
       {#if render?.status === "failed"}
         <strong>{t("preview.failedShort")}</strong>
         <Button size="small" onclick={() => id !== null && renderInBackground(id, lang)}>{t("preview.retry")}</Button>
+        <p>{t("editor.savedAtOnce")}</p>
       {:else}
         <strong>{t("preview.none")}</strong>
         {#if id === null}
           <p>{t("preview.noneNew")}</p>
         {:else if preview === null}
           <Button size="small" onclick={() => renderInBackground(id, lang)}>{t("preview.make")}</Button>
+          <p>{t("editor.savedAtOnce")}</p>
         {/if}
       {/if}
     </div>

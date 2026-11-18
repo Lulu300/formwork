@@ -104,6 +104,7 @@
   "editor.replace": "Remplacer…",
   "editor.addLanguage": "Ajouter une langue",
   "editor.addLanguageFrom": "Ajouter une langue · copie de {lang}",
+  "editor.savedAtOnce": "Enregistré tout de suite, même si vous annulez ensuite.",
   "editor.languagesAfterSave": "Enregistrez le profil pour ajouter d’autres langues.",
   "editor.dropTitle": "Glissez un modèle Word ici",
   "editor.dropHint": "Fichier .dotx ou .docx · vous indiquerez ensuite sa langue",

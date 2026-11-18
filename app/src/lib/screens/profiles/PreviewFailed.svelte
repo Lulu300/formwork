@@ -1,5 +1,5 @@
 <!-- A preview that could not be made (08-11, D11): the template stays in the profile; the
-     engine's message, and "Retry". -->
+     engine's message, and "Retry", whose preview is saved at once. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { renderInBackground } from "$lib/profiles.svelte";
@@ -25,6 +25,7 @@
     <summary>{t("preview.details")}</summary>
     <pre>{message}</pre>
   </details>
+  <p class="hint">{t("editor.savedAtOnce")}</p>
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.close")}</Button>
     <Button
@@ -42,6 +43,11 @@
 <style>
   p {
     margin: 0;
+  }
+
+  .hint {
+    color: var(--muted);
+    font-size: 12.5px;
   }
 
   summary {
