@@ -635,7 +635,7 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Appearance.** Theme cards, the dark theme of the automatic theme, the interface size and the UI language (system, English or French).
 - **Home.** `start_view` (`advanced`, `simple`), `folder_column` (`left`, `right`) and `recent_count` (3, 5, 10 or 20), which the home page of the Convert tab reads.
 - **Conversion.**
-  - The default profile (`default_profile`).
+  - The default profile (`default_profile`): one line with its cover, name, organization · kind and languages, "Back to the built-in profile" when another one is chosen, and "Change…", which opens the picker.
   - `default_formats`, the formats checked at first on the work screen: `docx` (the document: Markdown for a Word input) and `pdf`, at least one.
   - "Save next to the original file": off, the outputs go to `output_folder`; turning it on keeps that folder in `chosen_folder`, so turning it off again brings it back.
   - `on_existing`, the `formwork-ops` rule of §12: `fail` (the app asks, the default), `keep_both` (add a number) or `replace`.

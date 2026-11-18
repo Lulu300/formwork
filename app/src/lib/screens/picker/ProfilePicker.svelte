@@ -171,11 +171,13 @@
         </span>
       {/if}
     </div>
-    {#if mode === "use"}
-      <p class="hint">
+    <p class="hint">
+      {#if mode === "default"}
+        {t("picker.hintChooseDefault")}
+      {:else}
         {language ? t("picker.hint", { lang: language }) : t("picker.hintDefault")}
-      </p>
-    {/if}
+      {/if}
+    </p>
   </div>
 
   <div class="body">

@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App: the default profile row of Settings › Conversion shows the profile's languages and "Back to the built-in profile"; an export asks only the save dialog's question before replacing a file; French texts elide "de" before a vowel ("les profils d’Acme") and the unsaved-changes list ends with a full stop.
+
 ## [3.0.0] - 2026-11-18
 
 ### Added

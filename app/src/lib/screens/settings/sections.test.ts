@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { bundleName, confirmationMatches, sectionForKey, withFormat } from "./sections";
+import type * as api from "$lib/api";
+import { bundleName, confirmationMatches, defaultProfileRow, sectionForKey, withFormat } from "./sections";
 
 describe("sectionForKey", () => {
   it("steps through the sections with the arrows and wraps around", () => {
@@ -51,5 +52,43 @@ describe("bundleName", () => {
       "profiles-2026-11-06.formwork-profiles",
     );
     expect(bundleName("profils", new Date(2027, 0, 15))).toBe("profils-2027-01-15.formwork-profiles");
+  });
+});
+
+describe("defaultProfileRow", () => {
+  const family = (id: string, langs: string[]) =>
+    ({ id, name: id, default_lang: langs[0], variants: Object.fromEntries(langs.map((lang) => [lang, {}])) }) as api.ProfileFamily;
+  const profiles = [family("default", ["en"]), family("acme-report", ["fr", "en"])];
+
+  it("shows the built-in profile without a way back when none is chosen", () => {
+    const row = defaultProfileRow(null, null, profiles);
+    expect(row.profile?.id).toBe("default");
+    expect(row.languages).toEqual(["en"]);
+    expect(row.chosenOther).toBe(false);
+    expect(row.gone).toBeNull();
+  });
+
+  it("shows the chosen profile with its languages and the way back", () => {
+    const row = defaultProfileRow("acme-report", null, profiles);
+    expect(row.profile?.id).toBe("acme-report");
+    expect(row.languages).toEqual(["fr", "en"]);
+    expect(row.chosenOther).toBe(true);
+  });
+
+  it("falls back to the built-in profile when the chosen one is gone", () => {
+    const deleted = defaultProfileRow("old", null, profiles);
+    expect(deleted.gone).toBe("old");
+    expect(deleted.profile?.id).toBe("default");
+    expect(deleted.chosenOther).toBe(true);
+    const dropped = defaultProfileRow(null, "old", profiles);
+    expect(dropped.gone).toBe("old");
+    expect(dropped.chosenOther).toBe(false);
+  });
+
+  it("reports nothing gone before the profile list is read", () => {
+    const row = defaultProfileRow("acme-report", null, []);
+    expect(row.gone).toBeNull();
+    expect(row.profile).toBeUndefined();
+    expect(row.languages).toEqual([]);
   });
 });
