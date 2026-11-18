@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Converted, FormField, Output } from "./api";
+import type { Converted, FormField, Output, ProfileFamily, Variant } from "./api";
 import {
   conversionSteps,
   existingAnswer,
@@ -18,6 +18,8 @@ import {
   outputsFrom,
   pdfFailure,
   prefill,
+  profileStamp,
+  rerunFolder,
   resultFiles,
   switchValues,
   toggleOutput,
@@ -62,6 +64,16 @@ describe("output folder", () => {
   it("prefers the folder chosen for this file", () => {
     expect(outputTarget("/mine", "/out")).toEqual({ output_dir: "/mine" });
     expect(outputTarget("/mine", null)).toEqual({ output_dir: "/mine" });
+  });
+
+  it('is chosen by "Convert again" only when the last output went elsewhere', () => {
+    // Written where the outputs go anyway (next to the input, the Settings folder or the
+    // pinned folder's one), a `_2` name included: nothing to go back from.
+    expect(rerunFolder("/docs/report_2.docx", "/docs")).toBeNull();
+    expect(rerunFolder("/out/report.docx", "/out/")).toBeNull();
+    expect(rerunFolder("C:\\out\\report.docx", "C:\\out")).toBeNull();
+    // Written to a folder the user had chosen: kept, with "Use the default" offered.
+    expect(rerunFolder("/elsewhere/report.docx", "/docs")).toBe("/elsewhere");
   });
 });
 
@@ -175,6 +187,24 @@ describe("variant switch", () => {
 
     values = switchValues(french, values);
     expect(formValues(french, values)).toEqual({ titre: "Typed", auteur: "Lulu" });
+  });
+
+  it("reloads when the profile in use is saved meanwhile, not when the list is only read again", () => {
+    const variant = (required: boolean) => ({ fields: { titre: { required } } }) as unknown as Variant;
+    const corp = (change: Partial<ProfileFamily> = {}): ProfileFamily => ({
+      id: "corp",
+      name: "Corp",
+      default_lang: "fr",
+      modified: "2026-11-18T10:00:00Z",
+      variants: { fr: variant(false), en: variant(false) },
+      ...change,
+    });
+    const shown = profileStamp(corp(), "fr");
+    expect(profileStamp(corp(), "fr")).toBe(shown);
+    expect(profileStamp(corp({ modified: "2026-11-18T10:05:00Z" }), "fr")).not.toBe(shown);
+    expect(profileStamp(corp({ variants: { fr: variant(true), en: variant(false) } }), "fr")).not.toBe(shown);
+    expect(profileStamp(corp({ output_name: "{title}" }), "fr")).not.toBe(shown);
+    expect(profileStamp(undefined, "fr")).toBe("");
   });
 
   it("counts the fields filled, a profile default included", () => {

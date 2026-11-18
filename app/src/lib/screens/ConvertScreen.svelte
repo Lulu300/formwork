@@ -34,6 +34,8 @@
     outputTarget,
     outputsFrom,
     pdfFailure,
+    profileStamp,
+    rerunFolder,
     resultFiles,
     switchValues,
     toggleOutput,
@@ -77,6 +79,8 @@
   const input = $derived(session?.file.path ?? null);
   const format = $derived(input ? inputFormat(input) : null);
   const family = $derived(session ? findProfile(session.profile.id) : undefined);
+  /** Changes when the profile variant in use is saved, e.g. in the Profiles tab meanwhile. */
+  const stamp = $derived(profileStamp(family, session?.profile.lang ?? ""));
 
   let form = $state<api.Form | null>(null);
   let values = $state<Record<string, string>>({});
@@ -86,6 +90,8 @@
   let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
   let planned = $state<string[]>([]);
+  /** Goes up after each conversion: the files on disk changed, so the names may too. */
+  let written = $state(0);
   /** A conversion runs: the file cannot change until it ends. */
   let busy = $state(false);
   /** The running conversion exports a PDF. */
@@ -160,9 +166,11 @@
       : null,
   );
 
-  // A new file starts afresh; a new profile or variant reloads the form and keeps the values.
+  // A new file starts afresh; a new profile or variant, or the profile saved meanwhile,
+  // reloads the form and keeps the values.
   $effect(() => {
     const current = work.session;
+    void stamp;
     if (!current) return;
     untrack(() => {
       if (current.id !== shownSession) {
@@ -171,13 +179,17 @@
         form = null;
         writeBack = true;
         outputs = outputsFrom(current.rerun?.formats ?? settings.default_formats);
-        chosenFolder = current.rerun ? folderOf(current.rerun.output) : null;
+        // "Convert again" keeps the folder of its last output, chosen only when it is not
+        // where the outputs go anyway.
+        chosenFolder = current.rerun
+          ? rerunFolder(current.rerun.output, baseFolder ?? folderOf(current.file.path))
+          : null;
         outcome = null;
         failureShown = false;
       }
-      void loadForm(current.file.path, current.profile.id, current.profile.lang).then(() => {
+      void loadForm(current.file.path, current.profile.id, current.profile.lang).then((loaded) => {
         // "Convert again" from the home page converts at once, unless a field is missing.
-        if (current.rerun && current.id === shownSession && current.id !== rerunDone) {
+        if (loaded && current.rerun && current.id === shownSession && current.id !== rerunDone) {
           rerunDone = current.id;
           if (missing.length === 0 && !loadError) void convert();
         }
@@ -185,10 +197,13 @@
     });
   });
 
-  // The exact files the conversion will write, from the same rules as the conversion;
-  // unknown while the input cannot be read. A stale answer is ignored.
+  // The exact files the conversion will write, from the same rules as the conversion, read
+  // again after each conversion and when the profile is saved; unknown while the input
+  // cannot be read. A stale answer is ignored.
   $effect(() => {
     const current = request;
+    void stamp;
+    void written;
     if (!current) {
       planned = [];
       return;
@@ -223,21 +238,24 @@
     return t("error.prefix", { message: api.commandError(failure).message });
   }
 
-  async function loadForm(path: string, id: string, lang: string) {
+  /** Loads the form of a Markdown input; `false` when a newer load replaced this one. */
+  async function loadForm(path: string, id: string, lang: string): Promise<boolean> {
     loadError = null;
     if (inputFormat(path) !== "md") {
       form = null;
-      return;
+      return true;
     }
     const fresh = loads.start();
     try {
       const loaded = await api.form(path, id, lang);
-      if (!fresh()) return;
+      if (!fresh()) return false;
       form = loaded;
       values = switchValues(loaded.fields, values);
     } catch (e) {
-      if (fresh()) loadError = describe(e);
+      if (!fresh()) return false;
+      loadError = describe(e);
     }
+    return true;
   }
 
   async function pickFile() {
@@ -275,6 +293,7 @@
       outcome = { status: "failed", message: describe(e) };
     } finally {
       busy = false;
+      written += 1;
     }
   }
 
@@ -379,6 +398,7 @@
       }
     } finally {
       retrying = false;
+      written += 1;
     }
   }
 
