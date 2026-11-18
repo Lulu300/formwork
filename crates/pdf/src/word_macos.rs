@@ -160,8 +160,8 @@ try {{
     )
 }
 
-/// The script run after a timeout: clean up only. It fails when a step failed, so that
-/// Formwork then stops a Word it started.
+/// The script run after every failed or stopped export: clean up only. It fails when a
+/// step failed, so that after a timeout Formwork then stops a Word it started.
 fn clean_up_script(folder: &Path, quit: bool) -> String {
     format!(
         "{}if (!cleanUp()) throw new Error(\"Word could not be cleaned up\");\n",
