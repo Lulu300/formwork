@@ -14,7 +14,7 @@ For 3.0.0: `Formwork-3.0.0-macos-universal.pkg`, `Formwork-3.0.0-windows-x64-set
 - Set `version` in `[workspace.package]` of `Cargo.toml`. Every crate and the app take it from there: `tauri.conf.json` and `app/package.json` have no version.
 - Run `cargo update --workspace` to write the new version to `Cargo.lock`. It changes only the versions of the workspace crates.
 - Keep the new `CHANGELOG.md` entry as `## [<version>] - unreleased`: the date goes in at the tag (step 6).
-- Update the file names in the README Install section, in the first lines of the GUIDE and at the top of this file, and the version in the GUIDE's first line.
+- Update the file names in the README Install section, in the first lines of the GUIDE and at the top of this file, and the version in the GUIDE's opening sentence ("Reference for Formwork <major>.<minor>.").
 - If `rust-version` in `Cargo.toml` changed since the last release, update the `msrv` job of `.forgejo/workflows/ci.yml` and the README "From source" line (Rust 1.92 for 3.0.0).
 - If `profiles/default/` changed since the last release, run `scripts/default-previews.sh` (Word on the Mac, else LibreOffice) and commit the new `profiles/default/previews/`. `cargo test` fails while the shipped previews do not match the built-in profile.
 - Commit: `release: <version>`.
@@ -43,7 +43,7 @@ Locally on the Mac, also run:
 
 ## 3. Check the output in Word
 
-SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template, and a document with `lang: fr` through a French variant, so that the typography rules show (`tests/fixtures/typ/`). Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields, images, and the no-break spaces and quotes of the French text. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and, once a Windows machine with Word is available, on Windows: the PDF through Word on Windows was not verified for 2.0.0.
+SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template, and a document with `lang: fr` through a French variant, so that the typography rules show (`tests/fixtures/typ/`). Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields, images, and the no-break spaces and quotes of the French text. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and, once a Windows machine with Word is available, on Windows: the PDF through Word on Windows was not verified for 2.0.0, and is still not verified for 3.0.0.
 
 ## 4. Build the package
 

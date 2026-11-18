@@ -63,6 +63,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - File states on the home page refresh when the window gets the focus or a folder is clicked, not when you switch tabs.
 - After "Convert again" from the recent files, the output card may list the earlier names instead of the `_2` ones it writes.
 - Settings › Conversion has no button to go back to the built-in default profile; choose `default` in the picker.
+- Two French texts of the app read wrong: one banner does not elide "de" before a vowel, and the last line of the cancel summary ends with ";".
+- The app's idle memory is about 105–112 MB, above the 100 MB target (2.0.0: 91 MB); a later version will reduce it.
 - Formwork has no PDF engine of its own: it needs Word or LibreOffice.
 - Colors, fonts and layout edited in Word are dropped on the way back, with a warning. A block changed in Word comes back as canonical Markdown, whole. The version table is not read back from Word.
 

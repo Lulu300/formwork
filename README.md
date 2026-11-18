@@ -81,7 +81,7 @@ Some **bold** text, a list and a table.
 ```sh
 formwork convert report.md        # writes report.docx next to it
 formwork convert report.docx -o back.md
-formwork convert report.md --to docx,pdf   # a PDF too, with Word or LibreOffice
+formwork convert report.md --to docx,pdf --on-existing replace   # a PDF too, with Word or LibreOffice
 ```
 
 Warnings are printed as `ID: message` and make the exit code `2`. An existing output file stops the conversion: add `--on-existing replace` (or `--force`) to replace it, or `--on-existing keep-both` to write `report_2.docx` next to it.

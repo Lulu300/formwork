@@ -703,5 +703,7 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
   - a failed PDF is forgotten after a restart: the recent file shows as up to date and "Retry the PDF" is gone; convert again to get the PDF;
   - file states on the home page refresh when the window gets the focus or a folder is clicked, not when you switch tabs;
   - after "Convert again" from the recent files, the output card may list the earlier names instead of the `_2` ones it writes;
-  - Settings › Conversion has no button to go back to the built-in default profile: pick `default` in the profile picker.
+  - Settings › Conversion has no button to go back to the built-in default profile: pick `default` in the profile picker;
+  - two French texts read wrong: one banner does not elide "de" before a vowel, and the last line of the cancel summary ends with ";";
+  - the app's idle memory is about 105–112 MB, above the 100 MB target (2.0.0: 91 MB); a later version will reduce it.
 - **The installers are unsigned** (macOS, Windows and Linux). See the [README](../README.md#install) for the first opening on each system.
