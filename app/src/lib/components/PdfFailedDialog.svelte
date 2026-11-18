@@ -3,6 +3,7 @@
      "Retry the PDF". -->
 <script lang="ts">
   import type { PdfError } from "$lib/api";
+  import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
   import { fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -49,10 +50,7 @@
     </span>
   </div>
   {#if failure.detail !== failure.message}
-    <details>
-      <summary>{t("preview.details")}</summary>
-      <pre>{failure.detail}</pre>
-    </details>
+    <TechnicalDetail detail={failure.detail} />
   {/if}
   {#snippet footer()}
     <button type="button" class="link" onclick={copy}>
@@ -101,28 +99,6 @@
     color: var(--muted);
     font-size: 11.5px;
     overflow-wrap: anywhere;
-  }
-
-  details {
-    padding: 7px 12px;
-    border-radius: var(--radius);
-    box-shadow: inset 0 0 0 1px var(--rule);
-    font-size: 12.5px;
-  }
-
-  summary {
-    cursor: pointer;
-  }
-
-  pre {
-    max-height: 10rem;
-    margin: 8px 0 2px;
-    overflow: auto;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    user-select: text;
   }
 
   .link {
