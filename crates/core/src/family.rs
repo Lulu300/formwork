@@ -43,6 +43,17 @@ const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const DEFAULT_PROFILE: &[u8] = include_bytes!("../../../profiles/default/profile.yaml");
 /// Template of the built-in profile.
 const DEFAULT_TEMPLATE: &[u8] = include_bytes!("../../../profiles/default/template.docx");
+/// Variant of the built-in profile that ships with previews.
+const DEFAULT_PREVIEWS_LANG: &str = "en";
+/// Preview record of the built-in profile, rendered by `scripts/default-previews.sh`.
+const DEFAULT_PREVIEW_RECORD: &[u8] =
+    include_bytes!("../../../profiles/default/previews/en/previews.yaml");
+/// Preview images of the built-in profile, one per page of its record.
+const DEFAULT_PREVIEW_IMAGES: &[&[u8]] = &[
+    include_bytes!("../../../profiles/default/previews/en/1.png"),
+    include_bytes!("../../../profiles/default/previews/en/2.png"),
+    include_bytes!("../../../profiles/default/previews/en/3.png"),
+];
 
 /// A profile family, as stored in `profile.yaml` (format 2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +140,10 @@ pub struct PreviewRecord {
     pub engine: String,
     /// When the images were made, local time `YYYY-MM-DDTHH:MM:SS`.
     pub date: String,
+    /// Hash of the profile the images were rendered from ([`FamilyPackage::hash`]), so
+    /// stale images can be told apart. Absent in records written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
 }
 
 impl Previews {
@@ -576,10 +591,30 @@ fn yaml_of(family: &ProfileFamily) -> Result<String, Error> {
     Ok(format!("format_version: {FORMAT_VERSION}\n{body}"))
 }
 
-/// The profile built into Formwork: a blank template with a content control per field.
+/// The profile built into Formwork: a blank template with a content control per field,
+/// with the previews rendered when it last changed, so it shows its pages at once.
+/// Previews that cannot be read are left out with a PRF-05 warning.
 pub fn built_in_default() -> Result<FamilyPackage, Error> {
-    FamilyPackage::from_yaml(DEFAULT_PROFILE, |_| Ok(DEFAULT_TEMPLATE.to_vec()))
-        .map_err(|e| Error::Profile(format!("built-in profile: {e}")))
+    let mut package = FamilyPackage::from_yaml(DEFAULT_PROFILE, |_| Ok(DEFAULT_TEMPLATE.to_vec()))
+        .map_err(|e| Error::Profile(format!("built-in profile: {e}")))?;
+    let previews = Previews::read(DEFAULT_PREVIEW_RECORD, |n| {
+        Ok(DEFAULT_PREVIEW_IMAGES
+            .get(n - 1)
+            .map(|image| image.to_vec()))
+    });
+    match previews {
+        Ok(previews) => {
+            package
+                .previews
+                .insert(DEFAULT_PREVIEWS_LANG.to_owned(), previews);
+        }
+        Err(reason) => package.warnings.push(Warning::new(message::prf_05_previews(
+            &package.family.id,
+            DEFAULT_PREVIEWS_LANG,
+            reason,
+        ))),
+    }
+    Ok(package)
 }
 
 /// The default proofing language of a template, reduced to its primary subtag (`fr-FR` →

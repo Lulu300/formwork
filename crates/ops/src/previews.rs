@@ -45,11 +45,13 @@ pub struct Preview {
 /// pages become PNG images [`PREVIEW_WIDTH`] pixels wide. The work files are removed.
 ///
 /// The images go into the profile package; its hash and its `modified` date do not
-/// change, since the profile itself did not. The built-in
+/// change, since the profile itself did not; the record names that hash. The built-in
 /// `default`, when no profile replaces it, stays uninstalled: its images go to the cache,
-/// under the hash of the built-in profile. A failure changes nothing: the earlier images,
-/// if any, stay, and the error is the engine's. A retry is a new call. Previews of the
-/// package that cannot be read are left out at the save, each with a PRF-05 warning.
+/// under the hash of the built-in profile, and show in place of the shipped ones
+/// (`scripts/default-previews.sh` copies them into the repository). A failure changes
+/// nothing: the earlier images, if any, stay, and the error is the engine's. A retry is a
+/// new call. Previews of the package that cannot be read are left out at the save, each
+/// with a PRF-05 warning.
 pub fn render_preview(
     store: &ProfileStore,
     home: &Path,
@@ -82,6 +84,7 @@ pub fn render_preview(
             pages: pages.pages,
             engine: exported.value.id().to_owned(),
             date: local_time(),
+            hash: Some(package.hash()?),
         },
         images: pages.images,
     };
@@ -126,7 +129,8 @@ pub fn render_preview(
 /// The files live in `cache/previews/<id>/<lang>/<key>/` in the Formwork folder `home`.
 /// The key comes from the profile hash and the images, so new images get new paths; for
 /// the uninstalled built-in `default`, it is the hash of the built-in profile, and the
-/// folder is where its images are kept. Each call removes what is stale there: the other
+/// folder is where a render of it is kept. Without one, the built-in shows the previews
+/// shipped with it, with no render. Each call removes what is stale there: the other
 /// images of the variant, the variants the profile no longer has, and the profiles no
 /// longer installed.
 pub fn preview_files(
@@ -390,9 +394,11 @@ impl Words {
     }
 }
 
-/// The stored previews of variant `lang` of `package`: in the package, or in the cache
-/// for the uninstalled built-in `default`. Previews of the cache that cannot be read give
-/// a PRF-05 warning; those of the package already have theirs in `package.warnings`.
+/// The stored previews of variant `lang` of `package`: in the package. For the
+/// uninstalled built-in `default`, a render kept in the cache comes first, else the
+/// previews shipped with it. Previews of the cache that cannot be read give a PRF-05
+/// warning, and the shipped ones show; those of the package already have theirs in
+/// `package.warnings`.
 fn stored_previews(
     store: &ProfileStore,
     home: &Path,
@@ -410,7 +416,7 @@ fn stored_previews(
     let folder = built_in_folder(home, package, lang)?;
     let Some(record) = read_if_present(&folder.join(PREVIEW_RECORD))? else {
         return Ok(Output {
-            value: None,
+            value: package.previews.get(lang).cloned(),
             warnings,
         });
     };
@@ -418,7 +424,7 @@ fn stored_previews(
         Ok(previews) => Some(previews),
         Err(reason) => {
             warnings.push(Warning::new(message::prf_05_previews(id, lang, reason)));
-            None
+            package.previews.get(lang).cloned()
         }
     };
     Ok(Output { value, warnings })

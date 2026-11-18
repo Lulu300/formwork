@@ -25,6 +25,7 @@ fn previews(pages: usize, tag: &str) -> Previews {
             pages,
             engine: "word".into(),
             date: "2026-11-16T10:00:00".into(),
+            hash: None,
         },
         images: (1..=pages.min(4))
             .map(|n| [PNG, format!("{tag} {n}").as_bytes()].concat())
@@ -144,17 +145,53 @@ fn the_built_in_default_keeps_its_previews_in_the_cache_and_stays_uninstalled() 
         .value;
     assert_eq!(copied.len(), preview.files.len());
 
-    // An installed default is a profile like any other: it has no previews yet.
+    // An installed default is a profile like any other: it shows its own previews, the
+    // shipped ones it was installed with, not the render of the cache.
     let mut installed = store.load(DEFAULT_PROFILE_ID).unwrap();
     installed.family.name = "Ours".into();
     store.save(&installed).unwrap();
-    let none = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
-    assert_eq!(none.value, None);
+    let shown = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None)
+        .unwrap()
+        .value
+        .unwrap();
+    assert_eq!(shown.record, shipped().record);
     assert!(!folder.exists());
 }
 
+/// The previews shipped with the built-in `default`.
+fn shipped() -> Previews {
+    formwork_core::family::built_in_default().unwrap().previews["en"].clone()
+}
+
 #[test]
-fn prf_05_broken_built_in_previews_count_as_none_with_a_warning() {
+fn the_uninstalled_built_in_default_shows_its_shipped_previews_without_a_render() {
+    let home = Home::new();
+    let store = home.store();
+    remove_profile(&store, DEFAULT_PROFILE_ID).unwrap();
+    let hash = store.load(DEFAULT_PROFILE_ID).unwrap().hash().unwrap();
+
+    let shown = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
+    assert!(shown.warnings.is_empty(), "{:?}", shown.warnings);
+    let preview = shown.value.unwrap();
+    let shipped = shipped();
+    assert_eq!(preview.record, shipped.record);
+    assert_eq!(preview.record.hash.as_deref(), Some(hash.as_str()));
+    let images: Vec<Vec<u8>> = preview.files.iter().map(|f| fs::read(f).unwrap()).collect();
+    assert_eq!(images, shipped.images);
+    // Nothing was rendered: the cache holds the images only, no record of a render.
+    let folder = home.root().join("cache/previews/default/en").join(&hash);
+    assert!(!folder.join("previews.yaml").exists());
+    assert!(!store.is_installed(DEFAULT_PROFILE_ID).unwrap());
+
+    let out = home.work().join("out");
+    let copied = export_previews(&store, home.root(), DEFAULT_PROFILE_ID, None, &out, false)
+        .unwrap()
+        .value;
+    assert_eq!(copied.len(), shipped.images.len());
+}
+
+#[test]
+fn prf_05_broken_built_in_previews_give_a_warning_and_the_shipped_ones_show() {
     let home = Home::new();
     let store = home.store();
     remove_profile(&store, DEFAULT_PROFILE_ID).unwrap();
@@ -169,9 +206,10 @@ fn prf_05_broken_built_in_previews_count_as_none_with_a_warning() {
     fs::write(folder.join("1.png"), "not a png").unwrap();
 
     let shown = preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
-    assert_eq!(shown.value, None);
     let ids: Vec<&str> = shown.warnings.iter().map(|w| w.id).collect();
     assert_eq!(ids, ["PRF-05"]);
+    // The shipped previews show instead.
+    assert_eq!(shown.value.unwrap().record, shipped().record);
 }
 
 #[test]
