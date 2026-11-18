@@ -11,7 +11,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 folder=${1:?usage: scripts/convert-fixtures.sh <folder>}
 mkdir -p "$folder"
-FORMWORK_HOME=$(mktemp -d)
+FORMWORK_HOME=$(mktemp -d -t formwork-XXXX)
 export FORMWORK_HOME
 trap 'rm -rf "$FORMWORK_HOME"' EXIT
 

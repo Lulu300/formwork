@@ -20,7 +20,7 @@ if [[ ! -d $samples ]]; then
     exit 1
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
 export FORMWORK_HOME="$work/home"
 
