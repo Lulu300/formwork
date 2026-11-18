@@ -118,7 +118,7 @@
   "language.detected": "Detected in the template: {language}.",
   "language.notDetected": "The template does not state a language: choose it.",
   "language.add": "Add the language",
-  "language.remove": "Remove {language}",
+  "language.remove": "Remove the {language} variant",
   "language.removeTitle": "Remove the {language} variant?",
   "language.removeText": "The template {file}, its fields and its typography are removed from the profile. Documents in {language} will use the default variant ({fallback}).",
   "language.removeConfirm": "Remove the variant",

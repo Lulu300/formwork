@@ -302,7 +302,7 @@
               <IconButton
                 icon="close"
                 size="small"
-                label={t("language.remove", { language: languageName(lang) })}
+                label={t("language.remove", { language: languageInText(lang) })}
                 disabled={editor.languages.length === 1}
                 onclick={() => removeLanguage(lang)}
               />

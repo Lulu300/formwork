@@ -118,7 +118,7 @@
   "language.detected": "Détectée dans le modèle : {language}.",
   "language.notDetected": "Le modèle n’indique pas de langue : choisissez-la.",
   "language.add": "Ajouter la langue",
-  "language.remove": "Retirer {language}",
+  "language.remove": "Retirer la variante en {language}",
   "language.removeTitle": "Retirer la variante en {language} ?",
   "language.removeText": "Le modèle {file}, ses champs et sa typographie sont retirés du profil. Les documents en {language} utiliseront la variante par défaut ({fallback}).",
   "language.removeConfirm": "Retirer la variante",
