@@ -605,6 +605,8 @@ export interface Conversion {
   output: string;
   pdf: string | null;
   review: string | null;
+  /** The catalog key of the error of a PDF asked for that failed (D18), until a PDF is made. */
+  pdf_error?: string;
   status: FileStatus;
   /** The files written that still exist. */
   existing: string[];

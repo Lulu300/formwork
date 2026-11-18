@@ -1,12 +1,12 @@
 <!-- The detail of a file chosen in a pinned folder (01-02, 01-06): the cover of its
      profile (a static picture, D11) next to the document's own title, author and date, the
-     profile and its language, the last conversion, the files to open (Markdown, Word, PDF)
-     and "Convert again". -->
+     profile and its language, the last conversion (with a PDF that failed), the files to
+     open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again". -->
 <script lang="ts">
   import * as api from "$lib/api";
-  import { reconvertFile } from "$lib/convert";
+  import { retryPdf } from "$lib/history.svelte";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { defaultProfileId, openFromHome } from "$lib/pinned.svelte";
+  import { defaultProfileId, openFromHome, reconvertFromHome } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { languageName } from "$lib/profiles";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
@@ -14,7 +14,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, profileName } from "./home";
+  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, pdfRetry, profileName } from "./home";
 
   interface Props {
     item: api.FolderItem;
@@ -56,12 +56,16 @@
     return wanted.find((code) => code && variants.includes(code)) ?? family?.default_lang ?? "";
   });
   const targets = $derived(openTargets(item.path, conversion));
+  const failed = $derived(pdfRetry(conversion));
+  let retrying = $state(false);
 
   function lastConversion(): string {
     if (!conversion) return t("home.never");
     const when = dayAndTime(conversion.time, document.documentElement.lang || "en");
-    const converted = t("home.convertedOn", when);
-    return conversion.status === "modified" ? `${converted} · ${t("home.modifiedSince")}` : converted;
+    const parts = [t("home.convertedOn", when)];
+    if (conversion.status === "modified") parts.push(t("home.modifiedSince"));
+    if (conversion.pdf_error) parts.push(t("work.pdfNotWritten"));
+    return parts.join(" · ");
   }
 
   async function open(path: string) {
@@ -73,8 +77,18 @@
   }
 
   async function again() {
-    if (conversion) reconvertFile(conversion);
+    if (conversion) reconvertFromHome(conversion);
     else await openFromHome(item.path);
+  }
+
+  async function retry() {
+    if (!failed) return;
+    retrying = true;
+    try {
+      await retryPdf(failed);
+    } finally {
+      retrying = false;
+    }
   }
 </script>
 
@@ -117,6 +131,9 @@
         {FORMAT_NAMES[target.format]}
       </Button>
     {/each}
+    {#if failed}
+      <Button size="small" disabled={retrying} onclick={retry}>{t("work.retryPdf")}</Button>
+    {/if}
     <Button size="small" variant="outline" onclick={again}>
       <Icon name="refresh" size={14} />
       {t("home.reconvert")}

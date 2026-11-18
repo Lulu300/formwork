@@ -1,6 +1,6 @@
 // What the home page shows: the place chosen in the folder column, whether the column is
-// shown (the simplified view hides it), and whether the home page is on screen, which the
-// column button of the top bar needs.
+// shown (the simplified view hides it), whether the home page is on screen, which the
+// column button of the top bar needs, and when its lists must be read again.
 
 import { appSettings } from "$lib/settings.svelte";
 
@@ -14,7 +14,9 @@ export const homeView = $state<{
   column: boolean | null;
   /** The pinned folders section of the column is open. */
   pinnedOpen: boolean;
-}>({ shown: false, place: null, column: null, pinnedOpen: true });
+  /** Goes up each time the lists must be read again, e.g. when the window gets the focus. */
+  reads: number;
+}>({ shown: false, place: null, column: null, pinnedOpen: true, reads: 0 });
 
 /** Whether the folder column shows: as toggled, else as the start view setting says. */
 export function columnShown(): boolean {
@@ -24,4 +26,12 @@ export function columnShown(): boolean {
 /** Shows or hides the folder column (the simplified view). */
 export function toggleColumn(): void {
   homeView.column = !columnShown();
+}
+
+/**
+ * Asks the home page to read its lists again (recent files, pinned folders, the open
+ * tree): at once when it is on screen, else when the Convert tab shows it again.
+ */
+export function readAgain(): void {
+  homeView.reads += 1;
 }

@@ -420,6 +420,7 @@ mod tests {
             output: input.with_extension("docx"),
             pdf: None,
             review: None,
+            pdf_error: None,
             state: FileState::of(input).expect("input"),
         }
     }

@@ -1,8 +1,16 @@
 // The conversion history of the app (D20), shared by the home page, the pinned folders
 // and the profile picker: the recent files with their status and the "most used"
-// profiles. Converting again goes through the work screen (`reconvertFile`).
+// profiles. Converting again goes through the work screen (`reconvertFile`); a failed PDF
+// is retried from here (`retryPdf`).
 
 import * as api from "./api";
+import { ENGINE_NAMES, type ExistingAnswer, fileName } from "./convert";
+import { t } from "./i18n/current.svelte";
+import { type PdfRetry, retryPdfWith } from "./screens/home/home";
+import { readAgain } from "./screens/home/view.svelte";
+import { showFailure } from "./screens/settings/save.svelte";
+import { appSettings, changeSettings } from "./settings.svelte";
+import { showToast } from "./ui/toasts.svelte";
 import { pickerHooks } from "./work.svelte";
 
 /** The most recent files a list may show (Settings › Home). */
@@ -39,6 +47,55 @@ export async function forgetFile(input: string): Promise<void> {
 export async function relocateFile(from: string, to: string): Promise<void> {
   await api.relocateFile(from, to);
   await reloadHistory();
+}
+
+/** The existing-file window of "Retry the PDF" while it asks (D17); the home page shows it. */
+export const retryQuestion = $state<{
+  current: {
+    existing: { pdf?: api.ExistingOutput };
+    kept: { pdf?: string };
+    resolve: (answer: ExistingAnswer | null) => void;
+  } | null;
+}>({ current: null });
+
+/**
+ * "Retry the PDF" of a conversion whose PDF failed (D18), from the home page, after a
+ * restart too: the same `export_pdf` as the work screen, with the settings' engine and
+ * existing-file rule; with "Ask", an existing PDF is asked about in the same window first.
+ * The history records the PDF, or its new failure; a message says which, and the home page
+ * reads its lists again.
+ */
+export async function retryPdf(retry: PdfRetry): Promise<void> {
+  const { pdf_engine, on_existing } = appSettings.settings;
+  const settingsEngine = pdf_engine ?? undefined;
+  const request: api.ConvertRequest = { input: retry.docx, to: ["pdf"], pdf_engine: settingsEngine, output_dir: retry.outputDir };
+  try {
+    const exported = await retryPdfWith(on_existing, {
+      existing: () => api.existingOutputs(request),
+      keptName: async () => {
+        const names = await api.outputPaths({ ...request, on_existing: "keep_both" }).catch(() => []);
+        return names.length > 0 ? fileName(names[names.length - 1]) : undefined;
+      },
+      ask: (existing, kept) =>
+        new Promise((resolve) => {
+          retryQuestion.current = { existing, kept, resolve };
+        }),
+      remember: (choice) => changeSettings({ on_existing: choice }),
+      exportPdf: (onExisting) => api.exportPdf(retry.docx, settingsEngine, onExisting, retry.outputDir),
+    });
+    if (!exported) return;
+    const { pdf, output, pdf_engine: engine } = exported.value;
+    const file = pdf ?? output;
+    showToast({
+      message: engine ? t("work.pdfWith", { engine: ENGINE_NAMES[engine] }) : fileName(file),
+      detail: engine ? fileName(file) : undefined,
+      actions: [{ label: t("convert.open"), run: () => void api.openPath(file).catch(showFailure) }],
+    });
+  } catch (failure) {
+    showToast({ tone: "error", message: t("work.pdfNotWritten"), detail: api.commandError(failure).message });
+  } finally {
+    readAgain();
+  }
 }
 
 /** Empties the history; the files stay on disk. */

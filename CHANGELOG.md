@@ -9,6 +9,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The built-in template sets the header row of tables apart (bold, shaded, ruled); `profile save --mapping` and MCP `save_profile` accept a small change such as `typography:` alone; CRLF Markdown gives code blocks without CR and comes back in CRLF; dates shown as `MM/yy` read back from Word; `inspect` no longer takes a placeholder such as `[Nom du vérificateur]` for a date.
 - App: the default profile row of Settings › Conversion shows the profile's languages and "Back to the built-in profile"; an export asks only the save dialog's question before replacing a file; French texts elide "de" before a vowel ("les profils d’Acme") and the unsaved-changes list ends with a full stop.
 - PDF engine failures read fully in the app's language, with what the engine or the system reported shown apart as a technical detail; a Word that Formwork started is quit after a failed export too; a pitfall note (PDF-07) on the PDF links without destination that Word for Mac writes.
+- App: a PDF that failed stays in the history ("Word up to date · PDF not created") with "Retry the PDF" after a restart; file statuses are read again on a tab switch; "Convert again" lists the names it will really write and no longer offers "Use the default"; an opened subfolder's chevron points down; the work screen reloads its fields when its profile is saved meanwhile.
 
 ## [3.0.0] - 2026-11-18
 

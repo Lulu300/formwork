@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type * as api from "$lib/api";
 import {
@@ -7,7 +7,11 @@ import {
   folderProfile,
   openOptions,
   formatList,
+  oneAtATime,
+  type PdfRetrySteps,
   openTargets,
+  pdfRetry,
+  retryPdfWith,
   pinChoices,
   pinnedFrom,
   shortWhen,
@@ -18,7 +22,7 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
-import { folderOutputDir } from "$lib/convert";
+import { type ExistingAnswer, folderOutputDir } from "$lib/convert";
 import { mostUsed } from "$lib/history.svelte";
 
 function conversion(input: string, change: Partial<api.Conversion> = {}): api.Conversion {
@@ -82,6 +86,80 @@ describe("status", () => {
     expect(writtenFormats(conversion("/a.md", { formats: ["docx"], pdf: "/a.pdf" }))).toEqual(["docx", "pdf"]);
     // A PDF alone.
     expect(writtenFormats(conversion("/a.md", { output: "/a.pdf", pdf: "/a.pdf" }))).toEqual(["pdf"]);
+  });
+
+  it("never shows a PDF that failed as up to date, and offers to retry it while its DOCX exists", () => {
+    // As read from the history after a restart: the PDF was asked for and failed.
+    const failed = conversion("/w/a.md", {
+      formats: ["docx", "pdf"],
+      pdf_error: "pdf.failed",
+      existing: ["/w/a.docx"],
+    });
+    expect(statusText(failed, "fr")).toEqual({ key: "home.upToDatePdfFailed", params: { formats: "Word" } });
+    expect(statusTone(failed)).toBe("changed");
+    expect(pdfRetry(failed)).toEqual({ docx: "/w/a.docx" });
+    // The DOCX is gone: nothing to export the PDF from.
+    expect(pdfRetry({ ...failed, existing: [] })).toBeNull();
+    // A Word input is its own DOCX; its PDF goes where its outputs went.
+    const word = conversion("/w/b.docx", { output: "/out/b.md", formats: ["md", "pdf"], pdf_error: "pdf.failed" });
+    expect(pdfRetry(word)).toEqual({ docx: "/w/b.docx", outputDir: "/out" });
+    expect(pdfRetry({ ...word, status: "missing" })).toBeNull();
+    // No failure, nothing to retry.
+    expect(pdfRetry(conversion("/w/c.md", { existing: ["/w/c.docx"] }))).toBeNull();
+    expect(pdfRetry(null)).toBeNull();
+  });
+
+  describe("retrying the PDF over an existing one", () => {
+    const stale: api.ExistingOutput = { path: "/w/a.pdf", modified: 1 };
+    /** The steps of a retry, recording what they were asked. */
+    function steps(existing: api.ExistingOutput[], answer: ExistingAnswer | null) {
+      const done = { asked: [] as unknown[], remembered: [] as string[], exported: [] as string[] };
+      const result = { value: { output: "/w/a.pdf", pdf: "/w/a.pdf" }, warnings: [] } as unknown as api.Output<api.Converted>;
+      const retry: PdfRetrySteps = {
+        existing: async () => existing,
+        keptName: async () => "a_2.pdf",
+        ask: async (shown, kept) => {
+          done.asked.push({ shown, kept });
+          return answer;
+        },
+        remember: async (choice) => void done.remembered.push(choice),
+        exportPdf: async (onExisting) => {
+          done.exported.push(onExisting);
+          return result;
+        },
+      };
+      return { retry, done };
+    }
+
+    it('asks with "Ask" before writing over a PDF, as the work screen does', async () => {
+      const { retry, done } = steps([stale], { pdf: "keep_both" });
+      expect(await retryPdfWith("fail", retry)).not.toBeNull();
+      expect(done.asked).toEqual([{ shown: { pdf: stale }, kept: { pdf: "a_2.pdf" } }]);
+      expect(done.exported).toEqual(["keep_both"]);
+      expect(done.remembered).toEqual([]);
+    });
+
+    it('saves "Don\'t ask again" and replaces when asked to', async () => {
+      const { retry, done } = steps([stale], { pdf: "replace", remember: "replace" });
+      await retryPdfWith("fail", retry);
+      expect(done.remembered).toEqual(["replace"]);
+      expect(done.exported).toEqual(["replace"]);
+    });
+
+    it("writes nothing when the window is cancelled", async () => {
+      const { retry, done } = steps([stale], null);
+      expect(await retryPdfWith("fail", retry)).toBeNull();
+      expect(done.exported).toEqual([]);
+    });
+
+    it("asks nothing when no PDF is in the way, or when the rule decides", async () => {
+      const free = steps([], null);
+      await retryPdfWith("fail", free.retry);
+      expect(free.done).toMatchObject({ asked: [], exported: ["fail"] });
+      const ruled = steps([stale], null);
+      await retryPdfWith("keep_both", ruled.retry);
+      expect(ruled.done).toMatchObject({ asked: [], exported: ["keep_both"] });
+    });
   });
 
   it("says when a file changed, went away or was never converted", () => {
@@ -277,6 +355,60 @@ describe("folder tree", () => {
     await tree.refresh();
     expect([...tree.expanded]).toEqual(["/root/a"]);
     expect(tree.rows.map((row) => row.item.path)).toEqual(["/root/a", "/root/a/y.md", "/root/a/new.md"]);
+  });
+
+  it("marks an opened subfolder as expanded, for its chevron, and a closed one as not", async () => {
+    const { tree } = treeOver({ "/root": [folder("/root/a")], "/root/a": [file("/root/a/y.md")] });
+    await tree.refresh();
+    expect(tree.expanded.has("/root/a")).toBe(false);
+    await tree.toggle("/root/a");
+    expect(tree.expanded.has("/root/a")).toBe(true);
+    await tree.refresh();
+    expect(tree.expanded.has("/root/a")).toBe(true);
+    await tree.toggle("/root/a");
+    expect(tree.expanded.has("/root/a")).toBe(false);
+  });
+
+  it("reads one folder at a time when asked again meanwhile (focus and tab switch)", async () => {
+    let release = () => {};
+    const reads: string[] = [];
+    const tree = new FolderTree("/root", (dir) => {
+      reads.push(dir);
+      return new Promise((resolve) => {
+        release = () => resolve({ access: "available", items: [] });
+      });
+    });
+    const first = tree.refresh();
+    const second = tree.refresh();
+    const third = tree.refresh();
+    expect(reads).toEqual(["/root"]);
+    release();
+    await first;
+    // One more reading after the running one, for what changed meanwhile; not one per call.
+    await vi.waitFor(() => expect(reads).toEqual(["/root", "/root"]));
+    release();
+    await Promise.all([second, third]);
+    expect(reads).toEqual(["/root", "/root"]);
+  });
+
+  it("hands the failure of the reading a call waits for to that call, the one after too", async () => {
+    // The first reading succeeds, the one after it fails.
+    const settles: Array<() => void> = [];
+    let reads = 0;
+    const read = oneAtATime(() => {
+      reads += 1;
+      const fails = reads > 1;
+      return new Promise<void>((resolve, reject) => {
+        settles.push(() => (fails ? reject(new Error("gone")) : resolve()));
+      });
+    });
+    const first = read();
+    const second = read();
+    settles[0]();
+    await first;
+    await vi.waitFor(() => expect(reads).toBe(2));
+    settles[1]();
+    await expect(second).rejects.toThrow("gone");
   });
 
   it("shows a folder that cannot be read as unreachable, not empty", async () => {

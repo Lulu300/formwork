@@ -12,6 +12,7 @@ import type {
   Output,
   PdfEngine,
   PdfError,
+  ProfileFamily,
 } from "./api";
 
 export { type OpenOptions, openFile, reconvertFile } from "./work.svelte";
@@ -87,6 +88,26 @@ export function folderOutputDir(
   if (folderOutput?.kind === "beside") return null;
   if (folderOutput?.kind === "folder") return folderOutput.path;
   return general;
+}
+
+/**
+ * The folder "Convert again" chooses on the work screen: the folder of the last output, or
+ * `null` when the outputs go there anyway (`usual`), so the screen does not offer to go
+ * back to the default choice.
+ */
+export function rerunFolder(output: string, usual: string): string | null {
+  const trimmed = (path: string) => (path.length > 1 ? path.replace(/[\\/]+$/, "") : path);
+  const folder = folderOf(output);
+  return trimmed(folder) === trimmed(usual) ? null : folder;
+}
+
+/**
+ * What the form and the output names of the work screen read from the variant `lang` of a
+ * profile: when it changes, e.g. once the profile is saved in the Profiles tab, they are
+ * read again. Empty while the profile is not listed.
+ */
+export function profileStamp(profile: ProfileFamily | undefined, lang: string): string {
+  return profile ? JSON.stringify([profile.modified, profile.output_name, profile.variants[lang]]) : "";
 }
 
 /**

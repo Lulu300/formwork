@@ -3,7 +3,16 @@
 // file and its profile, and the choices of the pin dialog.
 
 import type * as api from "$lib/api";
-import { type Format, type OpenOptions, fileName, inputFormat } from "$lib/convert";
+import {
+  type ExistingAnswer,
+  type ExistingChoice,
+  type Format,
+  type OpenOptions,
+  existingByKind,
+  fileName,
+  folderOf,
+  inputFormat,
+} from "$lib/convert";
 import type { MessageKey } from "$lib/i18n";
 import { profileTitle } from "$lib/profiles";
 
@@ -11,6 +20,33 @@ import { profileTitle } from "$lib/profiles";
 export interface Text {
   key: MessageKey;
   params?: Record<string, string | number>;
+}
+
+/**
+ * `read` run one at a time, so the lists stay cheap to read again (window focus, tab
+ * switch): a call while a read runs gets one more read after it, which sees what changed
+ * meanwhile; further calls join that one. Each call's promise settles with the read it
+ * waits for, its failure included, so the caller reports it.
+ */
+export function oneAtATime(read: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let next: Promise<void> | null = null;
+  const call = (): Promise<void> => {
+    if (!running) {
+      running = read().finally(() => {
+        running = null;
+      });
+      return running;
+    }
+    next ??= running
+      .catch(() => undefined)
+      .then(() => {
+        next = null;
+        return call();
+      });
+    return next;
+  };
+  return call;
 }
 
 /** The recent files the home page lists: the `count` converted last. */
@@ -29,11 +65,12 @@ export function formatList(formats: Format[], language: string): string {
 }
 
 /**
- * How a file stands, as the lists show it: "Word and PDF up to date", "Modified…", "Not
- * found", "Written from …" for a file a conversion wrote (`source`), or "Never converted".
+ * How a file stands, as the lists show it: "Word and PDF up to date", "Word up to date ·
+ * PDF not created" after a failed PDF (never up to date for it), "Modified…", "Not found",
+ * "Written from …" for a file a conversion wrote (`source`), or "Never converted".
  */
 export function statusText(
-  conversion: Pick<api.Conversion, "status" | "output" | "pdf"> | null,
+  conversion: Pick<api.Conversion, "status" | "output" | "pdf" | "pdf_error"> | null,
   language: string,
   source: string | null = null,
 ): Text {
@@ -41,7 +78,64 @@ export function statusText(
   if (!conversion) return { key: "home.never" };
   if (conversion.status === "modified") return { key: "home.modified" };
   if (conversion.status === "missing") return { key: "home.missing" };
-  return { key: "home.upToDate", params: { formats: formatList(writtenFormats(conversion), language) } };
+  const formats = formatList(writtenFormats(conversion), language);
+  if (conversion.pdf_error) return { key: "home.upToDatePdfFailed", params: { formats } };
+  return { key: "home.upToDate", params: { formats } };
+}
+
+/** Where "Retry the PDF" exports a PDF from: a DOCX, and for a Word input the folder of its outputs. */
+export interface PdfRetry {
+  docx: string;
+  outputDir?: string;
+}
+
+/** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
+export interface PdfRetrySteps {
+  /** The outputs the PDF export would write over. */
+  existing: () => Promise<api.ExistingOutput[]>;
+  /** The name the PDF gets when both are kept. */
+  keptName: () => Promise<string | undefined>;
+  /** Shows the existing-file window (08-01) and resolves with the answer, `null` when cancelled. */
+  ask: (existing: { pdf?: api.ExistingOutput }, kept: { pdf?: string }) => Promise<ExistingAnswer | null>;
+  /** Saves "Don't ask again" as the Settings rule. */
+  remember: (choice: ExistingChoice) => Promise<void>;
+  /** Exports the PDF with a rule for an existing file. */
+  exportPdf: (onExisting: api.OnExisting) => Promise<api.Output<api.Converted>>;
+}
+
+/**
+ * "Retry the PDF" from the home page with the Settings rule `rule` (D17), like the work
+ * screen: with "Ask", an existing PDF is asked about first (keep both or replace); with
+ * another rule it applies. `null` when the user cancels.
+ */
+export async function retryPdfWith(
+  rule: api.OnExisting,
+  steps: PdfRetrySteps,
+): Promise<api.Output<api.Converted> | null> {
+  let onExisting = rule;
+  if (rule === "fail") {
+    const { pdf } = existingByKind(await steps.existing());
+    if (pdf) {
+      const answer = await steps.ask({ pdf }, { pdf: await steps.keptName() });
+      if (!answer?.pdf) return null;
+      if (answer.remember) await steps.remember(answer.remember);
+      onExisting = answer.pdf;
+    }
+  }
+  return steps.exportPdf(onExisting);
+}
+
+/**
+ * What "Retry the PDF" exports for a conversion whose PDF failed (D18), from the history,
+ * after a restart too: its DOCX while it exists; `null` when no PDF failed or the DOCX is
+ * gone.
+ */
+export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
+  if (!conversion?.pdf_error) return null;
+  if (inputFormat(conversion.input) === "docx") {
+    return conversion.status === "missing" ? null : { docx: conversion.input, outputDir: folderOf(conversion.output) };
+  }
+  return conversion.existing.includes(conversion.output) ? { docx: conversion.output } : null;
 }
 
 /** The formats a conversion wrote: its document, unless it wrote a PDF alone, then its PDF. */
@@ -53,10 +147,13 @@ export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf"
   return formats;
 }
 
-/** The colour of a status dot: jade when up to date, the warning colour when it changed or is gone. */
-export function statusTone(conversion: Pick<api.Conversion, "status"> | null): "ok" | "changed" | "none" {
+/**
+ * The colour of a status dot: jade when up to date, the warning colour when it changed, is
+ * gone or its PDF failed.
+ */
+export function statusTone(conversion: Pick<api.Conversion, "status" | "pdf_error"> | null): "ok" | "changed" | "none" {
   if (!conversion) return "none";
-  return conversion.status === "up_to_date" ? "ok" : "changed";
+  return conversion.status === "up_to_date" && !conversion.pdf_error ? "ok" : "changed";
 }
 
 const MINUTE = 60_000;

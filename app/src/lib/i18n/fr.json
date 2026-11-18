@@ -469,6 +469,7 @@
   "home.recentEmpty": "Les fichiers que vous convertissez s’affichent ici, avec leur état.",
   "home.wordToMarkdown": "Word vers Markdown",
   "home.upToDate": "{formats} à jour",
+  "home.upToDatePdfFailed": "{formats} à jour · PDF non créé",
   "home.modified": "Modifié depuis la conversion",
   "home.missing": "Introuvable",
   "home.never": "Jamais converti",

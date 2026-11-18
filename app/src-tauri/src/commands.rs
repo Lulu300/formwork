@@ -538,9 +538,10 @@ pub fn convert(
     Ok(converted)
 }
 
-/// Exports the PDF of the last conversion's DOCX (its output, or its Word input), e.g. to
-/// retry a failed PDF (D18): next to it, or in `output_dir` under the same name, where the
-/// conversion of a Word input puts its outputs. Any other file is refused. The PDF joins the
+/// Exports the PDF of the last conversion's DOCX (its output, or its Word input), or of a
+/// DOCX whose newest conversion in the history has a failed PDF, e.g. to retry a failed PDF
+/// (D18): next to it, or in `output_dir` under the same name, where the conversion of a Word
+/// input puts its outputs. Any other file is refused. The PDF, or its failure, joins the
 /// conversion of that DOCX in the history.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
@@ -554,9 +555,11 @@ pub fn export_pdf(
     on_existing: Option<OnExisting>,
     output_dir: Option<PathBuf>,
 ) -> Result<Output<Converted>, CommandError> {
-    ui.value(openable.check_docx(&docx))?;
+    if !history::pdf_failed(&history::read(file.home()), &docx) {
+        ui.value(openable.check_docx(&docx))?;
+    }
     let on_existing = on_existing.unwrap_or_default();
-    let exported = ui.converted(match output_dir {
+    let result = match output_dir {
         None => formwork_ops::export_pdf(&store, &docx, engine, on_existing),
         Some(dir) => formwork_ops::convert(
             &store,
@@ -569,7 +572,15 @@ pub fn export_pdf(
                 ..ConvertRequest::default()
             },
         ),
-    })?;
+    };
+    // A PDF that was not made, other than one the user did not want replaced, stays
+    // recorded so the home page offers to retry it.
+    if let Err(error) = &result
+        && !matches!(error, Error::OutputExists(_))
+    {
+        let _ = history::record_pdf_failure(file.home(), &docx, error.text().key());
+    }
+    let exported = ui.converted(result)?;
     openable.add(&exported.value);
     let pdf = exported
         .value
