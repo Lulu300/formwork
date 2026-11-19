@@ -25,27 +25,27 @@ Version 3 covers:
 
 **macOS (app and CLI).**
 
-1. Download `Formwork-3.0.0-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
+1. Download `Formwork-3.0.1-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
 2. Open it. The package is not signed, so macOS may block it the first time. Then either:
    - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
-   - run `xattr -d com.apple.quarantine Formwork-3.0.0-macos-universal.pkg` in a terminal, then open the package again.
+   - run `xattr -d com.apple.quarantine Formwork-3.0.1-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
 
 **Windows (app and CLI).**
 
-1. Download `Formwork-3.0.0-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
+1. Download `Formwork-3.0.1-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
 2. Open it. The file is not signed, so Microsoft Defender SmartScreen may warn you: click "More info", then "Run anyway".
 3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
 4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
 
 **Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
 
-1. Download `formwork_3.0.0_amd64.deb` from the releases page.
-2. Run `sudo apt install ./formwork_3.0.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
+1. Download `formwork_3.0.1_amd64.deb` from the releases page.
+2. Run `sudo apt install ./formwork_3.0.1_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
 
 The `.deb` is not signed: `apt` installs a local file without a signature check, and nothing else warns you. Check the download against its `.sha256` file if you want to be sure.
 
-For the CLI alone, download `formwork-3.0.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
+For the CLI alone, download `formwork-3.0.1-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
 
 Each file comes with a `.sha256` file on the releases page. To check a download, run `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows PowerShell) and compare.
 
