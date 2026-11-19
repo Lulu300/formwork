@@ -1,8 +1,8 @@
 # ACCEPT-3 report — CLI and MCP acceptance tests
 
 Run on 2026-11-04 with the release binary built from `main`:
-- **CLI:** C1–C16 first ran on 6b91282 (after FIX-5). C5 was run again on 5a7bd7e (after FIX-6).
-- **MCP:** run on 5a7bd7e.
+- **CLI:** C1–C16 first ran on 450cc1f (after FIX-5). C5 was run again on 08fbeec (after FIX-6).
+- **MCP:** run on 08fbeec.
 
 Throwaway profile stores in the scratchpad; test files in `samples/tests-phase3/`, which is gitignored. No content of the private template is reproduced here.
 
