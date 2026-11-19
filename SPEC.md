@@ -671,7 +671,7 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Reference:** Pandoc output compared on the same fixtures (dev only).
 - **Targets:**
   - A 100-page document converts in under 2 s in each direction (PDF excluded). Checked in CI by `crates/ops/examples/perf.rs` (release build).
-  - App idle memory under 100 MB, measured as physical footprint (what Activity Monitor shows). `scripts/app-memory.sh` (macOS, local) sums the app and its WebKit helper processes after 10 s idle; it also prints RSS, which counts the system libraries every process shares and is not the target. Measured in V1: 79 MB footprint (201 MB RSS) (`docs/work/WP-14-results.md`).
+  - App idle memory under 100 MB, measured as physical footprint (what Activity Monitor shows). `scripts/app-memory.sh` (macOS, local) launches the release bundle in the background and sums the app and its WebKit helper processes after 10 s idle; it also prints RSS, which counts the system libraries every process shares and is not the target. `--browse` measures again after a visit of every screen (not a target). WebKit's GPU process frees about 8 MB some 9 s after the launch, so a measure at 10 s can vary by that much; measure on a quiet machine, as a heavy load adds a few MB. Measured in V1: 79 MB footprint (201 MB RSS) (`docs/work/WP-14-results.md`). Measured in 3.0.1, with 6 profiles with previews, 30 history entries and 2 pinned folders: 95.0 to 95.8 MB footprint in three runs (212 MB RSS), against 97.8 to 107.6 MB for 3.0.0 (the screens now mount when first shown); 142 MB after a visit of every screen.
 
 ## 16. Non-goals
 

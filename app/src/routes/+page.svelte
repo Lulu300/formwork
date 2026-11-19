@@ -1,8 +1,8 @@
 <!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization
      filter and the Convert, Profiles and Settings tabs; the screens below; the overlay slot, the
-     confirmations and the messages above them. The three screens stay mounted, so
-     switching tabs keeps what each one shows. On macOS the top bar is the title bar: the
-     window buttons sit in it and it moves the window. -->
+     confirmations and the messages above them. A screen mounts when its tab is first shown,
+     then stays mounted, so switching tabs keeps what each one shows. On macOS the top bar
+     is the title bar: the window buttons sit in it and it moves the window. -->
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
@@ -111,7 +111,9 @@
         aria-labelledby="tab-convert"
         hidden={nav.tab !== "convert"}
       >
-        <ConvertScreen active={nav.tab === "convert"} />
+        {#if nav.wasShown("convert")}
+          <ConvertScreen active={nav.tab === "convert"} />
+        {/if}
       </div>
       <div
         class="panel"
@@ -120,7 +122,9 @@
         aria-labelledby="tab-profiles"
         hidden={nav.tab !== "profiles"}
       >
-        <ProfilesScreen active={nav.tab === "profiles"} />
+        {#if nav.wasShown("profiles")}
+          <ProfilesScreen active={nav.tab === "profiles"} />
+        {/if}
       </div>
       <div
         class="panel"
@@ -129,7 +133,9 @@
         aria-labelledby="tab-settings"
         hidden={nav.tab !== "settings"}
       >
-        <SettingsScreen active={nav.tab === "settings"} />
+        {#if nav.wasShown("settings")}
+          <SettingsScreen active={nav.tab === "settings"} />
+        {/if}
       </div>
 
       <!-- The overlay slot: a full view above the screen of its tab, e.g. the profile picker

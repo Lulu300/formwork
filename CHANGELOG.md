@@ -10,6 +10,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: the default profile row of Settings › Conversion shows the profile's languages and "Back to the built-in profile"; an export asks only the save dialog's question before replacing a file; French texts elide "de" before a vowel ("les profils d’Acme") and the unsaved-changes list ends with a full stop.
 - PDF engine failures read fully in the app's language, with what the engine or the system reported shown apart as a technical detail; a Word that Formwork started is quit after a failed export too; a pitfall note (PDF-07) on the PDF links without destination that Word for Mac writes.
 - App: a PDF that failed stays in the history ("Word up to date · PDF not created") with "Retry the PDF" after a restart; file statuses are read again on a tab switch; "Convert again" lists the names it will really write and no longer offers "Use the default"; an opened subfolder's chevron points down; the work screen reloads its fields when its profile is saved meanwhile.
+- App: idle memory back under the 100 MB target (about 95 MB physical footprint on macOS, 3.0.0: 98 to 108 MB): the Profiles and Settings screens mount when first shown.
 
 ## [3.0.0] - 2026-11-18
 
