@@ -32,7 +32,7 @@ describe("translate", () => {
 
 describe("elide", () => {
   it("elides de before a vowel in French", () => {
-    expect(elide("fr", "Seuls les profils de ", "Acme")).toBe("Seuls les profils d’");
+    expect(elide("fr", "Seuls les profils de ", "Orbis")).toBe("Seuls les profils d’");
     expect(elide("fr", "Que faire de ", "Été 2026")).toBe("Que faire d’");
     expect(elide("fr", "De ", "Acme")).toBe("D’");
     expect(elide("fr", "« de ", "Yvelines")).toBe("« d’");
@@ -62,8 +62,8 @@ describe("elide", () => {
   });
 
   it("applies when a French string fills a placeholder", () => {
-    expect(translate("fr", "organization.banner", { name: "Acme" })).toBe(
-      "Seuls les profils d’Acme sont affichés.",
+    expect(translate("fr", "organization.banner", { name: "Orbis" })).toBe(
+      "Seuls les profils d’Orbis sont affichés.",
     );
     expect(translate("fr", "organization.banner", { name: "Acme" })).toBe(
       "Seuls les profils d’Acme sont affichés.",
