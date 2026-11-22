@@ -89,6 +89,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | COD-09 | → | A short block split across two pages. | "Keep with next" under N lines (option). |
 | COD-10 | → | The monospace font is missing on the reader's machine. | Profile font with fallback: Consolas, Menlo, DejaVu Sans Mono. |
 | COD-11 | → | Unknown `code_theme` in the profile. | Default theme + warning. |
+| COD-12 | ⇄ | Two code blocks in a row: Word and LibreOffice join paragraphs with the same borders and shading into one box. | → an empty paragraph between them, with no spacing and a 1 pt line, so the gap is the code style's own spacing. ← that paragraph is not content; the bookmarks keep the blocks apart (COD-02). |
 
 ## TBL · Tables
 
@@ -104,6 +105,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | TBL-08 | → | A body row has more cells than the header: GFM drops the extra cells. | Keep them. The table gets as many columns as its longest row: the header and shorter rows get empty cells, new columns the default alignment. One warning per table. |
 | TBL-09 | ⇄ | Merged cells: GFM has no syntax for them. | HTML `<table>`: `rowspan` ↔ `w:vMerge`, `colspan` ↔ `w:gridSpan`, leading rows in `<thead>` or of `<th>` cells ↔ repeating header rows, `align` or `text-align` ↔ cell alignment, inline tags ↔ formatting. ← A merged table becomes HTML without warning, in one form: a `<tr>` per line, `<th>` header rows, only `rowspan`, `colspan` and `align`, rows filled to the table width with empty cells, whitespace collapsed. → A span that overlaps a cell or passes the last row is shortened + warning (one per table). |
 | TBL-10 | ⇄ | Two tables with nothing between them become one table in Word. | → an empty paragraph between them. ← that paragraph is not content. |
+| TBL-11 | → | A header of several rows: Word draws the bottom border of the table style's first-row formatting once, under the whole header; LibreOffice draws it under each header row, and not under a cell merged down to the last header row. | When the style has that border: the cells of the inner header rows get the style's inside horizontal border as their bottom border, and the last row of a merged header cell gets the rule. Word draws the same. A one-row header, or a style without that border, gets no cell border. |
 
 ## QUO · Quotes and callouts
 

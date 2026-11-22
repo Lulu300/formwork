@@ -298,6 +298,26 @@ fn tbl_10_an_empty_paragraph_separates_two_tables() {
 }
 
 #[test]
+fn cod_12_a_collapsed_paragraph_separates_two_code_blocks() {
+    let separator = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>"#;
+    let xml = xml_of(&[
+        code(None, "a"),
+        code(None, "b"),
+        para(vec![text("x")]),
+        code(None, "c"),
+        Block::Math("x^2".into()),
+        Block::Quote(vec![code(None, "d"), code(None, "e")]),
+    ]);
+    // Between a and b, c and the math, the math and the quote, d and e.
+    assert_eq!(count(&xml, separator), 4, "{xml}");
+    // The separator before the quote stays out of its bookmark range.
+    let quote = xml.find("_FormworkQuote1").expect("quote bookmark");
+    assert_eq!(count(&xml[quote..], separator), 1);
+    // A single block has no separator.
+    assert!(!xml_of(&[para(vec![text("x")]), code(None, "a")]).contains(separator));
+}
+
+#[test]
 fn tbl_10_the_separator_stays_outside_the_quote_bookmarks() {
     let table = Block::Table(Table {
         alignments: vec![Alignment::None],
@@ -757,6 +777,64 @@ fn tbl_09_html_tables_merge_cells() {
     assert!(xml.contains(r#"<w:vMerge/></w:tcPr><w:p><w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr></w:p></w:tc>"#));
 }
 
+/// A table style whose first-row formatting rules the header, as the built-in one does.
+const RULED_TABLE_STYLE: &str = concat!(
+    r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>"#,
+    r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+    r#"</w:tblBorders></w:tblPr><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders>"#,
+    r#"<w:bottom w:val="single" w:sz="12" w:space="0" w:color="1B6B63"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"#,
+);
+
+/// Two header rows: `Item` spans both, `Price` spans the two columns over `Net` and `Gross`.
+const TWO_ROW_HEADER: &str = concat!(
+    "<table>\n<tr><th rowspan=\"2\">Item</th><th colspan=\"2\">Price</th></tr>\n",
+    "<tr><th>Net</th><th>Gross</th></tr>\n",
+    "<tr><td>Pen</td><td>1.00</td><td>1.20</td></tr>\n</table>"
+);
+
+/// The `w:tcPr` of each cell of `xml`, in order.
+fn cell_properties(xml: &str) -> Vec<&str> {
+    xml.split("<w:tcPr>")
+        .skip(1)
+        .map(|cell| &cell[..cell.find("</w:tcPr>").expect("closed w:tcPr")])
+        .collect()
+}
+
+#[test]
+fn tbl_11_libreoffice_gets_one_rule_under_a_two_row_header() {
+    let mut package = package_with_styles(RULED_TABLE_STYLE);
+    let out = write_into(
+        &[Block::Html(TWO_ROW_HEADER.into())],
+        &mut package,
+        &profile(),
+        Path::new("."),
+    );
+    let cells = cell_properties(&out.value.xml);
+    let thin = r#"<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tcBorders>"#;
+    let rule = r#"<w:tcBorders><w:bottom w:val="single" w:sz="12" w:space="0" w:color="1B6B63"/></w:tcBorders>"#;
+    // Row 1: `Item` goes on below, `Price` sits inside the header.
+    assert!(!cells[0].contains("tcBorders"), "{}", cells[0]);
+    assert!(cells[1].ends_with(thin), "{}", cells[1]);
+    // Row 2: the rest of `Item` gets the rule; the style rules `Net` and `Gross`.
+    assert!(cells[2].ends_with(rule), "{}", cells[2]);
+    assert!(cells[3..].iter().all(|c| !c.contains("tcBorders")));
+}
+
+#[test]
+fn tbl_11_one_row_headers_and_unruled_styles_get_no_cell_borders() {
+    let one_row = "<table>\n<tr><th>A</th><th>B</th></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>";
+    let mut ruled = package_with_styles(RULED_TABLE_STYLE);
+    let out = write_into(
+        &[Block::Html(one_row.into())],
+        &mut ruled,
+        &profile(),
+        Path::new("."),
+    );
+    assert!(!out.value.xml.contains("tcBorders"));
+    // Without a table style, Formwork adds one without a header rule (TPL-15).
+    assert!(!xml_of(&[Block::Html(TWO_ROW_HEADER.into())]).contains("tcBorders"));
+}
+
 #[test]
 fn htm_01_html_that_is_not_one_table_stays_text() {
     let (out, _) = write(&[Block::Html(
@@ -805,8 +883,10 @@ fn cod_02_each_code_block_is_wrapped_in_its_own_bookmark() {
     let paragraphs = paragraphs(&xml);
     assert!(paragraphs[0].contains(r#"</w:pPr><w:bookmarkStart"#));
     assert!(paragraphs[1].ends_with(&format!(r#"<w:bookmarkEnd w:id="{first}"/>"#)));
-    assert!(paragraphs[2].contains("_FormworkCode1"));
-    assert!(paragraphs[2].ends_with(&format!(r#"<w:bookmarkEnd w:id="{second}"/>"#)));
+    // The separator between the blocks is out of both ranges (COD-12).
+    assert!(!paragraphs[2].contains("bookmark"));
+    assert!(paragraphs[3].contains("_FormworkCode1"));
+    assert!(paragraphs[3].ends_with(&format!(r#"<w:bookmarkEnd w:id="{second}"/>"#)));
 }
 
 #[test]

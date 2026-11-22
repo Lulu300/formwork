@@ -3,7 +3,7 @@
 
 use quick_xml::Reader;
 use quick_xml::escape::escape;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
 
 use crate::package::attr_value;
 
@@ -48,6 +48,9 @@ pub(super) struct ParaProps {
     pub num: Option<(u8, u32)>,
     /// Right tab stop with a dot leader at this position, for TOC entries.
     pub right_tab: Option<u32>,
+    /// No spacing and a 1 pt line, for an empty paragraph that only keeps its
+    /// neighbours apart (COD-12).
+    pub collapsed: bool,
     /// Direct indentation.
     pub indent: Option<Indent>,
     /// Alignment (`left`, `center`, `right`).
@@ -82,6 +85,9 @@ impl ParaProps {
         if let Some(pos) = self.right_tab {
             x +=
                 &format!(r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{pos}"/></w:tabs>"#);
+        }
+        if self.collapsed {
+            x += r#"<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>"#;
         }
         if let Some(indent) = self.indent {
             x += &format!(r#"<w:ind w:left="{}""#, indent.left);
@@ -200,27 +206,35 @@ pub(super) fn run(props: &RunProps, content: &str) -> String {
 /// The first element named `name` (local name) whose attribute `attr` equals
 /// `value`, as a slice of `xml`. Malformed or truncated XML gives `None`.
 pub(super) fn element<'x>(xml: &'x str, name: &str, attr: &str, value: &str) -> Option<&'x str> {
+    find(xml, |e| {
+        e.local_name().as_ref() == name.as_bytes()
+            && attr_value(e, attr).ok().flatten().as_deref() == Some(value)
+    })
+}
+
+/// The first element named `name` (local name), as a slice of `xml`.
+pub(super) fn first_element<'x>(xml: &'x str, name: &str) -> Option<&'x str> {
+    find(xml, |e| e.local_name().as_ref() == name.as_bytes())
+}
+
+/// The first element `wanted` accepts, as a slice of `xml`.
+fn find(xml: &str, wanted: impl Fn(&BytesStart<'_>) -> bool) -> Option<&str> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().check_end_names = false;
     loop {
         let before = reader.buffer_position() as usize;
         match reader.read_event().ok()? {
-            Event::Start(e) if matches(&e, name, attr, value) => {
+            Event::Start(e) if wanted(&e) => {
                 reader.read_to_end(e.name()).ok()?;
                 return Some(&xml[before..reader.buffer_position() as usize]);
             }
-            Event::Empty(e) if matches(&e, name, attr, value) => {
+            Event::Empty(e) if wanted(&e) => {
                 return Some(&xml[before..reader.buffer_position() as usize]);
             }
             Event::Eof => return None,
             _ => {}
         }
     }
-}
-
-fn matches(e: &quick_xml::events::BytesStart<'_>, name: &str, attr: &str, value: &str) -> bool {
-    e.local_name().as_ref() == name.as_bytes()
-        && attr_value(e, attr).ok().flatten().as_deref() == Some(value)
 }
 
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";

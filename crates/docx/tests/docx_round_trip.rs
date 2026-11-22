@@ -105,6 +105,26 @@ fn tbl_10_a_table_after_a_quote_reads_back_without_a_separator_block() {
     }
 }
 
+/// COD-12: two code blocks in a row read back as two blocks with the same content,
+/// without a block for their separator, with and without the stored source. Without
+/// the metadata, the languages are lost (COD-04).
+#[test]
+fn cod_12_adjacent_code_blocks_read_back_as_two_blocks() {
+    let package = profile_package();
+    let markdown = "```python\nprint(1)\n```\n\n```\nplain\n```\n\n> ```sh\n> a\n> ```\n>\n> ```\n> b\n> ```\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let without_languages = markdown.replace("python", "").replace("sh", "");
+    for (bytes, expected) in [
+        (docx.value.clone(), markdown),
+        (plain(&docx.value), without_languages.as_str()),
+    ] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, expected);
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    }
+}
+
 /// A definition before the first block stays where it was.
 #[test]
 fn a_leading_definition_comes_back_in_place() {
