@@ -176,11 +176,11 @@ fn letters(block: &Block) -> String {
         .collect()
 }
 
-/// Unmatches each read block whose source block lost text that the unmatched read blocks
-/// right after it hold together: reusing that source would give the text twice (QUO-05).
-/// That is where the blocks of an alert land when the alert has no bookmark (Formwork
-/// 3.0.1 and before), and those of an alert or a quote in a list item. Returns how many
-/// blocks it unmatched.
+/// Unmatches each read block whose source is a container (an alert, a quote, a list) and
+/// lost blocks that come back whole, in order, as the first unmatched read blocks right
+/// after it: reusing that source would give them twice (QUO-05). That is where the
+/// blocks of an alert land when the alert has no bookmark (Formwork 3.0.1 and before),
+/// and those of an alert or a quote in a list item. Returns how many blocks it unmatched.
 fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usize>]) -> usize {
     let found = matched.to_vec();
     let mut count = 0;
@@ -188,13 +188,20 @@ fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usiz
         let Some(source_index) = found[index] else {
             continue;
         };
+        let (unit, position) = source.blocks[source_index];
+        let source_block = &source.unit(unit)[position];
+        if !matches!(
+            source_block,
+            Block::Alert { .. } | Block::Quote(_) | Block::List(_)
+        ) {
+            continue;
+        }
         let after: String = (index + 1..read.len())
             .take_while(|&next| found[next].is_none())
             .map(|next| letters(&read[next]))
             .collect();
-        let (unit, position) = source.blocks[source_index];
-        let lost = lost_letters(&letters(&source.unit(unit)[position]), &letters(block));
-        if !lost.is_empty() && is_subsequence(&lost, &after) {
+        let lost = lost_letters(&letters(source_block), &letters(block));
+        if !lost.is_empty() && after.starts_with(&lost) {
             matched[index] = None;
             count += 1;
         }

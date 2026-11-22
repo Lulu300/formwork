@@ -184,26 +184,45 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
     assert_eq!(ids, ["QUO-05"]);
 }
 
-/// QUO-05: a short paragraph added in Word, elsewhere or right after a remote image,
-/// does not take the image's source away: the image keeps its URL (IMG-08).
+/// Ordinary prose for paragraphs typed in Word: every letter of a URL shows up in it.
+const PROSE: [&str; 4] = [
+    "The platform services team keeps the shared build agents, the package registry and the deployment pipelines running for every product group at Acme.",
+    "Last quarter an expired certificate on the registry stopped every build for two hours; the fix was quick, but nobody had checked the expiry dates.",
+    "Deployments now follow a weekly schedule: changes are frozen on Wednesday, verified on Thursday and released on Friday morning with a rollback plan.",
+    "Monitoring covers queue lengths, job durations and disk usage, and each alert links to a runbook that explains the first checks to make.",
+];
+
+/// QUO-05: paragraphs added in Word, elsewhere or right after a remote image, short or
+/// a page long, never take the image's source away: it keeps its URL (IMG-08). Only a
+/// container (an alert, a quote, a list) can lose blocks that read back after it.
 #[test]
-fn quo_05_a_short_paragraph_added_in_word_leaves_a_remote_image_as_written() {
-    let markdown =
+fn quo_05_paragraphs_added_in_word_leave_a_remote_image_as_written() {
+    let short =
         "![logo](https://example.com/logo.png)\n\nMiddle paragraph.\n\nClosing paragraph.\n";
-    for (after, text) in [
-        ("Closing paragraph.", "a"),
-        ("Closing paragraph.", "logo"),
-        ("logo", "logo"),
-    ] {
+    let long = "Intro.\n\n![Overview](https://cdn.acme.example/images/platform-overview.png)\n\nClosing paragraph.\n";
+    let page: Vec<&str> = PROSE.iter().copied().cycle().take(12).collect();
+    let cases: [(&str, &str, Vec<&str>); 5] = [
+        (short, "Closing paragraph.", vec!["a"]),
+        (short, "Closing paragraph.", vec!["logo"]),
+        (short, "logo", vec!["logo"]),
+        (short, "logo", PROSE.to_vec()),
+        (long, "Overview", page),
+    ];
+    for (markdown, after, typed) in cases {
         let back = edited(markdown, |xml| {
             let at = paragraph(&xml, after).end;
-            let new = format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+            let new: String = typed
+                .iter()
+                .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+                .collect();
             format!("{}{new}{}", &xml[..at], &xml[at..])
         });
+        let image = markdown
+            .lines()
+            .find(|line| line.starts_with("!["))
+            .expect("image line");
         assert!(
-            back.value
-                .markdown
-                .starts_with("![logo](https://example.com/logo.png)\n"),
+            back.value.markdown.contains(&format!("{image}\n")),
             "{}",
             back.value.markdown
         );
