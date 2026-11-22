@@ -37,6 +37,9 @@ pub(super) struct Indent {
     pub hanging: u32,
 }
 
+/// The hidden paragraph mark, last in the `w:pPr` of a hidden paragraph (HTM-02).
+pub(super) const HIDDEN_MARK: &str = "<w:rPr><w:vanish/></w:rPr>";
+
 /// Paragraph properties (`w:pPr`) Formwork sets.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ParaProps {
@@ -100,7 +103,7 @@ impl ParaProps {
             x += &format!(r#"<w:jc w:val="{align}"/>"#);
         }
         if self.hidden {
-            x += "<w:rPr><w:vanish/></w:rPr>";
+            x += HIDDEN_MARK;
         }
         if x.is_empty() {
             x

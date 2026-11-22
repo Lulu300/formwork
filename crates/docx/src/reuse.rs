@@ -141,14 +141,24 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
         }
         // What Word cannot hold reads back as another block of the same kind, with no
         // text the source lacks (QUO-01, IMG-08). Only a kind found once on each side of the
-        // changed run pairs: a block split in two, or two merged, is no match.
+        // changed run pairs: a block split in two, or two merged, is no match. Nor is a
+        // block whose content also read back as blocks of their own, or reusing its text
+        // would give that content twice (QUO-05).
         let (old_blocks, new_blocks) = (&source[old_range.clone()], &read[new_range.clone()]);
         for (old, block) in old_blocks.iter().enumerate() {
             let same_kind = |b: &&Block| discriminant(*b) == discriminant(block);
             let mut matches = new_blocks.iter().enumerate().filter(|(_, b)| same_kind(b));
+            let text = letters(block);
+            let holds_others = || {
+                new_blocks
+                    .iter()
+                    .filter(|b| !same_kind(b))
+                    .any(|b| holds(&text, &letters(b)))
+            };
             if let (Some((new_index, read_block)), None) = (matches.next(), matches.next())
                 && old_blocks.iter().filter(same_kind).count() == 1
-                && is_subsequence(&letters(read_block), &letters(block))
+                && is_subsequence(&letters(read_block), &text)
+                && !holds_others()
             {
                 paired[old_range.start + old].clone_from(&new[new_range.start + new_index]);
             }
@@ -164,6 +174,11 @@ fn letters(block: &Block) -> String {
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect()
+}
+
+/// Whether `whole` holds the text of a block, `part`, as one piece.
+fn holds(whole: &str, part: &str) -> bool {
+    !part.is_empty() && whole.contains(part)
 }
 
 /// Whether the characters of `part` appear in `whole`, in order.

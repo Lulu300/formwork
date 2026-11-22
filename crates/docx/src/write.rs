@@ -29,7 +29,8 @@ use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
 use self::styles::{HeaderRule, StyleKey, Styles, header_rule};
 use self::xml::{
-    HANGING, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run, text_run,
+    HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run,
+    text_run,
 };
 use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
@@ -58,6 +59,9 @@ const FOOTNOTES_XML: &str = concat!(
 pub(crate) const CODE_BOOKMARK: &str = "_FormworkCode";
 /// Name prefix of the hidden bookmark around each top-level quote (QUO-02).
 pub(crate) const QUOTE_BOOKMARK: &str = "_FormworkQuote";
+/// Name prefix of the hidden bookmark around each top-level alert, so the blocks it
+/// holds that are not in its callout style read back inside it (QUO-05).
+pub(crate) const ALERT_BOOKMARK: &str = "_FormworkAlert";
 /// Name prefix of the hidden bookmark around each quote inside a list item, which
 /// the reader does not restore and reports (QUO-02).
 pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
@@ -339,7 +343,7 @@ struct Writer<'a> {
     /// Runs the next paragraph starts with: the number of a footnote.
     pending_runs: Option<String>,
     depth_warned: bool,
-    /// Outermost quotes written so far, to name their bookmarks (QUO-02).
+    /// Outermost quotes and alerts written so far, to name their bookmarks (QUO-02, QUO-05).
     quote_marks: u32,
     /// Parts that hold a checkbox content control and need the `w14` namespace (LST-06).
     w14_parts: HashSet<Part>,
@@ -638,13 +642,23 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// Whether the last paragraph in `out` is a code block line, bookmark tags apart (COD-12).
+    /// Whether the last visible paragraph in `out` is a code block line, bookmark tags
+    /// apart (COD-12). Hidden paragraphs, such as HTML comments, take no room in Word.
     fn ends_with_code(&mut self, out: &str) -> Result<bool, Error> {
         let style = self.role(StyleRole::CodeBlock)?;
-        let rest = without_trailing_bookmarks(out);
-        let last = rest.rfind("<w:p>").map_or("", |at| &rest[at..]);
         let code_line = format!(r#"<w:p><w:pPr><w:pStyle w:val="{}"/>"#, esc(&style));
-        Ok(rest.ends_with("</w:p>") && last.starts_with(&code_line))
+        let hidden = format!("{HIDDEN_MARK}</w:pPr>");
+        let mut rest = without_trailing_bookmarks(out);
+        while rest.ends_with("</w:p>")
+            && let Some(at) = rest.rfind("<w:p>")
+        {
+            let last = &rest[at..];
+            if !last.contains(&hidden) {
+                return Ok(last.starts_with(&code_line));
+            }
+            rest = without_trailing_bookmarks(&rest[..at]);
+        }
+        Ok(false)
     }
 
     /// Wraps what was written to `out` since `start` in a hidden bookmark: its start
@@ -766,6 +780,7 @@ impl<'a> Writer<'a> {
     }
 
     /// An alert: a bold label line, then the content, all in the callout style (QUO-03).
+    /// A top-level alert is wrapped in a hidden bookmark (QUO-05).
     fn alert(
         &mut self,
         out: &mut String,
@@ -784,8 +799,16 @@ impl<'a> Writer<'a> {
             bold: true,
             ..RunProps::default()
         };
+        let start = out.len();
         self.styled_paragraph(out, role, ctx, &text_run(&bold, label))?;
-        self.blocks(out, content, Ctx { role, ..ctx })
+        self.blocks(out, content, Ctx { role, ..ctx })?;
+        // Inside a quote or a list item, the alert stays in the enclosing range.
+        if ctx.quote == 0 && ctx.list.is_none() {
+            self.quote_marks += 1;
+            let name = format!("{ALERT_BOOKMARK}{}", self.quote_marks);
+            self.wrap_in_bookmark(out, start, &name);
+        }
+        Ok(())
     }
 
     /// A table in the profile table style, full text width, with repeating header rows,

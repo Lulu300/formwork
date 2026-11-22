@@ -106,22 +106,86 @@ fn tbl_10_a_table_after_a_quote_reads_back_without_a_separator_block() {
 }
 
 /// COD-12: two code blocks in a row read back as two blocks with the same content,
-/// without a block for their separator, with and without the stored source. Without
-/// the metadata, the languages are lost (COD-04).
+/// without a block for their separator, with and without the stored source, and also
+/// without the code bookmarks: the separator splits them. Without the metadata, the
+/// languages are lost (COD-04).
 #[test]
 fn cod_12_adjacent_code_blocks_read_back_as_two_blocks() {
     let package = profile_package();
-    let markdown = "```python\nprint(1)\n```\n\n```\nplain\n```\n\n> ```sh\n> a\n> ```\n>\n> ```\n> b\n> ```\n";
+    let markdown = "```python\nprint(1)\n```\n\n```\nplain\n```\n\n> ```sh\n> a\n> ```\n>\n> ```\n> b\n> ```\n\n- item\n\n  ```\n  c\n  ```\n\n  ```\n  d\n  ```\n";
     let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
     let without_languages = markdown.replace("python", "").replace("sh", "");
+    let without_bookmarks = edit_parts(&plain(&docx.value), |_, xml| {
+        xml.replace("_FormworkCode", "_OtherMark")
+    });
     for (bytes, expected) in [
         (docx.value.clone(), markdown),
         (plain(&docx.value), without_languages.as_str()),
+        (without_bookmarks, without_languages.as_str()),
     ] {
         let back =
             docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
         assert_eq!(back.value.markdown, expected);
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    }
+}
+
+/// QUO-05: an alert keeps the code blocks, lists and tables it holds, with and without
+/// the stored source, round after round. A quote does the same (QUO-02).
+#[test]
+fn quo_05_alerts_keep_their_blocks_round_after_round() {
+    let package = profile_package();
+    for markdown in [
+        "> [!NOTE]\n> One block:\n>\n> ```\n> a\n> ```\n",
+        "> [!NOTE]\n> Two blocks:\n>\n> ```\n> a\n> ```\n>\n> ```\n> b\n> ```\n",
+        "> [!TIP]\n> Mixed:\n>\n> - item\n>\n> | A |\n> | --- |\n> | 1 |\n>\n> Done.\n",
+        "> Quote:\n>\n> ```\n> q\n> ```\n>\n> ```\n> r\n> ```\n",
+    ] {
+        let mut text = markdown.to_owned();
+        for _ in 0..3 {
+            let docx =
+                markdown_to_docx(&text, Path::new("."), &package, &[], true).expect("MD → DOCX");
+            let plain_back =
+                docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
+                    .expect("DOCX → MD");
+            assert_eq!(plain_back.value.markdown, markdown);
+            text = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+                .expect("DOCX → MD")
+                .value
+                .markdown;
+            assert_eq!(text, markdown);
+        }
+    }
+}
+
+/// QUO-05: a block whose content read back as blocks of their own is not reused, so that
+/// content comes back once: an alert written without its bookmark (Formwork 3.0.1 and
+/// before), and an alert or a quote in a list item, which Word cannot hold.
+#[test]
+fn quo_05_content_read_apart_comes_back_once() {
+    let package = profile_package();
+    for (markdown, expected) in [
+        (
+            "> [!NOTE]\n> Two blocks:\n>\n> ```\n> a\n> ```\n>\n> ```\n> b\n> ```\n",
+            "> [!NOTE]\n> Two blocks:\n\n```\na\n```\n\n```\nb\n```\n",
+        ),
+        (
+            "- item\n\n  > [!NOTE]\n  > In a list:\n  >\n  > ```\n  > x\n  > ```\n",
+            "- item\n\n> [!NOTE]\n> In a list:\n\n```\nx\n```\n",
+        ),
+        (
+            "- item\n\n  > Quoted:\n  >\n  > ```\n  > y\n  > ```\n",
+            "- item\n\n> Quoted:\n\n```\ny\n```\n",
+        ),
+    ] {
+        let docx =
+            markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+        let old = edit_parts(&docx.value, |_, xml| {
+            xml.replace("_FormworkAlert", "_OldAlert")
+        });
+        let back =
+            docx_to_markdown(&old, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, expected);
     }
 }
 

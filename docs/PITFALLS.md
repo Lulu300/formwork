@@ -89,7 +89,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | COD-09 | → | A short block split across two pages. | "Keep with next" under N lines (option). |
 | COD-10 | → | The monospace font is missing on the reader's machine. | Profile font with fallback: Consolas, Menlo, DejaVu Sans Mono. |
 | COD-11 | → | Unknown `code_theme` in the profile. | Default theme + warning. |
-| COD-12 | ⇄ | Two code blocks in a row: Word and LibreOffice join paragraphs with the same borders and shading into one box. | → an empty paragraph between them, with no spacing and a 1 pt line, so the gap is the code style's own spacing. ← that paragraph is not content; the bookmarks keep the blocks apart (COD-02). |
+| COD-12 | ⇄ | Two code blocks in a row: Word and LibreOffice join paragraphs with the same borders and shading into one box. | → an empty paragraph between them, with no spacing and a 1 pt line, so the gap is the code style's own spacing. Hidden paragraphs between them (HTML comments) do not count: the paragraph goes after them. ← that paragraph is not content, and it starts a new block, also without the bookmarks (COD-02). |
 
 ## TBL · Tables
 
@@ -105,7 +105,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | TBL-08 | → | A body row has more cells than the header: GFM drops the extra cells. | Keep them. The table gets as many columns as its longest row: the header and shorter rows get empty cells, new columns the default alignment. One warning per table. |
 | TBL-09 | ⇄ | Merged cells: GFM has no syntax for them. | HTML `<table>`: `rowspan` ↔ `w:vMerge`, `colspan` ↔ `w:gridSpan`, leading rows in `<thead>` or of `<th>` cells ↔ repeating header rows, `align` or `text-align` ↔ cell alignment, inline tags ↔ formatting. ← A merged table becomes HTML without warning, in one form: a `<tr>` per line, `<th>` header rows, only `rowspan`, `colspan` and `align`, rows filled to the table width with empty cells, whitespace collapsed. → A span that overlaps a cell or passes the last row is shortened + warning (one per table). |
 | TBL-10 | ⇄ | Two tables with nothing between them become one table in Word. | → an empty paragraph between them. ← that paragraph is not content. |
-| TBL-11 | → | A header of several rows: Word draws the bottom border of the table style's first-row formatting once, under the whole header; LibreOffice draws it under each header row, and not under a cell merged down to the last header row. | When the style has that border: the cells of the inner header rows get the style's inside horizontal border as their bottom border, and the last row of a merged header cell gets the rule. Word draws the same. A one-row header, or a style without that border, gets no cell border. |
+| TBL-11 | → | A header of several rows: Word draws the bottom border of the table style's first-row formatting once, under the whole header; LibreOffice draws it under each header row, and not under a cell merged down to the last header row. | When the style has that border and an inside horizontal border (first-row, else table): the cells of the inner header rows get the inside horizontal border as their bottom border, and the last row of a merged header cell gets the rule. Both are written with the body's `w:` prefix. Word draws the same. A one-row header, or a style without both borders, gets no cell border. |
 
 ## QUO · Quotes and callouts
 
@@ -115,6 +115,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | QUO-02 | ⇄ | Lists or code inside a quote. | Code keeps its style and gets the quote indentation. List paragraphs use the `Quote` style with the list numbering and the quote indentation. ← inside a quote range, a `Quote` paragraph with `w:numPr` is a list item. Nested quotes (depth > 1) are written half an indent step deeper, so they never share a list continuation's indent. Each top-level quote is wrapped in a hidden `_FormworkQuote<n>` bookmark. ← the bookmark range is the quote. A quote inside a list item gets a `_FormworkListQuote<n>` bookmark instead. ← it is not restored yet: read by its styles + warning. |
 | QUO-03 | ⇄ | GitHub alerts `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]` (V2). | Paragraphs in a callout style per type (border + shading), first line is the label. Read back as an alert. |
 | QUO-04 | → | Non-GitHub variants: `> **Note**`, Obsidian `[!info]-`. | `> **Note**` stays a quote. Unknown alert types → `NOTE` + warning. |
+| QUO-05 | ⇄ | Code, lists and tables in an alert keep their own styles, so they read back after the alert. Reusing the alert's source text then gave them twice, one more copy per round trip. | → a hidden `_FormworkAlert<n>` bookmark spans a top-level alert. ← the blocks in its range go back into the alert. A source block whose content also reads back as blocks of their own (an alert without the bookmark, an alert or quote in a list item) is not reused: that content comes back once, outside its container. |
 
 ## BRK · Breaks and structure
 

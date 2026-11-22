@@ -6,7 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Two code blocks in a row stay two boxes in Word and LibreOffice (COD-12), and a two-row table header has one rule under it in LibreOffice too, as in Word (TBL-11).
+- Two code blocks in a row stay two boxes in Word and LibreOffice (COD-12), and a two-row table header has one rule under it in LibreOffice too, as in Word (TBL-11); code, lists and tables in an alert come back inside it, and no longer twice after a round trip (QUO-05).
 
 ## [3.0.1] - 2026-11-19
 

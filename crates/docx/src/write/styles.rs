@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning, message};
+use quick_xml::Reader;
+use quick_xml::events::Event;
 
 use super::HEADINGS;
 use super::xml::{element, esc, first_element};
@@ -410,10 +412,31 @@ pub(super) fn header_rule(package: &Package, style_id: &str) -> Result<Option<He
             first_element(table_borders, "insideH")
         })?;
         Some(HeaderRule {
-            rule: rule.to_owned(),
-            inner: inner.replace("insideH", "bottom"),
+            rule: bottom_border(rule)?,
+            inner: bottom_border(inner)?,
         })
     })())
+}
+
+/// A border element of the styles part as a `w:bottom` cell border: the styles part may
+/// give WordprocessingML another prefix than the body's `w:`. Only the attributes in the
+/// element's own namespace are kept.
+fn bottom_border(element: &str) -> Option<String> {
+    let mut reader = Reader::from_str(element);
+    let Ok(Event::Empty(e)) = reader.read_event() else {
+        return None;
+    };
+    let prefix = e.name().prefix().map(|p| p.as_ref().to_vec());
+    let mut border = String::from("<w:bottom");
+    for attr in e.attributes() {
+        let attr = attr.ok()?;
+        if attr.key.prefix().map(|p| p.as_ref().to_vec()) == prefix {
+            let name = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
+            let value = attr.unescape_value().ok()?;
+            border += &format!(r#" w:{name}="{}""#, esc(&value));
+        }
+    }
+    Some(border + "/>")
 }
 
 #[cfg(test)]
