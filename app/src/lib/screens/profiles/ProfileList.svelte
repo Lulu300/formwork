@@ -1,12 +1,13 @@
 <!-- The profile list (04-01): profiles grouped by organization or kind, with a search, a
      language filter, "Import…" and "New profile". The organization of the top bar narrows
-     it (07-02). A profile file dropped here is imported. -->
+     it (07-02). A profile file dropped here is imported. What it shows stays for the
+     session (`listView`), across a visit to the editor too. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { filterProfiles, type GroupBy, groupProfiles, languageCounts, languageName } from "$lib/profiles";
+  import { groupProfiles, languageCounts, languageName } from "$lib/profiles";
   import { shownProfiles } from "$lib/organization.svelte";
   import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -16,20 +17,17 @@
   import Select from "$lib/ui/Select.svelte";
   import { exportProfileFile, isProfileFile } from "./actions";
   import { drops, takeDrops } from "./drops.svelte";
+  import { listView } from "./list-view.svelte";
   import PreviewWindow from "./PreviewWindow.svelte";
   import ProfileCard from "./ProfileCard.svelte";
   import { plural } from "./shared";
 
-  let search = $state("");
-  let groupBy = $state<GroupBy>("organization");
-  let lang = $state("");
-  /** Groups folded by the user, by name. */
-  let folded = $state<Record<string, boolean>>({});
   let previewing = $state<api.ProfileFamily | null>(null);
   let error = $state<string | null>(null);
 
   const profiles = $derived(shownProfiles());
-  const groups = $derived(groupProfiles(filterProfiles(profiles, { search, lang }), groupBy));
+  const groups = $derived(listView.groups(profiles));
+  const lang = $derived(listView.languageIn(profiles));
   const organizations = $derived(groupProfiles(profiles, "organization").filter((g) => g.name).length);
   const languageOptions = $derived([
     { value: "", label: t("profiles.allLanguages") },
@@ -68,10 +66,10 @@
 
   const groupKey = (name: string | null) => name ?? "";
   const groupName = (name: string | null) =>
-    name ?? t(groupBy === "organization" ? "profiles.noOrganization" : "profiles.noKind");
+    name ?? t(listView.groupBy === "organization" ? "profiles.noOrganization" : "profiles.noKind");
 </script>
 
-<div class="screen">
+<div class="screen" {@attach listView.keepScroll}>
   <section class="card" class:dragging={drops.dragging}>
     <header class="head">
       <div>
@@ -97,7 +95,7 @@
       <label class="search">
         <span class="sr-only">{t("profiles.search")}</span>
         <Icon name="search" size={14} />
-        <input type="search" bind:value={search} placeholder={t("profiles.search")} />
+        <input type="search" bind:value={listView.search} placeholder={t("profiles.search")} />
       </label>
       <span class="caption" id="group-by">{t("profiles.groupBy")}</span>
       <SegmentedControl
@@ -105,13 +103,18 @@
           { value: "organization", label: t("profiles.byOrganization") },
           { value: "kind", label: t("profiles.byKind") },
         ]}
-        bind:value={groupBy}
+        bind:value={listView.groupBy}
         labelledby="group-by"
       />
       <span class="spacer"></span>
       <span class="caption" id="language-filter">{t("profiles.language")}</span>
       <div class="language">
-        <Select options={languageOptions} bind:value={lang} labelledby="language-filter" />
+        <Select
+          options={languageOptions}
+          value={lang}
+          onchange={(code) => (listView.lang = code)}
+          labelledby="language-filter"
+        />
       </div>
     </div>
 
@@ -125,15 +128,15 @@
           <button
             type="button"
             class="fold"
-            aria-expanded={!folded[key]}
-            onclick={() => (folded = { ...folded, [key]: !folded[key] })}
+            aria-expanded={!listView.folded[key]}
+            onclick={() => (listView.folded = { ...listView.folded, [key]: !listView.folded[key] })}
           >
-            <span class="chevron" class:closed={folded[key]}><Icon name="chevron" size={14} /></span>
+            <span class="chevron" class:closed={listView.folded[key]}><Icon name="chevron" size={14} /></span>
             {groupName(group.name)}
             <span class="count">{group.profiles.length}</span>
           </button>
         </h3>
-        {#if !folded[key]}
+        {#if !listView.folded[key]}
           <div class="grid">
             {#each group.profiles as profile (profile.id)}
               <ProfileCard
