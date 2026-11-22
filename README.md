@@ -31,6 +31,13 @@ Version 3 covers:
    - run `xattr -d com.apple.quarantine Formwork-3.0.1-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
 
+Or install from a terminal, which skips the Gatekeeper prompt:
+
+```sh
+sudo installer -pkg ~/Downloads/Formwork-3.0.1-macos-universal.pkg -target /
+formwork --version
+```
+
 **Windows (app and CLI).**
 
 1. Download `Formwork-3.0.1-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
