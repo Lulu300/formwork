@@ -97,12 +97,12 @@ describe("status", () => {
     });
     expect(statusText(failed, "fr")).toEqual({ key: "home.upToDatePdfFailed", params: { formats: "Word" } });
     expect(statusTone(failed)).toBe("changed");
-    expect(pdfRetry(failed)).toEqual({ docx: "/w/a.docx" });
+    expect(pdfRetry(failed)).toEqual({ docx: "/w/a.docx", input: "/w/a.md", document: "/w/a.docx" });
     // The DOCX is gone: nothing to export the PDF from.
     expect(pdfRetry({ ...failed, existing: [] })).toBeNull();
     // A Word input is its own DOCX; its PDF goes where its outputs went.
     const word = conversion("/w/b.docx", { output: "/out/b.md", formats: ["md", "pdf"], pdf_error: "pdf.failed" });
-    expect(pdfRetry(word)).toEqual({ docx: "/w/b.docx", outputDir: "/out" });
+    expect(pdfRetry(word)).toEqual({ docx: "/w/b.docx", outputDir: "/out", input: "/w/b.docx", document: "/out/b.md" });
     expect(pdfRetry({ ...word, status: "missing" })).toBeNull();
     // No failure, nothing to retry.
     expect(pdfRetry(conversion("/w/c.md", { existing: ["/w/c.docx"] }))).toBeNull();
