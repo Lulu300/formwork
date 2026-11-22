@@ -11,7 +11,6 @@
   import FieldsSection from "$lib/components/FieldsSection.svelte";
   import FileSection from "$lib/components/FileSection.svelte";
   import OutputSection from "$lib/components/OutputSection.svelte";
-  import PdfFailedDialog from "$lib/components/PdfFailedDialog.svelte";
   import ProfileSection from "$lib/components/ProfileSection.svelte";
   import ResultSection from "$lib/components/ResultSection.svelte";
   import {
@@ -43,6 +42,7 @@
   } from "$lib/convert";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
+  import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
   import { fileStem } from "$lib/profiles";
   import { findProfile, profileList } from "$lib/profiles.svelte";
   import Home from "$lib/screens/home/Home.svelte";
@@ -99,8 +99,6 @@
   let retrying = $state(false);
   let loadError = $state<string | null>(null);
   let outcome = $state<Outcome | null>(null);
-  /** The partial-result window is open. */
-  let failureShown = $state(false);
   /** The existing-file window, while it asks. */
   let asking = $state<{
     existing: ReturnType<typeof existingByKind>;
@@ -184,8 +182,8 @@
         chosenFolder = current.rerun
           ? rerunFolder(current.rerun.output, baseFolder ?? folderOf(current.file.path))
           : null;
+        if (outcome?.status === "partial") closePdfFailure(outcome.result.value.output);
         outcome = null;
-        failureShown = false;
       }
       void loadForm(current.file.path, current.profile.id, current.profile.lang).then((loaded) => {
         // "Convert again" from the home page converts at once, unless a field is missing.
@@ -356,7 +354,7 @@
   /** Runs the Settings action once a conversion is done (D18 for a partial result). */
   function afterConversion(done: Outcome) {
     if (done.status === "partial") {
-      failureShown = true;
+      showFailureOf(done);
       return;
     }
     if (done.status !== "done") return;
@@ -385,6 +383,17 @@
     });
   }
 
+  /**
+   * Opens the window of a partial result's PDF failure (08-02), which the shell shows over
+   * any tab; with `update`, only shows the new failure in it when it is open.
+   */
+  function showFailureOf(shown: Outcome, update = false) {
+    if (shown.status !== "partial" || !shown.result.value.pdf_error) return;
+    const { output: document, pdf_error: failure } = shown.result.value;
+    const show = update ? updatePdfFailure : showPdfFailure;
+    show({ input: shown.input, document, failure, retry: retryPdf });
+  }
+
   async function retryPdf() {
     const shown = outcome;
     if (shown?.status !== "partial" || retrying) return;
@@ -393,9 +402,9 @@
       const result = await exportPdfOf(shown.result, shown.input, lastPdf?.onExisting ?? "fail");
       outcome = outcomeOf(shown.input, result, shown.at);
       if (outcome.status === "done") {
-        failureShown = false;
+        closePdfFailure(result.value.output);
         toastDone(shown.input, result.value);
-      }
+      } else showFailureOf(outcome, true);
     } finally {
       retrying = false;
       written += 1;
@@ -516,7 +525,7 @@
             onopen={(path) => attempt(() => api.openPath(path))}
             onreveal={(path) => attempt(() => api.revealPath(path))}
             onretry={retryPdf}
-            ondetail={() => (failureShown = true)}
+            ondetail={() => showFailureOf(shown)}
           />
         {/if}
       </div>
@@ -537,16 +546,6 @@
   />
 {/if}
 
-{#if failureShown && outcome?.status === "partial" && outcome.result.value.pdf_error}
-  <PdfFailedDialog
-    input={outcome.input}
-    document={outcome.result.value.output}
-    failure={outcome.result.value.pdf_error}
-    {retrying}
-    onretry={retryPdf}
-    onclose={() => (failureShown = false)}
-  />
-{/if}
 
 {#if zooming && family && session}
   <PreviewWindow profile={family} initialLang={session.profile.lang} onclose={() => (zooming = false)} />

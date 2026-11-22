@@ -6,7 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- App: the Profiles list keeps its search, grouping, language filter and scroll position after the editor; "Retry the PDF" from the home page shows a failure in the window of the work screen, with its technical detail.
+- App: the Profiles list keeps its search, grouping, language filter and scroll position after the editor; "Retry the PDF" from the home page shows a failure in the window of the work screen, with its technical detail; that window shows over whichever tab is on screen, and a window asked for in a hidden tab waits for it instead of leaving the app unresponsive.
 
 ## [3.0.1] - 2026-11-19
 

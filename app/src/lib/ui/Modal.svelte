@@ -1,6 +1,7 @@
 <!-- An in-app window on a native modal <dialog>: a header with the title and ✕, a content
      that scrolls, and a footer with the buttons. Escape and ✕ close it; the focus stays
-     inside while it is open and comes back where it was. -->
+     inside while it is open and comes back where it was. A window of a tab or section not
+     on screen opens when it shows. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -38,13 +39,33 @@
   let dialog = $state<HTMLDialogElement>();
 
   $effect(() => {
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-      // Start in the content, e.g. the first field, rather than on ✕.
-      dialog.querySelector<HTMLElement>(".body :is(input, select, textarea, button)")?.focus();
-    } else if (!open && dialog.open) dialog.close();
+    const shown = dialog;
+    if (!shown) return;
+    if (!open) {
+      if (shown.open) shown.close();
+      return;
+    }
+    if (shown.open) return;
+    if (!shown.closest("[hidden]")) {
+      showModal(shown);
+      return;
+    }
+    // A window asked for in a tab or section not on screen, e.g. once a background task
+    // ends, waits for it: opened there it would make the whole app inert, unseen.
+    const watch = new MutationObserver(() => {
+      if (shown.closest("[hidden]")) return;
+      watch.disconnect();
+      showModal(shown);
+    });
+    watch.observe(document.body, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+    return () => watch.disconnect();
   });
+
+  function showModal(shown: HTMLDialogElement) {
+    shown.showModal();
+    // Start in the content, e.g. the first field, rather than on ✕.
+    shown.querySelector<HTMLElement>(".body :is(input, select, textarea, button)")?.focus();
+  }
 </script>
 
 <dialog

@@ -2,9 +2,7 @@
      settings choose, then one card with the drop zone and the recent files, or with a
      pinned folder. A dropped or chosen Markdown or Word file opens through `openFile`; a
      dropped folder is pinned; another file gets a message. The lists are read again when
-     the window gets the focus and when the Convert tab is shown again. "Retry the PDF"
-     asks about an existing PDF in the existing-file window here, and shows its failure in
-     the window of the work screen. -->
+     the window gets the focus and when the Convert tab is shown again. -->
 <script lang="ts">
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -13,9 +11,7 @@
 
   import * as api from "$lib/api";
   import { INPUT_EXTENSIONS, fileName, inputFormat } from "$lib/convert";
-  import ExistingDialog from "$lib/components/ExistingDialog.svelte";
-  import PdfFailedDialog from "$lib/components/PdfFailedDialog.svelte";
-  import { pdfRetries, reloadHistory, retryPdf, retryQuestion } from "$lib/history.svelte";
+  import { reloadHistory } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { openFromHome, pinned, reloadPinned } from "$lib/pinned.svelte";
@@ -179,30 +175,6 @@
   }}
 />
 <MissingDialog bind:open={missing} path={missingPath} />
-{#if retryQuestion.current}
-  {@const question = retryQuestion.current}
-  <ExistingDialog
-    existing={question.existing}
-    kept={question.kept}
-    onanswer={(answer) => {
-      // Read before the window goes: `question` follows `retryQuestion.current`.
-      const { resolve } = question;
-      retryQuestion.current = null;
-      resolve(answer);
-    }}
-  />
-{/if}
-{#if pdfRetries.failed}
-  {@const { retry, failure } = pdfRetries.failed}
-  <PdfFailedDialog
-    input={retry.input}
-    document={retry.document}
-    {failure}
-    retrying={pdfRetries.running !== null}
-    onretry={() => retryPdf(retry)}
-    onclose={() => (pdfRetries.failed = null)}
-  />
-{/if}
 
 <style>
   .home {

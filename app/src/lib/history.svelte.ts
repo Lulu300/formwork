@@ -6,6 +6,7 @@
 import * as api from "./api";
 import { ENGINE_NAMES, type ExistingAnswer, fileName, pdfFailure } from "./convert";
 import { t } from "./i18n/current.svelte";
+import { closePdfFailure, showPdfFailure } from "./pdf-failure.svelte";
 import { type PdfRetry, retryPdfWith } from "./screens/home/home";
 import { readAgain } from "./screens/home/view.svelte";
 import { showFailure } from "./screens/settings/save.svelte";
@@ -49,7 +50,7 @@ export async function relocateFile(from: string, to: string): Promise<void> {
   await reloadHistory();
 }
 
-/** The existing-file window of "Retry the PDF" while it asks (D17); the home page shows it. */
+/** The existing-file window of "Retry the PDF" while it asks (D17); the shell shows it. */
 export const retryQuestion = $state<{
   current: {
     existing: { pdf?: api.ExistingOutput };
@@ -58,21 +59,16 @@ export const retryQuestion = $state<{
   } | null;
 }>({ current: null });
 
-/** "Retry the PDF" from the home page, one at a time. */
-export const pdfRetries = $state<{
-  /** The DOCX whose PDF is being exported. */
-  running: string | null;
-  /** The last failure, whose window (08-02) the home page shows until the user closes it. */
-  failed: { retry: PdfRetry; failure: api.PdfError } | null;
-}>({ running: null, failed: null });
+/** "Retry the PDF" from the home page, one at a time: the DOCX whose PDF is being exported. */
+export const pdfRetries = $state<{ running: string | null }>({ running: null });
 
 /**
  * "Retry the PDF" of a conversion whose PDF failed (D18), from the home page, after a
  * restart too: the same `export_pdf` as the work screen, with the settings' engine and
  * existing-file rule; with "Ask", an existing PDF is asked about in the same window first.
  * The history records the PDF, or its new failure. A message says the PDF was made; a
- * failure opens the window of the work screen, with its technical detail and "Retry the
- * PDF". The home page reads its lists again.
+ * failure opens the window of the work screen (`showPdfFailure`), with its technical detail
+ * and "Retry the PDF". The home page reads its lists again.
  */
 export async function retryPdf(retry: PdfRetry): Promise<void> {
   if (pdfRetries.running) return;
@@ -95,7 +91,7 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
       exportPdf: (onExisting) => api.exportPdf(retry.docx, settingsEngine, onExisting, retry.outputDir),
     });
     if (!exported) return;
-    pdfRetries.failed = null;
+    closePdfFailure(retry.document);
     const { pdf, output, pdf_engine: engine } = exported.value;
     const file = pdf ?? output;
     showToast({
@@ -104,7 +100,12 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
       actions: [{ label: t("convert.open"), run: () => void api.openPath(file).catch(showFailure) }],
     });
   } catch (failure) {
-    pdfRetries.failed = { retry, failure: pdfFailure(api.commandError(failure)) };
+    showPdfFailure({
+      input: retry.input,
+      document: retry.document,
+      failure: pdfFailure(api.commandError(failure)),
+      retry: () => retryPdf(retry),
+    });
   } finally {
     pdfRetries.running = null;
     readAgain();

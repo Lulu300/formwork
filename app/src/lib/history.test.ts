@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "./api";
 import { pdfRetries, retryPdf } from "./history.svelte";
+import { pdfFailures, retryShownPdf } from "./pdf-failure.svelte";
 
 vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
@@ -24,26 +25,27 @@ const made = {
 
 describe("retrying the PDF from the home page", () => {
   beforeEach(() => {
-    pdfRetries.failed = null;
+    pdfFailures.current = null;
     vi.mocked(api.exportPdf).mockReset();
   });
 
-  it("keeps a failure with its technical detail for the failure window", async () => {
+  it("opens the failure window of the shell, with the technical detail", async () => {
     vi.mocked(api.exportPdf).mockRejectedValue(failure);
     await retryPdf(retry);
-    expect(pdfRetries.failed).toEqual({
-      retry,
+    expect(pdfFailures.current).toMatchObject({
+      input: "/w/report.md",
+      document: "/w/report.docx",
       failure: { key: "", message: "LibreOffice could not export the PDF", detail: "soffice: exit 1" },
     });
     expect(pdfRetries.running).toBeNull();
   });
 
-  it("closes the failure window once the PDF is made", async () => {
+  it("retries from that window and closes it once the PDF is made", async () => {
     vi.mocked(api.exportPdf).mockRejectedValueOnce(failure).mockResolvedValueOnce(made);
     await retryPdf(retry);
-    expect(pdfRetries.failed).not.toBeNull();
-    await retryPdf(retry);
-    expect(pdfRetries.failed).toBeNull();
+    await retryShownPdf();
+    expect(api.exportPdf).toHaveBeenCalledTimes(2);
+    expect(pdfFailures.current).toBeNull();
   });
 
   it("runs one retry at a time", async () => {
