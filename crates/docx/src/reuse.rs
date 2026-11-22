@@ -69,22 +69,32 @@ pub(crate) fn emit_body(
     };
     let source = Source::new(&metadata.source);
     let stored = source.stored_hashes(&metadata.block_hashes);
-    let segments = source.segments(&align(&stored, &hashes(&blocks)));
+    let mut matched = align(&stored, &hashes(&blocks));
+    if unmatch_lost_text(&source, &blocks, &mut matched) > 0 {
+        warnings.push(Warning::new(message::quo_05_read_apart()));
+    }
+    let segments = source.segments(&matched);
     if !segments.iter().any(|s| matches!(s, Segment::Reused(_))) {
         return canonical(&blocks, warnings);
     }
-    // A quote flattened by the reader is restored, unless an edited block holds it.
-    let mut edited_quote = false;
+    // A quote flattened by the reader is restored, unless an edited block holds it: a
+    // quote for QUO-01, a quote or an alert for QUO-02.
+    let mut kept = BTreeSet::new();
     for segment in &segments {
         if let Segment::Edited(i) = segment {
-            visit_blocks(std::slice::from_ref(&blocks[*i]), &mut |block| {
-                edited_quote |= matches!(block, Block::Quote(_) | Block::Alert { .. });
-            });
+            visit_blocks(
+                std::slice::from_ref(&blocks[*i]),
+                &mut |block| match block {
+                    Block::Quote(_) => kept.extend(RESTORED),
+                    Block::Alert { .. } => {
+                        kept.insert("QUO-02");
+                    }
+                    _ => {}
+                },
+            );
         }
     }
-    if !edited_quote {
-        warnings.retain(|warning| !RESTORED.contains(&warning.id));
-    }
+    warnings.retain(|warning| !RESTORED.contains(&warning.id) || kept.contains(warning.id));
     let model = source.model(&segments, &blocks);
     if let Some(text) = source.whole(&segments, &stored)
         && (text == source.text || means(&text, &model))
@@ -163,6 +173,54 @@ fn letters(block: &Block) -> String {
         .value
         .chars()
         .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// Unmatches each read block whose source is a container (an alert, a quote, a list) and
+/// lost blocks that come back whole, in order, as the first unmatched read blocks right
+/// after it: reusing that source would give them twice (QUO-05). That is where the
+/// blocks of an alert land when the alert has no bookmark (Formwork 3.0.1 and before),
+/// and those of an alert or a quote in a list item. Returns how many blocks it unmatched.
+fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usize>]) -> usize {
+    let found = matched.to_vec();
+    let mut count = 0;
+    for (index, block) in read.iter().enumerate() {
+        let Some(source_index) = found[index] else {
+            continue;
+        };
+        let (unit, position) = source.blocks[source_index];
+        let source_block = &source.unit(unit)[position];
+        if !matches!(
+            source_block,
+            Block::Alert { .. } | Block::Quote(_) | Block::List(_)
+        ) {
+            continue;
+        }
+        let after: String = (index + 1..read.len())
+            .take_while(|&next| found[next].is_none())
+            .map(|next| letters(&read[next]))
+            .collect();
+        let lost = lost_letters(&letters(source_block), &letters(block));
+        if !lost.is_empty() && after.starts_with(&lost) {
+            matched[index] = None;
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The letters of `whole` left over once `part` is matched in it, in order.
+fn lost_letters(whole: &str, part: &str) -> String {
+    let mut part = part.chars().peekable();
+    whole
+        .chars()
+        .filter(|c| {
+            let kept = part.peek() == Some(c);
+            if kept {
+                part.next();
+            }
+            !kept
+        })
         .collect()
 }
 

@@ -297,6 +297,57 @@ fn tbl_10_an_empty_paragraph_separates_two_tables() {
     assert_eq!(count(&xml, "</w:tbl><w:p>"), 2);
 }
 
+/// The paragraph Formwork writes between two code blocks (COD-12).
+const SEPARATOR: &str = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>"#;
+
+#[test]
+fn cod_12_a_collapsed_paragraph_separates_two_code_blocks() {
+    let separator = SEPARATOR;
+    let xml = xml_of(&[
+        code(None, "a"),
+        code(None, "b"),
+        para(vec![text("x")]),
+        code(None, "c"),
+        Block::Math("x^2".into()),
+        Block::Quote(vec![code(None, "d"), code(None, "e")]),
+    ]);
+    // Between a and b, c and the math, the math and the quote, d and e.
+    assert_eq!(count(&xml, separator), 4, "{xml}");
+    // The separator before the quote stays out of its bookmark range.
+    let quote = xml.find("_FormworkQuote1").expect("quote bookmark");
+    assert_eq!(count(&xml[quote..], separator), 1);
+    // A single block has no separator.
+    assert!(!xml_of(&[para(vec![text("x")]), code(None, "a")]).contains(separator));
+}
+
+#[test]
+fn cod_12_code_blocks_in_a_list_item_are_separated() {
+    let xml = xml_of(&[list(
+        ListKind::Bullet,
+        vec![item(vec![
+            para(vec![text("i")]),
+            code(None, "a"),
+            code(None, "b"),
+        ])],
+    )]);
+    assert_eq!(count(&xml, SEPARATOR), 1, "{xml}");
+    let (before, after) = xml.split_once(SEPARATOR).expect("separator");
+    assert!(before.contains(">a<") && after.contains(">b<"));
+}
+
+#[test]
+fn cod_12_a_hidden_comment_between_code_blocks_still_gets_the_separator() {
+    let xml = xml_of(&[
+        code(None, "a"),
+        Block::Comment(" note ".into()),
+        code(None, "b"),
+    ]);
+    // The comment takes no room in Word: the separator goes after it, before b.
+    let (before, after) = xml.split_once(SEPARATOR).expect("separator");
+    assert!(before.contains("&lt;!-- note --&gt;"), "{xml}");
+    assert!(after.contains(">b<") && !after.contains("note"), "{xml}");
+}
+
 #[test]
 fn tbl_10_the_separator_stays_outside_the_quote_bookmarks() {
     let table = Block::Table(Table {
@@ -757,6 +808,85 @@ fn tbl_09_html_tables_merge_cells() {
     assert!(xml.contains(r#"<w:vMerge/></w:tcPr><w:p><w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr></w:p></w:tc>"#));
 }
 
+/// A table style whose first-row formatting rules the header, as the built-in one does.
+const RULED_TABLE_STYLE: &str = concat!(
+    r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>"#,
+    r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+    r#"</w:tblBorders></w:tblPr><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders>"#,
+    r#"<w:bottom w:val="single" w:sz="12" w:space="0" w:color="1B6B63"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>"#,
+);
+
+/// Two header rows: `Item` spans both, `Price` spans the two columns over `Net` and `Gross`.
+const TWO_ROW_HEADER: &str = concat!(
+    "<table>\n<tr><th rowspan=\"2\">Item</th><th colspan=\"2\">Price</th></tr>\n",
+    "<tr><th>Net</th><th>Gross</th></tr>\n",
+    "<tr><td>Pen</td><td>1.00</td><td>1.20</td></tr>\n</table>"
+);
+
+/// The `w:tcPr` of each cell of `xml`, in order.
+fn cell_properties(xml: &str) -> Vec<&str> {
+    xml.split("<w:tcPr>")
+        .skip(1)
+        .map(|cell| &cell[..cell.find("</w:tcPr>").expect("closed w:tcPr")])
+        .collect()
+}
+
+#[test]
+fn tbl_11_libreoffice_gets_one_rule_under_a_two_row_header() {
+    let mut package = package_with_styles(RULED_TABLE_STYLE);
+    let out = write_into(
+        &[Block::Html(TWO_ROW_HEADER.into())],
+        &mut package,
+        &profile(),
+        Path::new("."),
+    );
+    let cells = cell_properties(&out.value.xml);
+    let thin = r#"<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tcBorders>"#;
+    let rule = r#"<w:tcBorders><w:bottom w:val="single" w:sz="12" w:space="0" w:color="1B6B63"/></w:tcBorders>"#;
+    // Row 1: `Item` goes on below, `Price` sits inside the header.
+    assert!(!cells[0].contains("tcBorders"), "{}", cells[0]);
+    assert!(cells[1].ends_with(thin), "{}", cells[1]);
+    // Row 2: the rest of `Item` gets the rule; the style rules `Net` and `Gross`.
+    assert!(cells[2].ends_with(rule), "{}", cells[2]);
+    assert!(cells[3..].iter().all(|c| !c.contains("tcBorders")));
+}
+
+#[test]
+fn tbl_11_borders_take_the_body_prefix_whatever_the_styles_part_uses() {
+    let style = RULED_TABLE_STYLE
+        .replace("<w:style ", &format!(r#"<x:style xmlns:x="{W}" "#))
+        .replace("w:", "x:");
+    let mut package = package_with_styles(&style);
+    let out = write_into(
+        &[Block::Html(TWO_ROW_HEADER.into())],
+        &mut package,
+        &profile(),
+        Path::new("."),
+    );
+    let cells = cell_properties(&out.value.xml);
+    assert!(
+        cells[1].ends_with(r#"<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tcBorders>"#),
+        "{}",
+        cells[1]
+    );
+    assert!(!out.value.xml.contains("x:"));
+}
+
+#[test]
+fn tbl_11_one_row_headers_and_unruled_styles_get_no_cell_borders() {
+    let one_row = "<table>\n<tr><th>A</th><th>B</th></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>";
+    let mut ruled = package_with_styles(RULED_TABLE_STYLE);
+    let out = write_into(
+        &[Block::Html(one_row.into())],
+        &mut ruled,
+        &profile(),
+        Path::new("."),
+    );
+    assert!(!out.value.xml.contains("tcBorders"));
+    // Without a table style, Formwork adds one without a header rule (TPL-15).
+    assert!(!xml_of(&[Block::Html(TWO_ROW_HEADER.into())]).contains("tcBorders"));
+}
+
 #[test]
 fn htm_01_html_that_is_not_one_table_stays_text() {
     let (out, _) = write(&[Block::Html(
@@ -805,8 +935,10 @@ fn cod_02_each_code_block_is_wrapped_in_its_own_bookmark() {
     let paragraphs = paragraphs(&xml);
     assert!(paragraphs[0].contains(r#"</w:pPr><w:bookmarkStart"#));
     assert!(paragraphs[1].ends_with(&format!(r#"<w:bookmarkEnd w:id="{first}"/>"#)));
-    assert!(paragraphs[2].contains("_FormworkCode1"));
-    assert!(paragraphs[2].ends_with(&format!(r#"<w:bookmarkEnd w:id="{second}"/>"#)));
+    // The separator between the blocks is out of both ranges (COD-12).
+    assert!(!paragraphs[2].contains("bookmark"));
+    assert!(paragraphs[3].contains("_FormworkCode1"));
+    assert!(paragraphs[3].ends_with(&format!(r#"<w:bookmarkEnd w:id="{second}"/>"#)));
 }
 
 #[test]
@@ -855,10 +987,41 @@ fn quo_03_alerts_use_the_callout_style_with_a_label() {
     }]);
     assert_eq!(
         out.value.xml,
-        r#"<w:p><w:pPr><w:pStyle w:val="CalloutWarning"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Warning</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="CalloutWarning"/></w:pPr><w:r><w:t xml:space="preserve">Careful</w:t></w:r></w:p>"#
+        r#"<w:p><w:pPr><w:pStyle w:val="CalloutWarning"/></w:pPr><w:bookmarkStart w:id="1" w:name="_FormworkAlert1"/><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Warning</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="CalloutWarning"/></w:pPr><w:r><w:t xml:space="preserve">Careful</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>"#
     );
     let styles = part(&package, "word/styles.xml");
     assert!(styles.contains(r#"<w:left w:val="single" w:sz="24" w:space="8" w:color="9A6700"/>"#));
+}
+
+#[test]
+fn quo_05_an_alert_bookmark_spans_its_code_also_in_a_quote_and_marks_list_items() {
+    let alert = Block::Alert {
+        kind: AlertKind::Note,
+        content: vec![para(vec![text("n")]), code(None, "c")],
+    };
+    let xml = xml_of(std::slice::from_ref(&alert));
+    let id = bookmark_id(&xml, "_FormworkAlert1");
+    // The range ends after the code block the alert holds.
+    assert!(xml.ends_with(&format!(r#"<w:bookmarkEnd w:id="{id}"/></w:p>"#)));
+    // Inside a quote, the alert range sits inside the quote range.
+    let quoted = xml_of(&[Block::Quote(vec![alert.clone()])]);
+    let (quote, alert_id) = (
+        bookmark_id(&quoted, "_FormworkQuote2"),
+        bookmark_id(&quoted, "_FormworkAlert1"),
+    );
+    assert!(quoted.ends_with(&format!(
+        r#"<w:bookmarkEnd w:id="{alert_id}"/><w:bookmarkEnd w:id="{quote}"/></w:p>"#
+    )));
+    // Inside a list item, it is marked as a quote there, which the reader reports.
+    let listed = xml_of(&[list(
+        ListKind::Bullet,
+        vec![item(vec![para(vec![text("i")]), alert])],
+    )]);
+    assert!(
+        listed.contains(r#"w:name="_FormworkListQuote1""#),
+        "{listed}"
+    );
+    assert!(!listed.contains("_FormworkAlert"), "{listed}");
 }
 
 #[test]

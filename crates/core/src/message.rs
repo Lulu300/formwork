@@ -613,6 +613,10 @@ catalog! {
         en: "Unknown alert type `{name}` becomes a NOTE",
         fr: "Le type d’alerte inconnu `{name}` devient NOTE",
     }
+    quo_05_read_apart() "QUO-05.read-apart" {
+        en: "blocks that Word kept outside their alert or quote come back after it",
+        fr: "Des blocs que Word a gardés hors de leur alerte ou citation reviennent après elle",
+    }
     tbl_01_footnote() "TBL-01.footnote" {
         en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
         fr: "Une note de bas de page dans un tableau gardé en HTML est supprimée : un tableau HTML ne peut pas contenir de notes",

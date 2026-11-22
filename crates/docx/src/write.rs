@@ -27,9 +27,10 @@ use self::image::{Drawing, EMU_PER_TWIP};
 pub(crate) use self::numbering::MAX_LEVEL;
 use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
-use self::styles::{StyleKey, Styles};
+use self::styles::{HeaderRule, StyleKey, Styles, header_rule};
 use self::xml::{
-    HANGING, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run, text_run,
+    HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run,
+    text_run,
 };
 use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
@@ -58,8 +59,11 @@ const FOOTNOTES_XML: &str = concat!(
 pub(crate) const CODE_BOOKMARK: &str = "_FormworkCode";
 /// Name prefix of the hidden bookmark around each top-level quote (QUO-02).
 pub(crate) const QUOTE_BOOKMARK: &str = "_FormworkQuote";
-/// Name prefix of the hidden bookmark around each quote inside a list item, which
-/// the reader does not restore and reports (QUO-02).
+/// Name prefix of the hidden bookmark around each alert outside list items, so the
+/// blocks it holds that are not in its callout style read back inside it (QUO-05).
+pub(crate) const ALERT_BOOKMARK: &str = "_FormworkAlert";
+/// Name prefix of the hidden bookmark around each quote or alert inside a list item,
+/// which the reader does not restore and reports (QUO-02, QUO-05).
 pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
 /// Heading levels listed by a `<!-- toc -->` field.
 const TOC_DEPTH: u8 = 3;
@@ -339,7 +343,7 @@ struct Writer<'a> {
     /// Runs the next paragraph starts with: the number of a footnote.
     pending_runs: Option<String>,
     depth_warned: bool,
-    /// Outermost quotes written so far, to name their bookmarks (QUO-02).
+    /// Bookmarked quotes and alerts written so far, to name their bookmarks (QUO-02, QUO-05).
     quote_marks: u32,
     /// Parts that hold a checkbox content control and need the `w14` namespace (LST-06).
     w14_parts: HashSet<Part>,
@@ -477,12 +481,20 @@ impl<'a> Writer<'a> {
     }
 
     /// Writes `blocks` in order. A table right after another gets an empty paragraph
-    /// between them, or Word joins the two (TBL-10). The paragraph goes before a quote
-    /// that starts with a table, so it stays out of the quote's bookmark range.
+    /// between them, or Word joins the two (TBL-10). A code block right after another
+    /// gets a collapsed one, or Word and LibreOffice draw the two as one box (COD-12).
+    /// The paragraph goes before a quote that starts with a table or code, so it stays
+    /// out of the quote's bookmark range.
     fn blocks(&mut self, out: &mut String, blocks: &[Block], ctx: Ctx) -> Result<(), Error> {
         for block in blocks {
             if starts_with_table(block) && ends_with_table(out) {
                 self.paragraph(out, &ParaProps::default(), "");
+            } else if starts_with_code(block) && self.ends_with_code(out)? {
+                let separator = ParaProps {
+                    collapsed: true,
+                    ..ParaProps::default()
+                };
+                self.paragraph(out, &separator, "");
             }
             self.block(out, block, ctx)?;
         }
@@ -630,6 +642,25 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// Whether the last visible paragraph in `out` is a code block line, bookmark tags
+    /// apart (COD-12). Hidden paragraphs, such as HTML comments, take no room in Word.
+    fn ends_with_code(&mut self, out: &str) -> Result<bool, Error> {
+        let style = self.role(StyleRole::CodeBlock)?;
+        let code_line = format!(r#"<w:p><w:pPr><w:pStyle w:val="{}"/>"#, esc(&style));
+        let hidden = format!("{HIDDEN_MARK}</w:pPr>");
+        let mut rest = without_trailing_bookmarks(out);
+        while rest.ends_with("</w:p>")
+            && let Some(at) = rest.rfind("<w:p>")
+        {
+            let last = &rest[at..];
+            if !last.contains(&hidden) {
+                return Ok(last.starts_with(&code_line));
+            }
+            rest = without_trailing_bookmarks(&rest[..at]);
+        }
+        Ok(false)
+    }
+
     /// Wraps what was written to `out` since `start` in a hidden bookmark: its start
     /// goes into the first paragraph and its end into the last one, as Word places them.
     fn wrap_in_bookmark(&mut self, out: &mut String, start: usize, name: &str) {
@@ -749,6 +780,7 @@ impl<'a> Writer<'a> {
     }
 
     /// An alert: a bold label line, then the content, all in the callout style (QUO-03).
+    /// The alert is wrapped in a hidden bookmark, also inside a quote (QUO-05).
     fn alert(
         &mut self,
         out: &mut String,
@@ -767,8 +799,18 @@ impl<'a> Writer<'a> {
             bold: true,
             ..RunProps::default()
         };
+        let start = out.len();
         self.styled_paragraph(out, role, ctx, &text_run(&bold, label))?;
-        self.blocks(out, content, Ctx { role, ..ctx })
+        self.blocks(out, content, Ctx { role, ..ctx })?;
+        // In a list item, the alert is marked as a quote there: not restored, reported.
+        let prefix = match ctx.list {
+            Some(_) => LIST_QUOTE_BOOKMARK,
+            None => ALERT_BOOKMARK,
+        };
+        self.quote_marks += 1;
+        let name = format!("{prefix}{}", self.quote_marks);
+        self.wrap_in_bookmark(out, start, &name);
+        Ok(())
     }
 
     /// A table in the profile table style, full text width, with repeating header rows,
@@ -797,6 +839,12 @@ impl<'a> Writer<'a> {
             *out += &format!(r#"<w:gridCol w:w="{column_width}"/>"#);
         }
         *out += "</w:tblGrid>";
+        // LibreOffice draws the header rule under each header row, Word under the last.
+        let header_rule = if table.header_rows > 1 {
+            header_rule(self.package, &table_style)?
+        } else {
+            None
+        };
         let cell_ctx = Ctx {
             role: StyleRole::TableText,
             quote: 0,
@@ -826,6 +874,11 @@ impl<'a> Writer<'a> {
                     } else {
                         "<w:vMerge/>"
                     };
+                }
+                if let Some(border) = header_rule.as_ref().and_then(|rule| {
+                    header_cell_bottom(rule, index, row + cell.rows - 1, table.header_rows, starts)
+                }) {
+                    props += &format!("<w:tcBorders>{border}</w:tcBorders>");
                 }
                 *out += &format!("<w:tc><w:tcPr>{props}</w:tcPr>");
                 let runs = if starts {
@@ -1158,6 +1211,21 @@ fn starts_with_table(block: &Block) -> bool {
 
 /// Whether the last thing in `xml` is a table, bookmark tags apart (TBL-10).
 fn ends_with_table(xml: &str) -> bool {
+    without_trailing_bookmarks(xml).ends_with("</w:tbl>")
+}
+
+/// Whether the first thing `block` writes is a code block, also inside quotes (COD-12).
+/// Display math is written as one.
+fn starts_with_code(block: &Block) -> bool {
+    match block {
+        Block::CodeBlock { .. } | Block::Math(_) => true,
+        Block::Quote(content) => content.first().is_some_and(starts_with_code),
+        _ => false,
+    }
+}
+
+/// `xml` without the bookmark tags it ends with.
+fn without_trailing_bookmarks(xml: &str) -> &str {
     let mut rest = xml;
     while rest.ends_with("/>")
         && let Some(at) = rest.rfind('<')
@@ -1165,7 +1233,35 @@ fn ends_with_table(xml: &str) -> bool {
     {
         rest = &rest[..at];
     }
-    rest.ends_with("</w:tbl>")
+    rest
+}
+
+/// The bottom border a header cell needs, so that LibreOffice draws the header rule
+/// once, under the whole header, as Word does (TBL-11). Word draws the same with or
+/// without it.
+///
+/// `index` is the row of the cell slot, `last` the last row the cell spans, and `starts`
+/// is false on the rows a vertical merge continues.
+fn header_cell_bottom(
+    rule: &HeaderRule,
+    index: usize,
+    last: usize,
+    header_rows: usize,
+    starts: bool,
+) -> Option<&str> {
+    if index != last || index >= header_rows {
+        return None;
+    }
+    if index + 1 < header_rows {
+        // A row inside the header: the border between rows, not the rule.
+        Some(&rule.inner)
+    } else if !starts {
+        // LibreOffice takes the bottom of a merged cell from its last row, where it
+        // leaves out the table style's first-row borders.
+        Some(&rule.rule)
+    } else {
+        None
+    }
 }
 
 /// The heading blocks, nested ones included, in document order.

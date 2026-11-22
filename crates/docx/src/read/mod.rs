@@ -15,7 +15,7 @@ use crate::package::{Package, Relationship};
 use crate::template::{body_range, start_heading_ids, toc_break};
 use crate::write::slug::Slugger;
 use crate::write::xml::INDENT_STEP;
-use crate::write::{CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
+use crate::write::{ALERT_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOOKMARK};
 
 mod images;
 mod inline;
@@ -65,7 +65,7 @@ pub fn read_body(
         has_code_bookmark(&Node::wrapping(&nodes)) || reader.notes.values().any(has_code_bookmark);
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
-    let mut blocks = reader.group(items, false);
+    let mut blocks = reader.group(items, Scope::Body);
     if profile.options.page_break_after_toc != Some(false) {
         let template_toc = follows_template_toc(package, profile, body_xml)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
@@ -109,7 +109,8 @@ struct Para {
     fake: bool,
     /// Index of the code block whose Formwork bookmark spans this paragraph (COD-02).
     code: Option<usize>,
-    /// The bookmark of a code block starts here: a new block begins (COD-02).
+    /// The bookmark of a code block starts here, or a code separator comes just before:
+    /// a new block begins (COD-02, COD-12).
     code_start: bool,
 }
 
@@ -122,16 +123,45 @@ struct ListRef {
     task: Option<bool>,
 }
 
+/// Which first line of a callout run is read as the alert's type label (QUO-03).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Label {
+    /// A line with the label text.
+    Any,
+    /// A line with the label text in bold, as Formwork writes it.
+    Bold,
+    /// None: the run carries on an alert.
+    None,
+}
+
+/// What a run of items is grouped for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The body, a note or a table cell.
+    Body,
+    /// A Formwork quote range: an indented quote paragraph continues a list item (QUO-02).
+    Quote,
+    /// A Formwork alert range: callout paragraphs after a code block or a list carry on
+    /// the alert, with no label (QUO-05).
+    Alert,
+}
+
 /// One step of the body, before grouping.
 enum Item {
     Block(Block),
     Para(Para),
-    /// Start of a Formwork quote bookmark, by bookmark id (QUO-02).
-    QuoteStart(String),
-    /// End of a Formwork quote bookmark, by bookmark id.
+    /// Start of a Formwork quote or alert bookmark, by bookmark id (QUO-02, QUO-05).
+    QuoteStart {
+        id: String,
+        alert: bool,
+    },
+    /// End of a Formwork quote or alert bookmark, by bookmark id.
     QuoteEnd(String),
-    /// The items between the bounds of a Formwork quote.
-    Quote(Vec<Item>),
+    /// The items between the bounds of a Formwork quote or alert.
+    Quote {
+        content: Vec<Item>,
+        alert: bool,
+    },
 }
 
 /// State of one DOCX → blocks read.
@@ -167,6 +197,9 @@ struct Reader<'a> {
     open_code: Option<(String, usize)>,
     /// Blocks found inside text boxes, placed after the paragraph that holds them (WRD-03).
     pending: Vec<Item>,
+    /// The paragraph just read separates two code blocks: the next code line starts a
+    /// new block, even without bookmarks (COD-12).
+    separated: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -227,6 +260,7 @@ impl<'a> Reader<'a> {
             open_quotes: HashSet::new(),
             open_code: None,
             pending: Vec::new(),
+            separated: false,
         })
     }
 
@@ -310,15 +344,19 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02).
-    /// A quote inside a list item is not restored: its bookmark only raises a warning.
+    /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02)
+    /// or alert (QUO-05). A quote inside a list item is not restored: its bookmark only
+    /// raises a warning.
     fn quote_bound(&mut self, bookmark: &Node) -> Option<Item> {
         let id = bookmark.attr("w:id")?.to_owned();
         let name = bookmark.attr("w:name").unwrap_or_default();
         match bookmark.name.as_str() {
-            "w:bookmarkStart" if name.starts_with(QUOTE_BOOKMARK) => {
+            "w:bookmarkStart"
+                if name.starts_with(QUOTE_BOOKMARK) || name.starts_with(ALERT_BOOKMARK) =>
+            {
                 self.open_quotes.insert(id.clone());
-                Some(Item::QuoteStart(id))
+                let alert = name.starts_with(ALERT_BOOKMARK);
+                Some(Item::QuoteStart { id, alert })
             }
             "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
                 self.warn(message::quo_02_in_list());
@@ -329,9 +367,11 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Folds paragraphs into code blocks, lists, quotes and alerts. `in_quote` is true for
-    /// the items of a Formwork quote range (QUO-02).
-    fn group(&mut self, items: Vec<Item>, in_quote: bool) -> Vec<Block> {
+    /// Folds paragraphs into code blocks, lists, quotes and alerts, for the items of
+    /// `scope`.
+    fn group(&mut self, items: Vec<Item>, scope: Scope) -> Vec<Block> {
+        let in_quote = scope == Scope::Quote;
+        let mut labelled = false;
         let mut blocks = Vec::new();
         let mut items = nest_quotes(items).into_iter().peekable();
         while let Some(item) = items.next() {
@@ -340,13 +380,16 @@ impl<'a> Reader<'a> {
                     blocks.push(block);
                     continue;
                 }
-                Item::Quote(content) => {
-                    let quote = self.marked_quote(content);
-                    blocks.push(quote);
+                Item::Quote { content, alert } => {
+                    if alert {
+                        blocks.extend(self.marked_alert(content));
+                    } else {
+                        blocks.push(self.marked_quote(content));
+                    }
                     continue;
                 }
                 // Bounds are all folded into quotes by now.
-                Item::QuoteStart(_) | Item::QuoteEnd(_) => continue,
+                Item::QuoteStart { .. } | Item::QuoteEnd(_) => continue,
                 Item::Para(para) => para,
             };
             if !matches!(first.role, Role::CodeBlock | Role::Quote | Role::Callout(_))
@@ -371,7 +414,28 @@ impl<'a> Reader<'a> {
             } else if role == Role::Quote {
                 blocks.push(self.quote(run));
             } else if let Role::Callout(kind) = role {
-                blocks.push(alert(kind, run));
+                let label = match scope {
+                    // In an alert range, only the first callout run starts with the label.
+                    Scope::Alert if labelled => Label::None,
+                    Scope::Alert => Label::Any,
+                    // Without a range, a run right after a block an alert can hold may
+                    // carry on that alert: only a bold label, as written, starts a new one.
+                    _ if matches!(
+                        blocks.last(),
+                        Some(
+                            Block::CodeBlock { .. }
+                                | Block::List(_)
+                                | Block::Table(_)
+                                | Block::Html(_)
+                        )
+                    ) =>
+                    {
+                        Label::Bold
+                    }
+                    _ => Label::Any,
+                };
+                labelled = true;
+                blocks.push(alert(kind, run, label));
             }
         }
         blocks
@@ -430,7 +494,7 @@ impl<'a> Reader<'a> {
             self.warn_nested_quote();
         }
         let content = self
-            .group(items, true)
+            .group(items, Scope::Quote)
             .into_iter()
             .flat_map(|block| match block {
                 Block::Quote(content) => content,
@@ -438,6 +502,29 @@ impl<'a> Reader<'a> {
             })
             .collect();
         Block::Quote(content)
+    }
+
+    /// An alert rebuilt from the items between its bookmarks: the blocks that are not
+    /// in the callout style, such as code and lists, go back into it (QUO-05). When the
+    /// label paragraph lost its style in Word, the blocks stay as they read.
+    fn marked_alert(&mut self, items: Vec<Item>) -> Vec<Block> {
+        let mut blocks = self.group(items, Scope::Alert);
+        let rest: Vec<Block> = blocks.drain(1.min(blocks.len())..).collect();
+        let Some(Block::Alert { kind, content }) = blocks.first_mut() else {
+            blocks.extend(rest);
+            return blocks;
+        };
+        for block in rest {
+            match block {
+                // Callout paragraphs after a code block or a list read as an alert of their own.
+                Block::Alert {
+                    kind: more,
+                    content: paragraphs,
+                } if more == *kind => content.extend(paragraphs),
+                block => content.push(block),
+            }
+        }
+        blocks
     }
 
     fn warn_nested_quote(&mut self) {
@@ -578,7 +665,8 @@ fn has_nested_quote(items: &[Item]) -> bool {
 }
 
 /// True when `next` belongs to the same group as `first` (list, code, quote, alert).
-/// A paragraph that starts a bookmarked code block starts a new group (COD-02).
+/// A paragraph that starts a bookmarked code block, or follows a code separator, starts
+/// a new group (COD-02, COD-12).
 /// Inside a quote range, an indented quote paragraph continues a list item (QUO-02);
 /// elsewhere it is a quote of its own.
 fn continues(first: &Para, next: &Para, in_quote: bool) -> bool {
@@ -599,44 +687,68 @@ fn has_code_bookmark(node: &Node) -> bool {
     })
 }
 
-/// Folds the items between the bounds of each Formwork quote into one quote item
-/// (QUO-02). A bound without its pair is dropped: styles decide there.
+/// Folds the items between the bounds of each Formwork quote or alert into one item
+/// (QUO-02, QUO-05). An alert inside a quote is folded inside the quote's item. A bound
+/// without its pair is dropped, its items left in place: styles decide there.
 fn nest_quotes(items: Vec<Item>) -> Vec<Item> {
     let mut out = Vec::new();
-    let mut open: Option<(String, Vec<Item>)> = None;
+    let mut open: Vec<(String, bool, Vec<Item>)> = Vec::new();
     for item in items {
-        match (item, &mut open) {
-            (Item::QuoteStart(id), None) => open = Some((id, Vec::new())),
-            (Item::QuoteEnd(id), Some((start, _))) if *start == id => {
-                if let Some((_, content)) = open.take() {
-                    out.push(Item::Quote(content));
+        match item {
+            Item::QuoteStart { id, alert } => open.push((id, alert, Vec::new())),
+            Item::QuoteEnd(id) => {
+                let Some(depth) = open.iter().rposition(|(start, _, _)| *start == id) else {
+                    continue;
+                };
+                while open.len() > depth + 1 {
+                    close_unpaired(&mut open, &mut out);
+                }
+                if let Some((_, alert, content)) = open.pop() {
+                    add_item(&mut open, &mut out, Item::Quote { content, alert });
                 }
             }
-            (Item::QuoteStart(_) | Item::QuoteEnd(_), _) => {}
-            (item, Some((_, content))) => content.push(item),
-            (item, None) => out.push(item),
+            item => add_item(&mut open, &mut out, item),
         }
     }
-    if let Some((_, content)) = open {
-        out.extend(content);
+    while !open.is_empty() {
+        close_unpaired(&mut open, &mut out);
     }
     out
 }
 
-/// An alert from callout paragraphs; the first line is the type label (QUO-03).
-fn alert(kind: AlertKind, paragraphs: Vec<Para>) -> Block {
+/// Adds an item to the innermost open range, else to `out`.
+fn add_item(open: &mut [(String, bool, Vec<Item>)], out: &mut Vec<Item>, item: Item) {
+    match open.last_mut() {
+        Some((_, _, content)) => content.push(item),
+        None => out.push(item),
+    }
+}
+
+/// Drops the innermost open range, whose end is missing: its items go to the range around it.
+fn close_unpaired(open: &mut Vec<(String, bool, Vec<Item>)>, out: &mut Vec<Item>) {
+    if let Some((_, _, content)) = open.pop() {
+        for item in content {
+            add_item(open, out, item);
+        }
+    }
+}
+
+/// An alert from callout paragraphs. Its first line is the type label when `rule`
+/// accepts it (QUO-03).
+fn alert(kind: AlertKind, paragraphs: Vec<Para>, rule: Label) -> Block {
     let label = format!("{kind:?}").to_lowercase();
     let mut content: Vec<Vec<Inline>> = paragraphs.into_iter().map(|p| p.content).collect();
-    if let Some(first) = content.first_mut() {
+    if let Some(first) = content.first_mut().filter(|_| rule != Label::None) {
         let split = first
             .iter()
             .position(|i| matches!(i, Inline::LineBreak))
             .unwrap_or(first.len());
-        let head = flat_text(&first[..split]);
-        if head
+        let head = &first[..split];
+        if flat_text(head)
             .trim()
             .trim_end_matches(':')
             .eq_ignore_ascii_case(&label)
+            && (rule == Label::Any || is_bold(head))
         {
             first.drain(..(split + 1).min(first.len()));
         }
@@ -649,6 +761,16 @@ fn alert(kind: AlertKind, paragraphs: Vec<Para>) -> Block {
             .map(Block::Paragraph)
             .collect(),
     }
+}
+
+/// Whether inlines are bold text, apart from spaces.
+fn is_bold(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|i| matches!(i, Inline::Strong(_)))
+        && inlines.iter().all(|i| match i {
+            Inline::Strong(_) => true,
+            Inline::Text(text) => text.trim().is_empty(),
+            _ => false,
+        })
 }
 
 /// The text of inlines, without formatting.

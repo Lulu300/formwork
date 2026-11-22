@@ -5,7 +5,7 @@ use formwork_core::warning::Location;
 
 use super::styles::Role;
 use super::xml::Node;
-use super::{Item, ListRef, Para, Reader};
+use super::{Item, ListRef, Para, Reader, Scope};
 use crate::model::{Block, Inline, ListKind, push_inline};
 use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
 
@@ -192,6 +192,7 @@ impl Reader<'_> {
         }
         let ppr = p.child("w:pPr");
         let role = self.styles.role(ppr.and_then(|n| n.child_val("w:pStyle")));
+        let separated = std::mem::take(&mut self.separated);
         if ppr.is_some_and(|n| n.child("w:sectPr").is_some()) {
             self.warn(message::brk_03_section_dropped());
         }
@@ -258,7 +259,7 @@ impl Reader<'_> {
         });
         if let Some(para) = first_para.filter(|p| p.role == Role::CodeBlock) {
             para.code = code;
-            para.code_start = starts_code;
+            para.code_start = starts_code || separated;
         }
         out.extend(pending);
         for bookmark in bookmarks.iter().filter(|b| b.name == "w:bookmarkEnd") {
@@ -316,6 +317,7 @@ impl Reader<'_> {
             if role == Role::Rule || bordered {
                 out.push(Item::Block(Block::ThematicBreak));
             }
+            self.separated = is_separator(ppr);
             return;
         }
         if content.iter().all(|i| matches!(i, Inline::Comment(_))) {
@@ -895,7 +897,7 @@ impl Reader<'_> {
         );
         let mut items = Vec::new();
         self.blocks_of(note.elements(), &mut items);
-        let blocks = self.group(items, false);
+        let blocks = self.group(items, Scope::Body);
         (
             self.fields,
             self.location,
@@ -1196,4 +1198,15 @@ fn take_edge_space(inlines: &mut Vec<Inline>, start: bool) -> String {
         }
     }
     taken
+}
+
+/// Whether an empty paragraph is the collapsed one Formwork writes between two code
+/// blocks: no spacing and a 1 pt line (COD-12).
+fn is_separator(ppr: Option<&Node>) -> bool {
+    ppr.and_then(|n| n.child("w:spacing")).is_some_and(|s| {
+        s.attr("w:line") == Some("20")
+            && s.attr("w:lineRule") == Some("exact")
+            && s.attr("w:before") == Some("0")
+            && s.attr("w:after") == Some("0")
+    })
 }

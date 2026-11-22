@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning, message};
+use quick_xml::Reader;
+use quick_xml::events::Event;
 
 use super::HEADINGS;
-use super::xml::esc;
+use super::xml::{element, esc, first_element};
 use crate::package::{Package, REL_STYLES};
 use crate::template::headings::new_style_id;
 
@@ -380,6 +382,61 @@ fn declare_code_font(package: &mut Package) -> Result<(), Error> {
             r#"<w:font w:name="{CODE_FONT}"><w:altName w:val="Menlo"/><w:charset w:val="00"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font>"#
         ),
     )
+}
+
+/// The rule a table style draws under its header row, and the border between rows
+/// inside the header, as `w:bottom` cell borders (TBL-11).
+pub(super) struct HeaderRule {
+    /// Bottom border of the first-row formatting: the rule under the header.
+    pub rule: String,
+    /// Inside horizontal border of the first-row formatting, else of the table.
+    pub inner: String,
+}
+
+/// The header rule of table style `style_id`, when its first-row formatting sets a
+/// bottom cell border and the style says which border goes between rows (TBL-11).
+pub(super) fn header_rule(package: &Package, style_id: &str) -> Result<Option<HeaderRule>, Error> {
+    let Some(part) = package.main_related(REL_STYLES)? else {
+        return Ok(None);
+    };
+    let styles = package.part_str(&part).unwrap_or_default();
+    Ok((|| {
+        let style = element(styles, "style", "styleId", style_id)?;
+        let first_row = element(style, "tblStylePr", "type", "firstRow")?;
+        let borders = first_element(first_row, "tcBorders")?;
+        let rule = first_element(borders, "bottom")?;
+        // The style's own table properties come before its conditional formatting.
+        let own = &style[..style.find("tblStylePr").unwrap_or(style.len())];
+        let inner = first_element(borders, "insideH").or_else(|| {
+            let table_borders = first_element(own, "tblBorders")?;
+            first_element(table_borders, "insideH")
+        })?;
+        Some(HeaderRule {
+            rule: bottom_border(rule)?,
+            inner: bottom_border(inner)?,
+        })
+    })())
+}
+
+/// A border element of the styles part as a `w:bottom` cell border: the styles part may
+/// give WordprocessingML another prefix than the body's `w:`. Only the attributes in the
+/// element's own namespace are kept.
+fn bottom_border(element: &str) -> Option<String> {
+    let mut reader = Reader::from_str(element);
+    let Ok(Event::Empty(e)) = reader.read_event() else {
+        return None;
+    };
+    let prefix = e.name().prefix().map(|p| p.as_ref().to_vec());
+    let mut border = String::from("<w:bottom");
+    for attr in e.attributes() {
+        let attr = attr.ok()?;
+        if attr.key.prefix().map(|p| p.as_ref().to_vec()) == prefix {
+            let name = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
+            let value = attr.unescape_value().ok()?;
+            border += &format!(r#" w:{name}="{}""#, esc(&value));
+        }
+    }
+    Some(border + "/>")
 }
 
 #[cfg(test)]

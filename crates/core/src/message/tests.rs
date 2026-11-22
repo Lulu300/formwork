@@ -482,6 +482,10 @@ fn english_texts_are_unchanged() {
             "Unknown alert type `DANGER` becomes a NOTE",
         ),
         (
+            quo_05_read_apart(),
+            "blocks that Word kept outside their alert or quote come back after it",
+        ),
+        (
             tbl_01_footnote(),
             "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
         ),
