@@ -51,7 +51,7 @@ if [[ -z $app || ! -d $app ]]; then
     echo "error: no Formwork.app; build it with: cd app && npm run tauri build -- --bundles app" >&2
     exit 1
 fi
-app=$(cd "$app" && pwd)
+app=$(cd "$app" && pwd -P)
 executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
 
 # The launchd domain of a process, e.g. `application.<bundle id>.<numbers>.<UUID>`.
