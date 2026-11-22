@@ -33,3 +33,23 @@
 > ```
 > quoted
 > ```
+
+> [!CAUTION]
+> A line like the label after code:
+>
+> ```
+> rm -rf build
+> ```
+>
+> Caution
+>
+> Last line.
+
+> A quote that holds an alert:
+>
+> > [!IMPORTANT]
+> > Nested:
+> >
+> > ```
+> > nested code
+> > ```

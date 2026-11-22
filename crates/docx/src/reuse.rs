@@ -69,7 +69,9 @@ pub(crate) fn emit_body(
     };
     let source = Source::new(&metadata.source);
     let stored = source.stored_hashes(&metadata.block_hashes);
-    let segments = source.segments(&align(&stored, &hashes(&blocks)));
+    let mut matched = align(&stored, &hashes(&blocks));
+    unmatch_lost_text(&source, &blocks, &mut matched);
+    let segments = source.segments(&matched);
     if !segments.iter().any(|s| matches!(s, Segment::Reused(_))) {
         return canonical(&blocks, warnings);
     }
@@ -141,24 +143,14 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
         }
         // What Word cannot hold reads back as another block of the same kind, with no
         // text the source lacks (QUO-01, IMG-08). Only a kind found once on each side of the
-        // changed run pairs: a block split in two, or two merged, is no match. Nor is a
-        // block whose content also read back as blocks of their own, or reusing its text
-        // would give that content twice (QUO-05).
+        // changed run pairs: a block split in two, or two merged, is no match.
         let (old_blocks, new_blocks) = (&source[old_range.clone()], &read[new_range.clone()]);
         for (old, block) in old_blocks.iter().enumerate() {
             let same_kind = |b: &&Block| discriminant(*b) == discriminant(block);
             let mut matches = new_blocks.iter().enumerate().filter(|(_, b)| same_kind(b));
-            let text = letters(block);
-            let holds_others = || {
-                new_blocks
-                    .iter()
-                    .filter(|b| !same_kind(b))
-                    .any(|b| holds(&text, &letters(b)))
-            };
             if let (Some((new_index, read_block)), None) = (matches.next(), matches.next())
                 && old_blocks.iter().filter(same_kind).count() == 1
-                && is_subsequence(&letters(read_block), &text)
-                && !holds_others()
+                && is_subsequence(&letters(read_block), &letters(block))
             {
                 paired[old_range.start + old].clone_from(&new[new_range.start + new_index]);
             }
@@ -176,9 +168,44 @@ fn letters(block: &Block) -> String {
         .collect()
 }
 
-/// Whether `whole` holds the text of a block, `part`, as one piece.
-fn holds(whole: &str, part: &str) -> bool {
-    !part.is_empty() && whole.contains(part)
+/// Unmatches each read block whose source block holds text that the read block lost
+/// and that a read block matching no source block holds: reusing that source would give
+/// the text twice (QUO-05). Blocks in an alert read back after it when the alert has no
+/// bookmark (Formwork 3.0.1 and before), as do alerts and quotes in a list item.
+fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usize>]) {
+    let unmatched: Vec<String> = read
+        .iter()
+        .zip(matched.iter())
+        .filter(|(_, m)| m.is_none())
+        .map(|(block, _)| letters(block))
+        .filter(|text| !text.is_empty())
+        .collect();
+    if unmatched.is_empty() {
+        return;
+    }
+    for (block, slot) in read.iter().zip(matched.iter_mut()) {
+        let Some(index) = *slot else { continue };
+        let (unit, position) = source.blocks[index];
+        let lost = lost_letters(&letters(&source.unit(unit)[position]), &letters(block));
+        if unmatched.iter().any(|text| lost.contains(text.as_str())) {
+            *slot = None;
+        }
+    }
+}
+
+/// The letters of `whole` left over once `part` is matched in it, in order.
+fn lost_letters(whole: &str, part: &str) -> String {
+    let mut part = part.chars().peekable();
+    whole
+        .chars()
+        .filter(|c| {
+            let kept = part.peek() == Some(c);
+            if kept {
+                part.next();
+            }
+            !kept
+        })
+        .collect()
 }
 
 /// Whether the characters of `part` appear in `whole`, in order.

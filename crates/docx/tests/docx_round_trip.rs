@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::ops::Range;
 use std::path::Path;
@@ -158,17 +159,34 @@ fn quo_05_alerts_keep_their_blocks_round_after_round() {
     }
 }
 
-/// QUO-05: a block whose content read back as blocks of their own is not reused, so that
-/// content comes back once: an alert written without its bookmark (Formwork 3.0.1 and
-/// before), and an alert or a quote in a list item, which Word cannot hold.
+/// QUO-05: a document written by Formwork 3.0.1 (main 1f7eee9, synthetic content), whose
+/// alerts have no bookmark and whose stored hashes pair each alert with its label and
+/// text only. The blocks that fell out of the alerts come back once, after them.
 #[test]
-fn quo_05_content_read_apart_comes_back_once() {
+fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
+    let package = profile_package();
+    let docx = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/quo-05-alerts-written-by-3.0.1.docx"),
+    )
+    .expect("test DOCX");
+    let back = docx_to_markdown(&docx, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    let markdown = &back.value.markdown;
+    assert!(
+        markdown.ends_with(concat!(
+            "> [!NOTE]\n> Two code blocks:\n\n```\nalpha\n```\n\n```\nbeta\n```\n\nAfter.\n\n",
+            "- Item\n\n> [!TIP]\n> In a list:\n\n```\ngamma\n```\n",
+        )),
+        "{markdown}"
+    );
+}
+
+/// QUO-05: an alert or a quote in a list item reads back after the list, once, with a
+/// QUO-02 warning: Word cannot hold it there.
+#[test]
+fn quo_05_an_alert_or_a_quote_in_a_list_item_comes_back_once_with_a_warning() {
     let package = profile_package();
     for (markdown, expected) in [
-        (
-            "> [!NOTE]\n> Two blocks:\n>\n> ```\n> a\n> ```\n>\n> ```\n> b\n> ```\n",
-            "> [!NOTE]\n> Two blocks:\n\n```\na\n```\n\n```\nb\n```\n",
-        ),
         (
             "- item\n\n  > [!NOTE]\n  > In a list:\n  >\n  > ```\n  > x\n  > ```\n",
             "- item\n\n> [!NOTE]\n> In a list:\n\n```\nx\n```\n",
@@ -180,13 +198,60 @@ fn quo_05_content_read_apart_comes_back_once() {
     ] {
         let docx =
             markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
-        let old = edit_parts(&docx.value, |_, xml| {
-            xml.replace("_FormworkAlert", "_OldAlert")
-        });
-        let back =
-            docx_to_markdown(&old, &package.profile, Path::new("back.md")).expect("DOCX → MD");
-        assert_eq!(back.value.markdown, expected);
+        for bytes in [docx.value.clone(), plain(&docx.value)] {
+            let back = docx_to_markdown(&bytes, &package.profile, Path::new("back.md"))
+                .expect("DOCX → MD");
+            assert_eq!(back.value.markdown, expected);
+            assert!(
+                back.warnings.iter().any(|w| w.id == "QUO-02"),
+                "{:?}",
+                back.warnings
+            );
+        }
     }
+}
+
+/// QUO-05: an alert inside a quote keeps its code block, with and without the metadata.
+#[test]
+fn quo_05_an_alert_in_a_quote_keeps_its_blocks() {
+    let package = profile_package();
+    let markdown = "> Outer:\n>\n> > [!CAUTION]\n> > Inner:\n> >\n> > ```\n> > z\n> > ```\n>\n> Outer again.\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    for bytes in [docx.value.clone(), plain(&docx.value)] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    }
+}
+
+/// QUO-05: in an alert, a paragraph that reads like the label after a code block is
+/// text, not a label: it stays unchanged, after an edit and without the metadata.
+#[test]
+fn quo_05_a_label_like_paragraph_after_code_in_an_alert_stays() {
+    let package = profile_package();
+    let markdown = "> [!WARNING]\n> Intro.\n>\n> ```\n> x\n> ```\n>\n> Warning\n>\n> Last.\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    for bytes in [docx.value.clone(), plain(&docx.value)] {
+        let back =
+            docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+    }
+    let edited = edited(markdown, |xml| xml.replace(">Last.<", ">Last Z.<"));
+    assert_eq!(edited.value.markdown, markdown.replace("Last.", "Last Z."));
+}
+
+/// QUO-01 and IMG-08 next to each other: a flattened nested quote and a remote image read
+/// back differently from their source, yet an unchanged round trip gives the source.
+#[test]
+fn a_nested_quote_before_a_remote_image_comes_back_as_written() {
+    let package = profile_package();
+    let markdown =
+        "> The logo comes next.\n>\n> > A nested quote.\n\n![logo](https://example.com/logo.png)\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
 }
 
 /// A definition before the first block stays where it was.

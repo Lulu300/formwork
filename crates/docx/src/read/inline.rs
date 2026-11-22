@@ -5,7 +5,7 @@ use formwork_core::warning::Location;
 
 use super::styles::Role;
 use super::xml::Node;
-use super::{Item, ListRef, Para, Reader};
+use super::{Item, ListRef, Para, Reader, Scope};
 use crate::model::{Block, Inline, ListKind, push_inline};
 use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
 
@@ -897,7 +897,7 @@ impl Reader<'_> {
         );
         let mut items = Vec::new();
         self.blocks_of(note.elements(), &mut items);
-        let blocks = self.group(items, false);
+        let blocks = self.group(items, Scope::Body);
         (
             self.fields,
             self.location,

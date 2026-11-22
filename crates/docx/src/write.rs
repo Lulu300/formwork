@@ -59,11 +59,11 @@ const FOOTNOTES_XML: &str = concat!(
 pub(crate) const CODE_BOOKMARK: &str = "_FormworkCode";
 /// Name prefix of the hidden bookmark around each top-level quote (QUO-02).
 pub(crate) const QUOTE_BOOKMARK: &str = "_FormworkQuote";
-/// Name prefix of the hidden bookmark around each top-level alert, so the blocks it
-/// holds that are not in its callout style read back inside it (QUO-05).
+/// Name prefix of the hidden bookmark around each alert outside list items, so the
+/// blocks it holds that are not in its callout style read back inside it (QUO-05).
 pub(crate) const ALERT_BOOKMARK: &str = "_FormworkAlert";
-/// Name prefix of the hidden bookmark around each quote inside a list item, which
-/// the reader does not restore and reports (QUO-02).
+/// Name prefix of the hidden bookmark around each quote or alert inside a list item,
+/// which the reader does not restore and reports (QUO-02, QUO-05).
 pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
 /// Heading levels listed by a `<!-- toc -->` field.
 const TOC_DEPTH: u8 = 3;
@@ -343,7 +343,7 @@ struct Writer<'a> {
     /// Runs the next paragraph starts with: the number of a footnote.
     pending_runs: Option<String>,
     depth_warned: bool,
-    /// Outermost quotes and alerts written so far, to name their bookmarks (QUO-02, QUO-05).
+    /// Bookmarked quotes and alerts written so far, to name their bookmarks (QUO-02, QUO-05).
     quote_marks: u32,
     /// Parts that hold a checkbox content control and need the `w14` namespace (LST-06).
     w14_parts: HashSet<Part>,
@@ -780,7 +780,7 @@ impl<'a> Writer<'a> {
     }
 
     /// An alert: a bold label line, then the content, all in the callout style (QUO-03).
-    /// A top-level alert is wrapped in a hidden bookmark (QUO-05).
+    /// The alert is wrapped in a hidden bookmark, also inside a quote (QUO-05).
     fn alert(
         &mut self,
         out: &mut String,
@@ -802,12 +802,14 @@ impl<'a> Writer<'a> {
         let start = out.len();
         self.styled_paragraph(out, role, ctx, &text_run(&bold, label))?;
         self.blocks(out, content, Ctx { role, ..ctx })?;
-        // Inside a quote or a list item, the alert stays in the enclosing range.
-        if ctx.quote == 0 && ctx.list.is_none() {
-            self.quote_marks += 1;
-            let name = format!("{ALERT_BOOKMARK}{}", self.quote_marks);
-            self.wrap_in_bookmark(out, start, &name);
-        }
+        // In a list item, the alert is marked as a quote there: not restored, reported.
+        let prefix = match ctx.list {
+            Some(_) => LIST_QUOTE_BOOKMARK,
+            None => ALERT_BOOKMARK,
+        };
+        self.quote_marks += 1;
+        let name = format!("{prefix}{}", self.quote_marks);
+        self.wrap_in_bookmark(out, start, &name);
         Ok(())
     }
 

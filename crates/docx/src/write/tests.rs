@@ -994,7 +994,7 @@ fn quo_03_alerts_use_the_callout_style_with_a_label() {
 }
 
 #[test]
-fn quo_05_an_alert_bookmark_spans_its_code_and_stays_out_of_lists_and_quotes() {
+fn quo_05_an_alert_bookmark_spans_its_code_also_in_a_quote_and_marks_list_items() {
     let alert = Block::Alert {
         kind: AlertKind::Note,
         content: vec![para(vec![text("n")]), code(None, "c")],
@@ -1003,15 +1003,25 @@ fn quo_05_an_alert_bookmark_spans_its_code_and_stays_out_of_lists_and_quotes() {
     let id = bookmark_id(&xml, "_FormworkAlert1");
     // The range ends after the code block the alert holds.
     assert!(xml.ends_with(&format!(r#"<w:bookmarkEnd w:id="{id}"/></w:p>"#)));
-    // Inside a quote or a list item, only the enclosing range is marked.
-    let nested = xml_of(&[
-        Block::Quote(vec![alert.clone()]),
-        list(
-            ListKind::Bullet,
-            vec![item(vec![para(vec![text("i")]), alert])],
-        ),
-    ]);
-    assert!(!nested.contains("_FormworkAlert"), "{nested}");
+    // Inside a quote, the alert range sits inside the quote range.
+    let quoted = xml_of(&[Block::Quote(vec![alert.clone()])]);
+    let (quote, alert_id) = (
+        bookmark_id(&quoted, "_FormworkQuote2"),
+        bookmark_id(&quoted, "_FormworkAlert1"),
+    );
+    assert!(quoted.ends_with(&format!(
+        r#"<w:bookmarkEnd w:id="{alert_id}"/><w:bookmarkEnd w:id="{quote}"/></w:p>"#
+    )));
+    // Inside a list item, it is marked as a quote there, which the reader reports.
+    let listed = xml_of(&[list(
+        ListKind::Bullet,
+        vec![item(vec![para(vec![text("i")]), alert])],
+    )]);
+    assert!(
+        listed.contains(r#"w:name="_FormworkListQuote1""#),
+        "{listed}"
+    );
+    assert!(!listed.contains("_FormworkAlert"), "{listed}");
 }
 
 #[test]

@@ -65,7 +65,7 @@ pub fn read_body(
         has_code_bookmark(&Node::wrapping(&nodes)) || reader.notes.values().any(has_code_bookmark);
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
-    let mut blocks = reader.group(items, false);
+    let mut blocks = reader.group(items, Scope::Body);
     if profile.options.page_break_after_toc != Some(false) {
         let template_toc = follows_template_toc(package, profile, body_xml)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
@@ -121,6 +121,18 @@ struct ListRef {
     num_id: String,
     level: u32,
     task: Option<bool>,
+}
+
+/// What a run of items is grouped for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The body, a note or a table cell.
+    Body,
+    /// A Formwork quote range: an indented quote paragraph continues a list item (QUO-02).
+    Quote,
+    /// A Formwork alert range: callout paragraphs after a code block or a list carry on
+    /// the alert, with no label (QUO-05).
+    Alert,
 }
 
 /// One step of the body, before grouping.
@@ -344,9 +356,11 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Folds paragraphs into code blocks, lists, quotes and alerts. `in_quote` is true for
-    /// the items of a Formwork quote range (QUO-02).
-    fn group(&mut self, items: Vec<Item>, in_quote: bool) -> Vec<Block> {
+    /// Folds paragraphs into code blocks, lists, quotes and alerts, for the items of
+    /// `scope`.
+    fn group(&mut self, items: Vec<Item>, scope: Scope) -> Vec<Block> {
+        let in_quote = scope == Scope::Quote;
+        let mut labelled = false;
         let mut blocks = Vec::new();
         let mut items = nest_quotes(items).into_iter().peekable();
         while let Some(item) = items.next() {
@@ -389,7 +403,10 @@ impl<'a> Reader<'a> {
             } else if role == Role::Quote {
                 blocks.push(self.quote(run));
             } else if let Role::Callout(kind) = role {
-                blocks.push(alert(kind, run));
+                // In an alert range, only the first callout run starts with the label.
+                let label = scope != Scope::Alert || !labelled;
+                labelled = true;
+                blocks.push(alert(kind, run, label));
             }
         }
         blocks
@@ -448,7 +465,7 @@ impl<'a> Reader<'a> {
             self.warn_nested_quote();
         }
         let content = self
-            .group(items, true)
+            .group(items, Scope::Quote)
             .into_iter()
             .flat_map(|block| match block {
                 Block::Quote(content) => content,
@@ -462,7 +479,7 @@ impl<'a> Reader<'a> {
     /// in the callout style, such as code and lists, go back into it (QUO-05). When the
     /// label paragraph lost its style in Word, the blocks stay as they read.
     fn marked_alert(&mut self, items: Vec<Item>) -> Vec<Block> {
-        let mut blocks = self.group(items, false);
+        let mut blocks = self.group(items, Scope::Alert);
         let rest: Vec<Block> = blocks.drain(1.min(blocks.len())..).collect();
         let Some(Block::Alert { kind, content }) = blocks.first_mut() else {
             blocks.extend(rest);
@@ -641,35 +658,58 @@ fn has_code_bookmark(node: &Node) -> bool {
     })
 }
 
-/// Folds the items between the bounds of each Formwork quote into one quote item
-/// (QUO-02). A bound without its pair is dropped: styles decide there.
+/// Folds the items between the bounds of each Formwork quote or alert into one item
+/// (QUO-02, QUO-05). An alert inside a quote is folded inside the quote's item. A bound
+/// without its pair is dropped, its items left in place: styles decide there.
 fn nest_quotes(items: Vec<Item>) -> Vec<Item> {
     let mut out = Vec::new();
-    let mut open: Option<(String, bool, Vec<Item>)> = None;
+    let mut open: Vec<(String, bool, Vec<Item>)> = Vec::new();
     for item in items {
-        match (item, &mut open) {
-            (Item::QuoteStart { id, alert }, None) => open = Some((id, alert, Vec::new())),
-            (Item::QuoteEnd(id), Some((start, _, _))) if *start == id => {
-                if let Some((_, alert, content)) = open.take() {
-                    out.push(Item::Quote { content, alert });
+        match item {
+            Item::QuoteStart { id, alert } => open.push((id, alert, Vec::new())),
+            Item::QuoteEnd(id) => {
+                let Some(depth) = open.iter().rposition(|(start, _, _)| *start == id) else {
+                    continue;
+                };
+                while open.len() > depth + 1 {
+                    close_unpaired(&mut open, &mut out);
+                }
+                if let Some((_, alert, content)) = open.pop() {
+                    add_item(&mut open, &mut out, Item::Quote { content, alert });
                 }
             }
-            (Item::QuoteStart { .. } | Item::QuoteEnd(_), _) => {}
-            (item, Some((_, _, content))) => content.push(item),
-            (item, None) => out.push(item),
+            item => add_item(&mut open, &mut out, item),
         }
     }
-    if let Some((_, _, content)) = open {
-        out.extend(content);
+    while !open.is_empty() {
+        close_unpaired(&mut open, &mut out);
     }
     out
 }
 
-/// An alert from callout paragraphs; the first line is the type label (QUO-03).
-fn alert(kind: AlertKind, paragraphs: Vec<Para>) -> Block {
+/// Adds an item to the innermost open range, else to `out`.
+fn add_item(open: &mut [(String, bool, Vec<Item>)], out: &mut Vec<Item>, item: Item) {
+    match open.last_mut() {
+        Some((_, _, content)) => content.push(item),
+        None => out.push(item),
+    }
+}
+
+/// Drops the innermost open range, whose end is missing: its items go to the range around it.
+fn close_unpaired(open: &mut Vec<(String, bool, Vec<Item>)>, out: &mut Vec<Item>) {
+    if let Some((_, _, content)) = open.pop() {
+        for item in content {
+            add_item(open, out, item);
+        }
+    }
+}
+
+/// An alert from callout paragraphs. When `labelled`, the run starts the alert and its
+/// first line is the type label (QUO-03).
+fn alert(kind: AlertKind, paragraphs: Vec<Para>, labelled: bool) -> Block {
     let label = format!("{kind:?}").to_lowercase();
     let mut content: Vec<Vec<Inline>> = paragraphs.into_iter().map(|p| p.content).collect();
-    if let Some(first) = content.first_mut() {
+    if let Some(first) = content.first_mut().filter(|_| labelled) {
         let split = first
             .iter()
             .position(|i| matches!(i, Inline::LineBreak))
