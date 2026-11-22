@@ -123,6 +123,17 @@ struct ListRef {
     task: Option<bool>,
 }
 
+/// Which first line of a callout run is read as the alert's type label (QUO-03).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Label {
+    /// A line with the label text.
+    Any,
+    /// A line with the label text in bold, as Formwork writes it.
+    Bold,
+    /// None: the run carries on an alert.
+    None,
+}
+
 /// What a run of items is grouped for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
@@ -403,8 +414,26 @@ impl<'a> Reader<'a> {
             } else if role == Role::Quote {
                 blocks.push(self.quote(run));
             } else if let Role::Callout(kind) = role {
-                // In an alert range, only the first callout run starts with the label.
-                let label = scope != Scope::Alert || !labelled;
+                let label = match scope {
+                    // In an alert range, only the first callout run starts with the label.
+                    Scope::Alert if labelled => Label::None,
+                    Scope::Alert => Label::Any,
+                    // Without a range, a run right after a block an alert can hold may
+                    // carry on that alert: only a bold label, as written, starts a new one.
+                    _ if matches!(
+                        blocks.last(),
+                        Some(
+                            Block::CodeBlock { .. }
+                                | Block::List(_)
+                                | Block::Table(_)
+                                | Block::Html(_)
+                        )
+                    ) =>
+                    {
+                        Label::Bold
+                    }
+                    _ => Label::Any,
+                };
                 labelled = true;
                 blocks.push(alert(kind, run, label));
             }
@@ -704,21 +733,22 @@ fn close_unpaired(open: &mut Vec<(String, bool, Vec<Item>)>, out: &mut Vec<Item>
     }
 }
 
-/// An alert from callout paragraphs. When `labelled`, the run starts the alert and its
-/// first line is the type label (QUO-03).
-fn alert(kind: AlertKind, paragraphs: Vec<Para>, labelled: bool) -> Block {
+/// An alert from callout paragraphs. Its first line is the type label when `rule`
+/// accepts it (QUO-03).
+fn alert(kind: AlertKind, paragraphs: Vec<Para>, rule: Label) -> Block {
     let label = format!("{kind:?}").to_lowercase();
     let mut content: Vec<Vec<Inline>> = paragraphs.into_iter().map(|p| p.content).collect();
-    if let Some(first) = content.first_mut().filter(|_| labelled) {
+    if let Some(first) = content.first_mut().filter(|_| rule != Label::None) {
         let split = first
             .iter()
             .position(|i| matches!(i, Inline::LineBreak))
             .unwrap_or(first.len());
-        let head = flat_text(&first[..split]);
-        if head
+        let head = &first[..split];
+        if flat_text(head)
             .trim()
             .trim_end_matches(':')
             .eq_ignore_ascii_case(&label)
+            && (rule == Label::Any || is_bold(head))
         {
             first.drain(..(split + 1).min(first.len()));
         }
@@ -731,6 +761,16 @@ fn alert(kind: AlertKind, paragraphs: Vec<Para>, labelled: bool) -> Block {
             .map(Block::Paragraph)
             .collect(),
     }
+}
+
+/// Whether inlines are bold text, apart from spaces.
+fn is_bold(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|i| matches!(i, Inline::Strong(_)))
+        && inlines.iter().all(|i| match i {
+            Inline::Strong(_) => true,
+            Inline::Text(text) => text.trim().is_empty(),
+            _ => false,
+        })
 }
 
 /// The text of inlines, without formatting.

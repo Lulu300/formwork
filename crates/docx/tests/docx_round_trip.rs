@@ -161,7 +161,8 @@ fn quo_05_alerts_keep_their_blocks_round_after_round() {
 
 /// QUO-05: a document written by Formwork 3.0.1 (main 1f7eee9, synthetic content), whose
 /// alerts have no bookmark and whose stored hashes pair each alert with its label and
-/// text only. The blocks that fell out of the alerts come back once, after them.
+/// text only. The blocks that fell out of the alerts come back once, after them, with a
+/// QUO-05 warning.
 #[test]
 fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
     let package = profile_package();
@@ -179,6 +180,39 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
         )),
         "{markdown}"
     );
+    let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["QUO-05"]);
+}
+
+/// QUO-05: a short paragraph added in Word, elsewhere or right after a remote image,
+/// does not take the image's source away: the image keeps its URL (IMG-08).
+#[test]
+fn quo_05_a_short_paragraph_added_in_word_leaves_a_remote_image_as_written() {
+    let markdown =
+        "![logo](https://example.com/logo.png)\n\nMiddle paragraph.\n\nClosing paragraph.\n";
+    for (after, text) in [
+        ("Closing paragraph.", "a"),
+        ("Closing paragraph.", "logo"),
+        ("logo", "logo"),
+    ] {
+        let back = edited(markdown, |xml| {
+            let at = paragraph(&xml, after).end;
+            let new = format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+            format!("{}{new}{}", &xml[..at], &xml[at..])
+        });
+        assert!(
+            back.value
+                .markdown
+                .starts_with("![logo](https://example.com/logo.png)\n"),
+            "{}",
+            back.value.markdown
+        );
+        assert!(
+            back.warnings.iter().all(|w| w.id != "QUO-05"),
+            "{:?}",
+            back.warnings
+        );
+    }
 }
 
 /// QUO-05: an alert or a quote in a list item reads back after the list, once, with a
@@ -226,7 +260,8 @@ fn quo_05_an_alert_in_a_quote_keeps_its_blocks() {
 }
 
 /// QUO-05: in an alert, a paragraph that reads like the label after a code block is
-/// text, not a label: it stays unchanged, after an edit and without the metadata.
+/// text, not a label: it stays unchanged, after an edit, without the metadata, and in a
+/// plain Word file without the bookmarks, where only a bold label starts an alert there.
 #[test]
 fn quo_05_a_label_like_paragraph_after_code_in_an_alert_stays() {
     let package = profile_package();
@@ -239,6 +274,36 @@ fn quo_05_a_label_like_paragraph_after_code_in_an_alert_stays() {
     }
     let edited = edited(markdown, |xml| xml.replace(">Last.<", ">Last Z.<"));
     assert_eq!(edited.value.markdown, markdown.replace("Last.", "Last Z."));
+    let bare = edit_parts(&plain(&docx.value), |_, xml| {
+        xml.replace("_FormworkAlert", "_OtherMark")
+    });
+    let back = docx_to_markdown(&bare, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(
+        back.value.markdown,
+        "> [!WARNING]\n> Intro.\n\n```\nx\n```\n\n> [!WARNING]\n> Warning\n>\n> Last.\n"
+    );
+}
+
+/// QUO-01 is warned only when a quote is re-read: an alert in a list item, re-read after
+/// the list, leaves the restored nested quote silent (QUO-02 and QUO-05 stay).
+#[test]
+fn quo_01_is_not_warned_when_only_an_alert_is_re_read() {
+    let package = profile_package();
+    let markdown = "> Outer\n>\n> > Inner\n\n- item\n\n  > [!NOTE]\n  > In a list.\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert!(
+        back.value.markdown.starts_with("> Outer\n>\n> > Inner\n"),
+        "{}",
+        back.value.markdown
+    );
+    let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
+    assert!(!ids.contains(&"QUO-01"), "{ids:?}");
+    assert!(
+        ids.contains(&"QUO-02") && ids.contains(&"QUO-05"),
+        "{ids:?}"
+    );
 }
 
 /// QUO-01 and IMG-08 next to each other: a flattened nested quote and a remote image read
