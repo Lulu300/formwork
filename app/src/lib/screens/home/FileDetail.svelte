@@ -4,7 +4,7 @@
      open (Markdown, Word, PDF), "Retry the PDF" after a failed PDF, and "Convert again". -->
 <script lang="ts">
   import * as api from "$lib/api";
-  import { retryPdf } from "$lib/history.svelte";
+  import { pdfRetries, retryPdf } from "$lib/history.svelte";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { defaultProfileId, openFromHome, reconvertFromHome } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
@@ -57,7 +57,6 @@
   });
   const targets = $derived(openTargets(item.path, conversion));
   const failed = $derived(pdfRetry(conversion));
-  let retrying = $state(false);
 
   function lastConversion(): string {
     if (!conversion) return t("home.never");
@@ -81,15 +80,6 @@
     else await openFromHome(item.path);
   }
 
-  async function retry() {
-    if (!failed) return;
-    retrying = true;
-    try {
-      await retryPdf(failed);
-    } finally {
-      retrying = false;
-    }
-  }
 </script>
 
 <div class="detail">
@@ -132,7 +122,10 @@
       </Button>
     {/each}
     {#if failed}
-      <Button size="small" disabled={retrying} onclick={retry}>{t("work.retryPdf")}</Button>
+      {@const retry = failed}
+      <Button size="small" disabled={pdfRetries.running !== null} onclick={() => retryPdf(retry)}>
+        {t("work.retryPdf")}
+      </Button>
     {/if}
     <Button size="small" variant="outline" onclick={again}>
       <Icon name="refresh" size={14} />

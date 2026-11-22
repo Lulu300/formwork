@@ -1,14 +1,16 @@
 <!-- The app shell (SPEC §14): the top bar with the logo, the tagline, the organization
      filter and the Convert, Profiles and Settings tabs; the screens below; the overlay slot, the
-     confirmations and the messages above them. A screen mounts when its tab is first shown,
-     then stays mounted, so switching tabs keeps what each one shows. On macOS the top bar
-     is the title bar: the window buttons sit in it and it moves the window. -->
+     confirmations, the window of a failed PDF and the messages above them. A screen mounts
+     when its tab is first shown, then stays mounted, so switching tabs keeps what each one
+     shows. On macOS the top bar is the title bar: the window buttons sit in it and it moves
+     the window. -->
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
 
   import * as api from "$lib/api";
   import OrganizationMenu from "$lib/components/OrganizationMenu.svelte";
+  import PdfFailureHost from "$lib/components/PdfFailureHost.svelte";
   import { onMac, startAppearance } from "$lib/appearance.svelte";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -148,6 +150,7 @@
     </main>
   </div>
   <ImportHost />
+  <PdfFailureHost />
   <AlertHost />
   <ToastHost />
 </div>

@@ -5,7 +5,7 @@
 <script lang="ts">
   import * as api from "$lib/api";
   import { fileName, inputFormat } from "$lib/convert";
-  import { history, retryPdf } from "$lib/history.svelte";
+  import { history, pdfRetries, retryPdf } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { reconvertFromHome } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
@@ -18,7 +18,6 @@
   import FormatTag from "./FormatTag.svelte";
   import {
     FORMAT_NAMES,
-    type PdfRetry,
     openTargets,
     pdfRetry,
     profileName,
@@ -39,8 +38,6 @@
   /** The UI language; read where a `t` call makes the line follow its changes. */
   const language = () => document.documentElement.lang || "en";
   const recents = $derived(shownRecents(history.recents, appSettings.settings.recent_count));
-  /** The file whose PDF is being retried. */
-  let retrying = $state<string | null>(null);
 
   /** The line under a file name: its profile and language, or "Word to Markdown", then when. */
   function meta(conversion: api.Conversion): string {
@@ -60,15 +57,6 @@
       await api.openPath(path);
     } catch (failure) {
       showFailure(failure);
-    }
-  }
-
-  async function retry(input: string, from: PdfRetry) {
-    retrying = input;
-    try {
-      await retryPdf(from);
-    } finally {
-      retrying = null;
     }
   }
 
@@ -121,7 +109,7 @@
               </Button>
             {/each}
             {#if failed}
-              <Button size="small" disabled={retrying !== null} onclick={() => retry(conversion.input, failed)}>
+              <Button size="small" disabled={pdfRetries.running !== null} onclick={() => retryPdf(failed)}>
                 {t("work.retryPdf")}
               </Button>
             {/if}

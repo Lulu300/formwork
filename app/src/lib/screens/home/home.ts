@@ -83,10 +83,16 @@ export function statusText(
   return { key: "home.upToDate", params: { formats } };
 }
 
-/** Where "Retry the PDF" exports a PDF from: a DOCX, and for a Word input the folder of its outputs. */
+/**
+ * Where "Retry the PDF" exports a PDF from: a DOCX, and for a Word input the folder of its
+ * outputs; with the input and the document written, which a failure names.
+ */
 export interface PdfRetry {
   docx: string;
   outputDir?: string;
+  input: string;
+  /** The document the conversion wrote: the DOCX, or the Markdown of a Word input. */
+  document: string;
 }
 
 /** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
@@ -132,10 +138,11 @@ export async function retryPdfWith(
  */
 export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
   if (!conversion?.pdf_error) return null;
-  if (inputFormat(conversion.input) === "docx") {
-    return conversion.status === "missing" ? null : { docx: conversion.input, outputDir: folderOf(conversion.output) };
+  const { input, output: document } = conversion;
+  if (inputFormat(input) === "docx") {
+    return conversion.status === "missing" ? null : { docx: input, outputDir: folderOf(document), input, document };
   }
-  return conversion.existing.includes(conversion.output) ? { docx: conversion.output } : null;
+  return conversion.existing.includes(document) ? { docx: document, input, document } : null;
 }
 
 /** The formats a conversion wrote: its document, unless it wrote a PDF alone, then its PDF. */
