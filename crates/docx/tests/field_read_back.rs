@@ -66,7 +66,7 @@ fn back(docx: &[u8], package: &ProfilePackage) -> (String, Vec<Warning>) {
 #[test]
 fn wrd_11_content_controls_edited_in_word_go_to_the_front_matter() {
     let package = default_profile();
-    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false).unwrap();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false, None).unwrap();
     let (unedited, warnings) = back(&docx.value, &package);
     assert_eq!(
         unedited, MARKDOWN,
@@ -118,7 +118,7 @@ fn wrd_11_content_controls_edited_in_word_go_to_the_front_matter() {
 #[test]
 fn wrd_11_a_deleted_control_is_not_read_back() {
     let package = default_profile();
-    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false).unwrap();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false, None).unwrap();
     let docx = edited(
         &docx.value,
         &[(
@@ -146,7 +146,7 @@ fn fmt_06_wrd_11_authors_split_with_a_word_separator() {
             "status: Draft\n",
             "status: Draft\nformwork:\n  author_separator: \" and \"\n",
         );
-    let docx = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let docx = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     let docx = edited(
         &docx.value,
         &[(
@@ -170,7 +170,7 @@ fn wrd_11_a_date_without_a_day_reads_back() {
     let mut package = default_profile();
     let date = package.profile.fields.get_mut("date").expect("date field");
     date.format = Some("MM/yy".into());
-    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false).unwrap();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], false, None).unwrap();
     let (unedited, warnings) = back(&docx.value, &package);
     assert_eq!(unedited, MARKDOWN);
     assert_eq!(warnings, []);

@@ -677,6 +677,10 @@ catalog! {
         en: "the template TOC has an unusual layout; its entries are kept as they are",
         fr: "La table des matières du modèle a une mise en page inhabituelle ; ses entrées restent telles quelles",
     }
+    tpl_14_no_region(lang) "TPL-14.no-region" {
+        en: "Word cannot proof in the language {lang} without a region, and Formwork knows none for it; the template's proofing language is kept",
+        fr: "Word ne peut pas corriger la langue {lang} sans région, et Formwork n’en connaît aucune pour elle ; la langue de correction du modèle est gardée",
+    }
     tpl_19_binding_dropped(name) "TPL-19.binding-dropped" {
         en: "content control {name} is bound to data that could not be updated; the binding is removed so Word shows the new value",
         fr: "Le contrôle de contenu {name} est lié à des données qui n’ont pas pu être mises à jour ; la liaison est supprimée pour que Word affiche la nouvelle valeur",

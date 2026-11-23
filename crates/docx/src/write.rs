@@ -132,8 +132,7 @@ pub fn write_body(
 /// The entry paragraphs of a TOC field listing `entries` down to `depth` (FLD-01).
 ///
 /// Entries are pre-filled so the TOC reads right before Word refreshes page numbers.
-/// An entry of a numbered heading starts with its number and a tab, as Word shows it
-/// (TPL-16). Used for the template TOC (TPL-10).
+/// Used for the template TOC (TPL-10).
 pub fn toc_entries_xml(
     package: &Package,
     profile: &Profile,
@@ -143,57 +142,65 @@ pub fn toc_entries_xml(
     let styles = (1..=depth.min(9))
         .map(|level| package.find_style_id(&format!("TOC {level}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let numbers = crate::template::toc::heading_numbers(package, profile, entries)?;
-    let entries: Vec<TocEntry> = entries
-        .iter()
-        .zip(numbers)
-        .map(|(entry, number)| match number {
-            Some(number) => TocEntry {
-                text: format!("{number}\t{}", entry.text),
-                ..entry.clone()
-            },
-            None => entry.clone(),
-        })
-        .collect();
-    Ok(toc_paragraphs(
-        &entries,
-        depth,
-        &styles,
-        text_width(package)?,
-        None,
-    ))
+    toc_xml(package, profile, entries, depth, &styles, None)
 }
 
-/// TOC entry paragraphs. With `field`, the first paragraph opens a TOC field
-/// with that instruction and the last one closes it.
-fn toc_paragraphs(
+/// TOC entry paragraphs, each in the TOC style of its level in `styles`. With `field`,
+/// the first paragraph opens a TOC field with that instruction and the last one closes it.
+///
+/// An entry of a numbered heading starts with its number and a tab, as Word shows it
+/// (TPL-16). A left tab stop past the number keeps the dot leader between the title
+/// and the page number, as Word writes it, unless the TOC style already places the
+/// title with a hanging indent or a left tab stop of its own: Word adds none then.
+fn toc_xml(
+    package: &Package,
+    profile: &Profile,
     entries: &[TocEntry],
     depth: u8,
     styles: &[Option<String>],
-    tab: u32,
     field: Option<&str>,
-) -> String {
-    let shown: Vec<&TocEntry> = entries
+) -> Result<String, Error> {
+    let numbers = crate::template::toc::heading_numbers(package, profile, entries)?;
+    let indents = crate::read::Styles::read(package, profile)?;
+    let right_tab = text_width(package)?;
+    let shown: Vec<(&TocEntry, Option<String>)> = entries
         .iter()
-        .filter(|e| (1..=depth).contains(&e.level))
+        .zip(numbers)
+        .filter(|(e, _)| (1..=depth).contains(&e.level))
         .collect();
     let (begin, end) = match field {
         Some(instruction) => field_runs(instruction),
         None => Default::default(),
     };
     if shown.is_empty() {
-        return if field.is_some() {
+        return Ok(if field.is_some() {
             format!("<w:p>{begin}{end}</w:p>")
         } else {
             String::new()
-        };
+        });
     }
     let mut x = String::new();
-    for (i, entry) in shown.iter().enumerate() {
+    for (i, (entry, number)) in shown.iter().enumerate() {
+        let style = styles.get(usize::from(entry.level - 1)).cloned().flatten();
+        // A style with a hanging indent or a left tab stop places the title itself.
+        let own_stop = style
+            .as_deref()
+            .is_some_and(|id| indents.places_tabbed_text(id));
+        let number_tab = number.as_deref().filter(|_| !own_stop).map(|number| {
+            let start = style
+                .as_deref()
+                .map_or(0, |id| indents.first_line_start(id));
+            start + number_room(number)
+        });
         let props = ParaProps {
-            style: styles.get(usize::from(entry.level - 1)).cloned().flatten(),
-            right_tab: Some(tab),
+            style,
+            right_tab: Some(right_tab),
+            number_tab,
             ..ParaProps::default()
+        };
+        let text = match number {
+            Some(number) => format!("{number}\t{}", entry.text),
+            None => entry.text.clone(),
         };
         let bookmark = esc(&entry.bookmark);
         let (page_begin, page_end) = field_runs(&format!("PAGEREF {} \\h", entry.bookmark));
@@ -201,7 +208,7 @@ fn toc_paragraphs(
             r#"<w:p>{}{}<w:hyperlink w:anchor="{bookmark}" w:history="1">{}<w:r><w:tab/></w:r>{page_begin}{page_end}</w:hyperlink>{}</w:p>"#,
             props.xml(),
             if i == 0 { begin.as_str() } else { "" },
-            text_run(&RunProps::default(), &entry.text),
+            text_run(&RunProps::default(), &text),
             if i + 1 == shown.len() {
                 end.as_str()
             } else {
@@ -209,7 +216,18 @@ fn toc_paragraphs(
             },
         );
     }
-    x
+    Ok(x)
+}
+
+/// Twips from the start of a TOC entry to the tab stop after its heading number: Word's
+/// 440 for `1.`, more for a longer number such as `1.2.3.` (TPL-16).
+fn number_room(number: &str) -> u32 {
+    /// Width allowed for one character of the number, about an 11 pt digit.
+    const PER_CHAR: u32 = 110;
+    /// Room after the number, before the title.
+    const GAP: u32 = 220;
+    let chars = u32::try_from(number.chars().count()).unwrap_or(u32::MAX / PER_CHAR);
+    (chars * PER_CHAR + GAP).max(440)
 }
 
 /// Runs that open a field with `instruction` up to its result, and the run that closes it.
@@ -906,13 +924,14 @@ impl<'a> Writer<'a> {
             .map(|level| self.style(StyleKey::Toc(level)).map(Some))
             .collect::<Result<Vec<_>, _>>()?;
         let instruction = format!(r#"TOC \o "1-{TOC_DEPTH}" \h \z \u"#);
-        *out += &toc_paragraphs(
+        *out += &toc_xml(
+            self.package,
+            self.profile,
             &self.headings,
             TOC_DEPTH,
             &styles,
-            self.text_width,
             Some(&instruction),
-        );
+        )?;
         Ok(())
     }
 

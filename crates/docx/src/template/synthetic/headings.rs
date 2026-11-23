@@ -103,7 +103,7 @@ const MARKDOWN: &str = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\
 
 /// The output of `markdown` and its warnings.
 fn convert(package: &ProfilePackage, markdown: &str) -> (Package, Vec<Warning>) {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true).unwrap();
+    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
     (Package::open(&output.value).unwrap(), output.warnings)
 }
 
@@ -161,7 +161,7 @@ fn hdg_08_deep_headings_continue_the_numbered_chain() {
 
     // The profile template is unchanged, and the headings come back at their level.
     assert_eq!(package.template, template(Some(9)));
-    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], true).unwrap();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], true, None).unwrap();
     let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).unwrap();
     assert!(
         back.value.markdown.contains("##### Five\n\n###### Six\n"),
@@ -323,4 +323,79 @@ fn hdg_08_the_chain_follows_the_heading_styles_a_profile_maps() {
 fn hdg_04_manual_numbers_are_stripped_with_a_chain_of_mapped_styles() {
     let (output, _) = convert(&company_package(), "## 1.2 Scope\n");
     assert_eq!(texts(&output, "word/document.xml").concat(), "Scope");
+}
+
+/// A body TOC lists the numbers of numbered headings, as the template TOC does, each
+/// followed by a left tab stop past the number at the indent of Formwork's `TOC n`
+/// styles (0, 220, 440), so the dot leader runs from the title to the page number.
+#[test]
+fn tpl_16_a_body_toc_shows_the_heading_numbers_before_a_tab_stop() {
+    let package = profile_package(template(Some(9)));
+    let (output, _) = convert(&package, "<!-- toc -->\n\n# One\n\n## Two\n\n### Three\n");
+    let document = part(&output, "word/document.xml");
+    for (number, text, tab) in [
+        ("1.", "One", 440),
+        ("1.1.", "Two", 880),
+        ("1.1.1.", "Three", 1320),
+    ] {
+        let entry = format!(
+            r#"<w:t xml:space="preserve">{number}</w:t><w:tab/><w:t xml:space="preserve">{text}</w:t>"#
+        );
+        let at = document
+            .find(&entry)
+            .unwrap_or_else(|| panic!("{entry} missing"));
+        let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
+        let tab = format!(r#"<w:tabs><w:tab w:val="left" w:pos="{tab}"/><w:tab w:val="right""#);
+        assert!(paragraph.contains(&tab), "{tab} missing in {paragraph}");
+    }
+    // Unnumbered headings keep the dot leader tab alone.
+    let (plain, _) = convert(&profile_package(template(None)), "<!-- toc -->\n\n# One\n");
+    let document = part(&plain, "word/document.xml");
+    assert!(document.contains(r#"<w:tabs><w:tab w:val="right" w:leader="dot""#));
+    assert!(!document.contains(r#"<w:tab w:val="left""#));
+}
+
+/// A TOC style with a hanging indent, itself or through `w:basedOn`, places the title
+/// after the number at that indent: its entries get no tab stop, as Word writes them. A
+/// style whose own `w:ind` has no hanging indent gets one.
+#[test]
+fn tpl_16_a_toc_style_with_a_hanging_indent_places_the_title_itself() {
+    let toc = |level: u8, ppr: &str| {
+        let based_on = if level == 1 { "Normal" } else { "TOC1" };
+        format!(
+            r#"<w:style w:type="paragraph" w:styleId="TOC{level}"><w:name w:val="toc {level}"/><w:basedOn w:val="{based_on}"/><w:pPr>{ppr}</w:pPr></w:style>"#
+        )
+    };
+    let styles = styles(Some("1")).replace(
+        "</w:styles>",
+        &format!(
+            "{}{}{}</w:styles>",
+            toc(1, r#"<w:ind w:left="567" w:hanging="567"/>"#),
+            toc(2, ""),
+            toc(3, r#"<w:ind w:left="440"/>"#),
+        ),
+    );
+    let package = profile_package(template_with(Some(9), &styles));
+    let (output, _) = convert(&package, "<!-- toc -->\n\n# One\n\n## Two\n\n### Three\n");
+    let document = part(&output, "word/document.xml");
+    for (number, text, tab) in [
+        ("1.", "One", None),
+        ("1.1.", "Two", None),
+        ("1.1.1.", "Three", Some(1320)),
+    ] {
+        let entry = format!(
+            r#"<w:t xml:space="preserve">{number}</w:t><w:tab/><w:t xml:space="preserve">{text}</w:t>"#
+        );
+        let at = document
+            .find(&entry)
+            .unwrap_or_else(|| panic!("{entry} missing"));
+        let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
+        let tabs = match tab {
+            Some(tab) => {
+                format!(r#"<w:tabs><w:tab w:val="left" w:pos="{tab}"/><w:tab w:val="right""#)
+            }
+            None => r#"<w:tabs><w:tab w:val="right""#.to_owned(),
+        };
+        assert!(paragraph.contains(&tabs), "{tabs} missing in {paragraph}");
+    }
 }

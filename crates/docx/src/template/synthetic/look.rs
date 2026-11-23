@@ -160,7 +160,7 @@ fn profile_package(template: Vec<u8>) -> ProfilePackage {
 /// The output of [`MARKDOWN`] with `options` as front matter options, and its warnings.
 fn convert(package: &ProfilePackage, options: &str) -> Package {
     let markdown = MARKDOWN.replacen("---\n\n", &format!("{options}---\n\n"), 1);
-    let output = markdown_to_docx(&markdown, Path::new("."), package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), package, &[], false, None).unwrap();
     assert_eq!(output.warnings, []);
     Package::open(&output.value).unwrap()
 }
@@ -239,17 +239,31 @@ fn tpl_16_disabled_learning_keeps_the_template_styles() {
     );
 }
 
+/// The TOC styles learn the left tab stops of the sample entries (440, 880): they place
+/// the titles after the numbers, so the entries get no tab stop of their own, as Word
+/// writes them.
 #[test]
 fn tpl_16_toc_entries_show_the_heading_numbers() {
-    let document = part(
-        &convert(&profile_package(template("1")), ""),
-        "word/document.xml",
-    );
+    let output = convert(&profile_package(template("1")), "");
+    let document = part(&output, "word/document.xml");
     for (number, text) in [("1.", "Introduction"), ("1.1.", "Scope"), ("2.", "Results")] {
         let entry = format!(
             r#"<w:t xml:space="preserve">{number}</w:t><w:tab/><w:t xml:space="preserve">{text}</w:t>"#
         );
-        assert!(document.contains(&entry), "{entry} missing");
+        let at = document
+            .find(&entry)
+            .unwrap_or_else(|| panic!("{entry} missing"));
+        let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
+        let tabs = r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9071"/></w:tabs>"#;
+        assert!(paragraph.contains(tabs), "{tabs} missing in {paragraph}");
+    }
+    let styles = part(&output, "word/styles.xml");
+    for (id, tab) in [("TOC1", 440), ("TOC2", 880)] {
+        let stop = format!(r#"<w:tab w:val="left" w:pos="{tab}"/>"#);
+        assert!(
+            style_xml(&styles, id).contains(&stop),
+            "{stop} missing in {id}"
+        );
     }
 }
 
@@ -288,6 +302,6 @@ fn front_matter_options_reach_the_writer() {
         "formwork:\n  code_theme: No Such Theme\n---\n\n```rust\nfn main() {}\n```\n\n",
         1,
     );
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     assert!(output.warnings.iter().any(|w| w.id == "COD-11"));
 }

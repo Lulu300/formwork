@@ -397,6 +397,38 @@ fn the_language_is_written_else_recorded_else_guessed_from_long_enough_text() {
     );
 }
 
+/// TPL-14: the proofing language is the front matter `lang`, else the language asked for
+/// the conversion (`--lang`, MCP `lang`) as given, region included, else the variant's.
+#[test]
+fn the_asked_language_sets_the_proofing_language_after_the_front_matter() {
+    let home = Home::new();
+    let proofing = |markdown: &str, lang: Option<&str>| {
+        let input = home.write("lang.md", markdown);
+        let out = convert(
+            &home.store(),
+            &ConvertRequest {
+                lang: lang.map(str::to_owned),
+                force: true,
+                ..request(&input)
+            },
+        )
+        .unwrap();
+        let mut zip = zip::ZipArchive::new(fs::File::open(&out.value.output).unwrap()).unwrap();
+        let mut styles = String::new();
+        zip.by_name("word/styles.xml")
+            .unwrap()
+            .read_to_string(&mut styles)
+            .unwrap();
+        let at = styles.find(r#"<w:lang w:val=""#).unwrap() + r#"<w:lang w:val=""#.len();
+        styles[at..at + styles[at..].find('"').unwrap()].to_owned()
+    };
+    let plain = "---\ntitle: T\nprofile: corp\n---\nBody\n";
+    assert_eq!(proofing(plain, Some("en-US")), "en-US");
+    assert_eq!(proofing(plain, Some("en-AU")), "en-AU");
+    let with_lang = "---\ntitle: T\nprofile: corp\nlang: en-GB\n---\nBody\n";
+    assert_eq!(proofing(with_lang, Some("en-US")), "en-GB");
+}
+
 #[test]
 fn a_docx_reports_the_variant_it_was_made_with_before_its_front_matter_lang() {
     let home = Home::new();

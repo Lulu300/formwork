@@ -50,14 +50,16 @@ pub struct ImageFile {
 /// Converts Markdown to a DOCX built on the profile template (SPEC §7, `formwork convert`).
 ///
 /// `base_dir` resolves relative image paths (SPEC §9). `values` are explicit field
-/// values (`--set`, app form, MCP argument) that win over the front matter.
-/// Returns the DOCX bytes.
+/// values (`--set`, app form, MCP argument) that win over the front matter. `lang` is
+/// the language asked for the conversion (`--lang`, MCP `lang`), the proofing language
+/// when the front matter has no `lang` (TPL-14). Returns the DOCX bytes.
 pub fn markdown_to_docx(
     markdown: &str,
     base_dir: &Path,
     profile: &ProfilePackage,
     values: &[(String, String)],
     allow_missing: bool,
+    lang: Option<&str>,
 ) -> Result<Output<Vec<u8>>, Error> {
     template::convert::markdown_to_docx(
         markdown,
@@ -65,6 +67,7 @@ pub fn markdown_to_docx(
         profile,
         values,
         allow_missing,
+        lang,
         std::time::SystemTime::now(),
     )
 }

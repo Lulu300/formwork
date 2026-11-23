@@ -69,6 +69,12 @@ struct StyleInfo {
     rpr: Option<Node>,
     /// `w:pageBreakBefore` of the style, when set.
     page_break_before: Option<bool>,
+    /// Where the first line starts, in twips, when the style sets `w:ind`.
+    first_line: Option<i64>,
+    /// Whether that `w:ind` has a hanging indent, when the style sets one.
+    hanging: Option<bool>,
+    /// Whether the style has a left tab stop of its own.
+    left_tab: bool,
 }
 
 /// The styles part of a document, with the profile's style names.
@@ -97,14 +103,13 @@ impl Styles {
             let Some(id) = style.attr("w:styleId") else {
                 continue;
             };
-            let num = style
-                .child("w:pPr")
-                .and_then(|p| p.child("w:numPr"))
-                .and_then(|n| {
-                    let num_id = n.child_val("w:numId")?.to_owned();
-                    let level = n.child_val("w:ilvl").and_then(|v| v.parse().ok());
-                    Some((num_id, level.unwrap_or(0)))
-                });
+            let ppr = style.child("w:pPr");
+            let ind = ppr.and_then(|p| p.child("w:ind"));
+            let num = ppr.and_then(|p| p.child("w:numPr")).and_then(|n| {
+                let num_id = n.child_val("w:numId")?.to_owned();
+                let level = n.child_val("w:ilvl").and_then(|v| v.parse().ok());
+                Some((num_id, level.unwrap_or(0)))
+            });
             styles.by_id.insert(
                 id.to_owned(),
                 StyleInfo {
@@ -112,10 +117,19 @@ impl Styles {
                     based_on: style.child_val("w:basedOn").map(str::to_owned),
                     num,
                     rpr: style.child("w:rPr").cloned(),
-                    page_break_before: style
-                        .child("w:pPr")
+                    page_break_before: ppr
                         .and_then(|p| p.child("w:pageBreakBefore"))
                         .map(|n| on_off(n.attr("w:val"))),
+                    first_line: ind.map(first_line_start),
+                    hanging: ind.map(|ind| {
+                        ind.attr("w:hanging")
+                            .and_then(|v| v.parse::<i64>().ok())
+                            .is_some_and(|hanging| hanging > 0)
+                    }),
+                    left_tab: ppr.and_then(|p| p.child("w:tabs")).is_some_and(|tabs| {
+                        tabs.elements()
+                            .any(|tab| matches!(tab.attr("w:val"), Some("left" | "start")))
+                    }),
                 },
             );
         }
@@ -186,10 +200,36 @@ impl Styles {
             .unwrap_or(false)
     }
 
+    /// Where the first line of a paragraph style starts, in twips from the margin, from
+    /// the nearest `w:ind` along its `w:basedOn` chain; 0 without one.
+    pub fn first_line_start(&self, id: &str) -> u32 {
+        self.chain(id)
+            .find_map(|info| info.first_line)
+            .map_or(0, |start| u32::try_from(start).unwrap_or(0))
+    }
+
+    /// Whether a paragraph style places the text after a leading tab itself: with a
+    /// hanging indent (in the nearest `w:ind` along its `w:basedOn` chain) or a left tab
+    /// stop of its own (in any style of the chain).
+    pub fn places_tabbed_text(&self, id: &str) -> bool {
+        self.chain(id)
+            .find_map(|info| info.hanging)
+            .unwrap_or(false)
+            || self.chain(id).any(|info| info.left_tab)
+    }
+
     /// The lowercase name of a style.
     pub fn name(&self, id: &str) -> Option<&str> {
         self.by_id.get(id).map(|i| i.name.as_str())
     }
+}
+
+/// Where the first line of a `w:ind` starts: the left indent (`w:start` stands for it),
+/// less a hanging indent or plus a first-line one.
+fn first_line_start(ind: &Node) -> i64 {
+    let number = |name: &str| ind.attr(name).and_then(|v| v.parse::<i64>().ok());
+    let left = number("w:left").or_else(|| number("w:start")).unwrap_or(0);
+    left - number("w:hanging").unwrap_or(0) + number("w:firstLine").unwrap_or(0)
 }
 
 #[derive(Debug)]

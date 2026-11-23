@@ -52,7 +52,7 @@ fn package(style: &str, mapped: bool) -> ProfilePackage {
 }
 
 fn convert(package: &ProfilePackage) -> Vec<u8> {
-    markdown_to_docx(MARKDOWN, Path::new("."), package, &[], true)
+    markdown_to_docx(MARKDOWN, Path::new("."), package, &[], true, None)
         .unwrap()
         .value
 }
@@ -84,7 +84,7 @@ fn tpl_09_first_heading_follows_the_profile_mapping() {
     assert!(document.contains("Cover text") && !document.contains("Sample text"));
     // Without the mapping, that style is no Heading 1: the template has none.
     let unmapped = package("Societe1", false);
-    assert!(markdown_to_docx(MARKDOWN, Path::new("."), &unmapped, &[], true).is_err());
+    assert!(markdown_to_docx(MARKDOWN, Path::new("."), &unmapped, &[], true, None).is_err());
 }
 
 #[test]

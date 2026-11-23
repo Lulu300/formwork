@@ -1,9 +1,11 @@
-//! Document properties and the fields that show them (TPL-12), and the default language (TPL-14).
+//! Document properties and the fields that show them (TPL-12), and the proofing language (TPL-14).
 
 use std::time::SystemTime;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use formwork_core::{Error, FrontMatter};
+use formwork_core::family::{UNDETERMINED, primary_subtag};
+use formwork_core::profile::StyleRole;
+use formwork_core::{Error, FrontMatter, Profile, Warning, message};
 use quick_xml::escape::escape;
 
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
@@ -303,8 +305,23 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
     Ok(())
 }
 
-/// Sets the default proofing language in the document defaults of the styles part (TPL-14).
-pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Error> {
+/// Sets the proofing language (TPL-14): `asked` (the document `lang`, else the language
+/// asked for the conversion), else the `variant` language when the template proofs in
+/// another one.
+///
+/// The template's proofing language is the `w:lang` of `Normal`, else of the document
+/// defaults. The new language goes in the defaults, and replaces the template's one in
+/// every style that sets it, `Normal` first: a style's language wins over the defaults.
+/// A style in another language sets it on purpose and keeps it, and so do the code styles.
+/// A bare language subtag is written as a full tag ([`full_tag`]); a language with no
+/// known region leaves the template's language as it is, with a warning.
+pub(crate) fn set_language(
+    package: &mut Package,
+    profile: &Profile,
+    asked: Option<&str>,
+    variant: &str,
+    warnings: &mut Vec<Warning>,
+) -> Result<(), Error> {
     let Some((part, xml)) = related_part(package, REL_STYLES)? else {
         return Ok(());
     };
@@ -312,23 +329,140 @@ pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Erro
     let Some(styles) = root.child("w:styles") else {
         return Ok(());
     };
-    let new_lang = |old: Option<&Element>| {
-        let keep: String = ["w:eastAsia", "w:bidi"]
-            .iter()
-            .filter_map(|key| {
-                let value = old?.attr(&xml, key)?;
-                Some(format!(r#" {key}="{}""#, escape(value.as_str())))
-            })
-            .collect();
-        format!(r#"<w:lang w:val="{}"{keep}/>"#, escape(lang))
+    let lang_of = |rpr: Option<&Element>| rpr?.child("w:lang")?.attr(&xml, "w:val");
+    let normal = styles.children_named("w:style").find(|style| {
+        style.attr(&xml, "w:type").as_deref() == Some("paragraph")
+            && matches!(
+                style.attr(&xml, "w:default").as_deref(),
+                Some("1" | "true" | "on")
+            )
+    });
+    let normal_lang = lang_of(normal.and_then(|n| n.child("w:rPr")));
+    let default_lang = lang_of(
+        styles
+            .child("w:docDefaults")
+            .and_then(|d| d.child("w:rPrDefault"))
+            .and_then(|d| d.child("w:rPr")),
+    );
+    let proofing = normal_lang.clone().or_else(|| default_lang.clone());
+    let template: Vec<String> = [normal_lang, default_lang].into_iter().flatten().collect();
+    let wanted = match asked {
+        Some(lang) => lang.to_owned(),
+        None => {
+            let primary = primary_subtag(variant);
+            let proofs_in_it = proofing
+                .as_ref()
+                .is_some_and(|tag| primary_subtag(tag) == primary);
+            if primary == UNDETERMINED || proofs_in_it {
+                return Ok(());
+            }
+            primary
+        }
     };
+    let Some(lang) = full_tag(&wanted, &template) else {
+        warnings.push(Warning::new(message::tpl_14_no_region(wanted)));
+        return Ok(());
+    };
+    let mut edits = vec![default_lang_edit(styles, &xml, &lang)];
+    if let Some(proofing) = proofing.filter(|old| *old != lang) {
+        let code = [StyleRole::CodeBlock, StyleRole::CodeChar]
+            .into_iter()
+            .map(|role| package.find_style_id(profile.style(role)))
+            .collect::<Result<Vec<_>, _>>()?;
+        for style in styles.children_named("w:style") {
+            let id = style.attr(&xml, "w:styleId");
+            if id.is_some() && code.contains(&id) {
+                continue;
+            }
+            let Some(old) = style.child("w:rPr").and_then(|r| r.child("w:lang")) else {
+                continue;
+            };
+            if old.attr(&xml, "w:val").as_deref() == Some(proofing.as_str()) {
+                edits.push((old.span.clone(), lang_element(&xml, Some(old), &lang)));
+            }
+        }
+    }
+    package.set_part(&part, splice(&xml, edits).into_bytes());
+    Ok(())
+}
+
+/// The usual region of common languages Word proofs: the EU languages, Norwegian
+/// Bokmål, Japanese, Chinese and Arabic.
+const REGIONS: [(&str, &str); 28] = [
+    ("ar", "ar-SA"),
+    ("bg", "bg-BG"),
+    ("cs", "cs-CZ"),
+    ("da", "da-DK"),
+    ("de", "de-DE"),
+    ("el", "el-GR"),
+    ("en", "en-US"),
+    ("es", "es-ES"),
+    ("et", "et-EE"),
+    ("fi", "fi-FI"),
+    ("fr", "fr-FR"),
+    ("ga", "ga-IE"),
+    ("hr", "hr-HR"),
+    ("hu", "hu-HU"),
+    ("it", "it-IT"),
+    ("ja", "ja-JP"),
+    ("lt", "lt-LT"),
+    ("lv", "lv-LV"),
+    ("mt", "mt-MT"),
+    ("nb", "nb-NO"),
+    ("nl", "nl-NL"),
+    ("pl", "pl-PL"),
+    ("pt", "pt-PT"),
+    ("ro", "ro-RO"),
+    ("sk", "sk-SK"),
+    ("sl", "sl-SI"),
+    ("sv", "sv-SE"),
+    ("zh", "zh-CN"),
+];
+
+/// `lang` as Word needs it: Word proofs no text in a bare language subtag such as `de`.
+/// A tag with a region stays; a bare subtag takes the first of the `template` tags in
+/// that language (`en` → `en-GB`), else its usual region. `None` for a bare subtag with
+/// no known region.
+fn full_tag(lang: &str, template: &[String]) -> Option<String> {
+    if lang.contains(['-', '_']) {
+        return Some(lang.to_owned());
+    }
+    let primary = primary_subtag(lang);
+    template
+        .iter()
+        .find(|tag| primary_subtag(tag) == primary)
+        .cloned()
+        .or_else(|| {
+            REGIONS
+                .iter()
+                .find(|(language, _)| *language == primary)
+                .map(|(_, tag)| (*tag).to_owned())
+        })
+}
+
+/// A `w:lang` element for `lang`, keeping the East Asian and complex script languages of
+/// the `old` one.
+fn lang_element(xml: &str, old: Option<&Element>, lang: &str) -> String {
+    let keep: String = ["w:eastAsia", "w:bidi"]
+        .iter()
+        .filter_map(|key| {
+            let value = old?.attr(xml, key)?;
+            Some(format!(r#" {key}="{}""#, escape(value.as_str())))
+        })
+        .collect();
+    format!(r#"<w:lang w:val="{}"{keep}/>"#, escape(lang))
+}
+
+/// The edit that sets `lang` in the default run properties of the `w:styles` element.
+fn default_lang_edit(styles: &Element, xml: &str, lang: &str) -> Edit {
+    let new_lang = |old: Option<&Element>| lang_element(xml, old, lang);
     let defaults = styles.child("w:docDefaults");
     let rpr_default = defaults.and_then(|d| d.child("w:rPrDefault"));
     let rpr = rpr_default.and_then(|d| d.child("w:rPr"));
-    let edit = match (defaults, rpr_default, rpr) {
+    match (defaults, rpr_default, rpr) {
         (None, ..) => insert_first(
             styles,
-            &xml,
+            xml,
             &format!(
                 "<w:docDefaults><w:rPrDefault><w:rPr>{}</w:rPr></w:rPrDefault></w:docDefaults>",
                 new_lang(None)
@@ -336,7 +470,7 @@ pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Erro
         ),
         (Some(defaults), None, _) => insert_first(
             defaults,
-            &xml,
+            xml,
             &format!(
                 "<w:rPrDefault><w:rPr>{}</w:rPr></w:rPrDefault>",
                 new_lang(None)
@@ -344,7 +478,7 @@ pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Erro
         ),
         (_, Some(rpr_default), None) => insert_first(
             rpr_default,
-            &xml,
+            xml,
             &format!("<w:rPr>{}</w:rPr>", new_lang(None)),
         ),
         (_, _, Some(rpr)) => match rpr.child("w:lang") {
@@ -371,9 +505,7 @@ pub(crate) fn set_language(package: &mut Package, lang: &str) -> Result<(), Erro
                 }
             }
         },
-    };
-    package.set_part(&part, splice(&xml, vec![edit]).into_bytes());
-    Ok(())
+    }
 }
 
 /// An edit that inserts `content` as the first child of `parent`.

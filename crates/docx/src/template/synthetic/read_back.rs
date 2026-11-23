@@ -72,7 +72,7 @@ fn markdown() -> String {
 
 /// The DOCX generated from [`markdown`], without warnings.
 fn generated(package: &ProfilePackage) -> Vec<u8> {
-    let output = markdown_to_docx(&markdown(), Path::new("."), package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown(), Path::new("."), package, &[], false, None).unwrap();
     assert_eq!(output.warnings, []);
     output.value
 }
@@ -414,7 +414,7 @@ fn wrd_11_a_value_placed_where_it_cannot_be_found_again_warns() {
         "classification: Interne\n",
         "classification: Interne\nentry: Intro\n",
     );
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     assert_eq!(keys(&output.warnings), ["WRD-11.untraceable"]);
     let fields = read_metadata(&output.value).unwrap().unwrap().fields;
     assert!(fields.iter().all(|f| f.key != "entry"));

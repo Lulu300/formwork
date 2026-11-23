@@ -26,12 +26,14 @@ use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_block
 const SCHEMA_VERSION: u32 = 1;
 
 /// Converts Markdown to a DOCX built on the profile template, at time `now` (TPL-12).
+/// `lang` is the language asked for the conversion (TPL-14).
 pub(crate) fn markdown_to_docx(
     markdown: &str,
     base_dir: &Path,
     package: &ProfilePackage,
     values: &[(String, String)],
     allow_missing: bool,
+    lang: Option<&str>,
     now: SystemTime,
 ) -> Result<Output<Vec<u8>>, Error> {
     let Output {
@@ -124,6 +126,8 @@ pub(crate) fn markdown_to_docx(
             authors: &authors,
             fields: &resolved.value,
             date_lang: front_matter::date_lang(fm.lang.as_deref(), &package.lang),
+            lang: &package.lang,
+            explicit_lang: lang,
             now,
         },
     )?;

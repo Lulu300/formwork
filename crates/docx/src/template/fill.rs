@@ -28,6 +28,12 @@ pub(crate) struct Context<'a> {
     pub fields: &'a [ResolvedField],
     /// The language of month and day names ([`front_matter::date_lang`]).
     pub date_lang: Option<&'a str>,
+    /// The variant language, the proofing language of a document without `lang` when
+    /// no language was asked for (TPL-14).
+    pub lang: &'a str,
+    /// The language asked for the conversion (`--lang`, MCP `lang`), the proofing
+    /// language of a document without `lang` (TPL-14).
+    pub explicit_lang: Option<&'a str>,
     /// The time written into the core properties (TPL-12).
     pub now: SystemTime,
 }
@@ -151,9 +157,13 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
     for field in cx.fields.iter().filter(|f| kept(f)) {
         warnings.push(Warning::new(required_empty(field)));
     }
-    if let Some(lang) = &cx.front_matter.lang {
-        props::set_language(package, lang)?;
-    }
+    props::set_language(
+        package,
+        cx.profile,
+        cx.front_matter.lang.as_deref().or(cx.explicit_lang),
+        cx.lang,
+        &mut warnings,
+    )?;
     Ok(Output {
         value: occurrences,
         warnings,
