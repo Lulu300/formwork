@@ -288,7 +288,7 @@
   }
 
   /* T0: the state as its dot alone, so the file name keeps its room. */
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .status {
       font-size: 0;
       gap: 0;

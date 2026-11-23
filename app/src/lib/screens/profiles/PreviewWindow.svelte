@@ -97,7 +97,7 @@
     color: var(--muted);
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .pages {
       --preview-page: 150px;
     }

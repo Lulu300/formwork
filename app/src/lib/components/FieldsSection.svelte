@@ -24,6 +24,8 @@
   let { input, fields, labels, values = $bindable(), missing, writeBack = $bindable() }: Props = $props();
 
   const id = (key: string) => `field-${key}`;
+  /** The card's width in CSS pixels: below 600, columns would wrap long labels on several lines. */
+  let width = $state(0);
   /** Fields shown alone on their line, the title larger. */
   const WIDE = ["title", "subtitle"];
   const wide = $derived(fields.filter((field) => WIDE.includes(field.key)));
@@ -63,7 +65,7 @@
   </div>
 {/snippet}
 
-<section class="fields" aria-labelledby="fields-title">
+<section class="fields" class:narrow={width > 0 && width < 600} bind:clientWidth={width} aria-labelledby="fields-title">
   <header>
     <h2 id="fields-title" class="step-title"><span class="step">03</span>{t("form.heading")}</h2>
     {#if fields.length > 0}
@@ -95,7 +97,6 @@
 
 <style>
   .fields {
-    container: fields / inline-size;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -142,11 +143,8 @@
     gap: 16px 18px;
   }
 
-  /* Narrow card: columns of about 250 px would wrap long labels over several lines. */
-  @container fields (max-width: 599.98px) {
-    .grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .narrow .grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .cell {

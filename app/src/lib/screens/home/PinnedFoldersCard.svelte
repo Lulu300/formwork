@@ -208,7 +208,7 @@
   }
 
   /* T0: the profile and output under the folder, as in the design at 900 px. */
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     thead {
       display: none;
     }

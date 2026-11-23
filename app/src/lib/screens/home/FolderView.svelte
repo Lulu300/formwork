@@ -471,7 +471,7 @@
 
   /* T0: no Modified column, as in the design at 900 px; the state column and the indent
      give way, so that the name keeps most of the line. */
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .line {
       grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
       gap: 12px;

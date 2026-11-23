@@ -291,7 +291,7 @@
     background: var(--stage);
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .tagline {
       display: none;
     }

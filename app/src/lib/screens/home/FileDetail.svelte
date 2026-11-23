@@ -233,7 +233,7 @@
   }
 
   /* T0: the profile goes under the document, as in the design at 900 px. */
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .detail {
       grid-template-columns: 76px minmax(0, 1fr);
     }
