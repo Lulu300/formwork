@@ -541,7 +541,7 @@
     justify-content: space-between;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     h3 .hint {
       display: block;
       margin: 2px 0 0;

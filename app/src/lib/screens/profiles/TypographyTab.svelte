@@ -320,6 +320,10 @@
     grid-column: 1;
   }
 
+  .toggle {
+    grid-column: 2;
+  }
+
   .about {
     display: flex;
     flex-direction: column;
@@ -352,14 +356,14 @@
     cursor: pointer;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .rules {
       grid-template-columns: minmax(0, 1fr);
     }
   }
 
   /* Short window: the sample keeps less of the height. */
-  @media (max-height: 720px) {
+  @media (max-height: 640px) {
     .sample {
       padding: 6px 10px;
       font-size: 13px;

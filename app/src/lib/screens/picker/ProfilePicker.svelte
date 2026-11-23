@@ -422,7 +422,7 @@
     font-size: 13px;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .head {
       padding: 12px 16px;
     }

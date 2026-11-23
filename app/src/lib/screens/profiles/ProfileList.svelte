@@ -304,7 +304,7 @@
     overflow-wrap: anywhere;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .search {
       flex: 1 1 160px;
       width: auto;

@@ -150,7 +150,7 @@
     display: none;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .rail {
       padding: 8px 4px;
     }
@@ -161,7 +161,7 @@
   }
 
   /* From the large layout up, the rail is wide enough for a name and a summary. */
-  @container app (min-width: 1440px) {
+  @media (min-width: 1440px) {
     .rail {
       padding: 10px;
     }

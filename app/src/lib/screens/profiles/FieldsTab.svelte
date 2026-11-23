@@ -392,7 +392,7 @@
     border-radius: var(--radius);
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .row {
       grid-template-columns: minmax(0, 1fr) auto;
     }

@@ -41,8 +41,8 @@
   let saving = $state(false);
   /**
    * Below this width of the columns, in CSS pixels (a window of about 800), the preview
-   * column hides behind a header button. Measured, not a container query: with the macOS
-   * webview zoom, container queries see the window width instead of the CSS width.
+   * column hides behind a header button. Measured on the columns themselves, which the
+   * page margins and the interface size both narrow.
    */
   const NARROW_COLUMNS = 780;
   let columnsWidth = $state(0);
@@ -397,7 +397,7 @@
     margin-top: 16px;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .subtitle,
     .crumb,
     .slash {
@@ -410,7 +410,7 @@
     }
   }
 
-  @container app (min-width: 1440px) {
+  @media (min-width: 1440px) {
     .section {
       grid-template-columns: 20px minmax(0, 1fr);
       justify-items: start;
