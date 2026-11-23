@@ -354,3 +354,48 @@ fn tpl_16_a_body_toc_shows_the_heading_numbers_before_a_tab_stop() {
     assert!(document.contains(r#"<w:tabs><w:tab w:val="right" w:leader="dot""#));
     assert!(!document.contains(r#"<w:tab w:val="left""#));
 }
+
+/// A TOC style with a hanging indent, itself or through `w:basedOn`, places the title
+/// after the number at that indent: its entries get no tab stop, as Word writes them. A
+/// style whose own `w:ind` has no hanging indent gets one.
+#[test]
+fn tpl_16_a_toc_style_with_a_hanging_indent_places_the_title_itself() {
+    let toc = |level: u8, ppr: &str| {
+        let based_on = if level == 1 { "Normal" } else { "TOC1" };
+        format!(
+            r#"<w:style w:type="paragraph" w:styleId="TOC{level}"><w:name w:val="toc {level}"/><w:basedOn w:val="{based_on}"/><w:pPr>{ppr}</w:pPr></w:style>"#
+        )
+    };
+    let styles = styles(Some("1")).replace(
+        "</w:styles>",
+        &format!(
+            "{}{}{}</w:styles>",
+            toc(1, r#"<w:ind w:left="567" w:hanging="567"/>"#),
+            toc(2, ""),
+            toc(3, r#"<w:ind w:left="440"/>"#),
+        ),
+    );
+    let package = profile_package(template_with(Some(9), &styles));
+    let (output, _) = convert(&package, "<!-- toc -->\n\n# One\n\n## Two\n\n### Three\n");
+    let document = part(&output, "word/document.xml");
+    for (number, text, tab) in [
+        ("1.", "One", None),
+        ("1.1.", "Two", None),
+        ("1.1.1.", "Three", Some(1320)),
+    ] {
+        let entry = format!(
+            r#"<w:t xml:space="preserve">{number}</w:t><w:tab/><w:t xml:space="preserve">{text}</w:t>"#
+        );
+        let at = document
+            .find(&entry)
+            .unwrap_or_else(|| panic!("{entry} missing"));
+        let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
+        let tabs = match tab {
+            Some(tab) => {
+                format!(r#"<w:tabs><w:tab w:val="left" w:pos="{tab}"/><w:tab w:val="right""#)
+            }
+            None => r#"<w:tabs><w:tab w:val="right""#.to_owned(),
+        };
+        assert!(paragraph.contains(&tabs), "{tabs} missing in {paragraph}");
+    }
+}

@@ -312,7 +312,8 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
 /// defaults. The new language goes in the defaults, and replaces the template's one in
 /// every style that sets it, `Normal` first: a style's language wins over the defaults.
 /// A style in another language sets it on purpose and keeps it, and so do the code styles.
-/// A bare language subtag is written as a full tag ([`full_tag`]).
+/// A bare language subtag is written as a full tag ([`full_tag`]); a language with no
+/// known region leaves the template's language as it is.
 pub(crate) fn set_language(
     package: &mut Package,
     profile: &Profile,
@@ -356,6 +357,9 @@ pub(crate) fn set_language(
             full_tag(&primary, &template)
         }
     };
+    let Some(lang) = lang else {
+        return Ok(());
+    };
     let mut edits = vec![default_lang_edit(styles, &xml, &lang)];
     if let Some(proofing) = proofing.filter(|old| *old != lang) {
         let code = [StyleRole::CodeBlock, StyleRole::CodeChar]
@@ -379,23 +383,46 @@ pub(crate) fn set_language(
     Ok(())
 }
 
-/// The usual region of each language Formwork names elsewhere (dates, `info`).
-const REGIONS: [(&str, &str); 7] = [
+/// The usual region of common languages Word proofs: the EU languages, Norwegian
+/// Bokmål, Japanese, Chinese and Arabic.
+const REGIONS: [(&str, &str); 28] = [
+    ("ar", "ar-SA"),
+    ("bg", "bg-BG"),
+    ("cs", "cs-CZ"),
+    ("da", "da-DK"),
     ("de", "de-DE"),
+    ("el", "el-GR"),
     ("en", "en-US"),
     ("es", "es-ES"),
+    ("et", "et-EE"),
+    ("fi", "fi-FI"),
     ("fr", "fr-FR"),
+    ("ga", "ga-IE"),
+    ("hr", "hr-HR"),
+    ("hu", "hu-HU"),
     ("it", "it-IT"),
+    ("ja", "ja-JP"),
+    ("lt", "lt-LT"),
+    ("lv", "lv-LV"),
+    ("mt", "mt-MT"),
+    ("nb", "nb-NO"),
     ("nl", "nl-NL"),
+    ("pl", "pl-PL"),
     ("pt", "pt-PT"),
+    ("ro", "ro-RO"),
+    ("sk", "sk-SK"),
+    ("sl", "sl-SI"),
+    ("sv", "sv-SE"),
+    ("zh", "zh-CN"),
 ];
 
 /// `lang` as Word needs it: Word proofs no text in a bare language subtag such as `de`.
 /// A tag with a region stays; a bare subtag takes the first of the `template` tags in
-/// that language (`en` → `en-GB`), else its usual region, else stays bare.
-fn full_tag(lang: &str, template: &[String]) -> String {
+/// that language (`en` → `en-GB`), else its usual region. `None` for a bare subtag with
+/// no known region.
+fn full_tag(lang: &str, template: &[String]) -> Option<String> {
     if lang.contains(['-', '_']) {
-        return lang.to_owned();
+        return Some(lang.to_owned());
     }
     let primary = primary_subtag(lang);
     template
@@ -408,7 +435,6 @@ fn full_tag(lang: &str, template: &[String]) -> String {
                 .find(|(language, _)| *language == primary)
                 .map(|(_, tag)| (*tag).to_owned())
         })
-        .unwrap_or_else(|| lang.to_owned())
 }
 
 /// A `w:lang` element for `lang`, keeping the East Asian and complex script languages of

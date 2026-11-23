@@ -559,8 +559,14 @@ fn tpl_14_without_a_document_language_the_variant_one_applies() {
         languages(None, "de"),
         ["de-DE", "de-DE", "de-DE", "fr-FR", "nl-NL"]
     );
-    // A language with no usual region known stays bare.
-    assert_eq!(languages(None, "pl"), ["pl", "pl", "pl", "fr-FR", "nl-NL"]);
+    // Polish has a usual region; a language with none known leaves the template as it is.
+    assert_eq!(
+        languages(None, "pl"),
+        ["pl-PL", "pl-PL", "pl-PL", "fr-FR", "nl-NL"]
+    );
+    let unchanged = ["en-GB", "fr-FR", "fr-FR", "fr-FR", "nl-NL"];
+    assert_eq!(languages(None, "eo"), unchanged);
+    assert_eq!(languages(Some("eo"), "fr"), unchanged);
     // The template proofs in the variant language already, or the variant has none.
     let unchanged = ["en-GB", "fr-FR", "fr-FR", "fr-FR", "nl-NL"];
     assert_eq!(languages(None, "fr"), unchanged);

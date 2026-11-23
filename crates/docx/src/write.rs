@@ -150,7 +150,8 @@ pub fn toc_entries_xml(
 ///
 /// An entry of a numbered heading starts with its number and a tab, as Word shows it
 /// (TPL-16). A left tab stop past the number keeps the dot leader between the title
-/// and the page number, as Word writes it.
+/// and the page number, as Word writes it, unless the TOC style already places the
+/// title with a hanging indent or a left tab stop of its own: Word adds none then.
 fn toc_xml(
     package: &Package,
     profile: &Profile,
@@ -181,7 +182,11 @@ fn toc_xml(
     let mut x = String::new();
     for (i, (entry, number)) in shown.iter().enumerate() {
         let style = styles.get(usize::from(entry.level - 1)).cloned().flatten();
-        let number_tab = number.as_deref().map(|number| {
+        // A style with a hanging indent or a left tab stop places the title itself.
+        let own_stop = style
+            .as_deref()
+            .is_some_and(|id| indents.places_tabbed_text(id));
+        let number_tab = number.as_deref().filter(|_| !own_stop).map(|number| {
             let start = style
                 .as_deref()
                 .map_or(0, |id| indents.first_line_start(id));
