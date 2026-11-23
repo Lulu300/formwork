@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App, small windows: the file-name example of the profile editor no longer crushes the pattern field (at the default size too); "Typography" fits the editor's rail; below 800 px the editor's template preview hides behind a header button; the Typography controls line up; search fields widen with the window; the picker head keeps room for the cards in a short window; a long organization · kind stays on two lines in the profile list; the default-profile pills stay on one line; a recent-file count outside the list shows instead of a blank choice.
+
 ## [3.0.2] - 2026-11-23
 
 ### Fixed

@@ -15,6 +15,16 @@ export type Section = (typeof SECTIONS)[number];
 export const RECENT_COUNTS = [3, 5, 10, 20] as const;
 
 /**
+ * The numbers the recent-count list offers: `RECENT_COUNTS`, with `current` in its place
+ * when the settings file holds another one, so the list never shows a blank choice.
+ */
+export function recentCountChoices(current: number): number[] {
+  const counts: number[] = [...RECENT_COUNTS];
+  if (!counts.includes(current)) counts.push(current);
+  return counts.toSorted((a, b) => a - b);
+}
+
+/**
  * The section a key press on the rail moves to: the arrows step through the sections and
  * wrap around, Home and End go to the first and the last. `null` for any other key.
  */

@@ -33,7 +33,7 @@
     </div>
   </div>
   <h3 class="name" title={profile.name}>{profile.name}</h3>
-  {#if details}<p class="details">{details}</p>{/if}
+  {#if details}<p class="details" title={details}>{details}</p>{/if}
   <LangPills {languages} marked={rendering} label={t("profiles.languages")} />
 </article>
 
@@ -100,9 +100,16 @@
     white-space: nowrap;
   }
 
+  /* Two lines at most, so a long organization or kind keeps the card as tall as the others. */
   .details {
+    display: -webkit-box;
     margin: 0 0 3px;
+    overflow: hidden;
     color: var(--muted);
     font-size: 12px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 </style>

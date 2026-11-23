@@ -1,6 +1,7 @@
 <!-- The profile editor (05-01 to 05-08): a compact header (back, path, Cancel, Save), the
-     section rail, the section, and the template preview. Leaving with unsaved changes asks
-     first (08-08), through the navigation guard. -->
+     section rail, the section, and the template preview. In a narrow window the preview
+     hides behind a button of the header. Leaving with unsaved changes asks first (08-08),
+     through the navigation guard. -->
 <script lang="ts">
   import { commandError } from "$lib/api";
   import WarningList from "$lib/components/WarningList.svelte";
@@ -38,6 +39,17 @@
   let section = $state<Section>("general");
   let error = $state<string | null>(null);
   let saving = $state(false);
+  /**
+   * Below this width of the columns, in CSS pixels (a window of about 800), the preview
+   * column hides behind a header button. Measured, not a container query: with the macOS
+   * webview zoom, container queries see the window width instead of the CSS width.
+   */
+  const NARROW_COLUMNS = 780;
+  let columnsWidth = $state(0);
+  const narrow = $derived(columnsWidth > 0 && columnsWidth < NARROW_COLUMNS);
+  /** The preview column is asked for in a narrow window, where it starts hidden. */
+  let previewShown = $state(false);
+  const previewHidden = $derived(narrow && !previewShown);
   /** The question asked before leaving, answered by the dialog. */
   let asking = $state<((answer: "save" | "discard" | "stay") => void) | null>(null);
   /** The editor is being left on purpose: the guard lets it go. */
@@ -134,6 +146,16 @@
     </nav>
     <span class="subtitle">{subtitle}</span>
     <div class="buttons">
+      {#if narrow}
+        <span class="preview-toggle">
+          <IconButton
+            icon="eye"
+            label={t("preview.heading")}
+            aria-pressed={previewShown}
+            onclick={() => (previewShown = !previewShown)}
+          />
+        </span>
+      {/if}
       <Button onclick={() => nav.back("profiles")}>{t("dialog.cancel")}</Button>
       <Button variant="primary" disabled={!editor.canSave || saving} onclick={() => save(true)}>
         {t("editor.save")}
@@ -141,7 +163,7 @@
     </div>
   </header>
 
-  <div class="columns">
+  <div class="columns" class:preview-hidden={previewHidden} bind:clientWidth={columnsWidth}>
     <nav class="card rail" aria-label={t("editor.sections")}>
       {#each SECTIONS as item (item.id)}
         <button
@@ -151,7 +173,7 @@
           onclick={() => (section = item.id)}
         >
           <Icon name={item.icon} size={18} />
-          <span class="label">{t(item.label)}</span>
+          <span class="label" title={t(item.label)}>{t(item.label)}</span>
           <span class="summary">
             {#if item.id === "general"}
               {t("editor.generalSummary")}
@@ -191,7 +213,7 @@
       {/if}
     </main>
 
-    <TemplatePreview {editor} {attempt} />
+    {#if !previewHidden}<TemplatePreview {editor} {attempt} />{/if}
   </div>
 </div>
 
@@ -269,8 +291,19 @@
   .buttons {
     display: flex;
     flex: none;
+    align-items: center;
     gap: 8px;
     margin-left: auto;
+  }
+
+  .preview-toggle {
+    display: flex;
+  }
+
+  .preview-toggle :global([aria-pressed="true"]) {
+    border-color: var(--jade-edge);
+    background: var(--jade-tint);
+    color: var(--title);
   }
 
   .columns {
@@ -279,6 +312,11 @@
     grid-template-columns: var(--nav-rail) minmax(0, 1fr) var(--preview-col);
     gap: var(--gap);
     min-height: 0;
+  }
+
+  /* Narrow window: the preview column gives its room to the section until it is asked for. */
+  .columns.preview-hidden {
+    grid-template-columns: var(--nav-rail) minmax(0, 1fr);
   }
 
   .rail {
@@ -311,6 +349,13 @@
     background: var(--jade-tint);
     box-shadow: inset 0 0 0 1px var(--jade-edge);
     color: var(--title);
+  }
+
+  .label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .summary {

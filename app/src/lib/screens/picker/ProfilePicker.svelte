@@ -134,7 +134,7 @@
     {#if file}
       <span class="file-icon"><Icon name="file" size={20} /></span>
       <div class="file">
-        <p class="name">{fileName(file)}</p>
+        <p class="name" title={fileName(file)}>{fileName(file)}</p>
         <p class="path" title={file}>{folderOf(file)}</p>
       </div>
       {#if onchangefile}<Button onclick={onchangefile}>{t("picker.changeFile")}</Button>{/if}
@@ -436,7 +436,10 @@
     }
 
     .search {
-      width: 160px;
+      flex: 1 1 160px;
+      width: auto;
+      min-width: 140px;
+      max-width: 240px;
     }
 
     .caption,
@@ -446,6 +449,36 @@
 
     .grid {
       gap: 10px 12px;
+    }
+  }
+
+  /* Short window (900 × 600, or a larger interface size): the head keeps one line for the
+     file name and one row for the title and the tools, so the cards keep the height. */
+  @media (max-height: 640px) {
+    .file .name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 18px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    .tools {
+      flex: 1;
+    }
+
+    .hint {
+      display: none;
     }
   }
 </style>

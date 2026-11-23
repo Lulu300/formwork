@@ -13,7 +13,7 @@
   --page-px: 24px;
   --gap: 14px;
   --folder-col: 260px;
-  --nav-rail: 78px;
+  --nav-rail: 88px;
   --preview-col: 236px;
   --preview-page: 170px;
   --output-col: 384px;
@@ -39,7 +39,7 @@
     --page-py: 12px;
     --page-px: 14px;
     --gap: 10px;
-    --nav-rail: 64px;
+    --nav-rail: 78px;
     --preview-col: 168px;
     --preview-page: 128px;
     --output-col: 300px;

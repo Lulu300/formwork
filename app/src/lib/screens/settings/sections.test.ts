@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
-import { bundleName, confirmationMatches, defaultProfileRow, sectionForKey, withFormat } from "./sections";
+import {
+  bundleName,
+  confirmationMatches,
+  defaultProfileRow,
+  recentCountChoices,
+  sectionForKey,
+  withFormat,
+} from "./sections";
 
 describe("sectionForKey", () => {
   it("steps through the sections with the arrows and wraps around", () => {
@@ -90,5 +97,16 @@ describe("defaultProfileRow", () => {
     expect(row.gone).toBeNull();
     expect(row.profile).toBeUndefined();
     expect(row.languages).toEqual([]);
+  });
+});
+
+describe("recentCountChoices", () => {
+  it("offers the usual numbers", () => {
+    expect(recentCountChoices(5)).toEqual([3, 5, 10, 20]);
+  });
+
+  it("keeps a number from the settings file that the list lacks, in order", () => {
+    expect(recentCountChoices(8)).toEqual([3, 5, 8, 10, 20]);
+    expect(recentCountChoices(50)).toEqual([3, 5, 10, 20, 50]);
   });
 });

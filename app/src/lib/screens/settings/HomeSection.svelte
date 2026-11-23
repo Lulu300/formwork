@@ -12,7 +12,7 @@
   import RadioCard from "$lib/ui/RadioCard.svelte";
   import Select from "$lib/ui/Select.svelte";
   import { drawn, save } from "./save.svelte";
-  import { RECENT_COUNTS } from "./sections";
+  import { recentCountChoices } from "./sections";
   import SettingRow from "./SettingRow.svelte";
 
   const settings = $derived(appSettings.settings);
@@ -78,7 +78,7 @@
       {#snippet children(labelId)}
         <Select
           labelledby={labelId}
-          options={RECENT_COUNTS.map((count) => ({
+          options={recentCountChoices(settings.recent_count).map((count) => ({
             value: String(count),
             label: t("settings.recentLast", { count }),
           }))}

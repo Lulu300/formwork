@@ -183,19 +183,21 @@
       {@render origin("ellipsis")}
     </div>
 
-    <div class="rule">
+    <div class="rule dash">
       <div class="about">
         <span class="title">{t("typography.dash")}</span>
         <span class="hint">{t("typography.dashHint")}</span>
         {@render origin("em_dash")}
       </div>
-      <div class="control">
+      <div class="toggle">
         <Switch
           checked={value("em_dash") !== "keep"}
           onchange={(on) => set("em_dash", on ? "semicolon" : "keep")}
         >
           <span class="sr-only">{t("typography.dash")}</span>
         </Switch>
+      </div>
+      <div class="control">
         <Select
           options={DASH}
           value={value("em_dash") === "keep" ? "" : (value("em_dash") ?? "")}
@@ -285,24 +287,41 @@
     gap: 0 24px;
   }
 
+  /* A rule: its text, then its list in a column of fixed width on the right, so the lists
+     and the switches of every row line up. The dash switch sits just before its list. A
+     switch row spans the columns, and its "Language default" note comes under its text, as
+     in the other rows. */
   .rule {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 6px 12px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto clamp(150px, 48%, 200px);
+    align-items: center;
+    align-content: center;
+    gap: 1px 12px;
     padding: 10px 0;
     border-bottom: 1px solid var(--rule);
   }
 
-  .rule > :global(.switch),
-  .rule > :global(label) {
-    flex: 1;
+  .rule > :global(.switch-row) {
+    grid-column: 1 / -1;
+  }
+
+  .about,
+  .rule > .default,
+  .rule > .reset {
+    grid-column: 1 / 3;
+  }
+
+  .rule > .default,
+  .rule > .reset {
+    justify-self: start;
+  }
+
+  .dash .about {
+    grid-column: 1;
   }
 
   .about {
     display: flex;
-    flex: 1;
     flex-direction: column;
     gap: 1px;
     min-width: 0;
@@ -314,10 +333,8 @@
   }
 
   .control {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 150px;
+    grid-column: 3;
+    min-width: 0;
   }
 
   .default {
@@ -338,6 +355,14 @@
   @container app (max-width: 1099.98px) {
     .rules {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Short window: the sample keeps less of the height. */
+  @media (max-height: 720px) {
+    .sample {
+      padding: 6px 10px;
+      font-size: 13px;
     }
   }
 </style>
