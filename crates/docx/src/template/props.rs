@@ -312,8 +312,7 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
 /// defaults. The new language goes in the defaults, and replaces the template's one in
 /// every style that sets it, `Normal` first: a style's language wins over the defaults.
 /// A style in another language sets it on purpose and keeps it, and so do the code styles.
-/// Without a document `lang`, the variant language is written as the template's own tag
-/// for it when it has one (`en` → `en-GB` from the defaults), else as the bare subtag.
+/// A bare language subtag is written as a full tag ([`full_tag`]).
 pub(crate) fn set_language(
     package: &mut Package,
     profile: &Profile,
@@ -343,19 +342,18 @@ pub(crate) fn set_language(
             .and_then(|d| d.child("w:rPr")),
     );
     let proofing = normal_lang.clone().or_else(|| default_lang.clone());
+    let template: Vec<String> = [normal_lang, default_lang].into_iter().flatten().collect();
     let lang = match document {
-        Some(lang) => lang.to_owned(),
+        Some(lang) => full_tag(lang, &template),
         None => {
             let primary = primary_subtag(variant);
-            let same = |tag: &String| primary_subtag(tag) == primary;
-            if primary == UNDETERMINED || proofing.as_ref().is_some_and(same) {
+            let proofs_in_it = proofing
+                .as_ref()
+                .is_some_and(|tag| primary_subtag(tag) == primary);
+            if primary == UNDETERMINED || proofs_in_it {
                 return Ok(());
             }
-            [default_lang, normal_lang]
-                .into_iter()
-                .flatten()
-                .find(same)
-                .unwrap_or(primary)
+            full_tag(&primary, &template)
         }
     };
     let mut edits = vec![default_lang_edit(styles, &xml, &lang)];
@@ -379,6 +377,38 @@ pub(crate) fn set_language(
     }
     package.set_part(&part, splice(&xml, edits).into_bytes());
     Ok(())
+}
+
+/// The usual region of each language Formwork names elsewhere (dates, `info`).
+const REGIONS: [(&str, &str); 7] = [
+    ("de", "de-DE"),
+    ("en", "en-US"),
+    ("es", "es-ES"),
+    ("fr", "fr-FR"),
+    ("it", "it-IT"),
+    ("nl", "nl-NL"),
+    ("pt", "pt-PT"),
+];
+
+/// `lang` as Word needs it: Word proofs no text in a bare language subtag such as `de`.
+/// A tag with a region stays; a bare subtag takes the first of the `template` tags in
+/// that language (`en` → `en-GB`), else its usual region, else stays bare.
+fn full_tag(lang: &str, template: &[String]) -> String {
+    if lang.contains(['-', '_']) {
+        return lang.to_owned();
+    }
+    let primary = primary_subtag(lang);
+    template
+        .iter()
+        .find(|tag| primary_subtag(tag) == primary)
+        .cloned()
+        .or_else(|| {
+            REGIONS
+                .iter()
+                .find(|(language, _)| *language == primary)
+                .map(|(_, tag)| (*tag).to_owned())
+        })
+        .unwrap_or_else(|| lang.to_owned())
 }
 
 /// A `w:lang` element for `lang`, keeping the East Asian and complex script languages of

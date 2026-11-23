@@ -485,17 +485,24 @@ fn tpl_14_default_language_comes_from_lang() {
 /// Styles proofing in French on `Normal`, a heading and the code style, Dutch on purpose
 /// on `Quote`, over English (`en-GB`) document defaults (TPL-14).
 fn french_styles() -> String {
-    let style = |kind: &str, id: &str, name: &str, lang: &str| {
+    // `attrs` start the `w:style` tag: its type, and `w:default` for `Normal`.
+    let style = |attrs: &str, id: &str, name: &str, lang: &str| {
         format!(
-            r#"<w:style w:type="{kind}" w:styleId="{id}"><w:name w:val="{name}"/><w:rPr><w:lang w:val="{lang}" w:eastAsia="ja-JP"/></w:rPr></w:style>"#
+            r#"<w:style {attrs} w:styleId="{id}"><w:name w:val="{name}"/><w:rPr><w:lang w:val="{lang}" w:eastAsia="ja-JP"/></w:rPr></w:style>"#
         )
     };
+    let paragraph = r#"w:type="paragraph""#;
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="en-GB" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults>{}{}{}{}</w:styles>"#,
-        style("paragraph\" w:default=\"1", "Normal", "Normal", "fr-FR"),
-        style("paragraph", "Heading1", "heading 1", "fr-FR"),
-        style("character", "CodeChar", "Code Char", "fr-FR"),
-        style("paragraph", "Quote", "Quote", "nl-NL"),
+        style(
+            r#"w:type="paragraph" w:default="1""#,
+            "Normal",
+            "Normal",
+            "fr-FR"
+        ),
+        style(paragraph, "Heading1", "heading 1", "fr-FR"),
+        style(r#"w:type="character""#, "CodeChar", "Code Char", "fr-FR"),
+        style(paragraph, "Quote", "Quote", "nl-NL"),
     )
 }
 
@@ -526,6 +533,15 @@ fn tpl_14_the_document_language_replaces_the_template_one_in_its_styles() {
         languages(Some("en-US"), "fr"),
         ["en-US", "en-US", "en-US", "fr-FR", "nl-NL"]
     );
+    // A bare document language takes the template's tag for it, else its usual region.
+    assert_eq!(
+        languages(Some("en"), "fr"),
+        ["en-GB", "en-GB", "en-GB", "fr-FR", "nl-NL"]
+    );
+    assert_eq!(
+        languages(Some("it"), "fr"),
+        ["it-IT", "it-IT", "it-IT", "fr-FR", "nl-NL"]
+    );
     // The East Asian language of each style stays.
     let normal = style_xml(&styles_with_language(Some("en-US"), "fr"), "Normal");
     assert!(normal.contains(r#"<w:lang w:val="en-US" w:eastAsia="ja-JP"/>"#));
@@ -538,8 +554,13 @@ fn tpl_14_without_a_document_language_the_variant_one_applies() {
         languages(None, "en"),
         ["en-GB", "en-GB", "en-GB", "fr-FR", "nl-NL"]
     );
-    // A language the template lacks: its bare subtag.
-    assert_eq!(languages(None, "de"), ["de", "de", "de", "fr-FR", "nl-NL"]);
+    // A language the template lacks: its usual region, since Word proofs no bare `de`.
+    assert_eq!(
+        languages(None, "de"),
+        ["de-DE", "de-DE", "de-DE", "fr-FR", "nl-NL"]
+    );
+    // A language with no usual region known stays bare.
+    assert_eq!(languages(None, "pl"), ["pl", "pl", "pl", "fr-FR", "nl-NL"]);
     // The template proofs in the variant language already, or the variant has none.
     let unchanged = ["en-GB", "fr-FR", "fr-FR", "fr-FR", "nl-NL"];
     assert_eq!(languages(None, "fr"), unchanged);
