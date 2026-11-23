@@ -555,6 +555,7 @@ fn markdown_to_docx(
         &job.package,
         &explicit_values(request),
         request.allow_missing,
+        request.lang.as_deref(),
     )?;
     let mut warnings = docx.warnings;
     warnings.extend(job.warnings);

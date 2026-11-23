@@ -6,7 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- TOC entries of numbered headings read right before any TOC update, in Word and LibreOffice: a tab stop after the number keeps the dot leader between the title and the page number, and a body TOC shows the numbers too (TPL-16); the spell checker uses the document's language, else the variant's, even when the template's `Normal` style sets another one (TPL-14); a paragraph typed in Word after a quote, starting with the URL of the quote's remote image, no longer takes the image away (QUO-05).
+- TOC entries of numbered headings read right before any TOC update, in Word and LibreOffice: a tab stop after the number keeps the dot leader between the title and the page number, and a body TOC shows the numbers too (TPL-16); the spell checker uses the document's language, else the one asked with `--lang` (MCP `lang`), else the variant's, even when the template's `Normal` style sets another one (TPL-14); a paragraph typed in Word after a quote, starting with the URL of the quote's remote image, no longer takes the image away (QUO-05).
 
 ## [3.0.2] - 2026-11-23
 

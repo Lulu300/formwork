@@ -36,13 +36,13 @@ fn without_toc(document: String) -> String {
 
 /// The main document of the output of `markdown`.
 fn convert(package: &ProfilePackage, markdown: &str) -> String {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true).unwrap();
+    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
     part(&Package::open(&output.value).unwrap(), "word/document.xml")
 }
 
 /// The Markdown read back from the output of `markdown`.
 fn round_trip(package: &ProfilePackage, markdown: &str) -> String {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true).unwrap();
+    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
     docx_to_markdown(&output.value, &package.profile, Path::new("back.md"))
         .unwrap()
         .value

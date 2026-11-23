@@ -103,7 +103,7 @@ const MARKDOWN: &str = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\
 
 /// The output of `markdown` and its warnings.
 fn convert(package: &ProfilePackage, markdown: &str) -> (Package, Vec<Warning>) {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true).unwrap();
+    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
     (Package::open(&output.value).unwrap(), output.warnings)
 }
 
@@ -161,7 +161,7 @@ fn hdg_08_deep_headings_continue_the_numbered_chain() {
 
     // The profile template is unchanged, and the headings come back at their level.
     assert_eq!(package.template, template(Some(9)));
-    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], true).unwrap();
+    let docx = markdown_to_docx(MARKDOWN, Path::new("."), &package, &[], true, None).unwrap();
     let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).unwrap();
     assert!(
         back.value.markdown.contains("##### Five\n\n###### Six\n"),

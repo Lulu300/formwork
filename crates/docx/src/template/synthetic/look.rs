@@ -160,7 +160,7 @@ fn profile_package(template: Vec<u8>) -> ProfilePackage {
 /// The output of [`MARKDOWN`] with `options` as front matter options, and its warnings.
 fn convert(package: &ProfilePackage, options: &str) -> Package {
     let markdown = MARKDOWN.replacen("---\n\n", &format!("{options}---\n\n"), 1);
-    let output = markdown_to_docx(&markdown, Path::new("."), package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), package, &[], false, None).unwrap();
     assert_eq!(output.warnings, []);
     Package::open(&output.value).unwrap()
 }
@@ -302,6 +302,6 @@ fn front_matter_options_reach_the_writer() {
         "formwork:\n  code_theme: No Such Theme\n---\n\n```rust\nfn main() {}\n```\n\n",
         1,
     );
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     assert!(output.warnings.iter().any(|w| w.id == "COD-11"));
 }

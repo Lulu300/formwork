@@ -53,7 +53,7 @@ fn tpl_15_a_template_without_styles_gets_the_formwork_defaults_at_conversion() {
     );
     let package = ProfilePackage::new(profile(), template).unwrap();
     let markdown = format!("{FRONT_MATTER}\n# Intro\n\n- item\n\n`code`\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     let styles: Vec<&str> = output
         .warnings
         .iter()

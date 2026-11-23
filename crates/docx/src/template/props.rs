@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, SecondsFormat, Utc};
 use formwork_core::family::{UNDETERMINED, primary_subtag};
 use formwork_core::profile::StyleRole;
-use formwork_core::{Error, FrontMatter, Profile};
+use formwork_core::{Error, FrontMatter, Profile, Warning, message};
 use quick_xml::escape::escape;
 
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
@@ -305,20 +305,22 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
     Ok(())
 }
 
-/// Sets the proofing language (TPL-14): the document `lang`, else the `variant` language
-/// when the template proofs in another one.
+/// Sets the proofing language (TPL-14): `asked` (the document `lang`, else the language
+/// asked for the conversion), else the `variant` language when the template proofs in
+/// another one.
 ///
 /// The template's proofing language is the `w:lang` of `Normal`, else of the document
 /// defaults. The new language goes in the defaults, and replaces the template's one in
 /// every style that sets it, `Normal` first: a style's language wins over the defaults.
 /// A style in another language sets it on purpose and keeps it, and so do the code styles.
 /// A bare language subtag is written as a full tag ([`full_tag`]); a language with no
-/// known region leaves the template's language as it is.
+/// known region leaves the template's language as it is, with a warning.
 pub(crate) fn set_language(
     package: &mut Package,
     profile: &Profile,
-    document: Option<&str>,
+    asked: Option<&str>,
     variant: &str,
+    warnings: &mut Vec<Warning>,
 ) -> Result<(), Error> {
     let Some((part, xml)) = related_part(package, REL_STYLES)? else {
         return Ok(());
@@ -344,8 +346,8 @@ pub(crate) fn set_language(
     );
     let proofing = normal_lang.clone().or_else(|| default_lang.clone());
     let template: Vec<String> = [normal_lang, default_lang].into_iter().flatten().collect();
-    let lang = match document {
-        Some(lang) => full_tag(lang, &template),
+    let wanted = match asked {
+        Some(lang) => lang.to_owned(),
         None => {
             let primary = primary_subtag(variant);
             let proofs_in_it = proofing
@@ -354,10 +356,11 @@ pub(crate) fn set_language(
             if primary == UNDETERMINED || proofs_in_it {
                 return Ok(());
             }
-            full_tag(&primary, &template)
+            primary
         }
     };
-    let Some(lang) = lang else {
+    let Some(lang) = full_tag(&wanted, &template) else {
+        warnings.push(Warning::new(message::tpl_14_no_region(wanted)));
         return Ok(());
     };
     let mut edits = vec![default_lang_edit(styles, &xml, &lang)];

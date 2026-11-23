@@ -266,6 +266,7 @@ fn filled() -> Package {
             fields: &fields,
             date_lang: fm.lang.as_deref(),
             lang: "und",
+            explicit_lang: None,
             now: now(),
         },
     )
@@ -506,20 +507,22 @@ fn french_styles() -> String {
     )
 }
 
-/// The styles part after [`props::set_language`] with the document language `document`
-/// and the variant language `variant`.
-fn styles_with_language(document: Option<&str>, variant: &str) -> String {
+/// The styles part and the warnings after [`props::set_language`] with the asked
+/// language `asked` and the variant language `variant`.
+fn styles_with_language(asked: Option<&str>, variant: &str) -> (String, Vec<Warning>) {
     let body = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body><w:p/></w:body></w:document>"#
     );
     let mut package = Package::open(&build(&body, &french_styles(), None)).unwrap();
-    props::set_language(&mut package, &profile(), document, variant).unwrap();
-    part(&package, "word/styles.xml")
+    let mut warnings = Vec::new();
+    props::set_language(&mut package, &profile(), asked, variant, &mut warnings).unwrap();
+    (part(&package, "word/styles.xml"), warnings)
 }
 
 /// The `w:lang` values of the styles part, defaults first.
-fn languages(document: Option<&str>, variant: &str) -> Vec<String> {
-    styles_with_language(document, variant)
+fn languages(asked: Option<&str>, variant: &str) -> Vec<String> {
+    styles_with_language(asked, variant)
+        .0
         .split(r#"<w:lang w:val=""#)
         .skip(1)
         .map(|rest| rest[..rest.find('"').unwrap()].to_owned())
@@ -543,7 +546,7 @@ fn tpl_14_the_document_language_replaces_the_template_one_in_its_styles() {
         ["it-IT", "it-IT", "it-IT", "fr-FR", "nl-NL"]
     );
     // The East Asian language of each style stays.
-    let normal = style_xml(&styles_with_language(Some("en-US"), "fr"), "Normal");
+    let normal = style_xml(&styles_with_language(Some("en-US"), "fr").0, "Normal");
     assert!(normal.contains(r#"<w:lang w:val="en-US" w:eastAsia="ja-JP"/>"#));
 }
 
@@ -564,13 +567,20 @@ fn tpl_14_without_a_document_language_the_variant_one_applies() {
         languages(None, "pl"),
         ["pl-PL", "pl-PL", "pl-PL", "fr-FR", "nl-NL"]
     );
+    // Warned, since Word would proof nothing in a bare `eo`.
     let unchanged = ["en-GB", "fr-FR", "fr-FR", "fr-FR", "nl-NL"];
-    assert_eq!(languages(None, "eo"), unchanged);
-    assert_eq!(languages(Some("eo"), "fr"), unchanged);
+    for asked in [None, Some("eo")] {
+        assert_eq!(languages(asked, "eo"), unchanged);
+        let warnings = styles_with_language(asked, "eo").1;
+        assert_eq!(
+            warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+            ["TPL-14"]
+        );
+    }
     // The template proofs in the variant language already, or the variant has none.
-    let unchanged = ["en-GB", "fr-FR", "fr-FR", "fr-FR", "nl-NL"];
     assert_eq!(languages(None, "fr"), unchanged);
     assert_eq!(languages(None, "und"), unchanged);
+    assert!(styles_with_language(None, "und").1.is_empty());
 }
 
 #[test]
@@ -613,6 +623,7 @@ fn missing_targets_warn() {
             fields: &fields,
             date_lang: fm.lang.as_deref(),
             lang: "und",
+            explicit_lang: None,
             now: now(),
         },
     )
@@ -638,6 +649,7 @@ fn filled_from(profile: &Profile, markdown: &str) -> (Package, Vec<Warning>) {
             fields: &fields,
             date_lang: fm.lang.as_deref(),
             lang: "und",
+            explicit_lang: None,
             now: now(),
         },
     )
@@ -764,7 +776,7 @@ fn tpl_13_foreign_custom_xml_is_untouched() {
     profile.id = "synthetic".into();
     let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     let after = Package::open(&output.value).unwrap();
     assert_eq!(after.part(name), Some(before.as_slice()));
 }
@@ -777,7 +789,7 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown =
         format!("{FRONT_MATTER}\n# Introduction\n\nGenerated *body*.\n\n## Scope\n\nMore text.\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false).unwrap();
+    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
     assert_eq!(output.warnings, []);
 
     let docx = Package::open(&output.value).unwrap();
