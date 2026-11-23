@@ -213,9 +213,12 @@ export function dayAndTime(time: number, language: string): { date: string; time
   };
 }
 
-/** How the home page names a profile: its title (`profileTitle`), or its id when it is not installed. */
-export function profileName(profile: api.ProfileFamily | undefined, id: string): string {
-  return profile ? profileTitle(profile) : id;
+/**
+ * How the home page names a profile: the `name` it shows, so that a long organization never
+ * hides it, and the full `title` (`profileTitle`) for tooltips; its id when it is not installed.
+ */
+export function profileLabel(profile: api.ProfileFamily | undefined, id: string): { name: string; title: string } {
+  return profile ? { name: profile.name, title: profileTitle(profile) } : { name: id, title: id };
 }
 
 /** A file the user may open from the home page, by format. */

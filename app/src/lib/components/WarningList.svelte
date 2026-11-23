@@ -56,4 +56,11 @@
     color: var(--head);
     font-weight: 600;
   }
+
+  /* Short windows: the page or dialog scrolls, not a small box inside it (D15). */
+  @media (max-height: 720px) {
+    ul {
+      max-height: none;
+    }
+  }
 </style>

@@ -14,6 +14,7 @@ import {
   retryPdfWith,
   pinChoices,
   pinnedFrom,
+  profileLabel,
   shortWhen,
   shownRecents,
   statusText,
@@ -418,5 +419,13 @@ describe("folder tree", () => {
     expect(tree.listings.get("/root/nas")?.access).toBe("unreachable");
     await tree.open("/root/gone");
     expect(tree.listings.get("/root/gone")?.access).toBe("unreachable");
+  });
+});
+
+describe("profileLabel", () => {
+  it("shows the profile name first and keeps the full title for tooltips (D04)", () => {
+    const family = { name: "Rapport", organization: "Acme Industries", kind: "Note" } as api.ProfileFamily;
+    expect(profileLabel(family, "acme")).toEqual({ name: "Rapport", title: "Acme Industries — Rapport" });
+    expect(profileLabel(undefined, "gone")).toEqual({ name: "gone", title: "gone" });
   });
 });

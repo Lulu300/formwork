@@ -1,7 +1,9 @@
 <!-- A drop-down list, never the native one: a select-only combobox (WAI-ARIA). The focus
      stays on the button; the arrows, Home, End, PageUp, PageDown and typed letters move in
      the list, Enter or Space chooses, Escape closes. The list scrolls beyond about six
-     options, and opens upwards when there is no room below. -->
+     options, and opens upwards when there is no room below. It is placed against the
+     window, so a scrolling card or dialog never clips it. Like a macOS menu, it closes when
+     the page under it scrolls, and follows its trigger when the window is resized. -->
 <script lang="ts" module>
   /** An option of a `Select`. */
   export interface SelectOption {
@@ -14,6 +16,8 @@
 </script>
 
 <script lang="ts">
+  import { tick } from "svelte";
+
   import Icon from "./Icon.svelte";
   import { listKey, typeahead } from "./listbox";
 
@@ -45,19 +49,62 @@
   const enabled = $derived(options.map((option) => !option.disabled));
   const shown = $derived(options[selected]);
 
-  // Keep the option the keyboard is on in view.
+  /** Space between the list and its trigger. */
+  const GAP = 5;
+  /** Space kept between the list and the window edges. */
+  const EDGE = 8;
+
+  // Keep the option the keyboard is on in view, scrolling the list only: the page under a
+  // list placed against the window must not move.
   $effect(() => {
-    if (open && active >= 0) list?.children[active]?.scrollIntoView({ block: "nearest" });
+    const option = open && active >= 0 ? (list?.children[active] as HTMLElement | undefined) : undefined;
+    if (!list || !option) return;
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+    const bottom = option.offsetTop + option.offsetHeight;
+    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   });
 
-  function show(at: number) {
+  // An open list closes when the page or a dialog under it scrolls, so that it never floats
+  // away from its trigger, e.g. over the top bar; it follows its trigger when the window
+  // changes size.
+  $effect(() => {
+    if (!open) return;
+    const close = (event: Event) => {
+      if (event.target !== list) open = false;
+    };
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", place);
+    };
+  });
+
+  async function show(at: number) {
     if (!button) return;
-    // WebKit does not focus a clicked button: the keyboard and closing on blur need it.
-    button.focus();
-    const room = window.innerHeight - button.getBoundingClientRect().bottom;
-    upwards = room < 240 && button.getBoundingClientRect().top > room;
+    // WebKit does not focus a clicked button: the keyboard and closing on blur need it. No
+    // scroll, which would close the list at once.
+    button.focus({ preventScroll: true });
     active = at;
     open = true;
+    await tick();
+    place();
+  }
+
+  /** Puts the shown list under its trigger, or above it when there is more room there. */
+  function place() {
+    if (!button || !list) return;
+    const trigger = button.getBoundingClientRect();
+    const below = window.innerHeight - trigger.bottom - GAP - EDGE;
+    const above = trigger.top - GAP - EDGE;
+    upwards = below < 240 && above > below;
+    const set = (name: string, px: number) => list?.style.setProperty(name, `${Math.round(px)}px`);
+    set("--list-min-width", trigger.width);
+    set("--list-room", upwards ? above : below);
+    set("--list-top", trigger.bottom + GAP);
+    set("--list-bottom", window.innerHeight - trigger.top + GAP);
+    // Aligned with the trigger, moved left when it would cross the window's right edge.
+    set("--list-left", Math.max(EDGE, Math.min(trigger.left, window.innerWidth - list.offsetWidth - EDGE)));
   }
 
   function choose(index: number) {
@@ -72,7 +119,7 @@
     if (disabled) return;
     const result = listKey({ open, active }, event.key, enabled, selected);
     if (result.handled) event.preventDefault();
-    if (result.open && !open) show(result.active);
+    if (result.open && !open) void show(result.active);
     else {
       open = result.open;
       active = result.active;
@@ -98,7 +145,7 @@
 
   function toggle() {
     if (open) open = false;
-    else show(selected >= 0 ? selected : enabled.indexOf(true));
+    else void show(selected >= 0 ? selected : enabled.indexOf(true));
   }
 
   function onfocusout(event: FocusEvent) {
@@ -145,8 +192,8 @@
         }}
         onclick={() => choose(index)}
       >
-        <span>{option.label}</span>
-        {#if option.hint}<small>{option.hint}</small>{/if}
+        <span class="text" title={option.label}>{option.label}</span>
+        {#if option.hint}<small title={option.hint}>{option.hint}</small>{/if}
         {#if index === selected}<span class="tick"><Icon name="check" size={13} /></span>{/if}
       </li>
     {/each}
@@ -204,15 +251,16 @@
     color: var(--jade);
   }
 
+  /* Placed by `place()` against the window. */
   .list {
-    position: absolute;
+    position: fixed;
     z-index: 60;
-    top: calc(100% + 5px);
-    left: 0;
-    min-width: 100%;
-    max-width: min(420px, 90vw);
-    /* About six options, then it scrolls. */
-    max-height: 222px;
+    top: var(--list-top);
+    left: var(--list-left);
+    min-width: var(--list-min-width);
+    max-width: min(420px, calc(100vw - 16px));
+    /* About six options, then it scrolls; less when the window has no room for them. */
+    max-height: min(222px, var(--list-room));
     margin: 0;
     padding: 5px;
     overflow-y: auto;
@@ -224,7 +272,7 @@
 
   .list.upwards {
     top: auto;
-    bottom: calc(100% + 5px);
+    bottom: var(--list-bottom);
   }
 
   .list[hidden] {
@@ -240,7 +288,24 @@
     border-radius: 6px;
     color: var(--ink);
     font-size: 13.5px;
+    white-space: nowrap;
     cursor: pointer;
+  }
+
+  /* One line per option: a long label or hint ends with an ellipsis, in full in its tooltip. */
+  .text,
+  .option small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .text {
+    flex: 0 1 auto;
+  }
+
+  .option small {
+    flex: 0 10 auto;
   }
 
   .option.active {
@@ -265,6 +330,7 @@
 
   .tick {
     display: grid;
+    flex: none;
     margin-left: auto;
     color: var(--jade);
   }

@@ -1,8 +1,11 @@
-/* The responsive layer (design responsive.md): the app root is a size container, and the
-   layout tokens change at the widths 1100 · 1440 · 1800 · 2400. They follow the interface
-   size, since the webview zoom changes the width in CSS pixels. Text never grows with the
-   window. Without container queries the standard (T1) values apply. */
+/* The responsive layer (design responsive.md): the layout tokens change at the widths
+   1100 · 1440 · 1800 · 2400 of the window, in CSS pixels, so they follow the interface size
+   (the webview zoom). Text never grows with the window. The tiers are media queries: the
+   app spans the window, and under the macOS webview zoom, container queries on it measure
+   the window in unzoomed pixels (1200 px at 120 % is 1000 CSS px, yet a container query
+   sees 1200). Use `@media` with these widths for tier rules, never `@container app`. */
 
+/* Still a container for the screens that query it; see above for its zoom flaw. */
 .app {
   container: app / inline-size;
 }
@@ -34,7 +37,7 @@
 }
 
 /* T0, compact (< 1100, down to the 900 × 600 minimum). */
-@container app (max-width: 1099.98px) {
+@media (max-width: 1099.98px) {
   .app-frame {
     --page-py: 12px;
     --page-px: 14px;
@@ -52,16 +55,16 @@
 }
 
 /* T2, large (1440–1799). */
-@container app (min-width: 1440px) {
+@media (min-width: 1440px) {
   .app-frame {
     --page-py: 22px;
     --page-px: 28px;
     --gap: 16px;
     --folder-col: 280px;
     --nav-rail: 210px;
-    --preview-col: clamp(260px, calc(17cqw + 40px), 600px);
-    --preview-page: calc(17cqw - 4px);
-    --output-col: clamp(384px, 26cqw, 600px);
+    --preview-col: clamp(260px, calc(17vw + 40px), 600px);
+    --preview-page: calc(17vw - 4px);
+    --output-col: clamp(384px, 26vw, 600px);
     --picker-card: 120px;
     --list-card: 165px;
     --detail-cols: 88px minmax(0, 1fr) 260px;
@@ -73,7 +76,7 @@
 }
 
 /* T3, very large (1800–2399). */
-@container app (min-width: 1800px) {
+@media (min-width: 1800px) {
   .app-frame {
     --page-py: 26px;
     --page-px: 32px;
@@ -92,15 +95,15 @@
 }
 
 /* T4, giant (2400 and more). */
-@container app (min-width: 2400px) {
+@media (min-width: 2400px) {
   .app-frame {
     --page-py: 30px;
     --page-px: 40px;
     --gap: 24px;
     --folder-col: 320px;
     --nav-rail: 240px;
-    --preview-col: clamp(260px, calc(16cqw + 40px), 620px);
-    --preview-page: calc(16cqw - 4px);
+    --preview-col: clamp(260px, calc(16vw + 40px), 620px);
+    --preview-page: calc(16vw - 4px);
     --form-cols: 4;
     --picker-card: 156px;
     --list-card: 200px;

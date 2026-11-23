@@ -18,7 +18,7 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import FileDetail from "./FileDetail.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, profileName, shortWhen, statusText, statusTone } from "./home";
+  import { FORMAT_NAMES, profileLabel, shortWhen, statusText, statusTone } from "./home";
   import { FolderTree, type TreeRow } from "./tree.svelte";
   import { homeView } from "./view.svelte";
 
@@ -53,14 +53,16 @@
   const profile = $derived(profileOf(folder));
   const language = () => document.documentElement.lang || "en";
 
-  /** The profile line of the header. */
-  function profileLine(): string {
+  /** The profile line of the header: the profile's name, and its full title for the tooltip. */
+  const profileLine = $derived.by(() => {
     if (!profile) {
       const id = defaultProfileId();
-      return `${profileName(findProfile(id), id)} · ${t("home.generalSetting")}`;
+      const label = profileLabel(findProfile(id), id);
+      const general = ` · ${t("home.generalSetting")}`;
+      return { name: label.name + general, title: label.title + general };
     }
-    return profileName(findProfile(profile.id), profile.id);
-  }
+    return profileLabel(findProfile(profile.id), profile.id);
+  });
 
   /** The output line of the header: the formats, then where they go. */
   function outputLine(): string {
@@ -137,12 +139,12 @@
 <header class="head">
   <div class="title">
     <p class="eyebrow"><Icon name="pin" size={12} />{t("home.pinnedFolder")}</p>
-    <h2 class="name">{folderName(folder.path)}</h2>
+    <h2 class="name" title={folderName(folder.path)}>{folderName(folder.path)}</h2>
     <p class="path mono" title={folder.path}>{folder.path}</p>
   </div>
   <dl class="meta">
     <dt>{t("home.profile")}</dt>
-    <dd>{profileLine()}</dd>
+    <dd title={profileLine.title}>{profileLine.name}</dd>
     <dt>{t("home.output")}</dt>
     <dd>{outputLine()}</dd>
   </dl>
@@ -216,7 +218,7 @@
                 {/if}
               </span>
             {:else}
-              <span class="status {statusTone(item.conversion)}">{status(item)}</span>
+              <span class="status {statusTone(item.conversion)}" title={status(item)}><span class="state">{status(item)}</span></span>
             {/if}
           </div>
           {#if item.path === selected}
@@ -259,11 +261,18 @@
     text-transform: uppercase;
   }
 
+  /* At most two lines, so that the tree keeps the height. */
   .name {
+    display: -webkit-box;
     margin: 4px 0 2px;
+    overflow: hidden;
     color: var(--title);
     font-size: 20px;
     font-weight: 600;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .path {
@@ -337,6 +346,12 @@
     grid-column: span 2;
   }
 
+  .columns > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .columns {
     min-height: 34px;
     color: var(--muted);
@@ -395,13 +410,14 @@
     color: var(--jade);
   }
 
+  /* Wrapped, never cut: names that differ only at the end, such as `draft-1.md` and
+     `draft-2.md`, stay apart in a narrow column. */
   .file-name {
-    overflow: hidden;
+    min-width: 0;
     color: var(--head);
     font-size: 13.5px;
     font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .modified,
@@ -427,6 +443,11 @@
     white-space: nowrap;
   }
 
+  .state {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .status::before {
     content: "";
     flex: none;
@@ -448,11 +469,24 @@
     background: var(--warn);
   }
 
-  /* T0: no Modified column, as in the design at 900 px. */
-  @container app (max-width: 1099.98px) {
+  /* T0: no Modified column, as in the design at 900 px; the state column and the indent
+     give way, so that the name keeps most of the line. */
+  @media (max-width: 1099.98px) {
     .line {
-      grid-template-columns: minmax(0, 1fr) 176px 86px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
+      gap: 12px;
     }
+
+    .line > :last-child {
+      grid-column: auto;
+    }
+
+    .level-1 .name-cell { padding-left: 12px; }
+    .level-2 .name-cell { padding-left: 24px; }
+    .level-3 .name-cell { padding-left: 36px; }
+    .level-4 .name-cell { padding-left: 48px; }
+    .level-5 .name-cell { padding-left: 60px; }
+    .level-6 .name-cell { padding-left: 72px; }
 
     .when,
     .meta {

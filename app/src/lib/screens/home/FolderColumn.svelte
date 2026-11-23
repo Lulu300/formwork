@@ -227,7 +227,7 @@
   }
 
   /* T0: the folder name alone, as in the design at 900 px, unless it cannot be read. */
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .place:not(.unavailable) .note {
       display: none;
     }

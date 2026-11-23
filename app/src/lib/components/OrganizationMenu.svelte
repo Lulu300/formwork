@@ -266,7 +266,7 @@
     line-height: 1.4;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .all {
       display: none;
     }

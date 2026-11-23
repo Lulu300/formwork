@@ -5,6 +5,7 @@
 
   import { type DocumentFormat, type Outputs, fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
+  import { fileStem } from "$lib/profiles";
   import Button from "$lib/ui/Button.svelte";
   import PathField from "$lib/ui/PathField.svelte";
 
@@ -66,7 +67,8 @@
       <p class="label" id="output-files">{t("output.files")}</p>
       <ul aria-labelledby="output-files">
         {#each planned as path (path)}
-          <li title={path}>{fileName(path)}</li>
+          {@const stem = fileStem(path)}
+          <li title={path}><span class="stem">{stem}</span><span>{fileName(path).slice(stem.length)}</span></li>
         {/each}
       </ul>
     </div>
@@ -147,14 +149,25 @@
     list-style: none;
   }
 
+  /* The stem gives way, never the extension: `.docx` and `.pdf` tell the files apart. */
   li {
-    overflow: hidden;
+    display: flex;
     color: var(--ink);
     font-family: var(--font-mono);
     font-size: 12px;
     line-height: 1.6;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  li > span {
+    flex: none;
+  }
+
+  li > .stem {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .go {

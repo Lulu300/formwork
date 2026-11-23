@@ -22,7 +22,7 @@
   <div class="box">
     <span class="icon"><Icon name={kind} size={18} /></span>
     <span class="text">
-      <span class="name">{name}</span>
+      <span class="name" title={name}>{name}</span>
       {#if path}<span class="path" title={path}>{path}</span>{/if}
     </span>
   </div>

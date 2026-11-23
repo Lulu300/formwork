@@ -2,6 +2,16 @@
      that scrolls, and a footer with the buttons. Escape and ✕ close it; the focus stays
      inside while it is open and comes back where it was. A window of a tab or section not
      on screen opens when it shows. -->
+<script lang="ts" module>
+  /**
+   * Whether an in-app window (a `Modal` or an `Alert`) is open. The screens take no drop
+   * meanwhile: switching tabs would leave the window open in a hidden panel.
+   */
+  export function windowOpen(): boolean {
+    return document.querySelector("dialog[open]") !== null;
+  }
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -12,6 +22,8 @@
     /** The window is shown; closing it sets this to `false`. */
     open: boolean;
     title: string;
+    /** The full title for the tooltip and screen readers, when `title` is a short form of it. */
+    fullTitle?: string;
     /** A line under the title, e.g. the file the window is about. */
     subtitle?: string;
     /** Controls in the header, before ✕. */
@@ -27,6 +39,7 @@
   let {
     open = $bindable(),
     title,
+    fullTitle,
     subtitle,
     actions,
     onclose,
@@ -71,7 +84,8 @@
 <dialog
   bind:this={dialog}
   class="modal {width}"
-  aria-labelledby="{id}-title"
+  aria-labelledby={fullTitle ? undefined : `${id}-title`}
+  aria-label={fullTitle}
   onclose={() => {
     open = false;
     onclose?.();
@@ -79,8 +93,8 @@
 >
   <header>
     <div class="titles">
-      <h2 id="{id}-title">{title}</h2>
-      {#if subtitle}<p class="subtitle">{subtitle}</p>{/if}
+      <h2 id="{id}-title" title={fullTitle ?? title}>{title}</h2>
+      {#if subtitle}<p class="subtitle" title={subtitle}>{subtitle}</p>{/if}
     </div>
     {#if actions}{@render actions()}{/if}
     <IconButton icon="close" label={t("dialog.close")} onclick={() => (open = false)} />
@@ -144,9 +158,16 @@
     min-width: 0;
   }
 
+  /* At most two lines, so that a long name never eats the content (D11). */
   h2 {
+    display: -webkit-box;
     margin: 0;
+    overflow: hidden;
     font-size: 17px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .subtitle {

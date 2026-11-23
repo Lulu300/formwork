@@ -14,7 +14,7 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, pdfRetry, profileName } from "./home";
+  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, pdfRetry, profileLabel } from "./home";
 
   interface Props {
     item: api.FolderItem;
@@ -50,6 +50,7 @@
       defaultProfileId(),
   );
   const family = $derived(findProfile(profileId));
+  const label = $derived(profileLabel(family, profileId));
   const lang = $derived.by(() => {
     const variants = Object.keys(family?.variants ?? {});
     const wanted = [conversion?.lang, folderProfile?.lang, summary?.lang?.lang, summary?.lang?.lang.split("-")[0]];
@@ -106,7 +107,7 @@
 
   <div class="profile">
     <p class="caption">{t("home.profile")}</p>
-    <p class="name">{profileName(family, profileId)}</p>
+    <p class="name" title={label.title}>{label.name}</p>
     {#if lang}
       <p class="lang"><span class="code mono">{lang.toUpperCase()}</span>{languageName(lang)}</p>
     {/if}
@@ -232,7 +233,7 @@
   }
 
   /* T0: the profile goes under the document, as in the design at 900 px. */
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .detail {
       grid-template-columns: 76px minmax(0, 1fr);
     }
