@@ -110,6 +110,12 @@
     font-size: 12px;
   }
 
+  /* The pills stay on one line after the details, which give way first. */
+  .sub > :global(.pills) {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
   .line :global(.link) {
     margin-right: 6px;
   }

@@ -251,7 +251,7 @@
     cursor: pointer;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .editor,
     .pair {
       grid-template-columns: minmax(0, 1fr);

@@ -415,11 +415,11 @@
     border-style: dashed;
   }
 
+  /* The example sits under the pattern at every size: a long one never narrows the field. */
   .output {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .pattern {
@@ -453,6 +453,7 @@
 
   .example code {
     color: var(--head);
+    overflow-wrap: anywhere;
   }
 
   .languages {
@@ -540,11 +541,7 @@
     justify-content: space-between;
   }
 
-  @container app (max-width: 1099.98px) {
-    .output {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
+  @media (max-width: 1099.98px) {
     h3 .hint {
       display: block;
       margin: 2px 0 0;

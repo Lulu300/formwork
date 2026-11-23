@@ -304,9 +304,12 @@
     overflow-wrap: anywhere;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .search {
-      width: 160px;
+      flex: 1 1 160px;
+      width: auto;
+      min-width: 140px;
+      max-width: 240px;
     }
 
     .spacer,

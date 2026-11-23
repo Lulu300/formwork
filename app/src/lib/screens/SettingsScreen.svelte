@@ -102,14 +102,14 @@
     grid-column: 1 / -1;
   }
 
-  @container app (max-width: 1099.98px) {
+  @media (max-width: 1099.98px) {
     .grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }
 
   /* From the very large layout up, every card is half width but the tables. */
-  @container app (min-width: 1800px) {
+  @media (min-width: 1800px) {
     .grid > :global(.full:not(.table)) {
       grid-column: auto;
     }
