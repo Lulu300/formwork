@@ -124,6 +124,7 @@ pub(crate) fn markdown_to_docx(
             authors: &authors,
             fields: &resolved.value,
             date_lang: front_matter::date_lang(fm.lang.as_deref(), &package.lang),
+            lang: &package.lang,
             now,
         },
     )?;

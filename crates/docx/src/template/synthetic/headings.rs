@@ -324,3 +324,33 @@ fn hdg_04_manual_numbers_are_stripped_with_a_chain_of_mapped_styles() {
     let (output, _) = convert(&company_package(), "## 1.2 Scope\n");
     assert_eq!(texts(&output, "word/document.xml").concat(), "Scope");
 }
+
+/// A body TOC lists the numbers of numbered headings, as the template TOC does, each
+/// followed by a left tab stop past the number at the indent of Formwork's `TOC n`
+/// styles (0, 220, 440), so the dot leader runs from the title to the page number.
+#[test]
+fn tpl_16_a_body_toc_shows_the_heading_numbers_before_a_tab_stop() {
+    let package = profile_package(template(Some(9)));
+    let (output, _) = convert(&package, "<!-- toc -->\n\n# One\n\n## Two\n\n### Three\n");
+    let document = part(&output, "word/document.xml");
+    for (number, text, tab) in [
+        ("1.", "One", 440),
+        ("1.1.", "Two", 880),
+        ("1.1.1.", "Three", 1320),
+    ] {
+        let entry = format!(
+            r#"<w:t xml:space="preserve">{number}</w:t><w:tab/><w:t xml:space="preserve">{text}</w:t>"#
+        );
+        let at = document
+            .find(&entry)
+            .unwrap_or_else(|| panic!("{entry} missing"));
+        let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
+        let tab = format!(r#"<w:tabs><w:tab w:val="left" w:pos="{tab}"/><w:tab w:val="right""#);
+        assert!(paragraph.contains(&tab), "{tab} missing in {paragraph}");
+    }
+    // Unnumbered headings keep the dot leader tab alone.
+    let (plain, _) = convert(&profile_package(template(None)), "<!-- toc -->\n\n# One\n");
+    let document = part(&plain, "word/document.xml");
+    assert!(document.contains(r#"<w:tabs><w:tab w:val="right" w:leader="dot""#));
+    assert!(!document.contains(r#"<w:tab w:val="left""#));
+}

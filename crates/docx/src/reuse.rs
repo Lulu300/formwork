@@ -180,7 +180,9 @@ fn letters(block: &Block) -> String {
 /// lost blocks that come back whole, in order, as the first unmatched read blocks right
 /// after it: reusing that source would give them twice (QUO-05). That is where the
 /// blocks of an alert land when the alert has no bookmark (Formwork 3.0.1 and before),
-/// and those of an alert or a quote in a list item. Returns how many blocks it unmatched.
+/// and those of an alert or a quote in a list item. The lost text must be exactly the
+/// text of whole blocks: a paragraph typed in Word that only starts with it is no lost
+/// block. Returns how many blocks it unmatched.
 fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usize>]) -> usize {
     let found = matched.to_vec();
     let mut count = 0;
@@ -196,12 +198,16 @@ fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usiz
         ) {
             continue;
         }
-        let after: String = (index + 1..read.len())
-            .take_while(|&next| found[next].is_none())
-            .map(|next| letters(&read[next]))
-            .collect();
         let lost = lost_letters(&letters(source_block), &letters(block));
-        if !lost.is_empty() && after.starts_with(&lost) {
+        // The letters of the unmatched read blocks right after it, whole blocks only.
+        let mut after = String::new();
+        for next in (index + 1..read.len()).take_while(|&next| found[next].is_none()) {
+            if after.len() >= lost.len() {
+                break;
+            }
+            after += &letters(&read[next]);
+        }
+        if !lost.is_empty() && after == lost {
             matched[index] = None;
             count += 1;
         }

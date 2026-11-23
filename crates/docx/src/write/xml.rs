@@ -51,6 +51,8 @@ pub(super) struct ParaProps {
     pub num: Option<(u8, u32)>,
     /// Right tab stop with a dot leader at this position, for TOC entries.
     pub right_tab: Option<u32>,
+    /// Left tab stop at this position, after the heading number of a TOC entry (TPL-16).
+    pub number_tab: Option<u32>,
     /// No spacing and a 1 pt line, for an empty paragraph that only keeps its
     /// neighbours apart (COD-12).
     pub collapsed: bool,
@@ -85,9 +87,15 @@ impl ParaProps {
                 r#"<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="{num_id}"/></w:numPr>"#
             );
         }
-        if let Some(pos) = self.right_tab {
-            x +=
-                &format!(r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{pos}"/></w:tabs>"#);
+        if self.number_tab.is_some() || self.right_tab.is_some() {
+            x += "<w:tabs>";
+            if let Some(pos) = self.number_tab {
+                x += &format!(r#"<w:tab w:val="left" w:pos="{pos}"/>"#);
+            }
+            if let Some(pos) = self.right_tab {
+                x += &format!(r#"<w:tab w:val="right" w:leader="dot" w:pos="{pos}"/>"#);
+            }
+            x += "</w:tabs>";
         }
         if self.collapsed {
             x += r#"<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>"#;

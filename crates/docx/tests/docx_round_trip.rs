@@ -234,6 +234,29 @@ fn quo_05_paragraphs_added_in_word_leave_a_remote_image_as_written() {
     }
 }
 
+/// QUO-05: a paragraph typed in Word right after a quote that ends with a remote image,
+/// and starting with that image's URL, leaves the quote as written: the text a container
+/// lost must be whole read blocks, which that paragraph is not (FIX-17 R5-1).
+#[test]
+fn quo_05_a_typed_paragraph_starting_with_a_lost_url_leaves_the_quote_as_written() {
+    let markdown = "> A quote with a remote image:\n>\n> ![Logo](https://cdn.acme.example/logo.png)\n\nAfter.\n";
+    let typed = "https://cdn.acme.example/logo.png is where the logo now lives.";
+    let back = edited(markdown, |xml| {
+        let at = paragraph(&xml, "After.").start;
+        let new = format!("<w:p><w:r><w:t>{typed}</w:t></w:r></w:p>");
+        format!("{}{new}{}", &xml[..at], &xml[at..])
+    });
+    assert_eq!(
+        back.value.markdown,
+        markdown.replace("\nAfter.", &format!("\n{typed}\n\nAfter."))
+    );
+    assert!(
+        back.warnings.iter().all(|w| w.id != "QUO-05"),
+        "{:?}",
+        back.warnings
+    );
+}
+
 /// QUO-05: an alert or a quote in a list item reads back after the list, once, with a
 /// QUO-02 warning: Word cannot hold it there.
 #[test]

@@ -239,17 +239,30 @@ fn tpl_16_disabled_learning_keeps_the_template_styles() {
     );
 }
 
+/// The numbers are followed by a left tab stop past them, at the TOC style indent (240
+/// for `TOC 2`) plus room for the number, so the dot leader runs to the page number only.
 #[test]
 fn tpl_16_toc_entries_show_the_heading_numbers() {
     let document = part(
         &convert(&profile_package(template("1")), ""),
         "word/document.xml",
     );
-    for (number, text) in [("1.", "Introduction"), ("1.1.", "Scope"), ("2.", "Results")] {
+    for (number, text, tab) in [
+        ("1.", "Introduction", 440),
+        ("1.1.", "Scope", 900),
+        ("2.", "Results", 440),
+    ] {
         let entry = format!(
             r#"<w:t xml:space="preserve">{number}</w:t><w:tab/><w:t xml:space="preserve">{text}</w:t>"#
         );
-        assert!(document.contains(&entry), "{entry} missing");
+        let at = document
+            .find(&entry)
+            .unwrap_or_else(|| panic!("{entry} missing"));
+        let paragraph = &document[document[..at].rfind("<w:p>").unwrap()..at];
+        let tabs = format!(
+            r#"<w:tabs><w:tab w:val="left" w:pos="{tab}"/><w:tab w:val="right" w:leader="dot" w:pos="9071"/></w:tabs>"#
+        );
+        assert!(paragraph.contains(&tabs), "{tabs} missing in {paragraph}");
     }
 }
 

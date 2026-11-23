@@ -69,6 +69,8 @@ struct StyleInfo {
     rpr: Option<Node>,
     /// `w:pageBreakBefore` of the style, when set.
     page_break_before: Option<bool>,
+    /// Where the first line starts, in twips, when the style sets `w:ind`.
+    first_line: Option<i64>,
 }
 
 /// The styles part of a document, with the profile's style names.
@@ -116,6 +118,10 @@ impl Styles {
                         .child("w:pPr")
                         .and_then(|p| p.child("w:pageBreakBefore"))
                         .map(|n| on_off(n.attr("w:val"))),
+                    first_line: style
+                        .child("w:pPr")
+                        .and_then(|p| p.child("w:ind"))
+                        .map(first_line_start),
                 },
             );
         }
@@ -186,10 +192,26 @@ impl Styles {
             .unwrap_or(false)
     }
 
+    /// Where the first line of a paragraph style starts, in twips from the margin, from
+    /// the nearest `w:ind` along its `w:basedOn` chain; 0 without one.
+    pub fn first_line_start(&self, id: &str) -> u32 {
+        self.chain(id)
+            .find_map(|info| info.first_line)
+            .map_or(0, |start| u32::try_from(start).unwrap_or(0))
+    }
+
     /// The lowercase name of a style.
     pub fn name(&self, id: &str) -> Option<&str> {
         self.by_id.get(id).map(|i| i.name.as_str())
     }
+}
+
+/// Where the first line of a `w:ind` starts: the left indent (`w:start` stands for it),
+/// less a hanging indent or plus a first-line one.
+fn first_line_start(ind: &Node) -> i64 {
+    let number = |name: &str| ind.attr(name).and_then(|v| v.parse::<i64>().ok());
+    let left = number("w:left").or_else(|| number("w:start")).unwrap_or(0);
+    left - number("w:hanging").unwrap_or(0) + number("w:firstLine").unwrap_or(0)
 }
 
 #[derive(Debug)]

@@ -23,6 +23,7 @@ use formwork_core::profile::{BodyStart, HistoryColumn, HistoryOrder, Target, Ver
 use formwork_core::{FrontMatter, Profile, ProfilePackage, Warning};
 
 use super::fill::{Context, fill};
+use super::props;
 use super::toc;
 use super::xml::{paragraphs, parse};
 use crate::package::Package;
@@ -264,6 +265,7 @@ fn filled() -> Package {
             authors: "Jean Dupont",
             fields: &fields,
             date_lang: fm.lang.as_deref(),
+            lang: "und",
             now: now(),
         },
     )
@@ -480,6 +482,70 @@ fn tpl_14_default_language_comes_from_lang() {
     ));
 }
 
+/// Styles proofing in French on `Normal`, a heading and the code style, Dutch on purpose
+/// on `Quote`, over English (`en-GB`) document defaults (TPL-14).
+fn french_styles() -> String {
+    let style = |kind: &str, id: &str, name: &str, lang: &str| {
+        format!(
+            r#"<w:style w:type="{kind}" w:styleId="{id}"><w:name w:val="{name}"/><w:rPr><w:lang w:val="{lang}" w:eastAsia="ja-JP"/></w:rPr></w:style>"#
+        )
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="en-GB" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults>{}{}{}{}</w:styles>"#,
+        style("paragraph\" w:default=\"1", "Normal", "Normal", "fr-FR"),
+        style("paragraph", "Heading1", "heading 1", "fr-FR"),
+        style("character", "CodeChar", "Code Char", "fr-FR"),
+        style("paragraph", "Quote", "Quote", "nl-NL"),
+    )
+}
+
+/// The styles part after [`props::set_language`] with the document language `document`
+/// and the variant language `variant`.
+fn styles_with_language(document: Option<&str>, variant: &str) -> String {
+    let body = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body><w:p/></w:body></w:document>"#
+    );
+    let mut package = Package::open(&build(&body, &french_styles(), None)).unwrap();
+    props::set_language(&mut package, &profile(), document, variant).unwrap();
+    part(&package, "word/styles.xml")
+}
+
+/// The `w:lang` values of the styles part, defaults first.
+fn languages(document: Option<&str>, variant: &str) -> Vec<String> {
+    styles_with_language(document, variant)
+        .split(r#"<w:lang w:val=""#)
+        .skip(1)
+        .map(|rest| rest[..rest.find('"').unwrap()].to_owned())
+        .collect()
+}
+
+#[test]
+fn tpl_14_the_document_language_replaces_the_template_one_in_its_styles() {
+    // Defaults, Normal and the heading change; the code style and Dutch `Quote` stay.
+    assert_eq!(
+        languages(Some("en-US"), "fr"),
+        ["en-US", "en-US", "en-US", "fr-FR", "nl-NL"]
+    );
+    // The East Asian language of each style stays.
+    let normal = style_xml(&styles_with_language(Some("en-US"), "fr"), "Normal");
+    assert!(normal.contains(r#"<w:lang w:val="en-US" w:eastAsia="ja-JP"/>"#));
+}
+
+#[test]
+fn tpl_14_without_a_document_language_the_variant_one_applies() {
+    // English: the template's own English tag, from the defaults.
+    assert_eq!(
+        languages(None, "en"),
+        ["en-GB", "en-GB", "en-GB", "fr-FR", "nl-NL"]
+    );
+    // A language the template lacks: its bare subtag.
+    assert_eq!(languages(None, "de"), ["de", "de", "de", "fr-FR", "nl-NL"]);
+    // The template proofs in the variant language already, or the variant has none.
+    let unchanged = ["en-GB", "fr-FR", "fr-FR", "fr-FR", "nl-NL"];
+    assert_eq!(languages(None, "fr"), unchanged);
+    assert_eq!(languages(None, "und"), unchanged);
+}
+
 #[test]
 fn property_target_sets_the_property_and_refreshes_its_fields() {
     let package = filled();
@@ -519,6 +585,7 @@ fn missing_targets_warn() {
             authors: "",
             fields: &fields,
             date_lang: fm.lang.as_deref(),
+            lang: "und",
             now: now(),
         },
     )
@@ -543,6 +610,7 @@ fn filled_from(profile: &Profile, markdown: &str) -> (Package, Vec<Warning>) {
             authors: "",
             fields: &fields,
             date_lang: fm.lang.as_deref(),
+            lang: "und",
             now: now(),
         },
     )
