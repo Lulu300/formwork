@@ -218,7 +218,7 @@
                 {/if}
               </span>
             {:else}
-              <span class="status {statusTone(item.conversion)}" title={status(item)}>{status(item)}</span>
+              <span class="status {statusTone(item.conversion)}" title={status(item)}><span class="state">{status(item)}</span></span>
             {/if}
           </div>
           {#if item.path === selected}
@@ -443,6 +443,11 @@
     white-space: nowrap;
   }
 
+  .state {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .status::before {
     content: "";
     flex: none;
@@ -465,7 +470,7 @@
   }
 
   /* T0: no Modified column, as in the design at 900 px; the state column and the indent
-     give way, so that the name keeps most of the line, and the state wraps. */
+     give way, so that the name keeps most of the line. */
   @container app (max-width: 1099.98px) {
     .line {
       grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
@@ -474,10 +479,6 @@
 
     .line > :last-child {
       grid-column: auto;
-    }
-
-    .status {
-      white-space: normal;
     }
 
     .level-1 .name-cell { padding-left: 12px; }
