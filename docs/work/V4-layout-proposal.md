@@ -222,3 +222,14 @@ L1 and L2 can run in parallel once the `Layout` type is agreed (a WP-00-style co
 4. **Bake into template in V4 or after?** I recommend after. Ship conversion-time rules and detection first, then bake, which reuses the same patch code, with "export fixed template" as its main use.
 5. **Which rules belong in V4?** I recommend table width, split rows, heading page breaks, keep with next, widows, TOC levels, and the `page_break_after_toc` row. Body indent, justification, spacing and heading numbering wait: they need a separate body style and touch HDG-04 and HDG-08.
 6. **Fix the two side findings (section 6) in a 3.0.3 patch, before V4?** I recommend yes. Both are small, and the TOC one shows in every numbered template.
+
+## 8. User decisions (2026-11-23)
+
+1. Table width `content` is the **default** for every profile, existing ones included (V4 is a major version; the CHANGELOG says so). `page` stays available per profile.
+2. No per-conversion switch in the app; CLI `--layout off` and MCP `layout: false` only.
+3. Style-level rules also reach template content using that style (cover), with a warning in the editor and in `inspect`.
+4. "Bake into the template" is part of V4, as one of its last work packages.
+5. V4 rules: table width, split rows, heading page breaks, keep with next, widows, TOC levels, and the `page_break_after_toc` row.
+6. The two side findings (§6) go into 3.0.3.
+
+Open check for L1: whether a table style can carry an automatic width (`w:tblW type="auto"` and `w:tblLayout` in the style's `w:tblPr`) that Word and LibreOffice apply to tables using it. If they do, bake (L5) writes it into the profile's table style and detection reads it from there; cell widths still come from Formwork.
