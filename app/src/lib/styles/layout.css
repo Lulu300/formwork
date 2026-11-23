@@ -5,11 +5,6 @@
    the window in unzoomed pixels (1200 px at 120 % is 1000 CSS px, yet a container query
    sees 1200). Use `@media` with these widths for tier rules, never `@container app`. */
 
-/* Still a container for the screens that query it; see above for its zoom flaw. */
-.app {
-  container: app / inline-size;
-}
-
 /* T1, standard (1100–1439), also the fallback. */
 .app-frame {
   --page-py: 20px;

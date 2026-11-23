@@ -10,7 +10,7 @@
   import { reconvertFromHome } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
-  import { RECENT_COUNTS } from "$lib/screens/settings/sections";
+  import { recentCountChoices } from "$lib/screens/settings/sections";
   import { changeSettings, appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
@@ -84,7 +84,7 @@
       <span class="sr-only" id="{id}-count">{t("home.recentCount")}</span>
       <Select
         labelledby="{id}-count"
-        options={RECENT_COUNTS.map((value) => ({
+        options={recentCountChoices(appSettings.settings.recent_count).map((value) => ({
           value: String(value),
           label: t("settings.recentLast", { count: value }),
         }))}

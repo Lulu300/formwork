@@ -12,7 +12,7 @@ export const SECTIONS = ["appearance", "home", "conversion", "advanced"] as cons
 export type Section = (typeof SECTIONS)[number];
 
 /** The numbers of recent files the home page may list. */
-export const RECENT_COUNTS = [3, 5, 10, 20] as const;
+const RECENT_COUNTS = [3, 5, 10, 20] as const;
 
 /**
  * The numbers the recent-count list offers: `RECENT_COUNTS`, with `current` in its place
