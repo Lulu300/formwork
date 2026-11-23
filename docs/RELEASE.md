@@ -7,7 +7,7 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 3.0.2: `Formwork-3.0.2-macos-universal.pkg`, `Formwork-3.0.2-windows-x64-setup.exe`, `formwork_3.0.2_amd64.deb` and `formwork-3.0.2-linux-x64.tar.gz`.
+For 3.0.3: `Formwork-3.0.3-macos-universal.pkg`, `Formwork-3.0.3-windows-x64-setup.exe`, `formwork_3.0.3_amd64.deb` and `formwork-3.0.3-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 

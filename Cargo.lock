@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "formwork"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "clap",
  "formwork-core",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-app"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "formwork-core",
  "formwork-docx",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-core"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "chrono",
  "directories",
@@ -1586,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-docx"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1609,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-ops"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "chrono",
  "formwork-core",
@@ -1629,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "formwork-pdf"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "base64 0.23.1",
  "formwork-core",
