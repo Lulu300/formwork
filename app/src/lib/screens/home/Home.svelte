@@ -19,6 +19,7 @@
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DropZone from "$lib/ui/DropZone.svelte";
+  import { windowOpen } from "$lib/ui/Modal.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import FolderColumn from "./FolderColumn.svelte";
   import FolderView from "./FolderView.svelte";
@@ -69,8 +70,12 @@
       if (focus) readAgain();
     });
     const stopDrops = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      // The Profiles tab takes its own drops.
+      // The Profiles tab takes its own drops; an open window keeps the screen it is on.
       if (nav.tab === "profiles") return;
+      if (windowOpen()) {
+        dragging = false;
+        return;
+      }
       if (payload.type === "enter" || payload.type === "over") {
         dragging = true;
         return;

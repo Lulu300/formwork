@@ -37,4 +37,11 @@
     overflow-wrap: anywhere;
     user-select: text;
   }
+
+  /* Short windows: the dialog scrolls, not a small box inside it (D15). */
+  @media (max-height: 720px) {
+    pre {
+      max-height: none;
+    }
+  }
 </style>

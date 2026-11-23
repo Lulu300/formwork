@@ -1,6 +1,6 @@
 <!-- 02 Profile, in the source card of the work screen: a small cover (a click shows the
-     template pages large), the profile name with "Change", which opens the picker, and the
-     language switch of a profile with several variants. -->
+     template pages large), the profile name over its organization and kind, with "Change",
+     which opens the picker, and the language switch of a profile with several variants. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
@@ -45,9 +45,16 @@
     <button type="button" class="thumb" title={t("work.zoom")} aria-label={t("work.zoom")} onclick={onzoom}>
       <ProfileCover id={profile.id} {lang} name={profile.name} />
     </button>
-    <button type="button" class="field" {disabled} onclick={onchange} aria-label={t("work.changeProfile", { name: title })}>
+    <button
+      type="button"
+      class="field"
+      {title}
+      {disabled}
+      onclick={onchange}
+      aria-label={t("work.changeProfile", { name: title })}
+    >
       <span class="text">
-        <span class="name">{title}</span>
+        <span class="name">{profile.name}</span>
         {#if sub}<span class="sub">{sub}</span>{/if}
       </span>
       <span class="change">{t("work.changeShort")}</span>

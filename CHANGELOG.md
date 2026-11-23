@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- App, small windows: the pinned folder tree keeps file names readable; the work screen, recent files, pinned folder, pin window and preview window show a profile's name before its organization; output names keep `.docx` and `.pdf`; the field form takes one column when narrow; "Convert" stays in view; drop-down lists are no longer cut by a scrolling card, window titles stop at two lines, and short windows lose their scroll boxes inside a page; a file dropped while a window is open no longer switches tabs under it.
+
 ## [3.0.2] - 2026-11-23
 
 ### Fixed

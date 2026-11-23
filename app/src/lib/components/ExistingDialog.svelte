@@ -7,6 +7,7 @@
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import { middleEllipsis } from "$lib/ui/text";
 
   interface Props {
     /** The document and the PDF that exist. */
@@ -31,6 +32,9 @@
 
   const file = $derived(existing[step] as ExistingOutput);
   const askPdfToo = $derived(step === "document" && existing.pdf !== undefined);
+  const title = $derived(t("work.existsTitle", { name: fileName(file.path) }));
+  /** The title with a long file name cut in the middle, so that it fits on two lines. */
+  const shortTitle = $derived(t("work.existsTitle", { name: middleEllipsis(fileName(file.path), 48) }));
   const subtitle = $derived(
     [fileName(folderOf(file.path)), file.modified === null ? null : modifiedText(file.modified)]
       .filter(Boolean)
@@ -62,8 +66,8 @@
   }
 </script>
 
-<Modal bind:open title={t("work.existsTitle", { name: fileName(file.path) })} {subtitle} onclose={() => finish(null)}>
-  <div class="choices" role="radiogroup" aria-label={t("work.existsTitle", { name: fileName(file.path) })}>
+<Modal bind:open title={shortTitle} fullTitle={title} {subtitle} onclose={() => finish(null)}>
+  <div class="choices" role="radiogroup" aria-label={title}>
     <label class="choice" class:on={held.choices[step] === "keep_both"}>
       <input type="radio" name="existing-{step}" value="keep_both" bind:group={held.choices[step]} />
       <span>

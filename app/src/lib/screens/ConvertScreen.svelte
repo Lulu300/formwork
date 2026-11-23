@@ -53,6 +53,7 @@
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import { windowOpen } from "$lib/ui/Modal.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import {
@@ -222,9 +223,11 @@
 
   onMount(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      // The file cannot change while a conversion runs; the Profiles tab and the home page
-      // take their own drops.
-      if (payload.type !== "drop" || busy || nav.tab === "profiles" || work.stage === "home") return;
+      // The file cannot change while a conversion runs or a window is open; the Profiles tab
+      // and the home page take their own drops.
+      if (payload.type !== "drop" || busy || windowOpen() || nav.tab === "profiles" || work.stage === "home") {
+        return;
+      }
       if (payload.paths.length === 1) void openFile(payload.paths[0]);
       else showToast({ tone: "error", message: t("file.oneAtATime") });
     });
@@ -574,6 +577,19 @@
     flex-direction: column;
     gap: var(--gap);
     min-width: 0;
+  }
+
+  /* Sticky, so that Convert stays in view while a long form scrolls (D07). The column takes
+     the page margins inside it, so that it sticks to the top of the window with its cards
+     where they were; taller than the window, it scrolls on its own. The side padding keeps
+     the card edges out of its clipping. */
+  .side {
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - var(--top-bar));
+    margin: calc(-1 * var(--page-py) * var(--short)) -2px;
+    padding: calc(var(--page-py) * var(--short)) 2px;
+    overflow-y: auto;
   }
 
   .back {

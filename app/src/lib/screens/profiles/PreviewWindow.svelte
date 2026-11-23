@@ -29,7 +29,6 @@
 
   const languages = $derived(Object.keys(profile.variants));
   const preview = $derived(previewOf(profile.id, lang));
-  const title = $derived(profileTitle(profile));
 
   $effect(() => {
     void loadPreview(profile.id, lang);
@@ -38,7 +37,8 @@
 
 <Modal
   bind:open
-  {title}
+  title={profile.name}
+  fullTitle={profileTitle(profile)}
   subtitle={profileDetails(profile) || undefined}
   width="large"
   {onclose}
@@ -75,13 +75,21 @@
   .pages {
     --preview-page: 220px;
     display: flex;
-    justify-content: center;
     gap: 16px;
     min-height: 200px;
     padding: 14px;
     overflow-x: auto;
     border-radius: var(--radius);
     background: var(--fill);
+  }
+
+  /* Centred, but scrollable from the first page when the pages overflow (D18). */
+  .pages > :global(:first-child) {
+    margin-left: auto;
+  }
+
+  .pages > :global(:last-child) {
+    margin-right: auto;
   }
 
   .none {

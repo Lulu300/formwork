@@ -161,6 +161,17 @@
     height: 100%;
   }
 
+  /* The top bar height, which the screens below it may need to fit the window. */
+  .app {
+    --top-bar: 48px;
+  }
+
+  /* On macOS the top bar keeps the height of the window buttons of the overlay title bar,
+     which do not zoom. */
+  .app.mac {
+    --top-bar: calc(48px / var(--zoom, 1));
+  }
+
   .app-frame {
     display: flex;
     flex-direction: column;
@@ -171,7 +182,7 @@
     flex: none;
     align-items: center;
     gap: 18px;
-    height: 48px;
+    height: var(--top-bar);
     padding: 0 26px 0 16px;
     border-bottom: 1px solid var(--rule);
     background: var(--bg);
@@ -179,10 +190,9 @@
     -webkit-user-select: none;
   }
 
-  /* Room for the window buttons of the overlay title bar, which keep their size and place
-     whatever the interface size. */
+  /* Room for the window buttons, which keep their size and place whatever the interface
+     size. */
   .mac .top-bar {
-    height: calc(48px / var(--zoom, 1));
     padding-left: calc(84px / var(--zoom, 1));
   }
 

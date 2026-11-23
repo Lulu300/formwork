@@ -1,6 +1,7 @@
 <!-- 03 Document fields (Markdown input): the fields of the profile variant under their
      labels, prefilled from the front matter, with how many are filled, and the box that
-     saves the values to the Markdown file. The title and subtitle take the full width. -->
+     saves the values to the Markdown file. The title and subtitle take the full width; the
+     other fields go in columns, one when the card is narrow. -->
 <script lang="ts">
   import type { FormField } from "$lib/api";
   import { fileName, filledCount } from "$lib/convert";
@@ -94,6 +95,7 @@
 
 <style>
   .fields {
+    container: fields / inline-size;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -136,7 +138,15 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(var(--form-cols, 2), minmax(0, 1fr));
+    align-items: end;
     gap: 16px 18px;
+  }
+
+  /* Narrow card: columns of about 250 px would wrap long labels over several lines. */
+  @container fields (max-width: 599.98px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .cell {

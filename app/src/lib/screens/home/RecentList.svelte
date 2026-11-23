@@ -20,7 +20,7 @@
     FORMAT_NAMES,
     openTargets,
     pdfRetry,
-    profileName,
+    profileLabel,
     shortWhen,
     shownRecents,
     statusText,
@@ -39,12 +39,20 @@
   const language = () => document.documentElement.lang || "en";
   const recents = $derived(shownRecents(history.recents, appSettings.settings.recent_count));
 
-  /** The line under a file name: its profile and language, or "Word to Markdown", then when. */
-  function meta(conversion: api.Conversion): string {
+  /**
+   * The line under a file name: its profile name (`lead`), then its language and when
+   * (`rest`), or "Word to Markdown" and when; `title` names the profile in full, with its
+   * organization.
+   */
+  function meta(conversion: api.Conversion): { lead: string; rest: string; title: string } {
     const when = shortWhen(conversion.time, Date.now(), language());
-    if (inputFormat(conversion.input) === "docx") return `${t("home.wordToMarkdown")} · ${when}`;
-    const profile = profileName(findProfile(conversion.profile), conversion.profile);
-    return `${profile} · ${conversion.lang.toUpperCase()} · ${when}`;
+    if (inputFormat(conversion.input) === "docx") {
+      const lead = t("home.wordToMarkdown");
+      return { lead, rest: ` · ${when}`, title: `${lead} · ${when}` };
+    }
+    const profile = profileLabel(findProfile(conversion.profile), conversion.profile);
+    const rest = ` · ${conversion.lang.toUpperCase()} · ${when}`;
+    return { lead: profile.name, rest, title: profile.title + rest };
   }
 
   function status(conversion: api.Conversion): string {
@@ -93,12 +101,13 @@
       {#each recents as conversion (conversion.input)}
         {@const name = fileName(conversion.input)}
         {@const failed = pdfRetry(conversion)}
+        {@const line = meta(conversion)}
         <li class="row">
           <button type="button" class="file" title={conversion.input} onclick={() => onopen(conversion)}>
             <FormatTag format={inputFormat(conversion.input) ?? "md"} />
             <span class="texts">
               <span class="name">{name}</span>
-              <span class="meta">{meta(conversion)}</span>
+              <span class="meta" title={line.title}><span class="lead">{line.lead}</span><span>{line.rest}</span></span>
             </span>
           </button>
           <span class="status {statusTone(conversion)}" title={status(conversion)}>{status(conversion)}</span>
@@ -213,12 +222,24 @@
     white-space: nowrap;
   }
 
+  /* The profile name gives way first: the language and the time stay in view. */
   .meta {
+    display: flex;
     overflow: hidden;
     color: var(--muted);
     font-size: 12px;
+    white-space: pre;
+  }
+
+  .meta > span {
+    flex: none;
+  }
+
+  .meta > .lead {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .status {
