@@ -2,8 +2,8 @@
      stays on the button; the arrows, Home, End, PageUp, PageDown and typed letters move in
      the list, Enter or Space chooses, Escape closes. The list scrolls beyond about six
      options, and opens upwards when there is no room below. It is placed against the
-     window, so a scrolling card or dialog never clips it, and follows its trigger when the
-     page under it scrolls or the window is resized. -->
+     window, so a scrolling card or dialog never clips it. Like a macOS menu, it closes when
+     the page under it scrolls, and follows its trigger when the window is resized. -->
 <script lang="ts" module>
   /** An option of a `Select`. */
   export interface SelectOption {
@@ -64,24 +64,27 @@
     if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   });
 
-  // An open list follows its trigger when the page under it scrolls or the window changes size.
+  // An open list closes when the page or a dialog under it scrolls, so that it never floats
+  // away from its trigger, e.g. over the top bar; it follows its trigger when the window
+  // changes size.
   $effect(() => {
     if (!open) return;
-    const follow = (event: Event) => {
-      if (event.target !== list) place();
+    const close = (event: Event) => {
+      if (event.target !== list) open = false;
     };
-    window.addEventListener("scroll", follow, true);
-    window.addEventListener("resize", follow);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", place);
     return () => {
-      window.removeEventListener("scroll", follow, true);
-      window.removeEventListener("resize", follow);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", place);
     };
   });
 
   async function show(at: number) {
     if (!button) return;
-    // WebKit does not focus a clicked button: the keyboard and closing on blur need it.
-    button.focus();
+    // WebKit does not focus a clicked button: the keyboard and closing on blur need it. No
+    // scroll, which would close the list at once.
+    button.focus({ preventScroll: true });
     active = at;
     open = true;
     await tick();
