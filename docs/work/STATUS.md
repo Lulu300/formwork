@@ -110,3 +110,4 @@ Current phase: **14 — complete**. Release 3.0.0 published on 2026-11-18 after 
 - Profile editor, narrow window: the side menu shrinks its icons, but the "Typographie" label stays too wide and overflows the menu. User suggestion: a shorter label ("Typo").
 - Profile editor › file name, narrow window: the right-hand "Donnera <name>.docx" part grows with the example name and squeezes the pattern field on the left until it can hardly be edited. The example must wrap or truncate, never shrink the field.
 - Gap: no gate so far checked the screens at the minimum window size; do one before the next release.
+- From the V4 layout exploration (`docs/work/V4-layout-proposal.md` §6), for 3.0.3: pre-filled TOC entries of numbered headings lack a left tab stop after the number (dots between number and title, page number wraps) until the TOC is updated; the proofing language (TPL-14) is set only in `w:docDefaults`, so a `Normal` style with its own `w:lang` wins.
