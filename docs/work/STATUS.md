@@ -104,3 +104,9 @@ Current phase: **14 — complete**. Release 3.0.0 published on 2026-11-18 after 
 - A file dropped while a Settings dialog is open switches to Convert and leaves that dialog open in the hidden panel.
 - A remembered language filter comes back when the organization filter changes back (accepted, FIX-18 verifier F2).
 - Once in 9 launches during the gate, the window stayed blank; closing and relaunching fixed it; not reproduced.
+
+## Reported by the user on 2026-11-23 (narrow window)
+
+- Profile editor, narrow window: the side menu shrinks its icons, but the "Typographie" label stays too wide and overflows the menu. User suggestion: a shorter label ("Typo").
+- Profile editor › file name, narrow window: the right-hand "Donnera <name>.docx" part grows with the example name and squeezes the pattern field on the left until it can hardly be edited. The example must wrap or truncate, never shrink the field.
+- Gap: no gate so far checked the screens at the minimum window size; do one before the next release.
