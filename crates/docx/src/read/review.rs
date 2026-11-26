@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use formwork_core::Error;
 
+use super::math::equation_lines;
 use super::xml::{self, Node};
 use super::{plain_text, styles};
 use crate::emit::{emit, indent_item};
@@ -292,6 +293,8 @@ struct Walker {
     order: Vec<String>,
     /// Depth inside deleted content, which an accepted anchor leaves out.
     deleted: usize,
+    /// Depth inside an equation, whose anchor text is added whole.
+    math: usize,
     changes: Vec<Change>,
     /// Row of each move in `changes`, with the side that gave its text.
     moves: HashMap<String, (usize, &'static str)>,
@@ -310,11 +313,14 @@ impl Walker {
             }
             self.enter(child, path);
             let hides = usize::from(matches!(child.name.as_str(), "w:del" | "w:moveFrom"));
+            let math = usize::from(matches!(child.name.as_str(), "m:oMath" | "m:oMathPara"));
             self.deleted += hides;
+            self.math += math;
             path.push(child);
             self.walk(child, path);
             path.pop();
             self.deleted -= hides;
+            self.math -= math;
             if child.name == "w:p" {
                 self.add_text(" ");
             }
@@ -333,7 +339,11 @@ impl Walker {
                     self.anchors.insert(id.to_owned(), text);
                 }
             }
-            "w:t" | "m:t" if self.deleted == 0 => self.add_text(&node.text()),
+            // An equation's anchor text is what the body reads (MTH-03).
+            "m:oMath" | "m:oMathPara" if self.deleted == 0 && self.math == 0 => {
+                self.add_text(&equation_lines(node).join(" "));
+            }
+            "w:t" if self.deleted == 0 && self.math == 0 => self.add_text(&node.text()),
             "w:tab" | "w:br" => self.add_text(" "),
             "w:moveFromRangeStart" | "w:moveToRangeStart" => {
                 let name = node.attr("w:name").unwrap_or_default().to_owned();

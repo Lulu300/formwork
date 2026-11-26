@@ -1819,6 +1819,51 @@ fn mth_03_word_structures_keep_their_glyphs() {
         .concat(),
         // A lone operator, without a single text run.
         nary(&val("chr", "∑"), "", "", ""),
+        // x̂ (the default accent left out), v⃗, a⏞ over a+b, an overline and an underline
+        // (the default position).
+        [
+            format!(
+                "<m:acc><m:accPr><m:ctrlPr/></m:accPr><m:e>{}</m:e></m:acc>",
+                t("x")
+            ),
+            format!(
+                "<m:acc><m:accPr>{}</m:accPr><m:e>{}</m:e></m:acc>",
+                val("chr", "\u{20D7}"),
+                t("v")
+            ),
+            format!(
+                "<m:groupChr><m:groupChrPr>{}{}</m:groupChrPr><m:e>{}</m:e></m:groupChr>",
+                val("chr", "⏞"),
+                val("pos", "top"),
+                t("a+b")
+            ),
+            format!(
+                "<m:groupChr><m:groupChrPr/><m:e>{}</m:e></m:groupChr>",
+                t("c")
+            ),
+            format!(
+                "<m:bar><m:barPr>{}</m:barPr><m:e>{}</m:e></m:bar>",
+                val("pos", "top"),
+                t("AB")
+            ),
+            format!("<m:bar><m:barPr/><m:e>{}</m:e></m:bar>", t("CD")),
+        ]
+        .concat(),
+        // A 2×2 matrix in brackets, and the rows of an equation array.
+        brackets(
+            &(val("begChr", "[") + &val("endChr", "]")),
+            &[format!(
+                "<m:m><m:mPr/><m:mr><m:e>{}</m:e><m:e>{}</m:e></m:mr><m:mr><m:e>{}</m:e><m:e>{}</m:e></m:mr></m:m>",
+                t("1"),
+                t("2"),
+                t("3"),
+                t("4")
+            )],
+        ) + &format!(
+            "<m:eqArr><m:e>{}</m:e><m:e>{}</m:e></m:eqArr>",
+            t("y=1"),
+            t("z=2")
+        ),
     ];
     let body: String = equations
         .iter()
@@ -1826,9 +1871,10 @@ fn mth_03_word_structures_keep_their_glyphs() {
         .collect();
     assert_eq!(
         md(&body),
-        "`f(x)=sin(x)+g(a,b)`\n\n`∫01f(t)dt+∑i=1ni`\n\n`x=-b±√Δ/2a3√8`\n\n`|y|+⌊w(n k)`\n\n`∑`\n"
+        "`f(x)=sin(x)+g(a,b)`\n\n`∫01f(t)dt+∑i=1ni`\n\n`x=-b±√Δ/2a3√8`\n\n`|y|+⌊w(n k)`\n\n`∑`\n\n\
+         `x\u{302}v\u{20D7}a+b⏞c⏟AB\u{305}CD\u{332}`\n\n`[1 2; 3 4]y=1; z=2`\n"
     );
-    assert!(mth_03_messages(&body)[0].contains(": 5,"));
+    assert!(mth_03_messages(&body)[0].contains(": 7,"));
 }
 
 /// A heading with a display of two equations: its slug joins them as its text does.

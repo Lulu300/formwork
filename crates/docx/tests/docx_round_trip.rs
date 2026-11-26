@@ -188,10 +188,10 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
 }
 
 /// MTH-03: a document converted by the built-in profile (synthetic content), whose
-/// placeholders were replaced by hand with OMML as Word writes it: brackets, an integral
-/// and a square root with their characters left out (`m:d`, `m:nary`, `m:rad`), fractions
-/// (`m:f`) and a bold heading equation. Equations sit in a heading, a paragraph, a list
-/// item, a table cell, a quote, a footnote and a display paragraph of three, and the TOC
+/// placeholders were replaced by hand with OMML as Word writes it: brackets, an integral,
+/// a square root and an accent with their characters left out (`m:d`, `m:nary`, `m:rad`,
+/// `m:acc`), fractions (`m:f`) and a bold heading equation. Equations sit in a heading,
+/// a paragraph, a list item, a table cell, a quote, a footnote and a display paragraph of three, and the TOC
 /// entry of the heading holds Word's flattened copy. Every equation comes back as
 /// readable text, with one warning.
 #[test]
@@ -214,7 +214,7 @@ fn mth_03_word_equations_come_back_as_text_with_one_warning() {
         "# Energy `E=mc2`\n\nThe roots are `x=-b±√Δ/2a` here.\n\n\
          - First item `f(x)+1`\n- Second item\n\n```math\na2+b2=c2\n∫01f(t)dt\n∑i=1ni\n```\n\n\
          | Quantity | Formula |\n| --- | --- |\n| Speed | `v=d/t` |\n\n\
-         > The area is `πr2`.\n\nA noted line.[^1]\n\n[^1]: Holds when `x≥0`.\n"
+         > The area is `πr2`.\n\nA noted line.[^1]\n\n[^1]: Holds when `x\u{302}≥0`.\n"
     );
     let messages: Vec<_> = back.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(

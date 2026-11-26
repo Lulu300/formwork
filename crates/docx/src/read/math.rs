@@ -1,8 +1,9 @@
 //! Word equations → plain text, until Formwork reads them as LaTeX (MTH-03).
 //!
 //! Word keeps some glyphs outside the text of an equation's runs: brackets in `m:d`,
-//! the operator of `m:nary`, the radical sign of `m:rad`, the bar of `m:f`. They are
-//! written back here, with the OMML defaults Word leaves out.
+//! the operator of `m:nary`, the radical sign of `m:rad`, the bar of `m:f`, accents,
+//! group characters and bars. They are written back here, with the OMML defaults Word
+//! leaves out. Matrix cells and equation rows are set apart.
 
 use super::xml::Node;
 
@@ -47,25 +48,57 @@ fn math_text(node: &Node) -> String {
                 let between = if bar { "/" } else { " " };
                 text.push_str(&format!("{numerator}{between}{denominator}"));
             }
+            // A combining accent (default circumflex) lands on the last character of its base.
+            "m:acc" => {
+                text.push_str(&parts(child, &["m:e"]));
+                text.push_str(property(child, "m:accPr", "m:chr").unwrap_or("\u{302}"));
+            }
+            "m:groupChr" => {
+                text.push_str(&parts(child, &["m:e"]));
+                text.push_str(property(child, "m:groupChrPr", "m:chr").unwrap_or("⏟"));
+            }
+            // An overline or an underline (the default), as a combining character.
+            "m:bar" => {
+                text.push_str(&parts(child, &["m:e"]));
+                let top = property(child, "m:barPr", "m:pos") == Some("top");
+                text.push(if top { '\u{305}' } else { '\u{332}' });
+            }
+            "m:m" => {
+                let rows: Vec<String> = child
+                    .elements()
+                    .filter(|n| n.name == "m:mr")
+                    .map(|row| joined(row, " "))
+                    .collect();
+                text.push_str(&rows.join(ROW_BREAK));
+            }
+            "m:eqArr" => text.push_str(&joined(child, ROW_BREAK)),
             _ => text.push_str(&math_text(child)),
         }
     }
     text
 }
 
-/// A bracketed group: the opening character, the parts apart by the separator, the
-/// closing character.
-fn delimited(node: &Node) -> String {
-    let char_of = |name, default| property(node, "m:dPr", name).unwrap_or(default);
+/// What stands between the rows of a matrix or an equation array.
+const ROW_BREAK: &str = "; ";
+
+/// The text of the `m:e` children of a node, apart by `separator`.
+fn joined(node: &Node, separator: &str) -> String {
     let parts: Vec<String> = node
         .elements()
         .filter(|n| n.name == "m:e")
         .map(math_text)
         .collect();
+    parts.join(separator)
+}
+
+/// A bracketed group: the opening character, the parts apart by the separator, the
+/// closing character.
+fn delimited(node: &Node) -> String {
+    let char_of = |name, default| property(node, "m:dPr", name).unwrap_or(default);
     format!(
         "{}{}{}",
         char_of("m:begChr", "("),
-        parts.join(char_of("m:sepChr", "|")),
+        joined(node, char_of("m:sepChr", "|")),
         char_of("m:endChr", ")")
     )
 }

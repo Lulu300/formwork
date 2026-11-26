@@ -225,6 +225,20 @@ extracted: 2026-10-29T14:03:00
     );
 }
 
+/// A comment on an equation quotes it as the body reads it, brackets included (MTH-03).
+#[test]
+fn wrd_02_the_anchor_of_a_comment_on_an_equation_reads_as_the_body() {
+    let body = format!(
+        r#"<w:p><w:commentRangeStart w:id="0"/>{}<m:oMath><m:r><m:t>f</m:t></m:r><m:d><m:dPr><m:ctrlPr/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d></m:oMath><w:commentRangeEnd w:id="0"/></w:p>"#,
+        run("Where ")
+    );
+    let text = render(&package(
+        &body,
+        &[comments_part(&comment(0, "A", "AA", "Why?"))],
+    ));
+    assert!(text.contains("> Where f(x)\n"), "{text}");
+}
+
 #[test]
 fn wrd_01_changes_in_a_header_follow_the_comments() {
     let header = format!(
