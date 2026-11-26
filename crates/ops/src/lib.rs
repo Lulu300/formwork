@@ -58,7 +58,8 @@ pub use summary::{
 };
 pub use templates::{
     ProfilePlace, ReplacedField, TemplateReport, places_used_by, profile_places,
-    profile_suggestions, replace_template, suggested_fields, template_layout, template_places,
+    profile_suggestions, replace_template, suggested_fields, template_file_layout, template_layout,
+    template_places,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{add_variant, remove_variant, set_default_lang};
