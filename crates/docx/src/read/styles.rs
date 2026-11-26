@@ -64,11 +64,13 @@ const NAMED_ROLES: [(StyleRole, Role); 18] = [
 #[derive(Debug, Default)]
 struct StyleInfo {
     name: String,
+    /// The name as the template stores it (`w:name`), else the id.
+    stored_name: String,
     based_on: Option<String>,
     num: Option<(String, u32)>,
     rpr: Option<Node>,
-    /// `w:pageBreakBefore` of the style, when set.
-    page_break_before: Option<bool>,
+    /// The paragraph properties of the style itself.
+    ppr: Option<Node>,
     /// Where the first line starts, in twips, when the style sets `w:ind`.
     first_line: Option<i64>,
     /// Whether that `w:ind` has a hanging indent, when the style sets one.
@@ -83,6 +85,20 @@ pub struct Styles {
     by_id: HashMap<String, StyleInfo>,
     /// Lowercase style name → role.
     named: Vec<(String, Role)>,
+    /// The paragraph properties of the document defaults (`w:pPrDefault`).
+    default_ppr: Option<Node>,
+}
+
+/// Where a paragraph property comes from: see [`Styles::paragraph_property`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropertySource<'a> {
+    /// The style that sets it, along the `basedOn` chain.
+    Style {
+        /// Its name as the template stores it (`w:name`), else its id.
+        name: &'a str,
+    },
+    /// The document defaults (`w:pPrDefault`).
+    DocDefaults,
 }
 
 impl Styles {
@@ -95,10 +111,16 @@ impl Styles {
         let mut styles = Self {
             by_id: HashMap::new(),
             named,
+            default_ppr: None,
         };
         let Some(root) = related_part(package, REL_STYLES)? else {
             return Ok(styles);
         };
+        styles.default_ppr = root
+            .child("w:docDefaults")
+            .and_then(|d| d.child("w:pPrDefault"))
+            .and_then(|d| d.child("w:pPr"))
+            .cloned();
         for style in root.elements().filter(|n| n.name == "w:style") {
             let Some(id) = style.attr("w:styleId") else {
                 continue;
@@ -114,12 +136,11 @@ impl Styles {
                 id.to_owned(),
                 StyleInfo {
                     name: style.child_val("w:name").unwrap_or_default().to_lowercase(),
+                    stored_name: style.child_val("w:name").unwrap_or(id).to_owned(),
                     based_on: style.child_val("w:basedOn").map(str::to_owned),
                     num,
                     rpr: style.child("w:rPr").cloned(),
-                    page_break_before: ppr
-                        .and_then(|p| p.child("w:pageBreakBefore"))
-                        .map(|n| on_off(n.attr("w:val"))),
+                    ppr: ppr.cloned(),
                     first_line: ind.map(first_line_start),
                     hanging: ind.map(|ind| {
                         ind.attr("w:hanging")
@@ -136,25 +157,58 @@ impl Styles {
         Ok(styles)
     }
 
-    /// The style and the styles it is based on, nearest first.
-    fn chain<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a StyleInfo> + 'a {
-        let mut current = self.by_id.get(id);
+    /// The style and the styles it is based on, nearest first, with their ids.
+    fn chain<'a>(&'a self, id: &str) -> impl Iterator<Item = (&'a str, &'a StyleInfo)> + 'a {
+        let mut current = self.by_id.get_key_value(id);
         std::iter::from_fn(move || {
-            let info = current?;
+            let (id, info) = current?;
             current = info
                 .based_on
                 .as_deref()
-                .and_then(|base| self.by_id.get(base));
-            Some(info)
+                .and_then(|base| self.by_id.get_key_value(base));
+            Some((id.as_str(), info))
         })
         .take(12)
+    }
+
+    /// The ids of the style `id` and of the styles it is based on, nearest first: the
+    /// styles a property set on any of them reaches through `basedOn`. Empty for an
+    /// unknown id; a `basedOn` loop ends.
+    pub fn based_on_chain<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a str> + 'a {
+        self.chain(id).map(|(id, _)| id)
+    }
+
+    /// The paragraph property `name` (e.g. `w:keepNext`) of the paragraph style `id`, from
+    /// the nearest style along its `basedOn` chain that sets it, with that style. When no
+    /// style sets it, or `id` is `None`, it comes from the document defaults; `None` when
+    /// they do not set it either. The caller reads its value, e.g. `w:val`.
+    pub fn paragraph_property(
+        &self,
+        id: Option<&str>,
+        name: &str,
+    ) -> Option<(&Node, PropertySource<'_>)> {
+        self.style_property(id, name).or_else(|| {
+            let element = self.default_ppr.as_ref()?.child(name)?;
+            Some((element, PropertySource::DocDefaults))
+        })
+    }
+
+    /// [`Styles::paragraph_property`] without the document defaults.
+    fn style_property(&self, id: Option<&str>, name: &str) -> Option<(&Node, PropertySource<'_>)> {
+        self.chain(id?).find_map(|(_, info)| {
+            let element = info.ppr.as_ref()?.child(name)?;
+            let source = PropertySource::Style {
+                name: &info.stored_name,
+            };
+            Some((element, source))
+        })
     }
 
     /// The meaning of a style, from its name or the name of a style it is based on.
     pub fn role(&self, id: Option<&str>) -> Role {
         let Some(id) = id else { return Role::Body };
         self.chain(id)
-            .find_map(|info| self.role_of_name(&info.name))
+            .find_map(|(_, info)| self.role_of_name(&info.name))
             .unwrap_or(Role::Body)
     }
 
@@ -181,13 +235,13 @@ impl Styles {
     /// The numbering a paragraph style carries, e.g. `List Bullet`.
     pub fn numbering_of(&self, id: &str) -> Option<(&str, u32)> {
         self.chain(id)
-            .find_map(|info| info.num.as_ref())
+            .find_map(|(_, info)| info.num.as_ref())
             .map(|(num_id, level)| (num_id.as_str(), *level))
     }
 
     /// Run properties a character style adds, nearest style last so it wins.
     pub fn run_properties(&self, id: &str) -> Vec<&Node> {
-        let mut found: Vec<&Node> = self.chain(id).filter_map(|i| i.rpr.as_ref()).collect();
+        let mut found: Vec<&Node> = self.chain(id).filter_map(|(_, i)| i.rpr.as_ref()).collect();
         found.reverse();
         found
     }
@@ -195,16 +249,15 @@ impl Styles {
     /// Whether a paragraph style starts a new page (`w:pageBreakBefore`), itself or
     /// through a style it is based on (TPL-18).
     pub fn starts_page(&self, id: &str) -> bool {
-        self.chain(id)
-            .find_map(|info| info.page_break_before)
-            .unwrap_or(false)
+        self.style_property(Some(id), "w:pageBreakBefore")
+            .is_some_and(|(element, _)| on_off(element.attr("w:val")))
     }
 
     /// Where the first line of a paragraph style starts, in twips from the margin, from
     /// the nearest `w:ind` along its `w:basedOn` chain; 0 without one.
     pub fn first_line_start(&self, id: &str) -> u32 {
         self.chain(id)
-            .find_map(|info| info.first_line)
+            .find_map(|(_, info)| info.first_line)
             .map_or(0, |start| u32::try_from(start).unwrap_or(0))
     }
 
@@ -213,14 +266,20 @@ impl Styles {
     /// stop of its own (in any style of the chain).
     pub fn places_tabbed_text(&self, id: &str) -> bool {
         self.chain(id)
-            .find_map(|info| info.hanging)
+            .find_map(|(_, info)| info.hanging)
             .unwrap_or(false)
-            || self.chain(id).any(|info| info.left_tab)
+            || self.chain(id).any(|(_, info)| info.left_tab)
     }
 
     /// The lowercase name of a style.
     pub fn name(&self, id: &str) -> Option<&str> {
         self.by_id.get(id).map(|i| i.name.as_str())
+    }
+
+    /// The name of a style as the template stores it (`w:name`), else its id: the form
+    /// the profile's `styles:` map takes.
+    pub fn stored_name(&self, id: &str) -> Option<&str> {
+        self.by_id.get(id).map(|i| i.stored_name.as_str())
     }
 }
 

@@ -1,12 +1,15 @@
 //! The MD → DOCX pipeline: front matter, body, template filling and metadata (SPEC §7).
 
+use std::ops::Range;
 use std::path::Path;
 use std::time::SystemTime;
 
 use formwork_core::front_matter::{self, ResolvedField};
 use formwork_core::metadata::ProfileRef;
 use formwork_core::profile::{FirstH1, Target};
-use formwork_core::{EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage};
+use formwork_core::{
+    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
+};
 
 use super::fill::{self, Context};
 use super::learn::learn_styles;
@@ -21,6 +24,7 @@ use crate::package::{Package, max_attr_value};
 use crate::typography::{Typographer, set_hyphenation};
 use crate::write::plain_text;
 use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
+use toc_break::TocGap;
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -68,36 +72,29 @@ pub(crate) fn markdown_to_docx(
         typeset_fields(typographer, profile, &fm, &mut resolved.value);
     }
 
-    let mut docx = Package::open(&package.template)?;
-    warnings.extend(ensure_styles_part(&mut docx, profile)?);
-    let main = docx.main_document()?;
-    let template = text_part(&docx, &main)?;
-    let h1 = start_heading_ids(&docx, profile)?;
-    let located = locate_body(&template, profile.body.start, &h1)?;
-    warnings.extend(located.warnings);
-    let range = located.value;
-    if options.styles_from_samples != Some(false) {
-        // Conversion stays silent: `inspect` reports what learning changes (TPL-16).
-        learn_styles(&mut docx, &template, &range)?;
-    }
-    // The template numbers its headings when they form a chain (HDG-04, HDG-08).
-    let chain = headings::chain(&docx, profile)?;
-    if options.strip_heading_numbers.unwrap_or(chain.is_some()) {
+    let mut levels = Vec::new();
+    visit_blocks(&blocks, &mut |block| {
+        if let Block::Heading { level, .. } = block {
+            levels.push(*level);
+        }
+    });
+    let prepared = prepare(&package.template, profile, levels)?;
+    warnings.extend(prepared.warnings);
+    let kept = prepared.value.kept();
+    let Prepared {
+        mut docx,
+        main,
+        template,
+        h1,
+        body: range,
+        numbered_headings,
+    } = prepared.value;
+    if options.strip_heading_numbers.unwrap_or(numbered_headings) {
         strip_heading_numbers(&mut blocks);
     }
-    if let Some(chain) = &chain {
-        let mut levels = Vec::new();
-        visit_blocks(&blocks, &mut |block| {
-            if let Block::Heading { level, .. } = block {
-                levels.push(*level);
-            }
-        });
-        warnings.extend(headings::extend(&mut docx, profile, chain, levels)?);
-    }
-    let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {
-        let template_toc = toc_break::follows_toc(&template, range.start)?;
+        let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
     }
 
@@ -185,6 +182,77 @@ pub(crate) fn markdown_to_docx(
     crate::reuse::add_block_hashes(&mut docx, profile, base_dir, typographer.as_ref())?;
     Ok(Output {
         value: docx.save()?,
+        warnings,
+    })
+}
+
+/// The profile template as every step of a conversion sees it: with a styles part
+/// (TPL-15), the styles learned from its samples (TPL-16) and the headings deeper than its
+/// numbered chain (HDG-08). The conversion and the layout report share it, so the report
+/// sees the styles the output gets.
+pub(crate) struct Prepared {
+    /// The template package, its styles prepared.
+    pub docx: Package,
+    /// Name of the main document part.
+    pub main: String,
+    /// The main document XML of the template.
+    pub template: String,
+    /// Ids of the `Heading 1` styles `body.start: first-heading` looks for.
+    pub h1: Vec<String>,
+    /// Byte range of the template body that the generated body replaces.
+    pub body: Range<usize>,
+    /// Whether `heading 1` starts a numbered heading chain, so the template numbers its
+    /// headings (HDG-04, HDG-08).
+    pub numbered_headings: bool,
+}
+
+impl Prepared {
+    /// The main document without the body it replaces: what the output keeps of it.
+    pub fn kept(&self) -> String {
+        format!(
+            "{}{}",
+            &self.template[..self.body.start],
+            &self.template[self.body.end..]
+        )
+    }
+}
+
+/// Prepares `template` for a conversion with `profile`, as [`Prepared`] says. `levels`
+/// are the heading levels the document uses: those deeper than the numbered chain take
+/// its look (HDG-08). The warnings are those of TPL-15, BRK-03, TPL-09 and HDG-08.
+pub(crate) fn prepare(
+    template: &[u8],
+    profile: &Profile,
+    levels: impl IntoIterator<Item = u8>,
+) -> Result<Output<Prepared>, Error> {
+    let mut docx = Package::open(template)?;
+    let mut warnings: Vec<Warning> = ensure_styles_part(&mut docx, profile)?
+        .into_iter()
+        .collect();
+    let main = docx.main_document()?;
+    let template = text_part(&docx, &main)?;
+    let h1 = start_heading_ids(&docx, profile)?;
+    let located = locate_body(&template, profile.body.start, &h1)?;
+    warnings.extend(located.warnings);
+    let body = located.value;
+    if profile.options.styles_from_samples != Some(false) {
+        // Conversion stays silent: `inspect` reports what learning changes (TPL-16).
+        learn_styles(&mut docx, &template, &body)?;
+    }
+    // The template numbers its headings when they form a chain (HDG-04, HDG-08).
+    let chain = headings::chain(&docx, profile)?;
+    if let Some(chain) = &chain {
+        warnings.extend(headings::extend(&mut docx, profile, chain, levels)?);
+    }
+    Ok(Output {
+        value: Prepared {
+            docx,
+            main,
+            template,
+            h1,
+            body,
+            numbered_headings: chain.is_some(),
+        },
         warnings,
     })
 }

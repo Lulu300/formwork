@@ -33,6 +33,7 @@ pub use formwork_core::family::Mapping;
 pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
 pub use formwork_core::front_matter::format_date;
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
+pub use formwork_core::layout::{LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState};
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 pub use formwork_core::slug::slug;
@@ -57,7 +58,7 @@ pub use summary::{
 };
 pub use templates::{
     ProfilePlace, ReplacedField, TemplateReport, places_used_by, profile_places,
-    profile_suggestions, replace_template, suggested_fields, template_places,
+    profile_suggestions, replace_template, suggested_fields, template_layout, template_places,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{add_variant, remove_variant, set_default_lang};
