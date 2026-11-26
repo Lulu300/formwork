@@ -1,6 +1,7 @@
 <!-- The template preview column of the editor: the language pills, the page shown, the
      page thumbnails and "Open in Word". A language whose preview is being made has a dot.
-     A preview, once made, is saved at once in the profile. -->
+     A preview, once made, is saved at once in the profile; pages made before a change in
+     the profile say so and offer an update. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -11,6 +12,7 @@
   import LangPills from "$lib/ui/LangPills.svelte";
   import PreviewPage from "$lib/ui/PreviewPage.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
+  import { previewState } from "./preview-state";
   import type { ProfileEditor } from "./profile-editor.svelte";
 
   interface Props {
@@ -26,6 +28,7 @@
   const lang = $derived(editor.lang);
   const preview = $derived(id === null ? null : previewOf(id, lang));
   const render = $derived(id === null ? undefined : renderOf(id, lang));
+  const shown = $derived(previewState(preview, render));
   const marked = $derived(
     id === null ? [] : editor.languages.filter((code) => renderOf(id, code)?.status === "running"),
   );
@@ -61,13 +64,19 @@
     </div>
   {/if}
 
-  {#if render?.status === "running"}
+  {#if shown === "running"}
     <div class="state">
       <Spinner label={t("preview.making")} size="large" />
       <strong>{t("preview.making")}</strong>
       <p>{t("preview.makingHint")}</p>
     </div>
   {:else if preview?.files.length}
+    {#if shown === "stale"}
+      <div class="stale" role="status">
+        <p><strong>{t("preview.stale")}</strong> {t("preview.staleHint")}</p>
+        <Button size="small" onclick={() => id !== null && renderInBackground(id, lang)}>{t("preview.update")}</Button>
+      </div>
+    {/if}
     <div class="page">
       <PreviewPage src={imageUrl(preview.files[page])} alt={t("preview.pageAlt", { name: editor.family.name, page: page + 1 })} />
     </div>
@@ -98,7 +107,7 @@
   {:else}
     <div class="state empty">
       <Icon name="file" size={26} />
-      {#if render?.status === "failed"}
+      {#if shown === "failed"}
         <strong>{t("preview.failedShort")}</strong>
         <Button size="small" onclick={() => id !== null && renderInBackground(id, lang)}>{t("preview.retry")}</Button>
         <p>{t("editor.savedAtOnce")}</p>
@@ -190,6 +199,37 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  /* Pages made before a change in the profile: a note and the update, above them. */
+  .stale {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius);
+    background: var(--warn-soft);
+    font-size: 12px;
+  }
+
+  .stale p {
+    margin: 0;
+    color: var(--head);
+  }
+
+  .stale strong {
+    font-weight: 600;
+  }
+
+  /* The narrow column: the button wraps instead of widening the column. */
+  .stale :global(button) {
+    max-width: 100%;
+    height: auto;
+    min-height: 28px;
+    padding-block: 5px;
+    line-height: 1.25;
+    white-space: normal;
   }
 
   .state {

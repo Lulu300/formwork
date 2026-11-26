@@ -49,12 +49,7 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
             property(headings[index].as_deref(), "w:pageBreakBefore")
         }),
         // A heading style the template lacks gets Formwork's own, which is no hint.
-        keep_with_next: combine(
-            headings
-                .iter()
-                .flatten()
-                .map(|id| property(Some(id), "w:keepNext")),
-        ),
+        keep_with_next: combine(headings.iter().flatten().map(|id| keep_rule(&styles, id))),
         widow_control: property(body_style.as_deref(), "w:widowControl"),
         toc_levels,
         page_break_after_toc: page_break_after_toc(&prepared)?,
@@ -80,6 +75,26 @@ fn style_rule(styles: &Styles, id: Option<&str>, name: &str) -> RuleReport {
             },
             PropertySource::DocDefaults => RuleSource::DocDefaults,
         }],
+    }
+}
+
+/// Whether the heading style `id` keeps with the next paragraph as the rule writes it
+/// (LAY-05): on only when `w:keepNext` and `w:keepLines` both resolve to on, off when
+/// `w:keepNext` is off, and mixed when it keeps with next but lets its lines split.
+fn keep_rule(styles: &Styles, id: &str) -> RuleReport {
+    let next = style_rule(styles, Some(id), "w:keepNext");
+    if next.state != TemplateState::On {
+        return next;
+    }
+    let lines = style_rule(styles, Some(id), "w:keepLines");
+    let state = if lines.state == TemplateState::On {
+        TemplateState::On
+    } else {
+        TemplateState::Mixed
+    };
+    RuleReport {
+        state,
+        sources: combine([next, lines]).sources,
     }
 }
 

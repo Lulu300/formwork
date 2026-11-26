@@ -132,9 +132,9 @@ fn heading_rules_come_from_the_style_that_sets_them_along_based_on() {
             "Heading1",
             "heading 1",
             Some("Normal"),
-            "<w:keepNext/><w:pageBreakBefore/>",
+            "<w:keepNext/><w:keepLines/><w:pageBreakBefore/>",
         ),
-        // Inherits both from heading 1.
+        // Inherits all from heading 1.
         style("Heading2", "heading 2", Some("Heading1"), ""),
         // Turns the break off again.
         style(
@@ -161,6 +161,29 @@ fn heading_rules_come_from_the_style_that_sets_them_along_based_on() {
     assert_eq!(
         report(&p("Text"), &styles("", "", &mixed)).keep_with_next,
         rule(TemplateState::Mixed, vec![named("heading 1")])
+    );
+
+    // The rule keeps the lines together too: keep with next alone is only part of it, and
+    // keep with next turned off is off whatever the lines do.
+    let lines_split = vec![style(
+        "Heading1",
+        "heading 1",
+        Some("Normal"),
+        r#"<w:keepNext/><w:keepLines w:val="0"/>"#,
+    )];
+    assert_eq!(
+        report(&p("Text"), &styles("", "", &lines_split)).keep_with_next,
+        rule(TemplateState::Mixed, vec![named("heading 1")])
+    );
+    let next_off = vec![style(
+        "Heading1",
+        "heading 1",
+        Some("Normal"),
+        r#"<w:keepNext w:val="0"/><w:keepLines/>"#,
+    )];
+    assert_eq!(
+        report(&p("Text"), &styles("", "", &next_off)).keep_with_next,
+        rule(TemplateState::Off, vec![named("heading 1")])
     );
 }
 
@@ -323,7 +346,7 @@ fn the_report_sees_the_styles_learned_from_the_samples() {
 fn hdg_08_deeper_headings_take_the_rules_of_the_last_numbered_one() {
     let numbered = |ilvl: u8, extra: &str| {
         format!(
-            r#"<w:keepNext/>{extra}<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="1"/></w:numPr>"#
+            r#"<w:keepNext/><w:keepLines/>{extra}<w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="1"/></w:numPr>"#
         )
     };
     let headings = vec![

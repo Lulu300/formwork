@@ -57,17 +57,92 @@ export interface Typography {
   hyphenation?: boolean;
 }
 
-/** The tool options of a variant; the window edits `clean_file_names` and keeps the others. */
+/**
+ * The tool options of a variant; the window edits `clean_file_names` and
+ * `page_break_after_toc`, and keeps the others.
+ */
 export interface VariantOptions {
   /** Names built from the output name pattern lose accents, spaces and symbols (D16); on when absent. */
   clean_file_names?: boolean;
+  /** The body starts on a new page after the TOC (TPL-18); on when absent. */
+  page_break_after_toc?: boolean;
   [option: string]: unknown;
+}
+
+/** How wide a table Formwork writes is: fit to its content, or the text width. */
+export type TableWidth = "content" | "page";
+
+/**
+ * The layout record of a variant (`formwork_core::layout::Layout`). A rule left out leaves
+ * the template as it is, except the table width, which then fits the content.
+ */
+export interface Layout {
+  /** `false` skips every rule, the table width included; absent means on. */
+  enabled?: boolean;
+  tables?: {
+    width?: TableWidth;
+    /** `false`: a row never splits across two pages. */
+    split_rows?: boolean;
+  };
+  headings?: {
+    /** The heading levels (1–6) that start a new page, in order; `[]` removes every break. */
+    page_break_before?: number[];
+    keep_with_next?: boolean;
+  };
+  widow_control?: boolean;
+  /** The heading levels the TOC lists, from 1 to this one (1–9). */
+  toc_levels?: number;
+}
+
+/** What a template does for one layout rule (`formwork_core::layout::TemplateState`). */
+export type TemplateState = "unset" | "on" | "off" | "mixed";
+
+/** Where a template sets a layout rule (`formwork_core::layout::RuleSource`). */
+export type RuleSource =
+  /** `name` as the template stores it, e.g. `heading 1`. */
+  | { kind: "style"; name: string }
+  | { kind: "doc_defaults" }
+  /** The template's sample tables, which never reach the tables Formwork writes. */
+  | { kind: "sample_table" }
+  | { kind: "toc_field" }
+  | { kind: "page_break" };
+
+/** What a template does for one layout rule, and where (`formwork_core::layout::RuleReport`). */
+export interface RuleReport {
+  state: TemplateState;
+  /** Empty when the rule is unset. */
+  sources: RuleSource[];
+}
+
+/** A template paragraph outside the body in a heading style (`formwork_core::layout::OutsideBody`). */
+export interface OutsideBody {
+  level: number;
+  /** The paragraph's style as the template stores its name, e.g. `heading 1`. */
+  style: string;
+  text: string;
+}
+
+/** What a variant's template already does for each layout rule (`formwork_core::layout::LayoutReport`). */
+export interface LayoutReport {
+  /** `on` when the sample tables fit their content: a hint only. */
+  table_width: RuleReport;
+  /** `off` when the rows of the sample tables never split: a hint only. */
+  split_rows: RuleReport;
+  /** One per heading level, level 1 first. */
+  page_break_before: RuleReport[];
+  keep_with_next: RuleReport;
+  widow_control: RuleReport;
+  /** How many levels the template's TOC lists; `null` without a TOC. */
+  toc_levels: number | null;
+  page_break_after_toc: RuleReport;
+  /** The paragraphs outside the body that a heading rule reaches too, e.g. a cover title. */
+  outside_body: OutsideBody[];
 }
 
 /**
  * One language variant of a profile (`formwork_core::family::Variant`). The window edits
- * the fields, the options and the typography; the template path, body start, version
- * table and styles travel back unchanged.
+ * the fields, the options, the typography and the layout; the template path, body start,
+ * version table and styles travel back unchanged.
  */
 export interface Variant {
   /** Path of the template inside the package, e.g. `templates/fr.docx`. */
@@ -79,6 +154,7 @@ export interface Variant {
   styles?: unknown;
   options: VariantOptions;
   typography?: Typography;
+  layout?: Layout;
 }
 
 /** A profile: a family of language variants (`formwork_core::family::ProfileFamily`, D5). */
@@ -165,6 +241,12 @@ export interface Preview {
   /** When the images were made, local time. */
   date: string;
   files: string[];
+  /**
+   * The images were rendered before a change counted in the profile hash (template,
+   * styles, typography, layout…), so they may not show the profile any more. Only
+   * `profilePreviews` tells; a render just made is never stale.
+   */
+  stale?: boolean;
 }
 
 /** A profile of a bundle file (`formwork_ops::BundleEntry`, D13). */
@@ -402,6 +484,10 @@ export const templatePlaces = (file: string, fields: Record<string, ProfileField
 export const profilePlaces = (id: string, lang: string, fields: Record<string, ProfileField>) =>
   invoke<ProfilePlace[]>("profile_places", { id, lang, fields });
 
+/** What the template of an installed variant already does for each layout rule. */
+export const templateLayout = (id: string, lang: string) =>
+  invoke<LayoutReport>("template_layout", { id, lang });
+
 /** The fields each variant's template suggests that no field uses yet: by language, then by key. */
 export const profileSuggestions = (id: string) =>
   invoke<Record<string, Record<string, ProfileField>>>("profile_suggestions", { id });
@@ -454,7 +540,7 @@ export const readBundle = (file: string) => invoke<BundleEntry[]>("read_bundle",
 export const importProfiles = (file: string, choices: Record<string, ImportChoice>) =>
   invoke<Output<ImportedProfile[]>>("import_profiles", { file, choices });
 
-/** The preview images of a variant; `null` when it has none. */
+/** The preview images of a variant, and whether they are stale; `null` when it has none. */
 export const profilePreviews = (id: string, lang: string) =>
   invoke<Output<Preview | null>>("profile_previews", { id, lang });
 

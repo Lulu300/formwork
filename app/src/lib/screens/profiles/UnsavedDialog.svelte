@@ -2,13 +2,14 @@
 <script lang="ts">
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import type { Change, FieldPart } from "$lib/profiles";
+  import type { FieldPart } from "$lib/profiles";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import type { EditorChange } from "./layout";
 
   interface Props {
     name: string;
-    changes: Change[];
+    changes: EditorChange[];
     /** A new profile: nothing is saved yet. */
     isNew: boolean;
     onanswer: (answer: "save" | "discard" | "stay") => void;
@@ -29,7 +30,7 @@
   };
 
   /** One change as a line of the list, before its punctuation. */
-  function line(change: Change): string {
+  function line(change: EditorChange): string {
     switch (change.kind) {
       case "field": {
         const parts = change.parts.map((part) => t(PARTS[part])).join(", ");
@@ -44,7 +45,8 @@
         return t(key, { name: change.name, where });
       }
       case "typography":
-        return t("changes.typography", { lang: change.lang.toUpperCase() });
+      case "layout":
+        return t(`changes.${change.kind}`, { lang: change.lang.toUpperCase() });
       default:
         return t(`changes.${change.kind}`);
     }

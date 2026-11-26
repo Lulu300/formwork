@@ -1,5 +1,6 @@
-<!-- The language variant the Fields and Typography tabs edit, and "+" to add a language by
-     copying the variant shown: its template, fields and typography (D5), saved at once. -->
+<!-- The language variant the Fields, Typography and Layout tabs edit, and "+" to add a
+     language by copying the variant shown: its template, fields, typography and layout
+     (D5), saved at once. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
   import { LANGUAGES, languageName } from "$lib/profiles";
