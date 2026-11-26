@@ -188,10 +188,12 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
 }
 
 /// MTH-03: a document converted by the built-in profile (synthetic content), whose
-/// placeholders were replaced by hand with Word-style OMML: inline equations in a heading
-/// (bold, as Word saves it), a paragraph, a list item, a table cell, a quote and a footnote,
-/// a display paragraph of two equations, and the flattened copy Word puts in the TOC entry
-/// of the heading. Every equation comes back as text, with one warning.
+/// placeholders were replaced by hand with OMML as Word writes it: brackets, an integral
+/// and a square root with their characters left out (`m:d`, `m:nary`, `m:rad`), fractions
+/// (`m:f`) and a bold heading equation. Equations sit in a heading, a paragraph, a list
+/// item, a table cell, a quote, a footnote and a display paragraph of three, and the TOC
+/// entry of the heading holds Word's flattened copy. Every equation comes back as
+/// readable text, with one warning.
 #[test]
 fn mth_03_word_equations_come_back_as_text_with_one_warning() {
     let package = ProfileStore::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("no-profiles"))
@@ -209,15 +211,17 @@ fn mth_03_word_equations_come_back_as_text_with_one_warning() {
     let body = &markdown[markdown.find("# Energy").expect("body")..];
     assert_eq!(
         body,
-        "# Energy `E=mc2`\n\nThe roots are `x=-b±√Δ2a` here.\n\n\
-         - First item `n+1`\n- Second item\n\n```math\na2+b2=c2\neiπ+1=0\n```\n\n\
-         | Quantity | Formula |\n| --- | --- |\n| Speed | `v=dt` |\n\n\
+        "# Energy `E=mc2`\n\nThe roots are `x=-b±√Δ/2a` here.\n\n\
+         - First item `f(x)+1`\n- Second item\n\n```math\na2+b2=c2\n∫01f(t)dt\n∑i=1ni\n```\n\n\
+         | Quantity | Formula |\n| --- | --- |\n| Speed | `v=d/t` |\n\n\
          > The area is `πr2`.\n\nA noted line.[^1]\n\n[^1]: Holds when `x≥0`.\n"
     );
     let messages: Vec<_> = back.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,
-        ["Word equations kept as text: 8, the first one `E=mc2`; Formwork 4.0 reads them as LaTeX"]
+        [
+            "Word equations kept as text: 9, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX"
+        ]
     );
 }
 

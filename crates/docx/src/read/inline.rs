@@ -5,9 +5,10 @@ use formwork_core::Warning;
 use formwork_core::message;
 use formwork_core::warning::Location;
 
+use super::math::equation_lines;
 use super::styles::Role;
 use super::xml::Node;
-use super::{Item, ListRef, Para, Reader, Scope, plain_text};
+use super::{Item, ListRef, Para, Reader, Scope};
 use crate::model::{Block, Inline, ListKind, push_inline};
 use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
 
@@ -522,16 +523,7 @@ impl Reader<'_> {
     /// inline code, or a display equation with a line per equation it holds (MTH-03).
     fn equation(&mut self, node: &Node, out: &mut Vec<Atom>) {
         let display = node.name == "m:oMathPara";
-        let equations = if display {
-            node.descendants("m:oMath", &[])
-        } else {
-            vec![node]
-        };
-        let lines: Vec<String> = equations
-            .into_iter()
-            .map(|equation| plain_text(equation).trim().to_owned())
-            .filter(|line| !line.is_empty())
-            .collect();
+        let lines = equation_lines(node);
         let Some(first) = lines.first() else {
             return;
         };

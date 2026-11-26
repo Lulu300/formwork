@@ -1698,7 +1698,9 @@ fn mth_03_inline_equations_read_as_code_with_one_warning() {
     assert_eq!(ids(&body), ["MTH-03"]);
     assert_eq!(
         mth_03_messages(&body),
-        ["Word equations kept as text: 2, the first one `E=mc2`; Formwork 4.0 reads them as LaTeX"]
+        [
+            "Word equations kept as text: 2, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX"
+        ]
     );
 }
 
@@ -1758,6 +1760,88 @@ fn mth_03_toc_copies_of_equations_are_skipped() {
     assert_eq!(out.value.len(), 2);
     assert_eq!(ids(&body), ["MTH-03"]);
     assert!(mth_03_messages(&body)[0].contains(": 1,"));
+}
+
+/// Word keeps brackets, operators and radical signs out of the runs' text, and leaves
+/// out the default ones: they are written back.
+#[test]
+fn mth_03_word_structures_keep_their_glyphs() {
+    // Each helper takes the inner XML of its parts.
+    let t = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
+    let val = |name: &str, value: &str| format!(r#"<m:{name} m:val="{value}"/>"#);
+    let brackets = |props: &str, parts: &[String]| {
+        let parts: String = parts.iter().map(|p| format!("<m:e>{p}</m:e>")).collect();
+        format!("<m:d><m:dPr>{props}<m:ctrlPr/></m:dPr>{parts}</m:d>")
+    };
+    let nary = |props: &str, sub: &str, sup: &str, body: &str| {
+        format!(
+            "<m:nary><m:naryPr>{props}</m:naryPr><m:sub>{sub}</m:sub><m:sup>{sup}</m:sup><m:e>{body}</m:e></m:nary>"
+        )
+    };
+    let root = |degree: &str, body: &str| {
+        format!("<m:rad><m:radPr/><m:deg>{degree}</m:deg><m:e>{body}</m:e></m:rad>")
+    };
+    let fraction = |props: &str, num: &str, den: &str| {
+        format!("<m:f><m:fPr>{props}</m:fPr><m:num>{num}</m:num><m:den>{den}</m:den></m:f>")
+    };
+    let equations = [
+        // f(x)=sin(x)+g(a,b): Word's default brackets, a separator of its own.
+        [
+            t("f"),
+            brackets("", &[t("x")]),
+            t("=sin"),
+            brackets("", &[t("x")]),
+            t("+g"),
+            brackets(&val("sepChr", ","), &[t("a"), t("b")]),
+        ]
+        .concat(),
+        // ∫_0^1 f(t)dt + ∑_(i=1)^n i: the default operator left out.
+        [
+            nary("", &t("0"), &t("1"), &(t("f") + &brackets("", &[t("t")]))),
+            t("dt+"),
+            nary(&val("chr", "∑"), &t("i=1"), &t("n"), &t("i")),
+        ]
+        .concat(),
+        // x=(-b±√Δ)/2a, then a cube root.
+        [
+            t("x="),
+            fraction("", &(t("-b±") + &root("", &t("Δ"))), &t("2a")),
+            root(&t("3"), &t("8")),
+        ]
+        .concat(),
+        // |y|+⌊w with no closing character, then a binomial stack in brackets.
+        [
+            brackets(&(val("begChr", "|") + &val("endChr", "|")), &[t("y")]),
+            t("+"),
+            brackets(&(val("begChr", "⌊") + &val("endChr", "")), &[t("w")]),
+            brackets("", &[fraction(&val("type", "noBar"), &t("n"), &t("k"))]),
+        ]
+        .concat(),
+        // A lone operator, without a single text run.
+        nary(&val("chr", "∑"), "", "", ""),
+    ];
+    let body: String = equations
+        .iter()
+        .map(|equation| p(&format!("<m:oMath>{equation}</m:oMath>")))
+        .collect();
+    assert_eq!(
+        md(&body),
+        "`f(x)=sin(x)+g(a,b)`\n\n`∫01f(t)dt+∑i=1ni`\n\n`x=-b±√Δ/2a3√8`\n\n`|y|+⌊w(n k)`\n\n`∑`\n"
+    );
+    assert!(mth_03_messages(&body)[0].contains(": 5,"));
+}
+
+/// A heading with a display of two equations: its slug joins them as its text does.
+#[test]
+fn mth_03_a_heading_slug_joins_its_equations_as_its_text() {
+    let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_Toc2"/><w:bookmarkEnd w:id="0"/>"#;
+    let link = r#"<w:hyperlink w:anchor="_Toc2"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
+    let body = [
+        ps("Titre1", &format!("{bookmark}{}", display(&["t=1", "u=2"]))),
+        p(link),
+    ]
+    .concat();
+    assert_eq!(md(&body), "# `t=1 u=2`\n\n[see](#t1-u2)\n");
 }
 
 /// A heading's equation is part of its slug, so links to it still lead there (LNK-01),

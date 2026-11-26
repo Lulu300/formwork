@@ -19,6 +19,7 @@ use crate::write::{ALERT_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOO
 
 mod images;
 mod inline;
+mod math;
 mod review;
 mod styles;
 mod table;
@@ -806,6 +807,8 @@ pub(super) fn plain_text(node: &Node) -> String {
     for child in node.elements() {
         match child.name.as_str() {
             "w:t" | "m:t" => text.push_str(&child.text()),
+            // As the equations read, so that a heading's slug matches its text (LNK-01).
+            "m:oMath" | "m:oMathPara" => text.push_str(&math::equation_lines(child).join(" ")),
             "w:tab" => text.push(' '),
             "w:del" | "w:moveFrom" | "w:pPr" | "w:rPr" => {}
             _ => text.push_str(&plain_text(child)),

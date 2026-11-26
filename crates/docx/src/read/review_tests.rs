@@ -205,6 +205,26 @@ extracted: 2026-10-29T14:03:00
     );
 }
 
+/// Word tracks a change inside an equation around its math run, whose deleted text
+/// stays in `m:t` (MTH-03): both sides of the change are listed.
+#[test]
+fn wrd_01_changes_inside_an_equation_are_listed() {
+    let body = r#"<w:p><m:oMath><m:r><m:t>t=</m:t></m:r><m:r><w:del w:id="1" w:author="Jean" w:date="2026-10-21T08:00:00Z"><w:rPr/><m:t>1</m:t></w:del></m:r><m:r><w:ins w:id="2" w:author="Jean" w:date="2026-10-21T08:00:00Z"><w:rPr/><m:t>5</m:t></w:ins></m:r></m:oMath></w:p>"#;
+    assert_eq!(
+        render(&package(body, &[])),
+        r#"---
+source: report.docx
+extracted: 2026-10-29T14:03:00
+---
+## Tracked changes (accepted)
+| # | Type | Author | Date | Text |
+|---|---|---|---|---|
+| 1 | delete | Jean | 2026-10-21 | "1" |
+| 2 | insert | Jean | 2026-10-21 | "5" |
+"#
+    );
+}
+
 #[test]
 fn wrd_01_changes_in_a_header_follow_the_comments() {
     let header = format!(

@@ -333,7 +333,7 @@ impl Walker {
                     self.anchors.insert(id.to_owned(), text);
                 }
             }
-            "w:t" if self.deleted == 0 => self.add_text(&node.text()),
+            "w:t" | "m:t" if self.deleted == 0 => self.add_text(&node.text()),
             "w:tab" | "w:br" => self.add_text(" "),
             "w:moveFromRangeStart" | "w:moveToRangeStart" => {
                 let name = node.attr("w:name").unwrap_or_default().to_owned();
@@ -455,12 +455,13 @@ fn side_of(name: &str) -> &'static str {
     }
 }
 
-/// The text of deleted content: `w:delText`, and the text of moved-away runs.
+/// The text of deleted content: `w:delText`, and the text of moved-away runs and of
+/// equation runs, whose deletions keep `m:t` (MTH-03).
 fn deleted_text(node: &Node) -> String {
     let mut text = String::new();
     for child in node.elements() {
         match child.name.as_str() {
-            "w:delText" | "w:t" => text.push_str(&child.text()),
+            "w:delText" | "w:t" | "m:t" => text.push_str(&child.text()),
             "w:tab" => text.push(' '),
             "w:pPr" | "w:rPr" => {}
             _ => text.push_str(&deleted_text(child)),
