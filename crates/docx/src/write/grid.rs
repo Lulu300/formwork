@@ -64,18 +64,18 @@ impl CellText {
 ///
 /// Each column has four widths, from the least it can take to what it wants, at
 /// [`CHAR_WIDTH`] per character plus [`CELL_PADDING`], a picture at its own width:
-/// 0. its longest body word;
-/// 1. and its longest header word;
-/// 2. and its whole header lines;
-/// 3. its longest line.
+/// 1. its longest body word;
+/// 2. and its longest header word;
+/// 3. and its whole header lines;
+/// 4. its longest line.
 ///
-/// The table takes the widest level that fits, and shares the room left towards the next
-/// one: the columns under a common width get all they want, the widest ones share the
-/// rest. When every column wants no more than its level 3, the table is narrower than
-/// `available`. When even the body words do not fit, the narrow columns keep what they
-/// want and the over-wide ones (a URL, a long word) share what is left; only when every
-/// column would break a word do all shrink in proportion. A cell spanning several columns
-/// spreads what they lack evenly over them.
+/// The table takes the widest of them that fits, and shares the room left towards the
+/// next one: the columns under a common width get all they want, the widest ones share
+/// the rest. When every column gets its longest line, the table is narrower than
+/// `available`. When even the body words do not fit (a URL, a long word, many columns),
+/// each column first gets its words, body and header, up to an equal share of
+/// `available`, the width Formwork 3.0 gave it, and the over-wide ones share the rest. A cell spanning several
+/// columns spreads what they lack evenly over them.
 pub(super) fn estimate(cells: &[CellText], columns: usize, available: u32) -> Vec<u32> {
     // Single cells first, so that a span only adds what its columns lack.
     let mut ordered: Vec<&CellText> = cells.iter().filter(|c| c.column < columns).collect();
@@ -99,19 +99,12 @@ pub(super) fn estimate(cells: &[CellText], columns: usize, available: u32) -> Ve
             None => levels[level].clone(),
         };
     }
-    let widths = share(&vec![0; columns], &levels[3], available);
-    if widths
-        .iter()
-        .zip(&levels[0])
-        .all(|(width, word)| width < word)
-    {
-        let words = total(&levels[0]);
-        return levels[0]
-            .iter()
-            .map(|w| u32::try_from(u64::from(*w) * u64::from(available) / words).unwrap_or(0))
-            .collect();
-    }
-    widths
+    // Even the body words overflow. An equal share always fits: up to it, each column
+    // keeps its words, as in 3.0.
+    let words = &levels[1];
+    let equal = available / u32::try_from(columns.max(1)).unwrap_or(u32::MAX);
+    let least: Vec<u32> = words.iter().map(|w| (*w).min(equal)).collect();
+    share(&least, words, available)
 }
 
 /// Widths between `floor` and `target` that add up to `available` (`floor` fits): every
@@ -402,12 +395,69 @@ mod tests {
         );
     }
 
+    /// Asserts that no column of the grid of `cells` is narrower than its longest body word
+    /// or an equal share of `WIDTH`, whichever is less: what Formwork 3.0 gave it.
+    fn assert_never_below_equal_share(cells: &[CellText], columns: usize) {
+        let widths = estimate(cells, columns, WIDTH);
+        assert!(total(&widths) <= u64::from(WIDTH), "{widths:?}");
+        let even = WIDTH / u32::try_from(columns).unwrap();
+        for (column, (width, word)) in widths.iter().zip(body_words(cells, columns)).enumerate() {
+            assert!(*width >= word.min(even), "column {column}: {widths:?}");
+        }
+    }
+
     #[test]
-    fn lay_04_only_long_words_everywhere_shrink_in_proportion() {
-        let cells = [cell(0, 1, 50, 50), cell(1, 1, 150, 150)];
-        let widths = estimate(&cells, 2, WIDTH);
-        assert!(total(&widths) <= u64::from(WIDTH));
-        assert!(widths[1] > 2 * widths[0], "{widths:?}");
+    fn lay_04_overflowing_words_never_starve_a_column() {
+        let url = |name: &str| format!("https://example.com/{name}/{}", "long/path/".repeat(10));
+        let prose = "The configuration of the administration interface requires documentation";
+        let (source, mirror) = (url("source"), url("mirror"));
+        let links = cells(
+            &["Source", "Mirror", "Summary", "Notes", "Remarks"],
+            &[&[&source, &mirror, prose, prose, prose]],
+        );
+        assert_never_below_equal_share(&links, 5);
+        // Every column gets the 3.0 width: the prose words fit in it.
+        let widths = estimate(&links, 5, WIDTH);
+        assert!(
+            widths.iter().all(|w| w.abs_diff(WIDTH / 5) <= 5),
+            "{widths:?}"
+        );
+
+        let header = [
+            "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India",
+            "Juliett",
+        ];
+        let body = [
+            "apple",
+            "banana",
+            "cherry",
+            "damson",
+            "elderberry",
+            "fig",
+            "grape",
+            "honeydew",
+            "imbe",
+            "jujube",
+        ];
+        let narrow = cells(&header, &[&body, &["border"; 10]]);
+        assert_never_below_equal_share(&narrow, 10);
+
+        // Long words everywhere: they all share the width.
+        let long = [cell(0, 1, 50, 50), cell(1, 1, 150, 150)];
+        assert_never_below_equal_share(&long, 2);
+    }
+
+    #[test]
+    fn lay_04_an_over_wide_picture_takes_the_room_the_words_leave() {
+        let picture = CellText {
+            picture: 9071,
+            ..cell(1, 1, 0, 0)
+        };
+        let cells = [cell(0, 1, 4, 4), picture, cell(2, 1, 7, 30)];
+        assert_eq!(
+            estimate(&cells, 3, WIDTH),
+            [twips(4), WIDTH - twips(4) - twips(7), twips(7)]
+        );
     }
 
     #[test]
