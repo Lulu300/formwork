@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use formwork_core::profile::{BodyStart, FirstH1};
+use formwork_core::profile::{BodyStart, FirstH1, StyleRole};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{build, document, part, profile, style_xml, styles};
@@ -241,6 +241,27 @@ fn lay_widow_control_goes_into_the_document_defaults() {
     assert!(style_xml(&styles, "Normal").contains(r#"<w:widowControl w:val="0"/>"#));
     assert!(styles.contains(r#"<w:pPrDefault><w:pPr><w:widowControl w:val="0"/>"#));
     assert_eq!(read_back(&package), read_back(&package_without_rules()));
+}
+
+#[test]
+fn lay_widow_control_reaches_a_body_style_the_template_lacks() {
+    let normal_off = |styles: String| {
+        styles.replace(
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:name w:val="Normal"/><w:pPr><w:widowControl w:val="0"/></w:pPr></w:style>"#,
+        )
+    };
+    let mut package = package(normal_off, serde_json::json!({ "widow_control": true }));
+    package
+        .profile
+        .styles
+        .insert(StyleRole::Body, "Body Text".into());
+    let styles = output_styles(&package);
+    // `Body Text` is added based on `Normal`, which now turns widow control on.
+    assert!(style_xml(&styles, "BodyText").contains(r#"<w:basedOn w:val="Normal"/>"#));
+    assert!(style_xml(&styles, "Normal").contains("<w:pPr><w:widowControl/></w:pPr>"));
+    assert!(styles.contains("<w:pPrDefault><w:pPr><w:widowControl/></w:pPr></w:pPrDefault>"));
+    assert_eq!(styles.matches(r#"w:widowControl w:val="0""#).count(), 0);
 }
 
 #[test]

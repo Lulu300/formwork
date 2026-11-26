@@ -8,7 +8,7 @@ pub(crate) mod slug;
 mod styles;
 
 pub use self::styles::default_styles;
-pub(crate) use self::styles::{StyleKey, added_style_base, ensure_styles_part, style_id};
+pub(crate) use self::styles::{StyleKey, body_style_or_base, ensure_styles_part, style_id};
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;

@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use formwork_core::layout::{HEADING_LEVELS, Toggle};
-use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning};
 
 use super::headings::heading_name;
@@ -15,7 +14,7 @@ use super::xml::{Edit, Element, parse, splice};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
 use crate::read::{Styles, on_off};
-use crate::write::{HEADINGS, StyleKey, style_id, visit_blocks};
+use crate::write::{HEADINGS, StyleKey, body_style_or_base, style_id, visit_blocks};
 
 const PAGE_BREAK: &str = "w:pageBreakBefore";
 const KEEP_NEXT: &str = "w:keepNext";
@@ -33,7 +32,8 @@ const DEFAULTS_ORDER: &[&str] = &["w:rPrDefault", "w:pPrDefault"];
 ///   first, so a heading style based on another one that changed keeps the value its own
 ///   rule asks for (LAY-03). Keep with next on also keeps the heading's lines together.
 /// - Widow control goes into the document defaults, and into the body style when it sets
-///   the other value, itself or through `w:basedOn`.
+///   the other value, itself or through `w:basedOn`. When the template lacks the body
+///   style, the style it will be added on (`Normal`) gets it instead.
 /// - The heading styles of the levels `blocks` use are added first when the template lacks
 ///   them (TPL-15), so the rules reach them.
 pub(crate) fn apply(
@@ -101,8 +101,8 @@ pub(crate) fn apply(
             defaults = Some(property(WIDOW_CONTROL, on));
             pending.defaults.insert(WIDOW_CONTROL, on);
         }
-        let body = package.find_style_id(profile.style(StyleRole::Body))?;
-        if let Some(body) = body
+        // A body style the template lacks will be added based on this one.
+        if let Some(body) = body_style_or_base(package, profile)?
             && pending.value(Some(&body), WIDOW_CONTROL) != Some(on)
         {
             pending.set(&body, WIDOW_CONTROL, on);

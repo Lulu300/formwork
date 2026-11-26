@@ -74,8 +74,8 @@ impl CellText {
 /// the rest. When every column gets its longest line, the table is narrower than
 /// `available`. When even the body words do not fit (a URL, a long word, many columns),
 /// each column first gets its words, body and header, up to an equal share of
-/// `available`, the width Formwork 3.0 gave it, and the over-wide ones share the rest. A cell spanning several
-/// columns spreads what they lack evenly over them.
+/// `available`, the width Formwork 3.0 gave it, and the over-wide ones share the rest.
+/// A cell spanning several columns spreads what they lack evenly over them.
 pub(super) fn estimate(cells: &[CellText], columns: usize, available: u32) -> Vec<u32> {
     // Single cells first, so that a span only adds what its columns lack.
     let mut ordered: Vec<&CellText> = cells.iter().filter(|c| c.column < columns).collect();

@@ -154,6 +154,18 @@ pub(crate) fn added_style_base(package: &Package) -> Result<Option<String>, Erro
     package.find_style_id("Normal")
 }
 
+/// The style body paragraphs get: the profile's body style, else the style it will be
+/// added on, since a style the template lacks is added based on it (TPL-15).
+pub(crate) fn body_style_or_base(
+    package: &Package,
+    profile: &Profile,
+) -> Result<Option<String>, Error> {
+    match package.find_style_id(profile.style(StyleRole::Body))? {
+        Some(id) => Ok(Some(id)),
+        None => added_style_base(package),
+    }
+}
+
 /// Adds the Formwork definition of `key` under `name` and returns its new id.
 fn add_default(package: &mut Package, key: StyleKey, name: &str) -> Result<String, Error> {
     let styles_part = package

@@ -5,7 +5,6 @@
 use formwork_core::layout::{
     HEADING_LEVELS, LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState,
 };
-use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile};
 
 use super::convert::{Prepared, prepare};
@@ -14,7 +13,7 @@ use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
 use crate::read::{PropertySource, Styles, on_off};
-use crate::write::added_style_base;
+use crate::write::body_style_or_base;
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
@@ -27,14 +26,7 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     for level in 1..=HEADING_LEVELS {
         headings.push(prepared.docx.find_style_id(&heading_name(profile, level))?);
     }
-    // A body style the template lacks is added, based on `Normal`.
-    let body_style = match prepared
-        .docx
-        .find_style_id(profile.style(StyleRole::Body))?
-    {
-        Some(id) => Some(id),
-        None => added_style_base(&prepared.docx)?,
-    };
+    let body_style = body_style_or_base(&prepared.docx, profile)?;
     let property = |id: Option<&str>, name| style_rule(&styles, id, name);
 
     let document = parse(&prepared.template)?;
