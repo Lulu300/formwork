@@ -241,6 +241,12 @@ export interface Preview {
   /** When the images were made, local time. */
   date: string;
   files: string[];
+  /**
+   * The images were rendered before a change counted in the profile hash (template,
+   * styles, typography, layout…), so they may not show the profile any more. Only
+   * `profilePreviews` tells; a render just made is never stale.
+   */
+  stale?: boolean;
 }
 
 /** A profile of a bundle file (`formwork_ops::BundleEntry`, D13). */
@@ -534,7 +540,7 @@ export const readBundle = (file: string) => invoke<BundleEntry[]>("read_bundle",
 export const importProfiles = (file: string, choices: Record<string, ImportChoice>) =>
   invoke<Output<ImportedProfile[]>>("import_profiles", { file, choices });
 
-/** The preview images of a variant; `null` when it has none. */
+/** The preview images of a variant, and whether they are stale; `null` when it has none. */
 export const profilePreviews = (id: string, lang: string) =>
   invoke<Output<Preview | null>>("profile_previews", { id, lang });
 

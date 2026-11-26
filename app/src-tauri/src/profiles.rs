@@ -12,6 +12,7 @@ use formwork_ops::{
     Typography,
 };
 use indexmap::IndexMap;
+use serde::Serialize;
 use tauri::State;
 
 use crate::commands::{CommandError, OpenablePaths, UiLanguage};
@@ -319,6 +320,18 @@ pub fn import_profiles(
     ui.output(formwork_ops::import_profiles(&store, &file, &choices))
 }
 
+/// Preview images as the editor shows them: with whether they still show the profile.
+#[derive(Debug, Serialize)]
+pub struct ShownPreview {
+    /// The images and their record.
+    #[serde(flatten)]
+    preview: Preview,
+    /// The images were rendered from the profile before a change counted in its hash
+    /// (template, styles, typography, layout…), or their record names no hash: the window
+    /// offers to render them again.
+    stale: bool,
+}
+
 /// The preview images of a variant as files under the Formwork folder, which the window
 /// shows through the asset protocol; `None` when the variant has none.
 #[tauri::command(async)]
@@ -328,13 +341,23 @@ pub fn profile_previews(
     home: State<'_, FormworkHome>,
     id: String,
     lang: String,
-) -> Result<Output<Option<Preview>>, CommandError> {
-    ui.output(formwork_ops::preview_files(
+) -> Result<Output<Option<ShownPreview>>, CommandError> {
+    let Output { value, warnings } = ui.output(formwork_ops::preview_files(
         &store,
         &home.0,
         &id,
         Some(&lang),
-    ))
+    ))?;
+    let value = match value {
+        Some(preview) => {
+            // The staleness rule of the shipped previews: the record names the current hash.
+            let hash = ui.value(store.load(&id).and_then(|package| package.hash()))?;
+            let stale = preview.record.hash.as_deref() != Some(hash.as_str());
+            Some(ShownPreview { preview, stale })
+        }
+        None => None,
+    };
+    Ok(Output { value, warnings })
 }
 
 /// Renders the preview images of a variant through Word or LibreOffice (`engine`, else the
