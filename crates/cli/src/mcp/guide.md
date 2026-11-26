@@ -15,6 +15,27 @@ Formwork turns Markdown into a Word document that follows a company template, an
 7. To change a profile: `add_variant` adds a language (a copy of a variant, with its own template if you give one) and `remove_variant` removes one. `template_places` lists the texts, controls, properties and checkbox groups of a template that a field can target, with `used_by`; `get_profile` returns `suggestions`, the detected fields no field uses. Edit the mapping and save it with `save_profile` without `template`. `replace_template` gives a variant a new template and reports the fields found, lost (now disabled) and new; try `dry_run` first. `export_profiles` and `import_profiles` share profiles as one file; on import, give a `choices` entry (`replace`, `keep_both`, `skip`) for each id already installed.
 8. To see what a profile looks like, `render_profile_preview` renders a sample document of one variant through Word or LibreOffice (several seconds) and returns `files`, PNG images of its first pages. They are stored in the profile, so render again only after its template changed.
 
+## Layout
+
+A profile variant may hold `layout` rules, which the conversion applies to the Word output. A rule left out leaves the template as it is, except the table width: since Formwork 4.0, tables fit their content.
+
+```yaml
+layout:
+  tables:
+    width: content           # content (default), or page: full width, equal columns
+    split_rows: false        # false: a table row never splits across two pages
+  headings:
+    page_break_before: [1]   # these levels start a new page; [] removes the template's breaks
+    keep_with_next: true     # a heading stays on the page of the paragraph after it
+  widow_control: true
+  toc_levels: 3              # the TOC lists heading levels 1 to 3
+  enabled: false             # skips every rule, the table width included
+```
+
+- `get_profile` returns `layout_report` for each variant, and `inspect_template` for the proposed profile: what the template already does for each rule (`state` `on`, `off`, `unset` or `mixed`, with its `sources`), its TOC depth, `page_break_after_toc`, and `outside_body`, the template paragraphs (a cover title) in a heading style, which a heading rule reaches too. A rule the template already follows changes nothing.
+- To set rules, call `save_profile` without `template`, with `mapping` `{"layout": {…}}`: the record replaces the layout of the variant `lang` and nothing else.
+- `convert_markdown` with `layout: false` skips every rule for one conversion. The page break after the TOC is the `page_break_after_toc` option.
+
 ## Supported syntax
 
 | Markdown | In Word |

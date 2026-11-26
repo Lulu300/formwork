@@ -86,6 +86,9 @@ struct ConvertMarkdownArgs {
     /// Apply the typography rules of the profile variant (default `true`); `false` skips
     /// them all for this conversion.
     typography: Option<bool>,
+    /// Apply the layout rules of the profile variant (default `true`); `false` skips them
+    /// all for this conversion, the table width included: tables then span the page.
+    layout: Option<bool>,
 }
 
 /// A file `convert_markdown` writes.
@@ -241,12 +244,12 @@ struct SaveProfileArgs {
     /// variant take none.
     name: Option<String>,
     /// The settings of one variant as JSON, without `id`, `name` or `template`: `body`,
-    /// `fields`, `version_table`, `styles`, `options`, `typography`, and `output_name` for
-    /// a new profile; start from `inspect_template` or a variant of `get_profile`. With
-    /// `template`, the default is the inspect proposal and it becomes the profile's only
-    /// variant. Without `template`, the settings change only the variant `lang` (profile
-    /// keys in them are ignored) and may hold only the parts that change, e.g.
-    /// `typography` alone; or `mapping` is a whole profile as `get_profile` returns
+    /// `fields`, `version_table`, `styles`, `options`, `typography`, `layout`, and
+    /// `output_name` for a new profile; start from `inspect_template` or a variant of
+    /// `get_profile`. With `template`, the default is the inspect proposal and it becomes
+    /// the profile's only variant. Without `template`, the settings change only the variant
+    /// `lang` (profile keys in them are ignored) and may hold only the parts that change,
+    /// e.g. `typography` or `layout` alone; or `mapping` is a whole profile as `get_profile` returns
     /// it, with `variants`: each variant must be installed, and a variant left out stays as
     /// it is (`remove_variant` removes one).
     mapping: Option<Value>,
@@ -404,6 +407,7 @@ impl Formwork {
             allow_missing: args.allow_missing.unwrap_or(false),
             on_existing: on_existing(args.force, args.on_existing)?,
             skip_typography: args.typography == Some(false),
+            skip_layout: args.layout == Some(false),
             ..ConvertRequest::default()
         })
     }
@@ -481,7 +485,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles and options. Also returns suggestions: for each variant, the fields its template suggests that no field uses yet."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography and layout. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources)."
     )]
     fn get_profile(
         &self,
@@ -490,7 +494,12 @@ impl Formwork {
         let store = profile_store();
         let package = store.load(&args.id).map_err(message)?;
         let suggestions = formwork_ops::profile_suggestions(&store, &args.id).map_err(message)?;
-        let value = serde_json::json!({ "profile": package.family, "suggestions": suggestions });
+        let layout_report = crate::layout_reports(&store, &package.family).map_err(message)?;
+        let value = serde_json::json!({
+            "profile": package.family,
+            "suggestions": suggestions,
+            "layout_report": layout_report,
+        });
         Ok(reply(None, plain(value)))
     }
 
@@ -609,18 +618,21 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Detect the fields, version table and body start of a Word template. Returns the proposed profile."
+        description = "Detect the fields, version table and body start of a Word template. Returns the proposed profile, and layout_report: what the template already does for each layout rule with that profile, as get_profile reports it."
     )]
     fn inspect_template(
         &self,
         Parameters(args): Parameters<InspectTemplateArgs>,
     ) -> Result<CallToolResult, String> {
-        let proposal = formwork_ops::inspect_template(&absolute(&args.path)?).map_err(message)?;
-        Ok(reply(Some("profile"), proposal))
+        let path = absolute(&args.path)?;
+        let Output { value, warnings } = formwork_ops::inspect_template(&path).map_err(message)?;
+        let layout_report = formwork_ops::template_file_layout(&path, &value).map_err(message)?;
+        let value = serde_json::json!({ "profile": value, "layout_report": layout_report });
+        Ok(reply(None, Output { value, warnings }))
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), or a whole profile with variants. Returns the saved profile."
+        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography or layout (the layout rules: tables, headings, widow_control, toc_levels, enabled), or a whole profile with variants. Returns the saved profile."
     )]
     fn save_profile(
         &self,

@@ -9,6 +9,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Profiles: an optional `layout:` record per variant (table width, rows split across pages, heading page breaks, keep with next, widow control, TOC depth), read, saved in part and counted in the profile hash. Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile.
 - Profiles: a layout report per variant (`template_layout` in `formwork-ops`) says what the template already does for each layout rule, which style or part sets it, and which paragraphs outside the body (a cover title, the TOC heading) a heading rule would reach.
 - Conversion applies the layout rules: tables fit their content by default (an estimated grid for LibreOffice), rows kept whole, heading page breaks, keep with next and widow control on the output's styles, and the TOC depth. This changes the tables of existing outputs; `layout: {enabled: false}` gives the 3.0 layout.
+- CLI and MCP: `convert --layout off` (MCP `layout: false`) skips the layout rules for one conversion; `inspect`, `profile show --layout-report` and MCP `get_profile` and `inspect_template` report what the template already does for each rule; `profile save` and MCP `save_profile` take a `layout` part.
 
 ### Fixed
 

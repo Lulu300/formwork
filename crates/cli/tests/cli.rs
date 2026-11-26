@@ -5,6 +5,7 @@ mod common;
 #[path = "../../pdf/tests/common/check.rs"]
 mod pdf_check;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -1205,4 +1206,167 @@ fn profile_import_flags_decide_only_for_installed_profiles() {
     assert_eq!(import("--keep-both").stdout, "corp-2\nextra\n");
     assert_eq!(formwork(&home, &["profile", "remove", "extra"]).code, 0);
     assert_eq!(import("--force").stdout, "corp\nextra\n");
+}
+
+/// The parts of a DOCX file, by name.
+fn docx_parts(docx: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(fs::File::open(docx).unwrap()).unwrap();
+    (0..archive.len())
+        .map(|index| {
+            let mut file = archive.by_index(index).unwrap();
+            let mut data = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut data).unwrap();
+            (file.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+#[test]
+fn layout_off_gives_the_output_of_a_profile_with_the_layout_disabled() {
+    let home = Home::new();
+    home.write(
+        "table.md",
+        "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\n\
+         | Key | Value |\n|---|---|\n| a | a longer value |\n",
+    );
+    let convert = |output: &str, extra: &[&str]| {
+        let args = [&["convert", "table.md", "-o", output], extra].concat();
+        let run = formwork(&home, &args);
+        assert_ne!(run.code, 1, "{}", run.stderr);
+        docx_parts(&home.work().join(output))
+    };
+    let on = convert("on.docx", &[]);
+    let off = convert("off.docx", &["--layout", "off"]);
+    // Tables fit their content by default; off spans the page as in 3.0.
+    assert_ne!(on["word/document.xml"], off["word/document.xml"]);
+    home.write("off.yaml", "layout:\n  enabled: false\n");
+    let saved = formwork(&home, &["profile", "save", "corp", "--mapping", "off.yaml"]);
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+    let disabled = convert("disabled.docx", &[]);
+    // Byte for byte, but for the profile hash in the embedded metadata: the record counts
+    // in it.
+    let hash = regex::Regex::new(r"hash&quot;:&quot;[0-9a-f]+").unwrap();
+    let without_hash = |parts: &BTreeMap<String, Vec<u8>>| {
+        let mut parts = parts.clone();
+        let metadata = parts.get_mut("customXml/item1.xml").unwrap();
+        let text = String::from_utf8(metadata.clone()).unwrap();
+        *metadata = hash.replace(&text, "").into_owned().into_bytes();
+        parts
+    };
+    assert_ne!(off, disabled);
+    assert_eq!(without_hash(&off), without_hash(&disabled));
+    assert_eq!(convert("again.docx", &["--layout", "off"]), disabled);
+}
+
+#[test]
+fn profile_save_takes_a_layout_part_and_profile_show_prints_it() {
+    let home = Home::new();
+    let before = formwork(&home, &["profile", "show", "corp"]);
+    assert!(!before.stdout.contains("layout"), "{}", before.stdout);
+    let show = || formwork(&home, &["profile", "show", "corp", "--json"]).json();
+    let fields = show()["value"]["variants"]["en"]["fields"].clone();
+
+    home.write(
+        "layout.yaml",
+        "layout:\n  tables: {width: page}\n  headings: {page_break_before: [2, 1]}\n  \
+         toc_levels: 2\n",
+    );
+    let args = ["profile", "save", "corp", "--mapping", "layout.yaml"];
+    let saved = formwork(&home, &args);
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+    let shown = formwork(&home, &["profile", "show", "corp"]);
+    assert!(
+        shown.stdout.contains(
+            "    layout:\n      tables:\n        width: page\n      headings:\n        \
+             page_break_before:\n        - 1\n        - 2\n      toc_levels: 2\n"
+        ),
+        "{}",
+        shown.stdout
+    );
+    // The layout alone keeps the rest of the variant.
+    assert_eq!(show()["value"]["variants"]["en"]["fields"], fields);
+    // The part is saved whole.
+    home.write("layout.yaml", "layout:\n  widow_control: true\n");
+    assert_eq!(formwork(&home, &args).code, 0);
+    let only = serde_json::json!({ "widow_control": true });
+    assert_eq!(show()["value"]["variants"]["en"]["layout"], only);
+    // An invalid rule names its key, and nothing is saved.
+    home.write("layout.yaml", "layout:\n  toc_levels: 12\n");
+    let invalid = formwork(&home, &args);
+    assert_eq!(invalid.code, 1);
+    assert!(
+        invalid
+            .stderr
+            .contains("toc_levels: 12 is not between 1 and 9"),
+        "{}",
+        invalid.stderr
+    );
+    assert_eq!(show()["value"]["variants"]["en"]["layout"], only);
+}
+
+/// A template whose `heading 1` starts a page, with a cover title in that style.
+fn breaking_template() -> Vec<u8> {
+    const STYLE: &str = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>"#;
+    const COVER: &str = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Acme annual report</w:t></w:r></w:p>"#;
+    common::rewrite_parts(common::docx_of(&["{{body}}"]), |name, data| {
+        Some(match name {
+            "word/styles.xml" => data.replace("</w:styles>", &format!("{STYLE}</w:styles>")),
+            "word/document.xml" => data.replace("<w:body>", &format!("<w:body>{COVER}")),
+            _ => data,
+        })
+    })
+}
+
+#[test]
+fn inspect_and_profile_show_print_the_layout_report() {
+    let home = Home::new();
+    home.write("breaking.docx", breaking_template());
+    let run = formwork(&home, &["inspect", "breaking.docx"]);
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    for line in [
+        "\n\n# Layout: what the template already does (unset: it does not say)\n",
+        "\n#   tables.width: unset\n",
+        "\n#   headings.page_break_before: level 1 on (style \"heading 1\"); other levels unset\n",
+        "\n#   toc_levels: no TOC in the template\n",
+        "\n#   outside the body, a level 1 heading rule also reaches \"Acme annual report\" \
+         (style \"heading 1\")\n",
+    ] {
+        assert!(run.stdout.contains(line), "{line}\n{}", run.stdout);
+    }
+    // The report is comments: the output is still the proposed profile.
+    let proposal: Value = serde_saphyr::from_str(&run.stdout).unwrap();
+    assert_eq!(proposal["body"]["start"], "marker");
+    assert!(proposal.get("layout_report").is_none());
+    let json = formwork(&home, &["inspect", "breaking.docx", "--json"]).json();
+    let report = &json["value"]["layout_report"];
+    assert_eq!(report["page_break_before"][0]["state"], "on");
+    assert_eq!(report["outside_body"][0]["text"], "Acme annual report");
+    assert_eq!(json["value"]["body"]["start"], "marker");
+
+    let args = ["profile", "new", "--from", "breaking.docx", "--id", "acme"];
+    let created = formwork(&home, &args);
+    assert_ne!(created.code, 1, "{}", created.stderr);
+    let plain = formwork(&home, &["profile", "show", "acme"]);
+    assert!(!plain.stdout.contains("# Layout"), "{}", plain.stdout);
+    let shown = formwork(&home, &["profile", "show", "acme", "--layout-report"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    for line in [
+        "\n# Layout: what the template of the und variant already does",
+        "\n#   headings.page_break_before: level 1 on (style \"heading 1\"); other levels unset\n",
+        "\n#   headings.keep_with_next: unset\n",
+    ] {
+        assert!(shown.stdout.contains(line), "{line}\n{}", shown.stdout);
+    }
+    // It can still be saved back.
+    home.write("acme.yaml", &shown.stdout);
+    let saved = formwork(
+        &home,
+        &["profile", "save", "acme", "--mapping", "acme.yaml"],
+    );
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+    let args = ["profile", "show", "acme", "--layout-report", "--json"];
+    let json = formwork(&home, &args).json();
+    let report = &json["value"]["layout_report"]["und"];
+    assert_eq!(report["page_break_before"][0]["state"], "on");
+    assert_eq!(report["outside_body"][0]["level"], 1);
 }

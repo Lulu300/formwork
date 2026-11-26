@@ -12,6 +12,7 @@ use common::{
 };
 use formwork_core::FrontMatter;
 use formwork_core::front_matter::HistoryEntry;
+use formwork_core::layout::Layout;
 use formwork_core::profile::{FirstH1, Options, PdfEngine, ThematicBreak};
 use rmcp::model::{CallToolRequestParams, ClientConfig, ReadResourceRequestParams};
 use rmcp::service::RunningService;
@@ -1134,14 +1135,7 @@ async fn convert_markdown_can_skip_the_typography() {
     let client = connect(&home).await;
     let quoted = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\n\"Body\"\n";
     let input = home.write("quoted.md", quoted);
-    let read = |name: &str| {
-        let file = std::fs::File::open(home.work().join(name)).unwrap();
-        let mut archive = zip::ZipArchive::new(file).unwrap();
-        let mut xml = String::new();
-        std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml)
-            .unwrap();
-        xml
-    };
+    let read = |name: &str| document_xml(&home, name);
     let on = json!({ "path": path(&input), "output": path(&home.work().join("on.docx")) });
     ok(&client, "convert_markdown", on).await;
     assert!(read("on.docx").contains("“Body”"));
@@ -1152,4 +1146,130 @@ async fn convert_markdown_can_skip_the_typography() {
     });
     ok(&client, "convert_markdown", off).await;
     assert!(read("off.docx").contains("&quot;Body&quot;"));
+}
+
+/// The text of `word/document.xml` in the DOCX `name` of the work folder.
+fn document_xml(home: &Home, name: &str) -> String {
+    let file = std::fs::File::open(home.work().join(name)).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    xml
+}
+
+#[tokio::test]
+async fn convert_markdown_can_skip_the_layout() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let table = "---\ntitle: Spec\nversion: \"1.0\"\nprofile: corp\n---\n\n\
+                 | Key | Value |\n|---|---|\n| a | b |\n";
+    let input = home.write("table.md", table);
+    let on = json!({ "path": path(&input), "output": path(&home.work().join("on.docx")) });
+    ok(&client, "convert_markdown", on).await;
+    // Tables fit their content by default, and span the page without the rules.
+    let content = r#"<w:tblW w:w="0" w:type="auto"/>"#;
+    let page = r#"<w:tblW w:w="5000" w:type="pct"/>"#;
+    let xml = document_xml(&home, "on.docx");
+    assert!(xml.contains(content) && !xml.contains(page), "{xml}");
+    let off = json!({
+        "path": path(&input),
+        "output": path(&home.work().join("off.docx")),
+        "layout": false,
+    });
+    ok(&client, "convert_markdown", off).await;
+    let xml = document_xml(&home, "off.docx");
+    assert!(xml.contains(page) && !xml.contains(content), "{xml}");
+}
+
+#[tokio::test]
+async fn reports_the_layout_and_saves_its_rules() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    // `get_profile` reports each variant, next to its suggestions.
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert!(shown["suggestions"]["en"].is_object());
+    let report = &shown["layout_report"]["en"];
+    assert_eq!(
+        report["table_width"],
+        json!({ "state": "unset", "sources": [] })
+    );
+    assert_eq!(report["page_break_before"].as_array().unwrap().len(), 6);
+    assert_eq!(report["toc_levels"], Value::Null);
+    assert_eq!(report["outside_body"], json!([]));
+
+    // `inspect_template` reports the template with the proposed profile.
+    let template_path = home.write("model.docx", template());
+    let inspected = ok(
+        &client,
+        "inspect_template",
+        json!({ "path": path(&template_path) }),
+    )
+    .await;
+    assert_eq!(inspected["profile"]["body"]["start"], "marker");
+    assert_eq!(inspected["layout_report"], shown["layout_report"]["en"]);
+    assert!(inspected["warnings"].is_array());
+
+    // The layout alone keeps the rest of the variant; an invalid rule names its key.
+    let fields = shown["profile"]["variants"]["en"]["fields"].clone();
+    let layout = json!({ "layout": { "headings": { "page_break_before": [1] }, "toc_levels": 2 } });
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": layout, "lang": "en" }),
+    )
+    .await;
+    let english = &saved["profile"]["variants"]["en"];
+    assert_eq!(english["layout"], layout["layout"]);
+    assert_eq!(english["fields"], fields);
+    let invalid = json!({ "layout": { "headings": { "page_break_before": [7] } } });
+    let refused = error(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": invalid }),
+    )
+    .await;
+    assert!(refused.contains("heading level 7"), "{refused}");
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert_eq!(
+        shown["profile"]["variants"]["en"]["layout"],
+        layout["layout"]
+    );
+}
+
+/// The guide's "Layout" section names every key of the `layout` record, read from the core
+/// type, and the report and argument names.
+#[tokio::test]
+async fn the_guide_covers_every_layout_key() {
+    let every: Layout = serde_saphyr::from_str(
+        "enabled: false\ntables: {width: content, split_rows: false}\n\
+         headings: {page_break_before: [1], keep_with_next: true}\n\
+         widow_control: true\ntoc_levels: 3\n",
+    )
+    .unwrap();
+    fn keys(value: &Value, found: &mut Vec<String>) {
+        if let Value::Object(map) = value {
+            for (key, value) in map {
+                found.push(key.clone());
+                keys(value, found);
+            }
+        }
+    }
+    let mut names = vec!["layout".to_owned(), "layout_report".to_owned()];
+    keys(&serde_json::to_value(&every).unwrap(), &mut names);
+    assert!(names.len() >= 2 + 9, "only {names:?} were checked");
+
+    let home = Home::new();
+    let guide = guide_text(&connect(&home).await).await;
+    let section = guide
+        .split("## Layout")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("a Layout section");
+    for name in names {
+        assert!(
+            section.contains(&format!("`{name}`")) || section.contains(&format!("{name}:")),
+            "the Layout section misses `{name}`"
+        );
+    }
 }
