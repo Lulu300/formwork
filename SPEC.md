@@ -487,7 +487,7 @@ Detected fields are proposed as a mapping. In the app, the user confirms or edit
 - **Widow control**: `w:widowControl` of the body style along its chain, else of `w:pPrDefault`. Without one it is `unset`: Word and the OOXML spec disagree on a missing value.
 - **Table width and split rows**: the template's sample tables in the replaced body, as a hint only (§6.1). `w:tblW` `auto`, or none, is `on` (content), `pct` or `dxa` is `off` (page). A row with `w:cantSplit` is `off`; a row without one says nothing. No sample table gives `unset`.
 - **TOC levels**: the depth a conversion keeps for the template TOC, the upper bound of `\o`, else 3 (TPL-10); none without a TOC.
-- **Page break after the TOC**: `on` when the template TOC comes before the body and something between them already keeps the conversion from adding its own break (TPL-18); else `unset`.
+- **Page break after the TOC**: `on` when a page or section break comes between the template TOC and the body (TPL-18); else `unset`, also when only text comes between them.
 - **Sources**: a style is named as the template stores it (`w:name`, the form of the `styles:` map), and the app shows it localised; the others are the document defaults, a sample table, the TOC field and a page break.
 - **Outside the body**: the paragraphs the output keeps from the template (cover, TOC heading, version table) in a heading style, directly or through `basedOn`, with the level, their own style and their text. A heading rule reaches them too (LAY-02).
 
