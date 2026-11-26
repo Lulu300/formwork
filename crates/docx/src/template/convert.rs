@@ -12,8 +12,8 @@ use super::fill::{self, Context};
 use super::learn::learn_styles;
 use super::props::text_part;
 use super::{
-    BODY_BOOKMARK, body_range, headings, locate_body, read_back, start_heading_ids, toc, toc_break,
-    xml,
+    BODY_BOOKMARK, body_range, headings, layout, locate_body, read_back, start_heading_ids, toc,
+    toc_break, xml,
 };
 use crate::markdown::{has_manual_number, to_file_lines};
 use crate::model::{Block, Inline};
@@ -94,6 +94,7 @@ pub(crate) fn markdown_to_docx(
         });
         warnings.extend(headings::extend(&mut docx, profile, chain, levels)?);
     }
+    warnings.extend(layout::apply(&mut docx, profile, &blocks)?);
     let kept = format!("{}{}", &template[..range.start], &template[range.end..]);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {

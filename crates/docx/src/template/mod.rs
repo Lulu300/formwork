@@ -13,6 +13,7 @@ pub(crate) mod convert;
 mod fill;
 pub(crate) mod headings;
 pub(crate) mod inspect;
+mod layout;
 mod learn;
 pub(crate) mod places;
 mod props;

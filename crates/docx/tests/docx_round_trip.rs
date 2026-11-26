@@ -28,6 +28,70 @@ fn markdown_fixtures_survive_a_docx_round_trip() {
     });
 }
 
+/// The layout rules change the Word output only: every fixture reads back as with the
+/// layout turned off, with and without the metadata (V4-D3, LAY-01).
+#[test]
+fn layout_rules_leave_the_round_trip_as_it_is() {
+    let off = layout_package(serde_json::json!({ "enabled": false }));
+    let layouts = [
+        serde_json::json!({
+            "tables": { "width": "content", "split_rows": false },
+            "headings": { "page_break_before": [1, 2], "keep_with_next": true },
+            "widow_control": true,
+            "toc_levels": 5
+        }),
+        serde_json::json!({
+            "tables": { "width": "page", "split_rows": true },
+            "headings": { "page_break_before": [], "keep_with_next": false },
+            "widow_control": false,
+            "toc_levels": 1
+        }),
+    ]
+    .map(layout_package);
+    check_fixtures(|fixture| {
+        if SKIPPED_CATEGORIES.contains(&fixture.category.as_str()) {
+            return Ok(());
+        }
+        let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
+        let expected = read_back(fixture, &source, &off)?;
+        for package in &layouts {
+            let back = read_back(fixture, &source, package)?;
+            if back != expected {
+                return Err(format!(
+                    "{:?} changes the Markdown\nback:\n{back:?}\nwithout:\n{expected:?}",
+                    package.profile.layout
+                ));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// The round-trip profile with the `layout` record.
+fn layout_package(layout: serde_json::Value) -> ProfilePackage {
+    let mut package = profile_package();
+    package.profile.layout = serde_json::from_value(layout).expect("layout record");
+    package
+}
+
+/// The Markdown `source` reads back as after a conversion with `package`, with and without
+/// the metadata.
+fn read_back(
+    fixture: &Fixture,
+    source: &str,
+    package: &ProfilePackage,
+) -> Result<[String; 2], String> {
+    let docx = markdown_to_docx(source, &fixture.dir, package, &[], true, None)
+        .map_err(|e| format!("MD → DOCX failed: {e}"))?
+        .value;
+    let markdown = |bytes: &[u8]| {
+        docx_to_markdown(bytes, &package.profile, &fixture.dir.join("back.md"))
+            .map(|output| output.value.markdown)
+            .map_err(|e| format!("DOCX → MD failed: {e}"))
+    };
+    Ok([markdown(&docx)?, markdown(&plain(&docx))?])
+}
+
 /// An edited paragraph comes back canonical, and its neighbours keep their source text
 /// byte for byte: hard wraps (TXT-05), `*` bullets, a nested quote (QUO-01) and a
 /// remote image (IMG-08).

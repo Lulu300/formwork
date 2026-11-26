@@ -1,13 +1,14 @@
 //! Document model → DOCX body (WP-07, SPEC §7).
 
 mod code;
+mod grid;
 pub(crate) mod image;
 mod numbering;
 pub(crate) mod slug;
 mod styles;
 
 pub use self::styles::default_styles;
-pub(crate) use self::styles::ensure_styles_part;
+pub(crate) use self::styles::{ensure_styles_part, heading_style};
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;
@@ -15,6 +16,7 @@ pub(crate) mod xml;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use formwork_core::layout::{LayoutRules, TableWidth, Toggle};
 use formwork_core::message::{self, Text};
 use formwork_core::metadata::{Bookmark, ImageEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
@@ -65,7 +67,7 @@ pub(crate) const ALERT_BOOKMARK: &str = "_FormworkAlert";
 /// Name prefix of the hidden bookmark around each quote or alert inside a list item,
 /// which the reader does not restore and reports (QUO-02, QUO-05).
 pub(crate) const LIST_QUOTE_BOOKMARK: &str = "_FormworkListQuote";
-/// Heading levels listed by a `<!-- toc -->` field.
+/// Heading levels listed by a `<!-- toc -->` field when the layout sets no depth.
 const TOC_DEPTH: u8 = 3;
 /// Code blocks with at most this many lines are kept on one page (COD-09).
 const KEEP_TOGETHER_LINES: usize = 10;
@@ -342,6 +344,8 @@ struct Writer<'a> {
     base_dir: &'a Path,
     main: String,
     text_width: u32,
+    /// The layout rules of the conversion, for the tables and the TOC it writes.
+    layout: LayoutRules,
     warnings: Vec<Warning>,
     styles: Styles,
     numbering: Numbering,
@@ -380,6 +384,7 @@ impl<'a> Writer<'a> {
         let next_drawing_id = max_in_parts(package, r#" id=""#) + 1;
         let mut writer = Self {
             text_width: text_width(package)?,
+            layout: profile.layout.rules(),
             package,
             profile,
             base_dir,
@@ -831,8 +836,9 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// A table in the profile table style, full text width, with repeating header rows,
-    /// aligned cells and merged cells (TBL-05…07, TBL-09).
+    /// A table in the profile table style, with repeating header rows, aligned cells and
+    /// merged cells (TBL-05…07, TBL-09). It fits its content or spans the text width, as
+    /// the layout says (LAY-04), and keeps its rows whole when asked.
     fn table(&mut self, out: &mut String, mut table: HtmlTable, ctx: Ctx) -> Result<(), Error> {
         let table_style = self.role(StyleRole::Table)?;
         let cell_style = self.role(StyleRole::TableText)?;
@@ -840,20 +846,28 @@ impl<'a> Writer<'a> {
         let columns = grid.first().map_or(1, Vec::len).max(1);
         let indent = ctx.indent();
         let width = self.text_width.saturating_sub(indent);
-        let column_width = width / columns as u32;
-        // An indented table keeps its right edge on the margin.
-        let size = if indent > 0 {
-            format!(
-                r#"<w:tblW w:w="{width}" w:type="dxa"/><w:tblInd w:w="{indent}" w:type="dxa"/>"#
-            )
+        let fits = self.layout.table_width == TableWidth::Content;
+        let columns_width: Vec<u32> = if fits {
+            grid::estimate(&cell_texts(&table, &grid), columns, width)
         } else {
-            r#"<w:tblW w:w="5000" w:type="pct"/>"#.to_owned()
+            vec![width / columns as u32; columns]
+        };
+        // An indented table keeps its right edge on the margin.
+        let table_width = match (fits, indent > 0) {
+            (true, _) => r#"<w:tblW w:w="0" w:type="auto"/>"#.to_owned(),
+            (false, true) => format!(r#"<w:tblW w:w="{width}" w:type="dxa"/>"#),
+            (false, false) => r#"<w:tblW w:w="5000" w:type="pct"/>"#.to_owned(),
+        };
+        let table_indent = if indent > 0 {
+            format!(r#"<w:tblInd w:w="{indent}" w:type="dxa"/>"#)
+        } else {
+            String::new()
         };
         *out += &format!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{size}<w:tblLayout w:type="autofit"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{}"/>{table_width}{table_indent}<w:tblLayout w:type="autofit"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#,
             esc(&table_style)
         );
-        for _ in 0..columns {
+        for column_width in &columns_width {
             *out += &format!(r#"<w:gridCol w:w="{column_width}"/>"#);
         }
         *out += "</w:tblGrid>";
@@ -869,20 +883,34 @@ impl<'a> Writer<'a> {
             list: None,
             ..ctx
         };
+        let cant_split = match self.layout.split_rows {
+            Toggle::Template => "",
+            Toggle::On => r#"<w:cantSplit w:val="0"/>"#,
+            Toggle::Off => "<w:cantSplit/>",
+        };
         for (index, slots) in grid.iter().enumerate() {
             *out += "<w:tr>";
-            if index < table.header_rows {
-                *out += "<w:trPr><w:tblHeader/></w:trPr>";
+            let header = if index < table.header_rows {
+                "<w:tblHeader/>"
+            } else {
+                ""
+            };
+            if !cant_split.is_empty() || !header.is_empty() {
+                *out += &format!("<w:trPr>{cant_split}{header}</w:trPr>");
             }
             let mut column = 0;
             while let Some(&(row, cell_index)) = slots.get(column) {
                 let cell = &table.rows[row][cell_index];
                 // A cell spanning rows starts a vertical merge that the rows below continue.
                 let starts = row == index;
-                let mut props = format!(
-                    r#"<w:tcW w:w="{}" w:type="dxa"/>"#,
-                    column_width * cell.columns as u32
-                );
+                let mut props = if fits {
+                    r#"<w:tcW w:w="0" w:type="auto"/>"#.to_owned()
+                } else {
+                    format!(
+                        r#"<w:tcW w:w="{}" w:type="dxa"/>"#,
+                        columns_width[0] * cell.columns as u32
+                    )
+                };
                 if cell.columns > 1 {
                     props += &format!(r#"<w:gridSpan w:val="{}"/>"#, cell.columns);
                 }
@@ -918,17 +946,19 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// A TOC field listing the document headings, entries pre-filled (FLD-01).
+    /// A TOC field listing the document headings down to the layout's depth, else
+    /// [`TOC_DEPTH`], entries pre-filled (FLD-01).
     fn toc(&mut self, out: &mut String) -> Result<(), Error> {
-        let styles = (1..=TOC_DEPTH)
+        let depth = self.layout.toc_levels.unwrap_or(TOC_DEPTH);
+        let styles = (1..=depth)
             .map(|level| self.style(StyleKey::Toc(level)).map(Some))
             .collect::<Result<Vec<_>, _>>()?;
-        let instruction = format!(r#"TOC \o "1-{TOC_DEPTH}" \h \z \u"#);
+        let instruction = format!(r#"TOC \o "1-{depth}" \h \z \u"#);
         *out += &toc_xml(
             self.package,
             self.profile,
             &self.headings,
-            TOC_DEPTH,
+            depth,
             &styles,
             Some(&instruction),
         )?;
@@ -1253,6 +1283,28 @@ fn without_trailing_bookmarks(xml: &str) -> &str {
         rest = &rest[..at];
     }
     rest
+}
+
+/// The room the text of each cell of `table` asks for, on its laid-out `grid` (LAY-04).
+fn cell_texts(table: &HtmlTable, grid: &html_table::Grid) -> Vec<grid::CellText> {
+    let mut cells = Vec::new();
+    for (index, slots) in grid.iter().enumerate() {
+        let mut column = 0;
+        while let Some(&(row, cell_index)) = slots.get(column) {
+            let cell = &table.rows[row][cell_index];
+            if row == index {
+                let header = index < table.header_rows;
+                cells.push(grid::CellText::new(
+                    &cell.content,
+                    column,
+                    cell.columns,
+                    header,
+                ));
+            }
+            column += cell.columns.max(1);
+        }
+    }
+    cells
 }
 
 /// The bottom border a header cell needs, so that LibreOffice draws the header rule

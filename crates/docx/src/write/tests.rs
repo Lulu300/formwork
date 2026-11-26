@@ -754,29 +754,119 @@ fn tbl_05_columns_keep_their_alignment() {
     assert_eq!(count(&xml, "<w:jc "), 3);
 }
 
-#[test]
-fn tbl_06_tables_fit_the_text_width() {
-    let xml = xml_of(&[Block::Table(Table {
-        alignments: vec![Alignment::None; 2],
-        header: vec![vec![text("a")], vec![text("b")]],
-        rows: vec![],
-    })]);
-    assert!(xml.contains(r#"<w:tblW w:w="5000" w:type="pct"/>"#));
-    // (11906 - 2 × 1417) / 2 twips.
-    assert_eq!(count(&xml, r#"<w:gridCol w:w="4536"/>"#), 2);
+/// The test profile with the `layout` record `layout`.
+fn profile_with_layout(layout: serde_json::Value) -> Profile {
+    Profile {
+        layout: serde_json::from_value(layout).unwrap(),
+        ..profile()
+    }
+}
+
+/// The body `blocks` make with the `layout` record.
+fn xml_with_layout(blocks: &[Block], layout: serde_json::Value) -> String {
+    let mut package = package();
+    let profile = profile_with_layout(layout);
+    write_into(blocks, &mut package, &profile, Path::new("."))
+        .value
+        .xml
+}
+
+/// A table with the header `header` and one body row per item of `rows`.
+fn table_of(header: &[&str], rows: &[&[&str]]) -> Block {
+    let cells = |row: &[&str]| row.iter().map(|c| vec![text(c)]).collect();
+    Block::Table(Table {
+        alignments: vec![Alignment::None; header.len()],
+        header: cells(header),
+        rows: rows.iter().map(|row| cells(row)).collect(),
+    })
 }
 
 #[test]
-fn tbl_06_indented_tables_keep_the_right_margin() {
-    let table = Block::Table(Table {
-        alignments: vec![Alignment::None; 2],
-        header: vec![vec![text("a")], vec![text("b")]],
-        rows: vec![],
-    });
-    let xml = xml_of(&[Block::Quote(vec![table])]);
+fn tbl_06_page_tables_span_the_text_width() {
+    let table = table_of(&["a", "b"], &[]);
+    let xml = xml_with_layout(
+        std::slice::from_ref(&table),
+        serde_json::json!({ "tables": { "width": "page" } }),
+    );
+    assert!(xml.contains(r#"<w:tblW w:w="5000" w:type="pct"/>"#));
+    // (11906 - 2 × 1417) / 2 twips.
+    assert_eq!(count(&xml, r#"<w:gridCol w:w="4536"/>"#), 2);
+    assert_eq!(count(&xml, r#"<w:tcW w:w="4536" w:type="dxa"/>"#), 2);
+    // A layout turned off writes the same.
+    assert_eq!(
+        xml_with_layout(&[table], serde_json::json!({ "enabled": false })),
+        xml
+    );
+}
+
+#[test]
+fn tbl_06_indented_page_tables_keep_the_right_margin() {
+    let table = table_of(&["a", "b"], &[]);
+    let xml = xml_with_layout(
+        &[Block::Quote(vec![table])],
+        serde_json::json!({ "tables": { "width": "page" } }),
+    );
     // Text width 9072 twips minus one 720-twip quote level.
     assert!(xml.contains(r#"<w:tblW w:w="8352" w:type="dxa"/><w:tblInd w:w="720" w:type="dxa"/>"#));
     assert_eq!(count(&xml, r#"<w:gridCol w:w="4176"/>"#), 2);
+}
+
+#[test]
+fn lay_04_tables_fit_their_content_by_default() {
+    let xml = xml_of(&[table_of(&["Key", "Value"], &[&["Speed", "12"]])]);
+    assert!(xml.contains(r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="autofit"/>"#));
+    // Word fits the cells itself; LibreOffice draws the estimated grid.
+    assert_eq!(count(&xml, r#"<w:tcW w:w="0" w:type="auto"/>"#), 4);
+    assert!(!xml.contains(r#"w:type="dxa""#));
+    assert!(
+        xml.contains(r#"<w:tblGrid><w:gridCol w:w="1050"/><w:gridCol w:w="1050"/></w:tblGrid>"#)
+    );
+    // Rows split as the table style says.
+    assert!(!xml.contains("cantSplit"));
+}
+
+#[test]
+fn lay_04_indented_tables_keep_their_indent_and_fit_the_room_left() {
+    let long = "word ".repeat(400);
+    let table = table_of(&["Name", "Description"], &[&["A", &long]]);
+    let xml = xml_of(&[Block::Quote(vec![table])]);
+    assert!(xml.contains(r#"<w:tblW w:w="0" w:type="auto"/><w:tblInd w:w="720" w:type="dxa"/>"#));
+    // 9072 - 720 twips: "Name" keeps its text, "Description" takes the rest.
+    assert!(xml.contains(r#"<w:gridCol w:w="900"/><w:gridCol w:w="7452"/>"#));
+}
+
+#[test]
+fn lay_split_rows_keeps_every_row_on_one_page() {
+    let table = table_of(&["h"], &[&["1"], &["2"]]);
+    let whole = xml_with_layout(
+        std::slice::from_ref(&table),
+        serde_json::json!({ "tables": { "split_rows": false } }),
+    );
+    assert_eq!(count(&whole, "<w:cantSplit/>"), 3);
+    assert!(whole.contains("<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>"));
+    let split = xml_with_layout(
+        &[table],
+        serde_json::json!({ "tables": { "split_rows": true } }),
+    );
+    assert_eq!(count(&split, r#"<w:cantSplit w:val="0"/>"#), 3);
+}
+
+#[test]
+fn lay_toc_levels_set_the_body_toc_depth() {
+    let blocks = [
+        Block::Toc,
+        heading(1, "Intro"),
+        heading(2, "Scope"),
+        heading(4, "Deep"),
+        heading(5, "Deeper"),
+    ];
+    let xml = xml_with_layout(&blocks, serde_json::json!({ "toc_levels": 4 }));
+    assert!(xml.contains(r#" TOC \o &quot;1-4&quot; \h \z \u "#));
+    assert!(xml.contains(r#"w:anchor="deep""#));
+    assert!(!xml.contains(r#"w:anchor="deeper""#));
+    let xml = xml_with_layout(&blocks, serde_json::json!({ "toc_levels": 1 }));
+    assert!(xml.contains(r#" TOC \o &quot;1-1&quot; \h \z \u "#));
+    assert!(!xml.contains(r#"w:anchor="scope""#));
 }
 
 #[test]
@@ -802,7 +892,7 @@ fn tbl_09_html_tables_merge_cells() {
     let xml = out.value.xml;
     assert_eq!(count(&xml, "<w:tr>"), 3);
     assert_eq!(count(&xml, "<w:tblHeader/>"), 1);
-    assert!(xml.contains(r#"<w:tcW w:w="9072" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>"#));
+    assert!(xml.contains(r#"<w:tcW w:w="0" w:type="auto"/><w:gridSpan w:val="2"/></w:tcPr>"#));
     assert!(xml.contains(r#"<w:vMerge w:val="restart"/></w:tcPr><w:p><w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">tall"#));
     // The row below continues the merge, with an empty paragraph.
     assert!(xml.contains(r#"<w:vMerge/></w:tcPr><w:p><w:pPr><w:pStyle w:val="Normal"/><w:jc w:val="center"/></w:pPr></w:p></w:tc>"#));

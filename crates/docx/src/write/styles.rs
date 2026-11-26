@@ -78,6 +78,18 @@ impl Styles {
     }
 }
 
+/// The id of the heading style of `level`, 1 to 6, added from the Formwork defaults with a
+/// TPL-15 warning when the template lacks it, as the body writer adds it.
+pub(crate) fn heading_style(
+    package: &mut Package,
+    profile: &Profile,
+    level: usize,
+    warnings: &mut Vec<Warning>,
+) -> Result<String, Error> {
+    let role = HEADINGS[level.clamp(1, HEADINGS.len()) - 1];
+    Styles::default().id(package, profile, StyleKey::Role(role), warnings)
+}
+
 /// The Formwork definition of every style the converter uses, as `w:style` elements named
 /// by `profile`, so a template can ship them natively instead of getting them added with a
 /// TPL-15 warning. `Normal` is left out: the template defines it. Style ids are the names
