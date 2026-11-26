@@ -19,6 +19,7 @@
   import { ProfileEditor } from "./profile-editor.svelte";
   import FieldsTab from "./FieldsTab.svelte";
   import GeneralTab from "./GeneralTab.svelte";
+  import LayoutTab from "./LayoutTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
   import { plural } from "./shared";
   import TemplatePreview from "./TemplatePreview.svelte";
@@ -32,7 +33,7 @@
 
   let { id }: Props = $props();
 
-  type Section = "general" | "fields" | "typography";
+  type Section = "general" | "fields" | "typography" | "layout";
 
   // svelte-ignore state_referenced_locally
   const editor = new ProfileEditor(id);
@@ -62,10 +63,12 @@
       : profileDetails(editor.family, editor.id),
   );
   const counts = $derived(fieldCounts(editor.variant?.fields ?? {}));
-  const SECTIONS: { id: Section; icon: IconName; label: MessageKey }[] = [
+  /** The sections of the rail; `short` labels a narrow rail when the label is too long for it. */
+  const SECTIONS: { id: Section; icon: IconName; label: MessageKey; short?: MessageKey }[] = [
     { id: "general", icon: "form", label: "editor.general" },
     { id: "fields", icon: "lines", label: "editor.fields" },
     { id: "typography", icon: "letter", label: "editor.typography" },
+    { id: "layout", icon: "file", label: "editor.layout", short: "editor.layoutShort" },
   ];
   /** The languages whose preview is being made. */
   const rendering = $derived(
@@ -173,7 +176,13 @@
           onclick={() => (section = item.id)}
         >
           <Icon name={item.icon} size={18} />
-          <span class="label" title={t(item.label)}>{t(item.label)}</span>
+          <span class="label" title={t(item.label)}>
+            {#if item.short}
+              <span class="short">{t(item.short)}</span><span class="full">{t(item.label)}</span>
+            {:else}
+              {t(item.label)}
+            {/if}
+          </span>
           <span class="summary">
             {#if item.id === "general"}
               {t("editor.generalSummary")}
@@ -182,8 +191,10 @@
                 fields: plural(counts.all, "editor.fieldsOne", "editor.fieldsOther"),
                 disabled: plural(counts.disabled, "editor.disabledOne", "editor.disabledOther"),
               })}
-            {:else}
+            {:else if item.id === "typography"}
               {t("editor.typographySummary")}
+            {:else}
+              {t("editor.layoutSummary")}
             {/if}
           </span>
         </button>
@@ -208,8 +219,10 @@
         <GeneralTab {editor} {attempt} onremoved={leave} />
       {:else if section === "fields"}
         <FieldsTab {editor} {attempt} />
-      {:else}
+      {:else if section === "typography"}
         <TypographyTab {editor} {attempt} />
+      {:else}
+        <LayoutTab {editor} {attempt} />
       {/if}
     </main>
 
@@ -358,7 +371,8 @@
     white-space: nowrap;
   }
 
-  .summary {
+  .summary,
+  .full {
     display: none;
   }
 
@@ -428,6 +442,14 @@
       color: var(--head);
       font-size: 13.5px;
       font-weight: 500;
+    }
+
+    .short {
+      display: none;
+    }
+
+    .full {
+      display: inline;
     }
 
     .summary {

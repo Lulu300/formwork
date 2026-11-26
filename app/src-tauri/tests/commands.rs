@@ -6,7 +6,10 @@ mod common;
 
 use std::fs;
 
-use common::{CORP, Home, default_profile, installed, libreoffice_available, plain_docx, template};
+use common::{
+    CORP, Home, default_profile, docx_of, installed, libreoffice_available, plain_docx,
+    rewrite_parts, template,
+};
 use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::ProfileStore;
 use serde_json::{Value, json};
@@ -1392,6 +1395,68 @@ fn the_editor_examples_come_from_the_engine() {
         sample(json!({ "quotes": "keep", "ellipsis": false })),
         "\"Oui\"..."
     );
+}
+
+#[test]
+fn the_layout_tab_reads_the_template_report_and_saves_the_layout() {
+    let app = TestApp::new();
+    // `heading 1` starts a page and keeps with the next paragraph; the cover title uses it.
+    let heading = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:pageBreakBefore/></w:pPr></w:style></w:styles>"#;
+    let template = rewrite_parts(
+        docx_of(&["Acme annual report", "{{body}}"]),
+        |name, data| {
+            Some(match name {
+                "word/document.xml" => data.replacen(
+                    "<w:p><w:r>",
+                    r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r>"#,
+                    1,
+                ),
+                "word/styles.xml" => data.replace("</w:styles>", heading),
+                _ => data,
+            })
+        },
+    );
+    let file = app.home.write("Acme.dotx", template);
+    let mut profile = app
+        .invoke("inspect_template", json!({ "file": file }))
+        .expect("inspect")["value"]
+        .clone();
+    profile["id"] = json!("acme");
+    profile["name"] = json!("Acme");
+    app.invoke(
+        "save_new_profile",
+        json!({ "profile": profile, "file": file, "info": { "lang": "en" } }),
+    )
+    .expect("install");
+
+    let report = app
+        .invoke("template_layout", json!({ "id": "acme", "lang": "en" }))
+        .expect("report");
+    assert_eq!(
+        report["page_break_before"][0],
+        json!({ "state": "on", "sources": [{ "kind": "style", "name": "heading 1" }] })
+    );
+    assert_eq!(report["page_break_before"][1]["state"], "unset");
+    assert_eq!(report["keep_with_next"]["state"], "on");
+    assert_eq!(report["table_width"]["state"], "unset");
+    assert_eq!(report["toc_levels"], Value::Null);
+    assert_eq!(
+        report["outside_body"],
+        json!([{ "level": 1, "style": "heading 1", "text": "Acme annual report" }])
+    );
+    app.invoke("template_layout", json!({ "id": "acme", "lang": "de" }))
+        .expect_err("no German variant");
+
+    // The layout the tab edits is saved with the family, `[]` included.
+    let layout = json!({ "tables": { "width": "page" }, "headings": { "page_break_before": [] } });
+    let mut family = listed(&app, "acme");
+    family["variants"]["en"]["layout"] = layout.clone();
+    family["variants"]["en"]["options"]["page_break_after_toc"] = json!(false);
+    app.invoke("save_profile", json!({ "family": family }))
+        .expect("save");
+    let variant = &listed(&app, "acme")["variants"]["en"];
+    assert_eq!(variant["layout"], layout);
+    assert_eq!(variant["options"]["page_break_after_toc"], false);
 }
 
 #[test]

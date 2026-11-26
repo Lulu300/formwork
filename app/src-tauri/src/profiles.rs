@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::profile::Field;
 use formwork_ops::{
-    BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile, Mapping, Output, PdfEngine,
-    Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, TemplateReport, Typography,
+    BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile, LayoutReport, Mapping, Output,
+    PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, TemplateReport,
+    Typography,
 };
 use indexmap::IndexMap;
 use tauri::State;
@@ -93,6 +94,18 @@ pub fn profile_places(
     let places = ui.value(formwork_ops::profile_places(&store, &id, Some(&lang)))?;
     let places = places.into_iter().map(|place| place.place).collect();
     Ok(formwork_ops::places_used_by(places, &fields))
+}
+
+/// What the template of the variant `lang` of an installed profile already does for each
+/// layout rule, as a conversion sees it: the editor's Layout tab shows it next to the rules.
+#[tauri::command(async)]
+pub fn template_layout(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<LayoutReport, CommandError> {
+    ui.value(formwork_ops::template_layout(&store, &id, Some(&lang)))
 }
 
 /// The fields each variant's template suggests that no field uses yet, by language.

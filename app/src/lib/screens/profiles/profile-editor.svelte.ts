@@ -1,16 +1,15 @@
 // The state of the profile editor (05-01 to 05-08): the profile being edited, its field
 // rows per language, and the actions that change it.
 //
-// Name, organization, kind, output name, default language, fields and typography are a
-// draft until "Save". Adding or removing a language and replacing a template change the
-// installed profile at once, since a new template needs its preview made (D11); the draft
-// then takes the new state of the variants and keeps its other edits.
+// Name, organization, kind, output name, default language, fields, typography and layout
+// are a draft until "Save". Adding or removing a language and replacing a template change
+// the installed profile at once, since a new template needs its preview made (D11); the
+// draft then takes the new state of the variants and keeps its other edits.
 
 import * as api from "$lib/api";
 import { installOrAsk } from "$lib/dialogs";
 import type { MessageKey } from "$lib/i18n";
 import {
-  type Change,
   changes,
   copyRow,
   type FieldRow,
@@ -27,6 +26,7 @@ import {
   renderInBackground,
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
+import { type EditorChange, layoutChanges } from "./layout";
 
 /** The template file of a profile not installed yet. */
 export interface NewTemplate {
@@ -57,7 +57,7 @@ export class ProfileEditor {
   family = $state<api.ProfileFamily>(emptyFamily());
   /** The field rows of each variant, by language. */
   rows = $state<Record<string, FieldRow[]>>({});
-  /** The variant shown in the Fields and Typography tabs and in the preview. */
+  /** The variant shown in the Fields, Typography and Layout tabs and in the preview. */
   lang = $state("");
   /** The template of a new profile, once chosen. */
   template = $state<NewTemplate | null>(null);
@@ -122,8 +122,10 @@ export class ProfileEditor {
   }
 
   /** What differs from the saved profile; a new profile lists nothing. */
-  get changes(): Change[] {
-    return this.isNew ? [] : changes(this.saved, this.edited);
+  get changes(): EditorChange[] {
+    if (this.isNew) return [];
+    const edited = this.edited;
+    return [...changes(this.saved, edited), ...layoutChanges(this.saved, edited)];
   }
 
   /** Leaving would lose something. */

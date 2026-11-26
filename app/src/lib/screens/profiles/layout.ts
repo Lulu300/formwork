@@ -1,0 +1,288 @@
+// The logic of the Layout tab of the editor, apart from the UI: the rows it shows for a
+// variant's `layout` record and the record they give back, the chips that say what the
+// template already does, the choices that change nothing, and the cover warnings.
+
+import type * as api from "$lib/api";
+import type { Language, MessageKey } from "$lib/i18n";
+import type { Change } from "$lib/profiles";
+
+/** A translation function, as `t` of the UI. */
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** The three choices of a rule: leave the template as it is, turn it on, turn it off. */
+export type Choice = "template" | "on" | "off";
+
+/** The heading levels a page-break rule names. */
+export const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
+
+/** The depths a TOC can have. */
+export const TOC_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/** The rows of the Layout tab, as the user sets them. */
+export interface LayoutRows {
+  tableWidth: api.TableWidth;
+  splitRows: Choice;
+  pageBreaks: Choice;
+  /** The levels that start a new page while `pageBreaks` is `on`, in order. */
+  levels: number[];
+  keepWithNext: Choice;
+  widowControl: Choice;
+  /** `null`: the template's depth. */
+  tocLevels: number | null;
+}
+
+/** The choice an optional on/off rule stands for. */
+const choiceOf = (value: boolean | undefined): Choice =>
+  value === undefined ? "template" : value ? "on" : "off";
+
+/** The value a choice writes; `undefined` leaves the rule unset. */
+const valueOf = (choice: Choice): boolean | undefined =>
+  choice === "template" ? undefined : choice === "on";
+
+/** The rows of a `layout` record; unset rules show "as the template", tables fit their content. */
+export function toRows(layout: api.Layout | undefined): LayoutRows {
+  const breaks = layout?.headings?.page_break_before;
+  return {
+    tableWidth: layout?.tables?.width ?? "content",
+    splitRows: choiceOf(layout?.tables?.split_rows),
+    pageBreaks: breaks === undefined ? "template" : breaks.length > 0 ? "on" : "off",
+    levels: breaks ?? [],
+    keepWithNext: choiceOf(layout?.headings?.keep_with_next),
+    widowControl: choiceOf(layout?.widow_control),
+    tocLevels: layout?.toc_levels ?? null,
+  };
+}
+
+/**
+ * The `layout` record of the rows, `undefined` when it sets nothing, so a variant without
+ * one stays without one. "Fit to content" is the default, so it is left out. `enabled`
+ * comes from `base`, the record edited.
+ */
+export function toLayout(rows: LayoutRows, base?: api.Layout): api.Layout | undefined {
+  const layout: api.Layout = {};
+  if (base?.enabled === false) layout.enabled = false;
+  const tables: NonNullable<api.Layout["tables"]> = {};
+  if (rows.tableWidth === "page") tables.width = "page";
+  const split = valueOf(rows.splitRows);
+  if (split !== undefined) tables.split_rows = split;
+  if (Object.keys(tables).length > 0) layout.tables = tables;
+  const headings: NonNullable<api.Layout["headings"]> = {};
+  if (rows.pageBreaks === "on") headings.page_break_before = [...new Set(rows.levels)].toSorted((a, b) => a - b);
+  if (rows.pageBreaks === "off") headings.page_break_before = [];
+  const keep = valueOf(rows.keepWithNext);
+  if (keep !== undefined) headings.keep_with_next = keep;
+  if (Object.keys(headings).length > 0) layout.headings = headings;
+  const widows = valueOf(rows.widowControl);
+  if (widows !== undefined) layout.widow_control = widows;
+  if (rows.tocLevels !== null) layout.toc_levels = rows.tocLevels;
+  return Object.keys(layout).length > 0 ? layout : undefined;
+}
+
+/**
+ * The levels "Yes" starts with: those the template already breaks before, else level 1,
+ * the usual wish (a chapter per page).
+ */
+export function prefilledLevels(report: api.LayoutReport | null): number[] {
+  const levels = HEADING_LEVELS.filter((level) => report?.page_break_before[level - 1]?.state === "on");
+  return levels.length > 0 ? levels : [1];
+}
+
+/** Whether the page break after the TOC is on: the default when the option is absent. */
+export const breaksAfterToc = (options: api.VariantOptions) => options.page_break_after_toc !== false;
+
+/** Whether the layout rows or the page break after the TOC differ between two variants. */
+function layoutChanged(before: api.Variant, after: api.Variant): boolean {
+  const record = (variant: api.Variant) => JSON.stringify(toLayout(toRows(variant.layout), variant.layout) ?? {});
+  return record(before) !== record(after) || breaksAfterToc(before.options) !== breaksAfterToc(after.options);
+}
+
+/** One line of the summary of unsaved changes: one of `changes`, or a variant's layout. */
+export type EditorChange = Change | { kind: "layout"; lang: string };
+
+/**
+ * The variants whose layout differs between the profile as saved and as edited, for the
+ * summary shown before leaving the editor. Only the variants both have are compared.
+ */
+export function layoutChanges(saved: api.ProfileFamily, edited: api.ProfileFamily): EditorChange[] {
+  return Object.entries(edited.variants).flatMap(([lang, after]) => {
+    const before = saved.variants[lang];
+    return before && layoutChanged(before, after) ? [{ kind: "layout" as const, lang }] : [];
+  });
+}
+
+// What the template does
+
+/**
+ * Word's built-in style names as its interface shows them, by stored name in lower case.
+ * A name not listed shows as stored.
+ */
+const WORD_NAMES: Record<string, Record<Language, string>> = {
+  normal: { en: "Normal", fr: "Normal" },
+  title: { en: "Title", fr: "Titre" },
+  subtitle: { en: "Subtitle", fr: "Sous-titre" },
+  caption: { en: "Caption", fr: "Légende" },
+  quote: { en: "Quote", fr: "Citation" },
+  "toc heading": { en: "TOC Heading", fr: "En-tête de table des matières" },
+};
+
+/**
+ * A style name as Word shows it in the UI language, e.g. `heading 1` → `Titre 1` in
+ * French; the stored name when Word gives it no other.
+ */
+export function styleName(stored: string, lang: Language): string {
+  const name = stored.trim().toLowerCase();
+  const level = /^(heading|toc) ([1-9])$/.exec(name);
+  if (level) {
+    const [, kind, n] = level;
+    const words = kind === "heading" ? { en: "Heading", fr: "Titre" } : { en: "TOC", fr: "TM" };
+    return `${words[lang]} ${n}`;
+  }
+  return WORD_NAMES[name]?.[lang] ?? stored;
+}
+
+/** Where a template sets a rule, as a short text: `style Titre 1`, `styles Titre 1, Titre 2`, … */
+function sourcesText(sources: api.RuleSource[], lang: Language, t: Translate): string {
+  const styles = sources.flatMap((source) => (source.kind === "style" ? [styleName(source.name, lang)] : []));
+  const parts: string[] = [];
+  if (styles.length > 0) {
+    parts.push(t(styles.length === 1 ? "layout.sourceStyle" : "layout.sourceStyles", { names: styles.join(", ") }));
+  }
+  const others: Record<Exclude<api.RuleSource["kind"], "style">, MessageKey> = {
+    doc_defaults: "layout.sourceDefaults",
+    sample_table: "layout.sourceTables",
+    toc_field: "layout.sourceToc",
+    page_break: "layout.sourcePageBreak",
+  };
+  for (const source of sources) {
+    if (source.kind === "style") continue;
+    const text = t(others[source.kind]);
+    if (!parts.includes(text)) parts.push(text);
+  }
+  return parts.join(", ");
+}
+
+/** A chip of the Layout tab: what the template does for a rule. */
+export interface Chip {
+  text: string;
+  /** The template does it: shown in the accent colour. */
+  on: boolean;
+}
+
+/** `text`, then ` · ` and where the template says it when it does. */
+function chip(text: string, report: api.RuleReport, lang: Language, t: Translate): Chip {
+  const where = sourcesText(report.sources, lang, t);
+  return { text: where ? `${text} · ${where}` : text, on: report.state === "on" };
+}
+
+const STATE_TEXTS: Record<api.TemplateState, MessageKey> = {
+  on: "layout.templateOn",
+  off: "layout.templateOff",
+  mixed: "layout.templateMixed",
+  unset: "layout.templateUnset",
+};
+
+/** The chip of a style or settings rule: keep with next, widow control. */
+export function ruleChip(report: api.RuleReport, lang: Language, t: Translate): Chip {
+  return chip(t(STATE_TEXTS[report.state]), report, lang, t);
+}
+
+/**
+ * The chip of the heading page breaks: the levels the template breaks before and their
+ * styles, else whether it turns them off.
+ */
+export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Translate): Chip {
+  const levels = report.page_break_before;
+  const on = levels.filter((level) => level.state === "on");
+  if (on.length > 0) {
+    return chip(t("layout.templateOn"), { state: "on", sources: on.flatMap((level) => level.sources) }, lang, t);
+  }
+  const off = levels.filter((level) => level.state === "off");
+  if (off.length > 0) {
+    return chip(t("layout.templateOff"), { state: "off", sources: off.flatMap((level) => level.sources) }, lang, t);
+  }
+  return { text: t("layout.templateUnset"), on: false };
+}
+
+/**
+ * The chip of a table rule. The template's sample tables never reach the tables Formwork
+ * writes, so it only tells what they do, as a hint.
+ */
+export function tableChip(rule: "width" | "split", report: api.RuleReport, t: Translate): Chip {
+  const keys: Record<"width" | "split", Record<api.TemplateState, MessageKey>> = {
+    width: {
+      on: "layout.tablesContent",
+      off: "layout.tablesPage",
+      mixed: "layout.tablesMixed",
+      unset: "layout.tablesNone",
+    },
+    split: {
+      on: "layout.rowsSplit",
+      off: "layout.rowsKept",
+      mixed: "layout.tablesMixed",
+      unset: "layout.templateUnset",
+    },
+  };
+  return { text: t(keys[rule][report.state]), on: false };
+}
+
+/** The chip of the TOC depth: the levels the template's TOC lists, or that it has none. */
+export function tocChip(report: api.LayoutReport, t: Translate, plural: (count: number) => string): Chip {
+  if (report.toc_levels === null) return { text: t("layout.noToc"), on: false };
+  return { text: `${plural(report.toc_levels)} · ${t("layout.sourceToc")}`, on: true };
+}
+
+/** The chip of the page break after the TOC. */
+export function tocBreakChip(report: api.LayoutReport, lang: Language, t: Translate): Chip {
+  if (report.toc_levels === null) return { text: t("layout.noToc"), on: false };
+  if (report.page_break_after_toc.state === "on") return ruleChip(report.page_break_after_toc, lang, t);
+  return { text: t("layout.templateOff"), on: false };
+}
+
+/** Whether the page break after the TOC changes nothing: on, while the template already breaks (TPL-18). */
+export const tocBreakNoEffect = (on: boolean, report: api.LayoutReport | null) =>
+  on && report?.page_break_after_toc.state === "on";
+
+/** A row of the Layout tab whose choice may equal what the template does. */
+export type Row = "pageBreaks" | "keepWithNext" | "widowControl" | "tocLevels";
+
+/**
+ * Whether the choice of a row changes nothing, since the template already does it: the
+ * row says "no effect", and stays usable. "As the template" never is, nor are the table
+ * rules, since the sample tables never reach Formwork's tables. A heading style without
+ * a page break has none, so "off" equals an unset level; keep with next and widow control
+ * must match what the template states, since Formwork's own heading styles and Word's
+ * defaults may differ.
+ */
+export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | null): boolean {
+  if (!report) return false;
+  const same = (choice: Choice, rule: api.RuleReport) =>
+    (choice === "on" && rule.state === "on") || (choice === "off" && rule.state === "off");
+  switch (row) {
+    case "pageBreaks":
+      return (
+        rows.pageBreaks !== "template" &&
+        HEADING_LEVELS.every((level) => {
+          const wanted = rows.pageBreaks === "on" && rows.levels.includes(level);
+          const state = report.page_break_before[level - 1]?.state ?? "unset";
+          return wanted ? state === "on" : state === "off" || state === "unset";
+        })
+      );
+    case "keepWithNext":
+      return same(rows.keepWithNext, report.keep_with_next);
+    case "widowControl":
+      return same(rows.widowControl, report.widow_control);
+    case "tocLevels":
+      return rows.tocLevels !== null && rows.tocLevels === report.toc_levels;
+  }
+}
+
+/**
+ * The template paragraphs outside the body that the heading page breaks reach (LAY-02):
+ * those of the levels "Yes" checks, or with "No", of the levels whose break it removes.
+ */
+export function coverReached(rows: LayoutRows, report: api.LayoutReport | null): api.OutsideBody[] {
+  if (!report || rows.pageBreaks === "template") return [];
+  const reached = (level: number) =>
+    rows.pageBreaks === "on" ? rows.levels.includes(level) : report.page_break_before[level - 1]?.state === "on";
+  return report.outside_body.filter((paragraph) => reached(paragraph.level));
+}

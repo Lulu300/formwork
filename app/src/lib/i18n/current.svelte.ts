@@ -11,6 +11,11 @@ export function setLanguage(next: Language): void {
   document.documentElement.lang = next;
 }
 
+/** The UI language. Reactive: it changes when the language is set. */
+export function uiLanguage(): Language {
+  return language;
+}
+
 /** The string `key` in the UI language, with `{name}` placeholders filled from `params`. */
 export function t(key: MessageKey, params?: Record<string, string | number>): string {
   return translate(language, key, params);
