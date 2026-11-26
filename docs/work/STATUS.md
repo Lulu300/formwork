@@ -82,7 +82,7 @@ Current phase: **14 — complete**. Release 3.0.0 published on 2026-11-18 after 
 | WP-47 | done | merged | Verifier PASS round 2 (round 1: the tab ignored `enabled: false`; cover warning for removed breaks; keep with next reported on only when keepLines too; preview window update state; chip wording). "Mise en page" tab (rail label "Pages" when narrow) with an « Appliquer ces règles » switch, one row per rule, detection chips with localised style names, « sans effet », cover warnings; Tauri `template_layout`; stale previews shown with « Mettre à jour l'aperçu » (coordinator addition, also for typography). CI: Linux 509, 511, 513, 514 |
 | WP-48 | done | — | Phase 16 spike done (`docs/work/WP-48-report.md`): go with `easydoc-math` 0.1.2 (Apache-2.0) behind one seam, stored LaTeX + OMML fingerprint for the way back, guarded reverse conversion; found that Word equations are dropped silently on DOCX → MD today. User accepted the recommendations on 2026-11-26 (V4-D8) |
 | FIX-22 | in progress | fix/22-keep-equations | 3.0.4 on `release/3.0` (from v3.0.3): Word equations read back as text with an MTH-03 warning instead of being dropped |
-| WP-49r | in progress | — | Phase 16: review of easydoc-math (supply chain, robustness, licences) before adoption |
+| WP-49r | done | — | Review done (`docs/work/WP-49r-report.md`): no unsafe, no I/O, small; but OMML → LaTeX recursion aborts the process on deep nesting, entities `<>&` dropped, U+FFFE/FFFF unescaped, `\text` loses spaces, easydoc-core brings zip 8 with 8 RUSTSEC advisories. Coordinator proposal to the user: vendor and fix instead of depending |
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
