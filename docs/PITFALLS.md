@@ -236,6 +236,18 @@ Found in a real company template (`samples/`).
 | TPL-19 | → | A content control is bound to data (`w:dataBinding`: SharePoint column, custom XML part). Word shows the bound node, so a value written only into the control is replaced by the old node text on open. | Keep the binding and write the value into the bound node of its custom XML part (or the core properties) as well. Paths are absolute element paths with an optional position; nodes match by local name. When the store or node is not found, the binding is removed, with a warning. |
 | TPL-20 | — | A variant gets a new template that lacks the place a field targets (a control, property, checkbox group or text gone). | The field becomes `disabled` and keeps its target + warning, so nothing is written to a wrong place and the mapping can be fixed. A `text:…#n` whose occurrence moved is found again by its surrounding text, as WRD-11 reads values back. Occurrences count as filling counts them: a text found only inside the longer `text:` target of an enabled field is lost. |
 
+## LAY · Layout rules (V4)
+
+Rules of a variant's `layout:` record, applied to the output at conversion (SPEC §6.1, §7).
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| LAY-01 | ⇄ | A page break written on each heading paragraph comes back as `<!-- pagebreak -->`: the reader turns a paragraph's `w:pageBreakBefore` into a page break. | → Heading page breaks and keep with next go on the heading styles of the output's `styles.xml`, never on the paragraphs Formwork writes. ← A style-level break is no block, and TPL-18 reads it from the styles. |
+| LAY-02 | → | A style rule reaches template content in that style (a cover title in `Heading 1`), and the styles based on it. | Allowed (V4-D3): detection and `inspect` report those paragraphs; no warning at conversion. |
+| LAY-03 | → | `w:basedOn` spreads a rule to derived styles (`Heading 2` based on `Heading 1`), and HDG-08 copies `Heading k` to the deeper levels. | Applied after style learning and the deep headings, base styles first: a heading style whose inherited value differs from the one its own rule asks for gets it explicitly (`w:val="0"` for off). A heading style the body uses but the template lacks is added first (TPL-15), so the rules reach it. |
+| LAY-04 | → | LibreOffice ignores autofit on DOCX import and draws `w:gridCol` as written, so `w:tcW auto` alone leaves it equal columns. | `width: content`: `w:tblW` and every `w:tcW` are `auto` with `w:tblLayout autofit`, which Word fits itself, and the grid is estimated from the text for LibreOffice. Per column, the longest word (the whole text of a header cell) is the least and the longest line the most, at 150 twips a character plus 300; the widest columns give up room first to fit the text width, a picture takes the room left, and a span spreads what its columns lack evenly. Approximate without font metrics. An indented table keeps its `w:tblInd`. `page` writes the 3.0 table. |
+| LAY-05 | → | A rule the template already follows. | No-op: when a style or the document defaults already give the value, itself or through `w:basedOn`, no element is written. Widow control is written unless the document defaults state it, since Word and the specification disagree on a missing value. Table rules always apply: the template's sample tables never reach the body. |
+
 ## HTM · Raw HTML
 
 | ID | Dir | Pitfall | Rule |

@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Profiles: an optional `layout:` record per variant (table width, rows split across pages, heading page breaks, keep with next, widow control, TOC depth), read, saved in part and counted in the profile hash; no rule is applied yet. Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile.
+- Conversion applies the layout rules: tables fit their content by default (an estimated grid for LibreOffice), rows kept whole, heading page breaks, keep with next and widow control on the output's styles, and the TOC depth. This changes the tables of existing outputs; `layout: {enabled: false}` gives the 3.0 layout.
 
 ## [3.0.3] - 2026-11-23
 
