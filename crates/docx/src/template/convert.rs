@@ -94,7 +94,7 @@ pub(crate) fn markdown_to_docx(
     }
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {
-        let template_toc = toc_break::follows_toc(&template, range.start)? == TocGap::Empty;
+        let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
     }
 

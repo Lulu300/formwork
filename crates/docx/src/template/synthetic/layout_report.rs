@@ -3,7 +3,7 @@
 
 use formwork_core::Profile;
 use formwork_core::layout::{LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState};
-use formwork_core::profile::{Body, BodyStart};
+use formwork_core::profile::{Body, BodyStart, StyleRole};
 
 use super::{NAMESPACES, build, p, profile, template};
 use crate::template_layout;
@@ -362,6 +362,83 @@ fn hdg_08_deeper_headings_take_the_rules_of_the_last_numbered_one() {
     // Every heading, extended ones included, keeps with next.
     assert_eq!(report.keep_with_next.state, TemplateState::On);
     assert_eq!(report.keep_with_next.sources.len(), 6);
+}
+
+#[test]
+fn lay_02_outside_body_follows_the_styles_the_rules_reach() {
+    let all = vec![
+        style("Heading1", "heading 1", Some("Normal"), ""),
+        style("Chapter", "Chapter", Some("Normal"), ""),
+        style("Quote", "Quote", Some("Heading1"), ""),
+    ];
+    let cover = format!(
+        "{}{}{}",
+        styled("Heading1", "Built-in"),
+        styled("Chapter", "Mapped"),
+        styled("Quote", "Quoted")
+    );
+    let body = format!("{cover}{}{}", toc(None), p("Text"));
+    let outside = |profile: &Profile| {
+        report_with(&body, &styles("", "", &all), None, profile)
+            .outside_body
+            .into_iter()
+            .map(|o| (o.level, o.text))
+            .collect::<Vec<_>>()
+    };
+    // A `Quote` based on `heading 1` takes its rules too.
+    let plain = profile_for(BodyStart::AfterToc);
+    assert_eq!(
+        outside(&plain),
+        [(1, "Built-in".to_owned()), (1, "Quoted".to_owned())]
+    );
+    // Mapped to `Chapter`, level 1 rules no longer reach the built-in style.
+    let mut mapped = plain;
+    mapped.styles.insert(StyleRole::Heading1, "Chapter".into());
+    assert_eq!(outside(&mapped), [(1, "Mapped".to_owned())]);
+}
+
+#[test]
+fn widow_control_of_a_missing_body_style_comes_from_the_default_style() {
+    let mut profile = profile_for(BodyStart::AfterToc);
+    profile.styles.insert(StyleRole::Body, "Body Text".into());
+    let body = format!("{}{}", toc(None), p("Text"));
+    let report = report_with(
+        &body,
+        &styles("<w:widowControl/>", r#"<w:widowControl w:val="0"/>"#, &[]),
+        None,
+        &profile,
+    );
+    assert_eq!(
+        report.widow_control,
+        rule(TemplateState::Off, vec![named("Normal")])
+    );
+}
+
+#[test]
+fn a_width_without_a_type_spans_the_page() {
+    let table = r#"<w:tbl><w:tblPr><w:tblW w:w="9000"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
+    assert_eq!(
+        report(table, &styles("", "", &[])).table_width,
+        rule(TemplateState::Off, vec![RuleSource::SampleTable])
+    );
+}
+
+#[test]
+fn tpl_18_a_continuous_section_after_the_toc_is_no_break() {
+    // A section's type is in the `w:sectPr` that ends it: here the one after the body.
+    let section = |kind: &str| format!("<w:p><w:pPr><w:sectPr>{kind}</w:sectPr></w:pPr></w:p>");
+    let continuous = section(r#"<w:type w:val="continuous"/>"#);
+    let marker = profile_for(BodyStart::Marker);
+    let plain = styles("", "", &[]);
+    let gap = |after: &str| {
+        let body = format!("{}{}{}{after}", toc(None), section(""), p("{{body}}"));
+        report_with(&body, &plain, None, &marker).page_break_after_toc
+    };
+    assert_eq!(gap(&continuous), RuleReport::default());
+    assert_eq!(
+        gap(""),
+        rule(TemplateState::On, vec![RuleSource::PageBreak])
+    );
 }
 
 #[test]

@@ -13,7 +13,7 @@ use super::headings::heading_name;
 use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
-use crate::read::{PropertySource, Role, Styles, on_off};
+use crate::read::{PropertySource, Styles, on_off};
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
@@ -26,9 +26,11 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     for level in 1..=HEADING_LEVELS {
         headings.push(prepared.docx.find_style_id(&heading_name(profile, level))?);
     }
+    // A body style the template lacks is added, based on the default paragraph style.
     let body_style = prepared
         .docx
-        .find_style_id(profile.style(StyleRole::Body))?;
+        .find_style_id(profile.style(StyleRole::Body))?
+        .or_else(|| styles.default_paragraph_style().map(str::to_owned));
     let property = |id: Option<&str>, name| style_rule(&styles, id, name);
 
     let document = parse(&prepared.template)?;
@@ -60,7 +62,7 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
         widow_control: property(body_style.as_deref(), "w:widowControl"),
         toc_levels,
         page_break_after_toc: page_break_after_toc(&prepared)?,
-        outside_body: outside_body(&document, &prepared, &styles),
+        outside_body: outside_body(&document, &prepared, &styles, &headings),
     })
 }
 
@@ -77,7 +79,7 @@ fn style_rule(styles: &Styles, id: Option<&str>, name: &str) -> RuleReport {
             TemplateState::Off
         },
         sources: vec![match source {
-            PropertySource::Style { name, .. } => RuleSource::Style {
+            PropertySource::Style { name } => RuleSource::Style {
                 name: name.to_owned(),
             },
             PropertySource::DocDefaults => RuleSource::DocDefaults,
@@ -125,16 +127,15 @@ fn sample_tables<'a>(document: &'a Element, prepared: &Prepared) -> Vec<&'a Elem
     tables
 }
 
-/// Whether a sample table fits its content: on for `w:tblW` `auto` (the default without
-/// one), off for a width in `pct` or `dxa`, which spans the page.
+/// Whether a sample table fits its content: on for `w:tblW` `auto` or `nil`, or none,
+/// off for a width in `pct` or `dxa` (the type a width without one has).
 fn table_width(table: &Element, xml: &str) -> RuleReport {
-    let kind = table
-        .child("w:tblPr")
-        .and_then(|pr| pr.child("w:tblW"))
-        .and_then(|width| width.attr(xml, "w:type"));
-    let state = match kind.as_deref() {
-        Some("pct" | "dxa") => TemplateState::Off,
-        _ => TemplateState::On,
+    let width = table.child("w:tblPr").and_then(|pr| pr.child("w:tblW"));
+    let kind = width.and_then(|width| width.attr(xml, "w:type"));
+    // Without `w:type`, a width is in `dxa` (ECMA-376).
+    let state = match (width, kind.as_deref()) {
+        (None, _) | (Some(_), Some("auto" | "nil")) => TemplateState::On,
+        _ => TemplateState::Off,
     };
     RuleReport {
         state,
@@ -158,23 +159,27 @@ fn row_split(row: &Element, xml: &str) -> RuleReport {
     }
 }
 
-/// Whether the body starts on a new page after the template TOC: on when a page or
-/// section break comes between them (TPL-18), else unset.
+/// Whether the body starts on a new page after the template TOC: on when a page break,
+/// or a section break that is not continuous, comes between them (TPL-18), else unset.
 fn page_break_after_toc(prepared: &Prepared) -> Result<RuleReport, Error> {
-    Ok(
-        match follows_toc(&prepared.template, prepared.body.start)? {
-            TocGap::Break => RuleReport {
-                state: TemplateState::On,
-                sources: vec![RuleSource::PageBreak],
-            },
-            TocGap::NoToc | TocGap::Empty | TocGap::Content => RuleReport::default(),
+    Ok(match follows_toc(&prepared.template, &prepared.body)? {
+        TocGap::Break => RuleReport {
+            state: TemplateState::On,
+            sources: vec![RuleSource::PageBreak],
         },
-    )
+        TocGap::NoToc | TocGap::Empty | TocGap::Content => RuleReport::default(),
+    })
 }
 
-/// The paragraphs of the main document that the output keeps, in a heading style of
-/// levels 1 to 6, directly or through `basedOn` (LAY-02).
-fn outside_body(document: &Element, prepared: &Prepared, styles: &Styles) -> Vec<OutsideBody> {
+/// The paragraphs of the main document that the output keeps whose style is the heading
+/// style of a level, or is based on one (LAY-02): those a heading rule reaches.
+/// `headings` are the heading style ids, level 1 first.
+fn outside_body(
+    document: &Element,
+    prepared: &Prepared,
+    styles: &Styles,
+    headings: &[Option<String>],
+) -> Vec<OutsideBody> {
     let xml = &prepared.template;
     let mut found = Vec::new();
     for paragraph in paragraphs(document, xml) {
@@ -190,18 +195,19 @@ fn outside_body(document: &Element, prepared: &Prepared, styles: &Styles) -> Vec
         else {
             continue;
         };
-        let (Role::Heading(level), Some(name)) =
-            (styles.role(Some(&style)), styles.stored_name(&style))
-        else {
+        let level = styles.based_on_chain(&style).find_map(|id| {
+            headings
+                .iter()
+                .position(|heading| heading.as_deref() == Some(id))
+        });
+        let (Some(level), Some(name)) = (level, styles.stored_name(&style)) else {
             continue;
         };
-        if usize::from(level) <= HEADING_LEVELS {
-            found.push(OutsideBody {
-                level,
-                style: name.to_owned(),
-                text: collapse(&paragraph.text),
-            });
-        }
+        found.push(OutsideBody {
+            level: u8::try_from(level + 1).expect("six levels"),
+            style: name.to_owned(),
+            text: collapse(&paragraph.text),
+        });
     }
     found
 }

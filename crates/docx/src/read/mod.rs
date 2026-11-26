@@ -92,7 +92,7 @@ fn follows_template_toc(
         &start_heading_ids(package, profile)?,
     ) {
         Ok(range) if document.get(range.clone()) == Some(body_xml) => {
-            Ok(toc_break::follows_toc(document, range.start)? == toc_break::TocGap::Empty)
+            Ok(toc_break::follows_toc(document, &range)? == toc_break::TocGap::Empty)
         }
         _ => Ok(false),
     }
