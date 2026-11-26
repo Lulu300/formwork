@@ -80,6 +80,12 @@ pub fn template_layout(
     formwork_docx::template_layout(&template, &profile)
 }
 
+/// What the template file at `path` already does for each layout rule of `profile`, such
+/// as the profile `inspect` proposes for it (SPEC §10, `formwork inspect`).
+pub fn template_file_layout(path: &Path, profile: &Profile) -> Result<LayoutReport, Error> {
+    formwork_docx::template_layout(&read(path)?, profile)
+}
+
 /// `places` with the keys of the `fields` whose target reaches each one, in mapping order:
 /// for the fields of an installed variant, or for fields being edited.
 pub fn places_used_by(places: Vec<Place>, fields: &IndexMap<String, Field>) -> Vec<ProfilePlace> {
