@@ -12,7 +12,7 @@ use crate::emit_markdown;
 use crate::model::{Alignment, Block, Inline, ListKind};
 use crate::package::Package;
 
-const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#;
+const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PNG: &[u8] = b"\x89PNG-one";
 const PNG_TEMPLATE: &[u8] = b"\x89PNG-template-logo";
@@ -104,7 +104,7 @@ fn package_without(missing: &[&str]) -> Package {
     ]
     .concat();
     let footnotes = format!(
-        r#"<w:footnotes {NS}><w:footnote w:id="0"/><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> The note.</w:t></w:r></w:p></w:footnote></w:footnotes>"#
+        r#"<w:footnotes {NS}><w:footnote w:id="0"/><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> The note.</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> With </w:t></w:r><m:oMath><m:r><m:t>x=1</m:t></m:r></m:oMath></w:p></w:footnote></w:footnotes>"#
     );
     let parts: Vec<(&str, Vec<u8>)> = vec![
         ("[Content_Types].xml", b"<Types/>".to_vec()),
@@ -1661,4 +1661,246 @@ fn toc_content_does_not_use_up_the_once_per_document_warnings() {
         ]
     );
     assert_eq!(ids(&body), ["INL-11"]);
+}
+
+// ---- Word equations (MTH-03) ----
+
+/// An inline Word equation: `E=mc²` as Word writes it, the square in an `m:sSup`.
+const EQUATION: &str = "<m:oMath><m:r><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>";
+
+fn math(text: &str) -> String {
+    format!("<m:oMath><m:r><m:t>{text}</m:t></m:r></m:oMath>")
+}
+
+fn display(equations: &[&str]) -> String {
+    let inner: String = equations.iter().map(|e| math(e)).collect();
+    format!("<m:oMathPara>{inner}</m:oMathPara>")
+}
+
+/// The messages of the MTH-03 warnings a body gives.
+fn mth_03_messages(body: &str) -> Vec<String> {
+    read(body)
+        .warnings
+        .into_iter()
+        .filter(|w| w.id == "MTH-03")
+        .map(|w| w.message)
+        .collect()
+}
+
+#[test]
+fn mth_03_inline_equations_read_as_code_with_one_warning() {
+    let body = [
+        p(&format!("{}{EQUATION}{}", r("Energy "), r(" holds."))),
+        p(&format!("{}{}", r("And "), math("a+b"))),
+    ]
+    .concat();
+    assert_eq!(md(&body), "Energy `E=mc2` holds.\n\nAnd `a+b`\n");
+    assert_eq!(ids(&body), ["MTH-03"]);
+    assert_eq!(
+        mth_03_messages(&body),
+        [
+            "Word equations kept as text: 2, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX"
+        ]
+    );
+}
+
+#[test]
+fn mth_03_display_equations_read_as_math_code_blocks() {
+    let body = [p(&display(&["a=b", "c=d"])), p(&r("after"))].concat();
+    assert_eq!(md(&body), "```math\na=b\nc=d\n```\n\nafter\n");
+    assert!(mth_03_messages(&body)[0].contains(": 2,"));
+}
+
+#[test]
+fn mth_03_equations_read_back_in_every_context() {
+    let note = r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#;
+    let cell = |inner: &str| format!("<w:tc>{}</w:tc>", p(inner));
+    let body = [
+        ps("Titre1", &format!("{}{EQUATION}", r("Energy "))),
+        li(1, 0, "item"),
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>{}</w:p>"#,
+            display(&["y=2"])
+        ),
+        ps("Quote", &format!("{}{}", r("Quoted "), math("q=1"))),
+        format!(
+            r#"<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+            cell(&math("v=d")),
+            cell(&r("Value")),
+            cell(&r("time")),
+            cell(&display(&["t=1", "u=2"]))
+        ),
+        p(&format!("{}{note}", r("Noted"))),
+    ]
+    .concat();
+    assert_eq!(
+        md(&body),
+        "# Energy `E=mc2`\n\n- item\n- `y=2`\n\n> Quoted `q=1`\n\n\
+         | `v=d` | Value |\n| --- | --- |\n| time | `t=1 u=2` |\n\n\
+         Noted[^1]\n\n[^1]: With `x=1`\n"
+    );
+    assert_eq!(ids(&body), ["MTH-03"]);
+    assert!(mth_03_messages(&body)[0].contains(": 7,"));
+}
+
+/// Word copies a heading's equation into its TOC on update: the TOC stays a TOC block,
+/// and the copy is not counted.
+#[test]
+fn mth_03_toc_copies_of_equations_are_skipped() {
+    let toc_start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-3" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let body = [
+        p(&format!("{toc_start}{}{}", r("Energy "), math("E=mc2"))),
+        p(&format!("{}{}", r("Sum "), display(&["a+b"]))),
+        p(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#),
+        ps("Titre1", &format!("{}{EQUATION}", r("Energy "))),
+    ]
+    .concat();
+    let out = read(&body);
+    assert_eq!(out.value[0], Block::Toc);
+    assert_eq!(out.value.len(), 2);
+    assert_eq!(ids(&body), ["MTH-03"]);
+    assert!(mth_03_messages(&body)[0].contains(": 1,"));
+}
+
+/// Word keeps brackets, operators and radical signs out of the runs' text, and leaves
+/// out the default ones: they are written back.
+#[test]
+fn mth_03_word_structures_keep_their_glyphs() {
+    // Each helper takes the inner XML of its parts.
+    let t = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
+    let val = |name: &str, value: &str| format!(r#"<m:{name} m:val="{value}"/>"#);
+    let brackets = |props: &str, parts: &[String]| {
+        let parts: String = parts.iter().map(|p| format!("<m:e>{p}</m:e>")).collect();
+        format!("<m:d><m:dPr>{props}<m:ctrlPr/></m:dPr>{parts}</m:d>")
+    };
+    let nary = |props: &str, sub: &str, sup: &str, body: &str| {
+        format!(
+            "<m:nary><m:naryPr>{props}</m:naryPr><m:sub>{sub}</m:sub><m:sup>{sup}</m:sup><m:e>{body}</m:e></m:nary>"
+        )
+    };
+    let root = |degree: &str, body: &str| {
+        format!("<m:rad><m:radPr/><m:deg>{degree}</m:deg><m:e>{body}</m:e></m:rad>")
+    };
+    let fraction = |props: &str, num: &str, den: &str| {
+        format!("<m:f><m:fPr>{props}</m:fPr><m:num>{num}</m:num><m:den>{den}</m:den></m:f>")
+    };
+    let equations = [
+        // f(x)=sin(x)+g(a,b): Word's default brackets, a separator of its own.
+        [
+            t("f"),
+            brackets("", &[t("x")]),
+            t("=sin"),
+            brackets("", &[t("x")]),
+            t("+g"),
+            brackets(&val("sepChr", ","), &[t("a"), t("b")]),
+        ]
+        .concat(),
+        // ∫_0^1 f(t)dt + ∑_(i=1)^n i: the default operator left out.
+        [
+            nary("", &t("0"), &t("1"), &(t("f") + &brackets("", &[t("t")]))),
+            t("dt+"),
+            nary(&val("chr", "∑"), &t("i=1"), &t("n"), &t("i")),
+        ]
+        .concat(),
+        // x=(-b±√Δ)/2a, then a cube root.
+        [
+            t("x="),
+            fraction("", &(t("-b±") + &root("", &t("Δ"))), &t("2a")),
+            root(&t("3"), &t("8")),
+        ]
+        .concat(),
+        // |y|+⌊w with no closing character, then a binomial stack in brackets.
+        [
+            brackets(&(val("begChr", "|") + &val("endChr", "|")), &[t("y")]),
+            t("+"),
+            brackets(&(val("begChr", "⌊") + &val("endChr", "")), &[t("w")]),
+            brackets("", &[fraction(&val("type", "noBar"), &t("n"), &t("k"))]),
+        ]
+        .concat(),
+        // A lone operator, without a single text run.
+        nary(&val("chr", "∑"), "", "", ""),
+        // x̂ (the default accent left out), v⃗, a⏞ over a+b, an overline and an underline
+        // (the default position).
+        [
+            format!(
+                "<m:acc><m:accPr><m:ctrlPr/></m:accPr><m:e>{}</m:e></m:acc>",
+                t("x")
+            ),
+            format!(
+                "<m:acc><m:accPr>{}</m:accPr><m:e>{}</m:e></m:acc>",
+                val("chr", "\u{20D7}"),
+                t("v")
+            ),
+            format!(
+                "<m:groupChr><m:groupChrPr>{}{}</m:groupChrPr><m:e>{}</m:e></m:groupChr>",
+                val("chr", "⏞"),
+                val("pos", "top"),
+                t("a+b")
+            ),
+            format!(
+                "<m:groupChr><m:groupChrPr/><m:e>{}</m:e></m:groupChr>",
+                t("c")
+            ),
+            format!(
+                "<m:bar><m:barPr>{}</m:barPr><m:e>{}</m:e></m:bar>",
+                val("pos", "top"),
+                t("AB")
+            ),
+            format!("<m:bar><m:barPr/><m:e>{}</m:e></m:bar>", t("CD")),
+        ]
+        .concat(),
+        // A 2×2 matrix in brackets, and the rows of an equation array.
+        brackets(
+            &(val("begChr", "[") + &val("endChr", "]")),
+            &[format!(
+                "<m:m><m:mPr/><m:mr><m:e>{}</m:e><m:e>{}</m:e></m:mr><m:mr><m:e>{}</m:e><m:e>{}</m:e></m:mr></m:m>",
+                t("1"),
+                t("2"),
+                t("3"),
+                t("4")
+            )],
+        ) + &format!(
+            "<m:eqArr><m:e>{}</m:e><m:e>{}</m:e></m:eqArr>",
+            t("y=1"),
+            t("z=2")
+        ),
+    ];
+    let body: String = equations
+        .iter()
+        .map(|equation| p(&format!("<m:oMath>{equation}</m:oMath>")))
+        .collect();
+    assert_eq!(
+        md(&body),
+        "`f(x)=sin(x)+g(a,b)`\n\n`∫01f(t)dt+∑i=1ni`\n\n`x=-b±√Δ/2a3√8`\n\n`|y|+⌊w(n k)`\n\n`∑`\n\n\
+         `x\u{302}v\u{20D7}a+b⏞c⏟AB\u{305}CD\u{332}`\n\n`[1 2; 3 4]y=1; z=2`\n"
+    );
+    assert!(mth_03_messages(&body)[0].contains(": 7,"));
+}
+
+/// A heading with a display of two equations: its slug joins them as its text does.
+#[test]
+fn mth_03_a_heading_slug_joins_its_equations_as_its_text() {
+    let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_Toc2"/><w:bookmarkEnd w:id="0"/>"#;
+    let link = r#"<w:hyperlink w:anchor="_Toc2"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
+    let body = [
+        ps("Titre1", &format!("{bookmark}{}", display(&["t=1", "u=2"]))),
+        p(link),
+    ]
+    .concat();
+    assert_eq!(md(&body), "# `t=1 u=2`\n\n[see](#t1-u2)\n");
+}
+
+/// A heading's equation is part of its slug, so links to it still lead there (LNK-01),
+/// and a deletion tracked inside an equation stays deleted (WRD-01).
+#[test]
+fn mth_03_equation_text_keeps_heading_links_and_drops_deletions() {
+    let edited = r#"<m:oMath><m:r><m:t>x</m:t></m:r><w:del w:id="1" w:author="A"><m:r><m:t>+y</m:t></m:r></w:del><w:ins w:id="2" w:author="A"><m:r><m:t>-z</m:t></m:r></w:ins></m:oMath>"#;
+    let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_Toc1"/><w:bookmarkEnd w:id="0"/>"#;
+    let link = r#"<w:hyperlink w:anchor="_Toc1"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
+    let body = [
+        ps("Titre1", &format!("{bookmark}{}{EQUATION}", r("Energy "))),
+        p(&format!("{link}{}{edited}", r(" "))),
+    ]
+    .concat();
+    assert_eq!(md(&body), "# Energy `E=mc2`\n\n[see](#energy-emc2) `x-z`\n");
 }

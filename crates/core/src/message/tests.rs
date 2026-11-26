@@ -430,6 +430,10 @@ fn english_texts_are_unchanged() {
             "Inline math is not converted to a Word equation; its LaTeX is kept as code",
         ),
         (
+            mth_03_as_text(3, "E=mc2"),
+            "Word equations kept as text: 3, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX",
+        ),
+        (
             prf_01_misnamed(
                 "/p/copy.formwork-profile",
                 r#""corp""#,

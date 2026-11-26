@@ -565,6 +565,10 @@ catalog! {
         en: "Inline math is not converted to a Word equation; its LaTeX is kept as code",
         fr: "Une formule en ligne n’est pas convertie en équation Word ; son LaTeX est gardé en code",
     }
+    mth_03_as_text(count, first) "MTH-03.as-text" {
+        en: "Word equations kept as text: {count}, the first one `{first}`; Formwork 4.0 will read them as LaTeX",
+        fr: "Équations Word gardées en texte : {count}, la première `{first}` ; Formwork 4.0 les lira en LaTeX",
+    }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
         fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",

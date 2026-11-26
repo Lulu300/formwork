@@ -19,6 +19,7 @@ use crate::write::{ALERT_BOOKMARK, CODE_BOOKMARK, LIST_QUOTE_BOOKMARK, QUOTE_BOO
 
 mod images;
 mod inline;
+mod math;
 mod review;
 mod styles;
 mod table;
@@ -66,6 +67,7 @@ pub fn read_body(
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, Scope::Body);
+    reader.warn_equations();
     if profile.options.page_break_after_toc != Some(false) {
         let template_toc = follows_template_toc(package, profile, body_xml)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
@@ -200,6 +202,10 @@ struct Reader<'a> {
     /// The paragraph just read separates two code blocks: the next code line starts a
     /// new block, even without bookmarks (COD-12).
     separated: bool,
+    /// Word equations kept as text, outside the TOC (MTH-03).
+    equations: usize,
+    /// The text and place of the first one, for the warning.
+    first_equation: Option<(String, Option<Location>)>,
 }
 
 impl<'a> Reader<'a> {
@@ -261,6 +267,8 @@ impl<'a> Reader<'a> {
             open_code: None,
             pending: Vec::new(),
             separated: false,
+            equations: 0,
+            first_equation: None,
         })
     }
 
@@ -792,12 +800,15 @@ fn flat_text(inlines: &[Inline]) -> String {
         .collect()
 }
 
-/// The visible text of a node, with insertions kept and deletions dropped (WRD-01).
+/// The visible text of a node, equations included, with insertions kept and deletions
+/// dropped (WRD-01, MTH-03).
 pub(super) fn plain_text(node: &Node) -> String {
     let mut text = String::new();
     for child in node.elements() {
         match child.name.as_str() {
-            "w:t" => text.push_str(&child.text()),
+            "w:t" | "m:t" => text.push_str(&child.text()),
+            // As the equations read, so that a heading's slug matches its text (LNK-01).
+            "m:oMath" | "m:oMathPara" => text.push_str(&math::equation_lines(child).join(" ")),
             "w:tab" => text.push(' '),
             "w:del" | "w:moveFrom" | "w:pPr" | "w:rPr" => {}
             _ => text.push_str(&plain_text(child)),
