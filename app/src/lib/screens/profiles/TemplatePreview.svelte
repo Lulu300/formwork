@@ -222,6 +222,16 @@
     font-weight: 600;
   }
 
+  /* The narrow column: the button wraps instead of widening the column. */
+  .stale :global(button) {
+    max-width: 100%;
+    height: auto;
+    min-height: 28px;
+    padding-block: 5px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
   .state {
     display: flex;
     flex: 1;
