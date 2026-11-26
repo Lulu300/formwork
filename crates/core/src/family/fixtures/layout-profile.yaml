@@ -1,0 +1,36 @@
+format_version: 2
+id: acme
+name: Acme report
+organization: Acme
+default_lang: fr
+variants:
+  fr:
+    template: templates/fr.docx
+    body:
+      start: after-toc
+    fields:
+      title:
+        target: text:TITRE
+        required: true
+    styles: {}
+    options: {}
+    typography:
+      ellipsis: false
+    layout:
+      tables:
+        width: page
+        split_rows: false
+      headings:
+        page_break_before:
+        - 1
+        - 2
+        keep_with_next: true
+      widow_control: true
+      toc_levels: 4
+  en:
+    template: templates/en.docx
+    body:
+      start: marker
+    fields: {}
+    styles: {}
+    options: {}

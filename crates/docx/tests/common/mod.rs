@@ -94,6 +94,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         styles: Default::default(),
         options: Default::default(),
         typography: Default::default(),
+        layout: Default::default(),
     }
 }
 

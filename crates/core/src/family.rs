@@ -17,6 +17,7 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use crate::Error;
+use crate::layout::Layout;
 use crate::message;
 use crate::profile::{Body, Field, Options, Profile, ProfilePackage, StyleRole, VersionTable};
 use crate::typography::Typography;
@@ -103,6 +104,9 @@ pub struct Variant {
     /// Typography rules set for this variant; unset rules follow its language (V3).
     #[serde(default, skip_serializing_if = "Typography::is_unset")]
     pub typography: Typography,
+    /// Layout rules set for this variant; unset rules leave the template as it is (V4).
+    #[serde(default, skip_serializing_if = "Layout::is_unset")]
+    pub layout: Layout,
 }
 
 /// A family with its templates: the content of a `.formwork-profile` zip.
@@ -188,9 +192,9 @@ pub enum Mapping {
 
 /// The settings of one variant in an edited mapping, without its template: the installed
 /// variant keeps its own, and each part the mapping leaves out (`None`) keeps its installed
-/// value, so `typography:` alone changes only the typography. A part set to null counts as
-/// left out, except `version_table`, where null removes the table. Other keys, such as the
-/// family keys of a format 1 file, are ignored.
+/// value, so `typography:` alone changes only the typography, and `layout:` alone only the
+/// layout. A part set to null counts as left out, except `version_table`, where null
+/// removes the table. Other keys, such as the family keys of a format 1 file, are ignored.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct VariantSettings {
     /// Where the generated body goes in the template.
@@ -206,6 +210,8 @@ pub struct VariantSettings {
     pub options: Option<Options>,
     /// Typography rules.
     pub typography: Option<Typography>,
+    /// Layout rules.
+    pub layout: Option<Layout>,
 }
 
 /// Reads a key that is present, `null` included, as `Some`: a missing key stays `None`.
@@ -230,6 +236,7 @@ impl VariantSettings {
             styles: self.styles.unwrap_or(installed.styles),
             options: self.options.unwrap_or(installed.options),
             typography: self.typography.unwrap_or(installed.typography),
+            layout: self.layout.unwrap_or(installed.layout),
         }
     }
 
@@ -249,6 +256,7 @@ impl From<Variant> for VariantSettings {
             styles: Some(variant.styles),
             options: Some(variant.options),
             typography: Some(variant.typography),
+            layout: Some(variant.layout),
         }
     }
 }
@@ -303,6 +311,7 @@ impl ProfileFamily {
             styles: variant.styles,
             options: variant.options,
             typography: variant.typography,
+            layout: variant.layout,
         })
     }
 
@@ -325,6 +334,7 @@ impl ProfileFamily {
             styles,
             options,
             typography,
+            layout,
             ..
         } = profile;
         self.name = name;
@@ -339,6 +349,7 @@ impl ProfileFamily {
                 styles,
                 options,
                 typography,
+                layout,
             },
         );
     }
@@ -397,7 +408,7 @@ impl Mapping {
                 if settings.is_empty() {
                     return Err(Error::Profile(format!(
                         "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, or \
-                         variant settings (body, fields, version_table, styles, options, typography)"
+                         variant settings (body, fields, version_table, styles, options, typography, layout)"
                     )));
                 }
                 Ok(Self::Variant(settings))

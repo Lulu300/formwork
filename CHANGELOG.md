@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Profiles: an optional `layout:` record per variant (table width, rows split across pages, heading page breaks, keep with next, widow control, TOC depth), read, saved in part and counted in the profile hash; no rule is applied yet. Formwork 3.0.x reads such a profile, but its app drops the record on save.
+
 ## [3.0.3] - 2026-11-23
 
 ### Fixed

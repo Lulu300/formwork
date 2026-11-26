@@ -704,6 +704,7 @@ impl ConvertArgs {
             force: self.force,
             write_back: self.write_back,
             skip_typography: self.typography == Switch::Off,
+            ..ConvertRequest::default()
         }
     }
 }

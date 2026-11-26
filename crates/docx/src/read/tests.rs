@@ -151,6 +151,7 @@ fn profile() -> Profile {
         styles: Default::default(),
         options: Options::default(),
         typography: Default::default(),
+        layout: Default::default(),
     }
 }
 
