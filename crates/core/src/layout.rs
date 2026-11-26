@@ -254,7 +254,9 @@ pub struct LayoutReport {
     pub split_rows: RuleReport,
     /// Whether the heading style of each level starts a new page; index 0 is level 1.
     pub page_break_before: [RuleReport; HEADING_LEVELS],
-    /// Whether the heading styles stay with the paragraph after them.
+    /// Whether the heading styles stay with the paragraph after them, with their lines kept
+    /// together as the rule writes them: on only when both are, off when they do not keep
+    /// with next, mixed when they keep with next but let their lines split.
     pub keep_with_next: RuleReport,
     /// Widow and orphan control of the body text.
     pub widow_control: RuleReport,
