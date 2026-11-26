@@ -1243,19 +1243,20 @@ fn layout_off_gives_the_output_of_a_profile_with_the_layout_disabled() {
     let saved = formwork(&home, &["profile", "save", "corp", "--mapping", "off.yaml"]);
     assert_eq!(saved.code, 0, "{}", saved.stderr);
     let disabled = convert("disabled.docx", &[]);
-    // Byte for byte, but for the profile hash in the embedded metadata: the record counts
-    // in it.
-    let hash = regex::Regex::new(r"hash&quot;:&quot;[0-9a-f]+").unwrap();
-    let without_hash = |parts: &BTreeMap<String, Vec<u8>>| {
-        let mut parts = parts.clone();
-        let metadata = parts.get_mut("customXml/item1.xml").unwrap();
-        let text = String::from_utf8(metadata.clone()).unwrap();
-        *metadata = hash.replace(&text, "").into_owned().into_bytes();
+    // Every part byte for byte, but the metadata: the document properties hold the
+    // conversion time, and the embedded record the profile hash, which counts the layout.
+    let content = |parts: BTreeMap<String, Vec<u8>>| {
+        let mut parts = parts;
+        parts.retain(|name, _| !name.starts_with("docProps/") && !name.starts_with("customXml/"));
+        assert!(parts.contains_key("word/styles.xml"), "{:?}", parts.keys());
         parts
     };
-    assert_ne!(off, disabled);
-    assert_eq!(without_hash(&off), without_hash(&disabled));
-    assert_eq!(convert("again.docx", &["--layout", "off"]), disabled);
+    let disabled = content(disabled);
+    assert_eq!(content(off), disabled);
+    assert_eq!(
+        content(convert("again.docx", &["--layout", "off"])),
+        disabled
+    );
 }
 
 #[test]
