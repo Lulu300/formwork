@@ -8,6 +8,7 @@
 mod binding;
 mod first_heading;
 mod headings;
+mod layout_report;
 mod layout_rules;
 mod look;
 mod no_styles;

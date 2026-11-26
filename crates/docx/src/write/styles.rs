@@ -149,6 +149,11 @@ pub(crate) fn ensure_styles_part(
     Ok(Some(Warning::new(message::tpl_15_no_styles())))
 }
 
+/// The id of the style a style Formwork adds is based on: the one named `Normal`, if any.
+pub(crate) fn added_style_base(package: &Package) -> Result<Option<String>, Error> {
+    package.find_style_id("Normal")
+}
+
 /// Adds the Formwork definition of `key` under `name` and returns its new id.
 fn add_default(package: &mut Package, key: StyleKey, name: &str) -> Result<String, Error> {
     let styles_part = package
@@ -156,7 +161,7 @@ fn add_default(package: &mut Package, key: StyleKey, name: &str) -> Result<Strin
         .ok_or_else(|| Error::Docx("package has no styles part".into()))?;
     let styles_xml = package.part_str(&styles_part).unwrap_or_default();
     let id = new_style_id(styles_xml, name);
-    let normal = package.find_style_id("Normal")?;
+    let normal = added_style_base(package)?;
     package.add_style(&definition(key, name, &id, normal.as_deref()))?;
     if matches!(
         key,

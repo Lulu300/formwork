@@ -14,15 +14,13 @@ use super::props::related_part;
 use super::xml::{Edit, Element, parse, splice};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
-use crate::read::on_off;
+use crate::read::{Styles, on_off};
 use crate::write::{HEADINGS, StyleKey, style_id, visit_blocks};
 
 const PAGE_BREAK: &str = "w:pageBreakBefore";
 const KEEP_NEXT: &str = "w:keepNext";
 const KEEP_LINES: &str = "w:keepLines";
 const WIDOW_CONTROL: &str = "w:widowControl";
-/// The paragraph properties the rules set.
-const RULED: [&str; 4] = [PAGE_BREAK, KEEP_NEXT, KEEP_LINES, WIDOW_CONTROL];
 /// Children of `w:docDefaults`, in schema order.
 const DEFAULTS_ORDER: &[&str] = &["w:rPrDefault", "w:pPrDefault"];
 
@@ -34,8 +32,8 @@ const DEFAULTS_ORDER: &[&str] = &["w:rPrDefault", "w:pPrDefault"];
 ///   unless it already has it, itself or through `w:basedOn` (LAY-05). Base styles come
 ///   first, so a heading style based on another one that changed keeps the value its own
 ///   rule asks for (LAY-03). Keep with next on also keeps the heading's lines together.
-/// - Widow control goes into the document defaults, and into the default paragraph style
-///   and the body style when they set the other value themselves.
+/// - Widow control goes into the document defaults, and into the body style when it sets
+///   the other value, itself or through `w:basedOn`.
 /// - The heading styles of the levels `blocks` use are added first when the template lacks
 ///   them (TPL-15), so the rules reach them.
 pub(crate) fn apply(
@@ -88,6 +86,29 @@ pub(crate) fn apply(
         return Ok(warnings);
     }
 
+    let read = Styles::read(package, profile)?;
+    let mut pending = Pending::new(&read);
+    wanted.sort_by_key(|(id, ..)| read.based_on_chain(id).count());
+    for (id, name, on) in wanted {
+        if pending.value(Some(&id), name).unwrap_or(false) != on {
+            pending.set(&id, name, on);
+        }
+    }
+    let mut defaults = None;
+    if let Some(on) = widows {
+        // Word and the specification disagree on a missing value: write it.
+        if pending.value(None, WIDOW_CONTROL) != Some(on) {
+            defaults = Some(property(WIDOW_CONTROL, on));
+            pending.defaults.insert(WIDOW_CONTROL, on);
+        }
+        let body = package.find_style_id(profile.style(StyleRole::Body))?;
+        if let Some(body) = body
+            && pending.value(Some(&body), WIDOW_CONTROL) != Some(on)
+        {
+            pending.set(&body, WIDOW_CONTROL, on);
+        }
+    }
+
     let Some((part, xml)) = related_part(package, REL_STYLES)? else {
         return Ok(warnings);
     };
@@ -95,32 +116,10 @@ pub(crate) fn apply(
     let Some(styles) = root.child("w:styles") else {
         return Ok(warnings);
     };
-    let mut sheet = Sheet::read(styles, &xml);
-    wanted.sort_by_key(|(id, ..)| sheet.depth(id));
-    for (id, name, on) in wanted {
-        if sheet.value(&id, name).unwrap_or(false) != on {
-            sheet.set(&id, name, on);
-        }
-    }
-    let mut defaults = None;
-    if let Some(on) = widows {
-        // Word and the specification disagree on a missing value: write it.
-        if sheet.defaults.get(WIDOW_CONTROL) != Some(&on) {
-            defaults = Some(property(WIDOW_CONTROL, on));
-            sheet.defaults.insert(WIDOW_CONTROL, on);
-        }
-        let body = package.find_style_id(profile.style(StyleRole::Body))?;
-        for id in [sheet.default_style.clone(), body].into_iter().flatten() {
-            if sheet.value(&id, WIDOW_CONTROL) != Some(on) {
-                sheet.set(&id, WIDOW_CONTROL, on);
-            }
-        }
-    }
-
     let mut edits: Vec<Edit> = Vec::new();
     for style in styles.children_named("w:style") {
         let id = style.attr(&xml, "w:styleId").unwrap_or_default();
-        if let Some(properties) = sheet.changes.get(&id) {
+        if let Some(properties) = pending.changes.get(&id) {
             let inner = with_properties(style, &xml, STYLE_ORDER, properties);
             edits.push(set_inner(style, &xml, inner));
         }
@@ -153,94 +152,58 @@ fn property(name: &str, on: bool) -> Property {
     (name.to_owned(), xml)
 }
 
-/// The paragraph properties the rules set, as the styles part has them and as the rules
-/// change them.
-#[derive(Default)]
-struct Sheet {
-    /// By paragraph style id: the style it is based on, and the values it sets itself.
-    styles: HashMap<String, (Option<String>, HashMap<&'static str, bool>)>,
-    /// The values of the document defaults (`w:pPrDefault`).
+/// The changes the rules make to the styles, on top of the styles part as read: a rule
+/// on a base style must reach the styles based on it that are resolved after it (LAY-03),
+/// and a new default must reach the body style.
+struct Pending<'a> {
+    styles: &'a Styles,
+    /// Values set on styles, by style id and property.
+    values: HashMap<(String, &'static str), bool>,
+    /// Values set in the document defaults.
     defaults: HashMap<&'static str, bool>,
-    /// The paragraph style with `w:default="1"`.
-    default_style: Option<String>,
     /// The properties to write, by style id.
     changes: BTreeMap<String, Vec<Property>>,
 }
 
-impl Sheet {
-    fn read(styles: &Element, xml: &str) -> Self {
-        let values = |ppr: Option<&Element>| -> HashMap<&'static str, bool> {
-            RULED
-                .into_iter()
-                .filter_map(|name| {
-                    let element = ppr?.child(name)?;
-                    Some((name, on_off(element.attr(xml, "w:val").as_deref())))
-                })
-                .collect()
-        };
-        let mut sheet = Self {
-            defaults: values(
-                styles
-                    .child("w:docDefaults")
-                    .and_then(|d| d.child("w:pPrDefault"))
-                    .and_then(|d| d.child("w:pPr")),
-            ),
-            ..Self::default()
-        };
-        for style in styles.children_named("w:style") {
-            let (Some(id), Some("paragraph")) = (
-                style.attr(xml, "w:styleId"),
-                style.attr(xml, "w:type").as_deref(),
-            ) else {
-                continue;
-            };
-            if matches!(
-                style.attr(xml, "w:default").as_deref(),
-                Some("1" | "true" | "on")
-            ) {
-                sheet.default_style.get_or_insert(id.clone());
-            }
-            let based_on = style.child_val(xml, "w:basedOn");
-            sheet
-                .styles
-                .insert(id, (based_on, values(style.child("w:pPr"))));
+impl<'a> Pending<'a> {
+    fn new(styles: &'a Styles) -> Self {
+        Self {
+            styles,
+            values: HashMap::new(),
+            defaults: HashMap::new(),
+            changes: BTreeMap::new(),
         }
-        sheet
     }
 
-    /// The style `id` and the styles it is based on, nearest first.
-    fn chain<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a HashMap<&'static str, bool>> {
-        let mut current = self.styles.get(id);
-        std::iter::from_fn(move || {
-            let (based_on, values) = current?;
-            current = based_on.as_deref().and_then(|base| self.styles.get(base));
-            Some(values)
+    /// The value of `name` for paragraphs in the style `id`, changes included: the nearest
+    /// style along its `basedOn` chain that sets it, else the document defaults. `None`
+    /// for no style: the document defaults alone.
+    fn value(&self, id: Option<&str>, name: &'static str) -> Option<bool> {
+        let chain = id.into_iter().flat_map(|id| self.styles.based_on_chain(id));
+        let from_styles = chain.into_iter().find_map(|link| {
+            self.values
+                .get(&(link.to_owned(), name))
+                .copied()
+                .or_else(|| {
+                    let element = self.styles.own_paragraph_property(link, name)?;
+                    Some(on_off(element.attr("w:val")))
+                })
+        });
+        from_styles.or_else(|| {
+            self.defaults.get(name).copied().or_else(|| {
+                let (element, _) = self.styles.paragraph_property(None, name)?;
+                Some(on_off(element.attr("w:val")))
+            })
         })
-        .take(12)
-    }
-
-    /// How many styles the style `id` is based on, so base styles sort first.
-    fn depth(&self, id: &str) -> usize {
-        self.chain(id).count()
-    }
-
-    /// The value of `name` for paragraphs in style `id`: the nearest style that sets it,
-    /// else the document defaults.
-    fn value(&self, id: &str, name: &str) -> Option<bool> {
-        self.chain(id)
-            .find_map(|values| values.get(name).copied())
-            .or_else(|| self.defaults.get(name).copied())
     }
 
     /// Sets `name` on the style `id` itself.
     fn set(&mut self, id: &str, name: &'static str, on: bool) {
-        if let Some((_, values)) = self.styles.get_mut(id) {
-            values.insert(name, on);
-            self.changes
-                .entry(id.to_owned())
-                .or_default()
-                .push(property(name, on));
-        }
+        self.values.insert((id.to_owned(), name), on);
+        self.changes
+            .entry(id.to_owned())
+            .or_default()
+            .push(property(name, on));
     }
 }
 

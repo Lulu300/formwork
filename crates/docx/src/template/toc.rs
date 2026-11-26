@@ -48,7 +48,7 @@ pub(crate) fn block_index(body: &Element, xml: &str) -> Option<usize> {
 }
 
 /// TOC levels listed by a field code: the upper bound of `\o "1-3"`, else 3.
-fn depth(instr: &str) -> u8 {
+pub(crate) fn depth(instr: &str) -> u8 {
     instr
         .split("\\o")
         .nth(1)

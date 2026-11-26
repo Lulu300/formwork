@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use formwork_core::layout::LayoutReport;
 use formwork_core::profile::Target;
 use formwork_core::typography::TypographyRules;
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
@@ -201,6 +202,13 @@ pub fn read_metadata(docx: &[u8]) -> Result<Option<EmbeddedMetadata>, Error> {
 /// are empty, for the caller to fill.
 pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
     template::inspect::inspect(template)
+}
+
+/// What `template` already does for each layout rule of `profile`, as a conversion sees
+/// it: after style learning (TPL-16) and heading extension (HDG-08), with where it says so
+/// and the paragraphs outside the body that a heading rule reaches too (SPEC §10, LAY-02).
+pub fn template_layout(template: &[u8], profile: &Profile) -> Result<LayoutReport, Error> {
+    template::layout_report::template_layout(template, profile)
 }
 
 /// Every place of a template that a field can target: content controls, displayed

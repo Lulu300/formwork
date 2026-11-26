@@ -34,8 +34,8 @@ use inline::Field;
 pub(crate) use inline::{canonical as canonical_inlines, on_off};
 pub use review::Review;
 pub(crate) use review::read as read_review;
-pub(crate) use styles::Styles;
-use styles::{Numbering, Role};
+use styles::Numbering;
+pub(crate) use styles::{PropertySource, Role, Styles};
 use xml::Node;
 
 const REL_FOOTNOTES: &str =
@@ -92,7 +92,7 @@ fn follows_template_toc(
         &start_heading_ids(package, profile)?,
     ) {
         Ok(range) if document.get(range.clone()) == Some(body_xml) => {
-            toc_break::follows_toc(document, range.start)
+            Ok(toc_break::follows_toc(document, &range)? == toc_break::TocGap::Empty)
         }
         _ => Ok(false),
     }

@@ -14,6 +14,7 @@ mod fill;
 pub(crate) mod headings;
 pub(crate) mod inspect;
 mod layout;
+pub(crate) mod layout_report;
 mod learn;
 pub(crate) mod places;
 mod props;

@@ -1,8 +1,10 @@
-//! The template of a variant: its places, the fields it suggests, and replacing it with a
-//! report of the fields found, lost and new (SPEC §10, V3 D10, TPL-20).
+//! The template of a variant: its places, the fields it suggests, what it already does
+//! for each layout rule, and replacing it with a report of the fields found, lost and new
+//! (SPEC §10, V3 D10, TPL-20).
 
 use std::path::Path;
 
+use formwork_core::layout::LayoutReport;
 use formwork_core::profile::{Field, ProfileStore, Target};
 use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
 use formwork_docx::Place;
@@ -62,6 +64,20 @@ pub fn profile_places(
     let (profile, template) = variant_template(&package, &key)?;
     let places = formwork_docx::template_places(&template)?;
     Ok(places_used_by(places, &profile.fields))
+}
+
+/// What the template of a variant of the installed profile `id` (`lang`, else the default
+/// variant) already does for each layout rule, as a conversion with that variant sees it
+/// (SPEC §10, V4-D3).
+pub fn template_layout(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<LayoutReport, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let (profile, template) = variant_template(&package, &key)?;
+    formwork_docx::template_layout(&template, &profile)
 }
 
 /// `places` with the keys of the `fields` whose target reaches each one, in mapping order:
