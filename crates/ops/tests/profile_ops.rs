@@ -1,5 +1,5 @@
 //! Profile operations of the editor (V3 D5, D10, D13): variants, template places,
-//! suggestions, template replacement, bundles and deleting every profile.
+//! suggestions, the layout report, template replacement, bundles and deleting every profile.
 
 mod common;
 
@@ -10,10 +10,11 @@ use common::{CORP, Home, docx_of, installed, template, template_without_styles};
 use formwork_core::FamilyPackage;
 use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
-    BundleStatus, Error, ImportChoice, ImportOutcome, Mapping, PlaceKind, add_variant,
-    export_profiles, import_profiles, list_profiles, profile_places, read_bundle,
-    remove_all_profiles, remove_variant, replace_template, save_mapping, set_default_lang,
-    suggested_fields,
+    BundleStatus, DEFAULT_PROFILE_ID, Error, ImportChoice, ImportOutcome, LayoutReport, Mapping,
+    PlaceKind, ProfileStore, RuleSource, TemplateState, add_variant, export_profiles,
+    import_profiles, list_profiles, profile_places, read_bundle, remove_all_profiles,
+    remove_variant, replace_template, save_mapping, set_default_lang, suggested_fields,
+    template_layout,
 };
 
 fn target(text: &str) -> Target {
@@ -509,4 +510,33 @@ fn remove_all_profiles_keeps_the_built_in_default() {
         Err(Error::Usage(_))
     ));
     assert!(!out.exists());
+}
+
+#[test]
+fn the_layout_report_reads_the_template_of_the_variant() {
+    // The built-in template keeps its headings with the next paragraph and has a TOC.
+    let empty = tempfile::tempdir().unwrap();
+    let built_in = ProfileStore::in_home(empty.path().to_path_buf());
+    let report = template_layout(&built_in, DEFAULT_PROFILE_ID, None).unwrap();
+    assert_eq!(report.keep_with_next.state, TemplateState::On);
+    assert_eq!(
+        report.keep_with_next.sources[0],
+        RuleSource::Style {
+            name: "Heading 1".into()
+        }
+    );
+    assert_eq!(report.toc_levels, Some(3));
+    assert_eq!(report.page_break_before[0].state, TemplateState::Unset);
+
+    // A plain template says nothing.
+    let home = Home::new();
+    let store = home.store();
+    assert_eq!(
+        template_layout(&store, CORP, Some("en")).unwrap(),
+        LayoutReport::default()
+    );
+    assert!(matches!(
+        template_layout(&store, CORP, Some("de")),
+        Err(Error::Profile(_))
+    ));
 }
