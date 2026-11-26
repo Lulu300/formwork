@@ -258,7 +258,8 @@ impl From<Dates> for String {
     }
 }
 
-fn is_true(flag: &bool) -> bool {
+/// Whether `flag` is set, to leave an `enabled: true` out of `profile.yaml`.
+pub(crate) fn is_true(flag: &bool) -> bool {
     *flag
 }
 

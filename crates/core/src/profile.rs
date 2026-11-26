@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::family::{FamilyPackage, ProfileFamily, built_in_default, template_lang};
 use crate::home;
+use crate::layout::Layout;
 use crate::message;
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
@@ -50,6 +51,9 @@ pub struct Profile {
     /// Typography rules set for this variant; unset rules follow its language (V3).
     #[serde(default, skip_serializing_if = "Typography::is_unset")]
     pub typography: Typography,
+    /// Layout rules set for this variant; unset rules leave the template as it is (V4).
+    #[serde(default, skip_serializing_if = "Layout::is_unset")]
+    pub layout: Layout,
 }
 
 /// Body location settings (`body:` in `profile.yaml`).

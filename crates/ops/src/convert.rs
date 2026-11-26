@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
-use formwork_core::profile::{Options, PdfEngine, ProfileStore};
+use formwork_core::profile::{Options, PdfEngine, Profile, ProfileStore};
 use formwork_core::typography::Typography;
 use formwork_core::{EmbeddedMetadata, Error, Output, ProfilePackage, Warning};
 use indexmap::IndexMap;
@@ -57,6 +57,9 @@ pub struct ConvertRequest {
     /// Skip every typography rule of the profile variant for this conversion, hyphenation
     /// included (SPEC §7.1). Markdown input only.
     pub skip_typography: bool,
+    /// Skip every layout rule of the profile variant for this conversion: the output is
+    /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only.
+    pub skip_layout: bool,
 }
 
 /// What a conversion does when an output file already exists (D17).
@@ -535,6 +538,16 @@ fn markdown_output(request: &ConvertRequest) -> PathBuf {
     }
 }
 
+/// Turns off, in the `profile` used for one conversion, the rules `request` skips.
+fn skip_rules(request: &ConvertRequest, profile: &mut Profile) {
+    if request.skip_typography {
+        profile.typography = Typography::off();
+    }
+    if request.skip_layout {
+        profile.layout.enabled = false;
+    }
+}
+
 fn markdown_to_docx(
     store: &ProfileStore,
     request: &ConvertRequest,
@@ -542,9 +555,7 @@ fn markdown_to_docx(
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
     let mut job = docx_job(store, request, &markdown)?;
-    if request.skip_typography {
-        job.package.profile.typography = Typography::off();
-    }
+    skip_rules(request, &mut job.package.profile);
     let policy = request.on_existing();
     let paths = plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
@@ -742,4 +753,40 @@ fn docx_profile(
         value: variant.value,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use formwork_core::family::built_in_default;
+    use formwork_core::layout::{Layout, LayoutRules, TableWidth};
+
+    use super::*;
+
+    #[test]
+    fn skip_layout_turns_the_layout_off_for_one_conversion() {
+        let mut profile = built_in_default()
+            .unwrap()
+            .family
+            .default_profile()
+            .unwrap();
+        profile.layout = Layout {
+            widow_control: Some(true),
+            ..Layout::default()
+        };
+        let installed = profile.clone();
+
+        skip_rules(&ConvertRequest::default(), &mut profile);
+        assert_eq!(profile, installed);
+        assert_eq!(profile.layout.rules().table_width, TableWidth::Content);
+
+        let request = ConvertRequest {
+            skip_layout: true,
+            ..ConvertRequest::default()
+        };
+        skip_rules(&request, &mut profile);
+        assert_eq!(profile.layout.rules(), LayoutRules::OFF);
+        // The rules stay in the record; the typography is untouched.
+        assert_eq!(profile.layout.widow_control, Some(true));
+        assert_eq!(profile.typography, installed.typography);
+    }
 }

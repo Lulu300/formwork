@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::TableWidth;
 use crate::profile::BodyStart;
 use crate::profile::tests::{SPEC_YAML, fake_docx, spec_profile, zip_of};
 
@@ -524,4 +525,118 @@ fn a_family_saved_before_3_0_0_has_no_modified_and_keeps_it_unset() {
     assert_eq!(package.family.modified, None);
     let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
     assert_eq!(again, package);
+}
+
+/// A family whose French variant sets every layout rule (SPEC §6.1), as Formwork writes it.
+const LAYOUT_YAML: &str = include_str!("fixtures/layout-profile.yaml");
+
+fn layout_package() -> FamilyPackage {
+    FamilyPackage::from_bytes(&zip_of(&[
+        ("profile.yaml", LAYOUT_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]))
+    .unwrap()
+}
+
+#[test]
+fn the_layout_reads_writes_and_reaches_the_profile() {
+    let package = layout_package();
+    let layout = &package.family.variants["fr"].layout;
+    assert_eq!(layout.tables.width, Some(TableWidth::Page));
+    assert_eq!(layout.toc_levels.map(u8::from), Some(4));
+    assert!(package.family.variants["en"].layout.is_unset());
+    assert_eq!(package.yaml().unwrap(), LAYOUT_YAML);
+
+    // The engine converts with the variant's layout.
+    let resolved = package.resolve(Some("fr")).unwrap().value;
+    assert_eq!(&resolved.profile.layout, layout);
+    let mut family = package.family.clone();
+    let mut edited = family.profile("en").unwrap();
+    edited.layout = layout.clone();
+    family.set_profile("en", edited);
+    assert_eq!(&family.variants["en"].layout, layout);
+}
+
+/// Formwork 3.0.x has no `layout` and reads a variant without `deny_unknown_fields`, so it
+/// reads a profile with `layout:` and converts without the rules (V4-D5).
+#[test]
+fn a_profile_with_a_layout_reads_in_formwork_3_0() {
+    /// `Variant` as Formwork 3.0.x declares it.
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Variant30 {
+        template: String,
+        body: Body,
+        #[serde(default)]
+        fields: IndexMap<String, Field>,
+        #[serde(default)]
+        version_table: Option<VersionTable>,
+        #[serde(default)]
+        styles: BTreeMap<StyleRole, String>,
+        #[serde(default)]
+        options: Options,
+        #[serde(default)]
+        typography: Typography,
+    }
+    /// The variants of a family, as Formwork 3.0.x reads them.
+    #[derive(Deserialize)]
+    struct Family30 {
+        variants: IndexMap<String, Variant30>,
+    }
+    let old: Family30 = serde_saphyr::from_str(LAYOUT_YAML).unwrap();
+    let new = &layout_package().family.variants["fr"];
+    let fr = &old.variants["fr"];
+    assert_eq!(
+        (&fr.template, &fr.body, &fr.fields, &fr.typography),
+        (&new.template, &new.body, &new.fields, &new.typography)
+    );
+}
+
+#[test]
+fn a_profile_without_a_layout_is_written_as_before() {
+    let built_in = built_in_default().unwrap();
+    assert!(built_in.family.variants["en"].layout.is_unset());
+    assert_eq!(built_in.yaml().unwrap().as_bytes(), DEFAULT_PROFILE);
+    let family = family_package();
+    assert!(!family.yaml().unwrap().contains("layout"));
+}
+
+/// Previews rendered before a layout change count as stale.
+#[test]
+fn the_layout_counts_in_the_hash() {
+    let package = family_package();
+    let mut laid_out = package.clone();
+    let fr = laid_out.family.variants.get_mut("fr").unwrap();
+    fr.layout.widow_control = Some(false);
+    assert_ne!(laid_out.hash().unwrap(), package.hash().unwrap());
+}
+
+/// `layout:` alone changes only the layout, and a mapping without it keeps the installed one.
+#[test]
+fn a_partial_save_keeps_or_replaces_the_layout() {
+    let installed = layout_package().family.variants["fr"].clone();
+    let settings = |yaml: &str| match Mapping::from_yaml(yaml).unwrap() {
+        Mapping::Variant(settings) => settings,
+        Mapping::Family(_) => panic!("{yaml} is one variant"),
+    };
+    let saved = settings("layout:\n  tables: {width: content}\n").apply(&installed);
+    assert_eq!(saved.layout.tables.width, Some(TableWidth::Content));
+    assert_eq!(saved.layout.widow_control, None);
+    assert_eq!(
+        saved,
+        Variant {
+            layout: saved.layout.clone(),
+            ..installed.clone()
+        }
+    );
+    for keep in [
+        "typography: {ellipsis: true}\n",
+        "layout: ~\nbody: {start: marker}\n",
+    ] {
+        assert_eq!(settings(keep).apply(&installed).layout, installed.layout);
+    }
+    assert!(matches!(
+        Mapping::from_yaml("layout: {toc_levels: 12}\n"),
+        Err(Error::Profile(_))
+    ));
 }
