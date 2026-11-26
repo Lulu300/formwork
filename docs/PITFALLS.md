@@ -271,6 +271,7 @@ Found in a real company template (`samples/`).
 |---|---|---|---|
 | MTH-01 | → | `$5 and $10` is not math. | Strict rules: no space after the opening `$`, no digit after the closing `$`. Opt-in per profile. |
 | MTH-02 | ⇄ | LaTeX → Word equations covers only part of LaTeX. | Unsupported → LaTeX kept as code + warning. Original LaTeX stored in metadata for the return. |
+| MTH-03 | ← | Word equations (`m:oMath`, `m:oMathPara`) have no Markdown form until 4.0 reads them as LaTeX. Word also copies heading equations into its TOC. | Kept as plain text, the text of their runs in order: an inline equation as a code span, a display paragraph as a `math` code block with one line per equation, or a code span where only inlines fit (heading, list item, quote, table cell). One warning per document, with the count and the first equation. TOC copies are skipped. |
 
 ## MER · Mermaid (V3)
 

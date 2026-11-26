@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use common::{Fixture, check_fixtures};
-use formwork_core::profile::{BodyStart, FirstH1};
+use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
 use formwork_core::warning::Location;
 use formwork_core::{Output, ProfilePackage};
 use formwork_docx::{MarkdownFiles, check, docx_to_markdown, markdown_to_docx, parse_markdown};
@@ -185,6 +185,40 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
     );
     let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
     assert_eq!(ids, ["QUO-05"]);
+}
+
+/// MTH-03: a document converted by the built-in profile (synthetic content), whose
+/// placeholders were replaced by hand with Word-style OMML: inline equations in a heading
+/// (bold, as Word saves it), a paragraph, a list item, a table cell, a quote and a footnote,
+/// a display paragraph of two equations, and the flattened copy Word puts in the TOC entry
+/// of the heading. Every equation comes back as text, with one warning.
+#[test]
+fn mth_03_word_equations_come_back_as_text_with_one_warning() {
+    let package = ProfileStore::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("no-profiles"))
+        .load("default")
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
+    let docx = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mth-03-word-equations.docx"),
+    )
+    .expect("test DOCX");
+    let back = docx_to_markdown(&docx, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    let markdown = &back.value.markdown;
+    let body = &markdown[markdown.find("# Energy").expect("body")..];
+    assert_eq!(
+        body,
+        "# Energy `E=mc2`\n\nThe roots are `x=-b±√Δ2a` here.\n\n\
+         - First item `n+1`\n- Second item\n\n```math\na2+b2=c2\neiπ+1=0\n```\n\n\
+         | Quantity | Formula |\n| --- | --- |\n| Speed | `v=dt` |\n\n\
+         > The area is `πr2`.\n\nA noted line.[^1]\n\n[^1]: Holds when `x≥0`.\n"
+    );
+    let messages: Vec<_> = back.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["Word equations kept as text: 8, the first one `E=mc2`; Formwork 4.0 reads them as LaTeX"]
+    );
 }
 
 /// Ordinary prose for paragraphs typed in Word: every letter of a URL shows up in it.

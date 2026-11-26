@@ -402,6 +402,7 @@ Rules:
 - Styles are matched by built-in name or profile mapping, never by localized style ID (French Word: `Titre1`).
 - Kept: everything in §7 plus underline, sub and superscript (as HTML tags). A task is read from its checkbox control, or from a ☐ / ☑ glyph at item start in older documents. A list inside a quote is a quote-style paragraph with numbering.
 - Dropped with a warning: custom colors, fonts, sizes, highlight, section breaks, floating layout, text box styling.
+- Word equations are kept as their plain text, in a code span or a `math` code block, with one warning per document (MTH-03), until 4.0 reads them as LaTeX.
 - Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below. A block that differs from its source only by the typography of §7.1 is unchanged (V3); an edited block comes back with the characters Word holds, typography included.
 - A Word table with merged cells becomes an HTML `<table>` with `rowspan` / `colspan` (V2).
 

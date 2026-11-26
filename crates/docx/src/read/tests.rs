@@ -12,7 +12,7 @@ use crate::emit_markdown;
 use crate::model::{Alignment, Block, Inline, ListKind};
 use crate::package::Package;
 
-const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#;
+const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PNG: &[u8] = b"\x89PNG-one";
 const PNG_TEMPLATE: &[u8] = b"\x89PNG-template-logo";
@@ -104,7 +104,7 @@ fn package_without(missing: &[&str]) -> Package {
     ]
     .concat();
     let footnotes = format!(
-        r#"<w:footnotes {NS}><w:footnote w:id="0"/><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> The note.</w:t></w:r></w:p></w:footnote></w:footnotes>"#
+        r#"<w:footnotes {NS}><w:footnote w:id="0"/><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> The note.</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> With </w:t></w:r><m:oMath><m:r><m:t>x=1</m:t></m:r></m:oMath></w:p></w:footnote></w:footnotes>"#
     );
     let parts: Vec<(&str, Vec<u8>)> = vec![
         ("[Content_Types].xml", b"<Types/>".to_vec()),
@@ -1661,4 +1661,116 @@ fn toc_content_does_not_use_up_the_once_per_document_warnings() {
         ]
     );
     assert_eq!(ids(&body), ["INL-11"]);
+}
+
+// ---- Word equations (MTH-03) ----
+
+/// An inline Word equation: `E=mc²` as Word writes it, the square in an `m:sSup`.
+const EQUATION: &str = "<m:oMath><m:r><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>";
+
+fn math(text: &str) -> String {
+    format!("<m:oMath><m:r><m:t>{text}</m:t></m:r></m:oMath>")
+}
+
+fn display(equations: &[&str]) -> String {
+    let inner: String = equations.iter().map(|e| math(e)).collect();
+    format!("<m:oMathPara>{inner}</m:oMathPara>")
+}
+
+/// The messages of the MTH-03 warnings a body gives.
+fn mth_03_messages(body: &str) -> Vec<String> {
+    read(body)
+        .warnings
+        .into_iter()
+        .filter(|w| w.id == "MTH-03")
+        .map(|w| w.message)
+        .collect()
+}
+
+#[test]
+fn mth_03_inline_equations_read_as_code_with_one_warning() {
+    let body = [
+        p(&format!("{}{EQUATION}{}", r("Energy "), r(" holds."))),
+        p(&format!("{}{}", r("And "), math("a+b"))),
+    ]
+    .concat();
+    assert_eq!(md(&body), "Energy `E=mc2` holds.\n\nAnd `a+b`\n");
+    assert_eq!(ids(&body), ["MTH-03"]);
+    assert_eq!(
+        mth_03_messages(&body),
+        ["Word equations kept as text: 2, the first one `E=mc2`; Formwork 4.0 reads them as LaTeX"]
+    );
+}
+
+#[test]
+fn mth_03_display_equations_read_as_math_code_blocks() {
+    let body = [p(&display(&["a=b", "c=d"])), p(&r("after"))].concat();
+    assert_eq!(md(&body), "```math\na=b\nc=d\n```\n\nafter\n");
+    assert!(mth_03_messages(&body)[0].contains(": 2,"));
+}
+
+#[test]
+fn mth_03_equations_read_back_in_every_context() {
+    let note = r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#;
+    let cell = |inner: &str| format!("<w:tc>{}</w:tc>", p(inner));
+    let body = [
+        ps("Titre1", &format!("{}{EQUATION}", r("Energy "))),
+        li(1, 0, "item"),
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>{}</w:p>"#,
+            display(&["y=2"])
+        ),
+        ps("Quote", &format!("{}{}", r("Quoted "), math("q=1"))),
+        format!(
+            r#"<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+            cell(&math("v=d")),
+            cell(&r("Value")),
+            cell(&r("time")),
+            cell(&display(&["t=1", "u=2"]))
+        ),
+        p(&format!("{}{note}", r("Noted"))),
+    ]
+    .concat();
+    assert_eq!(
+        md(&body),
+        "# Energy `E=mc2`\n\n- item\n- `y=2`\n\n> Quoted `q=1`\n\n\
+         | `v=d` | Value |\n| --- | --- |\n| time | `t=1 u=2` |\n\n\
+         Noted[^1]\n\n[^1]: With `x=1`\n"
+    );
+    assert_eq!(ids(&body), ["MTH-03"]);
+    assert!(mth_03_messages(&body)[0].contains(": 7,"));
+}
+
+/// Word copies a heading's equation into its TOC on update: the TOC stays a TOC block,
+/// and the copy is not counted.
+#[test]
+fn mth_03_toc_copies_of_equations_are_skipped() {
+    let toc_start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-3" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let body = [
+        p(&format!("{toc_start}{}{}", r("Energy "), math("E=mc2"))),
+        p(&format!("{}{}", r("Sum "), display(&["a+b"]))),
+        p(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#),
+        ps("Titre1", &format!("{}{EQUATION}", r("Energy "))),
+    ]
+    .concat();
+    let out = read(&body);
+    assert_eq!(out.value[0], Block::Toc);
+    assert_eq!(out.value.len(), 2);
+    assert_eq!(ids(&body), ["MTH-03"]);
+    assert!(mth_03_messages(&body)[0].contains(": 1,"));
+}
+
+/// A heading's equation is part of its slug, so links to it still lead there (LNK-01),
+/// and a deletion tracked inside an equation stays deleted (WRD-01).
+#[test]
+fn mth_03_equation_text_keeps_heading_links_and_drops_deletions() {
+    let edited = r#"<m:oMath><m:r><m:t>x</m:t></m:r><w:del w:id="1" w:author="A"><m:r><m:t>+y</m:t></m:r></w:del><w:ins w:id="2" w:author="A"><m:r><m:t>-z</m:t></m:r></w:ins></m:oMath>"#;
+    let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_Toc1"/><w:bookmarkEnd w:id="0"/>"#;
+    let link = r#"<w:hyperlink w:anchor="_Toc1"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
+    let body = [
+        ps("Titre1", &format!("{bookmark}{}{EQUATION}", r("Energy "))),
+        p(&format!("{link}{}{edited}", r(" "))),
+    ]
+    .concat();
+    assert_eq!(md(&body), "# Energy `E=mc2`\n\n[see](#energy-emc2) `x-z`\n");
 }
