@@ -2,7 +2,7 @@
 
 Reference for Formwork 3.0. For installation and a first conversion, start with the [README](../README.md#install); the 3.0.3 installers are `Formwork-3.0.3-macos-universal.pkg` (macOS), `Formwork-3.0.3-windows-x64-setup.exe` (Windows), `formwork_3.0.3_amd64.deb` and `formwork-3.0.3-linux-x64.tar.gz` (Linux).
 
-Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Warnings](#warnings) · [Known limitations](#known-limitations)
+Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
 ## Front matter
 
@@ -164,6 +164,7 @@ formwork convert report.md --to docx,pdf --pdf-engine libreoffice
 formwork convert report.md --lang en
 formwork convert report.md --on-existing keep-both
 formwork convert report.md --typography off
+formwork convert report.md --layout off
 ```
 
 | Option | Meaning |
@@ -179,6 +180,7 @@ formwork convert report.md --typography off
 | `--on-existing <rule>` | What to do when an output file exists: `fail` (the default: the command stops and names the file), `replace`, or `keep-both`, which adds the first `_2`, `_3`… under which every output of the conversion is free, so they keep one base name (`report_2.docx`, `report_2.pdf`). The input file is never overwritten. |
 | `--force` | The same as `--on-existing replace`. |
 | `--typography <on\|off>` | `off` skips the [typography](#typography) rules of the profile for this conversion, hyphenation included. Default: `on`. |
+| `--layout <on\|off>` | `off` skips the [layout](#layout) rules of the profile for this conversion, the table width included: tables span the page with equal columns, as in Formwork 3. Default: `on`. |
 
 The command prints the path of each file it wrote; the PDF line ends with the engine that made it, e.g. `report.pdf (libreoffice)`. With `--json`, the result has `output` (the DOCX or Markdown, or the PDF when only a PDF is asked for), `profile`, `lang` (the variant used) and, for a PDF, `pdf` and `pdf_engine`.
 
@@ -213,7 +215,7 @@ formwork check report.md
 
 ### inspect
 
-Detects the fields of a Word template (`.docx` or `.dotx`) and prints the proposed `profile.yaml`.
+Detects the fields of a Word template (`.docx` or `.dotx`) and prints the proposed `profile.yaml`, followed by what the template already does for each [layout](#layout) rule, as comments. With `--json`, the report is `layout_report`.
 
 ```sh
 formwork inspect template.docx
@@ -238,12 +240,13 @@ formwork profile list                          # one line per profile
 formwork profile list --organization ACME --kind Report --lang fr
 formwork profile show corp                     # the profile and its variants, as YAML
 formwork profile show corp --suggestions       # plus the fields each template suggests
+formwork profile show corp --layout-report     # plus what each template does for the layout rules
 formwork profile places corp --lang fr         # the places of the fr template a field can target
 ```
 
 `profile list` prints, tab separated, the id, name, organization, kind (`-` when unset) and the languages of each profile's variants. `--organization` and `--kind` ignore case; `--lang` keeps the profiles with a variant in that language. With `--json`, each profile comes with its variants and fields.
 
-`profile show --suggestions` adds `suggestions`: for each variant, the fields its template suggests (detected by `inspect`) that no field uses yet. `profile places` prints one line per place of the template, tab separated: the target, its kind (`control`, `property`, `text`, `choice`), its part (`cover`, `header`, `footer`), its label and the fields using it (`-` when none). Without `--lang`, both use the default variant.
+`profile show --suggestions` adds `suggestions`: for each variant, the fields its template suggests (detected by `inspect`) that no field uses yet. `profile show --layout-report` adds, for each variant, what its template already does for each [layout](#layout) rule, as comments after the YAML, so the output can still be saved back; with `--json` it is `layout_report`. A variant whose template cannot be prepared shows its error instead (`layout_errors` in JSON), so you can still read and fix the profile. `profile places` prints one line per place of the template, tab separated: the target, its kind (`control`, `property`, `text`, `choice`), its part (`cover`, `header`, `footer`), its label and the fields using it (`-` when none). Without `--lang`, both use the default variant.
 
 **Create.**
 
@@ -270,7 +273,7 @@ formwork profile save corp --mapping fr-fields.yaml --lang fr
 - `variant default` makes a variant the one used when no language is asked for.
 - `variant remove` removes a variant. The last one cannot be removed. When the default variant goes, the first remaining one becomes the default, with a PRF-04 warning.
 - `template replace` gives a variant (`--lang`, else the default one) a new template and prints a report as YAML: the fields `found` in the new template, the fields `lost` (they are disabled and keep their target, so you can fix them) and the `new` places, which become suggestions. `--dry-run` prints the report and saves nothing. The variant's preview images are removed, since they show the old template.
-- `save` saves an edited `profile.yaml` over an installed profile and keeps its templates. The file is either a whole profile, as `profile show` prints it (a variant it leaves out stays as it is), or the settings of one variant (`body`, `fields`, `version_table`, `styles`, `options`, `typography`), saved to `--lang`, else to the default variant. Settings of one variant need only the parts that change: a part left out keeps its installed value, so `typography:` with its rules alone changes only the typography. `version_table: null` removes the version table; any other part set to null or left empty (`fields:`) keeps its installed value, while an empty map (`fields: {}`) clears it. A file that sets no part is an error. Settings of one variant need no `id`, `name` or `template`, so a 2.0 `profile.yaml` can be saved as it is.
+- `save` saves an edited `profile.yaml` over an installed profile and keeps its templates. The file is either a whole profile, as `profile show` prints it (a variant it leaves out stays as it is), or the settings of one variant (`body`, `fields`, `version_table`, `styles`, `options`, `typography`, `layout`), saved to `--lang`, else to the default variant. Settings of one variant need only the parts that change: a part left out keeps its installed value, so `typography:` with its rules alone changes only the typography, and `layout:` alone only the layout. A part is saved whole: `layout:` with one rule leaves the variant with that rule only. `version_table: null` removes the version table; any other part set to null or left empty (`fields:`) keeps its installed value, while an empty map (`fields: {}`) clears it. A file that sets no part is an error. Settings of one variant need no `id`, `name` or `template`, so a 2.0 `profile.yaml` can be saved as it is.
 
 The `variant` commands print the profile as `profile list` does, `save` prints its id, and `template replace` its report.
 
@@ -334,14 +337,14 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 
 | Tool | Same as |
 |---|---|
-| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`["docx"]`, `["pdf"]` or both), `pdf_engine`, `on_existing`, `force` and `typography` (`false` skips the rules). |
+| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`["docx"]`, `["pdf"]` or both), `pdf_engine`, `on_existing`, `force`, `typography` and `layout` (`false` skips those rules). |
 | `convert_docx` | `convert` of a `.docx` file. Takes `lang`, `formats` (`["md"]`, `["pdf"]` or both), `pdf_engine`, `on_existing` and `force`; returns the `images` and the `review` file too. |
 | `document_info` | `info` |
 | `check_markdown` | `check`, on a file or a Markdown string |
 | `bump_version` | `version bump` |
-| `inspect_template` | `inspect` |
+| `inspect_template` | `inspect`, with `layout_report` |
 | `list_profiles` | `profile list --json`, with the same filters, and `dir`, the profile folder in use |
-| `get_profile` | `profile show --suggestions` |
+| `get_profile` | `profile show --suggestions --layout-report` |
 | `template_places` | `profile places`, for an installed variant or a template file |
 | `save_profile` | `profile new` with a `template`; `profile save` without one |
 | `add_variant`, `remove_variant` | `profile variant add`, `profile variant remove` |
@@ -608,6 +611,7 @@ The keys of each variant:
 - **`version_table`** says how the version table is filled from `history`.
 - **`options`** (at the variant level) are the options of the [front matter](#options), as defaults for the profile, plus `clean_file_names`.
 - **`typography`**: the [typography](#typography) rules of the variant.
+- **`layout`**: the [layout](#layout) rules of the variant.
 
 Everything outside the body (cover page, signatures, headers, the table of contents) is kept as it is in the template.
 
@@ -676,6 +680,42 @@ Hyphenation is off in every language: Word hyphenates the whole document, the te
 **Where the rules apply:** the text of the body (paragraphs, headings, lists, tables, quotes, callouts, footnotes, link text) and the field values. **Where they never apply:** code spans and blocks, URLs and e-mail addresses, link targets, times such as `14:30`, HTML tags, comments, front matter keys, Word field codes and the template's own text (TYP-01). When a value can be read two ways, it is left as written (TYP-03): `03/04/2026`, `1,234` and `1.2` stay, and so do quotes that do not pair up.
 
 **Turning it off.** `formwork convert --typography off` (MCP `typography: false`) skips every rule for one conversion, hyphenation included. `enabled: false` in a variant's `typography` turns it off for that variant. In the app, each rule can be set to "Leave as written".
+
+## Layout
+
+Each variant can set layout rules, which the conversion applies to the Word output; the template itself never changes. A rule left out leaves the template as it is, with one exception: **since Formwork 4.0, tables fit their content** in every profile. Set `width: page` to get the 3.0 tables back, which span the page with equal columns.
+
+```yaml
+layout:                    # in a variant; every key is optional
+  tables:
+    width: content         # content (default) or page
+    split_rows: false      # false: a table row never splits across two pages
+  headings:
+    page_break_before: [1] # these levels start a new page; [] removes the template's breaks
+    keep_with_next: true   # a heading stays on the page of the paragraph after it
+  widow_control: true      # widow and orphan control
+  toc_levels: 3            # the table of contents lists heading levels 1 to 3
+```
+
+The rules on and off are both real choices: `keep_with_next: false` removes what the template does. A heading, widow or TOC rule the template already follows changes nothing. Heading rules reach every paragraph in that heading style, a cover title included.
+
+**What the template already does.** `formwork inspect template.docx` and `formwork profile show corp --layout-report` print, after the YAML, what the template does for each rule and where it says so (a style, the document defaults, the TOC field):
+
+```yaml
+# Layout: what the template of the fr variant already does (unset: it does not say)
+#   tables.width: unset
+#   tables.split_rows: unset
+#   headings.page_break_before: level 1 on (style "heading 1"); other levels unset
+#   headings.keep_with_next: on (style "heading 1", style "heading 2")
+#   widow_control: off (document defaults)
+#   toc_levels: 3
+#   options.page_break_after_toc: on (page break)
+#   outside the body, a level 1 heading rule also reaches "Annual report" (style "heading 1")
+```
+
+The table lines only hint at what the template's sample tables do: Formwork writes its own tables. The page break after the table of contents is the `page_break_after_toc` [option](#options). MCP agents get the same report as `layout_report` from `get_profile` and `inspect_template`.
+
+**Turning it off.** `formwork convert --layout off` (MCP `layout: false`) skips every rule for one conversion, the table width included. `enabled: false` in a variant's `layout` turns it off for that variant.
 
 ## Warnings
 

@@ -12,10 +12,12 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
     BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, DocumentSummary, Error,
-    FamilyInfo, FolderMode, Format, ImportChoice, ImportedProfile, LanguageSource, Location,
-    OnConflict, OnExisting, Output, PdfEngine, ProfileFamily, ProfileFilter, ProfilePlace,
-    ProfileStore, Warning, message, profile_store,
+    FamilyInfo, FolderMode, Format, ImportChoice, ImportedProfile, LanguageSource, LayoutReport,
+    Location, OnConflict, OnExisting, Output, PdfEngine, Profile, ProfileFamily, ProfileFilter,
+    ProfilePlace, ProfileStore, RuleReport, RuleSource, TemplateState, Warning, message,
+    profile_store,
 };
+use indexmap::IndexMap;
 use serde::Serialize;
 
 /// Markdown to Word documents that follow your templates, and back.
@@ -44,7 +46,8 @@ enum Command {
         /// Markdown or Word file.
         file: PathBuf,
     },
-    /// Detect the fields of a template and print the proposed profile.yaml.
+    /// Detect the fields of a template and print the proposed profile.yaml, followed by what
+    /// the template already does for each layout rule, as comments.
     Inspect {
         /// Word template (.docx or .dotx).
         template: PathBuf,
@@ -104,6 +107,10 @@ struct ConvertArgs {
     /// Typography rules of the profile variant: off skips them all for this conversion.
     #[arg(long, value_enum, default_value = "on")]
     typography: Switch,
+    /// Layout rules of the profile variant: off skips them all for this conversion, table
+    /// width included, so tables span the page as in Formwork 3.
+    #[arg(long, value_enum, default_value = "on")]
+    layout: Switch,
 }
 
 /// `--on-existing` values.
@@ -122,7 +129,7 @@ enum To {
     Pdf,
 }
 
-/// `--typography` values.
+/// `--typography` and `--layout` values.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Switch {
     On,
@@ -187,6 +194,10 @@ enum ProfileCommand {
         /// uses yet.
         #[arg(long)]
         suggestions: bool,
+        /// Also print, for each variant, what its template already does for each layout
+        /// rule.
+        #[arg(long)]
+        layout_report: bool,
     },
     /// List the places of a variant's template that a field can target, with the fields
     /// using each one.
@@ -202,7 +213,7 @@ enum ProfileCommand {
         /// Profile id.
         id: String,
         /// The edited profile.yaml: a whole profile, as `profile show` prints it, or the
-        /// settings of one variant (body, fields, typography…), which change only that
+        /// settings of one variant (body, fields, typography, layout…), which change only that
         /// variant; the parts they leave out keep their installed values.
         #[arg(long, value_name = "FILE")]
         mapping: PathBuf,
@@ -426,7 +437,18 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             )
         }
         Command::Inspect { template } => {
-            report(json, formwork_ops::inspect_template(&template)?, yaml)
+            let Output { value, warnings } = formwork_ops::inspect_template(&template)?;
+            let inspected = Inspected {
+                layout_report: formwork_ops::template_file_layout(&template, &value)?,
+                profile: value,
+            };
+            let output = Output {
+                value: inspected,
+                warnings,
+            };
+            report(json, output, |inspected| {
+                yaml(&inspected.profile) + &layout_text(&inspected.layout_report, None)
+            })
         }
         Command::Version {
             command:
@@ -459,14 +481,22 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let listed = formwork_ops::list_profiles(&store, &filter)?;
                 report(json, listed, |families| families.iter().map(row).collect())
             }
-            ProfileCommand::Show { id, suggestions } => {
+            ProfileCommand::Show {
+                id,
+                suggestions,
+                layout_report,
+            } => {
+                let family = store.load(&id)?.family;
+                let suggested = suggestions
+                    .then(|| formwork_ops::profile_suggestions(&store, &id))
+                    .transpose()?;
+                let layouts = layout_report.then(|| layout_reports(&store, &family));
                 let shown = Shown {
-                    profile: store.load(&id)?.family,
-                    suggestions: suggestions
-                        .then(|| formwork_ops::profile_suggestions(&store, &id))
-                        .transpose()?,
+                    profile: &family,
+                    suggestions: suggested.as_ref(),
+                    layouts: layouts.as_ref(),
                 };
-                report(json, plain(shown), yaml)
+                report(json, plain(shown), shown_text)
             }
             ProfileCommand::Places { id, lang } => {
                 let places = formwork_ops::profile_places(&store, &id, lang.as_deref())?;
@@ -665,14 +695,58 @@ fn import(
     formwork_ops::import_profiles(store, file, &choices)
 }
 
-/// A profile as `profile show` prints it, with the suggested fields of each variant when
-/// they are asked for.
+/// A profile as `profile show` prints it, with the suggested fields and the layout report
+/// of each variant when they are asked for.
 #[derive(Serialize)]
-struct Shown<S> {
+struct Shown<'a, S> {
     #[serde(flatten)]
-    profile: ProfileFamily,
+    profile: &'a ProfileFamily,
     #[serde(skip_serializing_if = "Option::is_none")]
-    suggestions: Option<S>,
+    suggestions: Option<&'a S>,
+    #[serde(flatten)]
+    layouts: Option<&'a LayoutReports>,
+}
+
+/// The profile `inspect` proposes, with what its template already does for each layout rule.
+#[derive(Serialize)]
+struct Inspected {
+    #[serde(flatten)]
+    profile: Profile,
+    layout_report: LayoutReport,
+}
+
+/// The layout report of each variant of a profile (`profile show --layout-report`, MCP
+/// `get_profile`). A variant whose template cannot be prepared has no report but an
+/// error, so that the profile can still be read and repaired.
+#[derive(Serialize)]
+pub(crate) struct LayoutReports {
+    /// The report of each variant, by language in the variant order; `null` for a variant
+    /// with an error.
+    pub(crate) layout_report: IndexMap<String, Option<LayoutReport>>,
+    /// Why a variant has no report, by language.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub(crate) layout_errors: IndexMap<String, String>,
+}
+
+/// The [`LayoutReports`] of the variants of `family`.
+pub(crate) fn layout_reports(store: &ProfileStore, family: &ProfileFamily) -> LayoutReports {
+    let mut reports = LayoutReports {
+        layout_report: IndexMap::new(),
+        layout_errors: IndexMap::new(),
+    };
+    for lang in family.variants.keys() {
+        let report = match formwork_ops::template_layout(store, &family.id, Some(lang)) {
+            Ok(report) => Some(report),
+            Err(error) => {
+                reports
+                    .layout_errors
+                    .insert(lang.clone(), error.to_string());
+                None
+            }
+        };
+        reports.layout_report.insert(lang.clone(), report);
+    }
+    reports
 }
 
 impl ConvertArgs {
@@ -704,7 +778,7 @@ impl ConvertArgs {
             force: self.force,
             write_back: self.write_back,
             skip_typography: self.typography == Switch::Off,
-            ..ConvertRequest::default()
+            skip_layout: self.layout == Switch::Off,
         }
     }
 }
@@ -821,6 +895,112 @@ fn summary_text(summary: &DocumentSummary) -> String {
     lines.concat()
 }
 
+/// `profile show`: the family as YAML, then the layout report of each variant asked for,
+/// as comments, so the output stays a profile.yaml that `profile save` takes.
+fn shown_text<S: Serialize>(shown: &Shown<S>) -> String {
+    let mut text = yaml(&Shown {
+        profile: shown.profile,
+        suggestions: shown.suggestions,
+        layouts: None,
+    });
+    let Some(layouts) = shown.layouts else {
+        return text;
+    };
+    for (lang, report) in &layouts.layout_report {
+        match report {
+            Some(report) => text.push_str(&layout_text(report, Some(lang))),
+            None => text.push_str(&format!(
+                "\n# Layout of the {lang} variant: {}\n",
+                layouts.layout_errors[lang.as_str()]
+            )),
+        }
+    }
+    text
+}
+
+/// A layout report as YAML comments, one line per rule of the `layout` record, named by
+/// its key: what the template already does, and where it says so. The paragraphs outside
+/// the body that a heading rule reaches too come last (LAY-02).
+fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
+    let whose = lang.map_or_else(String::new, |lang| format!(" of the {lang} variant"));
+    let mut lines = vec![
+        String::new(),
+        format!("# Layout: what the template{whose} already does (unset: it does not say)"),
+    ];
+    let mut line = |key: &str, text: String| lines.push(format!("#   {key}: {text}"));
+    // The sample tables never reach the tables Formwork writes.
+    let table = |rule: &RuleReport, on: &str, off: &str| match rule.state {
+        TemplateState::Unset => rule_text(rule, on, off),
+        _ => format!("{}, a hint only", rule_text(rule, on, off)),
+    };
+    line(
+        "tables.width",
+        table(&report.table_width, "content", "page"),
+    );
+    line("tables.split_rows", table(&report.split_rows, "on", "off"));
+    let levels: Vec<String> = (1..)
+        .zip(&report.page_break_before)
+        .filter(|(_, rule)| rule.state != TemplateState::Unset)
+        .map(|(level, rule)| format!("level {level} {}", rule_text(rule, "on", "off")))
+        .collect();
+    let breaks = match levels.len() {
+        0 => "unset".to_owned(),
+        n if n == report.page_break_before.len() => levels.join("; "),
+        _ => format!("{}; other levels unset", levels.join("; ")),
+    };
+    line("headings.page_break_before", breaks);
+    line(
+        "headings.keep_with_next",
+        rule_text(&report.keep_with_next, "on", "off"),
+    );
+    line(
+        "widow_control",
+        rule_text(&report.widow_control, "on", "off"),
+    );
+    let toc = report
+        .toc_levels
+        .map_or_else(|| "no TOC in the template".to_owned(), |n| n.to_string());
+    line("toc_levels", toc);
+    line(
+        "options.page_break_after_toc",
+        rule_text(&report.page_break_after_toc, "on", "off"),
+    );
+    for outside in &report.outside_body {
+        lines.push(format!(
+            "#   outside the body, a level {} heading rule also reaches {:?} (style {:?})",
+            outside.level, outside.text, outside.style
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+/// One rule of a layout report: its state, named `on` and `off` as the rule reads, and
+/// where the template sets it.
+fn rule_text(rule: &RuleReport, on: &str, off: &str) -> String {
+    let state = match rule.state {
+        TemplateState::Unset => return "unset".into(),
+        TemplateState::On => on,
+        TemplateState::Off => off,
+        TemplateState::Mixed => "mixed",
+    };
+    let sources: Vec<String> = rule
+        .sources
+        .iter()
+        .map(|source| match source {
+            RuleSource::Style { name } => format!("style {name:?}"),
+            RuleSource::DocDefaults => "document defaults".into(),
+            RuleSource::SampleTable => "sample tables".into(),
+            RuleSource::TocField => "TOC field".into(),
+            RuleSource::PageBreak => "page break".into(),
+        })
+        .collect();
+    match sources.as_slice() {
+        [] => state.to_owned(),
+        _ => format!("{state} ({})", sources.join(", ")),
+    }
+}
+
 /// A profile, or a profile family, as YAML.
 fn yaml(profile: &impl Serialize) -> String {
     serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
@@ -867,4 +1047,43 @@ fn key_value(arg: &str) -> Result<(String, String), String> {
         .filter(|(key, _)| !key.trim().is_empty())
         .map(|(key, value)| (key.trim().to_string(), value.to_string()))
         .ok_or_else(|| format!("expected KEY=VALUE, got {arg:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(state: TemplateState, sources: Vec<RuleSource>) -> RuleReport {
+        RuleReport { state, sources }
+    }
+
+    #[test]
+    fn the_layout_text_names_each_state_and_source() {
+        let mut report = LayoutReport {
+            table_width: rule(TemplateState::Off, vec![RuleSource::SampleTable]),
+            widow_control: rule(TemplateState::Mixed, vec![RuleSource::DocDefaults]),
+            page_break_after_toc: rule(TemplateState::On, vec![RuleSource::PageBreak]),
+            toc_levels: Some(2),
+            ..LayoutReport::default()
+        };
+        report.page_break_before = std::array::from_fn(|_| rule(TemplateState::Off, Vec::new()));
+        let text = layout_text(&report, Some("fr"));
+        for line in [
+            "\n# Layout: what the template of the fr variant already does",
+            "\n#   tables.width: page (sample tables), a hint only\n",
+            "\n#   tables.split_rows: unset\n",
+            "\n#   headings.page_break_before: level 1 off; level 2 off; level 3 off; \
+             level 4 off; level 5 off; level 6 off\n",
+            "\n#   widow_control: mixed (document defaults)\n",
+            "\n#   toc_levels: 2\n",
+            "\n#   options.page_break_after_toc: on (page break)\n",
+        ] {
+            assert!(text.contains(line), "{line}\n{text}");
+        }
+        assert!(
+            text.lines()
+                .skip(1)
+                .all(|line| line.starts_with('#') || line.is_empty())
+        );
+    }
 }

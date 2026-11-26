@@ -11,6 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Conversion applies the layout rules: tables fit their content by default (an estimated grid for LibreOffice), rows kept whole, heading page breaks, keep with next and widow control on the output's styles, and the TOC depth. This changes the tables of existing outputs; `layout: {enabled: false}` gives the 3.0 layout.
 - App: a "Layout" tab in the profile editor sets the layout rules of each language and the page break after the TOC, shows what the template already does for each one, marks a choice that changes nothing, and warns when a heading page break also reaches the cover.
 - App: preview pages made before a change in the profile (layout, typography, template…) say they are out of date and offer "Update the preview" in the editor and the preview window.
+- CLI and MCP: `convert --layout off` (MCP `layout: false`) skips the layout rules for one conversion; `inspect`, `profile show --layout-report` and MCP `get_profile` and `inspect_template` report what the template already does for each rule; `profile save` and MCP `save_profile` take a `layout` part.
 
 ### Fixed
 

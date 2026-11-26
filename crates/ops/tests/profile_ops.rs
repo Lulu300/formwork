@@ -8,13 +8,14 @@ use std::fs;
 
 use common::{CORP, Home, docx_of, installed, template, template_without_styles};
 use formwork_core::FamilyPackage;
+use formwork_core::family::built_in_default;
 use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
     BundleStatus, DEFAULT_PROFILE_ID, Error, ImportChoice, ImportOutcome, LayoutReport, Mapping,
     PlaceKind, ProfileStore, RuleSource, TemplateState, add_variant, export_profiles,
     import_profiles, list_profiles, profile_places, read_bundle, remove_all_profiles,
     remove_variant, replace_template, save_mapping, set_default_lang, suggested_fields,
-    template_layout,
+    template_file_layout, template_layout,
 };
 
 fn target(text: &str) -> Target {
@@ -539,4 +540,22 @@ fn the_layout_report_reads_the_template_of_the_variant() {
         template_layout(&store, CORP, Some("de")),
         Err(Error::Profile(_))
     ));
+}
+
+#[test]
+fn the_layout_report_of_a_template_file_matches_the_installed_one() {
+    let built_in = built_in_default().unwrap();
+    let profile = built_in.family.default_profile().unwrap();
+    let home = Home::new();
+    let file = home.write("built-in.docx", &built_in.templates[&profile.template]);
+    let empty = tempfile::tempdir().unwrap();
+    let store = ProfileStore::in_home(empty.path().to_path_buf());
+    assert_eq!(
+        template_file_layout(&file, &profile).unwrap(),
+        template_layout(&store, DEFAULT_PROFILE_ID, None).unwrap()
+    );
+    // A missing file is an error that names it.
+    let missing = home.work().join("missing.docx");
+    let error = template_file_layout(&missing, &profile).unwrap_err();
+    assert!(error.to_string().contains("missing.docx"), "{error}");
 }
