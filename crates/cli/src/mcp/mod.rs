@@ -485,7 +485,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography and layout. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources)."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography and layout. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
     )]
     fn get_profile(
         &self,
@@ -494,12 +494,17 @@ impl Formwork {
         let store = profile_store();
         let package = store.load(&args.id).map_err(message)?;
         let suggestions = formwork_ops::profile_suggestions(&store, &args.id).map_err(message)?;
-        let layout_report = crate::layout_reports(&store, &package.family).map_err(message)?;
-        let value = serde_json::json!({
+        let layouts = crate::layout_reports(&store, &package.family);
+        let mut value = serde_json::json!({
             "profile": package.family,
             "suggestions": suggestions,
-            "layout_report": layout_report,
         });
+        if let (Value::Object(fields), Value::Object(reports)) = (
+            &mut value,
+            serde_json::to_value(layouts).expect("reports serialize to JSON"),
+        ) {
+            fields.extend(reports);
+        }
         Ok(reply(None, plain(value)))
     }
 
@@ -618,7 +623,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Detect the fields, version table and body start of a Word template. Returns the proposed profile, and layout_report: what the template already does for each layout rule with that profile, as get_profile reports it."
+        description = "Detect the fields, version table and body start of a Word template. Returns the proposed profile, and layout_report: what the template already does for each layout rule with that profile, as get_profile reports it (table_width and split_rows are hints from the template's sample tables: Formwork writes its own tables, so setting them always applies)."
     )]
     fn inspect_template(
         &self,

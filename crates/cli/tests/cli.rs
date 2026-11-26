@@ -1243,12 +1243,16 @@ fn layout_off_gives_the_output_of_a_profile_with_the_layout_disabled() {
     let saved = formwork(&home, &["profile", "save", "corp", "--mapping", "off.yaml"]);
     assert_eq!(saved.code, 0, "{}", saved.stderr);
     let disabled = convert("disabled.docx", &[]);
-    // Every part byte for byte, but the metadata: the document properties hold the
-    // conversion time, and the embedded record the profile hash, which counts the layout.
+    // Every part byte for byte, but the conversion time in the document properties and the
+    // profile hash in the embedded record, which counts the layout.
+    let hash = regex::Regex::new(r"hash&quot;:&quot;[0-9a-f]+").unwrap();
     let content = |parts: BTreeMap<String, Vec<u8>>| {
         let mut parts = parts;
-        parts.retain(|name, _| !name.starts_with("docProps/") && !name.starts_with("customXml/"));
-        assert!(parts.contains_key("word/styles.xml"), "{:?}", parts.keys());
+        assert!(parts.remove("docProps/core.xml").is_some());
+        let record = parts.get_mut("customXml/item1.xml").unwrap();
+        let text = String::from_utf8(record.clone()).unwrap();
+        assert!(hash.is_match(&text), "{text}");
+        *record = hash.replace(&text, "hash").into_owned().into_bytes();
         parts
     };
     let disabled = content(disabled);
@@ -1370,4 +1374,55 @@ fn inspect_and_profile_show_print_the_layout_report() {
     let report = &json["value"]["layout_report"]["und"];
     assert_eq!(report["page_break_before"][0]["state"], "on");
     assert_eq!(report["outside_body"][0]["level"], 1);
+}
+
+#[test]
+fn a_variant_without_a_layout_report_still_shows_the_profile() {
+    let home = Home::new();
+    // `de` keeps the marker template; `en` asks for a TOC its template lacks.
+    let added = formwork(
+        &home,
+        &["profile", "variant", "add", "corp", "--lang", "de"],
+    );
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    home.write("toc.yaml", "body:\n  start: after-toc\n");
+    let args = [
+        "profile",
+        "save",
+        "corp",
+        "--mapping",
+        "toc.yaml",
+        "--lang",
+        "en",
+    ];
+    let saved = formwork(&home, &args);
+    assert_eq!(saved.code, 0, "{}", saved.stderr);
+
+    let shown = formwork(&home, &["profile", "show", "corp", "--layout-report"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        shown.stdout.contains(
+            "\n# Layout of the en variant: invalid DOCX: the template has no table of contents"
+        ),
+        "{}",
+        shown.stdout
+    );
+    // The reports follow the variant order, as the YAML above them.
+    let position = |text: &str| shown.stdout.find(text).unwrap();
+    assert_eq!(
+        position("\n  en:\n") < position("\n  de:\n"),
+        position("en variant") < position("de variant"),
+        "{}",
+        shown.stdout
+    );
+    let json = formwork(
+        &home,
+        &["profile", "show", "corp", "--layout-report", "--json"],
+    )
+    .json();
+    assert_eq!(json["value"]["layout_report"]["en"], Value::Null);
+    assert!(json["value"]["layout_report"]["de"].is_object());
+    let error = json["value"]["layout_errors"]["en"].as_str().unwrap();
+    assert!(error.contains("table of contents"), "{error}");
+    assert!(json["value"]["layout_errors"].get("de").is_none());
 }

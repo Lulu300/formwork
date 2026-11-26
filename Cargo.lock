@@ -1535,6 +1535,7 @@ dependencies = [
  "formwork-docx",
  "formwork-ops",
  "formwork-pdf",
+ "indexmap 2.14.2",
  "lopdf",
  "regex",
  "rmcp",

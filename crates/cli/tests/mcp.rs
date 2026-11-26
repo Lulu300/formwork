@@ -1237,6 +1237,39 @@ async fn reports_the_layout_and_saves_its_rules() {
     );
 }
 
+#[tokio::test]
+async fn get_profile_reads_a_profile_whose_variant_has_no_layout_report() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    // The `en` template has no TOC for `after-toc`, so it cannot be prepared.
+    let toc = json!({ "body": { "start": "after-toc" } });
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": toc, "lang": "en" }),
+    )
+    .await;
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert_eq!(
+        shown["profile"]["variants"]["en"]["body"]["start"],
+        "after-toc"
+    );
+    assert_eq!(shown["layout_report"]["en"], Value::Null);
+    let error = shown["layout_errors"]["en"].as_str().unwrap();
+    assert!(error.contains("table of contents"), "{error}");
+    // The variant can then be repaired.
+    let marker = json!({ "body": { "start": "marker" } });
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": marker, "lang": "en" }),
+    )
+    .await;
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert!(shown["layout_report"]["en"].is_object());
+    assert!(shown.get("layout_errors").is_none());
+}
+
 /// The guide's "Layout" section names every key of the `layout` record, read from the core
 /// type, and the report and argument names.
 #[tokio::test]

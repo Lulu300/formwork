@@ -246,7 +246,7 @@ formwork profile places corp --lang fr         # the places of the fr template a
 
 `profile list` prints, tab separated, the id, name, organization, kind (`-` when unset) and the languages of each profile's variants. `--organization` and `--kind` ignore case; `--lang` keeps the profiles with a variant in that language. With `--json`, each profile comes with its variants and fields.
 
-`profile show --suggestions` adds `suggestions`: for each variant, the fields its template suggests (detected by `inspect`) that no field uses yet. `profile show --layout-report` adds, for each variant, what its template already does for each [layout](#layout) rule, as comments after the YAML, so the output can still be saved back; with `--json` it is `layout_report`. `profile places` prints one line per place of the template, tab separated: the target, its kind (`control`, `property`, `text`, `choice`), its part (`cover`, `header`, `footer`), its label and the fields using it (`-` when none). Without `--lang`, both use the default variant.
+`profile show --suggestions` adds `suggestions`: for each variant, the fields its template suggests (detected by `inspect`) that no field uses yet. `profile show --layout-report` adds, for each variant, what its template already does for each [layout](#layout) rule, as comments after the YAML, so the output can still be saved back; with `--json` it is `layout_report`. A variant whose template cannot be prepared shows its error instead (`layout_errors` in JSON), so you can still read and fix the profile. `profile places` prints one line per place of the template, tab separated: the target, its kind (`control`, `property`, `text`, `choice`), its part (`cover`, `header`, `footer`), its label and the fields using it (`-` when none). Without `--lang`, both use the default variant.
 
 **Create.**
 
@@ -697,7 +697,7 @@ layout:                    # in a variant; every key is optional
   toc_levels: 3            # the table of contents lists heading levels 1 to 3
 ```
 
-The rules on and off are both real choices: `keep_with_next: false` removes what the template does. A rule the template already follows changes nothing. Heading rules reach every paragraph in that heading style, a cover title included.
+The rules on and off are both real choices: `keep_with_next: false` removes what the template does. A heading, widow or TOC rule the template already follows changes nothing. Heading rules reach every paragraph in that heading style, a cover title included.
 
 **What the template already does.** `formwork inspect template.docx` and `formwork profile show corp --layout-report` print, after the YAML, what the template does for each rule and where it says so (a style, the document defaults, the TOC field):
 

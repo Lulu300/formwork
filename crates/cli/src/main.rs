@@ -17,6 +17,7 @@ use formwork_ops::{
     ProfilePlace, ProfileStore, RuleReport, RuleSource, TemplateState, Warning, message,
     profile_store,
 };
+use indexmap::IndexMap;
 use serde::Serialize;
 
 /// Markdown to Word documents that follow your templates, and back.
@@ -489,13 +490,11 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let suggested = suggestions
                     .then(|| formwork_ops::profile_suggestions(&store, &id))
                     .transpose()?;
-                let reports = layout_report
-                    .then(|| layout_reports(&store, &family))
-                    .transpose()?;
+                let layouts = layout_report.then(|| layout_reports(&store, &family));
                 let shown = Shown {
                     profile: &family,
                     suggestions: suggested.as_ref(),
-                    layout_report: reports.as_ref(),
+                    layouts: layouts.as_ref(),
                 };
                 report(json, plain(shown), shown_text)
             }
@@ -704,8 +703,8 @@ struct Shown<'a, S> {
     profile: &'a ProfileFamily,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggestions: Option<&'a S>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    layout_report: Option<&'a BTreeMap<String, LayoutReport>>,
+    #[serde(flatten)]
+    layouts: Option<&'a LayoutReports>,
 }
 
 /// The profile `inspect` proposes, with what its template already does for each layout rule.
@@ -716,20 +715,38 @@ struct Inspected {
     layout_report: LayoutReport,
 }
 
-/// The layout report of each variant of `family`, by language (`profile show
-/// --layout-report`, MCP `get_profile`).
-pub(crate) fn layout_reports(
-    store: &ProfileStore,
-    family: &ProfileFamily,
-) -> Result<BTreeMap<String, LayoutReport>, Error> {
-    family
-        .variants
-        .keys()
-        .map(|lang| {
-            let report = formwork_ops::template_layout(store, &family.id, Some(lang))?;
-            Ok((lang.clone(), report))
-        })
-        .collect()
+/// The layout report of each variant of a profile (`profile show --layout-report`, MCP
+/// `get_profile`). A variant whose template cannot be prepared has no report but an
+/// error, so that the profile can still be read and repaired.
+#[derive(Serialize)]
+pub(crate) struct LayoutReports {
+    /// The report of each variant, by language in the variant order; `null` for a variant
+    /// with an error.
+    pub(crate) layout_report: IndexMap<String, Option<LayoutReport>>,
+    /// Why a variant has no report, by language.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub(crate) layout_errors: IndexMap<String, String>,
+}
+
+/// The [`LayoutReports`] of the variants of `family`.
+pub(crate) fn layout_reports(store: &ProfileStore, family: &ProfileFamily) -> LayoutReports {
+    let mut reports = LayoutReports {
+        layout_report: IndexMap::new(),
+        layout_errors: IndexMap::new(),
+    };
+    for lang in family.variants.keys() {
+        let report = match formwork_ops::template_layout(store, &family.id, Some(lang)) {
+            Ok(report) => Some(report),
+            Err(error) => {
+                reports
+                    .layout_errors
+                    .insert(lang.clone(), error.to_string());
+                None
+            }
+        };
+        reports.layout_report.insert(lang.clone(), report);
+    }
+    reports
 }
 
 impl ConvertArgs {
@@ -884,10 +901,19 @@ fn shown_text<S: Serialize>(shown: &Shown<S>) -> String {
     let mut text = yaml(&Shown {
         profile: shown.profile,
         suggestions: shown.suggestions,
-        layout_report: None,
+        layouts: None,
     });
-    for (lang, report) in shown.layout_report.into_iter().flatten() {
-        text.push_str(&layout_text(report, Some(lang)));
+    let Some(layouts) = shown.layouts else {
+        return text;
+    };
+    for (lang, report) in &layouts.layout_report {
+        match report {
+            Some(report) => text.push_str(&layout_text(report, Some(lang))),
+            None => text.push_str(&format!(
+                "\n# Layout of the {lang} variant: {}\n",
+                layouts.layout_errors[lang.as_str()]
+            )),
+        }
     }
     text
 }

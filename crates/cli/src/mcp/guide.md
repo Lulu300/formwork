@@ -32,7 +32,7 @@ layout:
   enabled: false             # skips every rule, the table width included
 ```
 
-- `get_profile` returns `layout_report` for each variant, and `inspect_template` for the proposed profile: what the template already does for each rule (`state` `on`, `off`, `unset` or `mixed`, with its `sources`), its TOC depth, `page_break_after_toc`, and `outside_body`, the template paragraphs (a cover title) in a heading style, which a heading rule reaches too. A rule the template already follows changes nothing.
+- `get_profile` returns `layout_report` for each variant, and `inspect_template` for the proposed profile: what the template already does for each rule (`state` `on`, `off`, `unset` or `mixed`, with its `sources`), its TOC depth, `page_break_after_toc`, and `outside_body`, the template paragraphs (a cover title) in a heading style, which a heading rule reaches too. A heading, widow or TOC rule the template already follows changes nothing. `table_width` and `split_rows` come from the template's sample tables (`sample_table`): a hint only, since Formwork writes its own tables, so setting them always applies. A variant whose template cannot be prepared has `layout_report` `null` and its error in `layout_errors`.
 - To set rules, call `save_profile` without `template`, with `mapping` `{"layout": {…}}`: the record replaces the layout of the variant `lang` and nothing else.
 - `convert_markdown` with `layout: false` skips every rule for one conversion. The page break after the TOC is the `page_break_after_toc` option.
 
