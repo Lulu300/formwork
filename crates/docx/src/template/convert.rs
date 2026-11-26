@@ -92,6 +92,7 @@ pub(crate) fn markdown_to_docx(
     if options.strip_heading_numbers.unwrap_or(numbered_headings) {
         strip_heading_numbers(&mut blocks);
     }
+    warnings.extend(super::layout::apply(&mut docx, profile, &blocks)?);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {
         let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
@@ -131,7 +132,9 @@ pub(crate) fn markdown_to_docx(
     warnings.extend(filled.warnings);
 
     let mut document = text_part(&docx, &main)?;
-    if let Some(rebuilt) = toc::rebuild(&document, &docx, profile, &body.headings, &mut warnings)? {
+    if let Some(rebuilt) =
+        toc::rebuild(&document, &mut docx, profile, &body.headings, &mut warnings)?
+    {
         document = rebuilt;
     }
     let at = document

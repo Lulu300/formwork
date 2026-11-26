@@ -4,12 +4,13 @@
 use std::collections::HashMap;
 
 use formwork_core::{Error, Profile, Warning, message};
+use quick_xml::escape::escape;
 
 use super::headings::{Indent, heading_name};
 use super::props::related_part;
 use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
-use crate::write::{TocEntry, toc_entries_xml};
+use crate::write::{StyleKey, TocEntry, style_id, toc_entries_xml};
 
 /// The first TOC field of a part.
 pub(crate) fn find<'a>(root: &'a Element, xml: &str) -> Option<Field<'a>> {
@@ -58,11 +59,58 @@ pub(crate) fn depth(instr: &str) -> u8 {
         .unwrap_or(3)
 }
 
-/// Rebuilds the entries of the TOC field in `xml` from `headings`, keeping the field code,
-/// its depth and any enclosing content control (TPL-10). `None` when there is no TOC.
+/// The field code `instr` listing `levels` heading levels: its `\o` range becomes
+/// `"1-levels"`, and a code without one gets it after `TOC`.
+fn with_depth(instr: &str, levels: u8) -> String {
+    let range = format!(r#""1-{levels}""#);
+    let Some(at) = instr.find("\\o") else {
+        let after = instr.find("TOC").map_or(0, |at| at + "TOC".len());
+        return format!(r"{} \o {range}{}", &instr[..after], &instr[after..]);
+    };
+    let switch = at + "\\o".len();
+    let rest = &instr[switch..];
+    let quoted = rest
+        .trim_start()
+        .strip_prefix('"')
+        .and_then(|inner| inner.find('"').map(|end| end + 2))
+        .map(|len| rest.len() - rest.trim_start().len() + len);
+    match quoted {
+        Some(len) => format!("{} {range}{}", &instr[..switch], &rest[len..]),
+        // `\o` alone lists every level.
+        None => format!("{} {range}{rest}", &instr[..switch]),
+    }
+}
+
+/// The runs of a field code, `code`, with the instruction `instr`: the first `w:instrText`
+/// holds it all, the others are emptied.
+fn with_instruction(code: &str, instr: &str) -> Result<String, Error> {
+    let root = parse(code)?;
+    let texts: Vec<&Element> = root
+        .descendants()
+        .into_iter()
+        .filter(|e| e.name == "w:instrText")
+        .collect();
+    let Some((first, others)) = texts.split_first() else {
+        return Ok(code.to_owned());
+    };
+    let mut edits = vec![(
+        first.span.clone(),
+        format!(
+            r#"<w:instrText xml:space="preserve">{}</w:instrText>"#,
+            escape(instr)
+        ),
+    )];
+    edits.extend(others.iter().map(|e| (e.inner.clone(), String::new())));
+    Ok(splice(code, edits))
+}
+
+/// Rebuilds the entries of the TOC field in `xml` from `headings`, keeping the field code
+/// and any enclosing content control (TPL-10). The TOC keeps its depth unless the layout
+/// sets one, which goes into the field code; the `TOC n` styles of that depth the template
+/// lacks are added from the defaults (TPL-15). `None` when there is no TOC.
 pub(crate) fn rebuild(
     xml: &str,
-    package: &Package,
+    package: &mut Package,
     profile: &Profile,
     headings: &[TocEntry],
     warnings: &mut Vec<Warning>,
@@ -81,9 +129,23 @@ pub(crate) fn rebuild(
         Some(_) => "",
         None => r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
     };
-    let code = format!("{}{separate}", &xml[field.begin.span.start..code_end]);
+    let mut code = xml[field.begin.span.start..code_end].to_owned();
+    let levels = profile.layout.rules().toc_levels;
+    if let Some(levels) = levels {
+        let instr = with_depth(&field.instr, levels);
+        if instr != field.instr {
+            code = with_instruction(&code, &instr)?;
+        }
+    }
+    let code = format!("{code}{separate}");
     let end = field.end.raw(xml);
-    let entries = toc_entries_xml(package, profile, headings, depth(&field.instr))?;
+    let depth = levels.unwrap_or_else(|| depth(&field.instr));
+    if levels.is_some() {
+        for level in 1..=depth {
+            style_id(package, profile, StyleKey::Toc(level), warnings)?;
+        }
+    }
+    let entries = toc_entries_xml(package, profile, headings, depth)?;
     let entries_root = parse(&entries)?;
     let paragraphs: Vec<&Element> = entries_root.children_named("w:p").collect();
     let toc = match (paragraphs.first(), paragraphs.last()) {
@@ -302,5 +364,28 @@ mod tests {
     fn depth_comes_from_the_outline_switch() {
         assert_eq!(depth(r#" TOC \o "1-2" \h \z \u "#), 2);
         assert_eq!(depth(r#" TOC \h \z "#), 3);
+    }
+
+    #[test]
+    fn lay_toc_levels_go_into_the_outline_switch() {
+        assert_eq!(
+            with_depth(r#" TOC \o "1-3" \h \z \u "#, 5),
+            r#" TOC \o "1-5" \h \z \u "#
+        );
+        assert_eq!(with_depth(r#" TOC \o "2-3" "#, 1), r#" TOC \o "1-1" "#);
+        assert_eq!(with_depth(" TOC \\h \\z ", 2), r#" TOC \o "1-2" \h \z "#);
+        assert_eq!(with_depth(" TOC \\o \\h ", 4), r#" TOC \o "1-4" \h "#);
+        for levels in [1, 4, 9] {
+            assert_eq!(depth(&with_depth(r#" TOC \o "1-3" "#, levels)), levels);
+        }
+    }
+
+    #[test]
+    fn lay_a_split_field_code_is_rewritten_in_its_first_run() {
+        let code = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-</w:instrText></w:r><w:r><w:instrText>3" \h </w:instrText></w:r>"#;
+        assert_eq!(
+            with_instruction(code, r#" TOC \o "1-2" \h "#).unwrap(),
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o &quot;1-2&quot; \h </w:instrText></w:r><w:r><w:instrText></w:instrText></w:r>"#
+        );
     }
 }

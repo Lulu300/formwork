@@ -193,6 +193,11 @@ impl Styles {
         })
     }
 
+    /// The paragraph property `name` the style `id` sets itself, not through `basedOn`.
+    pub fn own_paragraph_property(&self, id: &str, name: &str) -> Option<&Node> {
+        self.by_id.get(id)?.ppr.as_ref()?.child(name)
+    }
+
     /// [`Styles::paragraph_property`] without the document defaults.
     fn style_property(&self, id: Option<&str>, name: &str) -> Option<(&Node, PropertySource<'_>)> {
         self.chain(id?).find_map(|(_, info)| {

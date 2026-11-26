@@ -27,7 +27,7 @@ const REL_FONT_TABLE: &str =
 
 /// A style the body needs: a profile role, or a style with a fixed built-in name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum StyleKey {
+pub(crate) enum StyleKey {
     /// A role whose name the profile can override.
     Role(StyleRole),
     /// `footnote reference`, the footnote number style.
@@ -76,6 +76,17 @@ impl Styles {
         self.ids.insert(key, id.clone());
         Ok(id)
     }
+}
+
+/// The id of the style for `key`, added from the Formwork defaults with a TPL-15 warning
+/// when the template lacks it, as the body writer adds it.
+pub(crate) fn style_id(
+    package: &mut Package,
+    profile: &Profile,
+    key: StyleKey,
+    warnings: &mut Vec<Warning>,
+) -> Result<String, Error> {
+    Styles::default().id(package, profile, key, warnings)
 }
 
 /// The Formwork definition of every style the converter uses, as `w:style` elements named
@@ -141,6 +152,18 @@ pub(crate) fn ensure_styles_part(
 /// The id of the style a style Formwork adds is based on: the one named `Normal`, if any.
 pub(crate) fn added_style_base(package: &Package) -> Result<Option<String>, Error> {
     package.find_style_id("Normal")
+}
+
+/// The style body paragraphs get: the profile's body style, else the style it will be
+/// added on, since a style the template lacks is added based on it (TPL-15).
+pub(crate) fn body_style_or_base(
+    package: &Package,
+    profile: &Profile,
+) -> Result<Option<String>, Error> {
+    match package.find_style_id(profile.style(StyleRole::Body))? {
+        Some(id) => Ok(Some(id)),
+        None => added_style_base(package),
+    }
 }
 
 /// Adds the Formwork definition of `key` under `name` and returns its new id.

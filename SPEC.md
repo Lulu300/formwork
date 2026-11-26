@@ -362,6 +362,13 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 **Page break after the TOC.** Unless `page_break_after_toc` is `false`, the body starts on a new page after the template TOC or a body TOC, without doubling a break already there; a continuous section break is no break (TPL-18).
 
+**Layout rules (V4).** The variant's `layout:` rules (§6.1) apply to the output only; `enabled: false` skips them all and writes tables as in 3.0.
+- Tables: `width: content` (the default) writes automatic table and cell widths, which Word fits to the text, and a column grid estimated from the text for LibreOffice, which draws the grid as written (LAY-04). `page` spans the text width with equal columns. `split_rows: false` adds `w:cantSplit` to every row of the body tables, `true` writes it off. The version table and the template's own tables are never touched.
+- Headings: the heading styles of the output get `w:pageBreakBefore` for the levels listed in `page_break_before` and `w:val="0"` for the others; `keep_with_next` sets `w:keepNext`, with `w:keepLines` when on. Both go on styles, never on paragraphs (LAY-01), and handle `w:basedOn` (LAY-03).
+- `widow_control` sets `w:widowControl` in the document defaults, and in the body style when it sets the other value, itself or through `w:basedOn`; when the template lacks the body style, in the style it is added on (`Normal`).
+- A style or settings rule the template already follows writes nothing (LAY-05).
+- `toc_levels` sets the `\o "1-N"` range of a body TOC and of the template TOC, and the entries pre-filled down to N, with the `TOC n` styles the template lacks added from the defaults; unset, the template TOC keeps its depth (TPL-10) and a body TOC lists 3 levels.
+
 **Default code look.** `Code Char` is monospace in a muted color, without shading. `Code Block` lines form one shaded box, padded, with space around it.
 
 **Mermaid rendering (V3):** mermaid.js runs in the OS web view (WKWebView, WebView2, WebKitGTK). CLI and MCP open it as a hidden window. Without a display (headless Linux server), the code block is kept + warning.
@@ -471,6 +478,8 @@ A value that differs from the embedded one wins: it goes to the front matter, wi
 5. Version table: a header row that looks like version / date / author / changes, in English or French, alone or inside a larger table. Sample rows below it give the row formatting and are removed
 6. Body start: a body marker, else the TOC, else the first `Heading 1` paragraph (V2). A template with none of them is proposed `replace-all`
 7. Style learning: for each style, the direct formatting of its first sample paragraph with text (replaced body and TOC entries), which `styles_from_samples` moves into the style at conversion. A numbering is kept only if it exists, and never goes to the default paragraph style. TOC entries of numbered headings show their numbers when the counters are decimal (or `isLgl`), with a tab to a left tab stop past the number, as Word writes them, unless the TOC style has a hanging indent or a left tab stop of its own, which places the title; a body TOC does the same. Other formats wait for an F9 update in Word. `inspect` names those styles in one TPL-16 warning
+
+**At conversion** the output's styles go through, in order: a styles part for a template without one (TPL-15), style learning (step 7), the deep headings (HDG-08), the style and settings layout rules (§7), then the page break after the TOC, which sees them (TPL-18). The body, the fields, the TOC rebuild with its layout depth, the metadata and the hyphenation follow.
 
 **Keys** come from the tag, property name or label: lower-case ASCII words joined with `-`, accents removed. French elided articles are dropped (`d'`, `l'`, `qu'`, `n'`, `s'`, `c'`, `j'`, `m'`, `t'`, straight or curly apostrophe), and a parenthesised plural joins its word (`Approbateur(s)` → `approbateurs`). Stop words are trimmed at the start and the end only (`le la les l de du des d un une et est sont the a an of and is are`): `Date d'applicabilité` → `date-applicabilite`, `est la propriété d'` → `propriete`, `Propriétaire du document` stays `proprietaire-du-document`. A label made only of stop words keeps them all. Known labels map to reserved keys (`Titre` → `title`). Two fields with the same key become `key`, `key-2`…, both reading `key`. Profile ids use the same rules.
 
