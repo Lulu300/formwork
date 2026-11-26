@@ -118,13 +118,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 8px 12px;
     margin-bottom: 10px;
     padding: 8px 12px;
     border-radius: var(--radius);
     background: var(--warn-soft);
     font-size: 12.5px;
+  }
+
+  /* The button keeps to the right; a spinner stays next to its text. */
+  .note :global(button) {
+    margin-left: auto;
   }
 
   .note p {
