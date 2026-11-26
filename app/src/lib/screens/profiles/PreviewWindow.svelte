@@ -1,6 +1,6 @@
 <!-- A profile's template in large (04-02, 03-02): the preview pages of the chosen language,
      with "Export…" and "Edit" when the screen offers them, and an update for pages made
-     before a change in the profile. -->
+     before a change in the profile, with its progress and its failure. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
@@ -31,7 +31,8 @@
 
   const languages = $derived(Object.keys(profile.variants));
   const preview = $derived(previewOf(profile.id, lang));
-  const shown = $derived(previewState(preview, renderOf(profile.id, lang)));
+  const render = $derived(renderOf(profile.id, lang));
+  const shown = $derived(previewState(preview, render));
 
   $effect(() => {
     void loadPreview(profile.id, lang);
@@ -61,8 +62,19 @@
       <Button size="small" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</Button>
     {/if}
   {/snippet}
-  {#if shown === "stale"}
-    <div class="stale" role="status">
+  <!-- Above the pages: an update running over them, a failed one, or pages out of date. -->
+  {#if render?.status === "running" && preview?.files.length}
+    <div class="note" role="status">
+      <Spinner label={t("preview.making")} />
+      <p><strong>{t("preview.making")}</strong></p>
+    </div>
+  {:else if render?.status === "failed"}
+    <div class="note" role="alert">
+      <p><strong>{t("preview.failedShort")}</strong> {render.message}</p>
+      <Button size="small" onclick={() => renderInBackground(profile.id, lang)}>{t("preview.retry")}</Button>
+    </div>
+  {:else if shown === "stale"}
+    <div class="note" role="status">
       <p><strong>{t("preview.stale")}</strong> {t("preview.staleHint")}</p>
       <Button size="small" onclick={() => renderInBackground(profile.id, lang)}>{t("preview.update")}</Button>
     </div>
@@ -101,8 +113,8 @@
     margin-right: auto;
   }
 
-  /* Pages made before a change in the profile: a note and the update, above them. */
-  .stale {
+  /* A note above the pages: an update running, a failed one, or pages out of date. */
+  .note {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -115,12 +127,12 @@
     font-size: 12.5px;
   }
 
-  .stale p {
+  .note p {
     margin: 0;
     color: var(--head);
   }
 
-  .stale strong {
+  .note strong {
     font-weight: 600;
   }
 

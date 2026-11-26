@@ -53,6 +53,7 @@ const rows = (changes: Partial<LayoutRows>): LayoutRows => ({ ...toRows(undefine
 describe("layout rows", () => {
   it("show unset rules as the template, and tables fit to their content", () => {
     expect(toRows(undefined)).toEqual({
+      enabled: true,
       tableWidth: "content",
       splitRows: "template",
       pageBreaks: "template",
@@ -93,7 +94,14 @@ describe("layout rows", () => {
     expect(toLayout(toRows(full))).toEqual(full);
     expect(toRows({ headings: { page_break_before: [] } }).pageBreaks).toBe("off");
     expect(toRows({ headings: { page_break_before: [2] } })).toMatchObject({ pageBreaks: "on", levels: [2] });
-    expect(toLayout(toRows({ enabled: false }), { enabled: false })).toEqual({ enabled: false });
+    expect(toLayout(toRows({ enabled: false }))).toEqual({ enabled: false });
+  });
+
+  it("turn every rule off and back on, keeping their values", () => {
+    const off = toRows({ enabled: false, tables: { width: "page" }, widow_control: true });
+    expect(off).toMatchObject({ enabled: false, tableWidth: "page", widowControl: "on" });
+    expect(toLayout(off)).toEqual({ enabled: false, tables: { width: "page" }, widow_control: true });
+    expect(toLayout({ ...off, enabled: true })).toEqual({ tables: { width: "page" }, widow_control: true });
   });
 
   it("start Yes from the levels the template already breaks before, else level 1", () => {
@@ -168,11 +176,20 @@ describe("layout chips", () => {
   });
 
   it("give the sample tables as a hint only, never as done", () => {
-    expect(tableChip("width", on(), fr)).toEqual({ text: "Tableaux d’exemple du modèle : ajustés au contenu", on: false });
-    expect(tableChip("width", off(), fr).text).toBe("Tableaux d’exemple du modèle : pleine largeur");
-    expect(tableChip("width", unset, fr).text).toBe("Pas de tableau d’exemple dans le modèle");
-    expect(tableChip("split", off(), en).text).toBe("Template sample tables: rows never split");
-    expect(tableChip("split", { state: "mixed", sources: [] }, en).text).toBe("Template sample tables: both");
+    const tables = (width: api.RuleReport, split: api.RuleReport) => report({ table_width: width, split_rows: split });
+    expect(tableChip("width", tables(on(), unset), fr)).toEqual({
+      text: "Tableaux d’exemple du modèle : ajustés au contenu",
+      on: false,
+    });
+    expect(tableChip("width", tables(off(), unset), fr).text).toBe("Tableaux d’exemple du modèle : pleine largeur");
+    expect(tableChip("split", tables(off(), off()), en).text).toBe("Template sample tables: rows never split");
+    expect(tableChip("split", tables(on(), { state: "mixed", sources: [] }), en).text).toBe(
+      "Template sample tables: both",
+    );
+    // Sample tables whose rows set nothing, and no sample table at all, read apart.
+    expect(tableChip("split", tables(on(), unset), fr).text).toBe("Le modèle ne précise rien");
+    expect(tableChip("width", report(), fr).text).toBe("Pas de tableau d’exemple dans le modèle");
+    expect(tableChip("split", report(), fr).text).toBe("Pas de tableau d’exemple dans le modèle");
   });
 
   it("give the TOC depth and the break after it", () => {
@@ -211,6 +228,12 @@ describe("choices with no effect", () => {
     expect(noEffect("keepWithNext", rows({ keepWithNext: "on" }), null)).toBe(false);
   });
 
+  it("are none while the rules are turned off", () => {
+    const off = rows({ enabled: false, pageBreaks: "on", levels: [1], keepWithNext: "on" });
+    expect(noEffect("pageBreaks", off, breaksBeforeH1())).toBe(false);
+    expect(noEffect("keepWithNext", off, report({ keep_with_next: on("heading 1") }))).toBe(false);
+  });
+
   it("are the page break after a TOC that already breaks, while on", () => {
     const broken = report({ toc_levels: 3, page_break_after_toc: { state: "on", sources: [{ kind: "page_break" }] } });
     expect(tocBreakNoEffect(true, broken)).toBe(true);
@@ -223,9 +246,17 @@ describe("cover warnings", () => {
   const cover: api.OutsideBody = { level: 1, style: "heading 1", text: "Acme annual report" };
   const template = { ...breaksBeforeH1(), outside_body: [cover] };
 
-  it("name the cover paragraphs of the levels Yes checks", () => {
+  it("name the cover paragraphs of the levels Yes checks, and of the template breaks it removes", () => {
     expect(coverReached(rows({ pageBreaks: "on", levels: [1, 2] }), template)).toEqual([cover]);
-    expect(coverReached(rows({ pageBreaks: "on", levels: [2] }), template)).toEqual([]);
+    // Level 1 left unchecked: its template break goes, from the cover title too (LAY-03).
+    expect(coverReached(rows({ pageBreaks: "on", levels: [2] }), template)).toEqual([cover]);
+    // A level the template does not break before, left unchecked, changes nothing there.
+    const deeper = { ...template, outside_body: [{ ...cover, level: 3 }] };
+    expect(coverReached(rows({ pageBreaks: "on", levels: [2] }), deeper)).toEqual([]);
+  });
+
+  it("name none while the rules are turned off", () => {
+    expect(coverReached(rows({ enabled: false, pageBreaks: "on", levels: [1] }), template)).toEqual([]);
   });
 
   it("name those whose break No removes, and none as the template", () => {

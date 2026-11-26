@@ -20,6 +20,8 @@ export const TOC_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /** The rows of the Layout tab, as the user sets them. */
 export interface LayoutRows {
+  /** `false`: no rule applies, the table width included, as in Formwork 3.0. */
+  enabled: boolean;
   tableWidth: api.TableWidth;
   splitRows: Choice;
   pageBreaks: Choice;
@@ -43,6 +45,7 @@ const valueOf = (choice: Choice): boolean | undefined =>
 export function toRows(layout: api.Layout | undefined): LayoutRows {
   const breaks = layout?.headings?.page_break_before;
   return {
+    enabled: layout?.enabled !== false,
     tableWidth: layout?.tables?.width ?? "content",
     splitRows: choiceOf(layout?.tables?.split_rows),
     pageBreaks: breaks === undefined ? "template" : breaks.length > 0 ? "on" : "off",
@@ -55,12 +58,12 @@ export function toRows(layout: api.Layout | undefined): LayoutRows {
 
 /**
  * The `layout` record of the rows, `undefined` when it sets nothing, so a variant without
- * one stays without one. "Fit to content" is the default, so it is left out. `enabled`
- * comes from `base`, the record edited.
+ * one stays without one. "Fit to content" is the default, so it is left out. Rules turned
+ * off keep their values, for when they are turned on again.
  */
-export function toLayout(rows: LayoutRows, base?: api.Layout): api.Layout | undefined {
+export function toLayout(rows: LayoutRows): api.Layout | undefined {
   const layout: api.Layout = {};
-  if (base?.enabled === false) layout.enabled = false;
+  if (!rows.enabled) layout.enabled = false;
   const tables: NonNullable<api.Layout["tables"]> = {};
   if (rows.tableWidth === "page") tables.width = "page";
   const split = valueOf(rows.splitRows);
@@ -92,7 +95,7 @@ export const breaksAfterToc = (options: api.VariantOptions) => options.page_brea
 
 /** Whether the layout rows or the page break after the TOC differ between two variants. */
 function layoutChanged(before: api.Variant, after: api.Variant): boolean {
-  const record = (variant: api.Variant) => JSON.stringify(toLayout(toRows(variant.layout), variant.layout) ?? {});
+  const record = (variant: api.Variant) => JSON.stringify(toLayout(toRows(variant.layout)) ?? {});
   return record(before) !== record(after) || breaksAfterToc(before.options) !== breaksAfterToc(after.options);
 }
 
@@ -207,7 +210,9 @@ export function pageBreakChip(report: api.LayoutReport, lang: Language, t: Trans
  * The chip of a table rule. The template's sample tables never reach the tables Formwork
  * writes, so it only tells what they do, as a hint.
  */
-export function tableChip(rule: "width" | "split", report: api.RuleReport, t: Translate): Chip {
+export function tableChip(rule: "width" | "split", report: api.LayoutReport, t: Translate): Chip {
+  // Without sample tables, no table rule can say anything: both rows say so alike.
+  if (report.table_width.state === "unset") return { text: t("layout.tablesNone"), on: false };
   const keys: Record<"width" | "split", Record<api.TemplateState, MessageKey>> = {
     width: {
       on: "layout.tablesContent",
@@ -222,7 +227,8 @@ export function tableChip(rule: "width" | "split", report: api.RuleReport, t: Tr
       unset: "layout.templateUnset",
     },
   };
-  return { text: t(keys[rule][report.state]), on: false };
+  const state = rule === "width" ? report.table_width.state : report.split_rows.state;
+  return { text: t(keys[rule][state]), on: false };
 }
 
 /** The chip of the TOC depth: the levels the template's TOC lists, or that it has none. */
@@ -247,14 +253,14 @@ export type Row = "pageBreaks" | "keepWithNext" | "widowControl" | "tocLevels";
 
 /**
  * Whether the choice of a row changes nothing, since the template already does it: the
- * row says "no effect", and stays usable. "As the template" never is, nor are the table
- * rules, since the sample tables never reach Formwork's tables. A heading style without
- * a page break has none, so "off" equals an unset level; keep with next and widow control
- * must match what the template states, since Formwork's own heading styles and Word's
- * defaults may differ.
+ * row says "no effect", and stays usable. "As the template" never is, nor is any rule
+ * while the rules are turned off, nor are the table rules, since the sample tables never
+ * reach Formwork's tables. A heading style without a page break has none, so "off" equals
+ * an unset level; keep with next and widow control must match what the template states,
+ * since Formwork's own heading styles and Word's defaults may differ.
  */
 export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | null): boolean {
-  if (!report) return false;
+  if (!report || !rows.enabled) return false;
   const same = (choice: Choice, rule: api.RuleReport) =>
     (choice === "on" && rule.state === "on") || (choice === "off" && rule.state === "off");
   switch (row) {
@@ -278,11 +284,13 @@ export function noEffect(row: Row, rows: LayoutRows, report: api.LayoutReport | 
 
 /**
  * The template paragraphs outside the body that the heading page breaks reach (LAY-02):
- * those of the levels "Yes" checks, or with "No", of the levels whose break it removes.
+ * those of the levels "Yes" checks, and of the levels whose template break "Yes" or "No"
+ * removes (LAY-03). None while the rules are turned off.
  */
 export function coverReached(rows: LayoutRows, report: api.LayoutReport | null): api.OutsideBody[] {
-  if (!report || rows.pageBreaks === "template") return [];
+  if (!report || !rows.enabled || rows.pageBreaks === "template") return [];
   const reached = (level: number) =>
-    rows.pageBreaks === "on" ? rows.levels.includes(level) : report.page_break_before[level - 1]?.state === "on";
+    (rows.pageBreaks === "on" && rows.levels.includes(level)) ||
+    report.page_break_before[level - 1]?.state === "on";
   return report.outside_body.filter((paragraph) => reached(paragraph.level));
 }

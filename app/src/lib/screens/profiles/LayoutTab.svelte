@@ -1,4 +1,5 @@
-<!-- The Layout tab of the editor (V4-D3): the layout rules of the chosen variant. Each row
+<!-- The Layout tab of the editor (V4-D3): the layout rules of the chosen variant, with a
+     switch that turns them all off (`enabled: false`, the 3.0 layout). Each row
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
      (LAY-02). -->
@@ -71,8 +72,8 @@
 
   const chips = $derived(
     report && {
-      width: tableChip("width", report.table_width, t),
-      split: tableChip("split", report.split_rows, t),
+      width: tableChip("width", report, t),
+      split: tableChip("split", report, t),
       breaks: pageBreakChip(report, language, t),
       keep: ruleChip(report.keep_with_next, language, t),
       widows: ruleChip(report.widow_control, language, t),
@@ -85,7 +86,7 @@
   /** Sets some rows of the variant's layout; a layout that sets nothing is removed. */
   function update(change: Partial<LayoutRows>) {
     if (!variant) return;
-    const layout = toLayout({ ...rows, ...change }, variant.layout);
+    const layout = toLayout({ ...rows, ...change });
     if (layout) variant.layout = layout;
     else delete variant.layout;
   }
@@ -153,7 +154,16 @@
     <p class="hint">{t("layout.reportFailed", { message: reportError })}</p>
   {/if}
 
-  <div class="rules">
+  <div class="rule enabled">
+    <Switch checked={rows.enabled} onchange={(on) => update({ enabled: on })} hint={t("layout.enabledHint")}>
+      {t("layout.enabled")}
+    </Switch>
+    {#if !rows.enabled}<p class="extra off-note">{t("layout.disabledNote")}</p>{/if}
+  </div>
+
+  <!-- Turned off, the rules keep their values for later but cannot change. -->
+  <fieldset class="rules" disabled={!rows.enabled}>
+    <legend class="sr-only">{t("editor.layout")}</legend>
     <div class="rule">
       {@render about(t("layout.tableWidth"), t("layout.tableWidthHint"), chips?.width, false)}
       <div class="control">
@@ -242,11 +252,13 @@
       </div>
     </div>
 
-    <div class="rule">
-      {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
-      <div class="control">
-        <Switch checked={tocBreak} onchange={setTocBreak}><span class="sr-only">{t("layout.tocBreak")}</span></Switch>
-      </div>
+  </fieldset>
+
+  <!-- An option, not a layout rule: it applies whether the rules are on or off. -->
+  <div class="rule">
+    {@render about(t("layout.tocBreak"), t("layout.tocBreakHint"), chips?.tocBreak, tocBreakNoEffect(tocBreak, report))}
+    <div class="control">
+      <Switch checked={tocBreak} onchange={setTocBreak}><span class="sr-only">{t("layout.tocBreak")}</span></Switch>
     </div>
   </div>
 {/if}
@@ -284,6 +296,24 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0 32px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .rules:disabled {
+    opacity: 0.55;
+  }
+
+  .rule > :global(.switch-row) {
+    flex: 1 1 100%;
+  }
+
+  .off-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
   }
 
   /* A rule: its text and chip, then its control on the right, which goes under the text
