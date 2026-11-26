@@ -836,6 +836,29 @@ fn lay_04_indented_tables_keep_their_indent_and_fit_the_room_left() {
 }
 
 #[test]
+fn lay_04_a_picture_column_is_as_wide_as_its_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("icon.png"), png(64, 64)).unwrap();
+    let picture = vec![Inline::Image {
+        src: "icon.png".into(),
+        alt: "Icon".into(),
+        title: None,
+    }];
+    let table = Block::Table(Table {
+        alignments: vec![Alignment::None; 2],
+        header: vec![vec![text("Icon")], vec![text("Caption")]],
+        rows: vec![vec![picture, vec![text("A short caption")]]],
+    });
+    let out = write_into(&[table], &mut package(), &profile(), dir.path());
+    // 64 px = 960 twips, plus the cell padding; the caption keeps its line.
+    assert!(
+        out.value
+            .xml
+            .contains(r#"<w:tblGrid><w:gridCol w:w="1260"/><w:gridCol w:w="2550"/></w:tblGrid>"#)
+    );
+}
+
+#[test]
 fn lay_split_rows_keeps_every_row_on_one_page() {
     let table = table_of(&["h"], &[&["1"], &["2"]]);
     let whole = xml_with_layout(

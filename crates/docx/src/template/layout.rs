@@ -15,7 +15,7 @@ use super::xml::{Edit, Element, parse, splice};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
 use crate::read::on_off;
-use crate::write::{heading_style, visit_blocks};
+use crate::write::{HEADINGS, StyleKey, style_id, visit_blocks};
 
 const PAGE_BREAK: &str = "w:pageBreakBefore";
 const KEEP_NEXT: &str = "w:keepNext";
@@ -61,7 +61,8 @@ pub(crate) fn apply(
         let mut seen = BTreeSet::new();
         for level in 1..=HEADING_LEVELS {
             let id = if used.contains(&level) {
-                Some(heading_style(package, profile, level, &mut warnings)?)
+                let key = StyleKey::Role(HEADINGS[level - 1]);
+                Some(style_id(package, profile, key, &mut warnings)?)
             } else {
                 package.find_style_id(&heading_name(profile, level))?
             };

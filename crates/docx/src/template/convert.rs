@@ -135,7 +135,9 @@ pub(crate) fn markdown_to_docx(
     warnings.extend(filled.warnings);
 
     let mut document = text_part(&docx, &main)?;
-    if let Some(rebuilt) = toc::rebuild(&document, &docx, profile, &body.headings, &mut warnings)? {
+    if let Some(rebuilt) =
+        toc::rebuild(&document, &mut docx, profile, &body.headings, &mut warnings)?
+    {
         document = rebuilt;
     }
     let at = document

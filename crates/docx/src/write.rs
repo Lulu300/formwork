@@ -8,7 +8,7 @@ pub(crate) mod slug;
 mod styles;
 
 pub use self::styles::default_styles;
-pub(crate) use self::styles::{ensure_styles_part, heading_style};
+pub(crate) use self::styles::{StyleKey, ensure_styles_part, style_id};
 #[cfg(test)]
 mod tests;
 pub(crate) mod xml;
@@ -29,7 +29,7 @@ use self::image::{Drawing, EMU_PER_TWIP};
 pub(crate) use self::numbering::MAX_LEVEL;
 use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
-use self::styles::{HeaderRule, StyleKey, Styles, header_rule};
+use self::styles::{HeaderRule, Styles, header_rule};
 use self::xml::{
     HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run,
     text_run,
@@ -346,6 +346,9 @@ struct Writer<'a> {
     text_width: u32,
     /// The layout rules of the conversion, for the tables and the TOC it writes.
     layout: LayoutRules,
+    /// In a table cell being written, the width in twips of its widest picture, so that
+    /// the grid of a table that fits its content leaves it room (LAY-04).
+    cell_picture: Option<u32>,
     warnings: Vec<Warning>,
     styles: Styles,
     numbering: Numbering,
@@ -385,6 +388,7 @@ impl<'a> Writer<'a> {
         let mut writer = Self {
             text_width: text_width(package)?,
             layout: profile.layout.rules(),
+            cell_picture: None,
             package,
             profile,
             base_dir,
@@ -847,10 +851,95 @@ impl<'a> Writer<'a> {
         let indent = ctx.indent();
         let width = self.text_width.saturating_sub(indent);
         let fits = self.layout.table_width == TableWidth::Content;
-        let columns_width: Vec<u32> = if fits {
-            grid::estimate(&cell_texts(&table, &grid), columns, width)
+        let equal_width = width / columns as u32;
+        // LibreOffice draws the header rule under each header row, Word under the last.
+        let header_rule = if table.header_rows > 1 {
+            header_rule(self.package, &table_style)?
         } else {
-            vec![width / columns as u32; columns]
+            None
+        };
+        let cell_ctx = Ctx {
+            role: StyleRole::TableText,
+            quote: 0,
+            list: None,
+            ..ctx
+        };
+        let cant_split = match self.layout.split_rows {
+            Toggle::Template => "",
+            Toggle::On => r#"<w:cantSplit w:val="0"/>"#,
+            Toggle::Off => "<w:cantSplit/>",
+        };
+        // The rows come first: the grid of a table that fits its content needs the room
+        // their text and pictures take.
+        let mut rows = String::new();
+        let mut cell_texts = Vec::new();
+        for (index, slots) in grid.iter().enumerate() {
+            rows += "<w:tr>";
+            let header = index < table.header_rows;
+            if !cant_split.is_empty() || header {
+                let repeat = if header { "<w:tblHeader/>" } else { "" };
+                rows += &format!("<w:trPr>{cant_split}{repeat}</w:trPr>");
+            }
+            let mut column = 0;
+            while let Some(&(row, cell_index)) = slots.get(column) {
+                let cell = &table.rows[row][cell_index];
+                // A cell spanning rows starts a vertical merge that the rows below continue.
+                let starts = row == index;
+                let mut props = if fits {
+                    r#"<w:tcW w:w="0" w:type="auto"/>"#.to_owned()
+                } else {
+                    format!(
+                        r#"<w:tcW w:w="{}" w:type="dxa"/>"#,
+                        equal_width * cell.columns as u32
+                    )
+                };
+                if cell.columns > 1 {
+                    props += &format!(r#"<w:gridSpan w:val="{}"/>"#, cell.columns);
+                }
+                if cell.rows > 1 {
+                    props += if starts {
+                        r#"<w:vMerge w:val="restart"/>"#
+                    } else {
+                        "<w:vMerge/>"
+                    };
+                }
+                if let Some(border) = header_rule.as_ref().and_then(|rule| {
+                    header_cell_bottom(rule, index, row + cell.rows - 1, table.header_rows, starts)
+                }) {
+                    props += &format!("<w:tcBorders>{border}</w:tcBorders>");
+                }
+                rows += &format!("<w:tc><w:tcPr>{props}</w:tcPr>");
+                let runs = if starts {
+                    self.cell_picture = Some(0);
+                    let runs = self.inlines(&cell.content, &RunProps::default(), cell_ctx);
+                    let picture = self.cell_picture.take().unwrap_or(0);
+                    let runs = runs?;
+                    cell_texts.push(grid::CellText::new(
+                        &cell.content,
+                        column,
+                        cell.columns,
+                        header,
+                        picture,
+                    ));
+                    runs
+                } else {
+                    String::new()
+                };
+                let props = ParaProps {
+                    align: alignment_name(cell.align),
+                    ..ParaProps::styled(&cell_style)
+                };
+                self.paragraph(&mut rows, &props, &runs);
+                rows += "</w:tc>";
+                column += cell.columns;
+            }
+            rows += "</w:tr>";
+        }
+
+        let columns_width = if fits {
+            grid::estimate(&cell_texts, columns, width)
+        } else {
+            vec![equal_width; columns]
         };
         // An indented table keeps its right edge on the margin.
         let table_width = match (fits, indent > 0) {
@@ -871,77 +960,7 @@ impl<'a> Writer<'a> {
             *out += &format!(r#"<w:gridCol w:w="{column_width}"/>"#);
         }
         *out += "</w:tblGrid>";
-        // LibreOffice draws the header rule under each header row, Word under the last.
-        let header_rule = if table.header_rows > 1 {
-            header_rule(self.package, &table_style)?
-        } else {
-            None
-        };
-        let cell_ctx = Ctx {
-            role: StyleRole::TableText,
-            quote: 0,
-            list: None,
-            ..ctx
-        };
-        let cant_split = match self.layout.split_rows {
-            Toggle::Template => "",
-            Toggle::On => r#"<w:cantSplit w:val="0"/>"#,
-            Toggle::Off => "<w:cantSplit/>",
-        };
-        for (index, slots) in grid.iter().enumerate() {
-            *out += "<w:tr>";
-            let header = if index < table.header_rows {
-                "<w:tblHeader/>"
-            } else {
-                ""
-            };
-            if !cant_split.is_empty() || !header.is_empty() {
-                *out += &format!("<w:trPr>{cant_split}{header}</w:trPr>");
-            }
-            let mut column = 0;
-            while let Some(&(row, cell_index)) = slots.get(column) {
-                let cell = &table.rows[row][cell_index];
-                // A cell spanning rows starts a vertical merge that the rows below continue.
-                let starts = row == index;
-                let mut props = if fits {
-                    r#"<w:tcW w:w="0" w:type="auto"/>"#.to_owned()
-                } else {
-                    format!(
-                        r#"<w:tcW w:w="{}" w:type="dxa"/>"#,
-                        columns_width[0] * cell.columns as u32
-                    )
-                };
-                if cell.columns > 1 {
-                    props += &format!(r#"<w:gridSpan w:val="{}"/>"#, cell.columns);
-                }
-                if cell.rows > 1 {
-                    props += if starts {
-                        r#"<w:vMerge w:val="restart"/>"#
-                    } else {
-                        "<w:vMerge/>"
-                    };
-                }
-                if let Some(border) = header_rule.as_ref().and_then(|rule| {
-                    header_cell_bottom(rule, index, row + cell.rows - 1, table.header_rows, starts)
-                }) {
-                    props += &format!("<w:tcBorders>{border}</w:tcBorders>");
-                }
-                *out += &format!("<w:tc><w:tcPr>{props}</w:tcPr>");
-                let runs = if starts {
-                    self.inlines(&cell.content, &RunProps::default(), cell_ctx)?
-                } else {
-                    String::new()
-                };
-                let props = ParaProps {
-                    align: alignment_name(cell.align),
-                    ..ParaProps::styled(&cell_style)
-                };
-                self.paragraph(out, &props, &runs);
-                *out += "</w:tc>";
-                column += cell.columns;
-            }
-            *out += "</w:tr>";
-        }
+        *out += &rows;
         *out += "</w:tbl>";
         Ok(())
     }
@@ -1146,10 +1165,15 @@ impl<'a> Writer<'a> {
         let max_width = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
         let id = self.next_drawing_id;
         self.next_drawing_id += 1;
+        let extent = image::extent(&picture, max_width);
+        if let Some(widest) = &mut self.cell_picture {
+            let width = u32::try_from(extent.0 / EMU_PER_TWIP).unwrap_or(u32::MAX);
+            *widest = (*widest).max(width);
+        }
         let drawing = Drawing {
             raster_rid: &raster_rid,
             svg_rid: svg_rid.as_deref(),
-            extent: image::extent(&picture, max_width),
+            extent,
             id,
             alt,
             title,
@@ -1283,28 +1307,6 @@ fn without_trailing_bookmarks(xml: &str) -> &str {
         rest = &rest[..at];
     }
     rest
-}
-
-/// The room the text of each cell of `table` asks for, on its laid-out `grid` (LAY-04).
-fn cell_texts(table: &HtmlTable, grid: &html_table::Grid) -> Vec<grid::CellText> {
-    let mut cells = Vec::new();
-    for (index, slots) in grid.iter().enumerate() {
-        let mut column = 0;
-        while let Some(&(row, cell_index)) = slots.get(column) {
-            let cell = &table.rows[row][cell_index];
-            if row == index {
-                let header = index < table.header_rows;
-                cells.push(grid::CellText::new(
-                    &cell.content,
-                    column,
-                    cell.columns,
-                    header,
-                ));
-            }
-            column += cell.columns.max(1);
-        }
-    }
-    cells
 }
 
 /// The bottom border a header cell needs, so that LibreOffice draws the header rule

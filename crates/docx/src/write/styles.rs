@@ -27,7 +27,7 @@ const REL_FONT_TABLE: &str =
 
 /// A style the body needs: a profile role, or a style with a fixed built-in name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum StyleKey {
+pub(crate) enum StyleKey {
     /// A role whose name the profile can override.
     Role(StyleRole),
     /// `footnote reference`, the footnote number style.
@@ -78,16 +78,15 @@ impl Styles {
     }
 }
 
-/// The id of the heading style of `level`, 1 to 6, added from the Formwork defaults with a
-/// TPL-15 warning when the template lacks it, as the body writer adds it.
-pub(crate) fn heading_style(
+/// The id of the style for `key`, added from the Formwork defaults with a TPL-15 warning
+/// when the template lacks it, as the body writer adds it.
+pub(crate) fn style_id(
     package: &mut Package,
     profile: &Profile,
-    level: usize,
+    key: StyleKey,
     warnings: &mut Vec<Warning>,
 ) -> Result<String, Error> {
-    let role = HEADINGS[level.clamp(1, HEADINGS.len()) - 1];
-    Styles::default().id(package, profile, StyleKey::Role(role), warnings)
+    Styles::default().id(package, profile, key, warnings)
 }
 
 /// The Formwork definition of every style the converter uses, as `w:style` elements named

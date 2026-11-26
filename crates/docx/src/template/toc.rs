@@ -10,7 +10,7 @@ use super::headings::{Indent, heading_name};
 use super::props::related_part;
 use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
-use crate::write::{TocEntry, toc_entries_xml};
+use crate::write::{StyleKey, TocEntry, style_id, toc_entries_xml};
 
 /// The first TOC field of a part.
 pub(crate) fn find<'a>(root: &'a Element, xml: &str) -> Option<Field<'a>> {
@@ -106,10 +106,11 @@ fn with_instruction(code: &str, instr: &str) -> Result<String, Error> {
 
 /// Rebuilds the entries of the TOC field in `xml` from `headings`, keeping the field code
 /// and any enclosing content control (TPL-10). The TOC keeps its depth unless the layout
-/// sets one, which goes into the field code. `None` when there is no TOC.
+/// sets one, which goes into the field code; the `TOC n` styles of that depth the template
+/// lacks are added from the defaults (TPL-15). `None` when there is no TOC.
 pub(crate) fn rebuild(
     xml: &str,
-    package: &Package,
+    package: &mut Package,
     profile: &Profile,
     headings: &[TocEntry],
     warnings: &mut Vec<Warning>,
@@ -139,6 +140,11 @@ pub(crate) fn rebuild(
     let code = format!("{code}{separate}");
     let end = field.end.raw(xml);
     let depth = levels.unwrap_or_else(|| depth(&field.instr));
+    if levels.is_some() {
+        for level in 1..=depth {
+            style_id(package, profile, StyleKey::Toc(level), warnings)?;
+        }
+    }
     let entries = toc_entries_xml(package, profile, headings, depth)?;
     let entries_root = parse(&entries)?;
     let paragraphs: Vec<&Element> = entries_root.children_named("w:p").collect();

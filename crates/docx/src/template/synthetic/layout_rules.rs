@@ -100,7 +100,8 @@ fn strip_metadata(docx: &[u8]) -> Vec<u8> {
     package.save().unwrap()
 }
 
-/// A layout record that turns every rule off: only the table width stays.
+/// A layout record that sets no rule: the template stays as it is, and only the default
+/// table width applies.
 fn unset() -> serde_json::Value {
     serde_json::json!({})
 }
@@ -254,6 +255,27 @@ fn lay_toc_levels_change_the_template_toc_depth() {
     assert!(document.contains(r#"w:anchor="details""#));
     assert!(document.contains(r#"<w:docPartGallery w:val="Table of Contents"/>"#));
     assert_eq!(read_back(&deeper), read_back(&package_without_rules()));
+    // The template has `toc 1` only: the deeper entries get the default `TOC n` styles.
+    let output = convert(&deeper, MARKDOWN);
+    let styles = part(&output, "word/styles.xml");
+    for id in ["TOC2", "TOC3"] {
+        assert!(styles.contains(&format!(r#"w:styleId="{id}""#)), "{id}");
+    }
+    let details = document.find(r#"w:anchor="details""#).unwrap();
+    let entry = &document[document[..details].rfind("<w:p>").unwrap()..details];
+    assert!(entry.contains(r#"<w:pStyle w:val="TOC3"/>"#), "{entry}");
+    let added = |package: &ProfilePackage| {
+        let output = markdown_to_docx(MARKDOWN, Path::new("."), package, &[], true, None);
+        let warnings = output.unwrap().warnings;
+        warnings.iter().filter(|w| w.id == "TPL-15").count()
+    };
+    assert_eq!(added(&deeper), added(&package_without_rules()) + 2);
+    // Without the rule, no style is added.
+    let kept = part(
+        &convert(&package_without_rules(), MARKDOWN),
+        "word/styles.xml",
+    );
+    assert!(!kept.contains(r#"w:styleId="TOC2""#));
 }
 
 #[test]

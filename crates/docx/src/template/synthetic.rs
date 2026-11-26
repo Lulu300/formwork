@@ -436,12 +436,18 @@ fn tpl_08_sample_rows_are_replaced_with_their_formatting() {
 
 #[test]
 fn tpl_10_toc_keeps_its_control_and_code_and_gets_new_entries() {
-    let package = Package::open(&template()).unwrap();
+    let mut package = Package::open(&template()).unwrap();
     let document = part(&package, "word/document.xml");
     let mut warnings = Vec::new();
-    let xml = toc::rebuild(&document, &package, &profile(), &headings(), &mut warnings)
-        .unwrap()
-        .unwrap();
+    let xml = toc::rebuild(
+        &document,
+        &mut package,
+        &profile(),
+        &headings(),
+        &mut warnings,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(warnings, []);
     let root = parse(&xml).unwrap();
     let texts: Vec<String> = paragraphs(&root, &xml)

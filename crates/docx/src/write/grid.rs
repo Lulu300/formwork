@@ -10,78 +10,118 @@ const CHAR_WIDTH: u32 = 150;
 /// Twips for the cell margins and borders of a column.
 const CELL_PADDING: u32 = 300;
 
-/// How much room the text of one cell asks for.
+/// How much room one cell asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CellText {
     /// The first grid column of the cell.
     pub column: usize,
     /// The grid columns it spans, at least 1.
     pub span: usize,
+    /// Whether it is in a header row.
+    pub header: bool,
     /// Characters of its longest word: the narrowest it can be without breaking a word.
     pub word: usize,
-    /// Characters of its longest line: the widest it would like to be. `usize::MAX` for
-    /// a picture, which takes whatever room the table has.
+    /// Characters of its longest line: the widest it would like to be.
     pub line: usize,
+    /// Twips of its widest picture, which never wraps.
+    pub picture: u32,
 }
 
 impl CellText {
-    /// The room the cell holding `content` asks for. A header cell does not wrap: its
-    /// whole lines count as words.
-    pub fn new(content: &[Inline], column: usize, span: usize, header: bool) -> Self {
+    /// The room the cell holding `content`, with pictures `picture` twips wide at most,
+    /// asks for.
+    pub fn new(content: &[Inline], column: usize, span: usize, header: bool, picture: u32) -> Self {
         let mut measure = Measure::default();
         measure.inlines(content);
         measure.end_line();
         Self {
             column,
             span: span.max(1),
-            word: if header { measure.line } else { measure.word },
+            header,
+            word: measure.word,
             line: measure.line,
+            picture,
         }
+    }
+
+    /// Twips the cell asks for at `level` (see [`estimate`]).
+    fn room(&self, level: usize) -> u32 {
+        let chars = match level {
+            // A header word may break only when nothing else fits.
+            0 if self.header => 0,
+            0 | 1 => self.word,
+            // A header line does not wrap while there is room.
+            2 if self.header => self.line,
+            2 => self.word,
+            _ => self.line,
+        };
+        twips(chars).max(self.picture.saturating_add(CELL_PADDING))
     }
 }
 
 /// The estimated grid of a table that fits its content in `available` twips: one width
 /// per column, in twips.
 ///
-/// A column needs room for its longest word and wants room for its longest line, at
-/// [`CHAR_WIDTH`] per character plus [`CELL_PADDING`]. When every column gets what it
-/// wants, the table is narrower than `available`. Otherwise the table takes `available`
-/// and the widest columns give up room first: they share a common width, never below what
-/// each needs. When even the needs do not fit, every column shrinks in proportion. A cell
-/// spanning several columns spreads what they lack evenly over them.
+/// Each column has four widths, from the least it can take to what it wants, at
+/// [`CHAR_WIDTH`] per character plus [`CELL_PADDING`], a picture at its own width:
+/// 0. its longest body word;
+/// 1. and its longest header word;
+/// 2. and its whole header lines;
+/// 3. its longest line.
+///
+/// The table takes the widest level that fits, and shares the room left towards the next
+/// one: the columns under a common width get all they want, the widest ones share the
+/// rest. When every column wants no more than its level 3, the table is narrower than
+/// `available`. When even the body words do not fit, the narrow columns keep what they
+/// want and the over-wide ones (a URL, a long word) share what is left; only when every
+/// column would break a word do all shrink in proportion. A cell spanning several columns
+/// spreads what they lack evenly over them.
 pub(super) fn estimate(cells: &[CellText], columns: usize, available: u32) -> Vec<u32> {
-    let mut need = vec![CELL_PADDING; columns];
-    let mut want = vec![CELL_PADDING; columns];
     // Single cells first, so that a span only adds what its columns lack.
     let mut ordered: Vec<&CellText> = cells.iter().filter(|c| c.column < columns).collect();
     ordered.sort_by_key(|c| c.span > 1);
-    for cell in ordered {
-        let range = cell.column..(cell.column + cell.span).min(columns);
-        spread(&mut need[range.clone()], twips(cell.word));
-        spread(&mut want[range], twips(cell.line.max(cell.word)));
+    let mut levels: Vec<Vec<u32>> = Vec::with_capacity(4);
+    for level in 0..4 {
+        let mut widths = match levels.last() {
+            Some(below) => below.clone(),
+            None => vec![CELL_PADDING; columns],
+        };
+        for cell in &ordered {
+            let range = cell.column..(cell.column + cell.span).min(columns);
+            spread(&mut widths[range], cell.room(level));
+        }
+        levels.push(widths);
     }
-    for (want, need) in want.iter_mut().zip(&need) {
-        *want = (*want).max(*need);
+    let fits = |widths: &[u32]| total(widths) <= u64::from(available);
+    if let Some(level) = (0..4).rev().find(|&level| fits(&levels[level])) {
+        return match levels.get(level + 1) {
+            Some(target) => share(&levels[level], target, available),
+            None => levels[level].clone(),
+        };
     }
-    fit(&need, &want, available)
-}
-
-/// Widths between `need` and `want` that add up to at most `available` (see [`estimate`]).
-fn fit(need: &[u32], want: &[u32], available: u32) -> Vec<u32> {
-    if total(want) <= u64::from(available) {
-        return want.to_vec();
-    }
-    let needed = total(need);
-    if needed >= u64::from(available) {
-        return need
+    let widths = share(&vec![0; columns], &levels[3], available);
+    if widths
+        .iter()
+        .zip(&levels[0])
+        .all(|(width, word)| width < word)
+    {
+        let words = total(&levels[0]);
+        return levels[0]
             .iter()
-            .map(|n| u32::try_from(u64::from(*n) * u64::from(available) / needed).unwrap_or(0))
+            .map(|w| u32::try_from(u64::from(*w) * u64::from(available) / words).unwrap_or(0))
             .collect();
     }
+    widths
+}
+
+/// Widths between `floor` and `target` that add up to `available` (`floor` fits): every
+/// column gets its target up to a common width, never less than its floor.
+fn share(floor: &[u32], target: &[u32], available: u32) -> Vec<u32> {
     let capped = |cap: u32| -> Vec<u32> {
-        want.iter()
-            .zip(need)
-            .map(|(want, need)| (*want).min(cap).max(*need))
+        target
+            .iter()
+            .zip(floor)
+            .map(|(target, floor)| (*target).min(cap).max(*floor))
             .collect()
     };
     // The largest common width that keeps the table within `available`.
@@ -96,8 +136,8 @@ fn fit(need: &[u32], want: &[u32], available: u32) -> Vec<u32> {
     }
     let mut widths = capped(low);
     // The first capped column takes the twips left by rounding, so the table fills the width.
-    let rest = u64::from(available) - total(&widths);
-    if let Some(index) = (0..widths.len()).find(|&i| want[i] > widths[i]) {
+    let rest = u64::from(available).saturating_sub(total(&widths));
+    if let Some(index) = (0..widths.len()).find(|&i| target[i] > widths[i]) {
         widths[index] += u32::try_from(rest).unwrap_or(0);
     }
     widths
@@ -152,11 +192,8 @@ impl Measure {
                 Inline::LineBreak => self.end_line(),
                 // The footnote number.
                 Inline::Footnote(_) => self.text("1"),
-                Inline::Image { .. } => {
-                    self.end_line();
-                    self.line = usize::MAX;
-                }
-                Inline::Comment(_) => {}
+                // Pictures count by their width (`CellText::picture`).
+                Inline::Image { .. } | Inline::Comment(_) => {}
             }
         }
     }
@@ -193,12 +230,61 @@ fn breaks_line(c: char) -> bool {
 mod tests {
     use super::*;
 
+    /// A4 with 2.5 cm margins.
+    const WIDTH: u32 = 9071;
+
+    /// The cells of a table: one header row, then the body rows.
+    fn cells(header: &[&str], rows: &[&[&str]]) -> Vec<CellText> {
+        let row = |cells: &[&str], header: bool| -> Vec<CellText> {
+            cells
+                .iter()
+                .enumerate()
+                .map(|(column, text)| {
+                    CellText::new(&[Inline::Text((*text).into())], column, 1, header, 0)
+                })
+                .collect()
+        };
+        let mut all = row(header, true);
+        for cells in rows {
+            all.extend(row(cells, false));
+        }
+        all
+    }
+
+    /// The longest body word of each column, in twips.
+    fn body_words(cells: &[CellText], columns: usize) -> Vec<u32> {
+        (0..columns)
+            .map(|column| {
+                cells
+                    .iter()
+                    .filter(|c| c.column == column && !c.header)
+                    .map(|c| twips(c.word))
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect()
+    }
+
+    /// Asserts that the grid of `cells` fits `WIDTH` and that no column but `over_wide`
+    /// is narrower than its longest body word.
+    fn assert_short_words_kept(cells: &[CellText], columns: usize, over_wide: &[usize]) {
+        let widths = estimate(cells, columns, WIDTH);
+        assert!(total(&widths) <= u64::from(WIDTH), "{widths:?}");
+        for (column, (width, word)) in widths.iter().zip(body_words(cells, columns)).enumerate() {
+            if !over_wide.contains(&column) {
+                assert!(*width >= word, "column {column}: {widths:?}");
+            }
+        }
+    }
+
     fn cell(column: usize, span: usize, word: usize, line: usize) -> CellText {
         CellText {
             column,
             span,
+            header: false,
             word,
             line,
+            picture: 0,
         }
     }
 
@@ -209,66 +295,135 @@ mod tests {
             Inline::LineBreak,
             Inline::Strong(vec![Inline::Text("x".into())]),
         ];
-        assert_eq!(CellText::new(&content, 1, 0, false), cell(1, 1, 9, 16));
-        // A header cell does not wrap.
-        assert_eq!(CellText::new(&content, 1, 2, true), cell(1, 2, 16, 16));
+        assert_eq!(CellText::new(&content, 1, 0, false, 0), cell(1, 1, 9, 16));
+        let header = CellText::new(&content, 1, 2, true, 0);
+        assert_eq!((header.room(0), header.room(1)), (300, twips(9)));
+        assert_eq!(header.room(2), twips(16));
         let picture = [Inline::Image {
             src: "a.png".into(),
             alt: "a".into(),
             title: None,
         }];
-        assert_eq!(CellText::new(&picture, 0, 1, false).line, usize::MAX);
+        let picture = CellText::new(&picture, 0, 1, false, 960);
+        assert_eq!(
+            (picture.word, picture.room(0), picture.room(3)),
+            (0, 1260, 1260)
+        );
     }
 
     #[test]
     fn lay_04_short_columns_fit_their_text() {
-        // "Key | Value", one short row: the table is far narrower than the page.
-        let cells = [
-            cell(0, 1, 3, 3),
-            cell(1, 1, 5, 5),
-            cell(0, 1, 4, 4),
-            cell(1, 1, 2, 2),
-        ];
-        assert_eq!(estimate(&cells, 2, 9072), [4 * 150 + 300, 5 * 150 + 300]);
+        let cells = cells(&["Key", "Value"], &[&["Speed", "12"], &["Unit", "km/h"]]);
+        assert_eq!(estimate(&cells, 2, WIDTH), [twips(5), twips(5)]);
     }
 
     #[test]
     fn lay_04_a_long_column_takes_the_room_the_short_ones_leave() {
-        let cells = [
-            cell(0, 1, 4, 4),     // Name
-            cell(1, 1, 4, 4),     // Unit
-            cell(2, 1, 12, 300),  // Description
-            cell(1, 1, 20, 20),   // a long unit
-            cell(2, 1, 12, 1000), // a longer description
-        ];
-        let widths = estimate(&cells, 3, 9072);
-        assert_eq!(widths, [900, 3300, 9072 - 900 - 3300]);
-        // Two long columns share the room equally, the short one keeps its text.
+        let long = "word ".repeat(300);
+        let cells = cells(
+            &["Name", "Unit", "Description"],
+            &[&["Speed", "km/h", &long], &["Load", "kilograms", "short"]],
+        );
+        let widths = estimate(&cells, 3, WIDTH);
+        assert_eq!(widths, [twips(5), twips(9), WIDTH - twips(5) - twips(9)]);
+        // Two long columns share the room equally; the short one keeps its text.
         let cells = [cell(0, 1, 4, 4), cell(1, 1, 8, 400), cell(2, 1, 8, 500)];
-        let widths = estimate(&cells, 3, 9072);
-        assert_eq!(widths[0], 900);
+        let widths = estimate(&cells, 3, WIDTH);
+        assert_eq!(widths[0], twips(4));
         assert!(widths[1].abs_diff(widths[2]) <= 1, "{widths:?}");
-        assert_eq!(widths.iter().sum::<u32>(), 9072);
+        assert_eq!(total(&widths), u64::from(WIDTH));
     }
 
     #[test]
-    fn lay_04_long_words_shrink_in_proportion_when_nothing_fits() {
+    fn lay_04_a_url_leaves_the_short_columns_whole() {
+        let url = format!("https://example.com/{}", "a/very/long/path".repeat(7));
+        let cells = cells(
+            &["Id", "Name", "Link"],
+            &[&["1", "Identifier", &url], &["2", "Configuration", "short"]],
+        );
+        assert_short_words_kept(&cells, 3, &[2]);
+        // The header word too.
+        assert!(estimate(&cells, 3, WIDTH)[0] >= twips(2));
+    }
+
+    #[test]
+    fn lay_04_a_long_word_leaves_the_short_columns_whole() {
+        let word = "Donaudampfschifffahrtsgesellschaftskapitaenswitwenrentenversicherung";
+        let cells = cells(
+            &["Code", "Term", "Note"],
+            &[&["A", word, "Kept"], &["B", "Administration", "Value"]],
+        );
+        assert_short_words_kept(&cells, 3, &[1]);
+        assert!(estimate(&cells, 3, WIDTH)[0] >= twips(4), "Code");
+    }
+
+    #[test]
+    fn lay_04_many_columns_keep_their_body_words() {
+        let header = [
+            "Quarter one revenue",
+            "Quarter two revenue",
+            "Quarter three revenue",
+            "Quarter four revenue",
+            "Annual total",
+            "Growth rate",
+            "Region name",
+            "Manager",
+        ];
+        let cells = cells(
+            &header,
+            &[
+                &[
+                    "1200", "1350", "1400", "1500", "5450", "4.5 %", "Northern", "Alice",
+                ],
+                &[
+                    "900", "950", "1000", "1100", "3950", "3.2 %", "Southern", "Robert",
+                ],
+            ],
+        );
+        assert_short_words_kept(&cells, 8, &[]);
+    }
+
+    #[test]
+    fn lay_04_long_headers_wrap_before_a_body_word_breaks() {
+        let cells = cells(
+            &[
+                "Identification number of the registered participant",
+                "Year of first registration in the programme",
+                "Status",
+            ],
+            &[&["1", "2020", "Active"], &["2", "2021", "Inactive"]],
+        );
+        assert_short_words_kept(&cells, 3, &[]);
+        let widths = estimate(&cells, 3, WIDTH);
+        // Header words stay whole too: "Identification", "registration".
+        assert!(
+            widths[0] >= twips(14) && widths[1] >= twips(12),
+            "{widths:?}"
+        );
+    }
+
+    #[test]
+    fn lay_04_only_long_words_everywhere_shrink_in_proportion() {
         let cells = [cell(0, 1, 50, 50), cell(1, 1, 150, 150)];
-        let widths = estimate(&cells, 2, 9072);
-        assert!(widths.iter().sum::<u32>() <= 9072);
+        let widths = estimate(&cells, 2, WIDTH);
+        assert!(total(&widths) <= u64::from(WIDTH));
         assert!(widths[1] > 2 * widths[0], "{widths:?}");
     }
 
     #[test]
-    fn lay_04_spans_spread_over_their_columns() {
+    fn lay_04_spans_spread_over_their_columns_and_pictures_keep_their_width() {
         // A wide title across two short columns widens both evenly.
         let cells = [cell(0, 2, 20, 20), cell(0, 1, 1, 1), cell(1, 1, 1, 1)];
-        assert_eq!(estimate(&cells, 2, 9072), [1650, 1650]);
+        assert_eq!(estimate(&cells, 2, WIDTH), [1650, 1650]);
         // A span its columns already cover adds nothing.
         let cells = [cell(0, 2, 2, 2), cell(0, 1, 10, 10), cell(1, 1, 10, 10)];
-        assert_eq!(estimate(&cells, 2, 9072), [1800, 1800]);
-        // Empty columns keep their padding; a picture takes the room left.
-        let cells = [cell(0, 1, 0, usize::MAX)];
-        assert_eq!(estimate(&cells, 2, 9072), [9072 - 300, 300]);
+        assert_eq!(estimate(&cells, 2, WIDTH), [1800, 1800]);
+        // A 64-pixel picture (960 twips) and its caption.
+        let picture = CellText {
+            picture: 960,
+            ..cell(0, 1, 0, 0)
+        };
+        let cells = [picture, cell(1, 1, 5, 20)];
+        assert_eq!(estimate(&cells, 2, WIDTH), [1260, twips(20)]);
     }
 }

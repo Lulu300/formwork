@@ -367,7 +367,7 @@ Styles missing from the template are added from Formwork defaults. Callout style
 - Headings: the heading styles of the output get `w:pageBreakBefore` for the levels listed in `page_break_before` and `w:val="0"` for the others; `keep_with_next` sets `w:keepNext`, with `w:keepLines` when on. Both go on styles, never on paragraphs (LAY-01), and handle `w:basedOn` (LAY-03).
 - `widow_control` sets `w:widowControl` in the document defaults, and in the default paragraph style and the body style when they set the other value.
 - A style or settings rule the template already follows writes nothing (LAY-05).
-- `toc_levels` sets the `\o "1-N"` range of a body TOC and of the template TOC, and the entries pre-filled down to N; unset, the template TOC keeps its depth (TPL-10) and a body TOC lists 3 levels.
+- `toc_levels` sets the `\o "1-N"` range of a body TOC and of the template TOC, and the entries pre-filled down to N, with the `TOC n` styles the template lacks added from the defaults; unset, the template TOC keeps its depth (TPL-10) and a body TOC lists 3 levels.
 
 **Default code look.** `Code Char` is monospace in a muted color, without shading. `Code Block` lines form one shaded box, padded, with space around it.
 
