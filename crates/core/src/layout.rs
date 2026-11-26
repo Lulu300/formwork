@@ -239,12 +239,18 @@ impl From<TocLevels> for u8 {
 /// What a template already does for each layout rule, as a conversion sees it (after
 /// style learning, TPL-16). Shown next to the rules so that a rule the template already
 /// follows reads as redundant, and a style rule that reaches the cover reads as a warning.
+///
+/// The table rules are the exception: Formwork writes the body tables itself and never
+/// copies the template's sample tables, so a [`RuleSource::SampleTable`] source only hints
+/// at what the template's author wanted. A table rule that matches it is never a no-op.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutReport {
     /// [`TemplateState::On`] when the template's sample tables fit their content,
-    /// [`TemplateState::Off`] when they span the page.
+    /// [`TemplateState::Off`] when they span the page. A hint only: see above.
     pub table_width: RuleReport,
     /// [`TemplateState::Off`] when the rows of the sample tables never split across pages.
+    /// A hint only: with the rule unset, the rows Formwork writes may split, unless the
+    /// profile's table style says otherwise.
     pub split_rows: RuleReport,
     /// Whether the heading style of each level starts a new page; index 0 is level 1.
     pub page_break_before: [RuleReport; HEADING_LEVELS],
@@ -252,8 +258,8 @@ pub struct LayoutReport {
     pub keep_with_next: RuleReport,
     /// Widow and orphan control of the body text.
     pub widow_control: RuleReport,
-    /// How many heading levels the template's TOC lists; `None` when it has no TOC, or
-    /// one without a level range.
+    /// How many heading levels the template's TOC lists, as a conversion keeps it: the
+    /// upper bound of its `\o` range, else 3 (TPL-10). `None` when the template has no TOC.
     pub toc_levels: Option<u8>,
     /// Whether the body already starts on a new page after the template's TOC (TPL-18).
     pub page_break_after_toc: RuleReport,
@@ -290,14 +296,17 @@ pub enum TemplateState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RuleSource {
-    /// A style, by its display name, its `basedOn` chain included.
+    /// A style: the one along the `basedOn` chain that sets the property, e.g. `heading 1`
+    /// when `heading 2` only inherits it.
     Style {
-        /// The style name, as Word shows it.
+        /// The style name as the template stores it (`w:name`, e.g. `heading 1`), the form
+        /// the profile's `styles:` map takes. The app shows it localised.
         name: String,
     },
     /// The document defaults (`w:docDefaults`) or the settings part.
     DocDefaults,
-    /// The tables of the template's sample content.
+    /// The tables of the template's sample content. They never reach the tables Formwork
+    /// writes, so a table rule that matches them is never a no-op.
     SampleTable,
     /// The template's TOC field.
     TocField,
@@ -308,9 +317,10 @@ pub enum RuleSource {
 /// A template paragraph outside the body in a heading style, such as a cover title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutsideBody {
-    /// The heading level of its style.
+    /// The heading level whose style it uses, directly or through `basedOn`.
     pub level: u8,
-    /// The style name, as Word shows it.
+    /// The paragraph's own style, as the template stores its name (`w:name`, e.g.
+    /// `heading 1`), the form the profile's `styles:` map takes. The app shows it localised.
     pub style: String,
     /// The paragraph text.
     pub text: String,
@@ -346,6 +356,10 @@ mod tests {
         let again: Layout =
             serde_saphyr::from_str(&serde_saphyr::to_string(&none).unwrap()).unwrap();
         assert_eq!(again, none);
+        assert_eq!(
+            none.rules().page_break_before,
+            [Toggle::Off; HEADING_LEVELS]
+        );
 
         // Levels are kept in order; unknown keys are ignored, as in the rest of a profile.
         let unordered: Layout = serde_saphyr::from_str(
@@ -363,6 +377,10 @@ mod tests {
             ..Layout::default()
         };
         assert_eq!(serde_saphyr::to_string(&off).unwrap(), "enabled: false\n");
+        assert_eq!(
+            serde_saphyr::from_str::<Layout>("enabled: false\n").unwrap(),
+            off
+        );
     }
 
     #[test]
@@ -437,18 +455,18 @@ mod tests {
         report.page_break_before[0] = RuleReport {
             state: TemplateState::On,
             sources: vec![RuleSource::Style {
-                name: "Heading 1".into(),
+                name: "heading 1".into(),
             }],
         };
         report.outside_body.push(OutsideBody {
             level: 1,
-            style: "Heading 1".into(),
+            style: "heading 1".into(),
             text: "Cover title".into(),
         });
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(
             json["page_break_before"][0],
-            serde_json::json!({ "state": "on", "sources": [{ "kind": "style", "name": "Heading 1" }] })
+            serde_json::json!({ "state": "on", "sources": [{ "kind": "style", "name": "heading 1" }] })
         );
         assert_eq!(json["table_width"]["state"], "unset");
         assert_eq!(json["toc_levels"], serde_json::Value::Null);

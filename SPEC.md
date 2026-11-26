@@ -197,16 +197,17 @@ variants:                    # keyed by language code
 **Typography** (`typography`, V3): the typography rules of the variant, rule by rule (§7.1). A variant without the record, or a rule it leaves unset, takes the default of the variant language.
 
 **Layout** (`layout`, V4-D3): the layout rules of the variant, applied to the output at conversion; the profile's template never changes.
-- **Unset means "as the template".** Each rule has three states: as the template, on, off. Off exists so that a profile can remove what the template does (a page break before every `Heading 2`). The one exception is the table width: unset means `content`, the default for every profile, existing ones included.
+- **Unset means "as the template".** The boolean rules and the heading levels have three states: as the template, on, off. Off exists so that a profile can remove what the template does (a page break before every `Heading 2`). The one exception is the table width: unset means `content`, the default for every profile, existing ones included.
 - `tables.width`: `content`, the columns fit their content; `page`, the table spans the text width with equal columns, as in Formwork 3.0.
-- `tables.split_rows: false`: a row of a body table never splits across pages; `true` lets rows split.
+- `tables.split_rows: false`: a row of a body table never splits across pages; `true` lets rows split. Unset, rows may split unless the profile's table style says otherwise.
+- **Table rules and the template.** Formwork writes the body tables itself and never copies the template's sample tables, so what those samples do (fit their content, keep rows whole) never reaches the output. Detection reports them as a hint, but a table rule that matches them is never a no-op.
 - `headings.page_break_before`: the heading levels (1 to 6, each once) whose headings start a new page; the levels left out never do, so `[]` removes the breaks of the template's heading styles.
 - `headings.keep_with_next`: a heading stays on the same page as the paragraph after it.
 - `widow_control`: widow and orphan control for the whole document.
-- `toc_levels`: how many heading levels the TOC lists, 1 to 9.
+- `toc_levels`: how many heading levels the TOC lists, 1 to 9. Unset, a template TOC keeps its own depth (TPL-10), and a TOC Formwork writes lists 3 levels.
 - A level or a TOC depth out of range, a level listed twice, or an unknown value (`width: wide`) is an error naming the key. Unknown keys are ignored, as in the rest of the profile.
-- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads a profile with `layout:` and converts without the rules, but a 3.0.x app that saves the profile drops the record. A variant without `layout:` is written exactly as before. The record counts in the profile hash, so previews rendered before a layout change count as stale.
-- **For one conversion**, `enabled: false` skips every rule, the table width included: the output is laid out as in Formwork 3.0.
+- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. The record counts in the profile hash, so previews rendered before a layout change count as stale.
+- **Bypass.** `enabled: false` in the record skips every rule, the table width included: the output is laid out as in Formwork 3.0. A conversion request can set it for that conversion only, without changing the profile.
 
 **Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options, typography, layout and template, under `templates/<lang>.docx`; it can get its own template at once. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
 
