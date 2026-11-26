@@ -14,6 +14,7 @@ use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
 use crate::read::{PropertySource, Styles, on_off};
+use crate::write::added_style_base;
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
@@ -26,11 +27,14 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
     for level in 1..=HEADING_LEVELS {
         headings.push(prepared.docx.find_style_id(&heading_name(profile, level))?);
     }
-    // A body style the template lacks is added, based on the default paragraph style.
-    let body_style = prepared
+    // A body style the template lacks is added, based on `Normal`.
+    let body_style = match prepared
         .docx
         .find_style_id(profile.style(StyleRole::Body))?
-        .or_else(|| styles.default_paragraph_style().map(str::to_owned));
+    {
+        Some(id) => Some(id),
+        None => added_style_base(&prepared.docx)?,
+    };
     let property = |id: Option<&str>, name| style_rule(&styles, id, name);
 
     let document = parse(&prepared.template)?;

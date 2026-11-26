@@ -398,20 +398,19 @@ fn lay_02_outside_body_follows_the_styles_the_rules_reach() {
 }
 
 #[test]
-fn widow_control_of_a_missing_body_style_comes_from_the_default_style() {
+fn widow_control_of_a_missing_body_style_comes_from_normal() {
     let mut profile = profile_for(BodyStart::AfterToc);
     profile.styles.insert(StyleRole::Body, "Body Text".into());
     let body = format!("{}{}", toc(None), p("Text"));
-    let report = report_with(
-        &body,
-        &styles("<w:widowControl/>", r#"<w:widowControl w:val="0"/>"#, &[]),
-        None,
-        &profile,
-    );
-    assert_eq!(
-        report.widow_control,
-        rule(TemplateState::Off, vec![named("Normal")])
-    );
+    let with_default = styles("<w:widowControl/>", r#"<w:widowControl w:val="0"/>"#, &[]);
+    // LibreOffice marks no default style: the added body style is based on `Normal` anyway.
+    let without_default = with_default.replace(r#" w:default="1""#, "");
+    for styles in [with_default, without_default] {
+        assert_eq!(
+            report_with(&body, &styles, None, &profile).widow_control,
+            rule(TemplateState::Off, vec![named("Normal")])
+        );
+    }
 }
 
 #[test]

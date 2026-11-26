@@ -87,8 +87,6 @@ pub struct Styles {
     named: Vec<(String, Role)>,
     /// The paragraph properties of the document defaults (`w:pPrDefault`).
     default_ppr: Option<Node>,
-    /// Id of the default paragraph style (`w:default="1"`).
-    default_paragraph: Option<String>,
 }
 
 /// Where a paragraph property comes from: see [`Styles::paragraph_property`].
@@ -114,7 +112,6 @@ impl Styles {
             by_id: HashMap::new(),
             named,
             default_ppr: None,
-            default_paragraph: None,
         };
         let Some(root) = related_part(package, REL_STYLES)? else {
             return Ok(styles);
@@ -128,9 +125,6 @@ impl Styles {
             let Some(id) = style.attr("w:styleId") else {
                 continue;
             };
-            if style.attr("w:type") == Some("paragraph") && style.attr("w:default") == Some("1") {
-                styles.default_paragraph = Some(id.to_owned());
-            }
             let ppr = style.child("w:pPr");
             let ind = ppr.and_then(|p| p.child("w:ind"));
             let num = ppr.and_then(|p| p.child("w:numPr")).and_then(|n| {
@@ -182,12 +176,6 @@ impl Styles {
     /// unknown id; a `basedOn` loop ends.
     pub fn based_on_chain<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a str> + 'a {
         self.chain(id).map(|(id, _)| id)
-    }
-
-    /// The id of the default paragraph style (`w:default="1"`), which a paragraph without
-    /// a style and a style Formwork adds are based on.
-    pub fn default_paragraph_style(&self) -> Option<&str> {
-        self.default_paragraph.as_deref()
     }
 
     /// The paragraph property `name` (e.g. `w:keepNext`) of the paragraph style `id`, from

@@ -51,6 +51,7 @@ pub(crate) fn follows_toc(document_xml: &str, body_range: &Range<usize>) -> Resu
             && block.name != "w:sdt"
             && block.plain_text(document_xml).trim().is_empty()
     });
+    let sections = sections(body);
     // Rebuilding the TOC replaces the paragraph where its field ends: only later
     // paragraphs keep their breaks.
     let breaks = |e: &&Element| {
@@ -58,7 +59,10 @@ pub(crate) fn follows_toc(document_xml: &str, body_range: &Range<usize>) -> Resu
             && match e.name.as_str() {
                 "w:br" => e.attr(document_xml, "w:type").as_deref() == Some("page"),
                 "w:pageBreakBefore" => on_off(e.attr(document_xml, "w:val").as_deref()),
-                "w:sectPr" => !next_section_is_continuous(body, e, body_range, document_xml),
+                "w:sectPr" => {
+                    sections.iter().any(|s| s.span == e.span)
+                        && !next_section_is_continuous(&sections, e, body_range, document_xml)
+                }
                 _ => false,
             }
     };
@@ -72,18 +76,34 @@ pub(crate) fn follows_toc(document_xml: &str, body_range: &Range<usize>) -> Resu
     })
 }
 
+/// The section properties (`w:sectPr`) below `element`, in document order, without the
+/// previous properties a tracked change keeps in `w:sectPrChange`.
+fn sections(element: &Element) -> Vec<&Element> {
+    let descendants = element.descendants();
+    let tracked: Vec<usize> = descendants
+        .iter()
+        .filter(|e| e.name == "w:sectPrChange")
+        .flat_map(|change| change.children_named("w:sectPr"))
+        .map(|old| old.span.start)
+        .collect();
+    descendants
+        .into_iter()
+        .filter(|e| e.name == "w:sectPr" && !tracked.contains(&e.span.start))
+        .collect()
+}
+
 /// Whether the section that starts after the section break `section` (a `w:sectPr`) is
-/// continuous, so the break starts no new page. That section's type is in the next
-/// `w:sectPr`, the one that ends it; those in the replaced `body_range` are dropped.
+/// continuous, so the break starts no new page. That section's type is in the next of
+/// `sections`, the one that ends it; those in the replaced `body_range` are dropped.
 fn next_section_is_continuous(
-    body: &Element,
+    sections: &[&Element],
     section: &Element,
     body_range: &Range<usize>,
     xml: &str,
 ) -> bool {
-    body.descendants()
-        .into_iter()
-        .filter(|e| e.name == "w:sectPr" && !body_range.contains(&e.span.start))
+    sections
+        .iter()
+        .filter(|e| !body_range.contains(&e.span.start))
         .find(|e| e.span.start > section.span.start)
         .and_then(|next| next.child_val(xml, "w:type"))
         .is_some_and(|kind| kind == "continuous")
@@ -260,6 +280,19 @@ mod tests {
             gap_with(r#"<w:sectPr><w:type w:val="evenPage"/></w:sectPr>"#),
             TocGap::Break
         );
+    }
+
+    #[test]
+    fn tpl_18_the_previous_section_of_a_tracked_change_is_no_section() {
+        let tracked = r#"<w:p><w:pPr><w:sectPr><w:sectPrChange w:id="1" w:author="A"><w:sectPr/></w:sectPrChange></w:sectPr></w:pPr></w:p>"#;
+        let body = "<w:p><w:r><w:t>{{body}}</w:t></w:r></w:p>";
+        let last = r#"<w:sectPr><w:type w:val="continuous"/></w:sectPr>"#;
+        let xml = format!(
+            r#"<w:document xmlns:w="w"><w:body>{}{tracked}{body}{last}</w:body></w:document>"#,
+            TOC.replace("{tail}", "")
+        );
+        let range = xml.find(body).unwrap()..xml.rfind("<w:sectPr>").unwrap();
+        assert_eq!(follows_toc(&xml, &range).unwrap(), TocGap::Empty);
     }
 
     #[test]
