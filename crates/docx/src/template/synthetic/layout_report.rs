@@ -249,6 +249,12 @@ fn toc_levels_and_the_break_after_the_toc_come_from_the_template_toc() {
         report_with(&broken, &plain, None, &marker).page_break_after_toc,
         rule(TemplateState::On, vec![RuleSource::PageBreak])
     );
+    // Text between the TOC and the body, with no break, starts no new page.
+    let text = format!("{}{}{}", toc(None), p("Fixed text"), p("{{body}}"));
+    assert_eq!(
+        report_with(&text, &plain, None, &marker).page_break_after_toc,
+        RuleReport::default()
+    );
     // A TOC after the body is no TOC before it.
     let after = format!("{}{}", p("{{body}}"), toc(None));
     let after = report_with(&after, &plain, None, &marker);

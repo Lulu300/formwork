@@ -24,6 +24,7 @@ use crate::package::{Package, max_attr_value};
 use crate::typography::{Typographer, set_hyphenation};
 use crate::write::plain_text;
 use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
+use toc_break::TocGap;
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
 const SCHEMA_VERSION: u32 = 1;
@@ -93,7 +94,7 @@ pub(crate) fn markdown_to_docx(
     }
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {
-        let template_toc = toc_break::follows_toc(&template, range.start)?;
+        let template_toc = toc_break::follows_toc(&template, range.start)? == TocGap::Empty;
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
     }
 

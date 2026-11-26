@@ -10,24 +10,36 @@ use crate::model::Block;
 use crate::package::Package;
 use crate::read::{Styles, on_off};
 
-/// Whether the body starting at byte `start` of `document_xml` comes right after the
-/// template TOC, with only empty paragraphs between them and no page or section break
-/// that already starts a new page.
-pub(crate) fn follows_toc(document_xml: &str, start: usize) -> Result<bool, Error> {
+/// What lies between the template TOC and the body (TPL-18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TocGap {
+    /// No template TOC comes before the body.
+    NoToc,
+    /// Only empty paragraphs: the body follows the TOC, and a conversion adds a break.
+    Empty,
+    /// A page or section break, which already starts the body on a new page.
+    Break,
+    /// Text or a table, with no break.
+    Content,
+}
+
+/// What lies between the template TOC of `document_xml` and the body starting at byte
+/// `start`: empty paragraphs, a page or section break, or other content.
+pub(crate) fn follows_toc(document_xml: &str, start: usize) -> Result<TocGap, Error> {
     let root = parse(document_xml)?;
     let (Some(body), Some((_, _, last))) = (root.find("w:body"), toc::locate(&root, document_xml))
     else {
-        return Ok(false);
+        return Ok(TocGap::NoToc);
     };
     let Some(index) = toc::block_index(body, document_xml) else {
-        return Ok(false);
+        return Ok(TocGap::NoToc);
     };
     let blocks: Vec<&Element> = body.children[index..]
         .iter()
         .take_while(|block| block.span.end <= start)
         .collect();
     if blocks.is_empty() {
-        return Ok(false);
+        return Ok(TocGap::NoToc);
     }
     let empty = blocks[1..].iter().all(|block| {
         block.name != "w:tbl"
@@ -48,7 +60,11 @@ pub(crate) fn follows_toc(document_xml: &str, start: usize) -> Result<bool, Erro
     let broken = blocks
         .iter()
         .any(|block| block.descendants().iter().any(breaks));
-    Ok(empty && !broken)
+    Ok(match (broken, empty) {
+        (true, _) => TocGap::Break,
+        (false, true) => TocGap::Empty,
+        (false, false) => TocGap::Content,
+    })
 }
 
 /// Starts the body on a new page after each TOC: before the first block when
@@ -136,13 +152,18 @@ mod tests {
 
     const TOC: &str = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Entry</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>{tail}</w:p>"#;
 
-    /// Whether the body that starts at the `{{body}}` paragraph follows the TOC.
-    fn follows(before: &str, tail: &str) -> bool {
+    /// What lies between the TOC and the body that starts at the `{{body}}` paragraph.
+    fn gap(before: &str, tail: &str) -> TocGap {
         let xml = document(&format!(
             "{}{before}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>",
             TOC.replace("{tail}", tail)
         ));
         follows_toc(&xml, xml.find("<w:p><w:r><w:t>{{body}}").unwrap()).unwrap()
+    }
+
+    /// Whether the body follows the TOC, so a conversion adds a break.
+    fn follows(before: &str, tail: &str) -> bool {
+        gap(before, tail) == TocGap::Empty
     }
 
     #[test]
@@ -151,8 +172,9 @@ mod tests {
         assert!(follows("<w:p/><w:p><w:r><w:t> </w:t></w:r></w:p>", ""));
         assert!(!follows("<w:p><w:r><w:t>Text</w:t></w:r></w:p>", ""));
         let xml = document(&format!("<w:p/>{}", TOC.replace("{tail}", "")));
-        assert!(
-            !follows_toc(&xml, xml.find("<w:p/>").unwrap()).unwrap(),
+        assert_eq!(
+            follows_toc(&xml, xml.find("<w:p/>").unwrap()).unwrap(),
+            TocGap::NoToc,
             "body before the TOC"
         );
     }
@@ -172,6 +194,21 @@ mod tests {
             ""
         ));
         assert!(follows("<w:p><w:r><w:br/></w:r></w:p>", ""), "a line break");
+    }
+
+    #[test]
+    fn tpl_18_the_gap_tells_a_break_from_content() {
+        let page = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
+        assert_eq!(gap(page, ""), TocGap::Break);
+        assert_eq!(
+            gap("<w:p><w:r><w:t>Text</w:t></w:r></w:p>", ""),
+            TocGap::Content
+        );
+        assert_eq!(
+            gap(&format!("<w:p><w:r><w:t>Text</w:t></w:r></w:p>{page}"), ""),
+            TocGap::Break
+        );
+        assert_eq!(gap("<w:p/>", ""), TocGap::Empty);
     }
 
     #[test]

@@ -2,8 +2,6 @@
 //! V4-D3): shown next to the rules, so that a rule the template already follows reads as
 //! redundant and a heading rule that reaches the cover reads as a warning.
 
-use std::collections::HashMap;
-
 use formwork_core::layout::{
     HEADING_LEVELS, LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState,
 };
@@ -12,19 +10,10 @@ use formwork_core::{Error, Profile};
 
 use super::convert::{Prepared, prepare};
 use super::headings::heading_name;
-use super::props::related_part;
 use super::toc;
-use super::toc_break::follows_toc;
+use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
-use crate::package::REL_STYLES;
-use crate::read::on_off;
-
-/// Paragraph property that starts a new page.
-const PAGE_BREAK: &str = "w:pageBreakBefore";
-/// Paragraph property that keeps a paragraph with the next one.
-const KEEP_NEXT: &str = "w:keepNext";
-/// Paragraph property for widow and orphan control.
-const WIDOW_CONTROL: &str = "w:widowControl";
+use crate::read::{PropertySource, Role, Styles, on_off};
 
 /// What the template of `profile` already does for each layout rule, on the template as a
 /// conversion sees it: after style learning (TPL-16) and with every heading level past the
@@ -32,16 +21,15 @@ const WIDOW_CONTROL: &str = "w:widowControl";
 pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<LayoutReport, Error> {
     let levels = (1..=HEADING_LEVELS).map(|level| u8::try_from(level).expect("six levels"));
     let prepared = prepare(template, profile, levels)?.value;
-    let styles_xml = related_part(&prepared.docx, REL_STYLES)?.map(|(_, xml)| xml);
-    let sheet = StyleSheet::read(styles_xml.as_deref().unwrap_or_default())?;
+    let styles = Styles::read(&prepared.docx, profile)?;
     let mut headings = Vec::new();
     for level in 1..=HEADING_LEVELS {
         headings.push(prepared.docx.find_style_id(&heading_name(profile, level))?);
     }
     let body_style = prepared
         .docx
-        .find_style_id(profile.style(StyleRole::Body))?
-        .or_else(|| sheet.default.clone());
+        .find_style_id(profile.style(StyleRole::Body))?;
+    let property = |id: Option<&str>, name| style_rule(&styles, id, name);
 
     let document = parse(&prepared.template)?;
     let tables = sample_tables(&document, &prepared);
@@ -60,136 +48,41 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
                 .map(|row| row_split(row, &prepared.template)),
         ),
         page_break_before: std::array::from_fn(|index| {
-            sheet.resolve(headings[index].as_deref(), PAGE_BREAK)
+            property(headings[index].as_deref(), "w:pageBreakBefore")
         }),
         // A heading style the template lacks gets Formwork's own, which is no hint.
         keep_with_next: combine(
             headings
                 .iter()
                 .flatten()
-                .map(|id| sheet.resolve(Some(id), KEEP_NEXT)),
+                .map(|id| property(Some(id), "w:keepNext")),
         ),
-        widow_control: sheet.resolve(body_style.as_deref(), WIDOW_CONTROL),
+        widow_control: property(body_style.as_deref(), "w:widowControl"),
         toc_levels,
-        page_break_after_toc: page_break_after_toc(&document, &prepared)?,
-        outside_body: outside_body(&document, &prepared, &sheet, &headings),
+        page_break_after_toc: page_break_after_toc(&prepared)?,
+        outside_body: outside_body(&document, &prepared, &styles),
     })
 }
 
-/// The paragraph styles of a styles part and its document defaults, as far as the layout
-/// rules read them.
-#[derive(Default)]
-struct StyleSheet {
-    by_id: HashMap<String, StyleEntry>,
-    /// Id of the default paragraph style (`w:default="1"`).
-    default: Option<String>,
-    /// The on/off paragraph properties of `w:pPrDefault`.
-    defaults: HashMap<String, bool>,
-}
-
-/// One paragraph style of a [`StyleSheet`].
-struct StyleEntry {
-    /// The name as the template stores it (`w:name`), else the id.
-    name: String,
-    based_on: Option<String>,
-    /// The on/off paragraph properties the style sets itself.
-    toggles: HashMap<String, bool>,
-}
-
-impl StyleSheet {
-    fn read(xml: &str) -> Result<Self, Error> {
-        let mut sheet = Self::default();
-        let root = parse(xml)?;
-        let Some(styles) = root.child("w:styles") else {
-            return Ok(sheet);
-        };
-        if let Some(ppr) = styles
-            .child("w:docDefaults")
-            .and_then(|d| d.child("w:pPrDefault"))
-            .and_then(|d| d.child("w:pPr"))
-        {
-            sheet.defaults = toggles(ppr, xml);
-        }
-        for style in styles.children_named("w:style") {
-            let Some(id) = style.attr(xml, "w:styleId") else {
-                continue;
-            };
-            if style.attr(xml, "w:type").as_deref() != Some("paragraph") {
-                continue;
-            }
-            if style.attr(xml, "w:default").as_deref() == Some("1") {
-                sheet.default = Some(id.clone());
-            }
-            let entry = StyleEntry {
-                name: style.child_val(xml, "w:name").unwrap_or_else(|| id.clone()),
-                based_on: style.child_val(xml, "w:basedOn"),
-                toggles: style
-                    .child("w:pPr")
-                    .map_or_else(HashMap::new, |ppr| toggles(ppr, xml)),
-            };
-            sheet.by_id.insert(id, entry);
-        }
-        Ok(sheet)
-    }
-
-    /// The style `id` and the styles it is based on, nearest first, with their ids.
-    fn chain<'a>(&'a self, id: &'a str) -> impl Iterator<Item = (&'a str, &'a StyleEntry)> {
-        let mut current = self.by_id.get_key_value(id);
-        std::iter::from_fn(move || {
-            let (id, entry) = current?;
-            current = entry
-                .based_on
-                .as_deref()
-                .and_then(|base| self.by_id.get_key_value(base));
-            Some((id.as_str(), entry))
-        })
-        // A `basedOn` loop stops here.
-        .take(12)
-    }
-
-    /// What a paragraph in the style `id` gets for the on/off `property`: from the nearest
-    /// style along its `basedOn` chain that sets it, else from the document defaults.
-    fn resolve(&self, id: Option<&str>, property: &str) -> RuleReport {
-        let from_style = id
-            .into_iter()
-            .flat_map(|id| self.chain(id))
-            .find_map(|(_, entry)| {
-                let on = *entry.toggles.get(property)?;
-                Some((
-                    on,
-                    RuleSource::Style {
-                        name: entry.name.clone(),
-                    },
-                ))
-            });
-        let found = from_style.or_else(|| {
-            let on = *self.defaults.get(property)?;
-            Some((on, RuleSource::DocDefaults))
-        });
-        match found {
-            Some((on, source)) => RuleReport {
-                state: if on {
-                    TemplateState::On
-                } else {
-                    TemplateState::Off
-                },
-                sources: vec![source],
+/// What a paragraph in the style `id` gets for the on/off paragraph property `name`, and
+/// the style or document defaults that set it.
+fn style_rule(styles: &Styles, id: Option<&str>, name: &str) -> RuleReport {
+    let Some((element, source)) = styles.paragraph_property(id, name) else {
+        return RuleReport::default();
+    };
+    RuleReport {
+        state: if on_off(element.attr("w:val")) {
+            TemplateState::On
+        } else {
+            TemplateState::Off
+        },
+        sources: vec![match source {
+            PropertySource::Style { name, .. } => RuleSource::Style {
+                name: name.to_owned(),
             },
-            None => RuleReport::default(),
-        }
+            PropertySource::DocDefaults => RuleSource::DocDefaults,
+        }],
     }
-}
-
-/// The on/off properties among the children of a `w:pPr`, with their value.
-fn toggles(ppr: &Element, xml: &str) -> HashMap<String, bool> {
-    ppr.children
-        .iter()
-        .filter(|child| [PAGE_BREAK, KEEP_NEXT, WIDOW_CONTROL].contains(&child.name.as_str()))
-        .map(|child| {
-            let on = on_off(child.attr(xml, "w:val").as_deref());
-            (child.name.clone(), on)
-        })
-        .collect()
 }
 
 /// One report for several places: their common state, else [`TemplateState::Mixed`],
@@ -265,30 +158,23 @@ fn row_split(row: &Element, xml: &str) -> RuleReport {
     }
 }
 
-/// Whether the body starts on a new page after the template TOC: on when the template
-/// TOC comes before the body and something between them keeps the conversion from adding
-/// its own page break (TPL-18); unset without a TOC before the body, or when the body
-/// follows the TOC with nothing that breaks.
-fn page_break_after_toc(document: &Element, prepared: &Prepared) -> Result<RuleReport, Error> {
-    let before_body = toc::locate(document, &prepared.template)
-        .is_some_and(|(_, _, last)| last.span.end <= prepared.body.start);
-    if !before_body || follows_toc(&prepared.template, prepared.body.start)? {
-        return Ok(RuleReport::default());
-    }
-    Ok(RuleReport {
-        state: TemplateState::On,
-        sources: vec![RuleSource::PageBreak],
-    })
+/// Whether the body starts on a new page after the template TOC: on when a page or
+/// section break comes between them (TPL-18), else unset.
+fn page_break_after_toc(prepared: &Prepared) -> Result<RuleReport, Error> {
+    Ok(
+        match follows_toc(&prepared.template, prepared.body.start)? {
+            TocGap::Break => RuleReport {
+                state: TemplateState::On,
+                sources: vec![RuleSource::PageBreak],
+            },
+            TocGap::NoToc | TocGap::Empty | TocGap::Content => RuleReport::default(),
+        },
+    )
 }
 
-/// The paragraphs of the main document that the output keeps, in a heading style directly
-/// or through `basedOn` (LAY-02). `headings` are the heading style ids, level 1 first.
-fn outside_body(
-    document: &Element,
-    prepared: &Prepared,
-    sheet: &StyleSheet,
-    headings: &[Option<String>],
-) -> Vec<OutsideBody> {
+/// The paragraphs of the main document that the output keeps, in a heading style of
+/// levels 1 to 6, directly or through `basedOn` (LAY-02).
+fn outside_body(document: &Element, prepared: &Prepared, styles: &Styles) -> Vec<OutsideBody> {
     let xml = &prepared.template;
     let mut found = Vec::new();
     for paragraph in paragraphs(document, xml) {
@@ -304,19 +190,18 @@ fn outside_body(
         else {
             continue;
         };
-        let level = sheet.chain(&style).find_map(|(id, _)| {
-            headings
-                .iter()
-                .position(|heading| heading.as_deref() == Some(id))
-        });
-        let (Some(level), Some(entry)) = (level, sheet.by_id.get(&style)) else {
+        let (Role::Heading(level), Some(name)) =
+            (styles.role(Some(&style)), styles.stored_name(&style))
+        else {
             continue;
         };
-        found.push(OutsideBody {
-            level: u8::try_from(level + 1).expect("six levels"),
-            style: entry.name.clone(),
-            text: collapse(&paragraph.text),
-        });
+        if usize::from(level) <= HEADING_LEVELS {
+            found.push(OutsideBody {
+                level,
+                style: name.to_owned(),
+                text: collapse(&paragraph.text),
+            });
+        }
     }
     found
 }
