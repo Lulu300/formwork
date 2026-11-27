@@ -1,10 +1,11 @@
 //! The formula corpus (`tests/corpus/formulas.txt`): the OMML of each formula against
-//! `golden.txt`, well-formed and readable back, and valid against the ECMA-376 schemas.
+//! `golden.txt`, well-formed and readable back, valid against the ECMA-376 schemas, and
+//! with a fingerprint that a Word save keeps.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use formwork_math::{Display, latex_to_omml, omml_to_latex};
+use formwork_math::{Display, fingerprint, latex_to_omml, omml_to_latex};
 
 const NAMESPACES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
      xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
@@ -80,6 +81,36 @@ fn corpus_refuses_only_what_it_must() {
             r"a \\ b",
         ]
     );
+}
+
+/// Word rewrites every equation it saves; the fingerprint of each corpus equation, inline,
+/// in a bold heading and as a display block, is the same after a Word save as Formwork
+/// wrote it (`word-saved.txt`, saved by Word for Mac).
+#[test]
+fn corpus_fingerprints_survive_a_word_save() {
+    let saved = std::fs::read_to_string(corpus_dir().join("word-saved.txt")).unwrap();
+    let entries: Vec<&str> = saved
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty() && !entry.starts_with('#'))
+        .collect();
+    let formulas: Vec<String> = accepted().into_iter().map(|(formula, _)| formula).collect();
+    assert_eq!(
+        entries.len(),
+        formulas.len(),
+        "word-saved.txt covers the corpus"
+    );
+    for (entry, formula) in entries.iter().zip(&formulas) {
+        let mut lines = entry.lines();
+        assert_eq!(lines.next(), Some(formula.as_str()));
+        let inline = fingerprint(&latex_to_omml(formula, Display::Inline).unwrap());
+        let block = fingerprint(&latex_to_omml(formula, Display::Block).unwrap());
+        assert!(!inline.is_empty() && inline == block, "{formula}");
+        for line in lines {
+            let (place, word) = line.split_once(" → ").unwrap();
+            assert_eq!(fingerprint(word), inline, "{formula}, {place}");
+        }
+    }
 }
 
 #[test]
