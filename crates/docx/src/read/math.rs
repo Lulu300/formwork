@@ -73,7 +73,8 @@ impl Reader<'_> {
         {
             return Some(latex);
         }
-        let latex = math::to_latex(&omml).ok()?;
+        // Empty LaTeX would write `$$`, which is no formula: the text is kept instead.
+        let latex = math::to_latex(&omml).ok().filter(|l| !l.is_empty())?;
         let again = math::to_omml(&latex, Display::Inline).map(|omml| math::fingerprint(&omml));
         if fingerprint.is_empty() || again.as_deref() != Ok(fingerprint.as_str()) {
             self.warn(message::mth_05_unchecked(text, latex.clone()));
