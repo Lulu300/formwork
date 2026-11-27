@@ -1,8 +1,11 @@
-//! Paragraphs and runs → inlines: formatting, fields, links, images, notes (INL, TXT, LNK, IMG, WRD).
+//! Paragraphs and runs → inlines: formatting, fields, links, images, notes, equations
+//! (INL, TXT, LNK, IMG, WRD, MTH).
 
+use formwork_core::Warning;
 use formwork_core::message;
 use formwork_core::warning::Location;
 
+use super::math::equation_lines;
 use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
@@ -66,7 +69,12 @@ enum Leaf {
     Hidden(String),
     PageBreak,
     Inline(Inline),
+    /// The text of a display equation, a line per equation (MTH-03).
+    Display(String),
 }
+
+/// Characters of the first equation the MTH-03 warning quotes.
+const QUOTED_EQUATION: usize = 40;
 
 /// A field being read: its instruction and, after the separator, its displayed result.
 #[derive(Default)]
@@ -291,7 +299,7 @@ impl Reader<'_> {
         if role == Role::CodeBlock {
             let line = atoms.iter().fold(String::new(), |mut line, atom| {
                 match &atom.leaf {
-                    Leaf::Text(t) | Leaf::Code(t) => line.push_str(t),
+                    Leaf::Text(t) | Leaf::Code(t) | Leaf::Display(t) => line.push_str(t),
                     _ => {}
                 }
                 line
@@ -305,6 +313,16 @@ impl Reader<'_> {
                 },
                 ..plain_para(ppr)
             }));
+            return;
+        }
+        // Only a body paragraph can become a block; elsewhere the equations stay inline.
+        if role == Role::Body && self.list_of(role, ppr).is_none() && is_display(&atoms) {
+            for atom in atoms {
+                if let Leaf::Display(code) = atom.leaf {
+                    let language = Some("math".to_owned());
+                    out.push(Item::Block(Block::CodeBlock { language, code }));
+                }
+            }
             return;
         }
         let mut content = nest(atoms);
@@ -495,9 +513,51 @@ impl Reader<'_> {
                     }
                 }
                 "mc:AlternateContent" => self.drawing_like(child, out),
+                "m:oMath" | "m:oMathPara" => self.equation(child, out),
                 _ => {}
             }
         }
+    }
+
+    /// A Word equation, kept as its plain text until Formwork reads equations as LaTeX:
+    /// inline code, or a display equation with a line per equation it holds (MTH-03).
+    fn equation(&mut self, node: &Node, out: &mut Vec<Atom>) {
+        let display = node.name == "m:oMathPara";
+        let lines = equation_lines(node);
+        let Some(first) = lines.first() else {
+            return;
+        };
+        // Word copies heading equations into its TOC, which is not content.
+        if !self.in_toc() {
+            self.equations += lines.len();
+            if self.first_equation.is_none() {
+                self.first_equation = Some((first.clone(), self.location.clone()));
+            }
+        }
+        let text = lines.join("\n");
+        let leaf = if display {
+            Leaf::Display(text)
+        } else {
+            Leaf::Code(text)
+        };
+        self.push(out, Atom { fmt: 0, leaf });
+    }
+
+    /// The one MTH-03 warning of a document: how many equations were kept as text, and
+    /// the first one.
+    pub(super) fn warn_equations(&mut self) {
+        let Some((first, location)) = self.first_equation.take() else {
+            return;
+        };
+        let mut quoted: String = first.chars().take(QUOTED_EQUATION).collect();
+        if quoted.len() < first.len() {
+            quoted.push('…');
+        }
+        let mut warning = Warning::new(message::mth_03_as_text(self.equations, quoted));
+        if let Some(location) = location {
+            warning = warning.at(location);
+        }
+        self.warnings.push(warning);
     }
 
     fn hyperlink(&mut self, link: &Node, out: &mut Vec<Atom>) {
@@ -945,6 +1005,17 @@ fn symbol(sym: &Node) -> Option<char> {
     }
 }
 
+/// Whether atoms hold display equations and nothing else but spaces: a paragraph Word
+/// gives to its equations, read as `math` code blocks (MTH-03).
+fn is_display(atoms: &[Atom]) -> bool {
+    atoms.iter().any(|a| matches!(a.leaf, Leaf::Display(_)))
+        && atoms.iter().all(|a| match &a.leaf {
+            Leaf::Display(_) => true,
+            Leaf::Text(text) => text.trim().is_empty(),
+            _ => false,
+        })
+}
+
 /// The state of a checkbox content control; `None` when `sdt` is another control.
 fn checkbox_state(sdt: &Node) -> Option<bool> {
     let checkbox = sdt.child("w:sdtPr")?.child("w14:checkbox")?;
@@ -1145,6 +1216,8 @@ fn push_leaf(out: &mut Vec<Inline>, leaf: Leaf) {
             _ => out.push(Inline::Code(code)),
         },
         Leaf::Inline(inline) => push_inline(out, inline),
+        // Inline content cannot hold a block: the equations go on one line.
+        Leaf::Display(lines) => push_leaf(out, Leaf::Code(lines.replace('\n', " "))),
         Leaf::Hidden(_) | Leaf::PageBreak => {}
     }
 }

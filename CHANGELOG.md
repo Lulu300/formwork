@@ -17,6 +17,12 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - The body starts on a new page after the template TOC also when a continuous section break comes between them, which starts no page (TPL-18).
 
+## [3.0.4] - 2026-11-27
+
+### Fixed
+
+- Word equations no longer vanish on DOCX → Markdown: each comes back as its plain text, in a code span or a `math` code block, with one warning per document (MTH-03).
+
 ## [3.0.3] - 2026-11-23
 
 ### Fixed

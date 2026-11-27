@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 3.0. For installation and a first conversion, start with the [README](../README.md#install); the 3.0.3 installers are `Formwork-3.0.3-macos-universal.pkg` (macOS), `Formwork-3.0.3-windows-x64-setup.exe` (Windows), `formwork_3.0.3_amd64.deb` and `formwork-3.0.3-linux-x64.tar.gz` (Linux).
+Reference for Formwork 3.0. For installation and a first conversion, start with the [README](../README.md#install); the 3.0.4 installers are `Formwork-3.0.4-macos-universal.pkg` (macOS), `Formwork-3.0.4-windows-x64-setup.exe` (Windows), `formwork_3.0.4_amd64.deb` and `formwork-3.0.4-linux-x64.tar.gz` (Linux).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 

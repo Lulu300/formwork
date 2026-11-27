@@ -383,9 +383,18 @@ fn the_outputs_a_conversion_would_replace_are_listed_with_their_date() {
     assert!(found[0]["modified"].as_u64().is_some_and(|ms| ms > 0));
     assert_eq!(found.as_array().map(Vec::len), Some(1));
 
-    // Keeping both writes under a free name: nothing is replaced.
-    let both = json!({ "input": input, "to": ["docx", "pdf"], "on_existing": "keep_both" });
+    // Keeping both writes under a free name: nothing is replaced. The PDF is made with
+    // LibreOffice when it is there, never with Word, which tests must not drive.
+    let mut both = json!({
+        "input": input,
+        "to": ["docx", "pdf"],
+        "pdf_engine": "libreoffice",
+        "on_existing": "keep_both",
+    });
     assert_eq!(existing(&both), json!([]));
+    if !libreoffice_available() {
+        both["to"] = json!(["docx"]);
+    }
     let kept = app.convert(both).expect("keep both");
     assert_eq!(
         kept["value"]["output"],
