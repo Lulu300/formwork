@@ -15,6 +15,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - `formwork-math`, a LaTeX ↔ Word equation converter vendored from easydoc-math 0.1.2 (Apache-2.0, notices in `THIRD_PARTY.md`) and fixed: it refuses what it cannot convert without loss and never crashes on deep, large or malformed input.
 - Conversion writes Markdown math (`$…$`, `$$…$$`, ```` ```math ````) as native Word equations, with prices left as text; a formula Word equations cannot hold stays code with a warning naming it, and a profile or document turns math off with `math: false`.
 - App: a "Formulas" switch per language in the profile editor's Typography tab turns formulas off (`math: false`), and `formwork check` and MCP `check_markdown` follow that switch of the document's profile.
+- Word equations read back as LaTeX math: unchanged ones as written, ones edited or made in Word converted and checked, with a warning when the check fails; only equations that cannot be converted stay text.
 
 ### Fixed
 

@@ -3,7 +3,7 @@
 use std::io::{Cursor, Write};
 use std::path::Path;
 
-use formwork_core::metadata::{Bookmark, ImageEntry};
+use formwork_core::metadata::{Bookmark, Equation, ImageEntry};
 use formwork_core::profile::{Body, BodyStart, Options};
 use formwork_core::{EmbeddedMetadata, Output, Profile};
 
@@ -1664,7 +1664,7 @@ fn toc_content_does_not_use_up_the_once_per_document_warnings() {
     assert_eq!(ids(&body), ["INL-11"]);
 }
 
-// ---- Word equations (MTH-03) ----
+// ---- Word equations (MTH-02, MTH-03, MTH-05) ----
 
 /// An inline Word equation: `E=mc²` as Word writes it, the square in an `m:sSup`.
 const EQUATION: &str = "<m:oMath><m:r><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>";
@@ -1678,42 +1678,67 @@ fn display(equations: &[&str]) -> String {
     format!("<m:oMathPara>{inner}</m:oMathPara>")
 }
 
-/// The messages of the MTH-03 warnings a body gives.
-fn mth_03_messages(body: &str) -> Vec<String> {
-    read(body)
+/// The messages of the warnings with this ID that a body gives.
+fn messages(body: &str, metadata: Option<&EmbeddedMetadata>, id: &str) -> Vec<String> {
+    read_with(body, metadata)
+        .0
         .warnings
         .into_iter()
-        .filter(|w| w.id == "MTH-03")
+        .filter(|w| w.id == id)
         .map(|w| w.message)
         .collect()
 }
 
+/// Metadata storing formulas as MD → DOCX does: their LaTeX and the fingerprint of
+/// their equation, or no fingerprint for a refused one.
+fn stored(formulas: &[(&str, bool)]) -> EmbeddedMetadata {
+    let equations = formulas
+        .iter()
+        .map(|&(latex, refused)| Equation {
+            latex: latex.to_owned(),
+            fingerprint: if refused {
+                String::new()
+            } else {
+                crate::math::fingerprint(&written(latex))
+            },
+            refused,
+        })
+        .collect();
+    EmbeddedMetadata {
+        equations,
+        ..EmbeddedMetadata::default()
+    }
+}
+
+/// The equation Formwork writes for an inline formula.
+fn written(latex: &str) -> String {
+    crate::math::to_omml(latex, crate::math::Display::Inline).expect("converts")
+}
+
+/// The Markdown of a body read with metadata.
+fn md_with(body: &str, metadata: &EmbeddedMetadata) -> String {
+    emit_markdown(&read_with(body, Some(metadata)).0.value).value
+}
+
 #[test]
-fn mth_03_inline_equations_read_as_code_with_one_warning() {
+fn mth_02_inline_equations_read_as_latex() {
     let body = [
         p(&format!("{}{EQUATION}{}", r("Energy "), r(" holds."))),
         p(&format!("{}{}", r("And "), math("a+b"))),
     ]
     .concat();
-    assert_eq!(md(&body), "Energy `E=mc2` holds.\n\nAnd `a+b`\n");
-    assert_eq!(ids(&body), ["MTH-03"]);
-    assert_eq!(
-        mth_03_messages(&body),
-        [
-            "Word equations kept as text: 2, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX"
-        ]
-    );
+    assert_eq!(md(&body), "Energy $E=mc^{2}$ holds.\n\nAnd $a+b$\n");
+    assert!(ids(&body).is_empty());
 }
 
 #[test]
-fn mth_03_display_equations_read_as_math_code_blocks() {
+fn mth_02_display_equations_read_as_math_blocks() {
     let body = [p(&display(&["a=b", "c=d"])), p(&r("after"))].concat();
-    assert_eq!(md(&body), "```math\na=b\nc=d\n```\n\nafter\n");
-    assert!(mth_03_messages(&body)[0].contains(": 2,"));
+    assert_eq!(md(&body), "$$\na=b\n$$\n\n$$\nc=d\n$$\n\nafter\n");
 }
 
 #[test]
-fn mth_03_equations_read_back_in_every_context() {
+fn mth_02_equations_read_back_in_every_context() {
     let note = r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#;
     let cell = |inner: &str| format!("<w:tc>{}</w:tc>", p(inner));
     let body = [
@@ -1724,6 +1749,7 @@ fn mth_03_equations_read_back_in_every_context() {
             display(&["y=2"])
         ),
         ps("Quote", &format!("{}{}", r("Quoted "), math("q=1"))),
+        ps("Quote", &display(&["s=3"])),
         format!(
             r#"<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
             cell(&math("v=d")),
@@ -1736,37 +1762,41 @@ fn mth_03_equations_read_back_in_every_context() {
     .concat();
     assert_eq!(
         md(&body),
-        "# Energy `E=mc2`\n\n- item\n- `y=2`\n\n> Quoted `q=1`\n\n\
-         | `v=d` | Value |\n| --- | --- |\n| time | `t=1 u=2` |\n\n\
-         Noted[^1]\n\n[^1]: With `x=1`\n"
+        "# Energy $E=mc^{2}$\n\n- item\n- $$\n  y=2\n  $$\n\n> Quoted $q=1$\n>\n> $$\n> s=3\n> $$\n\n\
+         | $v=d$ | Value |\n| --- | --- |\n| time | $t=1$ $u=2$ |\n\n\
+         Noted[^1]\n\n[^1]: With $x=1$\n"
     );
-    assert_eq!(ids(&body), ["MTH-03"]);
-    assert!(mth_03_messages(&body)[0].contains(": 7,"));
+    assert!(ids(&body).is_empty());
 }
 
 /// Word copies a heading's equation into its TOC on update: the TOC stays a TOC block,
-/// and the copy is not counted.
+/// and the copy uses no stored formula, even when it is the same equation.
 #[test]
-fn mth_03_toc_copies_of_equations_are_skipped() {
+fn mth_02_toc_copies_of_equations_are_skipped() {
     let toc_start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-3" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let energy = written("E = mc^2");
     let body = [
-        p(&format!("{toc_start}{}{}", r("Energy "), math("E=mc2"))),
+        p(&format!("{toc_start}{}{energy}", r("Energy "))),
         p(&format!("{}{}", r("Sum "), display(&["a+b"]))),
         p(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#),
-        ps("Titre1", &format!("{}{EQUATION}", r("Energy "))),
+        ps("Titre1", &format!("{}{energy}", r("Energy "))),
     ]
     .concat();
-    let out = read(&body);
+    let metadata = stored(&[("E = mc^2", false)]);
+    let (out, _) = read_with(&body, Some(&metadata));
     assert_eq!(out.value[0], Block::Toc);
     assert_eq!(out.value.len(), 2);
-    assert_eq!(ids(&body), ["MTH-03"]);
-    assert!(mth_03_messages(&body)[0].contains(": 1,"));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(
+        md_with(&body, &metadata),
+        "<!-- toc -->\n\n# Energy $E = mc^2$\n"
+    );
 }
 
 /// Word keeps brackets, operators and radical signs out of the runs' text, and leaves
-/// out the default ones: they are written back.
+/// out the default ones: the LaTeX has them.
 #[test]
-fn mth_03_word_structures_keep_their_glyphs() {
+fn mth_02_word_structures_read_as_latex() {
     // Each helper takes the inner XML of its parts.
     let t = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
     let val = |name: &str, value: &str| format!(r#"<m:{name} m:val="{value}"/>"#);
@@ -1780,23 +1810,34 @@ fn mth_03_word_structures_keep_their_glyphs() {
         )
     };
     let root = |degree: &str, body: &str| {
-        format!("<m:rad><m:radPr/><m:deg>{degree}</m:deg><m:e>{body}</m:e></m:rad>")
+        // Word hides the degree of a square root.
+        let hide = if degree.is_empty() {
+            r#"<m:degHide m:val="1"/>"#
+        } else {
+            ""
+        };
+        format!("<m:rad><m:radPr>{hide}</m:radPr><m:deg>{degree}</m:deg><m:e>{body}</m:e></m:rad>")
     };
     let fraction = |props: &str, num: &str, den: &str| {
         format!("<m:f><m:fPr>{props}</m:fPr><m:num>{num}</m:num><m:den>{den}</m:den></m:f>")
     };
+    let function = |name: &str, argument: &str| {
+        format!(
+            r#"<m:func><m:fName><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>{name}</m:t></m:r></m:fName><m:e>{argument}</m:e></m:func>"#
+        )
+    };
     let equations = [
-        // f(x)=sin(x)+g(a,b): Word's default brackets, a separator of its own.
+        // f(x)=sin x+g(a,b): Word's default brackets, its function form, a separator.
         [
             t("f"),
             brackets("", &[t("x")]),
-            t("=sin"),
-            brackets("", &[t("x")]),
+            t("="),
+            function("sin", &t("x")),
             t("+g"),
             brackets(&val("sepChr", ","), &[t("a"), t("b")]),
         ]
         .concat(),
-        // ∫_0^1 f(t)dt + ∑_(i=1)^n i: the default operator left out.
+        // ∫_0^1 f(t)dt + ∑_(i=1)^n i: the default operator and limits left out.
         [
             nary("", &t("0"), &t("1"), &(t("f") + &brackets("", &[t("t")]))),
             t("dt+"),
@@ -1810,7 +1851,7 @@ fn mth_03_word_structures_keep_their_glyphs() {
             root(&t("3"), &t("8")),
         ]
         .concat(),
-        // |y|+⌊w with no closing character, then a binomial stack in brackets.
+        // |y|+⌊w with no closing character, then a binomial coefficient.
         [
             brackets(&(val("begChr", "|") + &val("endChr", "|")), &[t("y")]),
             t("+"),
@@ -1818,10 +1859,7 @@ fn mth_03_word_structures_keep_their_glyphs() {
             brackets("", &[fraction(&val("type", "noBar"), &t("n"), &t("k"))]),
         ]
         .concat(),
-        // A lone operator, without a single text run.
-        nary(&val("chr", "∑"), "", "", ""),
-        // x̂ (the default accent left out), v⃗, a⏞ over a+b, an overline and an underline
-        // (the default position).
+        // x̂ (the default accent left out), v⃗, an overline.
         [
             format!(
                 "<m:acc><m:accPr><m:ctrlPr/></m:accPr><m:e>{}</m:e></m:acc>",
@@ -1833,21 +1871,10 @@ fn mth_03_word_structures_keep_their_glyphs() {
                 t("v")
             ),
             format!(
-                "<m:groupChr><m:groupChrPr>{}{}</m:groupChrPr><m:e>{}</m:e></m:groupChr>",
-                val("chr", "⏞"),
-                val("pos", "top"),
-                t("a+b")
-            ),
-            format!(
-                "<m:groupChr><m:groupChrPr/><m:e>{}</m:e></m:groupChr>",
-                t("c")
-            ),
-            format!(
                 "<m:bar><m:barPr>{}</m:barPr><m:e>{}</m:e></m:bar>",
                 val("pos", "top"),
                 t("AB")
             ),
-            format!("<m:bar><m:barPr/><m:e>{}</m:e></m:bar>", t("CD")),
         ]
         .concat(),
         // A 2×2 matrix in brackets, and the rows of an equation array.
@@ -1872,15 +1899,47 @@ fn mth_03_word_structures_keep_their_glyphs() {
         .collect();
     assert_eq!(
         md(&body),
-        "`f(x)=sin(x)+g(a,b)`\n\n`∫01f(t)dt+∑i=1ni`\n\n`x=-b±√Δ/2a3√8`\n\n`|y|+⌊w(n k)`\n\n`∑`\n\n\
-         `x\u{302}v\u{20D7}a+b⏞c⏟AB\u{305}CD\u{332}`\n\n`[1 2; 3 4]y=1; z=2`\n"
+        "$f\\left(x\\right)=\\sin x+g\\left(a,b\\right)$\n\n\
+         $\\int_{0}^{1}{f\\left(t\\right)}dt+\\sum_{i=1}^{n}i$\n\n\
+         $x=\\frac{-b\\pm \\sqrt{\\Delta }}{2a}\\sqrt[3]{8}$\n\n\
+         $\\left|y\\right|+\\left\\lfloor w\\right.\\binom{n}{k}$\n\n\
+         $\\hat{x}\\vec{v}\\overline{AB}$\n\n\
+         $\\left[\\begin{matrix}1&2\\\\3&4\\end{matrix}\\right]\\begin{gathered}y=1\\\\z=2\\end{gathered}$\n"
     );
-    assert!(mth_03_messages(&body)[0].contains(": 7,"));
+    assert!(ids(&body).is_empty(), "{:?}", read(&body).warnings);
 }
 
-/// A heading with a display of two equations: its slug joins them as its text does.
+/// An equation the converter refuses keeps its text, with glyphs Word leaves out of the
+/// runs written back, and one warning for the document (MTH-03).
 #[test]
-fn mth_03_a_heading_slug_joins_its_equations_as_its_text() {
+fn mth_03_equations_that_cannot_be_read_keep_their_text() {
+    let snowman = "<m:oMath><m:acc><m:accPr><m:chr m:val=\"\u{2603}\"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc></m:oMath>";
+    let unknown =
+        "<m:oMath><m:r><m:t>a</m:t></m:r><m:sth><m:r><m:t>b</m:t></m:r></m:sth></m:oMath>";
+    let body = [
+        p(&format!("{}{snowman}", r("Hat "))),
+        p(&format!(
+            "<m:oMathPara>{}{unknown}</m:oMathPara>",
+            math("c=d")
+        )),
+        p(&format!("{}{EQUATION}", r("Fine "))),
+    ]
+    .concat();
+    assert_eq!(
+        md(&body),
+        "Hat `x\u{2603}`\n\n$$\nc=d\n$$\n\n```math\nab\n```\n\nFine $E=mc^{2}$\n"
+    );
+    assert_eq!(
+        messages(&body, None, "MTH-03"),
+        [
+            "Word equations that cannot be read as LaTeX are kept as text: 2, the first one `x\u{2603}`"
+        ]
+    );
+}
+
+/// A heading with a display of two equations: its slug joins their LaTeX as its text does.
+#[test]
+fn mth_02_a_heading_slug_joins_its_equations_as_its_text() {
     let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_Toc2"/><w:bookmarkEnd w:id="0"/>"#;
     let link = r#"<w:hyperlink w:anchor="_Toc2"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
     let body = [
@@ -1888,20 +1947,104 @@ fn mth_03_a_heading_slug_joins_its_equations_as_its_text() {
         p(link),
     ]
     .concat();
-    assert_eq!(md(&body), "# `t=1 u=2`\n\n[see](#t1-u2)\n");
+    assert_eq!(md(&body), "# $t=1$ $u=2$\n\n[see](#t1-u2)\n");
 }
 
-/// A heading's equation is part of its slug, so links to it still lead there (LNK-01),
-/// and a deletion tracked inside an equation stays deleted (WRD-01).
+/// A heading's equation is part of its slug, so links to it still lead there (LNK-01).
+/// Word makes the equations of a bold paragraph bold: in a heading, that bold is the
+/// heading's.
 #[test]
-fn mth_03_equation_text_keeps_heading_links_and_drops_deletions() {
-    let edited = r#"<m:oMath><m:r><m:t>x</m:t></m:r><w:del w:id="1" w:author="A"><m:r><m:t>+y</m:t></m:r></w:del><w:ins w:id="2" w:author="A"><m:r><m:t>-z</m:t></m:r></w:ins></m:oMath>"#;
+fn mth_02_heading_equations_keep_their_links_and_lose_the_heading_bold() {
+    let bold = "<m:oMath><m:r><m:rPr><m:sty m:val=\"bi\"/></m:rPr><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:rPr><m:sty m:val=\"bi\"/></m:rPr><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:rPr><m:sty m:val=\"b\"/></m:rPr><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>";
     let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_Toc1"/><w:bookmarkEnd w:id="0"/>"#;
     let link = r#"<w:hyperlink w:anchor="_Toc1"><w:r><w:t>see</w:t></w:r></w:hyperlink>"#;
     let body = [
-        ps("Titre1", &format!("{bookmark}{}{EQUATION}", r("Energy "))),
-        p(&format!("{link}{}{edited}", r(" "))),
+        ps("Titre1", &format!("{bookmark}{}{bold}", r("Energy "))),
+        p(&format!("{link}{}{bold}", r(" "))),
     ]
     .concat();
-    assert_eq!(md(&body), "# Energy `E=mc2`\n\n[see](#energy-emc2) `x-z`\n");
+    assert_eq!(
+        md(&body),
+        "# Energy $E=mc^{2}$\n\n[see](#energy-emc2) $\\boldsymbol{E=m}\\boldsymbol{c}^{\\mathbf{2}}$\n"
+    );
+}
+
+/// Tracked changes inside an equation: it counts as edited, and reads as it would once
+/// they are accepted, in Word's two forms (around a run, or inside it) (WRD-01).
+#[test]
+fn mth_02_tracked_changes_inside_an_equation_are_accepted() {
+    let around = r#"<m:oMath><m:r><m:t>x</m:t></m:r><w:del w:id="1" w:author="A"><m:r><m:t>+y</m:t></m:r></w:del><w:ins w:id="2" w:author="A"><m:r><m:t>-z</m:t></m:r></w:ins></m:oMath>"#;
+    let inside = r#"<m:oMath><m:r><m:t>t=</m:t></m:r><m:r><w:del w:id="3" w:author="A"><w:rPr/><m:t>1</m:t></w:del></m:r><m:r><w:ins w:id="4" w:author="A"><w:rPr/><m:t>5</m:t></w:ins></m:r></m:oMath>"#;
+    let body = [p(around), p(inside)].concat();
+    assert_eq!(md(&body), "$x-z$\n\n$t=5$\n");
+    // Unchanged otherwise, `x-z` would pair with a stored `x-z`: with revisions, it
+    // reads as converted, not as stored.
+    let metadata = stored(&[("x - z", false), ("t = 5", false)]);
+    assert_eq!(md_with(&body, &metadata), "$x-z$\n\n$t=5$\n");
+}
+
+/// An unchanged equation gives back its stored LaTeX; pairing goes by position and
+/// fingerprint, so that a deleted equation does not shift the others, and bold tells
+/// `\mathbf{F}` from `F` when both are ahead (MTH-02).
+#[test]
+fn mth_02_unchanged_equations_give_back_their_stored_latex() {
+    let metadata = stored(&[
+        ("a^2 + b^2", false),
+        (r"\mathbf{F}", false),
+        ("x", false),
+        ("F", false),
+        (r"\frac{1}{2}", false),
+    ]);
+    // `\mathbf{F}` deleted in Word, and a new equation added.
+    let body = [
+        p(&written("a^2 + b^2")),
+        p(&written("x")),
+        p(&written("F")),
+        p(&math("n+1")),
+        p(&written(r"\frac{1}{2}")),
+    ]
+    .concat();
+    assert_eq!(
+        md_with(&body, &metadata),
+        "$a^2 + b^2$\n\n$x$\n\n$F$\n\n$n+1$\n\n$\\frac{1}{2}$\n"
+    );
+    // A stored formula is used once: a copy of `x` made in Word is converted.
+    let twice = [p(&written("x")), p(&written("x"))].concat();
+    assert_eq!(md_with(&twice, &metadata), "$x$\n\n$x$\n");
+}
+
+/// An edited equation whose LaTeX gives another equation is read anyway, with a
+/// warning that names it (MTH-05).
+#[test]
+fn mth_05_an_equation_the_check_fails_is_kept_with_a_warning() {
+    // A sum with its limits beside it: Formwork writes them above and below.
+    let sum = "<m:oMath><m:nary><m:naryPr><m:chr m:val=\"∑\"/><m:limLoc m:val=\"subSup\"/></m:naryPr><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary></m:oMath>";
+    let body = p(&format!("{}{sum}", r("Total ")));
+    assert_eq!(md(&body), "Total $\\sum\\nolimits_{i}^{n}i$\n");
+    assert_eq!(
+        messages(&body, None, "MTH-05"),
+        [
+            r"Word equation `∑ini` was read as `\sum\nolimits_{i}^{n}i`, which gives a different equation: check the formula"
+        ]
+    );
+}
+
+/// A refused formula, written as code, reads back as the formula when its code is
+/// unchanged; a code span or block that is no refused formula stays code (MTH-02).
+#[test]
+fn mth_02_refused_formulas_come_back_as_math() {
+    let metadata = stored(&[(r"\foo{x}", true), ("y", false)]);
+    let code = |text: &str| {
+        format!(r#"<w:r><w:rPr><w:rStyle w:val="CodeChar"/></w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    let body = [
+        p(&format!("{}{}", r("Use "), code(r"\foo{x}"))),
+        p(&format!("{}{}", r("And "), code(r"\foo{x}"))),
+        p(&written("y")),
+    ]
+    .concat();
+    assert_eq!(
+        md_with(&body, &metadata),
+        "Use $\\foo{x}$\n\nAnd `\\foo{x}`\n\n$y$\n"
+    );
 }

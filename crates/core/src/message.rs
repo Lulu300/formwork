@@ -562,8 +562,8 @@ catalog! {
         fr: "La formule `{formula}` ne peut pas devenir une équation Word ; son LaTeX est gardé en code",
     }
     mth_03_as_text(count, first) "MTH-03.as-text" {
-        en: "Word equations kept as text: {count}, the first one `{first}`; Formwork 4.0 will read them as LaTeX",
-        fr: "Équations Word gardées en texte : {count}, la première `{first}` ; Formwork 4.0 les lira en LaTeX",
+        en: "Word equations that cannot be read as LaTeX are kept as text: {count}, the first one `{first}`",
+        fr: "Équations Word illisibles en LaTeX gardées en texte : {count}, la première `{first}`",
     }
     mth_04_field(key, formula) "MTH-04.field" {
         en: "Field `{key}` shows the formula `{formula}` as LaTeX text: a field cannot hold a Word equation",
@@ -572,6 +572,10 @@ catalog! {
     mth_04_title(formula) "MTH-04.title" {
         en: "The title taken from the first heading shows the formula `{formula}` as LaTeX text: a field cannot hold a Word equation",
         fr: "Le titre repris du premier titre affiche la formule `{formula}` en texte LaTeX : un champ ne peut pas contenir d’équation Word",
+    }
+    mth_05_unchecked(equation, latex) "MTH-05.unchecked" {
+        en: "Word equation `{equation}` was read as `{latex}`, which gives a different equation: check the formula",
+        fr: "L’équation Word `{equation}` a été lue `{latex}`, qui donne une autre équation : vérifiez la formule",
     }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",

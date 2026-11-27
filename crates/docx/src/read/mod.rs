@@ -114,6 +114,21 @@ struct Para {
     /// The bookmark of a code block starts here, or a code separator comes just before:
     /// a new block begins (COD-02, COD-12).
     code_start: bool,
+    /// The blocks of a paragraph that holds display equations only, which it reads as
+    /// where blocks fit; `content` holds them inline (MTH-02).
+    display: Vec<Block>,
+}
+
+impl Para {
+    /// The blocks the paragraph reads as, taken out of it: its display equations, or a
+    /// paragraph.
+    fn take_blocks(&mut self) -> Vec<Block> {
+        if self.display.is_empty() {
+            vec![Block::Paragraph(std::mem::take(&mut self.content))]
+        } else {
+            std::mem::take(&mut self.display)
+        }
+    }
 }
 
 /// Where a paragraph sits in a list.
@@ -192,6 +207,8 @@ struct Reader<'a> {
     fields: Vec<Field>,
     link_depth: usize,
     in_code: bool,
+    /// The paragraph being read is a heading (MTH-02).
+    in_heading: bool,
     toc_here: bool,
     /// Bookmark ids of the Formwork quotes open at this point of the body (QUO-02).
     open_quotes: HashSet<String>,
@@ -206,6 +223,10 @@ struct Reader<'a> {
     equations: usize,
     /// The text and place of the first one, for the warning.
     first_equation: Option<(String, Option<Location>)>,
+    /// The stored formula after the last one an equation read back as (MTH-02).
+    next_equation: usize,
+    /// The refused formulas whose code has read back as them (MTH-02).
+    refused_taken: HashSet<usize>,
 }
 
 impl<'a> Reader<'a> {
@@ -262,6 +283,7 @@ impl<'a> Reader<'a> {
             fields: Vec::new(),
             link_depth: 0,
             in_code: false,
+            in_heading: false,
             toc_here: false,
             open_quotes: HashSet::new(),
             open_code: None,
@@ -269,6 +291,8 @@ impl<'a> Reader<'a> {
             separated: false,
             equations: 0,
             first_equation: None,
+            next_equation: 0,
+            refused_taken: HashSet::new(),
         })
     }
 
@@ -383,7 +407,7 @@ impl<'a> Reader<'a> {
         let mut blocks = Vec::new();
         let mut items = nest_quotes(items).into_iter().peekable();
         while let Some(item) = items.next() {
-            let first = match item {
+            let mut first = match item {
                 Item::Block(block) => {
                     blocks.push(block);
                     continue;
@@ -403,7 +427,7 @@ impl<'a> Reader<'a> {
             if !matches!(first.role, Role::CodeBlock | Role::Quote | Role::Callout(_))
                 && first.list.is_none()
             {
-                blocks.push(Block::Paragraph(first.content));
+                blocks.extend(first.take_blocks());
                 continue;
             }
             let mut run = vec![];
@@ -471,6 +495,10 @@ impl<'a> Reader<'a> {
             .and_then(|i| self.metadata?.code_languages.get(i).cloned())
             .flatten();
         self.code_blocks_seen += 1;
+        // A formula refused at MD → DOCX was written as a `latex` code block (MTH-02).
+        if language.as_deref() == Some("latex") && self.take_refused(&code) {
+            return Block::Math(code);
+        }
         Block::CodeBlock { language, code }
     }
 
@@ -483,7 +511,7 @@ impl<'a> Reader<'a> {
         Block::Quote(
             paragraphs
                 .into_iter()
-                .map(|p| Block::Paragraph(p.content))
+                .flat_map(|mut p| p.take_blocks())
                 .collect(),
         )
     }
@@ -565,7 +593,7 @@ impl<'a> Reader<'a> {
             if list_ref.level < level {
                 break;
             }
-            let content = std::mem::take(&mut run[*position].content);
+            let content = run[*position].take_blocks();
             *position += 1;
             let same_list = lists.last().is_some_and(|l| {
                 std::mem::discriminant(&l.kind) == std::mem::discriminant(&list_ref.kind)
@@ -579,7 +607,7 @@ impl<'a> Reader<'a> {
             current_num = list_ref.num_id;
             let mut item = ListItem {
                 task: list_ref.task,
-                content: vec![Block::Paragraph(content)],
+                content,
             };
             self.item_body(run, position, level, &mut item);
             if let Some(list) = lists.last_mut() {
@@ -622,7 +650,6 @@ impl<'a> Reader<'a> {
         let mut code: Vec<Vec<Inline>> = Vec::new();
         let mut index = None;
         for para in paragraphs {
-            let content = std::mem::take(&mut para.content);
             if !code.is_empty() && (para.role != Role::CodeBlock || para.code_start) {
                 blocks.push(self.code_block(index, &std::mem::take(&mut code)));
             }
@@ -630,9 +657,9 @@ impl<'a> Reader<'a> {
                 if code.is_empty() {
                     index = para.code;
                 }
-                code.push(content);
+                code.push(std::mem::take(&mut para.content));
             } else {
-                blocks.push(Block::Paragraph(content));
+                blocks.extend(para.take_blocks());
             }
         }
         if !code.is_empty() {
@@ -743,10 +770,13 @@ fn close_unpaired(open: &mut Vec<(String, bool, Vec<Item>)>, out: &mut Vec<Item>
 
 /// An alert from callout paragraphs. Its first line is the type label when `rule`
 /// accepts it (QUO-03).
-fn alert(kind: AlertKind, paragraphs: Vec<Para>, rule: Label) -> Block {
+fn alert(kind: AlertKind, mut paragraphs: Vec<Para>, rule: Label) -> Block {
     let label = format!("{kind:?}").to_lowercase();
-    let mut content: Vec<Vec<Inline>> = paragraphs.into_iter().map(|p| p.content).collect();
-    if let Some(first) = content.first_mut().filter(|_| rule != Label::None) {
+    if let Some(first) = paragraphs
+        .first_mut()
+        .map(|p| &mut p.content)
+        .filter(|_| rule != Label::None)
+    {
         let split = first
             .iter()
             .position(|i| matches!(i, Inline::LineBreak))
@@ -763,10 +793,10 @@ fn alert(kind: AlertKind, paragraphs: Vec<Para>, rule: Label) -> Block {
     }
     Block::Alert {
         kind,
-        content: content
-            .into_iter()
-            .filter(|c| !c.is_empty())
-            .map(Block::Paragraph)
+        content: paragraphs
+            .iter_mut()
+            .flat_map(Para::take_blocks)
+            .filter(|block| !matches!(block, Block::Paragraph(c) if c.is_empty()))
             .collect(),
     }
 }
@@ -808,7 +838,7 @@ pub(super) fn plain_text(node: &Node) -> String {
         match child.name.as_str() {
             "w:t" | "m:t" => text.push_str(&child.text()),
             // As the equations read, so that a heading's slug matches its text (LNK-01).
-            "m:oMath" | "m:oMathPara" => text.push_str(&math::equation_lines(child).join(" ")),
+            "m:oMath" | "m:oMathPara" => text.push_str(&math::latex_text(child)),
             "w:tab" => text.push(' '),
             "w:del" | "w:moveFrom" | "w:pPr" | "w:rPr" => {}
             _ => text.push_str(&plain_text(child)),

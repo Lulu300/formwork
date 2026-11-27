@@ -2,7 +2,7 @@
 
 use formwork_core::Error;
 use quick_xml::Reader;
-use quick_xml::escape::unescape;
+use quick_xml::escape::{escape, unescape};
 use quick_xml::events::{BytesStart, Event};
 
 /// An XML element. Names and attributes keep their prefix, e.g. `w:val`.
@@ -76,6 +76,38 @@ impl Node {
         let mut out = Vec::new();
         self.collect(name, skip, &mut out);
         out
+    }
+
+    /// The same element with other children.
+    pub fn with_children(&self, children: Vec<Child>) -> Self {
+        Self {
+            name: self.name.clone(),
+            attrs: self.attrs.clone(),
+            children,
+        }
+    }
+
+    /// The element as XML text, its prefixes kept and not declared.
+    pub fn to_xml(&self) -> String {
+        let mut out = String::new();
+        self.write_xml(&mut out);
+        out
+    }
+
+    fn write_xml(&self, out: &mut String) {
+        out.push('<');
+        out.push_str(&self.name);
+        for (key, value) in &self.attrs {
+            out.push_str(&format!(" {key}=\"{}\"", escape(value)));
+        }
+        out.push('>');
+        for child in &self.children {
+            match child {
+                Child::Node(node) => node.write_xml(out),
+                Child::Text(text) => out.push_str(&escape(text)),
+            }
+        }
+        out.push_str(&format!("</{}>", self.name));
     }
 
     fn collect<'a>(&'a self, name: &str, skip: &[&str], out: &mut Vec<&'a Node>) {

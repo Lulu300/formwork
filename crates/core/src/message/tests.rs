@@ -427,7 +427,11 @@ fn english_texts_are_unchanged() {
         ),
         (
             mth_03_as_text(3, "E=mc2"),
-            "Word equations kept as text: 3, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX",
+            "Word equations that cannot be read as LaTeX are kept as text: 3, the first one `E=mc2`",
+        ),
+        (
+            mth_05_unchecked("x²", "x^{2}"),
+            "Word equation `x²` was read as `x^{2}`, which gives a different equation: check the formula",
         ),
         (
             mth_04_field("subject", "x^2"),
