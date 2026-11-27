@@ -273,3 +273,72 @@ fn leading_space_is_preserved() {
     // \pmod writes " (": the run keeps its space (WP-49r F10)
     ok_contains(r"a\pmod{n}", "<m:t xml:space=\"preserve\"> (</m:t>");
 }
+
+// ===== Round 2 of the verification =====
+
+#[test]
+fn bracket_after_a_row_break_is_content_unless_it_is_spacing() {
+    // After a blank, `[a,b]` is content, as amsmath reads it
+    ok_contains(
+        r"\begin{aligned} x &= 1 \\ [a,b] &= c \end{aligned}",
+        "[a,b]=c",
+    );
+    ok_contains(r"\begin{pmatrix} 1 \\ [x \end{pmatrix}", "[x");
+    // Right after `\\`, a length is spacing
+    let omml = convert(r"\begin{pmatrix} 1 \\[2pt] 2 \end{pmatrix}").unwrap();
+    assert_eq!(omml.matches("<m:mr>").count(), 2, "{omml}");
+    assert!(!omml.contains("pt"), "{omml}");
+    // Anything else right after `\\` is refused
+    err(r"\begin{pmatrix} 1 \\[a,b] 2 \end{pmatrix}");
+    err(r"\begin{pmatrix} 1 \\[x \end{pmatrix}");
+}
+
+#[test]
+fn bare_comment_parameter_and_tab_are_refused() {
+    err("a % c");
+    err("a # c");
+    err("a & c");
+    err(r"\begin{pmatrix} {a & b} \end{pmatrix}");
+    ok_contains(r"a \% \# \& c", "a%#&amp;c");
+}
+
+#[test]
+fn tie_is_a_space() {
+    ok_contains("a~b", "a\u{a0}b");
+}
+
+#[test]
+fn environment_options_are_refused() {
+    err(r"\begin{pmatrix*}[r] a \end{pmatrix*}");
+    err(r"\begin{aligned}[t] a \end{aligned}");
+    // pmatrix takes no option: a bracket is content
+    ok_contains(r"\begin{pmatrix}[a] & b\end{pmatrix}", "[a]");
+}
+
+#[test]
+fn brace_labels_are_limits() {
+    let omml = convert(r"\overbrace{a+b}^{n}").unwrap();
+    assert!(
+        omml.starts_with("<m:oMath><m:limUpp><m:e><m:groupChr>"),
+        "{omml}"
+    );
+    assert!(omml.contains("<m:vertJc m:val=\"bot\"/>"), "{omml}");
+    let omml = convert(r"\underbrace{a+b}_{n}").unwrap();
+    assert!(
+        omml.starts_with("<m:oMath><m:limLow><m:e><m:groupChr>"),
+        "{omml}"
+    );
+    assert!(!omml.contains("vertJc"), "{omml}");
+}
+
+#[test]
+fn scripts_before_a_base_are_prescripts() {
+    let omml = convert(r"{}^{14}_{6}C").unwrap();
+    assert_eq!(
+        omml,
+        "<m:oMath><m:sPre><m:sub><m:r><m:t>6</m:t></m:r></m:sub><m:sup><m:r><m:t>14</m:t>\
+         </m:r></m:sup><m:e><m:r><m:t>C</m:t></m:r></m:e></m:sPre></m:oMath>"
+    );
+    // Without a base after them, they stay scripts on an empty base
+    ok_contains(r"x + {}^{14}_{6}", "<m:sSubSup>");
+}

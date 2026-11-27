@@ -2,8 +2,10 @@
 //! buffer instead of copying each body into a new parser; it refuses a double script, a
 //! stray `}`, a missing argument, an unknown `\left`/`\right` delimiter, an unknown
 //! environment, a missing `\end`, an empty matrix or equation array and characters XML
-//! forbids; `\text{…}` is read as text, spaces included; the depth limit says what it
-//! counts; `\operatorname*` drops its star. See CHANGES.md.
+//! forbids, a bare `%`, `#` or `&`, environment options and a `\\[…]` without a length;
+//! `\text{…}` is read as text, spaces included; the depth limit says what it counts;
+//! `\operatorname*` drops its star; prescripts are `m:sPre`; brace labels are limits.
+//! See CHANGES.md.
 //!
 //! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
 //!
@@ -100,6 +102,19 @@ enum Node {
     },
     /// A box drawn around the content (`\boxed`).
     BorderBox(Box<Node>),
+    /// Scripts before a base (`{}^{14}_{6}C`), `m:sPre`.
+    PreScripts {
+        sub: Box<Node>,
+        sup: Box<Node>,
+        base: Box<Node>,
+    },
+}
+
+impl Node {
+    /// Whether the node is an empty group (`{}`, or the base of `^{14}`).
+    fn is_empty(&self) -> bool {
+        matches!(self, Node::Row(items) if items.is_empty())
+    }
 }
 
 /// A parse result.
@@ -153,10 +168,30 @@ impl Parser {
                 Some('^' | '_') => Node::Row(Vec::new()),
                 _ => self.parse_atom()?,
             };
-            let atom = self.maybe_scripts(atom)?;
+            let atom = match self.maybe_scripts(atom)? {
+                // Scripts on an empty base before an atom are prescripts: `{}^{14}_{6}C`.
+                Node::SubSup(base, sub, sup) if base.is_empty() && self.atom_follows() => {
+                    let next = match self.peek() {
+                        Some('^' | '_') => Node::Row(Vec::new()),
+                        _ => self.parse_atom()?,
+                    };
+                    Node::PreScripts {
+                        sub,
+                        sup,
+                        base: Box::new(self.maybe_scripts(next)?),
+                    }
+                }
+                atom => atom,
+            };
             push_merge(&mut items, atom);
         }
         Ok(Node::Row(items))
+    }
+
+    /// Whether an atom comes next in the current sequence.
+    fn atom_follows(&mut self) -> bool {
+        self.skip_space();
+        !matches!(self.peek(), None | Some('}'))
     }
 
     /// Parses an atom: a `{...}` group, a command or one character.
@@ -177,6 +212,14 @@ impl Parser {
             }
             Some('\\') => self.parse_command()?,
             None | Some('}' | '^' | '_') => return refuse("missing argument"),
+            // A comment, a macro parameter and an alignment tab outside an environment
+            // are not text in LaTeX: refused rather than shown.
+            Some(c @ ('%' | '#' | '&')) => return refuse(format!("bare {c}")),
+            // A tie is a space in LaTeX, an unbreakable one.
+            Some('~') => {
+                self.i += 1;
+                Node::Run("\u{a0}".to_string())
+            }
             Some(c) => {
                 self.i += 1;
                 Node::Run(c.to_string())
@@ -198,11 +241,22 @@ impl Parser {
         {
             return Ok(build_lim(base, sub, sup));
         }
-        Ok(match (sub, sup) {
-            (None, None) => base,
-            (Some(sb), None) => Node::Sub(Box::new(base), sb),
-            (None, Some(sp)) => Node::Sup(Box::new(base), sp),
-            (Some(sb), Some(sp)) => Node::SubSup(Box::new(base), sb, sp),
+        // The label of a brace goes on the brace's side, as LaTeX sets it
+        // (`\overbrace{a+b}^{n}`, `\underbrace{a+b}_{n}`): a limit, not a script.
+        let brace = match &base {
+            Node::GroupChar { pos, .. } => Some(*pos),
+            _ => None,
+        };
+        Ok(match (brace, sub, sup) {
+            (Some("top"), None, Some(lim)) | (Some("bot"), Some(lim), None) => Node::Lim {
+                pos: brace.unwrap_or("top"),
+                base: Box::new(base),
+                lim,
+            },
+            (_, None, None) => base,
+            (_, Some(sb), None) => Node::Sub(Box::new(base), sb),
+            (_, None, Some(sp)) => Node::Sup(Box::new(base), sp),
+            (_, Some(sb), Some(sp)) => Node::SubSup(Box::new(base), sb, sp),
         })
     }
 
@@ -534,9 +588,17 @@ impl Parser {
                 self.read_group()?;
             }
         }
+        // The options of the starred matrices and of aligned and gathered (`[r]`, `[t]`)
+        // have no OMML form: refused rather than shown as text.
+        if env_raw.ends_with('*') || env == "aligned" || env == "gathered" {
+            self.skip_space();
+            if self.peek() == Some('[') {
+                return refuse(format!("options of {env_raw}"));
+            }
+        }
         let (body_start, body_end) = self.read_env_body(&env_raw)?;
         let after = self.i;
-        let rows = split_cells(&self.s[..body_end], body_start);
+        let rows = split_cells(&self.s[..body_end], body_start)?;
         if rows.is_empty() {
             return refuse(format!("empty {env_raw} environment"));
         }
@@ -1113,10 +1175,11 @@ fn flatten_text(node: &Node) -> PResult<String> {
 }
 
 /// Splits an environment body `s[start..]` into rows (top-level `\\`, with an optional
-/// `[spacing]`, or `\cr`) and cells (top-level `&`), as trimmed ranges. `&` and `\\`
-/// inside braces or a nested environment do not split. Rows with only empty cells
-/// (a final `\\`) are left out.
-fn split_cells(s: &[char], start: usize) -> Vec<Vec<(usize, usize)>> {
+/// `[length]` right after it, or `\cr`) and cells (top-level `&`), as trimmed ranges. `&`
+/// and `\\` inside braces or a nested environment do not split. Rows with only empty
+/// cells (a final `\\`) are left out. A `[` right after `\\` that holds no length is
+/// refused.
+fn split_cells(s: &[char], start: usize) -> PResult<Vec<Vec<(usize, usize)>>> {
     let n = s.len();
     let mut rows: Vec<Vec<(usize, usize)>> = Vec::new();
     let mut row: Vec<(usize, usize)> = Vec::new();
@@ -1135,15 +1198,17 @@ fn split_cells(s: &[char], start: usize) -> Vec<Vec<(usize, usize)>> {
                 }
                 row.push((cell_start, i));
                 rows.push(std::mem::take(&mut row));
+                // `\\[2pt]` adds space; a `[` after a blank is content (`\\ [a,b]`), as
+                // amsmath reads it.
                 let mut j = i + 2;
-                while j < n && s[j].is_whitespace() {
-                    j += 1;
-                }
                 if j < n && s[j] == '[' {
-                    while j < n && s[j] != ']' {
-                        j += 1;
+                    let Some(close) = s[j..].iter().position(|&c| c == ']') else {
+                        return refuse("missing ] after \\\\[");
+                    };
+                    if !is_length(&s[j + 1..j + close]) {
+                        return refuse("\\\\[…] without a length");
                     }
-                    j = (j + 1).min(n);
+                    j += close + 1;
                 }
                 cell_start = j;
                 i = j;
@@ -1185,10 +1250,26 @@ fn split_cells(s: &[char], start: usize) -> Vec<Vec<(usize, usize)>> {
     }
     row.push((cell_start, n));
     rows.push(row);
-    rows.into_iter()
+    Ok(rows
+        .into_iter()
         .map(|row| row.into_iter().map(|(a, b)| trim(s, a, b)).collect())
         .filter(|row: &Vec<(usize, usize)>| row.iter().any(|(a, b)| a < b))
-        .collect()
+        .collect())
+}
+
+/// Whether `s` is a TeX length: a signed decimal number and a unit (`2pt`, `-1.5ex`).
+fn is_length(s: &[char]) -> bool {
+    let text: String = s.iter().collect();
+    let text = text.trim();
+    let number_end = text
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(number_end);
+    number.trim_start_matches(['-', '+']).parse::<f64>().is_ok()
+        && matches!(
+            unit.trim(),
+            "pt" | "pc" | "in" | "bp" | "cm" | "mm" | "dd" | "cc" | "sp" | "em" | "ex" | "mu"
+        )
 }
 
 /// The range `s[start..end]` without its leading and trailing whitespace.
@@ -1382,11 +1463,23 @@ fn render(node: &Node) -> String {
             out.push_str("</m:eqArr>");
             out
         }
+        // A brace above sits on the base's baseline only with `vertJc bot`: without it,
+        // Word lowers and shrinks the base.
         Node::GroupChar { chr, pos, base } => format!(
-            "<m:groupChr><m:groupChrPr><m:chr m:val=\"{}\"/><m:pos m:val=\"{}\"/></m:groupChrPr>\
-             <m:e>{}</m:e></m:groupChr>",
+            "<m:groupChr><m:groupChrPr><m:chr m:val=\"{}\"/><m:pos m:val=\"{pos}\"/>{}\
+             </m:groupChrPr><m:e>{}</m:e></m:groupChr>",
             escape(&chr.to_string()),
-            pos,
+            if *pos == "top" {
+                "<m:vertJc m:val=\"bot\"/>"
+            } else {
+                ""
+            },
+            cell(base)
+        ),
+        Node::PreScripts { sub, sup, base } => format!(
+            "<m:sPre><m:sub>{}</m:sub><m:sup>{}</m:sup><m:e>{}</m:e></m:sPre>",
+            cell(sub),
+            cell(sup),
             cell(base)
         ),
         Node::Lim { pos, base, lim } => format!(

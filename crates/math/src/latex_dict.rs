@@ -1,7 +1,8 @@
 //! Modified for Formwork: comments in English; the tables are built once; `∬`, `∭` and
 //! `∮` are big operators; functions take their argument without added parentheses; a
 //! bar without position is an underline (the OMML default); the stacked-delimiter
-//! template is gone. See CHANGES.md.
+//! template is gone; group characters go by character and position; more function names;
+//! the function placeholder is U+0000. See CHANGES.md.
 //!
 //! OMML-to-LaTeX symbol and structure mapping tables.
 //!
@@ -39,9 +40,11 @@ pub(crate) const ALN: &str = "&";
 pub(crate) const BRK: &str = "\\\\";
 
 /// Placeholder inserted by function-name processing and later replaced with the argument.
-pub(crate) const FUNC_PLACE: &str = "{fe}";
+/// It is U+0000, which a character of the output can never be (`text_to_latex` refuses it).
+pub(crate) const FUNC_PLACE: &str = "\u{0}";
 
-/// Builds the accent / combining-character mapping table (top and bottom accents).
+/// Builds the accent / combining-character mapping table (top and bottom accents). The
+/// grouping characters are in [`group_char`].
 ///
 /// Keys are Unicode combining characters; values are LaTeX templates with `{0}` as the
 /// placeholder for the accented base character.
@@ -84,15 +87,28 @@ fn build_accents() -> HashMap<&'static str, &'static str> {
     m.insert("\u{20ed}", "\\underleftharpoondown{{0}}");
     m.insert("\u{20ee}", "\\underleftarrow{{0}}");
     m.insert("\u{20ef}", "\\underrightarrow{{0}}");
-    // --- Over grouping ---
-    m.insert("\u{23b4}", "\\overbracket{{0}}");
-    m.insert("\u{23dc}", "\\overparen{{0}}");
-    m.insert("\u{23de}", "\\overbrace{{0}}");
-    // --- Under grouping ---
-    m.insert("\u{23b5}", "\\underbracket{{0}}");
-    m.insert("\u{23dd}", "\\underparen{{0}}");
-    m.insert("\u{23df}", "\\underbrace{{0}}");
     m
+}
+
+/// The template of an `m:groupChr` by character and position, or `None` when LaTeX has
+/// no command for that character at that position.
+pub(crate) fn group_char(chr: &str, pos: &str) -> Option<&'static str> {
+    Some(match (chr, pos) {
+        ("\u{23de}", "top") => "\\overbrace{{0}}",
+        ("\u{23df}", "bot") => "\\underbrace{{0}}",
+        ("\u{23dc}", "top") => "\\overparen{{0}}",
+        ("\u{23dd}", "bot") => "\\underparen{{0}}",
+        ("\u{23b4}", "top") => "\\overbracket{{0}}",
+        ("\u{23b5}", "bot") => "\\underbracket{{0}}",
+        // Word's arrows above or below
+        ("\u{2192}", "top") => "\\overrightarrow{{0}}",
+        ("\u{2190}", "top") => "\\overleftarrow{{0}}",
+        ("\u{2194}", "top") => "\\overleftrightarrow{{0}}",
+        ("\u{2192}", "bot") => "\\underrightarrow{{0}}",
+        ("\u{2190}", "bot") => "\\underleftarrow{{0}}",
+        ("\u{2194}", "bot") => "\\underleftrightarrow{{0}}",
+        _ => return None,
+    })
 }
 
 /// Builds the big-operator mapping table.
@@ -764,22 +780,40 @@ fn build_text_symbols() -> HashMap<String, String> {
 /// Builds the trigonometric / transcendental function name mapping table.
 ///
 /// Keys are plain function names as they appear in OMML `<m:t>`; values are LaTeX
-/// command templates containing the `{fe}` placeholder for the function argument.
+/// command templates containing the [`FUNC_PLACE`] placeholder for the function argument.
 fn build_func_names() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
-    m.insert("sin", "\\sin {fe}");
-    m.insert("cos", "\\cos {fe}");
-    m.insert("tan", "\\tan {fe}");
-    m.insert("arcsin", "\\arcsin {fe}");
-    m.insert("arccos", "\\arccos {fe}");
-    m.insert("arctan", "\\arctan {fe}");
-    m.insert("arccot", "\\arccot {fe}");
-    m.insert("sinh", "\\sinh {fe}");
-    m.insert("cosh", "\\cosh {fe}");
-    m.insert("tanh", "\\tanh {fe}");
-    m.insert("coth", "\\coth {fe}");
-    m.insert("sec", "\\sec {fe}");
-    m.insert("csc", "\\csc {fe}");
+    m.insert("sin", "\\sin \u{0}");
+    m.insert("cos", "\\cos \u{0}");
+    m.insert("tan", "\\tan \u{0}");
+    m.insert("arcsin", "\\arcsin \u{0}");
+    m.insert("arccos", "\\arccos \u{0}");
+    m.insert("arctan", "\\arctan \u{0}");
+    m.insert("arccot", "\\arccot \u{0}");
+    m.insert("sinh", "\\sinh \u{0}");
+    m.insert("cosh", "\\cosh \u{0}");
+    m.insert("tanh", "\\tanh \u{0}");
+    m.insert("coth", "\\coth \u{0}");
+    m.insert("sec", "\\sec \u{0}");
+    m.insert("csc", "\\csc \u{0}");
+    m.insert("cot", "\\cot \u{0}");
+    m.insert("log", "\\log \u{0}");
+    m.insert("ln", "\\ln \u{0}");
+    m.insert("lg", "\\lg \u{0}");
+    m.insert("exp", "\\exp \u{0}");
+    m.insert("det", "\\det \u{0}");
+    m.insert("gcd", "\\gcd \u{0}");
+    m.insert("deg", "\\deg \u{0}");
+    m.insert("dim", "\\dim \u{0}");
+    m.insert("ker", "\\ker \u{0}");
+    m.insert("hom", "\\hom \u{0}");
+    m.insert("arg", "\\arg \u{0}");
+    m.insert("Pr", "\\Pr \u{0}");
+    m.insert("max", "\\max \u{0}");
+    m.insert("min", "\\min \u{0}");
+    m.insert("sup", "\\sup \u{0}");
+    m.insert("inf", "\\inf \u{0}");
+    m.insert("lim", "\\lim \u{0}");
     m
 }
 
@@ -874,8 +908,9 @@ pub(crate) const SUP_TEMPLATE: &str = "^{{0}}";
 /// Default accent value (hat).
 pub(crate) const ACCENT_DEFAULT: &str = "\\hat{{0}}";
 
-/// Default group-character value (underbrace).
-pub(crate) const GROUP_CHR_DEFAULT: &str = "\\underbrace{{0}}";
+/// Default group character and position of `m:groupChr`: `⏟` below.
+pub(crate) const GROUP_CHR_DEFAULT: &str = "\u{23df}";
+pub(crate) const GROUP_POS_DEFAULT: &str = "bot";
 
 /// Default bar position: `bot` in OMML, an underline.
 pub(crate) const BAR_POS_DEFAULT: &str = "\\underline{{0}}";
@@ -1000,7 +1035,7 @@ mod tests {
         assert!(!CHARS.contains(&'a')); // plain letters need no escape
         assert_eq!(ALN, "&");
         assert_eq!(BRK, "\\\\");
-        assert_eq!(FUNC_PLACE, "{fe}");
+        assert_eq!(FUNC_PLACE, "\u{0}");
     }
 
     #[test]

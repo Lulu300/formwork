@@ -2,10 +2,12 @@
 //! nested too deep, unclosed or with unknown entities, and more than one equation;
 //! entity and character references and CDATA are read; the LaTeX written is safe to
 //! embed (text `\`, `$`, `{`, `}` escaped, no stray attribute text, attribute values
-//! mapped, never a newline); elements that hold content but are not understood are
-//! refused rather than dropped; `m:sPre` is read; the OMML defaults are applied
-//! (integral sign, separator of `m:d`, position of `m:bar`); templates are filled in
-//! one pass. See CHANGES.md.
+//! mapped, never a newline); elements that hold content but are not understood or not
+//! expected, repeated children, unknown accents and group characters, and content
+//! outside the equation are refused rather than dropped or swapped; `m:sPre` is read; the
+//! OMML defaults are applied (integral sign, separator of `m:d`, position of `m:bar`);
+//! Word's upright function names are read; script bases are braced; templates are
+//! filled in one pass. See CHANGES.md.
 //!
 //! OMML (Office Math Markup Language) to LaTeX converter.
 //!
@@ -17,6 +19,8 @@
 //! border boxes and run styles follows [litchi](https://crates.io/crates/litchi)
 //! (Apache-2.0). Sources and licences: NOTICE and the repository's THIRD_PARTY.md.
 
+use std::collections::HashSet;
+
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 
@@ -24,9 +28,10 @@ use super::latex_dict::{
     ACCENT_DEFAULT, ACCENTS, ALN, ARRAY_SPEC_TEMPLATE, BAR_POS_DEFAULT, BAR_POSITIONS,
     BIG_OPERATORS, BRK, CHARS, DELIMITER_DEFAULT_LEFT, DELIMITER_DEFAULT_RIGHT,
     DELIMITER_DEFAULT_SEPARATOR, DELIMITER_TEMPLATE, FRACTION_DEFAULT, FRACTION_STYLES, FUNC_NAMES,
-    FUNC_PLACE, GROUP_CHR_DEFAULT, LIM_ARROW_FROM, LIM_ARROW_TO, LIM_UPPER_TEMPLATE,
-    LIMIT_FUNCTIONS, MATRIX_TEMPLATE, RADICAL_DEFAULT_TEMPLATE, RADICAL_DEG_TEMPLATE, SUB_TEMPLATE,
-    SUP_TEMPLATE, TEXT_SYMBOLS, delimiter, run_style_command,
+    FUNC_PLACE, GROUP_CHR_DEFAULT, GROUP_POS_DEFAULT, LIM_ARROW_FROM, LIM_ARROW_TO,
+    LIM_UPPER_TEMPLATE, LIMIT_FUNCTIONS, MATRIX_TEMPLATE, RADICAL_DEFAULT_TEMPLATE,
+    RADICAL_DEG_TEMPLATE, SUB_TEMPLATE, SUP_TEMPLATE, TEXT_SYMBOLS, delimiter, group_char,
+    run_style_command,
 };
 use crate::{Refused, is_xml_char};
 
@@ -42,27 +47,46 @@ type Xml<'a> = Reader<&'a [u8]>;
 
 /// Converts an OMML XML string to a LaTeX string.
 ///
-/// The input is one `<m:oMath>` element, bare or inside a wrapper (`m:oMathPara`, a
-/// root with namespace declarations), or a fragment of OMML elements.
+/// The input is one `<m:oMath>` element, bare or inside wrappers (`m:oMathPara`, a root
+/// with namespace declarations), or a fragment of OMML elements. Content outside the
+/// `m:oMath` (text, or an element after it) is refused, not ignored.
 pub(crate) fn convert(omml: &str) -> Result<String, Refused> {
-    check(omml)?;
+    if check(omml)? == 0 {
+        return math_content(&mut Reader::from_str(omml));
+    }
     let mut reader = Reader::from_str(omml);
+    let mut latex = None;
     loop {
         match reader.read_event().map_err(xml_error)? {
-            Event::Start(e) if local_name(&e) == "oMath" => return math_content(&mut reader),
-            Event::Empty(e) if local_name(&e) == "oMath" => return Ok(String::new()),
-            Event::Eof => break,
+            Event::Start(e) if local_name(&e) == "oMath" => {
+                latex = Some(math_content(&mut reader)?)
+            }
+            Event::Empty(e) if local_name(&e) == "oMath" => latex = Some(String::new()),
+            // Properties of a wrapper (`m:oMathParaPr`) hold no content.
+            Event::Start(e) if local_name(&e).ends_with("Pr") => {
+                skip(&mut reader)?;
+            }
+            // A wrapper opens before the equation; an element after it is content.
+            Event::Start(_) if latex.is_some() => {
+                return Err(Refused::new("content after the m:oMath"));
+            }
+            Event::Text(t) if !t.decode().map_err(xml_error)?.trim().is_empty() => {
+                return Err(Refused::new("text outside the m:oMath"));
+            }
+            Event::GeneralRef(_) | Event::CData(_) => {
+                return Err(Refused::new("text outside the m:oMath"));
+            }
+            Event::Eof => return Ok(latex.unwrap_or_default()),
             _ => {}
         }
     }
-    // No <m:oMath>: read the whole input as a fragment.
-    math_content(&mut Reader::from_str(omml))
 }
 
 /// Refuses, in one pass without recursion, what the converter must not see: elements
 /// nested deeper than [`MAX_DEPTH`] (the descent would overflow the stack), an element
-/// left open, an unknown entity, a malformed attribute and more than one `m:oMath`.
-fn check(omml: &str) -> Result<(), Refused> {
+/// left open, an unknown entity, a malformed or repeated attribute and more than one
+/// `m:oMath`. Returns the number of `m:oMath` elements, 0 or 1.
+fn check(omml: &str) -> Result<usize, Refused> {
     let mut reader = Reader::from_str(omml);
     let mut depth = 0_usize;
     let mut equations = 0_usize;
@@ -96,19 +120,22 @@ fn check(omml: &str) -> Result<(), Refused> {
     if equations > 1 {
         return Err(Refused::new("more than one m:oMath"));
     }
-    Ok(())
+    Ok(equations)
 }
 
-/// Refuses an element whose attributes cannot be read.
+/// Refuses an element whose attributes cannot be read, or name one twice.
 ///
-/// Here and below, attributes are read without quick-xml's duplicate check: a duplicate
-/// does no harm, and the check takes quadratic time on a tag with many attributes
-/// (RUSTSEC-2026-0194).
+/// Here and below, attributes are read without quick-xml's duplicate check, which takes
+/// quadratic time on a tag with many attributes (RUSTSEC-2026-0194); this pass checks
+/// duplicates in linear time instead.
 fn check_attributes(e: &BytesStart) -> Result<(), Refused> {
+    let mut keys = HashSet::new();
     for attr in e.attributes().with_checks(false) {
-        attr.map_err(|err| Refused::new(format!("OMML attribute error: {err}")))?
-            .unescape_value()
-            .map_err(xml_error)?;
+        let attr = attr.map_err(|err| Refused::new(format!("OMML attribute error: {err}")))?;
+        attr.unescape_value().map_err(xml_error)?;
+        if !keys.insert(attr.key.as_ref().to_vec()) {
+            return Err(Refused::new("repeated OMML attribute"));
+        }
     }
     Ok(())
 }
@@ -153,9 +180,8 @@ fn math_content(reader: &mut Xml) -> Result<String, Refused> {
 fn element(reader: &mut Xml, name: &str) -> Result<String, Refused> {
     match name {
         // Containers, and the revision marks Word puts around inserted runs.
-        "oMath" | "e" | "num" | "den" | "deg" | "sSub" | "sSup" | "sSubSup" | "mr" | "ins" => {
-            math_content(reader)
-        }
+        "oMath" | "e" | "num" | "den" | "deg" | "mr" | "ins" => math_content(reader),
+        "sSub" | "sSup" | "sSubSup" => scripts(reader),
         "sub" => Ok(fill(SUB_TEMPLATE, &[("{0}", &math_content(reader)?)])),
         "sup" => Ok(fill(SUP_TEMPLATE, &[("{0}", &math_content(reader)?)])),
         "r" => run(reader),
@@ -237,11 +263,34 @@ impl Child<'_> {
     /// Reads a child the structure does not expect: skipped when it is empty or a property
     /// element, refused when it holds content.
     fn other(&self, reader: &mut Xml) -> Result<(), Refused> {
-        if self.empty {
-            return Ok(());
+        if self.empty || element(reader, &self.name)?.is_empty() {
+            Ok(())
+        } else {
+            Err(Refused::new(format!(
+                "unexpected OMML element {}",
+                self.name
+            )))
         }
-        element(reader, &self.name).map(drop)
     }
+}
+
+/// Calls `f` on each child element of a math structure, as [`each_child`] does, and
+/// refuses a child that comes twice (two `m:num`) unless its name is in `repeats`.
+fn each_part<'a>(
+    reader: &mut Xml<'a>,
+    repeats: &[&str],
+    mut f: impl FnMut(&mut Xml<'a>, Child<'a>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    let mut seen = HashSet::new();
+    each_child(reader, |reader, child| {
+        if !repeats.contains(&child.name.as_str()) && !seen.insert(child.name.clone()) {
+            return Err(Refused::new(format!(
+                "repeated OMML element {}",
+                child.name
+            )));
+        }
+        f(reader, child)
+    })
 }
 
 /// Calls `f` on each child element of the element just opened, up to its end tag. `f`
@@ -328,7 +377,7 @@ fn fraction(reader: &mut Xml) -> Result<String, Refused> {
     let mut num = String::new();
     let mut den = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "num" => num = child.content(reader)?,
             "den" => den = child.content(reader)?,
@@ -349,7 +398,7 @@ fn fraction(reader: &mut Xml) -> Result<String, Refused> {
 fn radical(reader: &mut Xml) -> Result<String, Refused> {
     let mut text = String::new();
     let mut deg = String::new();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => text = child.content(reader)?,
             "deg" => deg = child.content(reader)?,
@@ -369,7 +418,7 @@ fn radical(reader: &mut Xml) -> Result<String, Refused> {
 fn delimited(reader: &mut Xml) -> Result<String, Refused> {
     let mut texts = Vec::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &["e"], |reader, child| {
         match child.name.as_str() {
             "e" => texts.push(child.content(reader)?),
             "dPr" => child.props(reader, &mut pr)?,
@@ -396,7 +445,7 @@ fn delimiter_latex(chr: &str) -> Result<&'static str, Refused> {
 fn accent(reader: &mut Xml) -> Result<String, Refused> {
     let mut inner = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => inner = child.content(reader)?,
             "accPr" => child.props(reader, &mut pr)?,
@@ -404,11 +453,14 @@ fn accent(reader: &mut Xml) -> Result<String, Refused> {
         }
         Ok(())
     })?;
-    let template = pr
-        .chr
-        .as_deref()
-        .and_then(|c| ACCENTS.get(c))
-        .map_or(ACCENT_DEFAULT, |s| *s);
+    // The default accent only when `m:chr` is absent: an unknown one is refused.
+    let template = match pr.chr.as_deref() {
+        None => ACCENT_DEFAULT,
+        Some(c) => ACCENTS
+            .get(c)
+            .copied()
+            .ok_or_else(|| Refused::new(format!("unsupported accent {c:?}")))?,
+    };
     Ok(fill(template, &[("{0}", &inner)]))
 }
 
@@ -416,7 +468,7 @@ fn accent(reader: &mut Xml) -> Result<String, Refused> {
 fn bar(reader: &mut Xml) -> Result<String, Refused> {
     let mut inner = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => inner = child.content(reader)?,
             "barPr" => child.props(reader, &mut pr)?,
@@ -445,7 +497,7 @@ fn nary(reader: &mut Xml) -> Result<String, Refused> {
     let mut sup = String::new();
     let mut base = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "naryPr" => child.props(reader, &mut pr)?,
             "sub" => sub = child.content(reader)?,
@@ -499,7 +551,7 @@ fn nary(reader: &mut Xml) -> Result<String, Refused> {
 fn func(reader: &mut Xml) -> Result<String, Refused> {
     let mut func_name = String::new();
     let mut arg = String::new();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "fName" if !child.empty => func_name = func_name_of(reader)?,
             "e" => arg = child.content(reader)?,
@@ -523,7 +575,7 @@ fn func_name_of(reader: &mut Xml) -> Result<String, Refused> {
         }
         if child.name == "r" {
             let text = run(reader)?;
-            match FUNC_NAMES.get(text.as_str()) {
+            match FUNC_NAMES.get(plain_name(&text)) {
                 Some(template) => parts.push((*template).to_owned()),
                 None => parts.push(text),
             }
@@ -540,11 +592,38 @@ fn func_name_of(reader: &mut Xml) -> Result<String, Refused> {
     }
 }
 
-/// `<m:groupChr>` -- group character (underbrace, overbrace, etc.).
+/// `<m:sSub>`, `<m:sSup>`, `<m:sSubSup>` -- a base with scripts. A base that already ends
+/// with a script is braced (`{x^{2}}^{3}`): LaTeX refuses a double script.
+fn scripts(reader: &mut Xml) -> Result<String, Refused> {
+    let mut base = String::new();
+    let mut sub = None;
+    let mut sup = None;
+    each_part(reader, &[], |reader, child| {
+        match child.name.as_str() {
+            "e" => base = child.content(reader)?,
+            "sub" => sub = Some(child.content(reader)?),
+            "sup" => sup = Some(child.content(reader)?),
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let mut out = script_base(base);
+    if let Some(sub) = sub {
+        out.push_str(&fill(SUB_TEMPLATE, &[("{0}", &sub)]));
+    }
+    if let Some(sup) = sup {
+        out.push_str(&fill(SUP_TEMPLATE, &[("{0}", &sup)]));
+    }
+    Ok(out)
+}
+
+/// `<m:groupChr>` -- group character (underbrace, overbrace, etc.), by character and
+/// position (`m:pos`). The defaults (`⏟`, `bot`) apply only when absent; a character
+/// LaTeX has no command for at that position is refused.
 fn group_chr(reader: &mut Xml) -> Result<String, Refused> {
     let mut inner = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => inner = child.content(reader)?,
             "groupChrPr" => child.props(reader, &mut pr)?,
@@ -552,11 +631,10 @@ fn group_chr(reader: &mut Xml) -> Result<String, Refused> {
         }
         Ok(())
     })?;
-    let template = pr
-        .chr
-        .as_deref()
-        .and_then(|c| ACCENTS.get(c))
-        .map_or(GROUP_CHR_DEFAULT, |s| *s);
+    let chr = pr.chr.as_deref().unwrap_or(GROUP_CHR_DEFAULT);
+    let pos = pr.pos.as_deref().unwrap_or(GROUP_POS_DEFAULT);
+    let template = group_char(chr, pos)
+        .ok_or_else(|| Refused::new(format!("unsupported group character {chr:?} at {pos}")))?;
     Ok(fill(template, &[("{0}", &inner)]))
 }
 
@@ -564,7 +642,7 @@ fn group_chr(reader: &mut Xml) -> Result<String, Refused> {
 fn base_and_limit(reader: &mut Xml) -> Result<(String, String), Refused> {
     let mut base = String::new();
     let mut limit = String::new();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => base = child.content(reader)?,
             "lim" if !child.empty => limit = lim(reader)?,
@@ -578,9 +656,9 @@ fn base_and_limit(reader: &mut Xml) -> Result<(String, String), Refused> {
 /// `<m:limLow>` -- lower-limit object.
 fn lim_low(reader: &mut Xml) -> Result<String, Refused> {
     let (base, limit) = base_and_limit(reader)?;
-    Ok(match LIMIT_FUNCTIONS.get(base.as_str()) {
+    Ok(match LIMIT_FUNCTIONS.get(plain_name(&base)) {
         Some(template) => fill(template, &[("{lim}", &limit)]),
-        None => format!("{base}_{{{limit}}}"),
+        None => format!("{}_{{{limit}}}", script_base(base)),
     })
 }
 
@@ -612,7 +690,7 @@ type MatrixCell = (String, Option<char>);
 /// column is centred, the result stays `\begin{matrix}`.
 fn matrix(reader: &mut Xml) -> Result<String, Refused> {
     let mut rows: Vec<Vec<MatrixCell>> = Vec::new();
-    each_child(reader, |reader, child| {
+    each_part(reader, &["mr", "mcs"], |reader, child| {
         match child.name.as_str() {
             "mr" | "mcs" if !child.empty => rows.push(matrix_row(reader)?),
             "mPr" => child.props(reader, &mut PrProps::default())?,
@@ -667,7 +745,7 @@ fn matrix(reader: &mut Xml) -> Result<String, Refused> {
 /// are laid out in document order as one row (content kept, layout approximated).
 fn matrix_row(reader: &mut Xml) -> Result<Vec<MatrixCell>, Refused> {
     let mut cells = Vec::new();
-    each_child(reader, |reader, child| {
+    each_part(reader, &["e", "mc"], |reader, child| {
         match child.name.as_str() {
             "e" => cells.push((child.content(reader)?, None)),
             "mc" if !child.empty => cells.push(matrix_cell(reader)?),
@@ -682,7 +760,7 @@ fn matrix_row(reader: &mut Xml) -> Result<Vec<MatrixCell>, Refused> {
 fn matrix_cell(reader: &mut Xml) -> Result<MatrixCell, Refused> {
     let mut content = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => content = child.content(reader)?,
             "mcPr" => child.props(reader, &mut pr)?,
@@ -699,7 +777,7 @@ fn matrix_cell(reader: &mut Xml) -> Result<MatrixCell, Refused> {
 fn eq_arr(reader: &mut Xml) -> Result<String, Refused> {
     let mut rows = Vec::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &["e"], |reader, child| {
         match child.name.as_str() {
             "e" => rows.push(child.content(reader)?),
             "eqArrPr" => child.props(reader, &mut pr)?,
@@ -724,7 +802,7 @@ fn pre_scripts(reader: &mut Xml) -> Result<String, Refused> {
     let mut base = String::new();
     let mut upper_script = String::new();
     let mut lower_script = String::new();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => base = child.content(reader)?,
             "sup" => upper_script = child.content(reader)?,
@@ -754,7 +832,7 @@ fn pre_scripts(reader: &mut Xml) -> Result<String, Refused> {
 fn boxed_expression(reader: &mut Xml) -> Result<String, Refused> {
     let mut inner = String::new();
     let mut pr = PrProps::default();
-    each_child(reader, |reader, child| {
+    each_part(reader, &[], |reader, child| {
         match child.name.as_str() {
             "e" => inner = child.content(reader)?,
             "boxPr" => child.props(reader, &mut pr)?,
@@ -852,6 +930,55 @@ fn apply_pr_attrs(e: &BytesStart, pr: &mut PrProps) {
 // ---------------------------------------------------------------------------
 // Free helpers
 // ---------------------------------------------------------------------------
+
+/// A script base, braced when it already ends with a script (`x^{2}` → `{x^{2}}`).
+fn script_base(base: String) -> String {
+    if ends_with_script(&base) {
+        format!("{{{base}}}")
+    } else {
+        base
+    }
+}
+
+/// Whether LaTeX ends with a script group: `^{…}` or `_{…}`.
+fn ends_with_script(latex: &str) -> bool {
+    let chars: Vec<char> = latex.chars().collect();
+    // A brace or caret after a backslash is text (`\}`), not syntax.
+    let escaped = |i: usize| i > 0 && chars[i - 1] == '\\';
+    let Some(mut i) = chars.len().checked_sub(1) else {
+        return false;
+    };
+    if chars[i] != '}' || escaped(i) {
+        return false;
+    }
+    let mut depth = 0;
+    loop {
+        match chars[i] {
+            '}' if !escaped(i) => depth += 1,
+            '{' if !escaped(i) => {
+                depth -= 1;
+                if depth == 0 {
+                    return i > 0 && matches!(chars[i - 1], '^' | '_') && !escaped(i - 1);
+                }
+            }
+            _ => {}
+        }
+        if i == 0 {
+            return false;
+        }
+        i -= 1;
+    }
+}
+
+/// A name without the `\mathrm{…}` that an upright run (`m:sty p`, as Word writes function
+/// names) puts around it, for the function and limit tables.
+fn plain_name(latex: &str) -> &str {
+    latex
+        .strip_prefix("\\mathrm{")
+        .and_then(|name| name.strip_suffix('}'))
+        .filter(|name| name.chars().all(|c| c.is_ascii_alphabetic() || c == ' '))
+        .unwrap_or(latex)
+}
 
 /// The local name of an element, without its prefix (`m:`, `w:`…).
 fn local_name(e: &BytesStart) -> String {

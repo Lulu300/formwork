@@ -1,5 +1,7 @@
-//! One test per defect of the WP-49r review of easydoc-math 0.1.2 (F1–F7, F10, F11):
-//! each fails on the original crate and passes on Formwork's copy.
+//! Tests for the defects of the WP-49r review of easydoc-math 0.1.2 (F1–F7, F10, F11).
+//! Each fails on the original crate and passes on Formwork's copy, except
+//! `f1_deep_latex_is_refused_without_overflow`, a guard: upstream already limited the LaTeX
+//! depth, and F1 is about OMML. F12 (tables built once) has no test; it shows in the code.
 
 use std::time::{Duration, Instant};
 

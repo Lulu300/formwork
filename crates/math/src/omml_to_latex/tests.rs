@@ -550,3 +550,108 @@ fn more_than_one_equation_is_refused() {
 fn unclosed_element_is_refused() {
     assert!(convert("<m:oMath><m:r><m:t>x</m:t></m:r>").is_err());
 }
+
+// ===== Round 2 of the verification =====
+
+#[test]
+fn unknown_accent_is_refused() {
+    let acc = |pr: &str| {
+        omath(&format!(
+            "<m:acc>{pr}<m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>"
+        ))
+    };
+    assert_eq!(convert(&acc("")).unwrap(), r"\hat{x}");
+    assert!(convert(&acc("<m:accPr><m:chr m:val=\"\u{0311}\"/></m:accPr>")).is_err());
+    assert!(convert(&acc("<m:accPr><m:chr m:val=\"\u{2192}\"/></m:accPr>")).is_err());
+}
+
+#[test]
+fn group_characters_follow_their_position() {
+    let group = |pr: &str| {
+        omath(&format!(
+            "<m:groupChr>{pr}<m:e><m:r><m:t>x</m:t></m:r></m:e></m:groupChr>"
+        ))
+    };
+    assert_eq!(convert(&group("")).unwrap(), r"\underbrace{x}");
+    let arrow = "<m:groupChrPr><m:chr m:val=\"→\"/><m:pos m:val=\"top\"/></m:groupChrPr>";
+    assert_eq!(convert(&group(arrow)).unwrap(), r"\overrightarrow{x}");
+    let top = "<m:groupChrPr><m:chr m:val=\"⏞\"/><m:pos m:val=\"top\"/></m:groupChrPr>";
+    assert_eq!(convert(&group(top)).unwrap(), r"\overbrace{x}");
+    // An under brace drawn above has no LaTeX command
+    let wrong = "<m:groupChrPr><m:pos m:val=\"top\"/></m:groupChrPr>";
+    assert!(convert(&group(wrong)).is_err());
+    assert!(convert(&group("<m:groupChrPr m:chr=\"#\"/>")).is_err());
+}
+
+#[test]
+fn unexpected_or_repeated_children_are_refused() {
+    let num = "<m:num><m:r><m:t>a</m:t></m:r></m:num>";
+    let den = "<m:den><m:r><m:t>b</m:t></m:r></m:den>";
+    let extra = "<m:e><m:r><m:t>c</m:t></m:r></m:e>";
+    assert!(convert(&omath(&format!("<m:f>{num}{den}{extra}</m:f>"))).is_err());
+    assert!(convert(&omath(&format!("<m:f>{num}{num}{den}</m:f>"))).is_err());
+    let rad = "<m:rad><m:deg/><m:e><m:r><m:t>a</m:t></m:r></m:e><m:r><m:t>c</m:t></m:r></m:rad>";
+    assert!(convert(&omath(rad)).is_err());
+    // An empty or property child is fine
+    assert_eq!(
+        convert(&omath(&format!("<m:f><m:ctrlPr/>{num}{den}<m:e/></m:f>"))).unwrap(),
+        r"\frac{a}{b}"
+    );
+}
+
+#[test]
+fn word_function_names_are_commands() {
+    // Word writes function names upright (`m:sty p`)
+    let p = "<m:rPr><m:sty m:val=\"p\"/></m:rPr>";
+    let func = |name: &str| {
+        omath(&format!(
+            "<m:func><m:fName><m:r>{p}<m:t>{name}</m:t></m:r></m:fName>\
+             <m:e><m:r><m:t>x</m:t></m:r></m:e></m:func>"
+        ))
+    };
+    assert_eq!(convert(&func("sin")).unwrap(), r"\sin x");
+    assert_eq!(convert(&func("log")).unwrap(), r"\log x");
+    // A name that is no command, even one spelling the old placeholder, stays whole
+    assert_eq!(convert(&func("fe")).unwrap(), r"\mathrm{fe}x");
+    let lim = omath(&format!(
+        "<m:limLow><m:e><m:r>{p}<m:t>lim</m:t></m:r></m:e>\
+         <m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limLow>"
+    ));
+    assert_eq!(convert(&lim).unwrap(), r"\lim_{n}");
+}
+
+#[test]
+fn script_bases_ending_with_a_script_are_braced() {
+    let x2 =
+        "<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>";
+    let nested = format!("<m:sSup><m:e>{x2}</m:e><m:sup><m:r><m:t>3</m:t></m:r></m:sup></m:sSup>");
+    assert_eq!(convert(&omath(&nested)).unwrap(), "{x^{2}}^{3}");
+    let a1 =
+        "<m:sSub><m:e><m:r><m:t>a</m:t></m:r></m:e><m:sub><m:r><m:t>1</m:t></m:r></m:sub></m:sSub>";
+    let low = format!("<m:limLow><m:e>{a1}</m:e><m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limLow>");
+    assert_eq!(convert(&omath(&low)).unwrap(), "{a_{1}}_{n}");
+    // An escaped brace is text, not a script
+    let text = "<m:sSup><m:e><m:r><m:t>a_}</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>";
+    assert_eq!(convert(&omath(text)).unwrap(), r"a\_\}^{2}");
+}
+
+#[test]
+fn content_outside_the_equation_is_refused() {
+    let x = omath("<m:r><m:t>x</m:t></m:r>");
+    assert!(convert(&format!("<root>A{x}B</root>")).is_err());
+    assert!(convert(&format!("{x}<m:r><m:t>y</m:t></m:r>")).is_err());
+    // Wrappers, their properties and indentation are fine
+    let para = format!(
+        "<m:oMathPara xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">\n  \
+         <m:oMathParaPr><m:jc m:val=\"center\"/></m:oMathParaPr>\n  {x}\n</m:oMathPara>"
+    );
+    assert_eq!(convert(&para).unwrap(), "x");
+}
+
+#[test]
+fn repeated_attribute_is_refused() {
+    let xml = omath(
+        "<m:d><m:dPr><m:begChr m:val=\"[\" m:val=\"(\"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>",
+    );
+    assert!(convert(&xml).is_err());
+}

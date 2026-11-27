@@ -39,14 +39,22 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   cell; `\operatorname*` drops its star; a run with a leading or trailing space gets
   `xml:space="preserve"` (`\pmod`).
 - F11: the depth limit (64 nested atoms) is the one the error states.
+- More refusals rather than added or lost text: a bare `%`, `#` or `&` outside an
+  environment cell; an option after `\begin{…*}`, `aligned` or `gathered` (`[r]`,
+  `[t]`); a `[` right after `\\` that holds no length, or has no `]` (a `[` after a blank
+  is content, as amsmath reads it). A `~` is a no-break space.
+- Layout: scripts on an empty base before an atom are prescripts (`m:sPre`); the label
+  of `\overbrace` or `\underbrace` is a limit above or below (`m:limUpp`, `m:limLow`); a
+  brace above has `m:vertJc bot`, without which Word lowers its base.
 
 ## OMML → LaTeX (`src/omml_to_latex.rs`, `src/latex_dict.rs`)
 
 - F1: a first pass without recursion refuses elements nested deeper than 256, an
-  element left open and more than one `m:oMath`; the recursive descent never overflows
-  the stack. `omml_to_latex` refuses input over `MAX_OMML_BYTES` (1 MiB). Attributes are
-  read without quick-xml's duplicate check, which is quadratic (RUSTSEC-2026-0194): a tag
-  with 60,000 attributes took 23 s, now under 0.1 s.
+  element left open, more than one `m:oMath` and an attribute named twice; the
+  recursive descent never overflows the stack. `omml_to_latex` refuses input over
+  `MAX_OMML_BYTES` (1 MiB). quick-xml's own duplicate-attribute check is quadratic
+  (RUSTSEC-2026-0194: a tag with 60,000 attributes took 23 s), so it is off and the first
+  pass checks duplicates in linear time.
 - F2: entity and character references and CDATA sections are read, in text and in
   attributes; an unknown entity is refused.
 - F7: the LaTeX is safe between `$` signs: a text backslash becomes `\backslash`, text
@@ -55,14 +63,22 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   `m:val`, and line breaks and tabs become spaces.
 - F12: the symbol tables are built once (`LazyLock`), not on every call.
 - Content no longer lost or added:
-  - an element that holds content but is not understood is refused, not dropped;
+  - an element that holds content but is not understood, or that comes where its
+    structure does not expect it, is refused, not dropped; so is a repeated child (two
+    `m:num`), and text or an element outside the `m:oMath`;
+  - an unknown accent or group character is refused instead of becoming `\hat` or
+    `\underbrace`; a group character follows its position (`→` above is
+    `\overrightarrow`);
   - `m:sPre` is read (upstream matched `spre`);
   - `w:ins` revisions are read, `w:del` ones skipped;
   - an `m:nary` without `m:chr` is an integral and an `m:bar` without `m:pos` is an
     underline, the OMML defaults that Word leaves out;
   - several `m:e` in an `m:d` sit side by side with their separator (`m:sepChr`, `|` by
     default), not stacked in a matrix without it;
-  - `\sin` and the other function templates add no parentheses;
+  - `\sin` and the other function templates add no parentheses; Word's upright function
+    and limit names (`m:sty p`) are read as `\sin`, `\log`, `\lim_{…}`; the function
+    placeholder is U+0000, which no output can hold, instead of `{fe}`;
+  - a script base that already ends with a script is braced (`{x^{2}}^{3}`);
   - templates are filled in one pass, so that a value holding `{den}` or `{text}` is not
     filled again;
   - `\genfrac` for a fraction without bar has its arguments right (`{}{0pt}{}`), and an
@@ -71,7 +87,8 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
 
 ## Tests
 
-- `tests/findings.rs`: one test per finding; each fails on the original crate.
+- `tests/findings.rs`: tests for F1–F7, F10 and F11; each fails on the original crate
+  except the LaTeX depth guard, which upstream already passed. F12 has no test.
 - `tests/corpus.rs`: 64 synthetic formulas against golden OMML (`tests/corpus/`),
   well-formed and readable back, and valid against ECMA-376 `wml.xsd` when the schemas
   of `scripts/schema-check.sh` are in `target/ecma-376`.

@@ -77,7 +77,7 @@ e^{i\pi} + 1 = 0
 → <m:oMath><m:sSup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">sin</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>θ+</m:t></m:r><m:sSup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">cos</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>θ=1, </m:t></m:r><m:sSub><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">log</m:t></m:r></m:e><m:sub><m:r><m:t>2</m:t></m:r></m:sub></m:sSub><m:r><m:t>x, </m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">ln</m:t></m:r><m:r><m:t>x</m:t></m:r></m:oMath>
 
 \overline{AB} + \underbrace{a + \cdots + a}_{n}
-→ <m:oMath><m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e><m:r><m:t>AB</m:t></m:r></m:e></m:bar><m:r><m:t>+</m:t></m:r><m:sSub><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏟"/><m:pos m:val="bot"/></m:groupChrPr><m:e><m:r><m:t>a+⋯+a</m:t></m:r></m:e></m:groupChr></m:e><m:sub><m:r><m:t>n</m:t></m:r></m:sub></m:sSub></m:oMath>
+→ <m:oMath><m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e><m:r><m:t>AB</m:t></m:r></m:e></m:bar><m:r><m:t>+</m:t></m:r><m:limLow><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏟"/><m:pos m:val="bot"/></m:groupChrPr><m:e><m:r><m:t>a+⋯+a</m:t></m:r></m:e></m:groupChr></m:e><m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limLow></m:oMath>
 
 \operatorname{argmax}_x f(x)
 → <m:oMath><m:sSub><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">argmax</m:t></m:r></m:e><m:sub><m:r><m:t>x</m:t></m:r></m:sub></m:sSub><m:r><m:t>f(x)</m:t></m:r></m:oMath>
@@ -101,10 +101,10 @@ P(A \mid B) = \frac{P(B \mid A) \, P(A)}{P(B)}
 → <m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if </m:t></m:r><m:r><m:t>x&gt;0</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> and </m:t></m:r><m:r><m:t>y&lt;1</m:t></m:r></m:oMath>
 
 {}^{14}_{6}\mathrm{C}
-→ <m:oMath><m:sSubSup><m:e><m:r><m:t></m:t></m:r></m:e><m:sub><m:r><m:t>6</m:t></m:r></m:sub><m:sup><m:r><m:t>14</m:t></m:r></m:sup></m:sSubSup><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">C</m:t></m:r></m:oMath>
+→ <m:oMath><m:sPre><m:sub><m:r><m:t>6</m:t></m:r></m:sub><m:sup><m:r><m:t>14</m:t></m:r></m:sup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">C</m:t></m:r></m:e></m:sPre></m:oMath>
 
 \overbrace{a + b}^{n}
-→ <m:oMath><m:sSup><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/></m:groupChrPr><m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr></m:e><m:sup><m:r><m:t>n</m:t></m:r></m:sup></m:sSup></m:oMath>
+→ <m:oMath><m:limUpp><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/><m:vertJc m:val="bot"/></m:groupChrPr><m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr></m:e><m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limUpp></m:oMath>
 
 \overset{\text{def}}{=}
 → <m:oMath><m:limUpp><m:e><m:r><m:t>=</m:t></m:r></m:e><m:lim><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">def</m:t></m:r></m:lim></m:limUpp></m:oMath>
