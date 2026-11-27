@@ -1049,6 +1049,10 @@ fn round_trip_of(fixture: &Fixture, source: &str, package: &ProfilePackage) -> R
     if !written.is_empty() {
         return Err(format!("images to write again: {written:?}"));
     }
+    // No equation placeholder (U+0000) is ever left in the Markdown (MTH-02).
+    if back.value.markdown.contains('\u{0}') {
+        return Err("an equation placeholder is left in the Markdown".into());
+    }
     let before = body(source)?;
     let after = body(&back.value.markdown)?;
     if before == after {

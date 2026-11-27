@@ -68,6 +68,10 @@ pub fn read_body(
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, Scope::Body);
     reader.settle_equations(&mut blocks);
+    debug_assert!(
+        !math::holds_placeholder(&mut blocks),
+        "an equation placeholder is left in the body"
+    );
     if profile.options.page_break_after_toc != Some(false) {
         let template_toc = follows_template_toc(package, profile, body_xml)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
@@ -226,6 +230,8 @@ struct Reader<'a> {
     /// The equations found outside the TOC, in document order, settled once the body is
     /// read (MTH-02).
     found: Vec<math::Found>,
+    /// The HTML tables read, written once their equations are settled (MTH-02).
+    html_tables: Vec<crate::html_table::HtmlTable>,
     /// The code marks of refused formulas open at this point of a paragraph: bookmark id,
     /// bookmark name, where their atoms start, and in which list (MTH-02).
     math_marks: Vec<(String, String, usize, usize)>,
@@ -294,6 +300,7 @@ impl<'a> Reader<'a> {
             equations: 0,
             first_equation: None,
             found: Vec::new(),
+            html_tables: Vec::new(),
             math_marks: Vec::new(),
         })
     }

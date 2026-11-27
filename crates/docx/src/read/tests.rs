@@ -2159,3 +2159,77 @@ fn mth_02_wrappers_and_symbols_are_not_lost() {
         p("<m:oMath><m:r><m:t>x+1</m:t><w:sym w:font=\"Symbol\" w:char=\"03A9\"/></m:r></m:oMath>");
     assert_eq!(md_with(&symbol, &metadata), "$x+1\\Omega$\n");
 }
+
+/// An equation in a table with merged cells, which reads as an HTML table: its cells
+/// are written once the equations are settled, so it holds the LaTeX, with or without
+/// a stored formula, and never a placeholder (MTH-02, TBL-09).
+#[test]
+fn mth_02_equations_in_a_merged_table_are_settled() {
+    let merged = |inner: &str| {
+        format!(
+            r#"<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>{}</w:tc></w:tr><w:tr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr></w:tbl>"#,
+            p(&r("Head")),
+            p(&format!("{}{inner}", r("cell "))),
+            p(&r("other"))
+        )
+    };
+    let body = merged(&written("a + b"));
+    for metadata in [EmbeddedMetadata::default(), stored(&[("a + b", false)])] {
+        let (mut out, _) = read_with(&body, Some(&metadata));
+        assert!(!super::math::holds_placeholder(&mut out.value));
+        let Block::Html(html) = &out.value[0] else {
+            panic!("{:?}", out.value);
+        };
+        let latex = if metadata.equations.is_empty() {
+            "a+b"
+        } else {
+            "a + b"
+        };
+        assert!(html.contains(&format!("cell ${latex}$")), "{html}");
+    }
+}
+
+/// A code line holds text only: an equation in it, inline or display, keeps its Word
+/// text, with MTH-03, and no stored formula is used (MTH-03).
+#[test]
+fn mth_03_equations_in_code_lines_keep_their_text() {
+    let body = [
+        ps("CodeBlock", &format!("{}{}", r("let y = "), math("a+b"))),
+        ps(
+            "CodeBlock",
+            &format!("{}{}", r("code line"), display(&["c=d"])),
+        ),
+        p(&written("x")),
+    ]
+    .concat();
+    let metadata = stored(&[("a+b", false), ("x", false)]);
+    assert_eq!(
+        md_with(&body, &metadata),
+        "```\nlet y = a+b\ncode linec=d\n```\n\n$x$\n"
+    );
+    assert_eq!(
+        messages(&body, Some(&metadata), "MTH-03"),
+        ["Word equations that cannot be read as LaTeX are kept as text: 2, the first one `a+b`"]
+    );
+}
+
+/// When two equations differ only in bold, a swap in Word does not give each the
+/// other's LaTeX: a pair with the right styles beats two crossed ones.
+#[test]
+fn mth_02_a_bold_swap_keeps_each_equation_s_bold() {
+    let metadata = stored(&[(r"\mathbf{F} = m a", false), ("F = m a", false)]);
+    let body = [p(&written("F = m a")), p(&written(r"\mathbf{F} = m a"))].concat();
+    let back = md_with(&body, &metadata);
+    let lines: Vec<&str> = back.split("\n\n").collect();
+    assert!(!lines[0].contains("mathbf"), "{back}");
+    assert!(lines[1].contains("mathbf"), "{back}");
+}
+
+/// Among copies of one equation, the one at the stored formula's relative position
+/// keeps its stored LaTeX.
+#[test]
+fn mth_02_the_copy_in_place_keeps_the_stored_latex() {
+    let metadata = stored(&[("x", false), ("p + 1", false)]);
+    let body = [p(&written("x")), p(&written("p + 1")), p(&written("p + 1"))].concat();
+    assert_eq!(md_with(&body, &metadata), "$x$\n\n$p+1$\n\n$p + 1$\n");
+}
