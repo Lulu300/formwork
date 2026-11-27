@@ -426,7 +426,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             summary_text,
         ),
         Command::Check { file } => {
-            let warnings = formwork_ops::check_file(&file)?;
+            let warnings = formwork_ops::check_file(&store, &file)?;
             report(
                 json,
                 Output {
