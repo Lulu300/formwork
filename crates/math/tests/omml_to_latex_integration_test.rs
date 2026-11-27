@@ -1,5 +1,5 @@
-//! Modified for Formwork: comments in English, through the crate's public API. See
-//! CHANGES.md.
+//! Modified for Formwork: comments in English, through the crate's public API; an
+//! n-ary base of more than one atom is braced. See CHANGES.md.
 //!
 //! OMML → LaTeX integration tests on OMML in the style Word writes.
 //!
@@ -42,7 +42,8 @@ fn word_style_integral_with_limits() {
          <m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:e></m:nary>",
     );
     let latex = omml_to_latex(&xml).unwrap();
-    assert_eq!(latex, r"\int_{0}^{1}xx^{2}", "{latex}");
+    // The base of more than one atom is braced, as LaTeX binds one atom to the operator
+    assert_eq!(latex, r"\int_{0}^{1}{xx^{2}}", "{latex}");
 }
 
 #[test]

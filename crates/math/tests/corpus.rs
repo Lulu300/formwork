@@ -88,6 +88,19 @@ fn corpus_refuses_only_what_it_must() {
 /// wrote it (`word-saved.txt`, saved by Word for Mac).
 #[test]
 fn corpus_fingerprints_survive_a_word_save() {
+    for (formula, saved) in word_saved() {
+        let inline = fingerprint(&latex_to_omml(&formula, Display::Inline).unwrap());
+        let block = fingerprint(&latex_to_omml(&formula, Display::Block).unwrap());
+        assert!(!inline.is_empty() && inline == block, "{formula}");
+        for (place, word) in saved {
+            assert_eq!(fingerprint(&word), inline, "{formula}, {place}");
+        }
+    }
+}
+
+/// Each accepted corpus formula with its OMML as Word saved it, by place (`inline`,
+/// `heading`, `display`).
+fn word_saved() -> Vec<(String, Vec<(String, String)>)> {
     let saved = std::fs::read_to_string(corpus_dir().join("word-saved.txt")).unwrap();
     let entries: Vec<&str> = saved
         .split("\n\n")
@@ -100,17 +113,51 @@ fn corpus_fingerprints_survive_a_word_save() {
         formulas.len(),
         "word-saved.txt covers the corpus"
     );
-    for (entry, formula) in entries.iter().zip(&formulas) {
-        let mut lines = entry.lines();
-        assert_eq!(lines.next(), Some(formula.as_str()));
-        let inline = fingerprint(&latex_to_omml(formula, Display::Inline).unwrap());
-        let block = fingerprint(&latex_to_omml(formula, Display::Block).unwrap());
-        assert!(!inline.is_empty() && inline == block, "{formula}");
-        for line in lines {
-            let (place, word) = line.split_once(" → ").unwrap();
-            assert_eq!(fingerprint(word), inline, "{formula}, {place}");
+    entries
+        .iter()
+        .zip(formulas)
+        .map(|(entry, formula)| {
+            let mut lines = entry.lines();
+            assert_eq!(lines.next(), Some(formula.as_str()));
+            let places = lines
+                .map(|line| {
+                    let (place, word) = line.split_once(" → ").unwrap();
+                    (place.to_owned(), word.to_owned())
+                })
+                .collect();
+            (formula, places)
+        })
+        .collect()
+}
+
+/// A Word equation read with no stored LaTeX (an equation edited in Word, a 3.x file)
+/// passes the round-trip check when its LaTeX gives an equation with the same
+/// fingerprint. The share of the corpus, as Word saved it, that does so is measured
+/// here; WP-49c's report quotes it. No equation is refused.
+#[test]
+fn corpus_reads_back_without_stored_latex() {
+    let (mut total, mut checked, mut exact) = (0, 0, 0);
+    let mut failures = Vec::new();
+    for (formula, saved) in word_saved() {
+        for (place, word) in saved {
+            total += 1;
+            let latex =
+                omml_to_latex(&word).unwrap_or_else(|e| panic!("{formula}, {place}: refused: {e}"));
+            let again = latex_to_omml(&latex, Display::Inline).map(|omml| fingerprint(&omml));
+            if again.as_deref() == Ok(fingerprint(&word).as_str()) {
+                checked += 1;
+            } else {
+                failures.push(format!("{formula} ({place}) → {latex}"));
+            }
+            exact += usize::from(latex == formula);
         }
     }
+    eprintln!(
+        "{checked}/{total} pass the check, {exact}/{total} give the source byte for byte; \
+         failing:\n{}",
+        failures.join("\n")
+    );
+    assert_eq!(checked, total, "{failures:#?}");
 }
 
 #[test]

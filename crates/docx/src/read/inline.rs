@@ -5,12 +5,12 @@ use formwork_core::Warning;
 use formwork_core::message;
 use formwork_core::warning::Location;
 
-use super::math::equation_lines;
+use super::math::{Equation, placeholder_of};
 use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
 use crate::model::{Block, Inline, ListKind, push_inline};
-use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
+use crate::write::{CODE_BOOKMARK, MATH_BOOKMARK, MAX_LEVEL};
 
 const ITALIC: u8 = 1;
 const BOLD: u8 = 2;
@@ -69,8 +69,11 @@ enum Leaf {
     Hidden(String),
     PageBreak,
     Inline(Inline),
-    /// The text of a display equation, a line per equation (MTH-03).
-    Display(String),
+    /// A display equation: its placeholder until the equations are settled (MTH-02).
+    DisplayMath(String),
+    /// The text of display equations that cannot be read as LaTeX, a line per equation
+    /// (MTH-03).
+    DisplayText(String),
 }
 
 /// Characters of the first equation the MTH-03 warning quotes.
@@ -207,11 +210,14 @@ impl Reader<'_> {
         // Paragraphs inside a table of contents field are its entries.
         let inside_toc = self.in_toc();
         let (saved_code, saved_pending) = (self.in_code, std::mem::take(&mut self.pending));
+        let saved_heading = self.in_heading;
         self.in_code = role == Role::CodeBlock;
+        self.in_heading = matches!(role, Role::Heading(_));
         self.toc_here = false;
         let mut atoms = Vec::new();
         self.walk(p, &mut atoms);
         self.in_code = saved_code;
+        self.in_heading = saved_heading;
         let pending = std::mem::replace(&mut self.pending, saved_pending);
         if inside_toc {
             return;
@@ -299,7 +305,9 @@ impl Reader<'_> {
         if role == Role::CodeBlock {
             let line = atoms.iter().fold(String::new(), |mut line, atom| {
                 match &atom.leaf {
-                    Leaf::Text(t) | Leaf::Code(t) | Leaf::Display(t) => line.push_str(t),
+                    Leaf::Text(t) | Leaf::Code(t) | Leaf::DisplayMath(t) | Leaf::DisplayText(t) => {
+                        line.push_str(t);
+                    }
                     _ => {}
                 }
                 line
@@ -315,16 +323,23 @@ impl Reader<'_> {
             }));
             return;
         }
-        // Only a body paragraph can become a block; elsewhere the equations stay inline.
-        if role == Role::Body && self.list_of(role, ppr).is_none() && is_display(&atoms) {
-            for atom in atoms {
-                if let Leaf::Display(code) = atom.leaf {
-                    let language = Some("math".to_owned());
-                    out.push(Item::Block(Block::CodeBlock { language, code }));
-                }
-            }
-            return;
-        }
+        // A paragraph of display equations reads as their blocks, except in a heading,
+        // which holds inlines only.
+        let display = if matches!(role, Role::Heading(_)) || !is_display(&atoms) {
+            Vec::new()
+        } else {
+            atoms
+                .iter()
+                .filter_map(|atom| match &atom.leaf {
+                    Leaf::DisplayMath(latex) => Some(Block::Math(latex.clone())),
+                    Leaf::DisplayText(code) => Some(Block::CodeBlock {
+                        language: Some("math".to_owned()),
+                        code: code.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect()
+        };
         let mut content = nest(atoms);
         trim_edges(&mut content);
         if content.is_empty() {
@@ -371,6 +386,7 @@ impl Reader<'_> {
             list,
             content,
             fake,
+            display,
             ..plain_para(ppr)
         }));
     }
@@ -514,33 +530,80 @@ impl Reader<'_> {
                 }
                 "mc:AlternateContent" => self.drawing_like(child, out),
                 "m:oMath" | "m:oMathPara" => self.equation(child, out),
+                "w:bookmarkStart" => {
+                    if let (Some(id), Some(name)) = (child.attr("w:id"), child.attr("w:name"))
+                        && name.starts_with(MATH_BOOKMARK)
+                    {
+                        let mark = (id.to_owned(), name.to_owned(), out.len(), list_id(out));
+                        self.math_marks.push(mark);
+                    }
+                }
+                "w:bookmarkEnd" => self.end_math_mark(child.attr("w:id"), out),
                 _ => {}
             }
         }
     }
 
-    /// A Word equation, kept as its plain text until Formwork reads equations as LaTeX:
-    /// inline code, or a display equation with a line per equation it holds (MTH-03).
-    fn equation(&mut self, node: &Node, out: &mut Vec<Atom>) {
-        let display = node.name == "m:oMathPara";
-        let lines = equation_lines(node);
-        let Some(first) = lines.first() else {
+    /// The end of a refused formula's code mark: the code spans it holds, still the
+    /// formula's LaTeX, read back as the formula (MTH-02). A mark that does not close
+    /// where it opened, or whose code changed, leaves the code as it reads.
+    fn end_math_mark(&mut self, id: Option<&str>, out: &mut Vec<Atom>) {
+        let Some(at) = self
+            .math_marks
+            .iter()
+            .position(|m| Some(m.0.as_str()) == id)
+        else {
             return;
         };
-        // Word copies heading equations into its TOC, which is not content.
-        if !self.in_toc() {
-            self.equations += lines.len();
-            if self.first_equation.is_none() {
-                self.first_equation = Some((first.clone(), self.location.clone()));
+        let (_, name, start, list) = self.math_marks.remove(at);
+        let Some(atoms) = out
+            .get(start..)
+            .filter(|atoms| list == list_id(out) && !atoms.is_empty())
+        else {
+            return;
+        };
+        let mut code = String::new();
+        for atom in atoms {
+            match &atom.leaf {
+                Leaf::Code(text) => code.push_str(text),
+                _ => return,
             }
         }
-        let text = lines.join("\n");
-        let leaf = if display {
-            Leaf::Display(text)
-        } else {
-            Leaf::Code(text)
-        };
-        self.push(out, Atom { fmt: 0, leaf });
+        if let Some(latex) = self.refused_formula(&name, &code) {
+            let fmt = atoms[0].fmt;
+            out.truncate(start);
+            out.push(Atom {
+                fmt,
+                leaf: Leaf::Inline(Inline::Math(latex)),
+            });
+        }
+    }
+
+    /// A Word equation (`m:oMath`) as math, or a display equation (`m:oMathPara`) as a
+    /// math block per equation it holds (MTH-02). Equations that cannot be read as LaTeX
+    /// keep their text: inline code, or a `math` code block with a line per equation
+    /// (MTH-03).
+    fn equation(&mut self, node: &Node, out: &mut Vec<Atom>) {
+        let display = node.name == "m:oMathPara";
+        let mut lines: Vec<String> = Vec::new();
+        let mut leaves = Vec::new();
+        for equation in self.read_equations(node) {
+            match (equation, display) {
+                (Equation::Pending(index), false) => {
+                    leaves.push(Leaf::Inline(Inline::Math(placeholder_of(index))));
+                }
+                (Equation::Text(text), false) => leaves.push(Leaf::Code(text)),
+                (Equation::Text(text), true) => lines.push(text),
+                (Equation::Pending(index), true) => {
+                    leaves.extend(display_text(&mut lines));
+                    leaves.push(Leaf::DisplayMath(placeholder_of(index)));
+                }
+            }
+        }
+        leaves.extend(display_text(&mut lines));
+        for leaf in leaves {
+            self.push(out, Atom { fmt: 0, leaf });
+        }
     }
 
     /// The one MTH-03 warning of a document: how many equations were kept as text, and
@@ -990,10 +1053,11 @@ fn plain_para(ppr: Option<&Node>) -> Para {
         fake: false,
         code: None,
         code_start: false,
+        display: Vec::new(),
     }
 }
 
-fn symbol(sym: &Node) -> Option<char> {
+pub(super) fn symbol(sym: &Node) -> Option<char> {
     let code = u32::from_str_radix(sym.attr("w:char")?, 16).ok()?;
     if code >= 0xF000 {
         SYMBOLS
@@ -1005,12 +1069,25 @@ fn symbol(sym: &Node) -> Option<char> {
     }
 }
 
+/// Which list of atoms `out` is, to tell the lists of a paragraph, a link and a field
+/// apart.
+fn list_id(out: &Vec<Atom>) -> usize {
+    std::ptr::from_ref(out) as usize
+}
+
+/// The display equations kept as text so far, as one leaf, emptied.
+fn display_text(lines: &mut Vec<String>) -> Option<Leaf> {
+    (!lines.is_empty()).then(|| Leaf::DisplayText(std::mem::take(lines).join("\n")))
+}
+
 /// Whether atoms hold display equations and nothing else but spaces: a paragraph Word
-/// gives to its equations, read as `math` code blocks (MTH-03).
+/// gives to its equations, read as their blocks (MTH-02, MTH-03).
 fn is_display(atoms: &[Atom]) -> bool {
-    atoms.iter().any(|a| matches!(a.leaf, Leaf::Display(_)))
+    atoms
+        .iter()
+        .any(|a| matches!(a.leaf, Leaf::DisplayMath(_) | Leaf::DisplayText(_)))
         && atoms.iter().all(|a| match &a.leaf {
-            Leaf::Display(_) => true,
+            Leaf::DisplayMath(_) | Leaf::DisplayText(_) => true,
             Leaf::Text(text) => text.trim().is_empty(),
             _ => false,
         })
@@ -1215,9 +1292,17 @@ fn push_leaf(out: &mut Vec<Inline>, leaf: Leaf) {
             Some(Inline::Code(previous)) => previous.push_str(&code),
             _ => out.push(Inline::Code(code)),
         },
+        Leaf::Inline(Inline::Math(latex)) | Leaf::DisplayMath(latex) => {
+            // `$a$$b$` would read as other Markdown: equations side by side are apart.
+            if matches!(out.last(), Some(Inline::Math(_))) {
+                push_inline(out, Inline::Text(" ".to_owned()));
+            }
+            push_inline(out, Inline::Math(latex));
+        }
         Leaf::Inline(inline) => push_inline(out, inline),
-        // Inline content cannot hold a block: the equations go on one line.
-        Leaf::Display(lines) => push_leaf(out, Leaf::Code(lines.replace('\n', " "))),
+        // Inline content cannot hold a block: a display equation is inline math there,
+        // or its text inline code on one line.
+        Leaf::DisplayText(lines) => push_leaf(out, Leaf::Code(lines.replace('\n', " "))),
         Leaf::Hidden(_) | Leaf::PageBreak => {}
     }
 }

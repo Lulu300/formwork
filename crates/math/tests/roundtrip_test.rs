@@ -1,5 +1,6 @@
-//! Modified for Formwork: comments in English, through the crate's public API. See
-//! CHANGES.md.
+//! Modified for Formwork: comments in English, through the crate's public API; the
+//! read-back forms of Formwork's reader (function names, `\text`, `gathered`, trimmed
+//! output). See CHANGES.md.
 //!
 //! LaTeX → OMML → LaTeX round trips.
 //!
@@ -81,20 +82,20 @@ fn lim_roundtrip() {
 #[test]
 fn styled_roundtrip() {
     roundtrip_exact(r"\mathbf{v}");
-    // \sin x is two runs (no m:func): the content comes back, not the same LaTeX
-    let back = back(r"\sin x");
-    assert_eq!(back, "sinx");
+    // \sin x is two runs (no m:func), the name upright: it comes back as written
+    roundtrip_exact(r"\sin x");
+    roundtrip_exact(r"\mathrm{d}x");
 }
 
 #[test]
 fn greek_and_symbols_roundtrip() {
-    // The symbol table writes a space after each command
+    // The symbol table writes a space after each command, which the end trims
     for (latex, expected) in [
-        (r"\alpha", "\\alpha "),
-        (r"\infty", "\\infty "),
-        (r"\leq", "\\leq "),
-        (r"\to", "\\rightarrow "),
-        (r"\Gamma", "\\Gamma "),
+        (r"\alpha", "\\alpha"),
+        (r"\infty", "\\infty"),
+        (r"\leq", "\\leq"),
+        (r"\to", "\\rightarrow"),
+        (r"\Gamma", "\\Gamma"),
     ] {
         assert_eq!(back(latex), expected, "{latex}");
     }
@@ -111,10 +112,10 @@ fn matrix_roundtrip_content() {
 
 #[test]
 fn aligned_roundtrip_rows_preserved() {
-    // The rows come back, without their & marks
+    // The rows come back, without their & marks, as `gathered`
     assert_eq!(
         back(r"\begin{aligned}a&=b\\c&=d\end{aligned}"),
-        r"\begin{array}{c}a=b\\c=d\end{array}"
+        r"\begin{gathered}a=b\\c=d\end{gathered}"
     );
 }
 
@@ -127,8 +128,8 @@ fn unsupported_latex_is_rejected_not_silent() {
 
 #[test]
 fn text_roundtrip_keeps_its_spaces() {
-    // \text writes an upright run with its spaces, which the reader gives back as text
-    assert_eq!(back(r"\text{if } x"), "if x");
+    // \text writes an upright run with its spaces, which the reader gives back as \text
+    assert_eq!(back(r"\text{if } x"), r"\text{if }x");
 }
 
 #[test]

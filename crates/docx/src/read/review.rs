@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use formwork_core::Error;
 
-use super::math::equation_lines;
+use super::math::latex_text;
 use super::xml::{self, Node};
 use super::{plain_text, styles};
 use crate::emit::{emit, indent_item};
@@ -339,9 +339,9 @@ impl Walker {
                     self.anchors.insert(id.to_owned(), text);
                 }
             }
-            // An equation's anchor text is what the body reads (MTH-03).
+            // An equation's anchor text is its LaTeX, as the body reads it (MTH-02).
             "m:oMath" | "m:oMathPara" if self.deleted == 0 && self.math == 0 => {
-                self.add_text(&equation_lines(node).join(" "));
+                self.add_text(&latex_text(node));
             }
             "w:t" if self.deleted == 0 && self.math == 0 => self.add_text(&node.text()),
             "w:tab" | "w:br" => self.add_text(" "),

@@ -132,7 +132,7 @@ fn nary_sum() {
            <m:e><m:r><m:t>x_i</m:t></m:r></m:e>\
          </m:nary>",
     );
-    assert_eq!(convert(&xml).unwrap(), r"\sum\nolimits_{i=0}^{n}x\_i");
+    assert_eq!(convert(&xml).unwrap(), r"\sum_{i=0}^{n}{x\_i}");
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn fraction_attr_form_pr() {
         "<m:f><m:fPr m:type=\"noBar\"/><m:num><m:r><m:t>a</m:t></m:r></m:num>\
          <m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>",
     );
-    assert_eq!(convert(&xml).unwrap(), r"\genfrac{}{0pt}{}{a}{b}");
+    assert_eq!(convert(&xml).unwrap(), r"\genfrac{}{}{0pt}{}{a}{b}");
 }
 
 // ===== m:box / boxPr =====
@@ -499,22 +499,113 @@ fn matrix_mcs_outside_its_properties_is_refused() {
 }
 
 #[test]
-fn eq_arr_base_jc_left() {
+fn eq_arr_is_gathered_or_aligned() {
+    // The rows of an equation array, as Formwork writes `gathered`; `baseJc` is the
+    // vertical alignment of the array, which LaTeX has no form for.
     let xml = omath(
-        "<m:eqArr><m:eqArrPr m:baseJc=\"left\"/>\
+        "<m:eqArr><m:eqArrPr m:baseJc=\"top\"/>\
          <m:e><m:r><m:t>a=b</m:t></m:r></m:e>\
          <m:e><m:r><m:t>c=d</m:t></m:r></m:e></m:eqArr>",
     );
     assert_eq!(
         convert(&xml).unwrap(),
-        r"\begin{array}{l}a=b\\c=d\end{array}"
+        r"\begin{gathered}a=b\\c=d\end{gathered}"
+    );
+    // Word's alignment marks give `aligned`, the marks kept.
+    let xml = omath(
+        "<m:eqArr><m:e><m:r><m:t>a&amp;=b</m:t></m:r></m:e>\
+         <m:e><m:r><m:t>c&amp;=d</m:t></m:r></m:e></m:eqArr>",
+    );
+    assert_eq!(
+        convert(&xml).unwrap(),
+        r"\begin{aligned}a&=b\\c&=d\end{aligned}"
     );
 }
 
 #[test]
-fn eq_arr_default_center() {
-    let xml = omath("<m:eqArr><m:e><m:r><m:t>a</m:t></m:r></m:e></m:eqArr>");
-    assert_eq!(convert(&xml).unwrap(), r"\begin{array}{c}a\end{array}");
+fn a_fraction_without_bar_in_parentheses_is_a_binomial() {
+    let no_bar = "<m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr>\
+                  <m:num><m:r><m:t>n</m:t></m:r></m:num><m:den><m:r><m:t>k</m:t></m:r></m:den></m:f>";
+    let paren = |inner: &str| {
+        omath(&format!(
+            "<m:d><m:dPr><m:begChr m:val=\"(\"/><m:endChr m:val=\")\"/></m:dPr><m:e>{inner}</m:e></m:d>"
+        ))
+    };
+    assert_eq!(convert(&paren(no_bar)).unwrap(), r"\binom{n}{k}");
+    // Anything else beside the fraction keeps the parentheses.
+    let more = format!("{no_bar}<m:r><m:t>x</m:t></m:r>");
+    assert_eq!(
+        convert(&paren(&more)).unwrap(),
+        r"\left(\genfrac{}{}{0pt}{}{n}{k}x\right)"
+    );
+}
+
+#[test]
+fn upright_runs_read_as_written() {
+    // Formwork writes `\sin`, `\mathrm` and `\text` as normal-text runs (`m:nor`).
+    let nor = |text: &str| format!("<m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r>");
+    let x = "<m:r><m:t>x</m:t></m:r>";
+    assert_eq!(
+        convert(&omath(&format!("{}{x}", nor("sin")))).unwrap(),
+        r"\sin x"
+    );
+    assert_eq!(
+        convert(&omath(&format!("{}{x}", nor("d")))).unwrap(),
+        r"\mathrm{d}x"
+    );
+    assert_eq!(
+        convert(&omath(&nor("if x &gt; 0, {a}"))).unwrap(),
+        r"\text{if x > 0, \{a\}}"
+    );
+    assert_eq!(
+        convert(&omath(
+            "<m:r><m:rPr><m:nor m:val=\"0\"/></m:rPr><m:t>d</m:t></m:r>"
+        ))
+        .unwrap(),
+        "d"
+    );
+    // Word's sin²θ: a function whose name holds a script.
+    let p = "<m:rPr><m:sty m:val=\"p\"/></m:rPr>";
+    let sin2 = omath(&format!(
+        "<m:func><m:fName><m:sSup><m:e><m:r>{p}<m:t>sin</m:t></m:r></m:e>\
+         <m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:fName>\
+         <m:e><m:r><m:t>θ</m:t></m:r></m:e></m:func>"
+    ));
+    assert_eq!(convert(&sin2).unwrap(), r"\sin^{2}\theta ");
+    // A space shown in a plain run is kept.
+    assert_eq!(
+        convert(&omath("<m:r><m:t>a (b</m:t></m:r>")).unwrap(),
+        r"a\text{ }(b"
+    );
+}
+
+#[test]
+fn text_out_of_place_is_refused() {
+    // Text between the children of a structure, or in a run outside m:t.
+    let between = omath(
+        "<m:f>lost<m:num><m:r><m:t>a</m:t></m:r></m:num>\
+         <m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>",
+    );
+    assert!(convert(&between).is_err());
+    assert!(convert(&omath("<m:r>lost<m:t>a</m:t></m:r>")).is_err());
+    // Indentation is not text, and a tracked deletion inside a run is not shown.
+    let indented = omath("<m:f>\n  <m:num><m:r><m:t>a</m:t></m:r></m:num>\n  <m:den/>\n</m:f>");
+    assert_eq!(convert(&indented).unwrap(), r"\frac{a}{}");
+    let deleted = omath("<m:r><w:del><m:t>x</m:t></w:del><m:t>y</m:t></m:r>");
+    assert_eq!(convert(&deleted).unwrap(), "y");
+}
+
+#[test]
+fn n_ary_limits_without_lim_loc_follow_word_defaults() {
+    let nary = |chr: &str| {
+        omath(&format!(
+            "<m:nary><m:naryPr><m:chr m:val=\"{chr}\"/></m:naryPr>\
+             <m:sub><m:r><m:t>a</m:t></m:r></m:sub><m:sup><m:r><m:t>b</m:t></m:r></m:sup>\
+             <m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>"
+        ))
+    };
+    assert_eq!(convert(&nary("∑")).unwrap(), r"\sum_{a}^{b}x");
+    assert_eq!(convert(&nary("∫")).unwrap(), r"\int_{a}^{b}x");
 }
 
 // ===== Fixes beyond the review =====
@@ -634,7 +725,7 @@ fn script_bases_ending_with_a_script_are_braced() {
     let a1 =
         "<m:sSub><m:e><m:r><m:t>a</m:t></m:r></m:e><m:sub><m:r><m:t>1</m:t></m:r></m:sub></m:sSub>";
     let low = format!("<m:limLow><m:e>{a1}</m:e><m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limLow>");
-    assert_eq!(convert(&omath(&low)).unwrap(), "{a_{1}}_{n}");
+    assert_eq!(convert(&omath(&low)).unwrap(), r"\underset{n}{a_{1}}");
     // An escaped brace is text, not a script
     let text = "<m:sSup><m:e><m:r><m:t>a_}</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>";
     assert_eq!(convert(&omath(text)).unwrap(), r"a\_\}^{2}");
@@ -671,4 +762,17 @@ fn a_script_ending_is_found_scanning_back() {
     assert!(!ends_with_script(""));
     // A base that does not end with `}` is not scanned at all.
     assert!(!ends_with_script(&"é".repeat(1 << 20)));
+}
+
+#[test]
+fn symbols_are_read_or_refused() {
+    // A `w:sym` is its character; a symbol font's private code is refused, not dropped.
+    let sym = |code: &str| {
+        omath(&format!(
+            "<m:r><m:t>x</m:t><w:sym w:font=\"Symbol\" w:char=\"{code}\"/></m:r>"
+        ))
+    };
+    assert_eq!(convert(&sym("03A9")).unwrap(), r"x\Omega ");
+    assert!(convert(&sym("F057")).is_err());
+    assert!(convert(&omath("<m:r><w:sym w:font=\"Symbol\"/></m:r>")).is_err());
 }

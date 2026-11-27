@@ -8,7 +8,9 @@
 //! OMML defaults are applied (integral sign, separator of `m:d`, position of `m:bar`);
 //! Word's upright function names are read; script bases are braced, found by a scan back
 //! that copies nothing; templates are filled in one pass; an `m:mcs` outside `m:mPr` is
-//! not a row. See CHANGES.md.
+//! not a row; text out of place is refused; upright runs, n-ary limits and bases,
+//! equation arrays, binomials and lower limits read in the forms Formwork writes them
+//! from; a `w:sym` reads as its character. See CHANGES.md.
 //!
 //! OMML (Office Math Markup Language) to LaTeX converter.
 //!
@@ -30,10 +32,11 @@ use super::latex_dict::{
     BIG_OPERATORS, BRK, CHARS, DELIMITER_DEFAULT_LEFT, DELIMITER_DEFAULT_RIGHT,
     DELIMITER_DEFAULT_SEPARATOR, DELIMITER_TEMPLATE, FRACTION_DEFAULT, FRACTION_STYLES, FUNC_NAMES,
     FUNC_PLACE, GROUP_CHR_DEFAULT, GROUP_POS_DEFAULT, LIM_ARROW_FROM, LIM_ARROW_TO,
-    LIM_UPPER_TEMPLATE, LIMIT_FUNCTIONS, MATRIX_TEMPLATE, RADICAL_DEFAULT_TEMPLATE,
-    RADICAL_DEG_TEMPLATE, SUB_TEMPLATE, SUP_TEMPLATE, TEXT_SYMBOLS, delimiter, group_char,
-    run_style_command,
+    LIM_UPPER_TEMPLATE, LIMIT_FUNCTIONS, MATRIX_TEMPLATE, NO_BAR_TEMPLATE,
+    RADICAL_DEFAULT_TEMPLATE, RADICAL_DEG_TEMPLATE, SUB_TEMPLATE, SUP_TEMPLATE, TEXT_SYMBOLS,
+    delimiter, group_char, run_style_command,
 };
+use crate::latex_to_omml::is_one_operand;
 use crate::{Refused, is_xml_char};
 
 /// The deepest element nesting read. Real equations stay far below; the limit keeps the
@@ -296,7 +299,8 @@ fn each_part<'a>(
 
 /// Calls `f` on each child element of the element just opened, up to its end tag. `f`
 /// reads the child through [`Child::content`], [`Child::props`] or [`Child::other`].
-/// Text between the children of a structure is not part of the equation.
+/// Text between the children of a structure has no place in OMML: it is refused, not
+/// dropped; the white space that indents the XML is skipped.
 fn each_child<'a>(
     reader: &mut Xml<'a>,
     mut f: impl FnMut(&mut Xml<'a>, Child<'a>) -> Result<(), Refused>,
@@ -306,6 +310,12 @@ fn each_child<'a>(
             Event::Start(start) => (start, false),
             Event::Empty(start) => (start, true),
             Event::End(_) | Event::Eof => return Ok(()),
+            Event::Text(t) if !t.decode().map_err(xml_error)?.trim().is_empty() => {
+                return Err(Refused::new("text between the children of a structure"));
+            }
+            Event::GeneralRef(_) | Event::CData(_) => {
+                return Err(Refused::new("text between the children of a structure"));
+            }
             _ => continue,
         };
         let name = local_name(&start);
@@ -323,11 +333,17 @@ fn each_child<'a>(
 /// Consumes through the closing `</m:r>` tag (depth-tracked). Honors the
 /// run style from `<m:rPr>`: `<m:sty>` (`p`/`b`/`i`/`bi`) and `<m:scr>`
 /// (double-struck, script, ...) wrap the run text in the corresponding
-/// LaTeX style command (`\mathrm{}`, `\mathbf{}`, ...).
+/// LaTeX style command (`\mathrm{}`, `\mathbf{}`, ...). A run in normal text
+/// (`<m:nor/>`, as `\text`, `\mathrm` and function names are written) is upright
+/// text: see [`upright`]. Text outside `m:t` is refused, and tracked deletions inside
+/// the run are left out.
 fn run(reader: &mut Xml) -> Result<String, Refused> {
     let mut text = String::new();
     let mut in_text = false;
     let mut depth = 1_u32;
+    // Depth inside a `w:del` or `w:moveFrom`, whose text is not part of the equation.
+    let mut deleted = 0_u32;
+    let mut normal = false;
     let mut sty_cmd: Option<&'static str> = None;
     let mut scr_cmd: Option<&'static str> = None;
     loop {
@@ -335,41 +351,135 @@ fn run(reader: &mut Xml) -> Result<String, Refused> {
             Event::Start(e) => {
                 depth += 1;
                 let tag = local_name(&e);
-                if tag == "t" {
+                if deleted > 0 || tag == "del" || tag == "moveFrom" {
+                    deleted += 1;
+                } else if tag == "t" {
                     in_text = true;
+                } else if tag == "sym" {
+                    text.push(symbol(&e)?);
                 } else if tag == "sty" || tag == "scr" {
                     capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
+                } else if tag == "nor" {
+                    normal = is_on(attr_val(&e, "val").as_deref());
                 }
             }
-            Event::Empty(e) => {
+            Event::Empty(e) if deleted == 0 => {
                 let tag = local_name(&e);
-                if tag == "sty" || tag == "scr" {
+                if tag == "sym" {
+                    text.push(symbol(&e)?);
+                } else if tag == "sty" || tag == "scr" {
                     capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
+                } else if tag == "nor" {
+                    normal = is_on(attr_val(&e, "val").as_deref());
                 }
             }
-            Event::Text(t) if in_text => text.push_str(&t.decode().map_err(xml_error)?),
-            Event::GeneralRef(e) if in_text => text.push_str(&resolve_ref(&e)?),
-            Event::CData(c) if in_text => text.push_str(&c.decode().map_err(xml_error)?),
+            Event::Text(t) if deleted == 0 => {
+                let t = t.decode().map_err(xml_error)?;
+                if in_text {
+                    text.push_str(&t);
+                } else if !t.trim().is_empty() {
+                    return Err(Refused::new("text in m:r outside m:t"));
+                }
+            }
+            Event::GeneralRef(e) if deleted == 0 => {
+                if !in_text {
+                    return Err(Refused::new("text in m:r outside m:t"));
+                }
+                text.push_str(&resolve_ref(&e)?);
+            }
+            Event::CData(c) if deleted == 0 => {
+                if !in_text {
+                    return Err(Refused::new("text in m:r outside m:t"));
+                }
+                text.push_str(&c.decode().map_err(xml_error)?);
+            }
             Event::End(_) => {
                 depth -= 1;
                 if depth == 0 {
                     break;
                 }
+                deleted = deleted.saturating_sub(1);
                 in_text = false;
             }
             Event::Eof => break,
             _ => {}
         }
     }
-    let content = text_to_latex(&text)?;
-    if content.is_empty() {
-        return Ok(content);
+    if text.is_empty() {
+        return Ok(text);
     }
-    // `<m:scr>` says more than `<m:sty>` and wins over it.
+    // `<m:scr>` says more than `<m:sty>` and `<m:nor>`, and wins over them.
+    if scr_cmd.is_none() && (normal || sty_cmd == Some(UPRIGHT)) {
+        return upright(&text, normal);
+    }
+    let content = text_to_latex(&text)?;
     Ok(match scr_cmd.or(sty_cmd) {
         Some(cmd) => format!("{cmd}{{{content}}}"),
         None => content,
     })
+}
+
+/// The command `m:sty p` maps to.
+const UPRIGHT: &str = "\\mathrm";
+
+/// Upright run text as LaTeX: a function name as its command (`\sin `), letters and
+/// digits in `\mathrm{…}`, and other text of a normal-text run (`normal`), or with a
+/// space, in `\text{…}`, as Formwork writes `\text`. Other text of an `m:sty p` run is
+/// `\mathrm{…}` of its LaTeX.
+fn upright(text: &str, normal: bool) -> Result<String, Refused> {
+    if let Some(template) = FUNC_NAMES.get(text) {
+        return Ok(template.replace(FUNC_PLACE, ""));
+    }
+    if text.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Ok(format!("{UPRIGHT}{{{text}}}"));
+    }
+    if !normal && !text.contains(' ') {
+        return Ok(format!("{UPRIGHT}{{{}}}", text_to_latex(text)?));
+    }
+    let mut out = String::from("\\text{");
+    for c in text.chars() {
+        match c {
+            '{' | '}' | '%' | '&' | '_' | '#' | '$' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\\' => out.push_str("\\textbackslash{}"),
+            '~' => out.push_str("\\textasciitilde{}"),
+            '\u{a0}' => out.push('~'),
+            '\t' | '\n' | '\r' => out.push(' '),
+            c if !is_xml_char(c) => {
+                return Err(Refused::new(format!(
+                    "invalid character U+{:04X} in OMML",
+                    u32::from(c)
+                )));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('}');
+    Ok(out)
+}
+
+/// The character of a `w:sym` (its `w:char`, in hex). One of a symbol font's private
+/// codes (U+F000 and up) has no Unicode meaning: it is refused, not dropped.
+fn symbol(e: &BytesStart) -> Result<char, Refused> {
+    let code = e
+        .attributes()
+        .with_checks(false)
+        .flatten()
+        .find(|attr| attr.key.local_name().as_ref() == b"char")
+        .and_then(|attr| attr.unescape_value().ok())
+        .and_then(|value| u32::from_str_radix(&value, 16).ok())
+        .ok_or_else(|| Refused::new("w:sym without a character"))?;
+    match char::from_u32(code) {
+        Some(c) if code < 0xF000 && is_xml_char(c) => Ok(c),
+        _ => Err(Refused::new(format!("symbol-font character U+{code:04X}"))),
+    }
+}
+
+/// An OMML on/off value: on when absent.
+fn is_on(value: Option<&str>) -> bool {
+    matches!(value, None | Some("1" | "on" | "true"))
 }
 
 /// `<m:f>` -- fraction. Extracts `<m:num>` and `<m:den>` children and
@@ -429,12 +539,53 @@ fn delimited(reader: &mut Xml) -> Result<String, Refused> {
     })?;
     let left = delimiter_latex(pr.beg_chr.as_deref().unwrap_or(DELIMITER_DEFAULT_LEFT))?;
     let right = delimiter_latex(pr.end_chr.as_deref().unwrap_or(DELIMITER_DEFAULT_RIGHT))?;
+    // A fraction without bar alone in parentheses is a binomial coefficient, as
+    // Formwork writes `\binom`.
+    if let ([only], "(", ")") = (texts.as_slice(), left, right)
+        && let Some((n, k)) = no_bar_parts(only)
+    {
+        return Ok(format!("\\binom{{{n}}}{{{k}}}"));
+    }
     let separator = text_to_latex(pr.sep_chr.as_deref().unwrap_or(DELIMITER_DEFAULT_SEPARATOR))?;
     let text = texts.join(&separator);
     Ok(fill(
         DELIMITER_TEMPLATE,
         &[("{left}", left), ("{text}", &text), ("{right}", right)],
     ))
+}
+
+/// The numerator and denominator of LaTeX that is exactly one fraction without bar
+/// ([`NO_BAR_TEMPLATE`]).
+fn no_bar_parts(latex: &str) -> Option<(&str, &str)> {
+    // The template up to the group that holds `{num}`.
+    let prefix = NO_BAR_TEMPLATE.split("{{num}").next()?;
+    let rest = latex.strip_prefix(prefix)?;
+    let (num, rest) = braced_group(rest)?;
+    let (den, rest) = braced_group(rest)?;
+    rest.is_empty().then_some((num, den))
+}
+
+/// The content of the braced group `latex` starts with, and what follows it. A brace
+/// after a backslash is text.
+fn braced_group(latex: &str) -> Option<(&str, &str)> {
+    let rest = latex.strip_prefix('{')?;
+    let mut depth = 1_usize;
+    let mut escaped = false;
+    for (i, c) in rest.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&rest[..i], &rest[i + 1..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The LaTeX form of a delimiter character, refused when LaTeX has none.
@@ -508,6 +659,10 @@ fn nary(reader: &mut Xml) -> Result<String, Refused> {
         }
         Ok(())
     })?;
+    // LaTeX binds one atom to the operator: a longer base is braced.
+    if !base.is_empty() && !is_one_operand(&base) {
+        base = format!("{{{base}}}");
+    }
     let op_chr = pr.chr.as_deref().unwrap_or(NARY_DEFAULT_CHR);
     let bo = match BIG_OPERATORS.get(op_chr) {
         Some(command) => (*command).to_owned(),
@@ -525,7 +680,12 @@ fn nary(reader: &mut Xml) -> Result<String, Refused> {
     if !sub.is_empty() || !sup.is_empty() {
         // limLoc is written only when it departs from the operator's LaTeX default:
         // \limits for sums, \nolimits for integrals; bo must be a known command.
-        let wants_limits = pr.lim_loc.as_deref() == Some("undOvr");
+        // Without limLoc, the limits sit as Word's document defaults put them (`m:intLim`
+        // and `m:naryLim`): beside an integral, above and below any other operator.
+        let wants_limits = match pr.lim_loc.as_deref() {
+            Some(lim_loc) => lim_loc == "undOvr",
+            None => !is_integral_operator(op_chr),
+        };
         if bo.starts_with('\\') && wants_limits == is_integral_operator(op_chr) {
             if wants_limits {
                 result.push_str("\\limits");
@@ -654,12 +814,13 @@ fn base_and_limit(reader: &mut Xml) -> Result<(String, String), Refused> {
     Ok((base, limit))
 }
 
-/// `<m:limLow>` -- lower-limit object.
+/// `<m:limLow>` -- lower-limit object: `\lim_{…}` for a limit function, else
+/// `\underset`, which Formwork writes as `m:limLow`.
 fn lim_low(reader: &mut Xml) -> Result<String, Refused> {
     let (base, limit) = base_and_limit(reader)?;
     Ok(match LIMIT_FUNCTIONS.get(plain_name(&base)) {
         Some(template) => fill(template, &[("{lim}", &limit)]),
-        None => format!("{}_{{{limit}}}", script_base(base)),
+        None => format!("\\underset{{{limit}}}{{{base}}}"),
     })
 }
 
@@ -770,25 +931,32 @@ fn matrix_cell(reader: &mut Xml) -> Result<MatrixCell, Refused> {
     Ok((content, pr.mc_jc.as_deref().and_then(jc_char)))
 }
 
-/// `<m:eqArr>` -- equation array.
-///
-/// The `baseJc` of `eqArrPr` becomes the column format of an array.
+/// `<m:eqArr>` -- equation array: a row per `m:e`, as `gathered`, the form Formwork
+/// writes it from. Rows with Word's alignment marks (a text `&`) are `aligned`, the marks
+/// kept. The properties (`baseJc` is the array's vertical alignment) have no LaTeX form.
 fn eq_arr(reader: &mut Xml) -> Result<String, Refused> {
     let mut rows = Vec::new();
-    let mut pr = PrProps::default();
     each_part(reader, &["e"], |reader, child| {
         match child.name.as_str() {
             "e" => rows.push(child.content(reader)?),
-            "eqArrPr" => child.props(reader, &mut pr)?,
+            "eqArrPr" => child.props(reader, &mut PrProps::default())?,
             _ => child.other(reader)?,
         }
         Ok(())
     })?;
-    let text = rows.join(BRK);
-    let spec = pr.base_jc.as_deref().and_then(jc_char).unwrap_or('c');
-    Ok(fill(
-        ARRAY_SPEC_TEMPLATE,
-        &[("{spec}", &spec.to_string()), ("{text}", &text)],
+    let marks = format!("\\{ALN}");
+    let environment = if rows.iter().any(|row| row.contains(&marks)) {
+        "aligned"
+    } else {
+        "gathered"
+    };
+    let text = rows
+        .iter()
+        .map(|row| row.replace(&marks, ALN))
+        .collect::<Vec<_>>()
+        .join(BRK);
+    Ok(format!(
+        "\\begin{{{environment}}}{text}\\end{{{environment}}}"
     ))
 }
 
@@ -877,8 +1045,6 @@ struct PrProps {
     sup_hide: Option<String>,
     /// Raw `opEmu` attribute value (box as an operator).
     op_emu: Option<String>,
-    /// Raw `baseJc` attribute value (alignment of a matrix or equation array).
-    base_jc: Option<String>,
     /// Raw `mcJc` attribute value (horizontal alignment of a matrix column).
     mc_jc: Option<String>,
 }
@@ -910,7 +1076,6 @@ fn apply_pr_field(pr: &mut PrProps, tag: &str, val: String) {
         "subHide" => pr.sub_hide = Some(val),
         "supHide" => pr.sup_hide = Some(val),
         "opEmu" => pr.op_emu = Some(val),
-        "baseJc" => pr.base_jc = Some(val),
         "mcJc" => pr.mc_jc = Some(val),
         _ => {}
     }
@@ -930,13 +1095,27 @@ fn apply_pr_attrs(e: &BytesStart, pr: &mut PrProps) {
 // Free helpers
 // ---------------------------------------------------------------------------
 
-/// A script base, braced when it already ends with a script (`x^{2}` → `{x^{2}}`).
-fn script_base(base: String) -> String {
+/// A script base, braced when it already ends with a script (`x^{2}` → `{x^{2}}`). The
+/// space that ends a command is dropped (`\sin ` → `\sin`, for `\sin^{2}`).
+fn script_base(mut base: String) -> String {
+    while base.ends_with(' ') && !ends_with_control_space(&base) {
+        base.pop();
+    }
     if ends_with_script(&base) {
         format!("{{{base}}}")
     } else {
         base
     }
+}
+
+/// Whether LaTeX ends with a control space (`\ `): a space after an odd number of
+/// backslashes, which is content, not the end of a command.
+pub(crate) fn ends_with_control_space(latex: &str) -> bool {
+    let Some(before) = latex.strip_suffix(' ') else {
+        return false;
+    };
+    let backslashes = before.len() - before.trim_end_matches('\\').len();
+    backslashes % 2 == 1
 }
 
 /// Whether LaTeX ends with a script group: `^{…}` or `_{…}`.
@@ -968,12 +1147,18 @@ fn ends_with_script(latex: &str) -> bool {
     false
 }
 
-/// A name without the `\mathrm{…}` that an upright run (`m:sty p`, as Word writes function
-/// names) puts around it, for the function and limit tables.
+/// A name without the `\mathrm{…}` that an upright run puts around it, or a function
+/// command without its backslash and space (`\sin ` → `sin`), for the function and
+/// limit tables.
 fn plain_name(latex: &str) -> &str {
     latex
         .strip_prefix("\\mathrm{")
         .and_then(|name| name.strip_suffix('}'))
+        .or_else(|| {
+            latex
+                .strip_prefix('\\')
+                .and_then(|name| name.strip_suffix(' '))
+        })
         .filter(|name| name.chars().all(|c| c.is_ascii_alphabetic() || c == ' '))
         .unwrap_or(latex)
 }
@@ -1063,6 +1248,8 @@ fn text_to_latex(text: &str) -> Result<String, Refused> {
         }
         match c {
             '\\' => out.push_str("\\backslash "),
+            // A space is shown in OMML, and ignored in LaTeX math.
+            ' ' => out.push_str("\\text{ }"),
             '\t' | '\n' | '\r' => out.push(' '),
             c if CHARS.contains(&c) => {
                 out.push('\\');

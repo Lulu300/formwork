@@ -8,8 +8,12 @@
 //! `R` with `m:scr`, `−` as `-`, and makes equations bold in bold paragraphs. The canonical
 //! form keeps only what is shown: the structure, the properties that change it (with
 //! their defaults filled in and on/off values unified), and the text, runs merged, each
-//! letter or digit with its alphabet. Font style (`m:sty`) is left out, so a bold or
-//! italic change alone is not seen.
+//! letter or digit with its alphabet, upright ones tagged. Bold and italic (`m:sty`) are
+//! left out, so a bold or italic change alone is not seen. Forms that show the same are
+//! made one: a function (`m:func`) and its name and argument side by side, a delimiter of
+//! several parts and one part holding them with their separator; tracked deletions are
+//! left out, structures Word marks deleted included, and the content of other elements
+//! outside the `m` namespace counts.
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -20,6 +24,11 @@ use crate::omml_to_latex::MAX_DEPTH;
 /// Properties that change what an equation shows; the others are dropped.
 const KEPT: [&str; 10] = [
     "chr", "begChr", "endChr", "sepChr", "type", "pos", "degHide", "limLoc", "subHide", "supHide",
+];
+
+/// The integral signs, whose limits Word sets beside them by default.
+const INTEGRALS: [&str; 6] = [
+    "\u{222b}", "\u{222c}", "\u{222d}", "\u{222e}", "\u{222f}", "\u{2230}",
 ];
 
 /// Properties whose value is on or off.
@@ -47,9 +56,12 @@ pub fn fingerprint(omml: &str) -> String {
     if omml.len() > MAX_OMML_BYTES {
         return String::new();
     }
-    let Some(roots) = parse(omml) else {
+    let Some(mut roots) = parse(omml) else {
         return String::new();
     };
+    for root in &mut roots {
+        root.join_parts();
+    }
     let mut equations = Vec::new();
     for root in &roots {
         root.equations(&mut equations);
@@ -117,10 +129,10 @@ fn parse(omml: &str) -> Option<Vec<Element>> {
     stack.is_empty().then_some(roots)
 }
 
-/// Adds text to the open element when it is an `m:t`.
+/// Adds text to the open element when it is a text element (`m:t`, or `w:t` inside a run).
 fn push_text(stack: &mut [Element], text: &str) {
     if let Some(element) = stack.last_mut()
-        && element.is("t")
+        && element.name == "t"
     {
         element.text.push_str(text);
     }
@@ -135,10 +147,16 @@ impl Element {
             None => (false, qualified),
         };
         let mut val = None;
+        // The value of a property, or the character code of a `w:sym`.
+        let key: &[u8] = if !math && name == "sym" {
+            b"w:char"
+        } else {
+            b"m:val"
+        };
         // Without quick-xml's duplicate check, which is quadratic (RUSTSEC-2026-0194).
         for attribute in start.attributes().with_checks(false) {
             let attribute = attribute.ok()?;
-            if attribute.key.as_ref() == b"m:val" && val.is_none() {
+            if attribute.key.as_ref() == key && val.is_none() {
                 val = Some(attribute.unescape_value().ok()?.into_owned());
             }
         }
@@ -177,8 +195,8 @@ impl Element {
     fn canonical(&self) -> String {
         let mut parts = Vec::new();
         let mut text = String::new();
-        for child in &self.children {
-            if child.is("r") {
+        for child in self.shown_children() {
+            if child.is("r") || child.is_text() {
                 text += &child.run_text();
                 continue;
             }
@@ -199,6 +217,88 @@ impl Element {
             parts.push(format!("'{text}'"));
         }
         parts.join(" ")
+    }
+
+    /// The children as the equation shows them. A function (`m:func`) is its name and
+    /// its argument side by side, as LaTeX writes `\sin x`. Tracked deletions are not
+    /// shown: `w:del` and `w:moveFrom`, and a structure whose control properties Word
+    /// marks deleted. Any other element outside the `m` namespace (`w:ins`, `w:moveTo`,
+    /// `w:customXml`, `w:hyperlink`…) shows its content, and its text (`w:t`, `w:sym`)
+    /// is text: nothing in an equation goes unseen.
+    fn shown_children(&self) -> Vec<&Element> {
+        let mut out = Vec::new();
+        for child in &self.children {
+            if child.is("func") {
+                for part in child.children.iter().filter(|p| p.is("fName") || p.is("e")) {
+                    out.extend(part.shown_children());
+                }
+            } else if child.math {
+                if !child.is_deleted_structure() {
+                    out.push(child);
+                }
+            } else if child.is_text() {
+                out.push(child);
+            } else if !is_deletion(&child.name) {
+                out.extend(child.shown_children());
+            }
+        }
+        out
+    }
+
+    /// Whether this is text outside the `m` namespace: `w:t`, or a `w:sym` character.
+    fn is_text(&self) -> bool {
+        !self.math && matches!(self.name.as_str(), "t" | "sym")
+    }
+
+    /// Whether Word marks this structure deleted, in the control properties of its
+    /// property element (`m:accPr/m:ctrlPr/w:del`).
+    fn is_deleted_structure(&self) -> bool {
+        self.child(&format!("{}Pr", self.name))
+            .and_then(|pr| pr.child("ctrlPr"))
+            .is_some_and(|ctrl| {
+                ctrl.children
+                    .iter()
+                    .any(|c| !c.math && is_deletion(&c.name))
+            })
+    }
+
+    /// Joins the parts of each delimiter (an `m:d` with several `m:e`) into one part,
+    /// their separator as text between them, as they show: `(a,b)` looks the same with
+    /// one part or two. The separator property goes, as for a delimiter of one part.
+    fn join_parts(&mut self) {
+        for child in &mut self.children {
+            child.join_parts();
+        }
+        if !self.is("d") || self.children.iter().filter(|c| c.is("e")).count() < 2 {
+            return;
+        }
+        let separator = self
+            .child("dPr")
+            .and_then(|pr| pr.child("sepChr"))
+            .and_then(|sep| sep.val.clone())
+            .filter(|sep| !sep.is_empty())
+            .unwrap_or_else(|| "|".to_owned());
+        let mut joined = Element {
+            math: true,
+            name: "e".to_owned(),
+            ..Element::default()
+        };
+        let mut first = true;
+        for mut child in std::mem::take(&mut self.children) {
+            if child.is("e") {
+                if !first {
+                    joined.children.push(text_run(&separator));
+                }
+                first = false;
+                joined.children.append(&mut child.children);
+            } else {
+                if child.is("dPr") {
+                    child.children.retain(|property| !property.is("sepChr"));
+                }
+                self.children.push(child);
+            }
+        }
+        self.children.push(joined);
     }
 
     /// The properties of a structure that change what it shows, defaults filled in,
@@ -230,6 +330,15 @@ impl Element {
                 values.push((name, default.to_owned()));
             }
         }
+        // The limits of an n-ary operator without `m:limLoc` sit as Word's document
+        // defaults put them: beside an integral (`m:intLim`), above and below another
+        // operator (`m:naryLim`).
+        if self.is("nary") && !values.iter().any(|(kept, _)| *kept == "limLoc") {
+            let chr = values.iter().find(|(kept, _)| *kept == "chr");
+            let integral = chr.is_some_and(|(_, chr)| INTEGRALS.contains(&chr.as_str()));
+            let lim_loc = if integral { "subSup" } else { "undOvr" };
+            values.push(("limLoc", lim_loc.to_owned()));
+        }
         values.sort();
         values
             .into_iter()
@@ -241,7 +350,9 @@ impl Element {
 
     /// The text of a run, each letter or digit tagged with its alphabet: a math
     /// alphanumeric character or a run alphabet (`m:scr`) other than roman, or `nor` for
-    /// a run in normal text (`m:nor`). `−` is `-`, as Word writes it.
+    /// upright text: a run in normal text (`m:nor`, as Formwork writes `\sin` and
+    /// `\mathrm`) or in plain style without an alphabet (`m:sty p`, as Word writes its
+    /// function names). `−` is `-`, as Word writes it.
     fn run_text(&self) -> String {
         let properties = self.child("rPr");
         let script = properties
@@ -251,6 +362,10 @@ impl Element {
         let normal = properties
             .and_then(|p| p.child("nor"))
             .is_some_and(|nor| on_off(nor.val.as_deref()) == "on");
+        let plain = properties
+            .and_then(|p| p.child("sty"))
+            .is_some_and(|sty| sty.val.as_deref() == Some("p"))
+            && properties.and_then(|p| p.child("scr")).is_none();
         let mut text = String::new();
         self.collect_text(&mut text);
         let mut out = String::new();
@@ -261,7 +376,7 @@ impl Element {
                 if let Some(alphabet) = alphabet {
                     out += &format!("<{alphabet}>");
                 }
-            } else if c.is_alphanumeric() && normal {
+            } else if c.is_alphanumeric() && (normal || plain) {
                 out += &format!("{c}<nor>");
             } else if let (true, Some(script)) = (c.is_alphanumeric(), script) {
                 out += &format!("{c}<{script}>");
@@ -272,15 +387,46 @@ impl Element {
         out
     }
 
-    /// The text of the `m:t` elements inside, in order.
+    /// The text inside (`m:t`, `w:t`, `w:sym`), in order, tracked deletions left out.
     fn collect_text(&self, out: &mut String) {
-        if self.is("t") {
+        if self.name == "t" {
             out.push_str(&self.text);
         }
-        for child in &self.children {
+        if self.is_text() && self.name == "sym" {
+            let code = self
+                .val
+                .as_deref()
+                .and_then(|v| u32::from_str_radix(v, 16).ok());
+            match code.and_then(char::from_u32) {
+                Some(c) => out.push(c),
+                None => out.push('\u{fffd}'),
+            }
+        }
+        for child in self.shown_children() {
             child.collect_text(out);
         }
     }
+}
+
+/// A run of plain text.
+fn text_run(text: &str) -> Element {
+    let t = Element {
+        math: true,
+        name: "t".to_owned(),
+        text: text.to_owned(),
+        ..Element::default()
+    };
+    Element {
+        math: true,
+        name: "r".to_owned(),
+        children: vec![t],
+        ..Element::default()
+    }
+}
+
+/// Whether a revision mark outside the `m` namespace deletes content.
+fn is_deletion(name: &str) -> bool {
+    matches!(name, "del" | "moveFrom")
 }
 
 /// An on/off value: `on` when absent, as OMML reads it.

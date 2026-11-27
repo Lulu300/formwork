@@ -29,9 +29,16 @@ pub(crate) fn to_omml(latex: &str, display: Display) -> Result<String, Refused> 
     formwork_math::latex_to_omml(&latex, display)
 }
 
-/// The fingerprint of an equation written by [`to_omml`], which a Word save keeps.
+/// The fingerprint of an equation written by [`to_omml`], or read from Word, which a
+/// Word save keeps.
 pub(crate) fn fingerprint(omml: &str) -> String {
     formwork_math::fingerprint(omml)
+}
+
+/// The LaTeX of a Word equation (an `m:oMath`), safe between `$` signs. `Refused` when
+/// it cannot be read without loss (MTH-03).
+pub(crate) fn to_latex(omml: &str) -> Result<String, Refused> {
+    formwork_math::omml_to_latex(omml)
 }
 
 /// A formula as warnings name it: its first characters, white space runs as one space.

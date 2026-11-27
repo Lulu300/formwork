@@ -362,3 +362,43 @@ fn a_starred_row_break_is_a_row_break() {
     assert_eq!(omml.matches("<m:e>").count(), 3, "{omml}");
     assert!(!omml.contains('*') && !omml.contains("pt"), "{omml}");
 }
+
+// ===== WP-49c round 2: \genfrac and limit locations =====
+
+#[test]
+fn genfrac_gives_a_fraction_with_or_without_bar() {
+    let no_bar = "<m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr>";
+    ok_contains(r"\genfrac{}{}{0pt}{}{n}{k}", no_bar);
+    ok_contains(r"\genfrac{}{}{0.0em}{1}{n}{k}", no_bar);
+    ok_contains(r"\genfrac{}{}{}{}{n}{k}", "<m:type m:val=\"bar\"/>");
+    // Delimiters, as Word's gallery makes binomials in angle brackets or brackets.
+    ok_contains(
+        r"\genfrac{\langle}{\rangle}{0pt}{}{n}{k}",
+        "<m:begChr m:val=\"⟨\"/><m:endChr m:val=\"⟩\"/>",
+    );
+    ok_contains(
+        r"\genfrac{[}{]}{0pt}{}{n}{k}",
+        "<m:begChr m:val=\"[\"/><m:endChr m:val=\"]\"/>",
+    );
+    // `\binom` is the same fraction in parentheses.
+    assert_eq!(
+        convert(r"\binom{n}{k}").unwrap(),
+        convert(r"\genfrac{(}{)}{0pt}{}{n}{k}").unwrap()
+    );
+}
+
+#[test]
+fn genfrac_refuses_what_it_cannot_write() {
+    err(r"\genfrac{}{}{2pt}{}{n}{k}");
+    err(r"\genfrac{}{}{0pt}{9}{n}{k}");
+    err(r"\genfrac{ab}{}{0pt}{}{n}{k}");
+    err(r"\genfrac{}{}{0pt}{}{n}");
+}
+
+#[test]
+fn limits_and_nolimits_set_the_limit_location() {
+    ok_contains(r"\sum\nolimits_{i}^{n} i", "<m:limLoc m:val=\"subSup\"/>");
+    ok_contains(r"\sum_{i}^{n} i", "<m:limLoc m:val=\"undOvr\"/>");
+    ok_contains(r"\int\limits_0^1 x", "<m:limLoc m:val=\"undOvr\"/>");
+    ok_contains(r"\int_0^1 x", "<m:limLoc m:val=\"subSup\"/>");
+}

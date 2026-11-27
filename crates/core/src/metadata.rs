@@ -57,6 +57,12 @@ pub struct Equation {
     pub fingerprint: String,
     /// The formula could not become a Word equation and is kept as code.
     pub refused: bool,
+    /// For a refused formula, the bookmark that marks its code, so that only that code
+    /// reads back as the formula: `_FormworkMath<n>` around a code span, or the
+    /// `_FormworkCode<n>` of a code block. `None` for an equation, and in files written
+    /// before 4.0, whose refused formulas are found again by their text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// Identifies the profile a document was generated with.

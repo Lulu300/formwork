@@ -206,7 +206,7 @@ extracted: 2026-10-29T14:03:00
 }
 
 /// Word tracks a change inside an equation around its math run, whose deleted text
-/// stays in `m:t` (MTH-03): both sides of the change are listed.
+/// stays in `m:t` (MTH-02): both sides of the change are listed.
 #[test]
 fn wrd_01_changes_inside_an_equation_are_listed() {
     let body = r#"<w:p><m:oMath><m:r><m:t>t=</m:t></m:r><m:r><w:del w:id="1" w:author="Jean" w:date="2026-10-21T08:00:00Z"><w:rPr/><m:t>1</m:t></w:del></m:r><m:r><w:ins w:id="2" w:author="Jean" w:date="2026-10-21T08:00:00Z"><w:rPr/><m:t>5</m:t></w:ins></m:r></m:oMath></w:p>"#;
@@ -225,7 +225,7 @@ extracted: 2026-10-29T14:03:00
     );
 }
 
-/// A comment on an equation quotes it as the body reads it, brackets included (MTH-03).
+/// A comment on an equation quotes it as the body reads it: its LaTeX (MTH-02).
 #[test]
 fn wrd_02_the_anchor_of_a_comment_on_an_equation_reads_as_the_body() {
     let body = format!(
@@ -236,7 +236,7 @@ fn wrd_02_the_anchor_of_a_comment_on_an_equation_reads_as_the_body() {
         &body,
         &[comments_part(&comment(0, "A", "AA", "Why?"))],
     ));
-    assert!(text.contains("> Where f(x)\n"), "{text}");
+    assert!(text.contains("> Where f\\left(x\\right)\n"), "{text}");
 }
 
 #[test]

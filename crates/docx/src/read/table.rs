@@ -40,7 +40,8 @@ impl Reader<'_> {
             if holds_blocks {
                 self.warn(message::tbl_01_html());
             }
-            return Some(Block::Html(self.html_table(&rows)));
+            let html = self.html_table(&rows);
+            return Some(Block::Html(self.defer_table(html)));
         }
         if !is_header(first) {
             self.warn(message::tbl_04_no_header());
@@ -72,8 +73,9 @@ impl Reader<'_> {
 
     /// A table as an HTML table (TBL-09): `w:gridSpan` gives `colspan`, the cells a
     /// `w:vMerge` joins give `rowspan`, and the leading `w:tblHeader` rows are `<th>` rows.
-    /// Nested tables and lists keep their text, a line per paragraph (TBL-01).
-    fn html_table(&mut self, rows: &[&Node]) -> String {
+    /// Nested tables and lists keep their text, a line per paragraph (TBL-01). It is
+    /// written as HTML once its equations are settled (MTH-02).
+    fn html_table(&mut self, rows: &[&Node]) -> HtmlTable {
         let header_rows = rows.iter().take_while(|row| is_header(row)).count();
         let mut table = HtmlTable {
             rows: Vec::new(),
@@ -131,7 +133,7 @@ impl Reader<'_> {
         if table.has_footnote() {
             self.warn(message::tbl_01_footnote());
         }
-        table.into_html()
+        table
     }
 
     /// The paragraphs of a cell joined by line breaks (TBL-02), those of nested tables

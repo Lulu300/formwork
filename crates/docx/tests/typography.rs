@@ -271,11 +271,6 @@ fn typ_04_every_fixture_comes_back_as_written_with_french_typography() {
         let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
         let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true, None)
             .map_err(|e| format!("MD → DOCX failed: {e}"))?;
-        // Math fixtures convert to DOCX, but are not read back
-        // until WP-49c reads equations back: Word equations read as code spans.
-        if fixture.category == "mth" {
-            return Ok(());
-        }
         let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
             .map_err(|e| format!("DOCX → MD failed: {e}"))?;
         let (before, after) = (body(&source)?, body(&back.value.markdown)?);

@@ -2,7 +2,9 @@
 //! `∮` are big operators; functions take their argument without added parentheses; a
 //! bar without position is an underline (the OMML default); the stacked-delimiter
 //! template is gone; group characters go by character and position; more function names;
-//! the function placeholder is U+0000. See CHANGES.md.
+//! the function placeholder is U+0000; a fraction without bar is a six-argument
+//! `\genfrac`; the Greek variant letters (`ε`/`ϵ`, `φ`/`ϕ`, `ϑ`, `ϖ`, `ϱ`) read as the
+//! commands that write them. See CHANGES.md.
 //!
 //! OMML-to-LaTeX symbol and structure mapping tables.
 //!
@@ -176,7 +178,7 @@ fn build_text_symbols() -> HashMap<String, String> {
         ("\u{03b2}", "\\beta "),
         ("\u{03b3}", "\\gamma "),
         ("\u{03b4}", "\\delta "),
-        ("\u{03b5}", "\\epsilon "),
+        ("\u{03b5}", "\\varepsilon "),
         ("\u{03b6}", "\\zeta "),
         ("\u{03b7}", "\\eta "),
         ("\u{03b8}", "\\theta "),
@@ -193,7 +195,12 @@ fn build_text_symbols() -> HashMap<String, String> {
         ("\u{03c3}", "\\sigma "),
         ("\u{03c4}", "\\tau "),
         ("\u{03c5}", "\\upsilon "),
-        ("\u{03c6}", "\\phi "),
+        ("\u{03c6}", "\\varphi "),
+        ("\u{03d1}", "\\vartheta "),
+        ("\u{03d5}", "\\phi "),
+        ("\u{03d6}", "\\varpi "),
+        ("\u{03f1}", "\\varrho "),
+        ("\u{03f5}", "\\epsilon "),
         ("\u{03c7}", "\\chi "),
         ("\u{03c8}", "\\psi "),
         ("\u{03c9}", "\\omega "),
@@ -342,7 +349,7 @@ fn build_text_symbols() -> HashMap<String, String> {
     put("\u{1d6fd}", "\\beta ");
     put("\u{1d6fe}", "\\gamma ");
     put("\u{1d6ff}", "\\delta ");
-    put("\u{1d700}", "\\epsilon ");
+    put("\u{1d700}", "\\varepsilon ");
     put("\u{1d701}", "\\zeta ");
     put("\u{1d702}", "\\eta ");
     put("\u{1d703}", "\\theta ");
@@ -359,15 +366,15 @@ fn build_text_symbols() -> HashMap<String, String> {
     put("\u{1d70e}", "\\sigma ");
     put("\u{1d70f}", "\\tau ");
     put("\u{1d710}", "\\upsilon ");
-    put("\u{1d711}", "\\phi ");
+    put("\u{1d711}", "\\varphi ");
     put("\u{1d712}", "\\chi ");
     put("\u{1d713}", "\\psi ");
     put("\u{1d714}", "\\omega ");
     put("\u{1d715}", "\\partial ");
-    put("\u{1d716}", "\\varepsilon ");
+    put("\u{1d716}", "\\epsilon ");
     put("\u{1d717}", "\\vartheta ");
     put("\u{1d718}", "\\varkappa ");
-    put("\u{1d719}", "\\varphi ");
+    put("\u{1d719}", "\\phi ");
     put("\u{1d71a}", "\\varrho ");
     put("\u{1d71b}", "\\varpi ");
 
@@ -825,10 +832,14 @@ fn build_fraction_styles() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
     m.insert("bar", "\\frac{{num}}{{den}}");
     m.insert("skw", "^{{num}}/_{{den}}");
-    m.insert("noBar", "\\genfrac{}{0pt}{}{{num}}{{den}}");
+    m.insert("noBar", NO_BAR_TEMPLATE);
     m.insert("lin", "{{num}}/{{den}}");
     m
 }
+
+/// Fraction without bar: `\genfrac` with its six arguments (no delimiters, a 0pt rule,
+/// the current size). In parentheses it is a binomial coefficient (`\binom`).
+pub(crate) const NO_BAR_TEMPLATE: &str = "\\genfrac{}{}{0pt}{}{{num}}{{den}}";
 
 /// Default fraction template (bar style, i.e. standard `\frac`).
 pub(crate) const FRACTION_DEFAULT: &str = "\\frac{{num}}{{den}}";

@@ -17,16 +17,12 @@ use formwork_docx::{MarkdownFiles, check, docx_to_markdown, markdown_to_docx, pa
 /// Front matter fixtures test the front matter, not the body conversion.
 const SKIPPED_CATEGORIES: &[&str] = &["fmt"];
 
-/// Categories whose DOCX is not compared with their source once read back
-/// until WP-49c reads equations back: Word equations read as code spans.
-const NOT_READ_BACK: &[&str] = &["mth"];
-
 #[test]
 fn markdown_fixtures_survive_a_docx_round_trip() {
     let package = profile_package();
     check_fixtures(|fixture| {
         let category = fixture.category.as_str();
-        if SKIPPED_CATEGORIES.contains(&category) || NOT_READ_BACK.contains(&category) {
+        if SKIPPED_CATEGORIES.contains(&category) {
             return Ok(());
         }
         round_trip(fixture, &package)
@@ -256,15 +252,17 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
     assert_eq!(ids, ["QUO-05"]);
 }
 
-/// MTH-03: a document converted by the built-in profile (synthetic content), whose
-/// placeholders were replaced by hand with OMML as Word writes it: brackets, an integral,
-/// a square root and an accent with their characters left out (`m:d`, `m:nary`, `m:rad`,
-/// `m:acc`), fractions (`m:f`) and a bold heading equation. Equations sit in a heading,
-/// a paragraph, a list item, a table cell, a quote, a footnote and a display paragraph of three, and the TOC
-/// entry of the heading holds Word's flattened copy. Every equation comes back as
-/// readable text, with one warning.
+/// MTH-02, MTH-05: a document converted by the built-in profile of 3.0 (synthetic
+/// content, no stored formulas), whose placeholders were replaced by hand with OMML as
+/// Word writes it: brackets, an integral, a square root and an accent with their
+/// characters left out (`m:d`, `m:nary`, `m:rad`, `m:acc`), fractions (`m:f`) and a bold
+/// heading equation. Equations sit in a heading, a paragraph, a list item, a table cell,
+/// a quote, a footnote and a display paragraph of three, and the TOC entry of the
+/// heading holds Word's flattened copy. Every equation comes back as LaTeX that gives
+/// it again, so with no warning, a sum with its limits beside it included; the heading's
+/// bold is the heading's, not the formula's.
 #[test]
-fn mth_03_word_equations_come_back_as_text_with_one_warning() {
+fn mth_02_word_equations_of_a_3x_file_come_back_as_latex() {
     let package = ProfileStore::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("no-profiles"))
         .load("default")
         .expect("built-in default")
@@ -280,17 +278,222 @@ fn mth_03_word_equations_come_back_as_text_with_one_warning() {
     let body = &markdown[markdown.find("# Energy").expect("body")..];
     assert_eq!(
         body,
-        "# Energy `E=mc2`\n\nThe roots are `x=-b±√Δ/2a` here.\n\n\
-         - First item `f(x)+1`\n- Second item\n\n```math\na2+b2=c2\n∫01f(t)dt\n∑i=1ni\n```\n\n\
-         | Quantity | Formula |\n| --- | --- |\n| Speed | `v=d/t` |\n\n\
-         > The area is `πr2`.\n\nA noted line.[^1]\n\n[^1]: Holds when `x\u{302}≥0`.\n"
+        "# Energy $E=mc^{2}$\n\nThe roots are $x=\\frac{-b\\pm \\sqrt{\\Delta }}{2a}$ here.\n\n\
+         - First item $f\\left(x\\right)+1$\n- Second item\n\n\
+         $$\na^{2}+b^{2}=c^{2}\n$$\n\n$$\n\\int_{0}^{1}{f\\left(t\\right)dt}\n$$\n\n\
+         $$\n\\sum\\nolimits_{i=1}^{n}i\n$$\n\n\
+         | Quantity | Formula |\n| --- | --- |\n| Speed | $v=\\frac{d}{t}$ |\n\n\
+         > The area is $\\pi r^{2}$.\n\nA noted line.[^1]\n\n[^1]: Holds when $\\hat{x}\\geq 0$.\n"
     );
-    let messages: Vec<_> = back.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+}
+
+/// Formulas in every context, written the way people write them (spaces, `\,`, `$$` on
+/// lines of their own), for the MTH-02 round trips below.
+const FORMULAS: &str = "# Energy $E = mc^2$\n\n\
+    Mass $m_0$ and speed $v = d/t$, force $\\mathbf{F}$ then $F$.\n\n\
+    - Item $\\sqrt{x}$\n  1. Nested $\\frac{a}{b}$\n\n\
+    | Name | Value |\n| --- | --- |\n| Area | $\\pi r^2$ |\n\n\
+    > Quoted $\\hat{x}$.\n>\n> $$a^2 + b^2 = c^2$$\n\n\
+    $$\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$\n\n\
+    Refused $\\foo{x}$ stays.\n\nA note[^1].\n\n[^1]: Holds for $\\binom{n}{k}$.\n";
+
+/// MTH-02: an unchanged document comes back byte for byte, its formulas as written. A
+/// plain Word file of it (no metadata) reads every equation as LaTeX that gives it
+/// again: converted once more, it reads the same, with no warning.
+#[test]
+fn mth_02_unchanged_formulas_round_trip_with_and_without_metadata() {
+    let package = profile_package();
+    let docx =
+        markdown_to_docx(FORMULAS, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, FORMULAS);
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+
+    let read_plain = |markdown: &str| {
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None)
+            .expect("MD → DOCX");
+        docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD")
+    };
+    let first = read_plain(FORMULAS);
+    let ids: Vec<_> = first.warnings.iter().map(|w| w.id).collect();
+    assert!(
+        !ids.contains(&"MTH-05") && !ids.contains(&"MTH-03"),
+        "{ids:?}"
+    );
     assert_eq!(
-        messages,
-        [
-            "Word equations kept as text: 9, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX"
-        ]
+        first.value.markdown,
+        "# Energy $E=mc^{2}$\n\n\
+         Mass $m_{0}$ and speed $v=d/t$, force $\\mathbf{F}$ then $F$.\n\n\
+         - Item $\\sqrt{x}$\n  1. Nested $\\frac{a}{b}$\n\n\
+         | Name | Value |\n| --- | --- |\n| Area | $\\pi r^{2}$ |\n\n\
+         > Quoted $\\hat{x}$.\n>\n> $$\n> a^{2}+b^{2}=c^{2}\n> $$\n\n\
+         $$\n\\int_{0}^{1}x^{2}\u{2009}dx=\\frac{1}{3}\n$$\n\n\
+         Refused `\\foo{x}` stays.\n\nA note[^1].\n\n[^1]: Holds for $\\binom{n}{k}$.\n"
+    );
+    let second = read_plain(&first.value.markdown);
+    assert_eq!(second.value.markdown, first.value.markdown);
+}
+
+/// MTH-02: equations edited in Word, as the XML of a Word save. The unchanged ones come
+/// back byte for byte; an edited one as its LaTeX; a deleted `\mathbf{F}` does not give
+/// its LaTeX to the plain `F` after it; a new one reads as LaTeX.
+#[test]
+fn mth_02_equations_edited_in_word_read_back() {
+    let markdown = "Mass $m_0$ and speed $v = d/t$.\n\n\
+                    Force $\\mathbf{F}$ then $F$.\n\nEnergy $E = mc^2$.\n";
+    // One character changed.
+    let changed = edited(markdown, |xml| {
+        xml.replace("<m:t>v=d/t</m:t>", "<m:t>v=d/s</m:t>")
+    });
+    assert_eq!(
+        changed.value.markdown,
+        "Mass $m_0$ and speed $v=d/s$.\n\nForce $\\mathbf{F}$ then $F$.\n\nEnergy $E = mc^2$.\n"
+    );
+    assert!(changed.warnings.is_empty(), "{:?}", changed.warnings);
+    // An equation deleted before others.
+    let deleted = edited(markdown, |xml| {
+        let start = xml.find("<m:oMath><m:r><m:rPr><m:sty").expect("bold F");
+        let end = start + xml[start..].find("</m:oMath>").expect("end") + "</m:oMath>".len();
+        format!("{}{}", &xml[..start], &xml[end..])
+    });
+    assert_eq!(
+        deleted.value.markdown,
+        "Mass $m_0$ and speed $v = d/t$.\n\nForce  then $F$.\n\nEnergy $E = mc^2$.\n"
+    );
+    // A new equation.
+    let inserted = edited(markdown, |xml| {
+        xml.replace(
+            ">Energy </w:t></w:r>",
+            ">Energy </w:t></w:r><m:oMath><m:r><m:t>W=</m:t></m:r></m:oMath>",
+        )
+    });
+    assert_eq!(
+        inserted.value.markdown,
+        "Mass $m_0$ and speed $v = d/t$.\n\nForce $\\mathbf{F}$ then $F$.\n\n\
+         Energy $W=$ $E = mc^2$.\n"
+    );
+}
+
+/// MTH-02: an equation with tracked changes counts as edited and reads as accepted; the
+/// others keep their source.
+#[test]
+fn mth_02_tracked_changes_in_an_equation_read_as_accepted() {
+    let markdown = "Speed $v = d/t$.\n\nEnergy $E = mc^2$.\n";
+    let back = edited(markdown, |xml| {
+        xml.replace(
+            "<m:t>v=d/t</m:t></m:r>",
+            "<m:t>v=d/</m:t></m:r><m:r><w:del w:id=\"91\" w:author=\"A\"><m:t>t</m:t></w:del></m:r>\
+             <m:r><w:ins w:id=\"92\" w:author=\"A\"><m:t>s</m:t></w:ins></m:r>",
+        )
+    });
+    assert_eq!(
+        back.value.markdown,
+        "Speed $v=d/s$.\n\nEnergy $E = mc^2$.\n"
+    );
+}
+
+/// MTH-02: refused formulas, kept as code, come back as math when the code is unchanged,
+/// inline and as a block.
+#[test]
+fn mth_02_refused_formulas_come_back_as_formulas() {
+    let markdown = "Unknown $\\foo{x}$ and known $x$.\n\n$$\n\\bar{x} \\tag{1}\n$$\n";
+    let package = profile_package();
+    let docx =
+        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let refused = docx.warnings.iter().filter(|w| w.id == "MTH-02").count();
+    assert_eq!(refused, 2);
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+    // Edited in Word, the paragraph comes back canonical, the formula still as math.
+    let edited = edited(markdown, |xml| xml.replace(">Unknown <", ">Unknowns <"));
+    assert_eq!(
+        edited.value.markdown,
+        "Unknowns $\\foo{x}$ and known $x$.\n\n$$\n\\bar{x} \\tag{1}\n$$\n"
+    );
+}
+
+/// MTH-02: the code of a refused formula is marked when it is written, so that genuine
+/// code with the same text stays code, and each refused formula finds its own code.
+#[test]
+fn mth_02_refused_formulas_keep_their_own_code() {
+    let markdown = "Use `\\foo{x}` in code, and math $\\foo{x}$ here.\n\n\
+                    ```latex\n\\foo{x}\n```\n\n$$\n\\foo{x}\n$$\n";
+    let package = profile_package();
+    let docx =
+        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+    // Rebuilt from the model, the genuine code stays code.
+    let edited = edited(markdown, |xml| xml.replace(">Use <", ">Using <"));
+    assert_eq!(
+        edited.value.markdown,
+        "Using `\\foo{x}` in code, and math $\\foo{x}$ here.\n\n\
+         ```latex\n\\foo{x}\n```\n\n$$\n\\foo{x}\n$$\n"
+    );
+}
+
+/// The `<m:oMath>` elements of the main document XML, in order.
+fn equations_in(xml: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(start) = xml[from..].find("<m:oMath>").map(|at| from + at) {
+        let end = start + xml[start..].find("</m:oMath>").expect("closed") + "</m:oMath>".len();
+        out.push(start..end);
+        from = end;
+    }
+    out
+}
+
+/// MTH-02: equations are paired with the stored formulas by longest common
+/// subsequence, so that a copy and paste or a swap in Word leaves the unchanged
+/// equations as written.
+#[test]
+fn mth_02_unchanged_equations_survive_a_paste_and_a_swap() {
+    let markdown = "Intro $y = \\sqrt[3]{x}$.\n\nP1 $\\frac12 + x^2$.\n\n\
+                    P2 $\\alpha_1 + \\beta^2$.\n\nP3 $E = mc^2$.\n\nP4 $y = \\sqrt[3]{x}$.\n";
+    // P3's equation pasted over the intro's.
+    let pasted = edited(markdown, |xml| {
+        let equations = equations_in(&xml);
+        let copy = &xml[equations[3].clone()];
+        format!(
+            "{}{copy}{}",
+            &xml[..equations[0].start],
+            &xml[equations[0].end..]
+        )
+    });
+    assert_eq!(
+        pasted.value.markdown,
+        "Intro $E=mc^{2}$.\n\nP1 $\\frac12 + x^2$.\n\nP2 $\\alpha_1 + \\beta^2$.\n\n\
+         P3 $E = mc^2$.\n\nP4 $y = \\sqrt[3]{x}$.\n"
+    );
+    assert!(pasted.warnings.is_empty(), "{:?}", pasted.warnings);
+    // P1 and P2 swapped: one of them pairs, the other reads as converted.
+    let swapped = edited(markdown, |xml| {
+        let equations = equations_in(&xml);
+        let (one, two) = (equations[1].clone(), equations[2].clone());
+        format!(
+            "{}{}{}{}{}",
+            &xml[..one.start],
+            &xml[two.clone()],
+            &xml[one.end..two.start],
+            &xml[one],
+            &xml[two.end..]
+        )
+    });
+    let back = swapped.value.markdown;
+    assert!(back.starts_with("Intro $y = \\sqrt[3]{x}$.\n\n"), "{back}");
+    assert!(
+        back.ends_with("P3 $E = mc^2$.\n\nP4 $y = \\sqrt[3]{x}$.\n"),
+        "{back}"
+    );
+    assert!(
+        back.contains("P1 $\\alpha_1 + \\beta^2$.") || back.contains("P2 $\\frac12 + x^2$."),
+        "{back}"
     );
 }
 
@@ -812,9 +1015,6 @@ fn enc_02_crlf_fixtures_read_as_lf_and_come_back_as_written() {
         if parse_markdown(&crlf).value != parse_markdown(&source).value {
             return Err("CRLF line endings change the model".into());
         }
-        if NOT_READ_BACK.contains(&fixture.category.as_str()) {
-            return Ok(());
-        }
         round_trip_of(fixture, &crlf, &package)
     });
 }
@@ -848,6 +1048,10 @@ fn round_trip_of(fixture: &Fixture, source: &str, package: &ProfilePackage) -> R
     let written: Vec<_> = back.value.images.iter().map(|i| &i.path).collect();
     if !written.is_empty() {
         return Err(format!("images to write again: {written:?}"));
+    }
+    // No equation placeholder (U+0000) is ever left in the Markdown (MTH-02).
+    if back.value.markdown.contains('\u{0}') {
+        return Err("an equation placeholder is left in the Markdown".into());
     }
     let before = body(source)?;
     let after = body(&back.value.markdown)?;

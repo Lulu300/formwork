@@ -60,6 +60,9 @@ const FOOTNOTES_XML: &str = concat!(
 /// Name prefix of the hidden bookmark around each code block; the suffix is its
 /// index in the code languages of the metadata (COD-02).
 pub(crate) const CODE_BOOKMARK: &str = "_FormworkCode";
+/// Name prefix of the hidden bookmark around the code span of each refused inline
+/// formula; the suffix is its index in the formulas of the metadata (MTH-02).
+pub(crate) const MATH_BOOKMARK: &str = "_FormworkMath";
 /// Name prefix of the hidden bookmark around each top-level quote (QUO-02).
 pub(crate) const QUOTE_BOOKMARK: &str = "_FormworkQuote";
 /// Name prefix of the hidden bookmark around each alert outside list items, so the
@@ -667,11 +670,13 @@ impl<'a> Writer<'a> {
             // A refused formula is kept as code; parsing warned, with its line (MTH-02).
             Block::Math(latex) => match math::to_omml(latex, Display::Block) {
                 Ok(omml) => {
-                    self.record_equation(latex, Some(&omml), ctx.part);
+                    self.record_equation(latex, &omml, ctx.part);
                     self.styled_paragraph(out, ctx.role, ctx, &omml)
                 }
                 Err(_) => {
-                    self.record_equation(latex, None, ctx.part);
+                    // The code block's own bookmark marks it.
+                    let mark = format!("{CODE_BOOKMARK}{}", self.code_languages.len());
+                    self.record_refused(latex, mark);
                     self.code_block(out, Some("latex"), false, latex, ctx)
                 }
             },
@@ -1128,28 +1133,40 @@ impl<'a> Writer<'a> {
             Inline::Comment(text) => *out += &comment_run(props, text),
             Inline::Math(latex) => match math::to_omml(latex, Display::Inline) {
                 Ok(omml) => {
-                    self.record_equation(latex, Some(&omml), ctx.part);
+                    self.record_equation(latex, &omml, ctx.part);
                     *out += &omml;
                 }
                 Err(_) => {
-                    self.record_equation(latex, None, ctx.part);
+                    let mark = format!("{MATH_BOOKMARK}{}", self.equations.len());
+                    self.record_refused(latex, mark.clone());
+                    let start = out.len();
                     *out += &self.code_run(props, latex)?;
+                    self.wrap_in_bookmark(out, start, &mark);
                 }
             },
         }
         Ok(())
     }
 
-    /// Records a formula for the metadata, with the fingerprint of its equation `omml`;
-    /// `None` when it was refused and kept as code (MTH-02).
-    fn record_equation(&mut self, latex: &str, omml: Option<&str>, part: Part) {
-        if omml.is_some() {
-            self.math_parts.insert(part);
-        }
+    /// Records a formula written as the equation `omml` for the metadata, with its
+    /// fingerprint (MTH-02).
+    fn record_equation(&mut self, latex: &str, omml: &str, part: Part) {
+        self.math_parts.insert(part);
         self.equations.push(Equation {
             latex: latex.to_owned(),
-            fingerprint: omml.map(math::fingerprint).unwrap_or_default(),
-            refused: omml.is_none(),
+            fingerprint: math::fingerprint(omml),
+            ..Equation::default()
+        });
+    }
+
+    /// Records a refused formula, kept as code, for the metadata, with the bookmark that
+    /// marks its code (MTH-02).
+    fn record_refused(&mut self, latex: &str, mark: String) {
+        self.equations.push(Equation {
+            latex: latex.to_owned(),
+            refused: true,
+            code: Some(mark),
+            ..Equation::default()
         });
     }
 

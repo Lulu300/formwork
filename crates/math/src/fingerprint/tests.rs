@@ -36,7 +36,7 @@ fn a_word_save_keeps_the_fingerprint() {
     assert_eq!(
         fingerprint(ours),
         "f[type=bar](num[]('x') den[]('2')) '-' \
-         nary[chr=\u{222b},subHide=on,supHide=on](sub[]() sup[]() e[]('f+R<double-struck>'))"
+         nary[chr=\u{222b},limLoc=subSup,subHide=on,supHide=on](sub[]() sup[]() e[]('f+R<double-struck>'))"
     );
 }
 
@@ -112,4 +112,62 @@ fn each_equation_of_a_wrapper_is_on_its_own_line() {
         fingerprint(&latex_to_omml("x", Display::Block).unwrap()),
         written("x")
     );
+}
+
+#[test]
+fn a_structure_word_marks_deleted_is_not_shown() {
+    // Word's form: the structure's control properties hold `w:del`; only the runs
+    // inside are wrapped in `w:del` too.
+    let deleted = concat!(
+        "<m:oMath><m:acc><m:accPr><m:chr m:val=\"\u{302}\"/><m:ctrlPr><w:rPr/></m:ctrlPr></m:accPr>",
+        "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>",
+        "<m:acc><m:accPr><m:chr m:val=\"\u{20d7}\"/><m:ctrlPr><w:del w:id=\"1\" w:author=\"A\">",
+        "<w:rPr/></w:del></m:ctrlPr></m:accPr><m:e><w:del w:id=\"2\" w:author=\"A\"><m:r>",
+        "<m:t>v</m:t></m:r></w:del></m:e></m:acc></m:oMath>"
+    );
+    assert_eq!(fingerprint(deleted), written(r"\hat{x}"));
+}
+
+#[test]
+fn content_outside_the_m_namespace_is_seen() {
+    let plain = written("x+1");
+    // Text in a wrapper Word does not write in equations, or in `w:t`, counts.
+    for omml in [
+        "<m:oMath><m:r><m:t>x+1</m:t></m:r><w:customXml><m:r><m:t>Z</m:t></m:r></w:customXml></m:oMath>",
+        "<m:oMath><m:r><m:t>x+1</m:t></m:r><w:smartTag><m:r><m:t>Z</m:t></m:r></w:smartTag></m:oMath>",
+        "<m:oMath><m:r><m:t>x+1</m:t><w:t>Z</w:t></m:r></m:oMath>",
+        "<m:oMath><m:r><m:t>x+1</m:t><w:sym w:font=\"Symbol\" w:char=\"03A9\"/></m:r></m:oMath>",
+    ] {
+        assert_ne!(fingerprint(omml), plain, "{omml}");
+    }
+    assert_eq!(
+        fingerprint("<m:oMath><m:r><m:t>x+1</m:t><w:sym w:char=\"03A9\"/></m:r></m:oMath>"),
+        written("x+1\\Omega")
+    );
+    // A tracked insertion shows its content.
+    assert_eq!(
+        fingerprint(
+            "<m:oMath><m:r><m:t>x</m:t></m:r><w:ins><m:r><m:t>+1</m:t></m:r></w:ins></m:oMath>"
+        ),
+        plain
+    );
+}
+
+#[test]
+fn reader_forms_give_the_writer_s_equation() {
+    // Forms the reader gives for Word structures: written again, the same equation.
+    let no_bar = "<m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr><m:num><m:r><m:t>n</m:t></m:r></m:num><m:den><m:r><m:t>k</m:t></m:r></m:den></m:f>";
+    let angle = format!(
+        "<m:oMath><m:d><m:dPr><m:begChr m:val=\"⟨\"/><m:endChr m:val=\"⟩\"/></m:dPr><m:e>{no_bar}</m:e></m:d></m:oMath>"
+    );
+    assert_eq!(
+        fingerprint(&format!("<m:oMath>{no_bar}</m:oMath>")),
+        written(r"\genfrac{}{}{0pt}{}{n}{k}")
+    );
+    assert_eq!(
+        fingerprint(&angle),
+        written(r"\left\langle \genfrac{}{}{0pt}{}{n}{k}\right\rangle")
+    );
+    let side = "<m:oMath><m:nary><m:naryPr><m:chr m:val=\"∑\"/><m:limLoc m:val=\"subSup\"/></m:naryPr><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary></m:oMath>";
+    assert_eq!(fingerprint(side), written(r"\sum\nolimits_{i}^{n}i"));
 }

@@ -5,7 +5,10 @@
 //! forbids, a bare `%`, `#` or `&`, environment options (`array` included) and a `\\[…]`
 //! without a length; `\\*` is a row break; `\text{…}` is read as text, spaces included;
 //! the depth limit says what it counts; `\operatorname*` drops its star; prescripts, one
-//! script or two, are `m:sPre`; brace labels are limits.
+//! script or two, are `m:sPre`; brace labels are limits; `is_one_operand` tells the
+//! reader when an n-ary base needs braces; `\genfrac` is read, a zero thickness giving a
+//! fraction without bar; `\limits` and `\nolimits` after an n-ary operator set its
+//! `m:limLoc`.
 //! See CHANGES.md.
 //!
 //! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
@@ -87,8 +90,8 @@ enum Node {
         sty: &'static str,
         text: String,
     },
-    /// A binomial coefficient (a fraction without bar in parentheses).
-    Binom(Box<Node>, Box<Node>),
+    /// A fraction without bar (a stack), as in a binomial coefficient.
+    Stack(Box<Node>, Box<Node>),
     /// A brace above or below (`\underbrace`, `\overbrace`).
     GroupChar {
         chr: char,
@@ -371,8 +374,13 @@ impl Parser {
             "binom" | "dbinom" | "tbinom" => {
                 let n = self.parse_atom()?;
                 let k = self.parse_atom()?;
-                Ok(Node::Binom(Box::new(n), Box::new(k)))
+                Ok(Node::Delim {
+                    open: "(".into(),
+                    close: ")".into(),
+                    body: Box::new(Node::Stack(Box::new(n), Box::new(k))),
+                })
             }
+            "genfrac" => self.parse_genfrac(),
             "pmod" => Ok(Node::Row(vec![
                 Node::Run(" (".into()),
                 Node::Upright("mod".into()),
@@ -437,6 +445,18 @@ impl Parser {
                     });
                 }
                 if let Some((op, over_under)) = nary_symbol(&name) {
+                    // `\limits` and `\nolimits` right after the operator set where its
+                    // limits go, against the operator's default.
+                    self.skip_space();
+                    let over_under = if self.at_command("limits") {
+                        self.i += "\\limits".len();
+                        true
+                    } else if self.at_command("nolimits") {
+                        self.i += "\\nolimits".len();
+                        false
+                    } else {
+                        over_under
+                    };
                     let (sub, sup) = self.parse_scripts()?;
                     let body = self.parse_operand()?;
                     return Ok(Node::Nary {
@@ -504,6 +524,77 @@ impl Parser {
             self.i += if self.s[self.i] == '\\' { 2 } else { 1 };
         }
         refuse("\\left without \\right")
+    }
+
+    /// Parses the arguments of `\genfrac{left}{right}{thickness}{style}{num}{den}` (the
+    /// command read): a fraction, with a bar unless the thickness is zero, between the
+    /// delimiters when they are given. The style only sets the size, which Word chooses;
+    /// any other thickness is refused.
+    fn parse_genfrac(&mut self) -> PResult<Node> {
+        let open = self.group_delim()?;
+        let close = self.group_delim()?;
+        let (start, end) = self.read_group()?;
+        let thickness: String = self.s[start..end]
+            .iter()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        // A length such as `0pt` or `0.0em`: its number, the unit left out.
+        let zero = thickness
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .parse::<f64>()
+            .is_ok_and(|value| value == 0.0);
+        let bar = match thickness.as_str() {
+            "" => true,
+            _ if zero => false,
+            _ => return refuse("\\genfrac with a rule thickness other than 0 or the default"),
+        };
+        let (start, end) = self.read_group()?;
+        let style: String = self.s[start..end]
+            .iter()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if !matches!(style.as_str(), "" | "0" | "1" | "2" | "3") {
+            return refuse("\\genfrac with an unknown style");
+        }
+        let num = Box::new(self.parse_atom()?);
+        let den = Box::new(self.parse_atom()?);
+        let fraction = if bar {
+            Node::Frac(num, den)
+        } else {
+            Node::Stack(num, den)
+        };
+        Ok(if open.is_empty() && close.is_empty() {
+            fraction
+        } else {
+            Node::Delim {
+                open,
+                close,
+                body: Box::new(fraction),
+            }
+        })
+    }
+
+    /// A delimiter given as a group argument (`{(}`, `{\langle}`, `{}`): its character,
+    /// empty for none.
+    fn group_delim(&mut self) -> PResult<String> {
+        let (start, end) = self.read_group()?;
+        let after = self.i;
+        if self.s[start..end].iter().all(|c| c.is_whitespace()) {
+            return Ok(String::new());
+        }
+        let outer_end = self.end;
+        self.i = start;
+        self.end = end;
+        let delim = self.read_delim();
+        self.skip_space();
+        let whole = self.i == end;
+        self.end = outer_end;
+        self.i = after;
+        let delim = delim?;
+        if !whole {
+            return refuse("\\genfrac delimiter of more than one token");
+        }
+        Ok(delim)
     }
 
     /// Parses `s[start..end]` as a sequence, which must use all of it (a stray `}` is
@@ -771,6 +862,22 @@ pub(crate) fn convert(latex: &str) -> Result<String, Refused> {
         return refuse("unmatched }");
     }
     Ok(format!("<m:oMath>{}</m:oMath>", render(&node)))
+}
+
+/// Whether the whole of `latex` is one operand of an n-ary operator (one atom with its
+/// scripts), as the parser binds it: the reader braces any other n-ary base.
+pub(crate) fn is_one_operand(latex: &str) -> bool {
+    let s: Vec<char> = latex.chars().collect();
+    let mut p = Parser {
+        end: s.len(),
+        s,
+        i: 0,
+        depth: 0,
+    };
+    p.parse_operand().is_ok() && {
+        p.skip_space();
+        p.peek().is_none()
+    }
 }
 
 /// Limit functions, whose scripts go under them (`\lim_{x\to 0}`, `\max_{x\in X}`).
@@ -1443,10 +1550,8 @@ fn render(node: &Node) -> String {
                 )
             }
         }
-        Node::Binom(num, den) => format!(
-            "<m:d><m:dPr><m:begChr m:val=\"(\"/><m:endChr m:val=\")\"/></m:dPr><m:e>\
-             <m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr><m:num>{}</m:num><m:den>{}</m:den></m:f>\
-             </m:e></m:d>",
+        Node::Stack(num, den) => format!(
+            "<m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr><m:num>{}</m:num><m:den>{}</m:den></m:f>",
             cell(num),
             cell(den)
         ),
