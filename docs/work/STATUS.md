@@ -83,7 +83,7 @@ Current phase: **14 — complete**. Release 3.0.0 published on 2026-11-18 after 
 | WP-48 | done | — | Phase 16 spike done (`docs/work/WP-48-report.md`): go with `easydoc-math` 0.1.2 (Apache-2.0) behind one seam, stored LaTeX + OMML fingerprint for the way back, guarded reverse conversion; found that Word equations are dropped silently on DOCX → MD today. User accepted the recommendations on 2026-11-26 (V4-D8) |
 | FIX-22 | done | released 3.0.4, merged into main | Verifier PASS round 3. Word equations read back as their readable text (delimiters, n-ary, radicals, accents, bars, matrices) in a code span or `math` block, one MTH-03 warning; an app test no longer drives Word. Release 3.0.4 published on 2026-11-27 after the user confirmed: tag `v3.0.4` (d177409 on `release/3.0`, built commit a0ad072), Forgejo release 42, downloads checked; then `release/3.0` merged into main. CI: Linux 524, 526, 528; release CI 529–532 |
 | WP-49r | done | — | Review done (`docs/work/WP-49r-report.md`): no unsafe, no I/O, small; but OMML → LaTeX recursion aborts the process on deep nesting, entities `<>&` dropped, U+FFFE/FFFF unescaped, `\text` loses spaces, easydoc-core brings zip 8 with 8 RUSTSEC advisories. Coordinator proposal to the user: vendor and fix instead of depending |
-| WP-49a | in progress | wp/49a-math-crate | Phase 16: `crates/math`, easydoc-math 0.1.2 vendored without easydoc-core, review findings fixed, licence notices (THIRD_PARTY.md), corpus and property tests |
+| WP-49a | review | wp/49a-math-crate | Phase 16: `crates/math`, easydoc-math 0.1.2 vendored without easydoc-core, review findings fixed, licence notices (THIRD_PARTY.md), corpus and property tests | CI: Linux 540 |
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
