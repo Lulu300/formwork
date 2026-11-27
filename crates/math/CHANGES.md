@@ -48,6 +48,13 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   (`{}^{14}C`, the other one empty) or two; the label
   of `\overbrace` or `\underbrace` is a limit above or below (`m:limUpp`, `m:limLow`); a
   brace above has `m:vertJc bot`, without which Word lowers its base.
+- WP-49c round 2, for the forms the reader gives back:
+  - `\genfrac{left}{right}{thickness}{style}{num}{den}` is read: a zero thickness gives
+    `m:type noBar`, and the delimiters an `m:d` around it; another thickness or an
+    unknown style is refused;
+  - `\binom` is that fraction in parentheses;
+  - `\limits` or `\nolimits` right after an n-ary operator sets its `m:limLoc`
+    (`undOvr`, `subSup`) instead of being skipped.
 
 ## OMML → LaTeX (`src/omml_to_latex.rs`, `src/latex_dict.rs`)
 
@@ -107,7 +114,9 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
     `\binom`; a limit under a base that is no limit function is `\underset`;
   - the Greek variant letters read as the commands that write them (`ε` `\varepsilon`,
     `ϵ` `\epsilon`, `φ` `\varphi`, `ϕ` `\phi`, `ϑ`, `ϖ`, `ϱ`, and the math italic ones);
-  - `omml_to_latex` trims the LaTeX: `$x $` would not be math in Markdown.
+  - `omml_to_latex` trims the LaTeX: `$x $` would not be math in Markdown;
+  - a `w:sym` in a run reads as its character; one of a symbol font's private codes is
+    refused (WP-49c round 2).
 
 ## Fingerprint (`src/fingerprint.rs`, added)
 
@@ -123,6 +132,10 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   limits; a run in plain style without an alphabet (`m:sty p`) is upright, as `m:nor`
   is; a tracked deletion (`w:del`, `w:moveFrom`) is left out and a tracked insertion
   (`w:ins`, `w:moveTo`) counts as content.
+- WP-49c round 2: a structure whose control properties Word marks deleted
+  (`m:ctrlPr/w:del`) is left out; the content of any other element outside the `m`
+  namespace counts (a wrapper such as `w:customXml` shows its content), and `w:t` and
+  `w:sym` are text, so that nothing in an equation goes unseen.
 
 ## Tests
 

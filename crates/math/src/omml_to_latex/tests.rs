@@ -763,3 +763,16 @@ fn a_script_ending_is_found_scanning_back() {
     // A base that does not end with `}` is not scanned at all.
     assert!(!ends_with_script(&"é".repeat(1 << 20)));
 }
+
+#[test]
+fn symbols_are_read_or_refused() {
+    // A `w:sym` is its character; a symbol font's private code is refused, not dropped.
+    let sym = |code: &str| {
+        omath(&format!(
+            "<m:r><m:t>x</m:t><w:sym w:font=\"Symbol\" w:char=\"{code}\"/></m:r>"
+        ))
+    };
+    assert_eq!(convert(&sym("03A9")).unwrap(), r"x\Omega ");
+    assert!(convert(&sym("F057")).is_err());
+    assert!(convert(&omath("<m:r><w:sym w:font=\"Symbol\"/></m:r>")).is_err());
+}

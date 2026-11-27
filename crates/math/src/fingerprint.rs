@@ -12,7 +12,8 @@
 //! left out, so a bold or italic change alone is not seen. Forms that show the same are
 //! made one: a function (`m:func`) and its name and argument side by side, a delimiter of
 //! several parts and one part holding them with their separator; tracked deletions are
-//! left out.
+//! left out, structures Word marks deleted included, and the content of other elements
+//! outside the `m` namespace counts.
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -128,10 +129,10 @@ fn parse(omml: &str) -> Option<Vec<Element>> {
     stack.is_empty().then_some(roots)
 }
 
-/// Adds text to the open element when it is an `m:t`.
+/// Adds text to the open element when it is a text element (`m:t`, or `w:t` inside a run).
 fn push_text(stack: &mut [Element], text: &str) {
     if let Some(element) = stack.last_mut()
-        && element.is("t")
+        && element.name == "t"
     {
         element.text.push_str(text);
     }
@@ -146,10 +147,16 @@ impl Element {
             None => (false, qualified),
         };
         let mut val = None;
+        // The value of a property, or the character code of a `w:sym`.
+        let key: &[u8] = if !math && name == "sym" {
+            b"w:char"
+        } else {
+            b"m:val"
+        };
         // Without quick-xml's duplicate check, which is quadratic (RUSTSEC-2026-0194).
         for attribute in start.attributes().with_checks(false) {
             let attribute = attribute.ok()?;
-            if attribute.key.as_ref() == b"m:val" && val.is_none() {
+            if attribute.key.as_ref() == key && val.is_none() {
                 val = Some(attribute.unescape_value().ok()?.into_owned());
             }
         }
@@ -189,7 +196,7 @@ impl Element {
         let mut parts = Vec::new();
         let mut text = String::new();
         for child in self.shown_children() {
-            if child.is("r") {
+            if child.is("r") || child.is_text() {
                 text += &child.run_text();
                 continue;
             }
@@ -213,9 +220,11 @@ impl Element {
     }
 
     /// The children as the equation shows them. A function (`m:func`) is its name and
-    /// its argument side by side, as LaTeX writes `\sin x`; tracked insertions (`w:ins`,
-    /// `w:moveTo`) are their content, and tracked deletions (`w:del`, `w:moveFrom`) are
-    /// not shown.
+    /// its argument side by side, as LaTeX writes `\sin x`. Tracked deletions are not
+    /// shown: `w:del` and `w:moveFrom`, and a structure whose control properties Word
+    /// marks deleted. Any other element outside the `m` namespace (`w:ins`, `w:moveTo`,
+    /// `w:customXml`, `w:hyperlink`…) shows its content, and its text (`w:t`, `w:sym`)
+    /// is text: nothing in an equation goes unseen.
     fn shown_children(&self) -> Vec<&Element> {
         let mut out = Vec::new();
         for child in &self.children {
@@ -223,13 +232,34 @@ impl Element {
                 for part in child.children.iter().filter(|p| p.is("fName") || p.is("e")) {
                     out.extend(part.shown_children());
                 }
-            } else if !child.math && is_insertion(&child.name) {
-                out.extend(child.shown_children());
-            } else if child.math || !is_deletion(&child.name) {
+            } else if child.math {
+                if !child.is_deleted_structure() {
+                    out.push(child);
+                }
+            } else if child.is_text() {
                 out.push(child);
+            } else if !is_deletion(&child.name) {
+                out.extend(child.shown_children());
             }
         }
         out
+    }
+
+    /// Whether this is text outside the `m` namespace: `w:t`, or a `w:sym` character.
+    fn is_text(&self) -> bool {
+        !self.math && matches!(self.name.as_str(), "t" | "sym")
+    }
+
+    /// Whether Word marks this structure deleted, in the control properties of its
+    /// property element (`m:accPr/m:ctrlPr/w:del`).
+    fn is_deleted_structure(&self) -> bool {
+        self.child(&format!("{}Pr", self.name))
+            .and_then(|pr| pr.child("ctrlPr"))
+            .is_some_and(|ctrl| {
+                ctrl.children
+                    .iter()
+                    .any(|c| !c.math && is_deletion(&c.name))
+            })
     }
 
     /// Joins the parts of each delimiter (an `m:d` with several `m:e`) into one part,
@@ -357,10 +387,20 @@ impl Element {
         out
     }
 
-    /// The text of the `m:t` elements inside, in order, tracked deletions left out.
+    /// The text inside (`m:t`, `w:t`, `w:sym`), in order, tracked deletions left out.
     fn collect_text(&self, out: &mut String) {
-        if self.is("t") {
+        if self.name == "t" {
             out.push_str(&self.text);
+        }
+        if self.is_text() && self.name == "sym" {
+            let code = self
+                .val
+                .as_deref()
+                .and_then(|v| u32::from_str_radix(v, 16).ok());
+            match code.and_then(char::from_u32) {
+                Some(c) => out.push(c),
+                None => out.push('\u{fffd}'),
+            }
         }
         for child in self.shown_children() {
             child.collect_text(out);
@@ -382,11 +422,6 @@ fn text_run(text: &str) -> Element {
         children: vec![t],
         ..Element::default()
     }
-}
-
-/// Whether a revision mark outside the `m` namespace inserts content.
-fn is_insertion(name: &str) -> bool {
-    matches!(name, "ins" | "moveTo")
 }
 
 /// Whether a revision mark outside the `m` namespace deletes content.

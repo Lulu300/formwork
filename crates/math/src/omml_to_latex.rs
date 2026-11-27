@@ -10,7 +10,7 @@
 //! that copies nothing; templates are filled in one pass; an `m:mcs` outside `m:mPr` is
 //! not a row; text out of place is refused; upright runs, n-ary limits and bases,
 //! equation arrays, binomials and lower limits read in the forms Formwork writes them
-//! from. See CHANGES.md.
+//! from; a `w:sym` reads as its character. See CHANGES.md.
 //!
 //! OMML (Office Math Markup Language) to LaTeX converter.
 //!
@@ -355,6 +355,8 @@ fn run(reader: &mut Xml) -> Result<String, Refused> {
                     deleted += 1;
                 } else if tag == "t" {
                     in_text = true;
+                } else if tag == "sym" {
+                    text.push(symbol(&e)?);
                 } else if tag == "sty" || tag == "scr" {
                     capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
                 } else if tag == "nor" {
@@ -363,7 +365,9 @@ fn run(reader: &mut Xml) -> Result<String, Refused> {
             }
             Event::Empty(e) if deleted == 0 => {
                 let tag = local_name(&e);
-                if tag == "sty" || tag == "scr" {
+                if tag == "sym" {
+                    text.push(symbol(&e)?);
+                } else if tag == "sty" || tag == "scr" {
                     capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
                 } else if tag == "nor" {
                     normal = is_on(attr_val(&e, "val").as_deref());
@@ -454,6 +458,23 @@ fn upright(text: &str, normal: bool) -> Result<String, Refused> {
     }
     out.push('}');
     Ok(out)
+}
+
+/// The character of a `w:sym` (its `w:char`, in hex). One of a symbol font's private
+/// codes (U+F000 and up) has no Unicode meaning: it is refused, not dropped.
+fn symbol(e: &BytesStart) -> Result<char, Refused> {
+    let code = e
+        .attributes()
+        .with_checks(false)
+        .flatten()
+        .find(|attr| attr.key.local_name().as_ref() == b"char")
+        .and_then(|attr| attr.unescape_value().ok())
+        .and_then(|value| u32::from_str_radix(&value, 16).ok())
+        .ok_or_else(|| Refused::new("w:sym without a character"))?;
+    match char::from_u32(code) {
+        Some(c) if code < 0xF000 && is_xml_char(c) => Ok(c),
+        _ => Err(Refused::new(format!("symbol-font character U+{code:04X}"))),
+    }
 }
 
 /// An OMML on/off value: on when absent.
