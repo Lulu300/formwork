@@ -567,6 +567,31 @@ async fn guide_text(client: &Client) -> String {
     value["text"].as_str().expect("text contents").to_string()
 }
 
+/// The guide tells agents how to write formulas and what becomes of a refused one.
+#[tokio::test]
+async fn the_guide_explains_math() {
+    let home = Home::new();
+    let guide = guide_text(&connect(&home).await).await;
+    let section = guide
+        .split("\n## Math\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("a Math section");
+    for needle in [
+        "`$…$`",
+        "`$$…$$`",
+        "```` ```math ````",
+        "`$5 and $10`",
+        "`\\tag`",
+        "`\\color`",
+        "MTH-02",
+        "MTH-04",
+        "`math: false`",
+    ] {
+        assert!(section.contains(needle), "the Math section misses {needle}");
+    }
+}
+
 /// The guide names every reserved front matter key and every `formwork:` option, read from
 /// the core types: a document with each field set renders every key.
 #[tokio::test]

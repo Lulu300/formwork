@@ -59,6 +59,17 @@ layout:
 - `<!-- toc -->` inserts a table of contents here. `toc: true` in the front matter does the same. The template's own TOC is used when it has one.
 - Any other HTML comment becomes hidden text in Word.
 
+## Math
+
+Formulas in LaTeX become Word equations.
+
+- **Syntax.** `$…$` inline. `$$…$$` alone in its paragraph, or a ```` ```math ```` fence, is a display block. No space after the opening `$` and none before the closing one.
+- **Prices are not math.** `$5 and $10` stays text. One trap: `from $10 to 20$` reads as math; write `\$10` there.
+- **Supported:** fractions, roots, sub- and superscripts, Greek letters, operators and relations, sums, products, integrals, limits, `\sin`, `\log`, `\operatorname`, `\left( … \right)`, `pmatrix`, `bmatrix`, `vmatrix`, `cases`, `aligned`, `gathered`, `\binom`, `\text`, accents (`\hat`, `\vec`, `\overline`, `\underbrace`), `\mathbf`, `\mathbb`, `\mathcal`, `\mathrm`, `\boxed`. `\displaystyle` is dropped, and `\\` in a display block starts a new line.
+- **Refused:** unknown commands, `\tag`, `\color`, macros (`\newcommand`, `\def`), `\lVert`. A refused formula stays as code (a code span or a `latex` block) with an MTH-02 warning naming it; `check_markdown` lists them. Rewrite it with supported commands.
+- **Titles and fields.** A field cannot hold an equation: math in a front matter value or in a leading `# Title` stays LaTeX text, `$` included (MTH-04). Keep formulas out of them.
+- **Off switch.** `math: false` under `formwork:`, or in the profile variant, keeps `$` as text, as in 3.0. `check_markdown` follows it.
+
 ## Front matter
 
 Put one YAML block at the very top of the file.
