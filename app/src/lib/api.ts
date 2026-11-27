@@ -58,14 +58,16 @@ export interface Typography {
 }
 
 /**
- * The tool options of a variant; the window edits `clean_file_names` and
- * `page_break_after_toc`, and keeps the others.
+ * The tool options of a variant; the window edits `clean_file_names`,
+ * `page_break_after_toc` and `math`, and keeps the others.
  */
 export interface VariantOptions {
   /** Names built from the output name pattern lose accents, spaces and symbols (D16); on when absent. */
   clean_file_names?: boolean;
   /** The body starts on a new page after the TOC (TPL-18); on when absent. */
   page_break_after_toc?: boolean;
+  /** `$…$`, `$$…$$` and ```` ```math ```` are written as Word equations (MTH-01); on when absent. */
+  math?: boolean;
   [option: string]: unknown;
 }
 
