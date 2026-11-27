@@ -5,12 +5,12 @@ use formwork_core::Warning;
 use formwork_core::message;
 use formwork_core::warning::Location;
 
-use super::math::Equation;
+use super::math::{Equation, placeholder_of};
 use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
 use crate::model::{Block, Inline, ListKind, push_inline};
-use crate::write::{CODE_BOOKMARK, MAX_LEVEL};
+use crate::write::{CODE_BOOKMARK, MATH_BOOKMARK, MAX_LEVEL};
 
 const ITALIC: u8 = 1;
 const BOLD: u8 = 2;
@@ -69,7 +69,7 @@ enum Leaf {
     Hidden(String),
     PageBreak,
     Inline(Inline),
-    /// The LaTeX of a display equation (MTH-02).
+    /// A display equation: its placeholder until the equations are settled (MTH-02).
     DisplayMath(String),
     /// The text of display equations that cannot be read as LaTeX, a line per equation
     /// (MTH-03).
@@ -296,7 +296,6 @@ impl Reader<'_> {
         let atoms = self.resolve_hidden(atoms);
         let mut content = nest(atoms);
         trim_edges(&mut content);
-        self.refused_inlines(&mut content);
         content
     }
 
@@ -343,7 +342,6 @@ impl Reader<'_> {
         };
         let mut content = nest(atoms);
         trim_edges(&mut content);
-        self.refused_inlines(&mut content);
         if content.is_empty() {
             let bordered = ppr.is_some_and(|n| {
                 n.child("w:pBdr")
@@ -532,8 +530,52 @@ impl Reader<'_> {
                 }
                 "mc:AlternateContent" => self.drawing_like(child, out),
                 "m:oMath" | "m:oMathPara" => self.equation(child, out),
+                "w:bookmarkStart" => {
+                    if let (Some(id), Some(name)) = (child.attr("w:id"), child.attr("w:name"))
+                        && name.starts_with(MATH_BOOKMARK)
+                    {
+                        let mark = (id.to_owned(), name.to_owned(), out.len(), list_id(out));
+                        self.math_marks.push(mark);
+                    }
+                }
+                "w:bookmarkEnd" => self.end_math_mark(child.attr("w:id"), out),
                 _ => {}
             }
+        }
+    }
+
+    /// The end of a refused formula's code mark: the code spans it holds, still the
+    /// formula's LaTeX, read back as the formula (MTH-02). A mark that does not close
+    /// where it opened, or whose code changed, leaves the code as it reads.
+    fn end_math_mark(&mut self, id: Option<&str>, out: &mut Vec<Atom>) {
+        let Some(at) = self
+            .math_marks
+            .iter()
+            .position(|m| Some(m.0.as_str()) == id)
+        else {
+            return;
+        };
+        let (_, name, start, list) = self.math_marks.remove(at);
+        let Some(atoms) = out
+            .get(start..)
+            .filter(|atoms| list == list_id(out) && !atoms.is_empty())
+        else {
+            return;
+        };
+        let mut code = String::new();
+        for atom in atoms {
+            match &atom.leaf {
+                Leaf::Code(text) => code.push_str(text),
+                _ => return,
+            }
+        }
+        if let Some(latex) = self.refused_formula(&name, &code) {
+            let fmt = atoms[0].fmt;
+            out.truncate(start);
+            out.push(Atom {
+                fmt,
+                leaf: Leaf::Inline(Inline::Math(latex)),
+            });
         }
     }
 
@@ -547,12 +589,14 @@ impl Reader<'_> {
         let mut leaves = Vec::new();
         for equation in self.read_equations(node) {
             match (equation, display) {
-                (Equation::Latex(latex), false) => leaves.push(Leaf::Inline(Inline::Math(latex))),
+                (Equation::Pending(index), false) => {
+                    leaves.push(Leaf::Inline(Inline::Math(placeholder_of(index))));
+                }
                 (Equation::Text(text), false) => leaves.push(Leaf::Code(text)),
                 (Equation::Text(text), true) => lines.push(text),
-                (Equation::Latex(latex), true) => {
+                (Equation::Pending(index), true) => {
                     leaves.extend(display_text(&mut lines));
-                    leaves.push(Leaf::DisplayMath(latex));
+                    leaves.push(Leaf::DisplayMath(placeholder_of(index)));
                 }
             }
         }
@@ -1013,7 +1057,7 @@ fn plain_para(ppr: Option<&Node>) -> Para {
     }
 }
 
-fn symbol(sym: &Node) -> Option<char> {
+pub(super) fn symbol(sym: &Node) -> Option<char> {
     let code = u32::from_str_radix(sym.attr("w:char")?, 16).ok()?;
     if code >= 0xF000 {
         SYMBOLS
@@ -1023,6 +1067,12 @@ fn symbol(sym: &Node) -> Option<char> {
     } else {
         char::from_u32(code)
     }
+}
+
+/// Which list of atoms `out` is, to tell the lists of a paragraph, a link and a field
+/// apart.
+fn list_id(out: &Vec<Atom>) -> usize {
+    std::ptr::from_ref(out) as usize
 }
 
 /// The display equations kept as text so far, as one leaf, emptied.

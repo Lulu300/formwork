@@ -1,11 +1,14 @@
 //! Word equations → LaTeX (MTH-02, MTH-05), or plain text when they cannot be read
 //! (MTH-03).
 //!
-//! An equation left unchanged in Word gives back the LaTeX stored for it at MD → DOCX,
-//! found by position and fingerprint. Any other one (edited or added in Word, or from a
-//! file without stored formulas) is converted, then checked by converting its LaTeX
-//! again: the same fingerprint means nothing was lost; otherwise a warning asks to check
-//! it. A formula refused at MD → DOCX was written as code; that code, unchanged, reads
+//! The body is read with a placeholder for each equation. Once it is read, the
+//! equations are aligned with the formulas stored at MD → DOCX by longest common
+//! subsequence of their fingerprints, letter styles breaking ties: an aligned equation is
+//! unchanged in Word and gives back its stored LaTeX, even after a copy and paste, a swap
+//! or an edit elsewhere. Any other one (edited or added in Word, or from a file without
+//! stored formulas) is converted, then checked by converting its LaTeX again: the same
+//! fingerprint means nothing was lost; otherwise a warning asks to check it. A formula
+//! refused at MD → DOCX was written as code in a bookmark; that code, unchanged, reads
 //! back as the formula.
 //!
 //! For the text fallback, Word keeps some glyphs outside the text of an equation's runs:
@@ -13,24 +16,54 @@
 //! `m:f`, accents, group characters and bars. They are written back here, with the OMML
 //! defaults Word leaves out. Matrix cells and equation rows are set apart.
 
-use formwork_core::message;
+use formwork_core::metadata::Equation as Stored;
+use formwork_core::warning::Location;
+use formwork_core::{Warning, message};
 
 use super::Reader;
+use super::inline::symbol;
 use super::xml::{Child, Node};
 use crate::math::{self, Display};
-use crate::model::Inline;
+use crate::model::{Block, Inline};
 
-/// What one Word equation reads as.
+/// What one Word equation reads as while the body is read.
 pub(super) enum Equation {
-    /// LaTeX, without `$` signs.
+    /// An equation outside the TOC, by its index in the equations found: what it reads
+    /// as is settled once the whole body is read.
+    Pending(usize),
+    /// Plain text: a TOC copy of a heading equation.
+    Text(String),
+}
+
+/// An equation found in the body, outside the TOC, in document order.
+pub(super) struct Found {
+    /// The equation as it shows ([`shown`]), as OMML.
+    omml: String,
+    fingerprint: String,
+    /// The style of each character ([`letter_styles`]).
+    styles: Vec<String>,
+    /// It holds tracked changes: it counts as edited.
+    revised: bool,
+    /// Its Word text, for the text fallback and the warnings.
+    text: String,
+    location: Option<Location>,
+}
+
+/// What a found equation reads as, once settled.
+enum Settled {
     Latex(String),
-    /// Plain text, when the equation cannot be read as LaTeX (MTH-03).
     Text(String),
 }
 
 /// Tracked changes that add or remove content (WRD-01).
 const INSERTIONS: [&str; 2] = ["w:ins", "w:moveTo"];
 const DELETIONS: [&str; 2] = ["w:del", "w:moveFrom"];
+
+/// The first character of a placeholder, which no LaTeX holds (`omml_to_latex` refuses it).
+const PLACEHOLDER: char = '\u{0}';
+
+/// The most cells of the alignment table; longer lists are paired in one forward walk.
+const MAX_ALIGNMENT_CELLS: usize = 4_000_000;
 
 impl Reader<'_> {
     /// Each equation of an `m:oMath` or `m:oMathPara`, empty ones left out. Word's TOC
@@ -47,107 +80,254 @@ impl Reader<'_> {
                 out.push(Equation::Text(text));
                 continue;
             }
-            out.push(match self.equation_latex(equation, &text) {
-                Some(latex) => Equation::Latex(latex),
-                None => {
-                    self.equations += 1;
-                    if self.first_equation.is_none() {
-                        self.first_equation = Some((text.clone(), self.location.clone()));
-                    }
-                    Equation::Text(text)
-                }
+            let shown = shown(equation, self.in_heading);
+            let omml = shown.to_xml();
+            self.found.push(Found {
+                fingerprint: math::fingerprint(&omml),
+                styles: letter_styles(&shown),
+                revised: has_revisions(equation),
+                omml,
+                text,
+                location: self.location.clone(),
             });
+            out.push(Equation::Pending(self.found.len() - 1));
         }
         out
     }
 
-    /// The LaTeX of one `m:oMath`, whose Word text is `text`: the stored formula when the
-    /// equation is unchanged, else its conversion, checked (MTH-05). `None` when it cannot
-    /// be converted. An equation with tracked changes counts as edited, and reads as it
-    /// would once they are accepted.
-    fn equation_latex(&mut self, equation: &Node, text: &str) -> Option<String> {
-        let omml = shown(equation, self.in_heading).to_xml();
-        let fingerprint = math::fingerprint(&omml);
-        if !has_revisions(equation)
-            && let Some(latex) = self.stored_equation(&fingerprint, equation)
-        {
-            return Some(latex);
-        }
-        // Empty LaTeX would write `$$`, which is no formula: the text is kept instead.
-        let latex = math::to_latex(&omml).ok().filter(|l| !l.is_empty())?;
-        let again = math::to_omml(&latex, Display::Inline).map(|omml| math::fingerprint(&omml));
-        if fingerprint.is_empty() || again.as_deref() != Ok(fingerprint.as_str()) {
-            self.warn(message::mth_05_unchecked(text, latex.clone()));
-        }
-        Some(latex)
-    }
-
-    /// The stored LaTeX of the next formula with this fingerprint, at or after the
-    /// position of the last one used (MTH-02). The fingerprint ignores letter style
-    /// (`\mathbf{F}` and `F` share one): among several such formulas, the first whose
-    /// letter styles are those of `equation` wins, so that deleting `\mathbf{F}` in Word
-    /// does not give its LaTeX to a later `F`.
-    fn stored_equation(&mut self, fingerprint: &str, equation: &Node) -> Option<String> {
-        let stored = &self.metadata?.equations;
-        if fingerprint.is_empty() {
-            return None;
-        }
-        let candidates: Vec<usize> = (self.next_equation..stored.len())
-            .filter(|&i| !stored[i].refused && stored[i].fingerprint == fingerprint)
+    /// Settles the equations of the body read (MTH-02, MTH-03, MTH-05): each placeholder
+    /// becomes the stored LaTeX of its aligned formula, or its checked conversion, or its
+    /// text. Then the code of refused formulas from files without code marks reads back
+    /// as math, in document order.
+    pub(super) fn settle_equations(&mut self, blocks: &mut [Block]) {
+        let stored = self.metadata.map_or(&[][..], |m| m.equations.as_slice());
+        let pairs = align(&self.found, stored);
+        let settled: Vec<Settled> = std::mem::take(&mut self.found)
+            .into_iter()
+            .zip(pairs)
+            .map(|(found, pair)| match pair {
+                Some(index) => Settled::Latex(stored[index].latex.clone()),
+                None => self.convert(found),
+            })
             .collect();
-        let chosen = match candidates.as_slice() {
-            [] => return None,
-            [only] => *only,
-            [first, ..] => {
-                let styles = letter_styles(equation);
-                candidates
-                    .iter()
-                    .copied()
-                    .find(|&i| {
-                        math::to_omml(&stored[i].latex, Display::Inline)
-                            .ok()
-                            .and_then(|omml| super::xml::parse(&omml).ok())
-                            .is_some_and(|nodes| letter_styles(&Node::wrapping(&nodes)) == styles)
-                    })
-                    .unwrap_or(*first)
-            }
+        // Files written before code marks: refused formulas found again by their text.
+        let unmarked = stored.iter().any(|e| e.refused && e.code.is_none());
+        let mut next = 0;
+        let mut take_legacy = |code: &str| -> bool {
+            let found = stored
+                .iter()
+                .enumerate()
+                .skip(next)
+                .find(|(_, e)| e.refused && e.code.is_none() && e.latex == code);
+            found.is_some_and(|(i, _)| {
+                next = i + 1;
+                true
+            })
         };
-        self.next_equation = chosen + 1;
-        Some(stored[chosen].latex.clone())
-    }
-
-    /// Turns the code spans that hold a formula refused at MD → DOCX, unchanged, back
-    /// into that formula (MTH-02).
-    pub(super) fn refused_inlines(&mut self, inlines: &mut [Inline]) {
-        for inline in inlines {
-            match inline {
-                Inline::Code(code) => {
-                    if self.take_refused(code) {
-                        *inline = Inline::Math(std::mem::take(code));
+        each_spot(blocks, &mut |spot| match spot {
+            Spot::Block(block) => match block {
+                Block::Math(latex) => {
+                    if let Some(settled) = placeholder(latex).map(|k| &settled[k]) {
+                        *block = match settled {
+                            Settled::Latex(latex) => Block::Math(latex.clone()),
+                            Settled::Text(text) => Block::CodeBlock {
+                                language: Some("math".to_owned()),
+                                code: text.clone(),
+                            },
+                        };
                     }
                 }
-                Inline::Emphasis(content)
-                | Inline::Strong(content)
-                | Inline::Strikethrough(content)
-                | Inline::Underline(content)
-                | Inline::Subscript(content)
-                | Inline::Superscript(content)
-                | Inline::Link { content, .. } => self.refused_inlines(content),
+                Block::CodeBlock { language, code }
+                    if unmarked && language.as_deref() == Some("latex") && take_legacy(code) =>
+                {
+                    *block = Block::Math(std::mem::take(code));
+                }
                 _ => {}
-            }
-        }
+            },
+            Spot::Inline(inline) => match inline {
+                Inline::Math(latex) => {
+                    if let Some(settled) = placeholder(latex).map(|k| &settled[k]) {
+                        *inline = match settled {
+                            Settled::Latex(latex) => Inline::Math(latex.clone()),
+                            Settled::Text(text) => Inline::Code(text.clone()),
+                        };
+                    }
+                }
+                Inline::Code(code) if unmarked && take_legacy(code) => {
+                    *inline = Inline::Math(std::mem::take(code));
+                }
+                _ => {}
+            },
+        });
+        self.warn_equations();
     }
 
-    /// Whether `code` is a refused formula not read back yet; it counts as read back.
-    pub(super) fn take_refused(&mut self, code: &str) -> bool {
-        let Some(metadata) = self.metadata else {
-            return false;
+    /// An equation with no stored formula: its checked LaTeX (MTH-05), or its text when
+    /// it cannot be converted (MTH-03). Empty LaTeX would write `$$`, which is no formula:
+    /// the text is kept instead.
+    fn convert(&mut self, found: Found) -> Settled {
+        let Some(latex) = math::to_latex(&found.omml).ok().filter(|l| !l.is_empty()) else {
+            self.equations += 1;
+            if self.first_equation.is_none() {
+                self.first_equation = Some((found.text.clone(), found.location));
+            }
+            return Settled::Text(found.text);
         };
-        let found =
-            metadata.equations.iter().enumerate().position(|(i, e)| {
-                e.refused && e.latex == code && !self.refused_taken.contains(&i)
-            });
-        found.is_some_and(|i| self.refused_taken.insert(i))
+        let again = math::to_omml(&latex, Display::Inline).map(|omml| math::fingerprint(&omml));
+        if found.fingerprint.is_empty() || again.as_deref() != Ok(found.fingerprint.as_str()) {
+            let mut warning = Warning::new(message::mth_05_unchecked(found.text, latex.clone()));
+            if let Some(location) = found.location {
+                warning = warning.at(location);
+            }
+            self.warnings.push(warning);
+        }
+        Settled::Latex(latex)
+    }
+
+    /// The stored formula a refused formula's code reads back as: the entry whose code
+    /// mark is `mark` (a bookmark name), when the code is still its LaTeX (MTH-02).
+    pub(super) fn refused_formula(&self, mark: &str, code: &str) -> Option<String> {
+        self.metadata?
+            .equations
+            .iter()
+            .find(|e| e.refused && e.code.as_deref() == Some(mark) && e.latex == code)
+            .map(|e| e.latex.clone())
+    }
+}
+
+/// The placeholder of the found equation `index`, as the body holds it until it is
+/// settled.
+pub(super) fn placeholder_of(index: usize) -> String {
+    format!("{PLACEHOLDER}{index}")
+}
+
+/// The index of the found equation a placeholder stands for.
+fn placeholder(latex: &str) -> Option<usize> {
+    latex.strip_prefix(PLACEHOLDER)?.parse().ok()
+}
+
+/// Pairs each found equation with a stored formula (MTH-02): the longest common
+/// subsequence of their fingerprints, with the most equal letter styles among the
+/// longest ones. An equation with tracked changes or an empty fingerprint, and a refused
+/// formula, take no part. Very long lists are paired in one forward walk instead.
+fn align(found: &[Found], stored: &[Stored]) -> Vec<Option<usize>> {
+    let mut pairs = vec![None; found.len()];
+    let a: Vec<usize> = (0..found.len())
+        .filter(|&i| !found[i].revised && !found[i].fingerprint.is_empty())
+        .collect();
+    let b: Vec<usize> = (0..stored.len())
+        .filter(|&j| !stored[j].refused && !stored[j].fingerprint.is_empty())
+        .collect();
+    let same = |i: usize, j: usize| found[a[i]].fingerprint == stored[b[j]].fingerprint;
+    if (a.len() + 1).saturating_mul(b.len() + 1) > MAX_ALIGNMENT_CELLS {
+        let mut j = 0;
+        for i in 0..a.len() {
+            if let Some(k) = (j..b.len()).find(|&k| same(i, k)) {
+                pairs[a[i]] = Some(b[k]);
+                j = k + 1;
+            }
+        }
+        return pairs;
+    }
+    // The letter styles of a stored formula, worked out only when needed.
+    let mut styles: Vec<Option<Vec<String>>> = vec![None; b.len()];
+    let mut style_of = |j: usize| -> Vec<String> {
+        styles[j]
+            .get_or_insert_with(|| stored_styles(&stored[b[j]].latex))
+            .clone()
+    };
+    // best[i][j]: (pairs, pairs with equal styles) for a[i..] and b[j..].
+    let width = b.len() + 1;
+    let mut best = vec![(0_u32, 0_u32); (a.len() + 1) * width];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            let mut score = best[(i + 1) * width + j].max(best[i * width + j + 1]);
+            if same(i, j) {
+                let (count, styled) = best[(i + 1) * width + j + 1];
+                let equal = u32::from(found[a[i]].styles == style_of(j));
+                score = score.max((count + 1, styled + equal));
+            }
+            best[i * width + j] = score;
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let here = best[i * width + j];
+        if same(i, j) {
+            let (count, styled) = best[(i + 1) * width + j + 1];
+            let equal = u32::from(found[a[i]].styles == style_of(j));
+            if (count + 1, styled + equal) == here {
+                pairs[a[i]] = Some(b[j]);
+                i += 1;
+                j += 1;
+                continue;
+            }
+        }
+        if best[(i + 1) * width + j] == here {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    pairs
+}
+
+/// The letter styles of the equation Formwork writes for a stored formula.
+fn stored_styles(latex: &str) -> Vec<String> {
+    math::to_omml(latex, Display::Inline)
+        .ok()
+        .and_then(|omml| super::xml::parse(&omml).ok())
+        .map(|nodes| letter_styles(&Node::wrapping(&nodes)))
+        .unwrap_or_default()
+}
+
+/// A block or an inline of the body, for [`each_spot`].
+enum Spot<'a> {
+    Block(&'a mut Block),
+    Inline(&'a mut Inline),
+}
+
+/// Calls `f` on every block and inline of `blocks`, in document order, a block or an
+/// inline before what it holds (footnotes at their reference).
+fn each_spot(blocks: &mut [Block], f: &mut dyn FnMut(Spot<'_>)) {
+    for block in blocks {
+        f(Spot::Block(block));
+        match block {
+            Block::Heading { content, .. } | Block::Paragraph(content) => each_inline(content, f),
+            Block::Quote(content) | Block::Alert { content, .. } => each_spot(content, f),
+            Block::List(list) => {
+                for item in &mut list.items {
+                    each_spot(&mut item.content, f);
+                }
+            }
+            Block::Table(table) => {
+                for cell in table
+                    .header
+                    .iter_mut()
+                    .chain(table.rows.iter_mut().flatten())
+                {
+                    each_inline(cell, f);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn each_inline(inlines: &mut [Inline], f: &mut dyn FnMut(Spot<'_>)) {
+    for inline in inlines {
+        f(Spot::Inline(inline));
+        match inline {
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Underline(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Link { content, .. } => each_inline(content, f),
+            Inline::Footnote(blocks) => each_spot(blocks, f),
+            _ => {}
+        }
     }
 }
 
@@ -159,9 +339,10 @@ fn has_revisions(node: &Node) -> bool {
         .any(|name| !node.descendants(name, &[]).is_empty())
 }
 
-/// The equation as it shows: its tracked changes accepted (deletions left out,
-/// insertions kept as plain content), and in a heading (`heading`) without the bold
-/// style that Word gives every equation of a bold paragraph (MTH-02).
+/// The equation as it shows: its tracked changes accepted (deletions left out, a
+/// structure Word marks deleted included, insertions kept as plain content), and in a
+/// heading (`heading`) without the bold style that Word gives every equation of a bold
+/// paragraph (MTH-02).
 fn shown(node: &Node, heading: bool) -> Node {
     node.with_children(shown_children(node, heading))
 }
@@ -170,7 +351,7 @@ fn shown_children(node: &Node, heading: bool) -> Vec<Child> {
     let mut out = Vec::new();
     for child in &node.children {
         match child {
-            Child::Node(n) if DELETIONS.contains(&n.name.as_str()) || is_deleted_run(n) => {}
+            Child::Node(n) if is_deleted(n) => {}
             Child::Node(n) if heading && is_bold_style(n) => {}
             Child::Node(n) if INSERTIONS.contains(&n.name.as_str()) => {
                 out.extend(shown_children(n, heading));
@@ -182,17 +363,25 @@ fn shown_children(node: &Node, heading: bool) -> Vec<Child> {
     out
 }
 
+/// Whether Word tracks the element as deleted: a deletion mark (`w:del`, `w:moveFrom`),
+/// a run marked deleted in its properties, or a structure whose control properties are
+/// (`m:accPr/m:ctrlPr/w:del`).
+fn is_deleted(node: &Node) -> bool {
+    let marked = |properties: Option<&Node>| {
+        properties.is_some_and(|p| DELETIONS.iter().any(|name| p.child(name).is_some()))
+    };
+    DELETIONS.contains(&node.name.as_str())
+        || (node.name == "m:r" && marked(node.child("w:rPr")))
+        || (node.name.starts_with("m:")
+            && marked(
+                node.child(&format!("{}Pr", node.name))
+                    .and_then(|pr| pr.child("m:ctrlPr")),
+            ))
+}
+
 /// A bold run style: `m:sty` `b` or `bi`.
 fn is_bold_style(node: &Node) -> bool {
     node.name == "m:sty" && matches!(node.attr("m:val"), Some("b" | "bi"))
-}
-
-/// A run marked deleted in its properties.
-fn is_deleted_run(node: &Node) -> bool {
-    node.name == "m:r"
-        && node
-            .child("w:rPr")
-            .is_some_and(|p| DELETIONS.iter().any(|name| p.child(name).is_some()))
 }
 
 /// The style (`m:sty`, or `nor`) of each character of the equation, in order: what tells
@@ -254,6 +443,8 @@ fn math_text(node: &Node) -> String {
     for child in node.elements() {
         match child.name.as_str() {
             "m:t" | "w:t" => text.push_str(&child.text()),
+            // A symbol-font character with no Unicode form still shows it was there.
+            "w:sym" => text.push(symbol(child).unwrap_or(char::REPLACEMENT_CHARACTER)),
             "w:del" | "w:moveFrom" => {}
             "m:d" => text.push_str(&delimited(child)),
             "m:nary" => {

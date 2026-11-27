@@ -67,7 +67,7 @@ pub fn read_body(
     let mut items = Vec::new();
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, Scope::Body);
-    reader.warn_equations();
+    reader.settle_equations(&mut blocks);
     if profile.options.page_break_after_toc != Some(false) {
         let template_toc = follows_template_toc(package, profile, body_xml)?;
         toc_break::remove_breaks(&mut blocks, template_toc, package, profile)?;
@@ -223,10 +223,12 @@ struct Reader<'a> {
     equations: usize,
     /// The text and place of the first one, for the warning.
     first_equation: Option<(String, Option<Location>)>,
-    /// The stored formula after the last one an equation read back as (MTH-02).
-    next_equation: usize,
-    /// The refused formulas whose code has read back as them (MTH-02).
-    refused_taken: HashSet<usize>,
+    /// The equations found outside the TOC, in document order, settled once the body is
+    /// read (MTH-02).
+    found: Vec<math::Found>,
+    /// The code marks of refused formulas open at this point of a paragraph: bookmark id,
+    /// bookmark name, where their atoms start, and in which list (MTH-02).
+    math_marks: Vec<(String, String, usize, usize)>,
 }
 
 impl<'a> Reader<'a> {
@@ -291,8 +293,8 @@ impl<'a> Reader<'a> {
             separated: false,
             equations: 0,
             first_equation: None,
-            next_equation: 0,
-            refused_taken: HashSet::new(),
+            found: Vec::new(),
+            math_marks: Vec::new(),
         })
     }
 
@@ -477,6 +479,8 @@ impl<'a> Reader<'a> {
     /// index of its bookmark, or in document order when the document has no code
     /// bookmarks at all (COD-04).
     fn code_block(&mut self, index: Option<usize>, lines: &[Vec<Inline>]) -> Block {
+        // The bookmark of a refused formula's code block marks it (MTH-02).
+        let mark = index.map(|i| format!("{CODE_BOOKMARK}{i}"));
         let code = lines
             .iter()
             .map(|line| match line.as_slice() {
@@ -496,8 +500,10 @@ impl<'a> Reader<'a> {
             .flatten();
         self.code_blocks_seen += 1;
         // A formula refused at MD → DOCX was written as a `latex` code block (MTH-02).
-        if language.as_deref() == Some("latex") && self.take_refused(&code) {
-            return Block::Math(code);
+        if language.as_deref() == Some("latex")
+            && let Some(latex) = mark.and_then(|mark| self.refused_formula(&mark, &code))
+        {
+            return Block::Math(latex);
         }
         Block::CodeBlock { language, code }
     }

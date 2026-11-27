@@ -1690,11 +1690,21 @@ fn messages(body: &str, metadata: Option<&EmbeddedMetadata>, id: &str) -> Vec<St
 }
 
 /// Metadata storing formulas as MD → DOCX does: their LaTeX and the fingerprint of
-/// their equation, or no fingerprint for a refused one.
+/// their equation, or for a refused one no fingerprint and the mark of its code, when
+/// given (none in files written before 4.0).
 fn stored(formulas: &[(&str, bool)]) -> EmbeddedMetadata {
+    stored_marked(
+        &formulas
+            .iter()
+            .map(|&(l, r)| (l, r, None))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn stored_marked(formulas: &[(&str, bool, Option<&str>)]) -> EmbeddedMetadata {
     let equations = formulas
         .iter()
-        .map(|&(latex, refused)| Equation {
+        .map(|&(latex, refused, mark)| Equation {
             latex: latex.to_owned(),
             fingerprint: if refused {
                 String::new()
@@ -1702,6 +1712,7 @@ fn stored(formulas: &[(&str, bool)]) -> EmbeddedMetadata {
                 crate::math::fingerprint(&written(latex))
             },
             refused,
+            code: mark.map(str::to_owned),
         })
         .collect();
     EmbeddedMetadata {
@@ -2017,16 +2028,21 @@ fn mth_02_unchanged_equations_give_back_their_stored_latex() {
 /// warning that names it (MTH-05).
 #[test]
 fn mth_05_an_equation_the_check_fails_is_kept_with_a_warning() {
-    // A sum with its limits beside it: Formwork writes them above and below.
-    let sum = "<m:oMath><m:nary><m:naryPr><m:chr m:val=\"∑\"/><m:limLoc m:val=\"subSup\"/></m:naryPr><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary></m:oMath>";
-    let body = p(&format!("{}{sum}", r("Total ")));
-    assert_eq!(md(&body), "Total $\\sum\\nolimits_{i}^{n}i$\n");
+    // A linear fraction: Formwork writes `{a}/{b}` as plain runs, not as `m:f`.
+    let linear = "<m:oMath><m:f><m:fPr><m:type m:val=\"lin\"/></m:fPr><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath>";
+    let body = p(&format!("{}{linear}", r("Ratio ")));
+    assert_eq!(md(&body), "Ratio ${a}/{b}$\n");
     assert_eq!(
         messages(&body, None, "MTH-05"),
         [
-            r"Word equation `∑ini` was read as `\sum\nolimits_{i}^{n}i`, which gives a different equation: check the formula"
+            r"Word equation `a/b` was read as `{a}/{b}`, which gives a different equation: check the formula"
         ]
     );
+    // Limits beside a sum, chosen in Word, are written back as such: no warning.
+    let sum = "<m:oMath><m:nary><m:naryPr><m:chr m:val=\"∑\"/><m:limLoc m:val=\"subSup\"/></m:naryPr><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary></m:oMath>";
+    let body = p(&format!("{}{sum}", r("Total ")));
+    assert_eq!(md(&body), "Total $\\sum\\nolimits_{i}^{n}i$\n");
+    assert!(ids(&body).is_empty());
 }
 
 /// A refused formula, written as code, reads back as the formula when its code is
@@ -2047,4 +2063,99 @@ fn mth_02_refused_formulas_come_back_as_math() {
         md_with(&body, &metadata),
         "Use $\\foo{x}$\n\nAnd `\\foo{x}`\n\n$y$\n"
     );
+}
+
+/// A structure Word deletes under track changes is marked in its control properties,
+/// and only its runs are wrapped in `w:del`: it is left out whole (WRD-01).
+#[test]
+fn mth_02_a_structure_deleted_in_word_is_left_out() {
+    let body = p(concat!(
+        "<m:oMath><m:acc><m:accPr><m:ctrlPr><w:rPr/></m:ctrlPr></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>",
+        "<w:del w:id=\"1\" w:author=\"A\"><m:r><m:t>+</m:t></m:r></w:del>",
+        "<m:acc><m:accPr><m:chr m:val=\"\u{20d7}\"/><m:ctrlPr><w:del w:id=\"2\" w:author=\"A\"><w:rPr/></w:del></m:ctrlPr></m:accPr>",
+        "<m:e><m:r><w:del w:id=\"3\" w:author=\"A\"><m:t>v</m:t></w:del></m:r></m:e></m:acc></m:oMath>"
+    ));
+    assert_eq!(md(&body), "$\\hat{x}$\n");
+    assert!(ids(&body).is_empty(), "{:?}", read(&body).warnings);
+}
+
+/// Pairing goes by longest common subsequence: an equation edited to equal a later one
+/// does not take that one's place, so the equations in between keep their source.
+#[test]
+fn mth_02_an_edit_matching_a_later_equation_shifts_nothing() {
+    let metadata = stored(&[
+        ("y = 1", false),
+        (r"\frac12", false),
+        (r"\alpha_1", false),
+        ("E = mc^2", false),
+    ]);
+    // The first equation edited in Word into a copy of the last.
+    let body = [
+        p(&written("E = mc^2")),
+        p(&written(r"\frac12")),
+        p(&written(r"\alpha_1")),
+        p(&written("E = mc^2")),
+    ]
+    .concat();
+    assert_eq!(
+        md_with(&body, &metadata),
+        "$E=mc^{2}$\n\n$\\frac12$\n\n$\\alpha_1$\n\n$E = mc^2$\n"
+    );
+}
+
+/// Files written before code marks: a refused formula's code is found again by its
+/// text, in document order, and each stored formula once.
+#[test]
+fn mth_02_refused_formulas_without_marks_are_found_in_order() {
+    let metadata = stored(&[("a", false), (r"\foo{x}", true)]);
+    let code = |text: &str| {
+        format!(r#"<w:r><w:rPr><w:rStyle w:val="CodeChar"/></w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    let body = [p(&written("a")), p(&code(r"\foo{x}")), p(&code(r"\foo{x}"))].concat();
+    assert_eq!(
+        md_with(&body, &metadata),
+        "$a$\n\n$\\foo{x}$\n\n`\\foo{x}`\n"
+    );
+}
+
+/// A refused formula marked at MD → DOCX reads back from its own mark only: genuine
+/// code with the same text stays code, and so does marked code changed in Word.
+#[test]
+fn mth_02_marked_refused_formulas_read_back_from_their_mark_only() {
+    let metadata = stored_marked(&[(r"\foo{x}", true, Some("_FormworkMath0"))]);
+    let code = |text: &str| {
+        format!(r#"<w:r><w:rPr><w:rStyle w:val="CodeChar"/></w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    let marked = |text: &str| {
+        format!(
+            r#"<w:bookmarkStart w:id="7" w:name="_FormworkMath0"/>{}<w:bookmarkEnd w:id="7"/>"#,
+            code(text)
+        )
+    };
+    let body = [
+        p(&format!("{}{}", r("Code "), code(r"\foo{x}"))),
+        p(&format!("{}{}", r("Math "), marked(r"\foo{x}"))),
+    ]
+    .concat();
+    assert_eq!(
+        md_with(&body, &metadata),
+        "Code `\\foo{x}`\n\nMath $\\foo{x}$\n"
+    );
+    let changed = p(&format!("{}{}", r("Math "), marked(r"\foo{y}")));
+    assert_eq!(md_with(&changed, &metadata), "Math `\\foo{y}`\n");
+}
+
+/// Content Word does not write in equations, but which a file may hold, is never lost:
+/// a wrapper's text unpairs the equation and keeps it as text (MTH-03), and a `w:sym`
+/// is its character.
+#[test]
+fn mth_02_wrappers_and_symbols_are_not_lost() {
+    let metadata = stored(&[("x+1", false)]);
+    let wrapped = p(
+        "<m:oMath><m:r><m:t>x+1</m:t></m:r><w:customXml><m:r><m:t>Z</m:t></m:r></w:customXml></m:oMath>",
+    );
+    assert_eq!(md_with(&wrapped, &metadata), "`x+1Z`\n");
+    let symbol =
+        p("<m:oMath><m:r><m:t>x+1</m:t><w:sym w:font=\"Symbol\" w:char=\"03A9\"/></m:r></m:oMath>");
+    assert_eq!(md_with(&symbol, &metadata), "$x+1\\Omega$\n");
 }

@@ -258,10 +258,9 @@ fn quo_05_a_3_0_1_document_gives_the_blocks_of_its_alerts_once() {
 /// characters left out (`m:d`, `m:nary`, `m:rad`, `m:acc`), fractions (`m:f`) and a bold
 /// heading equation. Equations sit in a heading, a paragraph, a list item, a table cell,
 /// a quote, a footnote and a display paragraph of three, and the TOC entry of the
-/// heading holds Word's flattened copy. Every equation comes back as LaTeX, and the
-/// heading's bold is the heading's, not the formula's. The one LaTeX that does not give
-/// its equation again is a sum with its limits beside it, which Formwork's writer sets
-/// above and below: it warns (MTH-05).
+/// heading holds Word's flattened copy. Every equation comes back as LaTeX that gives
+/// it again, so with no warning, a sum with its limits beside it included; the heading's
+/// bold is the heading's, not the formula's.
 #[test]
 fn mth_02_word_equations_of_a_3x_file_come_back_as_latex() {
     let package = ProfileStore::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("no-profiles"))
@@ -286,13 +285,7 @@ fn mth_02_word_equations_of_a_3x_file_come_back_as_latex() {
          | Quantity | Formula |\n| --- | --- |\n| Speed | $v=\\frac{d}{t}$ |\n\n\
          > The area is $\\pi r^{2}$.\n\nA noted line.[^1]\n\n[^1]: Holds when $\\hat{x}\\geq 0$.\n"
     );
-    let messages: Vec<_> = back.warnings.iter().map(|w| w.message.as_str()).collect();
-    assert_eq!(
-        messages,
-        [
-            r"Word equation `∑i=1ni` was read as `\sum\nolimits_{i=1}^{n}i`, which gives a different equation: check the formula"
-        ]
-    );
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
 }
 
 /// Formulas in every context, written the way people write them (spaces, `\,`, `$$` on
@@ -420,6 +413,87 @@ fn mth_02_refused_formulas_come_back_as_formulas() {
     assert_eq!(
         edited.value.markdown,
         "Unknowns $\\foo{x}$ and known $x$.\n\n$$\n\\bar{x} \\tag{1}\n$$\n"
+    );
+}
+
+/// MTH-02: the code of a refused formula is marked when it is written, so that genuine
+/// code with the same text stays code, and each refused formula finds its own code.
+#[test]
+fn mth_02_refused_formulas_keep_their_own_code() {
+    let markdown = "Use `\\foo{x}` in code, and math $\\foo{x}$ here.\n\n\
+                    ```latex\n\\foo{x}\n```\n\n$$\n\\foo{x}\n$$\n";
+    let package = profile_package();
+    let docx =
+        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+    // Rebuilt from the model, the genuine code stays code.
+    let edited = edited(markdown, |xml| xml.replace(">Use <", ">Using <"));
+    assert_eq!(
+        edited.value.markdown,
+        "Using `\\foo{x}` in code, and math $\\foo{x}$ here.\n\n\
+         ```latex\n\\foo{x}\n```\n\n$$\n\\foo{x}\n$$\n"
+    );
+}
+
+/// The `<m:oMath>` elements of the main document XML, in order.
+fn equations_in(xml: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(start) = xml[from..].find("<m:oMath>").map(|at| from + at) {
+        let end = start + xml[start..].find("</m:oMath>").expect("closed") + "</m:oMath>".len();
+        out.push(start..end);
+        from = end;
+    }
+    out
+}
+
+/// MTH-02: equations are paired with the stored formulas by longest common
+/// subsequence, so that a copy and paste or a swap in Word leaves the unchanged
+/// equations as written.
+#[test]
+fn mth_02_unchanged_equations_survive_a_paste_and_a_swap() {
+    let markdown = "Intro $y = \\sqrt[3]{x}$.\n\nP1 $\\frac12 + x^2$.\n\n\
+                    P2 $\\alpha_1 + \\beta^2$.\n\nP3 $E = mc^2$.\n\nP4 $y = \\sqrt[3]{x}$.\n";
+    // P3's equation pasted over the intro's.
+    let pasted = edited(markdown, |xml| {
+        let equations = equations_in(&xml);
+        let copy = &xml[equations[3].clone()];
+        format!(
+            "{}{copy}{}",
+            &xml[..equations[0].start],
+            &xml[equations[0].end..]
+        )
+    });
+    assert_eq!(
+        pasted.value.markdown,
+        "Intro $E=mc^{2}$.\n\nP1 $\\frac12 + x^2$.\n\nP2 $\\alpha_1 + \\beta^2$.\n\n\
+         P3 $E = mc^2$.\n\nP4 $y = \\sqrt[3]{x}$.\n"
+    );
+    assert!(pasted.warnings.is_empty(), "{:?}", pasted.warnings);
+    // P1 and P2 swapped: one of them pairs, the other reads as converted.
+    let swapped = edited(markdown, |xml| {
+        let equations = equations_in(&xml);
+        let (one, two) = (equations[1].clone(), equations[2].clone());
+        format!(
+            "{}{}{}{}{}",
+            &xml[..one.start],
+            &xml[two.clone()],
+            &xml[one.end..two.start],
+            &xml[one],
+            &xml[two.end..]
+        )
+    });
+    let back = swapped.value.markdown;
+    assert!(back.starts_with("Intro $y = \\sqrt[3]{x}$.\n\n"), "{back}");
+    assert!(
+        back.ends_with("P3 $E = mc^2$.\n\nP4 $y = \\sqrt[3]{x}$.\n"),
+        "{back}"
+    );
+    assert!(
+        back.contains("P1 $\\alpha_1 + \\beta^2$.") || back.contains("P2 $\\frac12 + x^2$."),
+        "{back}"
     );
 }
 
