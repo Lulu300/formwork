@@ -1,0 +1,192 @@
+x^2 + y^2 = z^2
+→ <m:oMath><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>+</m:t></m:r><m:sSup><m:e><m:r><m:t>y</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>=</m:t></m:r><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>
+
+a_i + x_i^2 + x_{n+1}
+→ <m:oMath><m:sSub><m:e><m:r><m:t>a</m:t></m:r></m:e><m:sub><m:r><m:t>i</m:t></m:r></m:sub></m:sSub><m:r><m:t>+</m:t></m:r><m:sSubSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSubSup><m:r><m:t>+</m:t></m:r><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>n+1</m:t></m:r></m:sub></m:sSub></m:oMath>
+
+\frac{a}{b} + \frac{1}{1+\frac{1}{x}}
+→ <m:oMath><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f><m:r><m:t>+</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>1+</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>x</m:t></m:r></m:den></m:f></m:den></m:f></m:oMath>
+
+\sqrt{x} + \sqrt[3]{x+1}
+→ <m:oMath><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad><m:r><m:t>+</m:t></m:r><m:rad><m:radPr><m:degHide m:val="0"/></m:radPr><m:deg><m:r><m:t>3</m:t></m:r></m:deg><m:e><m:r><m:t>x+1</m:t></m:r></m:e></m:rad></m:oMath>
+
+\alpha + \beta = \gamma, \quad \Delta \Omega \varepsilon \phi
+→ <m:oMath><m:r><m:t>α+β=γ, ΔΩεϕ</m:t></m:r></m:oMath>
+
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+→ <m:oMath><m:r><m:t>x=</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>-b±</m:t></m:r><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:sSup><m:e><m:r><m:t>b</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>-4ac</m:t></m:r></m:e></m:rad></m:num><m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f></m:oMath>
+
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/><m:subHide m:val="0"/><m:supHide m:val="0"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary><m:r><m:t>=</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>n(n+1)</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath>
+
+\int_0^1 x^2 \, dx = \frac{1}{3}
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∫"/><m:limLoc m:val="subSup"/><m:subHide m:val="0"/><m:supHide m:val="0"/></m:naryPr><m:sub><m:r><m:t>0</m:t></m:r></m:sub><m:sup><m:r><m:t>1</m:t></m:r></m:sup><m:e><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:e></m:nary><m:r><m:t> dx=</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>3</m:t></m:r></m:den></m:f></m:oMath>
+
+\iint_D f(x,y) \, dA + \oint_C \mathbf{F} \cdot d\mathbf{r}
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∬"/><m:limLoc m:val="subSup"/><m:subHide m:val="0"/><m:supHide m:val="1"/></m:naryPr><m:sub><m:r><m:t>D</m:t></m:r></m:sub><m:sup></m:sup><m:e><m:r><m:t>f</m:t></m:r></m:e></m:nary><m:r><m:t>(x,y) dA+</m:t></m:r><m:nary><m:naryPr><m:chr m:val="∮"/><m:limLoc m:val="subSup"/><m:subHide m:val="0"/><m:supHide m:val="1"/></m:naryPr><m:sub><m:r><m:t>C</m:t></m:r></m:sub><m:sup></m:sup><m:e><m:r><m:rPr><m:sty m:val="b"/></m:rPr><m:t xml:space="preserve">F</m:t></m:r></m:e></m:nary><m:r><m:t>⋅d</m:t></m:r><m:r><m:rPr><m:sty m:val="b"/></m:rPr><m:t xml:space="preserve">r</m:t></m:r></m:oMath>
+
+\prod_{k=1}^{n} k = n!
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∏"/><m:limLoc m:val="undOvr"/><m:subHide m:val="0"/><m:supHide m:val="0"/></m:naryPr><m:sub><m:r><m:t>k=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>k</m:t></m:r></m:e></m:nary><m:r><m:t>=n!</m:t></m:r></m:oMath>
+
+\lim_{x \to 0} \frac{\sin x}{x} = 1
+→ <m:oMath><m:limLow><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">lim</m:t></m:r></m:e><m:lim><m:r><m:t>x→0</m:t></m:r></m:lim></m:limLow><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">sin</m:t></m:r><m:r><m:t>x</m:t></m:r></m:num><m:den><m:r><m:t>x</m:t></m:r></m:den></m:f><m:r><m:t>=1</m:t></m:r></m:oMath>
+
+\left( \frac{a}{b} \right)^2 + \left[ x \right] + \left\{ y \right\}
+→ <m:oMath><m:sSup><m:e><m:d><m:dPr><m:begChr m:val="("/><m:endChr m:val=")"/></m:dPr><m:e><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:e></m:d></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>+</m:t></m:r><m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d><m:r><m:t>+</m:t></m:r><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val="}"/></m:dPr><m:e><m:r><m:t>y</m:t></m:r></m:e></m:d></m:oMath>
+
+\left| x \right| + \lVert v \rVert
+→ refused
+
+\left\{ x \mid x > 0 \right\}
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val="}"/></m:dPr><m:e><m:r><m:t>x∣x&gt;0</m:t></m:r></m:e></m:d></m:oMath>
+
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="("/><m:endChr m:val=")"/></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e><m:e><m:r><m:t>d</m:t></m:r></m:e></m:mr></m:m></m:e></m:d></m:oMath>
+
+\begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val="]"/></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>0</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>0</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>1</m:t></m:r></m:e></m:mr></m:m></m:e></m:d></m:oMath>
+
+f(x) = \begin{cases} x & \text{if } x \ge 0 \\ -x & \text{otherwise} \end{cases}
+→ <m:oMath><m:r><m:t>f(x)=</m:t></m:r><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t>x</m:t></m:r></m:e><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if </m:t></m:r><m:r><m:t>x≥0</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>-x</m:t></m:r></m:e><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">otherwise</m:t></m:r></m:e></m:mr></m:m></m:e></m:d></m:oMath>
+
+\begin{aligned} a &= b + c \\ d &= e - f \end{aligned}
+→ <m:oMath><m:eqArr><m:e><m:r><m:t>a=b+c</m:t></m:r></m:e><m:e><m:r><m:t>d=e-f</m:t></m:r></m:e></m:eqArr></m:oMath>
+
+\text{speed} = \frac{\text{distance}}{\text{time}}
+→ <m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">speed</m:t></m:r><m:r><m:t>=</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">distance</m:t></m:r></m:num><m:den><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">time</m:t></m:r></m:den></m:f></m:oMath>
+
+\hat{x} + \bar{y} + \vec{v} + \dot{x} + \ddot{x} + \tilde{n}
+→ <m:oMath><m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc><m:r><m:t>+</m:t></m:r><m:acc><m:accPr><m:chr m:val="̄"/></m:accPr><m:e><m:r><m:t>y</m:t></m:r></m:e></m:acc><m:r><m:t>+</m:t></m:r><m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t>v</m:t></m:r></m:e></m:acc><m:r><m:t>+</m:t></m:r><m:acc><m:accPr><m:chr m:val="̇"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc><m:r><m:t>+</m:t></m:r><m:acc><m:accPr><m:chr m:val="̈"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc><m:r><m:t>+</m:t></m:r><m:acc><m:accPr><m:chr m:val="̃"/></m:accPr><m:e><m:r><m:t>n</m:t></m:r></m:e></m:acc></m:oMath>
+
+\mathbf{F} = m\mathbf{a}, \quad x \in \mathbb{R}, \quad \mathcal{L}
+→ <m:oMath><m:r><m:rPr><m:sty m:val="b"/></m:rPr><m:t xml:space="preserve">F</m:t></m:r><m:r><m:t>=m</m:t></m:r><m:r><m:rPr><m:sty m:val="b"/></m:rPr><m:t xml:space="preserve">a</m:t></m:r><m:r><m:t>, x∈ℝ, ℒ</m:t></m:r></m:oMath>
+
+a \le b \ge c \neq d \approx e \equiv f \pm g \times h \cdot i
+→ <m:oMath><m:r><m:t>a≤b≥c≠d≈e≡f±g×h⋅i</m:t></m:r></m:oMath>
+
+\infty, \partial f, \nabla f, \forall x \in A, \exists y \notin B, A \subseteq B \cup C
+→ <m:oMath><m:r><m:t>∞,∂f,∇f,∀x∈A,∃y∉B,A⊆B∪C</m:t></m:r></m:oMath>
+
+\binom{n}{k} = \frac{n!}{k!(n-k)!}
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="("/><m:endChr m:val=")"/></m:dPr><m:e><m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num><m:r><m:t>n</m:t></m:r></m:num><m:den><m:r><m:t>k</m:t></m:r></m:den></m:f></m:e></m:d><m:r><m:t>=</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>n!</m:t></m:r></m:num><m:den><m:r><m:t>k!(n-k)!</m:t></m:r></m:den></m:f></m:oMath>
+
+e^{i\pi} + 1 = 0
+→ <m:oMath><m:sSup><m:e><m:r><m:t>e</m:t></m:r></m:e><m:sup><m:r><m:t>iπ</m:t></m:r></m:sup></m:sSup><m:r><m:t>+1=0</m:t></m:r></m:oMath>
+
+\sin^2\theta + \cos^2\theta = 1, \quad \log_2 x, \quad \ln x
+→ <m:oMath><m:sSup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">sin</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>θ+</m:t></m:r><m:sSup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">cos</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>θ=1, </m:t></m:r><m:sSub><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">log</m:t></m:r></m:e><m:sub><m:r><m:t>2</m:t></m:r></m:sub></m:sSub><m:r><m:t>x, </m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">ln</m:t></m:r><m:r><m:t>x</m:t></m:r></m:oMath>
+
+\overline{AB} + \underbrace{a + \cdots + a}_{n}
+→ <m:oMath><m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e><m:r><m:t>AB</m:t></m:r></m:e></m:bar><m:r><m:t>+</m:t></m:r><m:limLow><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏟"/><m:pos m:val="bot"/></m:groupChrPr><m:e><m:r><m:t>a+⋯+a</m:t></m:r></m:e></m:groupChr></m:e><m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limLow></m:oMath>
+
+\operatorname{argmax}_x f(x)
+→ <m:oMath><m:sSub><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">argmax</m:t></m:r></m:e><m:sub><m:r><m:t>x</m:t></m:r></m:sub></m:sSub><m:r><m:t>f(x)</m:t></m:r></m:oMath>
+
+\mathrm{d}x \to \mathrm{e}^{x}, \quad f'(x), \quad x_1, \ldots, x_n
+→ <m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">d</m:t></m:r><m:r><m:t>x→</m:t></m:r><m:sSup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">e</m:t></m:r></m:e><m:sup><m:r><m:t>x</m:t></m:r></m:sup></m:sSup><m:r><m:t>, f'(x), </m:t></m:r><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>1</m:t></m:r></m:sub></m:sSub><m:r><m:t>,…,</m:t></m:r><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>n</m:t></m:r></m:sub></m:sSub></m:oMath>
+
+P(A \mid B) = \frac{P(B \mid A) \, P(A)}{P(B)}
+→ <m:oMath><m:r><m:t>P(A∣B)=</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>P(B∣A) P(A)</m:t></m:r></m:num><m:den><m:r><m:t>P(B)</m:t></m:r></m:den></m:f></m:oMath>
+
+\begin{array}{c|c} a & b \\ c & d \end{array}
+→ <m:oMath><m:m><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e><m:e><m:r><m:t>d</m:t></m:r></m:e></m:mr></m:m></m:oMath>
+
+\frac{a}{
+→ refused
+
+\foo{x}
+→ refused
+
+\text{if } x > 0 \text{ and } y < 1
+→ <m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if </m:t></m:r><m:r><m:t>x&gt;0</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> and </m:t></m:r><m:r><m:t>y&lt;1</m:t></m:r></m:oMath>
+
+{}^{14}_{6}\mathrm{C}
+→ <m:oMath><m:sPre><m:sub><m:r><m:t>6</m:t></m:r></m:sub><m:sup><m:r><m:t>14</m:t></m:r></m:sup><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">C</m:t></m:r></m:e></m:sPre></m:oMath>
+
+\overbrace{a + b}^{n}
+→ <m:oMath><m:limUpp><m:e><m:groupChr><m:groupChrPr><m:chr m:val="⏞"/><m:pos m:val="top"/><m:vertJc m:val="bot"/></m:groupChrPr><m:e><m:r><m:t>a+b</m:t></m:r></m:e></m:groupChr></m:e><m:lim><m:r><m:t>n</m:t></m:r></m:lim></m:limUpp></m:oMath>
+
+\overset{\text{def}}{=}
+→ <m:oMath><m:limUpp><m:e><m:r><m:t>=</m:t></m:r></m:e><m:lim><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">def</m:t></m:r></m:lim></m:limUpp></m:oMath>
+
+\underset{x \in X}{\operatorname{argmin}} f(x)
+→ <m:oMath><m:limLow><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">argmin</m:t></m:r></m:e><m:lim><m:r><m:t>x∈X</m:t></m:r></m:lim></m:limLow><m:r><m:t>f(x)</m:t></m:r></m:oMath>
+
+\boxed{E = mc^2}
+→ <m:oMath><m:borderBox><m:e><m:r><m:t>E=m</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:e></m:borderBox></m:oMath>
+
+\lim_{n \to \infty} \left(1 + \frac{1}{n}\right)^n = e
+→ <m:oMath><m:limLow><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">lim</m:t></m:r></m:e><m:lim><m:r><m:t>n→∞</m:t></m:r></m:lim></m:limLow><m:sSup><m:e><m:d><m:dPr><m:begChr m:val="("/><m:endChr m:val=")"/></m:dPr><m:e><m:r><m:t>1+</m:t></m:r><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>n</m:t></m:r></m:den></m:f></m:e></m:d></m:e><m:sup><m:r><m:t>n</m:t></m:r></m:sup></m:sSup><m:r><m:t>=e</m:t></m:r></m:oMath>
+
+\begin{vmatrix} a & b \\ c & d \end{vmatrix} = ad - bc
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="|"/><m:endChr m:val="|"/></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e><m:e><m:r><m:t>d</m:t></m:r></m:e></m:mr></m:m></m:e></m:d><m:r><m:t>=ad-bc</m:t></m:r></m:oMath>
+
+\begin{Bmatrix} 1 & 2 \\ 3 & 4 \end{Bmatrix}
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val="}"/></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>2</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>3</m:t></m:r></m:e><m:e><m:r><m:t>4</m:t></m:r></m:e></m:mr></m:m></m:e></m:d></m:oMath>
+
+\begin{gathered} x + y = 1 \\ x - y = 3 \end{gathered}
+→ <m:oMath><m:eqArr><m:e><m:r><m:t>x+y=1</m:t></m:r></m:e><m:e><m:r><m:t>x-y=3</m:t></m:r></m:e></m:eqArr></m:oMath>
+
+\left\langle u, v \right\rangle
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="⟨"/><m:endChr m:val="⟩"/></m:dPr><m:e><m:r><m:t>u,v</m:t></m:r></m:e></m:d></m:oMath>
+
+\left\lfloor x \right\rfloor + \left\lceil y \right\rceil
+→ <m:oMath><m:d><m:dPr><m:begChr m:val="⌊"/><m:endChr m:val="⌋"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d><m:r><m:t>+</m:t></m:r><m:d><m:dPr><m:begChr m:val="⌈"/><m:endChr m:val="⌉"/></m:dPr><m:e><m:r><m:t>y</m:t></m:r></m:e></m:d></m:oMath>
+
+\left. \frac{df}{dx} \right|_{x=0}
+→ <m:oMath><m:sSub><m:e><m:d><m:dPr><m:begChr m:val=""/><m:endChr m:val="|"/></m:dPr><m:e><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>df</m:t></m:r></m:num><m:den><m:r><m:t>dx</m:t></m:r></m:den></m:f></m:e></m:d></m:e><m:sub><m:r><m:t>x=0</m:t></m:r></m:sub></m:sSub></m:oMath>
+
+\sqrt[n]{\frac{a}{b}}
+→ <m:oMath><m:rad><m:radPr><m:degHide m:val="0"/></m:radPr><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:e></m:rad></m:oMath>
+
+\frac{\partial^2 u}{\partial t^2} = c^2 \nabla^2 u
+→ <m:oMath><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:sSup><m:e><m:r><m:t>∂</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>u</m:t></m:r></m:num><m:den><m:r><m:t>∂</m:t></m:r><m:sSup><m:e><m:r><m:t>t</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f><m:r><m:t>=</m:t></m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:sSup><m:e><m:r><m:t>∇</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>u</m:t></m:r></m:oMath>
+
+\sum_{k=0}^{\infty} \frac{x^k}{k!} = e^x
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/><m:subHide m:val="0"/><m:supHide m:val="0"/></m:naryPr><m:sub><m:r><m:t>k=0</m:t></m:r></m:sub><m:sup><m:r><m:t>∞</m:t></m:r></m:sup><m:e><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>k</m:t></m:r></m:sup></m:sSup></m:num><m:den><m:r><m:t>k!</m:t></m:r></m:den></m:f></m:e></m:nary><m:r><m:t>=</m:t></m:r><m:sSup><m:e><m:r><m:t>e</m:t></m:r></m:e><m:sup><m:r><m:t>x</m:t></m:r></m:sup></m:sSup></m:oMath>
+
+\prod_{p \text{ prime}} \frac{1}{1 - p^{-s}}
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∏"/><m:limLoc m:val="undOvr"/><m:subHide m:val="0"/><m:supHide m:val="1"/></m:naryPr><m:sub><m:r><m:t>p</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> prime</m:t></m:r></m:sub><m:sup></m:sup><m:e><m:f><m:fPr><m:type m:val="bar"/></m:fPr><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>1-</m:t></m:r><m:sSup><m:e><m:r><m:t>p</m:t></m:r></m:e><m:sup><m:r><m:t>-s</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:e></m:nary></m:oMath>
+
+a \equiv b \pmod{n}
+→ <m:oMath><m:r><m:t>a≡b</m:t></m:r><m:r><m:t xml:space="preserve"> (</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">mod</m:t></m:r><m:r><m:t xml:space="preserve"> </m:t></m:r><m:r><m:t>n</m:t></m:r><m:r><m:t>)</m:t></m:r></m:oMath>
+
+\max_{1 \le i \le n} x_i
+→ <m:oMath><m:limLow><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">max</m:t></m:r></m:e><m:lim><m:r><m:t>1≤i≤n</m:t></m:r></m:lim></m:limLow><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>i</m:t></m:r></m:sub></m:sSub></m:oMath>
+
+\vec{F} = q\left(\vec{E} + \vec{v} \times \vec{B}\right)
+→ <m:oMath><m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t>F</m:t></m:r></m:e></m:acc><m:r><m:t>=q</m:t></m:r><m:d><m:dPr><m:begChr m:val="("/><m:endChr m:val=")"/></m:dPr><m:e><m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t>E</m:t></m:r></m:e></m:acc><m:r><m:t>+</m:t></m:r><m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t>v</m:t></m:r></m:e></m:acc><m:r><m:t>×</m:t></m:r><m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e><m:r><m:t>B</m:t></m:r></m:e></m:acc></m:e></m:d></m:oMath>
+
+\mathbb{N} \subset \mathbb{Z} \subset \mathbb{Q} \subset \mathbb{R}
+→ <m:oMath><m:r><m:t>ℕ⊂ℤ⊂ℚ⊂ℝ</m:t></m:r></m:oMath>
+
+\neg (p \wedge q) \iff \neg p \vee \neg q
+→ <m:oMath><m:r><m:t>¬(p∧q)⟺¬p∨¬q</m:t></m:r></m:oMath>
+
+\int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}
+→ <m:oMath><m:nary><m:naryPr><m:chr m:val="∫"/><m:limLoc m:val="subSup"/><m:subHide m:val="0"/><m:supHide m:val="0"/></m:naryPr><m:sub><m:r><m:t>-∞</m:t></m:r></m:sub><m:sup><m:r><m:t>∞</m:t></m:r></m:sup><m:e><m:sSup><m:e><m:r><m:t>e</m:t></m:r></m:e><m:sup><m:r><m:t>-</m:t></m:r><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:sup></m:sSup></m:e></m:nary><m:r><m:t> dx=</m:t></m:r><m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t>π</m:t></m:r></m:e></m:rad></m:oMath>
+
+f(x) = \begin{cases} 0 & x < 0 \\ 1 & x \geq 0 \end{cases}
+→ <m:oMath><m:r><m:t>f(x)=</m:t></m:r><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e><m:m><m:mr><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>x&lt;0</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>x≥0</m:t></m:r></m:e></m:mr></m:m></m:e></m:d></m:oMath>
+
+\text{cost: } 5\% \text{ of } \$10
+→ <m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">cost: </m:t></m:r><m:r><m:t>5%</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve"> of </m:t></m:r><m:r><m:t>$10</m:t></m:r></m:oMath>
+
+x^a^b
+→ refused
+
+\begin{pmatrix}\end{pmatrix}
+→ refused
+
+\left\foo x \right)
+→ refused
+
+\begin{equation} x \end{equation}
+→ refused
+
+\displaystyle \frac{a}{b}
+→ refused
+
+a \\ b
+→ refused
+

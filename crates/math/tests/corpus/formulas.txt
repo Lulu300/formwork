@@ -1,0 +1,67 @@
+# The formula corpus: one LaTeX formula per line, synthetic. Lines 1–33 are the WP-48
+# spike's test formulas; the rest cover the WP-49a fixes and more constructs. golden.txt
+# holds the OMML of each (or "refused"); FORMWORK_REGENERATE=1 rewrites it.
+x^2 + y^2 = z^2
+a_i + x_i^2 + x_{n+1}
+\frac{a}{b} + \frac{1}{1+\frac{1}{x}}
+\sqrt{x} + \sqrt[3]{x+1}
+\alpha + \beta = \gamma, \quad \Delta \Omega \varepsilon \phi
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+\int_0^1 x^2 \, dx = \frac{1}{3}
+\iint_D f(x,y) \, dA + \oint_C \mathbf{F} \cdot d\mathbf{r}
+\prod_{k=1}^{n} k = n!
+\lim_{x \to 0} \frac{\sin x}{x} = 1
+\left( \frac{a}{b} \right)^2 + \left[ x \right] + \left\{ y \right\}
+\left| x \right| + \lVert v \rVert
+\left\{ x \mid x > 0 \right\}
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+\begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}
+f(x) = \begin{cases} x & \text{if } x \ge 0 \\ -x & \text{otherwise} \end{cases}
+\begin{aligned} a &= b + c \\ d &= e - f \end{aligned}
+\text{speed} = \frac{\text{distance}}{\text{time}}
+\hat{x} + \bar{y} + \vec{v} + \dot{x} + \ddot{x} + \tilde{n}
+\mathbf{F} = m\mathbf{a}, \quad x \in \mathbb{R}, \quad \mathcal{L}
+a \le b \ge c \neq d \approx e \equiv f \pm g \times h \cdot i
+\infty, \partial f, \nabla f, \forall x \in A, \exists y \notin B, A \subseteq B \cup C
+\binom{n}{k} = \frac{n!}{k!(n-k)!}
+e^{i\pi} + 1 = 0
+\sin^2\theta + \cos^2\theta = 1, \quad \log_2 x, \quad \ln x
+\overline{AB} + \underbrace{a + \cdots + a}_{n}
+\operatorname{argmax}_x f(x)
+\mathrm{d}x \to \mathrm{e}^{x}, \quad f'(x), \quad x_1, \ldots, x_n
+P(A \mid B) = \frac{P(B \mid A) \, P(A)}{P(B)}
+\begin{array}{c|c} a & b \\ c & d \end{array}
+\frac{a}{
+\foo{x}
+\text{if } x > 0 \text{ and } y < 1
+{}^{14}_{6}\mathrm{C}
+\overbrace{a + b}^{n}
+\overset{\text{def}}{=}
+\underset{x \in X}{\operatorname{argmin}} f(x)
+\boxed{E = mc^2}
+\lim_{n \to \infty} \left(1 + \frac{1}{n}\right)^n = e
+\begin{vmatrix} a & b \\ c & d \end{vmatrix} = ad - bc
+\begin{Bmatrix} 1 & 2 \\ 3 & 4 \end{Bmatrix}
+\begin{gathered} x + y = 1 \\ x - y = 3 \end{gathered}
+\left\langle u, v \right\rangle
+\left\lfloor x \right\rfloor + \left\lceil y \right\rceil
+\left. \frac{df}{dx} \right|_{x=0}
+\sqrt[n]{\frac{a}{b}}
+\frac{\partial^2 u}{\partial t^2} = c^2 \nabla^2 u
+\sum_{k=0}^{\infty} \frac{x^k}{k!} = e^x
+\prod_{p \text{ prime}} \frac{1}{1 - p^{-s}}
+a \equiv b \pmod{n}
+\max_{1 \le i \le n} x_i
+\vec{F} = q\left(\vec{E} + \vec{v} \times \vec{B}\right)
+\mathbb{N} \subset \mathbb{Z} \subset \mathbb{Q} \subset \mathbb{R}
+\neg (p \wedge q) \iff \neg p \vee \neg q
+\int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}
+f(x) = \begin{cases} 0 & x < 0 \\ 1 & x \geq 0 \end{cases}
+\text{cost: } 5\% \text{ of } \$10
+x^a^b
+\begin{pmatrix}\end{pmatrix}
+\left\foo x \right)
+\begin{equation} x \end{equation}
+\displaystyle \frac{a}{b}
+a \\ b

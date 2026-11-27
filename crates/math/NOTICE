@@ -1,0 +1,28 @@
+formwork-math
+Copyright the easydoc-rust authors (easy-4-rust), and the Formwork authors for
+the changes.
+
+This crate is a modified copy of easydoc-math 0.1.2, the LaTeX <-> OMML
+converter of the easydoc-rust project:
+
+  Project:  https://github.com/easy-4-rust/easydoc-rust
+  Crate:    https://crates.io/crates/easydoc-math, version 0.1.2
+  Source:   commit 9d09c8f14f2dbeb5b00599faeba674efbc48cd66,
+            path crates/easydoc-math
+  Author:   Loong Wan (crates.io owner loong10k)
+  Licence:  Apache License 2.0, see LICENSE
+
+Formwork's changes are listed in CHANGES.md, and each modified file says so
+at its top. The modified crate is distributed under the Apache License 2.0.
+
+easydoc-math in turn derives from the following projects; their copyright
+and permission notices are reproduced in THIRD_PARTY.md at the root of the
+Formwork repository:
+
+- tex2word-math (https://github.com/yfyang86/rstex2word), MIT License,
+  Copyright (c) 2026 Yifan Yang;
+- markitdown (https://github.com/microsoft/markitdown), MIT License,
+  Copyright (c) Microsoft Corporation;
+- dwml (https://github.com/xiilei/dwml), Apache License 2.0, by xilei;
+- litchi (https://github.com/DevExzh/litchi), Apache License 2.0,
+  by Ryker Zhu (DevExzh).

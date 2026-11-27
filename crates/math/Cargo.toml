@@ -1,0 +1,21 @@
+# Modified for Formwork: the workspace manifest of a vendored easydoc-math 0.1.2,
+# without easydoc-core, on the workspace quick-xml. See CHANGES.md.
+[package]
+name = "formwork-math"
+description = "LaTeX <-> OMML (Word equations) conversion for Formwork, vendored from easydoc-math 0.1.2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The vendored code keeps its upstream licence; the rest of Formwork is MIT OR Apache-2.0.
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+quick-xml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
