@@ -1593,6 +1593,7 @@ dependencies = [
  "chrono",
  "comrak",
  "formwork-core",
+ "formwork-math",
  "image",
  "percent-encoding",
  "quick-xml",

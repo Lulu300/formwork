@@ -40,8 +40,23 @@ pub struct EmbeddedMetadata {
     pub fields: Vec<FieldRecord>,
     /// Source of each Mermaid diagram, in document order (V3, MER-01).
     pub mermaid: Vec<String>,
-    /// LaTeX source of each equation, in document order (V3, MTH-02).
-    pub equations: Vec<String>,
+    /// Each formula of the body, in document order, refused ones included (MTH-02).
+    /// Empty in files written by 3.x.
+    pub equations: Vec<Equation>,
+}
+
+/// A formula of the Markdown source as MD → DOCX wrote it: what DOCX → MD needs to give
+/// back its LaTeX unchanged (MTH-02).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Equation {
+    /// The LaTeX as written in the Markdown, without its `$` delimiters.
+    pub latex: String,
+    /// The canonical form of the Word equation written (`formwork_math::fingerprint`),
+    /// which a Word save keeps; empty for a refused formula, which has no equation.
+    pub fingerprint: String,
+    /// The formula could not become a Word equation and is kept as code.
+    pub refused: bool,
 }
 
 /// Identifies the profile a document was generated with.

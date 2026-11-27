@@ -557,17 +557,21 @@ catalog! {
         en: "a list typed by hand was converted to a real list",
         fr: "Une liste saisie à la main a été convertie en vraie liste",
     }
-    mth_02_display() "MTH-02.display" {
-        en: "Display math is not converted to a Word equation; its LaTeX is kept as code",
-        fr: "Une formule en bloc n’est pas convertie en équation Word ; son LaTeX est gardé en code",
-    }
-    mth_02_inline() "MTH-02.inline" {
-        en: "Inline math is not converted to a Word equation; its LaTeX is kept as code",
-        fr: "Une formule en ligne n’est pas convertie en équation Word ; son LaTeX est gardé en code",
+    mth_02_refused(formula) "MTH-02.refused" {
+        en: "Formula `{formula}` cannot become a Word equation; its LaTeX is kept as code",
+        fr: "La formule `{formula}` ne peut pas devenir une équation Word ; son LaTeX est gardé en code",
     }
     mth_03_as_text(count, first) "MTH-03.as-text" {
         en: "Word equations kept as text: {count}, the first one `{first}`; Formwork 4.0 will read them as LaTeX",
         fr: "Équations Word gardées en texte : {count}, la première `{first}` ; Formwork 4.0 les lira en LaTeX",
+    }
+    mth_04_field(key, formula) "MTH-04.field" {
+        en: "Field `{key}` shows the formula `{formula}` as LaTeX text: a field cannot hold a Word equation",
+        fr: "Le champ `{key}` affiche la formule `{formula}` en texte LaTeX : un champ ne peut pas contenir d’équation Word",
+    }
+    mth_04_title(formula) "MTH-04.title" {
+        en: "The title taken from the first heading shows the formula `{formula}` as LaTeX text: a field cannot hold a Word equation",
+        fr: "Le titre repris du premier titre affiche la formule `{formula}` en texte LaTeX : un champ ne peut pas contenir d’équation Word",
     }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",

@@ -75,12 +75,13 @@ CI builds and checks each installer on its OS: the Mac, Linux and Windows Forgej
 | DOCX read/write | Own layer on `zip` + `quick-xml` | Full control over template injection and reading |
 | YAML | A YAML 1.2 parser (e.g. `saphyr`) | Avoid YAML 1.1 coercions; `serde_yaml` is unmaintained |
 | Syntax highlighting | `syntect` | Bundled grammars, emits colors per token |
+| LaTeX ⇄ OMML (V4) | `formwork-math`, vendored from `easydoc-math` 0.1.2 (Apache-2.0) and fixed | Word equations from Markdown math; refuses what it cannot convert without loss |
 | SVG → PNG | `resvg` | Fallback images for SVG |
 | MCP | `rmcp` (official Rust SDK), stdio transport | |
 | Desktop app | Tauri 2 + Svelte | Small install, low RAM, modern UI |
 | PDF fallback (V4) | Typst | Embeddable, offline, fast |
 
-**Layering.** `core` knows no output format. `docx` depends on `core`. `ops` depends on both and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
+**Layering.** `core` knows no output format. `docx` depends on `core`, and on `math` through one module, `crates/docx/src/math.rs`, so that the converter can be replaced behind it. `ops` depends on both and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
 
 Pandoc is used only in tests, as a reference. It is not shipped.
 
@@ -89,6 +90,7 @@ Pandoc is used only in tests, as a reference. It is not shipped.
 ```
 crates/core/         format-neutral: profiles, metadata, front matter, images, slugs
 crates/docx/         Markdown ⇄ DOCX; public API: the functions of `lib.rs` and `model`
+crates/math/         LaTeX ⇄ OMML; vendored, Apache-2.0, changes in its CHANGES.md
 crates/ops/          file operations shared by the CLI, the MCP server and the app
 crates/pdf/          PDF engines
 crates/cli/          `formwork` binary (CLI + `mcp` subcommand); calls `ops` only
@@ -172,6 +174,7 @@ variants:                    # keyed by language code
       styles_from_samples: true  # styles take the look of the template samples (TPL-16)
       page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
       clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
+      math: true             # $…$, $$…$$ and ```math are formulas (§7); false keeps $ as text (MTH-01)
 
     typography:              # optional; unset rules follow the variant language (§7.1)
       em_dash: parentheses
@@ -297,7 +300,8 @@ Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1
 | Source Markdown + per-block hash | Source reuse, change detection |
 | Field record (V2): key, target, text written, format, and the template text around each `text:` placeholder | Read back field values edited in Word (§8), without the template |
 | Image manifest (hash → original path, alt) | Restore image files (§9) |
-| Code block languages, Mermaid/LaTeX sources | Restore what Word cannot show |
+| Code block languages, Mermaid sources | Restore what Word cannot show |
+| Equations (V4): each formula of the body in document order, refused ones included, with its LaTeX, the fingerprint of its Word equation and whether it was refused. Files from 3.x have none | Give back the LaTeX of an equation left unchanged in Word (MTH-02) |
 
 If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse. When the profile's body start (marker, TOC) cannot be found, the whole body is read, with a warning (WRD-09).
 
@@ -353,7 +357,7 @@ Please add the SLA figures here.
 | `<!-- toc -->` or `toc: true` | TOC field (template TOC used if present) | `TOC 1`… |
 | Other HTML comment | Hidden text, restored on return | — |
 | `<u>` `<sub>` `<sup>` `<br>` | Underline, subscript, superscript, line break | — |
-| Math `$…$` `$$…$$` (V3) | Native Word equation | — |
+| Math `$…$`, `$$…$$`, ```` ```math ```` (V4) | Native Word equation: inline, or in a paragraph of its own for display math | body style |
 | Mermaid block (V3) | Image | — |
 
 Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
@@ -368,6 +372,8 @@ Styles missing from the template are added from Formwork defaults. Callout style
 - `widow_control` sets `w:widowControl` in the document defaults, and in the body style when it sets the other value, itself or through `w:basedOn`; when the template lacks the body style, in the style it is added on (`Normal`).
 - A style or settings rule the template already follows writes nothing (LAY-05).
 - `toc_levels` sets the `\o "1-N"` range of a body TOC and of the template TOC, and the entries pre-filled down to N, with the `TOC n` styles the template lacks added from the defaults; unset, the template TOC keeps its depth (TPL-10) and a body TOC lists 3 levels.
+
+**Formulas (V4).** comrak reads `$…$`, `$$…$$` and `` $`…`$ `` with pandoc's rules, so prices stay text (MTH-01); a ```` ```math ```` fence is display math. `math: false` (variant option or `formwork:`) turns this off: `$` is text and the fence a code block, as in 3.0. A paragraph holding only `$$…$$`, and a fence, become an `m:oMathPara` in a paragraph of the context's body style; any other formula is an `m:oMath` among the runs. `\displaystyle` and `\textstyle` are dropped, and a display formula with a top-level `\\` is wrapped in `gathered`. The `m` namespace is declared on the root of each part that holds an equation. A formula the converter refuses stays a code span or a `latex` code block, with a warning that names it and its line (MTH-02, also from `formwork check`). Each formula is recorded in the metadata (§6.3). The cached entry of a heading in a TOC holds its equation; Word's TOC update flattens it. A formula reaching a field, in a title taken from the first heading or a front matter value, stays LaTeX text, `$` included, with a warning (MTH-04). Typography never touches formulas (TYP-01), and slugs keep their LaTeX text (LNK-01).
 
 **Default code look.** `Code Char` is monospace in a muted color, without shading. `Code Block` lines form one shaded box, padded, with space around it.
 

@@ -11,6 +11,7 @@ mod headings;
 mod layout_report;
 mod layout_rules;
 mod look;
+mod math;
 mod no_styles;
 mod places;
 mod read_back;
@@ -29,7 +30,7 @@ use super::props;
 use super::toc;
 use super::xml::{paragraphs, parse};
 use crate::package::Package;
-use crate::write::TocEntry;
+use crate::write::{TocEntry, TocPiece};
 use crate::{inspect, markdown_to_docx, read_metadata};
 
 const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#;
@@ -237,7 +238,7 @@ fn headings() -> Vec<TocEntry> {
         .enumerate()
         .map(|(i, (level, text))| TocEntry {
             level,
-            text: text.into(),
+            content: vec![TocPiece::Text(text.into())],
             bookmark: format!("_Toc{i}"),
         })
         .collect()

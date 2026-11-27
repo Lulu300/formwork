@@ -53,7 +53,7 @@ enum Tier {
     /// as they are: most of them cannot pair (TXT-01).
     Minimal,
     /// As `Minimal`, plus a backslash before each `*`, `_` or `~` run of the text
-    /// that could open or close emphasis.
+    /// that could open or close emphasis, and before each `$` (MTH-01).
     Delimiters,
     /// `<em>`, `<strong>` and `<del>` tags, `<url>` autolinks.
     Html,
@@ -835,6 +835,9 @@ fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> b
         }
         ']' => chars[index].in_link,
         '!' => next == Some('['),
+        // Text such as `$x$` would read back as math (MTH-01); prices stay as they are
+        // unless they do too.
+        '$' => tier != Tier::Minimal,
         // Web and e-mail addresses stay readable, even if they read back as autolinks (LNK-09).
         _ => false,
     }
@@ -1036,13 +1039,11 @@ pub(crate) fn autolink_text(inline: &Inline) -> Option<&str> {
     (url == text || www || email).then_some(text.as_str())
 }
 
-/// Inlines reduced to what a re-parse can compare: footnotes without their
-/// content, math as text (math is off until V3).
+/// Inlines reduced to what a re-parse can compare: footnotes without their content.
 fn comparable(inlines: &[Inline]) -> Vec<Inline> {
     let mut out = Vec::new();
     for inline in inlines {
         let inline = match inline {
-            Inline::Math(latex) => Inline::Text(format!("${latex}$")),
             Inline::Footnote(_) => Inline::Footnote(Vec::new()),
             Inline::Link {
                 url,
@@ -1231,6 +1232,17 @@ mod tests {
             para(vec![t(syntax)]),
             "\\*no\\* \\`code\\` \\[a](b) \\~\\~no\\~\\~ \\\\\\*\n"
         );
+    }
+
+    #[test]
+    fn mth_01_dollars_are_escaped_only_where_they_would_be_math() {
+        assert_eq!(
+            para(vec![t("It costs $5 and $10.")]),
+            "It costs $5 and $10.\n"
+        );
+        assert_eq!(para(vec![t("text $x$ here")]), "text \\$x\\$ here\n");
+        assert_eq!(para(vec![t("a "), Inline::Math("x^2".into())]), "a $x^2$\n");
+        assert_eq!(md(vec![Block::Math("x".into())]), "$$\nx\n$$\n");
     }
 
     #[test]

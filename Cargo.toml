@@ -13,6 +13,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
+formwork-math = { path = "crates/math" }
 formwork-pdf = { path = "crates/pdf" }
 formwork-ops = { path = "crates/ops" }
 base64 = "0.23"

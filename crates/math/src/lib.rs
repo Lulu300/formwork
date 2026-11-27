@@ -1,20 +1,24 @@
 //! Modified for Formwork: a public API of two functions and an error type of our own
-//! replace easydoc-core and the public modules. See CHANGES.md.
+//! replace easydoc-core and the public modules; `fingerprint` is added. See CHANGES.md.
 //!
 //! LaTeX ↔ OMML (Office Math Markup Language, the format of Word equations).
 //!
 //! - [`latex_to_omml`] writes a Markdown formula as a Word equation.
 //! - [`omml_to_latex`] reads a Word equation back as LaTeX.
+//! - [`fingerprint`] gives the canonical form of a Word equation, which a Word save keeps.
 //!
 //! Both refuse what they cannot convert without loss, and never panic: the caller keeps
 //! the source text instead and warns. Vendored from easydoc-math 0.1.2 (Apache-2.0); the
 //! code it derives from is credited in NOTICE and in the repository's THIRD_PARTY.md.
 
+mod fingerprint;
 mod latex_dict;
 mod latex_to_omml;
 mod omml_to_latex;
 
 use std::fmt;
+
+pub use fingerprint::fingerprint;
 
 /// Where an equation sits: inside a line of text, or alone as a display block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

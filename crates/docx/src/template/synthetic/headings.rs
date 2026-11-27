@@ -152,7 +152,7 @@ fn hdg_08_deep_headings_continue_the_numbered_chain() {
     let entries: Vec<TocEntry> = (1..=6)
         .map(|level| TocEntry {
             level,
-            text: String::new(),
+            content: Vec::new(),
             bookmark: String::new(),
         })
         .collect();

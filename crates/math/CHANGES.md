@@ -29,7 +29,7 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
 - F4: `\text{…}` is read as text and keeps its spaces; a second superscript or
   subscript, a stray `}` inside `\left…\right` or `\sqrt[…]`, and an unknown delimiter
   after `\left` or `\right` are refused instead of dropping content. A missing argument
-  (`\frac{a}`, `x^`) is refused too, and a script with nothing before it (`^{14}C`) has
+  (`\frac{a}`, `x^`) is refused too, and a script with nothing before it (`^{14}`) has
   an empty base instead of a literal `^`.
 - F5: an empty matrix or equation array is refused; it would be schema-invalid OMML.
 - F6: sub-parses read ranges of one buffer instead of copying each body into a new
@@ -40,10 +40,12 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   `xml:space="preserve"` (`\pmod`).
 - F11: the depth limit (64 nested atoms) is the one the error states.
 - More refusals rather than added or lost text: a bare `%`, `#` or `&` outside an
-  environment cell; an option after `\begin{…*}`, `aligned` or `gathered` (`[r]`,
-  `[t]`); a `[` right after `\\` that holds no length, or has no `]` (a `[` after a blank
-  is content, as amsmath reads it). A `~` is a no-break space.
-- Layout: scripts on an empty base before an atom are prescripts (`m:sPre`); the label
+  environment cell; an option after `\begin{…*}`, `array`, `aligned` or `gathered`
+  (`[r]`, `[t]`); a `[` right after `\\` that holds no length, or has no `]` (a `[` after
+  a blank is content, as amsmath reads it). A `~` is a no-break space, and the star of
+  `\\*` is skipped (it only forbids a page break).
+- Layout: scripts on an empty base before an atom are prescripts (`m:sPre`), one script
+  (`{}^{14}C`, the other one empty) or two; the label
   of `\overbrace` or `\underbrace` is a limit above or below (`m:limUpp`, `m:limLow`); a
   brace above has `m:vertJc bot`, without which Word lowers its base.
 
@@ -78,12 +80,25 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   - `\sin` and the other function templates add no parentheses; Word's upright function
     and limit names (`m:sty p`) are read as `\sin`, `\log`, `\lim_{…}`; the function
     placeholder is U+0000, which no output can hold, instead of `{fe}`;
-  - a script base that already ends with a script is braced (`{x^{2}}^{3}`);
+  - a script base that already ends with a script is braced (`{x^{2}}^{3}`), found by
+    a scan back over the bytes that copies nothing (a deep nesting of scripts copied
+    the whole base at each level);
+  - an `m:mcs` that is a child of `m:m` is not read as a row: Word writes it inside
+    `m:mPr` only, as column properties, so content there is refused;
   - templates are filled in one pass, so that a value holding `{den}` or `{text}` is not
     filled again;
   - `\genfrac` for a fraction without bar has its arguments right (`{}{0pt}{}`), and an
     n-ary operator leaves out an empty script;
   - `∬`, `∭` and `∮` are big operators.
+
+## Fingerprint (`src/fingerprint.rs`, added)
+
+- `fingerprint` gives the canonical form of a Word equation, which a Word save keeps:
+  property containers dropped except the properties that change what is shown, OMML
+  defaults filled in, on/off values unified, runs merged, math alphanumeric characters
+  and run alphabets (`m:scr`) as letter + alphabet, `m:sty` ignored, `−` as `-`, an
+  empty `m:sepChr` as the default. Formwork stores it with each equation it writes, so
+  that an equation left unchanged in Word reads back as its LaTeX.
 
 ## Tests
 

@@ -18,7 +18,7 @@ use regex::Regex;
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use crate::emit::emit;
-use crate::markdown::{SourceNode, parse, parse_sourced};
+use crate::markdown::{SourceNode, parse_sourced, parse_with_math};
 use crate::model::Block;
 use crate::package::{Package, sha256_hex};
 use crate::read::ImagePlacer;
@@ -45,7 +45,7 @@ pub(crate) fn add_block_hashes(
     let read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?
         .0
         .value;
-    let source = parse(&metadata.source).value;
+    let source = parse_with_math(&metadata.source, crate::math::enabled(&profile.options)).value;
     let source = match typography {
         Some(typographer) => typographer.blocks(&source),
         None => source,
@@ -55,10 +55,12 @@ pub(crate) fn add_block_hashes(
 }
 
 /// Emits the body read from Word as Markdown, reusing the source text of the blocks
-/// left unchanged. Plain mode (no metadata) gives canonical Markdown.
+/// left unchanged. Plain mode (no metadata) gives canonical Markdown. `math` says whether
+/// the source is read with math (MTH-01), as it was written.
 pub(crate) fn emit_body(
     read: Output<Vec<Block>>,
     metadata: Option<&EmbeddedMetadata>,
+    math: bool,
 ) -> Output<String> {
     let Output {
         value: blocks,
@@ -67,7 +69,7 @@ pub(crate) fn emit_body(
     let Some(metadata) = metadata else {
         return canonical(&blocks, warnings);
     };
-    let source = Source::new(&metadata.source);
+    let source = Source::new(&metadata.source, math);
     let stored = source.stored_hashes(&metadata.block_hashes);
     let mut matched = align(&stored, &hashes(&blocks));
     if unmatch_lost_text(&source, &blocks, &mut matched) > 0 {
@@ -97,7 +99,7 @@ pub(crate) fn emit_body(
     warnings.retain(|warning| !RESTORED.contains(&warning.id) || kept.contains(warning.id));
     let model = source.model(&segments, &blocks);
     if let Some(text) = source.whole(&segments, &stored)
-        && (text == source.text || means(&text, &model))
+        && (text == source.text || means(&text, &model, math))
     {
         return Output {
             value: text,
@@ -106,7 +108,7 @@ pub(crate) fn emit_body(
     }
     if let Some(mixed) = source.mixed(&segments, &blocks) {
         let emitted = emit(&mixed);
-        if means(&emitted.value, &model) {
+        if means(&emitted.value, &model, math) {
             warnings.extend(emitted.warnings);
             return Output {
                 value: emitted.value,
@@ -280,6 +282,8 @@ enum Segment {
 /// The source body, cut into its top-level nodes and its definitions.
 struct Source<'a> {
     text: &'a str,
+    /// Whether the source is read with math (MTH-01).
+    math: bool,
     nodes: Vec<SourceNode>,
     /// The nodes that give blocks, the units of reuse.
     units: Vec<usize>,
@@ -297,8 +301,8 @@ struct Definition {
 }
 
 impl<'a> Source<'a> {
-    fn new(text: &'a str) -> Self {
-        let nodes = parse_sourced(text).value;
+    fn new(text: &'a str, math: bool) -> Self {
+        let nodes = parse_sourced(text, math).value;
         let units: Vec<usize> = (0..nodes.len())
             .filter(|&n| !nodes[n].blocks.is_empty())
             .collect();
@@ -321,6 +325,7 @@ impl<'a> Source<'a> {
         definitions.sort_by_key(|definition| definition.range.start);
         Self {
             text,
+            math,
             nodes,
             units,
             blocks,
@@ -508,7 +513,7 @@ impl<'a> Source<'a> {
         let text = &self.text[self.range(unit)];
         let uses = self.uses(text);
         let with = format!("{text}\n\n{}", self.definition_text(&uses));
-        (parse(&with).value == self.unit(unit)).then_some(uses)
+        (parse_with_math(&with, self.math).value == self.unit(unit)).then_some(uses)
     }
 
     /// The definitions `text` refers to, and those they refer to in turn.
@@ -639,14 +644,15 @@ fn without_leading_blank_lines(text: &str) -> &str {
 }
 
 /// Whether `markdown` gives `model`, or what canonical Markdown for `model` gives.
-fn means(markdown: &str, model: &[Block]) -> bool {
-    let parsed = parse(markdown).value;
-    parsed == model || parsed == parse(&emit(model).value).value
+fn means(markdown: &str, model: &[Block], math: bool) -> bool {
+    let parsed = parse_with_math(markdown, math).value;
+    parsed == model || parsed == parse_with_math(&emit(model).value, math).value
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::parse;
 
     /// The body emitted for the blocks `read` gives, against a source without block
     /// hashes, as a 1.0.0 file has.
@@ -655,7 +661,7 @@ mod tests {
             source: source.into(),
             ..EmbeddedMetadata::default()
         };
-        emit_body(parse(read), Some(&metadata))
+        emit_body(parse(read), Some(&metadata), true)
     }
 
     #[test]
@@ -702,7 +708,7 @@ mod tests {
     #[test]
     fn plain_mode_and_unmatched_blocks_give_canonical_markdown() {
         let read = parse("* a\n\nText\nwrapped.\n");
-        assert_eq!(emit_body(read, None).value, "- a\n\nText wrapped.\n");
+        assert_eq!(emit_body(read, None, true).value, "- a\n\nText wrapped.\n");
         assert_eq!(reused("Other.\n", "* a\n").value, "- a\n");
     }
 

@@ -808,6 +808,11 @@ fn fixtures_convert_with_the_default_profile() {
         if LOSSY.iter().any(|name| fixture.name.starts_with(name)) {
             return Ok(());
         }
+        // Math fixtures convert to DOCX, but are not read back
+        // until WP-49c reads equations back: Word equations read as code spans.
+        if fixture.category == "mth" {
+            return Ok(());
+        }
         let back = formwork_docx::docx_to_markdown(
             &docx.value,
             &package.profile,

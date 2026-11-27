@@ -8,7 +8,7 @@ use formwork_core::front_matter::{self, ResolvedField};
 use formwork_core::metadata::ProfileRef;
 use formwork_core::profile::{FirstH1, Target};
 use formwork_core::{
-    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
+    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning, message,
 };
 
 use super::fill::{self, Context};
@@ -18,12 +18,14 @@ use super::{
     BODY_BOOKMARK, body_range, headings, locate_body, read_back, start_heading_ids, toc, toc_break,
     xml,
 };
-use crate::markdown::{has_manual_number, to_file_lines};
+use crate::markdown::{formulas, has_manual_number, parse_with_math, to_file_lines};
+use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
 use crate::typography::{Typographer, set_hyphenation};
-use crate::write::plain_text;
-use crate::write::{BOOKMARK_ID, ensure_styles_part, max_bookmark_id, visit_blocks, write_body};
+use crate::write::{
+    BOOKMARK_ID, ensure_styles_part, max_bookmark_id, text_with_math, visit_blocks, write_body,
+};
 use toc_break::TocGap;
 
 /// Version of the [`EmbeddedMetadata`] schema written by this pipeline.
@@ -53,16 +55,20 @@ pub(crate) fn markdown_to_docx(
     let mut fm = parsed;
     fm.apply_values(profile, values)?;
 
+    let math = math::enabled(options);
     let Output {
         value: mut blocks,
         warnings: mut parse_warnings,
-    } = crate::parse_markdown(source);
+    } = parse_with_math(source, math);
     to_file_lines(&mut parse_warnings, markdown, source);
     warnings.extend(parse_warnings);
-    first_h1(&mut blocks, &mut fm, options.first_h1);
+    let title_formulas = first_h1(&mut blocks, &mut fm, options.first_h1);
     let mut resolved =
         front_matter::resolve_fields(profile, &fm, values, allow_missing, &package.lang)?;
     warnings.extend(resolved.warnings);
+    if math {
+        warnings.extend(formula_fields(profile, &resolved.value, &title_formulas));
+    }
     let typographer = profile.typography.rules(&package.lang).map(|rules| {
         let made = Typographer::new(rules, &package.lang);
         warnings.extend(made.warnings);
@@ -177,6 +183,7 @@ pub(crate) fn markdown_to_docx(
         code_languages: body.code_languages,
         bookmarks: body.bookmarks,
         fields: fields.value,
+        equations: body.equations,
         ..EmbeddedMetadata::default()
     })?;
     if let Some(typographer) = &typographer {
@@ -291,27 +298,72 @@ fn typeset_fields(
 ///   heading stays.
 /// - `heading`: the heading stays, and becomes the title when there is none.
 /// - `keep`: nothing changes.
-fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) {
+///
+/// A formula in the heading stays LaTeX in the title, between `$` signs (MTH-04). Returns
+/// the formulas of a title taken from the heading.
+fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) -> Vec<String> {
     let Some(Block::Heading { level: 1, content }) = blocks.first() else {
-        return;
+        return Vec::new();
     };
-    let text = plain_text(content);
-    match option.unwrap_or(FirstH1::Title) {
-        FirstH1::Keep => {}
-        FirstH1::Heading => {
-            fm.title.get_or_insert(text);
-        }
+    let mut found = Vec::new();
+    let text = text_with_math(content, &mut |latex| {
+        found.push(latex.to_owned());
+        format!("${latex}$")
+    });
+    let taken = match option.unwrap_or(FirstH1::Title) {
+        FirstH1::Keep => false,
+        FirstH1::Heading => fm.title.is_none(),
         FirstH1::Title => {
             let redundant = fm
                 .title
                 .as_deref()
                 .is_none_or(|title| title.trim() == text.trim());
             if redundant {
-                fm.title.get_or_insert(text);
                 blocks.remove(0);
             }
+            redundant && fm.title.is_none()
+        }
+    };
+    if !taken {
+        return Vec::new();
+    }
+    fm.title = Some(text);
+    found
+}
+
+/// A warning for a title taken from the first heading with `title_formulas` in it, and
+/// for each other field whose value shows a formula as LaTeX text, since a field cannot
+/// hold a Word equation (MTH-04).
+fn formula_fields(
+    profile: &Profile,
+    fields: &[ResolvedField],
+    title_formulas: &[String],
+) -> Vec<Warning> {
+    let mut warnings: Vec<Warning> = title_formulas
+        .first()
+        .map(|latex| Warning::new(message::mth_04_title(math::shown(latex))))
+        .into_iter()
+        .collect();
+    for field in fields {
+        if matches!(field.target, Target::Choice(_)) {
+            continue;
+        }
+        let source = profile
+            .fields
+            .get(&field.key)
+            .and_then(|config| config.source.as_deref())
+            .unwrap_or(&field.key);
+        if source == "title" && !title_formulas.is_empty() {
+            continue;
+        }
+        if let Some(latex) = formulas(&field.text).first() {
+            warnings.push(Warning::new(message::mth_04_field(
+                &field.key,
+                math::shown(latex),
+            )));
         }
     }
+    warnings
 }
 
 /// Removes manual numbers such as `1.2` from heading starts, since the template numbers
@@ -354,6 +406,7 @@ fn next_bookmark_id(docx: &Package, body: &str) -> u32 {
 mod tests {
     use super::*;
     use crate::parse_markdown;
+    use crate::write::plain_text;
 
     /// The title and the number of body blocks after `first_h1`.
     fn after_first_h1(

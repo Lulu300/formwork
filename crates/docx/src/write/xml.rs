@@ -299,6 +299,28 @@ pub(super) fn declare_w14(xml: &str) -> String {
     format!("{}{tag}{}", &xml[..root.start], &xml[root.end..])
 }
 
+/// The part's XML with the OMML namespace declared as `m` on its root, as Word declares
+/// it, so that the equations inside need no declaration of their own (MTH-02).
+pub(super) fn declare_math(xml: &str) -> String {
+    let Some(root) = root_tag(xml) else {
+        return xml.to_owned();
+    };
+    let tag = &xml[root.clone()];
+    if tag.contains("xmlns:m=") {
+        return xml.to_owned();
+    }
+    let name_end = root.start
+        + tag
+            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+            .unwrap_or(tag.len());
+    format!(
+        r#"{} xmlns:m="{}"{}"#,
+        &xml[..name_end],
+        crate::math::NAMESPACE,
+        &xml[name_end..]
+    )
+}
+
 /// Byte range of the root element's start tag.
 fn root_tag(xml: &str) -> Option<std::ops::Range<usize>> {
     let mut reader = Reader::from_str(xml);

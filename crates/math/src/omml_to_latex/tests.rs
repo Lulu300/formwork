@@ -482,15 +482,20 @@ fn matrix_all_center_keeps_matrix() {
 }
 
 #[test]
-fn matrix_mcs_cells_preserved() {
-    // mcs column sequence: the cells' content is kept, in one row
+fn matrix_mcs_outside_its_properties_is_refused() {
+    // `mcs` belongs in `mPr`, where it holds column properties only: content in an `mcs`
+    // that is a child of the matrix is not understood, so refused rather than dropped.
     let xml = omath(
         "<m:m><m:mcs>\
          <m:mc><m:mcPr m:count=\"2\" m:mcJc=\"center\"/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:mc>\
-         <m:mc><m:mcPr m:count=\"2\" m:mcJc=\"center\"/><m:e><m:r><m:t>y</m:t></m:r></m:e></m:mc>\
          </m:mcs></m:m>",
     );
-    assert_eq!(convert(&xml).unwrap(), r"\begin{matrix}x&y\end{matrix}");
+    assert!(convert(&xml).is_err());
+    let columns = omath(
+        "<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val=\"2\"/></m:mcPr></m:mc></m:mcs></m:mPr>\
+         <m:mr><m:e><m:r><m:t>x</m:t></m:r></m:e><m:e><m:r><m:t>y</m:t></m:r></m:e></m:mr></m:m>",
+    );
+    assert_eq!(convert(&columns).unwrap(), r"\begin{matrix}x&y\end{matrix}");
 }
 
 #[test]
@@ -654,4 +659,16 @@ fn repeated_attribute_is_refused() {
         "<m:d><m:dPr><m:begChr m:val=\"[\" m:val=\"(\"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>",
     );
     assert!(convert(&xml).is_err());
+}
+
+#[test]
+fn a_script_ending_is_found_scanning_back() {
+    assert!(ends_with_script("x^{2}"));
+    assert!(ends_with_script("é_{ü{a}}"));
+    assert!(!ends_with_script(r"x^{2}\}"));
+    assert!(!ends_with_script(r"\frac{a}{b}"));
+    assert!(!ends_with_script("ü"));
+    assert!(!ends_with_script(""));
+    // A base that does not end with `}` is not scanned at all.
+    assert!(!ends_with_script(&"é".repeat(1 << 20)));
 }

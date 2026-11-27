@@ -2,9 +2,10 @@
 //! buffer instead of copying each body into a new parser; it refuses a double script, a
 //! stray `}`, a missing argument, an unknown `\left`/`\right` delimiter, an unknown
 //! environment, a missing `\end`, an empty matrix or equation array and characters XML
-//! forbids, a bare `%`, `#` or `&`, environment options and a `\\[…]` without a length;
-//! `\text{…}` is read as text, spaces included; the depth limit says what it counts;
-//! `\operatorname*` drops its star; prescripts are `m:sPre`; brace labels are limits.
+//! forbids, a bare `%`, `#` or `&`, environment options (`array` included) and a `\\[…]`
+//! without a length; `\\*` is a row break; `\text{…}` is read as text, spaces included;
+//! the depth limit says what it counts; `\operatorname*` drops its star; prescripts, one
+//! script or two, are `m:sPre`; brace labels are limits.
 //! See CHANGES.md.
 //!
 //! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
@@ -168,24 +169,39 @@ impl Parser {
                 Some('^' | '_') => Node::Row(Vec::new()),
                 _ => self.parse_atom()?,
             };
-            let atom = match self.maybe_scripts(atom)? {
-                // Scripts on an empty base before an atom are prescripts: `{}^{14}_{6}C`.
-                Node::SubSup(base, sub, sup) if base.is_empty() && self.atom_follows() => {
-                    let next = match self.peek() {
-                        Some('^' | '_') => Node::Row(Vec::new()),
-                        _ => self.parse_atom()?,
-                    };
-                    Node::PreScripts {
-                        sub,
-                        sup,
-                        base: Box::new(self.maybe_scripts(next)?),
-                    }
+            let atom = self.maybe_scripts(atom)?;
+            // Scripts on an empty base before an atom are prescripts: `{}^{14}_{6}C`, or
+            // with one script `{}^{14}C`, the other one left empty.
+            let follows = self.atom_follows();
+            let empty = || Box::new(Node::Row(Vec::new()));
+            let atom = match atom {
+                Node::SubSup(base, sub, sup) if base.is_empty() && follows => {
+                    self.prescripts(sub, sup)?
+                }
+                Node::Sub(base, sub) if base.is_empty() && follows => {
+                    self.prescripts(sub, empty())?
+                }
+                Node::Sup(base, sup) if base.is_empty() && follows => {
+                    self.prescripts(empty(), sup)?
                 }
                 atom => atom,
             };
             push_merge(&mut items, atom);
         }
         Ok(Node::Row(items))
+    }
+
+    /// Prescripts `sub` and `sup` on the atom that comes next, with its own scripts.
+    fn prescripts(&mut self, sub: Box<Node>, sup: Box<Node>) -> PResult<Node> {
+        let next = match self.peek() {
+            Some('^' | '_') => Node::Row(Vec::new()),
+            _ => self.parse_atom()?,
+        };
+        Ok(Node::PreScripts {
+            sub,
+            sup,
+            base: Box::new(self.maybe_scripts(next)?),
+        })
     }
 
     /// Whether an atom comes next in the current sequence.
@@ -581,19 +597,19 @@ impl Parser {
         let Some(kind) = environment(env) else {
             return refuse(format!("unsupported environment {env_raw}"));
         };
+        // The options of the starred matrices and of array, aligned and gathered (`[r]`,
+        // `[t]`) have no OMML form: refused rather than shown as text.
+        if env_raw.ends_with('*') || matches!(env, "array" | "aligned" | "gathered") {
+            self.skip_space();
+            if self.peek() == Some('[') {
+                return refuse(format!("options of {env_raw}"));
+            }
+        }
         // array and alignat take a column format, read and ignored (a centred matrix).
         if env == "array" || env == "alignat" {
             self.skip_space();
             if self.peek() == Some('{') {
                 self.read_group()?;
-            }
-        }
-        // The options of the starred matrices and of aligned and gathered (`[r]`, `[t]`)
-        // have no OMML form: refused rather than shown as text.
-        if env_raw.ends_with('*') || env == "aligned" || env == "gathered" {
-            self.skip_space();
-            if self.peek() == Some('[') {
-                return refuse(format!("options of {env_raw}"));
             }
         }
         let (body_start, body_end) = self.read_env_body(&env_raw)?;
@@ -1199,8 +1215,11 @@ fn split_cells(s: &[char], start: usize) -> PResult<Vec<Vec<(usize, usize)>>> {
                 row.push((cell_start, i));
                 rows.push(std::mem::take(&mut row));
                 // `\\[2pt]` adds space; a `[` after a blank is content (`\\ [a,b]`), as
-                // amsmath reads it.
+                // amsmath reads it. `\\*` only forbids a page break: its star is skipped.
                 let mut j = i + 2;
+                if j < n && s[j] == '*' {
+                    j += 1;
+                }
                 if j < n && s[j] == '[' {
                     let Some(close) = s[j..].iter().position(|&c| c == ']') else {
                         return refuse("missing ] after \\\\[");

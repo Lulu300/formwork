@@ -12,7 +12,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: a "Layout" tab in the profile editor turns the layout rules of each language on or off and sets each one and the page break after the TOC, shows what the template already does for each one, marks a choice that changes nothing, and warns when a heading page break also reaches the cover.
 - App: preview pages made before a change in the profile (layout, typography, template…) say they are out of date and offer "Update the preview" in the editor and the preview window.
 - CLI and MCP: `convert --layout off` (MCP `layout: false`) skips the layout rules for one conversion; `inspect`, `profile show --layout-report` and MCP `get_profile` and `inspect_template` report what the template already does for each rule; `profile save` and MCP `save_profile` take a `layout` part.
-- `formwork-math`, a LaTeX ↔ Word equation converter vendored from easydoc-math 0.1.2 (Apache-2.0, notices in `THIRD_PARTY.md`) and fixed: it refuses what it cannot convert without loss and never crashes on deep, large or malformed input. Not used by the conversions yet.
+- `formwork-math`, a LaTeX ↔ Word equation converter vendored from easydoc-math 0.1.2 (Apache-2.0, notices in `THIRD_PARTY.md`) and fixed: it refuses what it cannot convert without loss and never crashes on deep, large or malformed input.
+- Conversion writes Markdown math (`$…$`, `$$…$$`, ```` ```math ````) as native Word equations, with prices left as text; a formula Word equations cannot hold stays code with a warning naming it, and a profile or document turns math off with `math: false`.
 
 ### Fixed
 
