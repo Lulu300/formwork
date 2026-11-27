@@ -15,6 +15,8 @@ use quick_xml::Reader;
 use quick_xml::events::BytesStart;
 use quick_xml::events::Event;
 
+use crate::Refused;
+
 use super::latex_dict::{
     self, ACCENT_DEFAULT, ALN, ARRAY_SPEC_TEMPLATE, BAR_POS_DEFAULT, BRK, CHARS,
     DELIMITER_DEFAULT_LEFT, DELIMITER_DEFAULT_RIGHT, DELIMITER_NULL, DELIMITER_STACK_TEMPLATE,
@@ -34,7 +36,7 @@ const OMML_NS_PREFIX: &str = "m:";
 /// # Errors
 ///
 /// Returns an error if the XML is malformed.
-pub fn convert(omml: &str) -> easydoc_core::Result<String> {
+pub fn convert(omml: &str) -> Result<String, Refused> {
     let mut converter = OmmlConverter::new();
     converter.convert_str(omml)
 }
@@ -140,7 +142,7 @@ impl OmmlConverter {
     }
 
     /// Convert an OMML XML string to LaTeX.
-    fn convert_str(&mut self, omml: &str) -> easydoc_core::Result<String> {
+    fn convert_str(&mut self, omml: &str) -> Result<String, Refused> {
         let mut reader = Reader::from_str(omml);
         // We need to find the <m:oMath> element. The input may be a bare
         // <m:oMath> or wrapped in a root element with namespace declarations.
@@ -160,9 +162,7 @@ impl OmmlConverter {
                 }
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
         }
@@ -177,7 +177,7 @@ impl OmmlConverter {
     fn process_children_to_string<R: BufRead>(
         &mut self,
         reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    ) -> Result<String, Refused> {
         let mut parts = Vec::new();
         let mut buf = Vec::new();
         loop {
@@ -195,7 +195,7 @@ impl OmmlConverter {
                     }
                 }
                 Ok(Event::Text(t)) => {
-                    let text = t.as_ref().to_owned();
+                    let text = decode_text(&t)?;
                     if !text.is_empty() {
                         parts.push(text);
                     }
@@ -203,9 +203,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -219,7 +217,7 @@ impl OmmlConverter {
         &mut self,
         stag: &str,
         reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<Option<String>> {
+    ) -> Result<Option<String>, Refused> {
         match stag {
             "oMath" | "e" | "num" | "den" | "deg" | "sSub" | "sSup" | "sSubSup" => {
                 let latex = self.process_children_to_string(reader)?;
@@ -324,10 +322,7 @@ impl OmmlConverter {
     /// `<m:phant>` -- phantom：内容不可见但占据空间（常用于对齐排版）。
     ///
     /// 参考 litchi 的 `MathNode::Phantom` 处理，输出 `\phantom{...}`。
-    fn process_phantom<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_phantom<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let inner = self.process_children_to_string(reader)?;
         Ok(format!("\\phantom{{{inner}}}"))
     }
@@ -338,7 +333,7 @@ impl OmmlConverter {
     fn process_border_box<R: BufRead>(
         &mut self,
         reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    ) -> Result<String, Refused> {
         let inner = self.process_children_to_string(reader)?;
         Ok(format!("\\boxed{{{inner}}}"))
     }
@@ -347,7 +342,7 @@ impl OmmlConverter {
     ///
     /// 解析 `boxPr`：`opEmu`（运算符模拟器，内容按大算子行为）→ `\mathop{...}`；
     /// `noBreak`（禁止换行）/`diff`（微分算子）对 LaTeX 文本输出无影响，保持内容。
-    fn process_box<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_box<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut inner = String::new();
         let mut pr = PrProps::empty();
         let mut buf = Vec::new();
@@ -374,9 +369,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -399,7 +392,7 @@ impl OmmlConverter {
     /// run style from `<m:rPr>`: `<m:sty>` (`p`/`b`/`i`/`bi`) and `<m:scr>`
     /// (double-struck, script, ...) wrap the run text in the corresponding
     /// LaTeX style command (`\mathrm{}`, `\mathbf{}`, ...).
-    fn process_run<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_run<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut text_parts = Vec::new();
         let mut buf = Vec::new();
         let mut in_text = false;
@@ -424,7 +417,7 @@ impl OmmlConverter {
                     }
                 }
                 Ok(Event::Text(t)) if in_text => {
-                    let raw = t.as_ref();
+                    let raw = decode_text(&t)?;
                     let mut mapped = String::with_capacity(raw.len());
                     for c in raw.chars() {
                         let mut char_buf = [0u8; 4];
@@ -446,9 +439,7 @@ impl OmmlConverter {
                 Ok(Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -467,10 +458,7 @@ impl OmmlConverter {
 
     /// `<m:f>` -- fraction. Extracts `<m:num>` and `<m:den>` children and
     /// applies the fraction style from `<m:fPr>`.
-    fn process_fraction<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_fraction<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut num = String::new();
         let mut den = String::new();
         let mut pr = PrProps::empty();
@@ -500,9 +488,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -517,10 +503,7 @@ impl OmmlConverter {
     }
 
     /// `<m:rad>` -- radical (square root or n-th root).
-    fn process_radical<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_radical<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut text = String::new();
         let mut deg = String::new();
         let mut buf = Vec::new();
@@ -539,9 +522,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -556,10 +537,7 @@ impl OmmlConverter {
     }
 
     /// `<m:d>` -- delimiter (parentheses, brackets, etc.).
-    fn process_delimiter<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_delimiter<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut texts = Vec::new();
         let mut pr = PrProps::empty();
         let pr_text = String::new();
@@ -587,9 +565,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -636,10 +612,7 @@ impl OmmlConverter {
     }
 
     /// `<m:acc>` -- accent (hat, tilde, bar, etc.).
-    fn process_accent<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_accent<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut inner = String::new();
         let mut pr = PrProps::empty();
         let mut buf = Vec::new();
@@ -666,9 +639,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -682,7 +653,7 @@ impl OmmlConverter {
     }
 
     /// `<m:bar>` -- overbar / underline.
-    fn process_bar<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_bar<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut inner = String::new();
         let mut pr = PrProps::empty();
         let mut buf = Vec::new();
@@ -709,9 +680,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -730,7 +699,7 @@ impl OmmlConverter {
     /// <m:sub>lower</m:sub><m:sup>upper</m:sup><m:e>base</m:e></m:nary>`
     /// LaTeX 输出：`\sum_{lower}^{upper}base`，并按 `limLoc` 在非默认布局时
     /// 显式输出 `\limits`/`\nolimits`，按 `subHide`/`supHide` 省略上下标。
-    fn process_nary<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_nary<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut bo = String::new();
         let mut op_chr = String::new();
         let mut sub = String::new();
@@ -777,9 +746,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -818,7 +785,7 @@ impl OmmlConverter {
     }
 
     /// `<m:func>` -- function application (sin, cos, etc.).
-    fn process_func<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_func<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut func_name = String::new();
         let mut arg = String::new();
         let mut buf = Vec::new();
@@ -837,9 +804,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -852,10 +817,7 @@ impl OmmlConverter {
     }
 
     /// Process the `<m:fName>` child of `<m:func>`.
-    fn process_func_name<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_func_name<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut parts = Vec::new();
         let mut buf = Vec::new();
         loop {
@@ -877,9 +839,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -893,10 +853,7 @@ impl OmmlConverter {
     }
 
     /// `<m:groupChr>` -- group character (underbrace, overbrace, etc.).
-    fn process_group_chr<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_group_chr<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut inner = String::new();
         let mut pr = PrProps::empty();
         let mut buf = Vec::new();
@@ -923,9 +880,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -939,10 +894,7 @@ impl OmmlConverter {
     }
 
     /// `<m:limLow>` -- lower-limit object.
-    fn process_lim_low<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_lim_low<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut base = String::new();
         let mut lim = String::new();
         let mut buf = Vec::new();
@@ -961,9 +913,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -976,10 +926,7 @@ impl OmmlConverter {
     }
 
     /// `<m:limUpp>` -- upper-limit object.
-    fn process_lim_upp<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_lim_upp<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut base = String::new();
         let mut lim = String::new();
         let mut buf = Vec::new();
@@ -998,9 +945,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1012,7 +957,7 @@ impl OmmlConverter {
 
     /// `<m:lim>` -- limit text (used inside limLow / limUpp).
     /// Replaces `\rightarrow` with `\to`.
-    fn process_lim<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_lim<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let inner = self.process_children_to_string(reader)?;
         Ok(inner.replace(LIM_ARROW_FROM, LIM_ARROW_TO))
     }
@@ -1022,10 +967,7 @@ impl OmmlConverter {
     /// 解析 `mPr`（布局属性，LaTeX 无对应表达，解析后忽略）、`mr`（行）与
     /// `mcs`（列序列，单元格平铺、内容保留）。单元格 `mcPr/mcJc` 的水平
     /// 对齐映射为 `\begin{array}{lcr}` 列格式；全部居中时保持 `\begin{matrix}`。
-    fn process_matrix<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_matrix<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut rows: Vec<Vec<MatrixCell>> = Vec::new();
         let mut buf = Vec::new();
         loop {
@@ -1053,9 +995,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1106,7 +1046,7 @@ impl OmmlConverter {
     fn process_matrix_row<R: BufRead>(
         &mut self,
         reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<Vec<MatrixCell>> {
+    ) -> Result<Vec<MatrixCell>, Refused> {
         let mut cells = Vec::new();
         let mut buf = Vec::new();
         loop {
@@ -1124,9 +1064,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1140,7 +1078,7 @@ impl OmmlConverter {
     fn process_matrix_mcs<R: BufRead>(
         &mut self,
         reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<Vec<MatrixCell>> {
+    ) -> Result<Vec<MatrixCell>, Refused> {
         let mut cells = Vec::new();
         let mut buf = Vec::new();
         loop {
@@ -1156,9 +1094,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1170,7 +1106,7 @@ impl OmmlConverter {
     fn process_matrix_cell<R: BufRead>(
         &mut self,
         reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<MatrixCell> {
+    ) -> Result<MatrixCell, Refused> {
         let mut content = String::new();
         let mut jc: Option<char> = None;
         let mut pr = PrProps::empty();
@@ -1200,9 +1136,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1213,10 +1147,7 @@ impl OmmlConverter {
     /// `<m:eqArr>` -- equation array.
     ///
     /// 解析 `eqArrPr` 的 `baseJc`（等式数组整体水平对齐）→ array 列格式。
-    fn process_eq_arr<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> easydoc_core::Result<String> {
+    fn process_eq_arr<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut rows = Vec::new();
         let mut pr = PrProps::empty();
         let mut buf = Vec::new();
@@ -1243,9 +1174,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1262,7 +1191,7 @@ impl OmmlConverter {
     /// Structure: `<m:spre><m:e>base</m:e><m:sup>top</m:sup><m:sub>bot</m:sub></m:spre>`
     ///
     /// LaTeX output: `${}^{top}_{bot}base`
-    fn process_spre<R: BufRead>(&mut self, reader: &mut Reader<R>) -> easydoc_core::Result<String> {
+    fn process_spre<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
         let mut base = String::new();
         let mut upper_script = String::new();
         let mut lower_script = String::new();
@@ -1283,9 +1212,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1328,7 +1255,7 @@ impl OmmlConverter {
         e: &BytesStart,
         reader: &mut Reader<R>,
         pr: &mut PrProps,
-    ) -> easydoc_core::Result<()> {
+    ) -> Result<(), Refused> {
         apply_pr_attrs(e, pr);
         let mut buf = Vec::new();
         loop {
@@ -1353,9 +1280,7 @@ impl OmmlConverter {
                 Ok(Event::End(_) | Event::Eof) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(easydoc_core::DocError::Format(format!(
-                        "OMML XML parse error: {e}"
-                    )));
+                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
                 }
             }
             buf.clear();
@@ -1368,6 +1293,13 @@ impl OmmlConverter {
 // Free helpers (no `&self` needed)
 // ---------------------------------------------------------------------------
 
+/// Decodes a text event (quick-xml 0.38 hands out raw bytes).
+fn decode_text(t: &quick_xml::events::BytesText) -> Result<String, Refused> {
+    t.decode()
+        .map(std::borrow::Cow::into_owned)
+        .map_err(|e| Refused::new(format!("OMML XML parse error: {e}")))
+}
+
 /// Check if a start-event is the `<m:oMath>` element.
 fn is_omath(e: &BytesStart) -> bool {
     local_name(e) == "oMath"
@@ -1376,10 +1308,10 @@ fn is_omath(e: &BytesStart) -> bool {
 /// Get the local name (stripping `m:` prefix) from a start event.
 fn local_name(e: &BytesStart) -> String {
     let qname = e.name();
-    let s: &str = qname.as_ref();
+    let s = String::from_utf8_lossy(qname.as_ref());
     match s.strip_prefix(OMML_NS_PREFIX) {
         Some(stripped) => stripped.to_owned(),
-        None => s.to_owned(),
+        None => s.into_owned(),
     }
 }
 
@@ -1395,9 +1327,9 @@ fn dispatch_empty(stag: &str, e: &BytesStart) -> Option<String> {
 fn attr_val(e: &BytesStart, name: &str) -> Option<String> {
     let prefixed = format!("{OMML_NS_PREFIX}{name}");
     for attr in e.attributes().flatten() {
-        let key: &str = attr.key.as_ref();
+        let key = String::from_utf8_lossy(attr.key.as_ref());
         if key == prefixed || key == name {
-            return Some(attr.value.into_owned());
+            return Some(String::from_utf8_lossy(&attr.value).into_owned());
         }
     }
     None

@@ -1609,6 +1609,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "formwork-math"
+version = "3.0.4"
+dependencies = [
+ "quick-xml",
+]
+
+[[package]]
 name = "formwork-ops"
 version = "3.0.4"
 dependencies = [

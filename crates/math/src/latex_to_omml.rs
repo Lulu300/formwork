@@ -18,6 +18,8 @@
 
 use std::fmt::Write;
 
+use crate::Refused;
+
 /// 最大嵌套深度，防止病态输入（如数千层 `\frac`/`{`）导致栈溢出。
 ///
 /// 取 64：真实公式嵌套极少超过 10 层，64 已足够宽松；同时保证在默认
@@ -593,7 +595,7 @@ impl Parser {
 ///
 /// 任何无法无损表达的构造返回 `Err`（调用方应回退保留 `$latex$` 原文，
 /// 杜绝静默内容丢失）。
-pub fn convert(latex: &str) -> easydoc_core::Result<String> {
+pub fn convert(latex: &str) -> Result<String, Refused> {
     let mut p = Parser {
         s: latex.chars().collect(),
         i: 0,
@@ -601,9 +603,9 @@ pub fn convert(latex: &str) -> easydoc_core::Result<String> {
     };
     let node = p
         .parse_row()
-        .map_err(|e| easydoc_core::DocError::Format(format!("LaTeX→OMML 解析失败：{e}")))?;
+        .map_err(|e| Refused::new(format!("LaTeX→OMML 解析失败：{e}")))?;
     if p.peek().is_some() {
-        return Err(easydoc_core::DocError::Format(format!(
+        return Err(Refused::new(format!(
             "LaTeX→OMML 解析失败：多余的 }}（位置 {}）",
             p.i
         )));

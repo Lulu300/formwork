@@ -3,7 +3,7 @@
 //! 与单元测试的区别：这里使用 Word 公式编辑器实际会写出的**属性形式** Pr
 //! （`<m:dPr m:begChr="["/>`）与带命名空间的完整片段，通过公开 API 断言。
 
-use easydoc_math::omml_to_latex;
+use formwork_math::omml_to_latex;
 
 /// 包裹完整的 `<m:oMath>`（带 Word 实际使用的 m: 命名空间前缀声明方式）。
 fn wrap(inner: &str) -> String {
@@ -23,7 +23,7 @@ fn word_style_quadratic_formula() {
          <m:r><m:t>-4ac</m:t></m:r></m:num>\
          <m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f>",
     );
-    let latex = omml_to_latex::convert(&xml).unwrap();
+    let latex = omml_to_latex(&xml).unwrap();
     assert!(latex.contains("\\frac"), "{latex}");
     assert!(latex.contains("b^{2}"), "{latex}");
     assert!(latex.contains("-4ac"), "{latex}");
@@ -40,7 +40,7 @@ fn word_style_integral_with_limits() {
          <m:e><m:r><m:t>x</m:t></m:r><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e>\
          <m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:e></m:nary>",
     );
-    let latex = omml_to_latex::convert(&xml).unwrap();
+    let latex = omml_to_latex(&xml).unwrap();
     assert_eq!(latex, r"\int_{0}^{1}xx^{2}", "{latex}");
 }
 
@@ -54,7 +54,7 @@ fn word_style_matrix_with_brackets() {
          <m:mr><m:e><m:r><m:t>3</m:t></m:r></m:e>\
          <m:e><m:r><m:t>4</m:t></m:r></m:e></m:mr></m:m></m:e></m:d>",
     );
-    let latex = omml_to_latex::convert(&xml).unwrap();
+    let latex = omml_to_latex(&xml).unwrap();
     assert!(
         latex.contains("\\left[") && latex.contains("\\right]"),
         "{latex}"
@@ -70,7 +70,7 @@ fn word_style_accents_and_bars() {
         "<m:acc><m:accPr m:chr=\"̂\"/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>\
          <m:bar><m:barPr m:pos=\"top\"/><m:e><m:r><m:t>AB</m:t></m:r></m:e></m:bar>",
     );
-    let latex = omml_to_latex::convert(&xml).unwrap();
+    let latex = omml_to_latex(&xml).unwrap();
     assert!(latex.contains("\\hat{x}"), "{latex}");
     assert!(latex.contains("\\overline{AB}"), "{latex}");
 }
@@ -83,7 +83,7 @@ fn word_style_lim_low() {
          <m:lim><m:r><m:t>x</m:t></m:r><m:r><m:t>→</m:t></m:r><m:r><m:t>0</m:t></m:r></m:lim>\
          </m:limLow>",
     );
-    let latex = omml_to_latex::convert(&xml).unwrap();
+    let latex = omml_to_latex(&xml).unwrap();
     assert_eq!(latex, r"\lim_{x\to 0}");
 }
 
@@ -94,6 +94,6 @@ fn word_style_display_paragraph() {
         "<m:oMathPara>{}</m:oMathPara>",
         wrap("<m:r><m:t>x+y</m:t></m:r>")
     );
-    let latex = omml_to_latex::convert(&xml).unwrap();
+    let latex = omml_to_latex(&xml).unwrap();
     assert_eq!(latex, "x+y");
 }
