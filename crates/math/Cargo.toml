@@ -13,6 +13,9 @@ publish = false
 [dependencies]
 quick-xml.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"

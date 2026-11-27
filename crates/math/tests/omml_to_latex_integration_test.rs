@@ -1,11 +1,15 @@
-//! OMML → LaTeX 集成测试：真实 Word 产出的 OMML 风格样例。
+//! Modified for Formwork: comments in English, through the crate's public API. See
+//! CHANGES.md.
 //!
-//! 与单元测试的区别：这里使用 Word 公式编辑器实际会写出的**属性形式** Pr
-//! （`<m:dPr m:begChr="["/>`）与带命名空间的完整片段，通过公开 API 断言。
+//! OMML → LaTeX integration tests on OMML in the style Word writes.
+//!
+//! Unlike the unit tests, these use the attribute form of the Pr elements that Word's
+//! equation editor writes (`<m:dPr m:begChr="["/>`) and whole fragments with the
+//! namespace declared, through the public API.
 
 use formwork_math::omml_to_latex;
 
-/// 包裹完整的 `<m:oMath>`（带 Word 实际使用的 m: 命名空间前缀声明方式）。
+/// Wraps a whole `<m:oMath>`, with the `m:` namespace declared as Word does.
 fn wrap(inner: &str) -> String {
     format!(
         "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">\
@@ -15,7 +19,7 @@ fn wrap(inner: &str) -> String {
 
 #[test]
 fn word_style_quadratic_formula() {
-    // Word 导出的二次公式：分式 + 根式 + 上下标，fPr 属性形式
+    // Word's quadratic formula: fraction, root, scripts, fPr as attributes
     let xml = wrap(
         "<m:f><m:fPr m:type=\"bar\"/>\
          <m:num><m:r><m:t>-b</m:t></m:r><m:sSup><m:e><m:r><m:t>b</m:t></m:r></m:e>\
@@ -24,15 +28,12 @@ fn word_style_quadratic_formula() {
          <m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f>",
     );
     let latex = omml_to_latex(&xml).unwrap();
-    assert!(latex.contains("\\frac"), "{latex}");
-    assert!(latex.contains("b^{2}"), "{latex}");
-    assert!(latex.contains("-4ac"), "{latex}");
-    assert!(latex.contains("2a"), "{latex}");
+    assert_eq!(latex, r"\frac{-bb^{2}-4ac}{2a}");
 }
 
 #[test]
 fn word_style_integral_with_limits() {
-    // Word 的积分：naryPr 属性形式（chr/limLoc 直接作为属性）
+    // Word's integral: naryPr as attributes (chr and limLoc)
     let xml = wrap(
         "<m:nary><m:naryPr m:chr=\"∫\" m:limLoc=\"subSup\" m:grow=\"1\"/>\
          <m:sub><m:r><m:t>0</m:t></m:r></m:sub>\
@@ -46,7 +47,7 @@ fn word_style_integral_with_limits() {
 
 #[test]
 fn word_style_matrix_with_brackets() {
-    // Word 矩阵：dPr 属性形式包裹 m:m
+    // Word's matrix: dPr as attributes around m:m
     let xml = wrap(
         "<m:d><m:dPr m:begChr=\"[\" m:endChr=\"]\"/>\
          <m:e><m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e>\
@@ -55,29 +56,23 @@ fn word_style_matrix_with_brackets() {
          <m:e><m:r><m:t>4</m:t></m:r></m:e></m:mr></m:m></m:e></m:d>",
     );
     let latex = omml_to_latex(&xml).unwrap();
-    assert!(
-        latex.contains("\\left[") && latex.contains("\\right]"),
-        "{latex}"
-    );
-    assert!(latex.contains("matrix"), "{latex}");
-    assert!(latex.contains('1') && latex.contains('4'), "{latex}");
+    assert_eq!(latex, r"\left[\begin{matrix}1&2\\3&4\end{matrix}\right]");
 }
 
 #[test]
 fn word_style_accents_and_bars() {
-    // Word 重音/上线：accPr/barPr 属性形式
+    // Word's accent and overbar: accPr and barPr as attributes
     let xml = wrap(
         "<m:acc><m:accPr m:chr=\"̂\"/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc>\
          <m:bar><m:barPr m:pos=\"top\"/><m:e><m:r><m:t>AB</m:t></m:r></m:e></m:bar>",
     );
     let latex = omml_to_latex(&xml).unwrap();
-    assert!(latex.contains("\\hat{x}"), "{latex}");
-    assert!(latex.contains("\\overline{AB}"), "{latex}");
+    assert_eq!(latex, r"\hat{x}\overline{AB}");
 }
 
 #[test]
 fn word_style_lim_low() {
-    // Word 的 m:limLow（极限布局）
+    // Word's m:limLow (limit layout)
     let xml = wrap(
         "<m:limLow><m:e><m:r><m:rPr><m:nor/></m:rPr><m:t>lim</m:t></m:r></m:e>\
          <m:lim><m:r><m:t>x</m:t></m:r><m:r><m:t>→</m:t></m:r><m:r><m:t>0</m:t></m:r></m:lim>\
@@ -89,7 +84,7 @@ fn word_style_lim_low() {
 
 #[test]
 fn word_style_display_paragraph() {
-    // oMathPara 包装的块级公式（convert 应跳过包装直取 oMath）
+    // A display equation in m:oMathPara: the wrapper is skipped
     let xml = format!(
         "<m:oMathPara>{}</m:oMathPara>",
         wrap("<m:r><m:t>x+y</m:t></m:r>")

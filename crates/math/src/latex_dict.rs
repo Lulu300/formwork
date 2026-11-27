@@ -1,9 +1,33 @@
+//! Modified for Formwork: comments in English; the tables are built once; `∬`, `∭` and
+//! `∮` are big operators; functions take their argument without added parentheses; a
+//! bar without position is an underline (the OMML default); the stacked-delimiter
+//! template is gone. See CHANGES.md.
+//!
 //! OMML-to-LaTeX symbol and structure mapping tables.
 //!
 //! Ported from the Python `markitdown` project (`latex_dict.py`), which itself was
 //! adapted from [dwml](https://github.com/xiilei/dwml).
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
+
+/// Combining character → accent template, see [`build_accents`].
+pub(crate) static ACCENTS: LazyLock<HashMap<&str, &str>> = LazyLock::new(build_accents);
+/// N-ary operator character → LaTeX command.
+pub(crate) static BIG_OPERATORS: LazyLock<HashMap<&str, &str>> = LazyLock::new(build_big_operators);
+/// Character → LaTeX, see [`build_text_symbols`].
+pub(crate) static TEXT_SYMBOLS: LazyLock<HashMap<String, String>> =
+    LazyLock::new(build_text_symbols);
+/// Function name → template.
+pub(crate) static FUNC_NAMES: LazyLock<HashMap<&str, &str>> = LazyLock::new(build_func_names);
+/// Fraction type → template.
+pub(crate) static FRACTION_STYLES: LazyLock<HashMap<&str, &str>> =
+    LazyLock::new(build_fraction_styles);
+/// Limit function name → template.
+pub(crate) static LIMIT_FUNCTIONS: LazyLock<HashMap<&str, &str>> =
+    LazyLock::new(build_limit_functions);
+/// Bar position → template.
+pub(crate) static BAR_POSITIONS: LazyLock<HashMap<&str, &str>> = LazyLock::new(build_bar_positions);
 
 /// Characters that must be backslash-escaped in LaTeX math mode.
 pub(crate) const CHARS: &[char] = &['{', '}', '_', '^', '#', '&', '$', '%', '~'];
@@ -21,7 +45,7 @@ pub(crate) const FUNC_PLACE: &str = "{fe}";
 ///
 /// Keys are Unicode combining characters; values are LaTeX templates with `{0}` as the
 /// placeholder for the accented base character.
-pub(crate) fn build_accents() -> HashMap<&'static str, &'static str> {
+fn build_accents() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
     // --- Top accents ---
     m.insert("\u{0300}", "\\grave{{0}}");
@@ -74,13 +98,16 @@ pub(crate) fn build_accents() -> HashMap<&'static str, &'static str> {
 /// Builds the big-operator mapping table.
 ///
 /// Keys are Unicode characters for operators like summation, product, integral, etc.
-pub(crate) fn build_big_operators() -> HashMap<&'static str, &'static str> {
+fn build_big_operators() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
     m.insert("\u{2140}", "\\Bbbsum");
     m.insert("\u{220f}", "\\prod");
     m.insert("\u{2210}", "\\coprod");
     m.insert("\u{2211}", "\\sum");
     m.insert("\u{222b}", "\\int");
+    m.insert("\u{222c}", "\\iint");
+    m.insert("\u{222d}", "\\iiint");
+    m.insert("\u{222e}", "\\oint");
     m.insert("\u{22c0}", "\\bigwedge");
     m.insert("\u{22c1}", "\\bigvee");
     m.insert("\u{22c2}", "\\bigcap");
@@ -100,10 +127,10 @@ pub(crate) fn build_big_operators() -> HashMap<&'static str, &'static str> {
 /// script, fraktur) are generated programmatically over contiguous Unicode
 /// ranges. Values may contain LaTeX commands with braces (e.g. `\mathbf{A}`),
 /// which are inserted verbatim and not re-escaped.
-pub(crate) fn build_text_symbols() -> HashMap<String, String> {
-    // 常量表统一声明在函数顶部，避免"语句后声明条目"的歧义。
-    // BMP 希腊字母：部分 Word 文档直接使用 BMP 区段码点而非数学斜体扩展区段；
-    // 无 LaTeX 命令的大写希腊字母映射为对应拉丁字母（与大写罗马体一致）。
+fn build_text_symbols() -> HashMap<String, String> {
+    // The constant tables come first, so that no entry is declared after a statement.
+    // BMP Greek letters: some Word documents use the BMP code points rather than the
+    // math italic block. Capital Greek letters without a LaTeX command map to Latin ones.
     const BMP_GREEK: &[(&str, &str)] = &[
         ("\u{0391}", "A"),
         ("\u{0392}", "B"),
@@ -155,7 +182,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
         ("\u{03c8}", "\\psi "),
         ("\u{03c9}", "\\omega "),
     ];
-    // BMP 运算符与常用符号（对照 litchi 的 UNICODE_TO_LATEX 表）。
+    // BMP operators and common symbols (checked against litchi's UNICODE_TO_LATEX table).
     const BMP_SYMBOLS: &[(&str, &str)] = &[
         ("\u{2211}", "\\sum "),
         ("\u{220f}", "\\prod "),
@@ -229,8 +256,8 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
         ("\u{210d}", "\\mathbb{H}"),
         ("\u{2119}", "\\mathbb{P}"),
     ];
-    // 粗体希腊（U+1D6A8..U+1D6C1 大写、U+1D6C2..U+1D6DB 小写，各 26 项）。
-    // 大写区段含 theta 符号与 nabla，小写区段以 partial 结尾，均按码点顺序一一对应。
+    // Bold Greek (U+1D6A8..U+1D6C1 capitals, U+1D6C2..U+1D6DB small letters, 26 each).
+    // The capitals include the theta symbol and nabla, the small letters end with partial.
     const BOLD_GREEK_UPPER: [&str; 26] = [
         "A",
         "B",
@@ -328,12 +355,12 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
     put("\u{1d71a}", "\\varrho ");
     put("\u{1d71b}", "\\varpi ");
 
-    // ===== BMP 希腊字母 =====
+    // ===== BMP Greek letters =====
     for (key, value) in BMP_GREEK {
         put(key, value);
     }
 
-    // ===== BMP 运算符与常用符号 =====
+    // ===== BMP operators and common symbols =====
     for (key, value) in BMP_SYMBOLS {
         put(key, value);
     }
@@ -374,8 +401,8 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
     put("\u{00b1}", "\\pm ");
     put("\u{2213}", "\\mp ");
 
-    // ===== 数学粗体拉丁字母（U+1D400..U+1D433）=====
-    // Word 以粗体渲染的变量使用该区段码点。
+    // ===== Math bold Latin letters (U+1D400..U+1D433) =====
+    // Word writes bold variables with these code points.
     for cp in 0x1d400_u32..0x1d41a {
         let key = char::from_u32(cp).expect("valid bold Latin uppercase");
         let letter = char::from_u32(cp - 0x1d400 + 'A' as u32).expect("valid ASCII letter");
@@ -387,7 +414,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
         put(&key.to_string(), &format!("\\mathbf{{{letter}}}"));
     }
 
-    // ===== 数学粗体希腊字母（U+1D6A8..U+1D6DB）=====
+    // ===== Math bold Greek letters (U+1D6A8..U+1D6DB) =====
     for (offset, latex) in BOLD_GREEK_UPPER.iter().enumerate() {
         let key = char::from_u32(0x1d6a8_u32 + offset as u32).expect("valid bold Greek uppercase");
         put(&key.to_string(), &format!("\\boldsymbol{{{latex}}}"));
@@ -397,7 +424,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
         put(&key.to_string(), &format!("\\boldsymbol{{{latex}}}"));
     }
 
-    // ===== 数学双空/手写/哥特小写字母（U+1D552..U+1D56B 等，连续区段）=====
+    // ===== Math double-struck, script and fraktur small letters (contiguous blocks) =====
     for cp in 0x1d552_u32..0x1d56c {
         let key = char::from_u32(cp).expect("valid double-struck lowercase");
         let letter = char::from_u32(cp - 0x1d552 + 'a' as u32).expect("valid ASCII letter");
@@ -414,7 +441,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
         put(&key.to_string(), &format!("\\mathfrak{{{letter}}}"));
     }
 
-    // ===== 数学粗斜体拉丁字母（U+1D468..U+1D49B，Word 粗斜体变量）=====
+    // ===== Math bold italic Latin letters (U+1D468..U+1D49B, Word's bold italic variables) =====
     put("\u{1d468}", "\\boldsymbol{A}");
     put("\u{1d469}", "\\boldsymbol{B}");
     put("\u{1d46a}", "\\boldsymbol{C}");
@@ -468,7 +495,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
     put("\u{1d49a}", "\\boldsymbol{y}");
     put("\u{1d49b}", "\\boldsymbol{z}");
 
-    // ===== 数学无衬线/等宽字母（U+1D5A0..U+1D6A3）=====
+    // ===== Math sans-serif and monospace letters (U+1D5A0..U+1D6A3) =====
     put("\u{1d5a0}", "\\mathsf{A}");
     put("\u{1d5a1}", "\\mathsf{B}");
     put("\u{1d5a2}", "\\mathsf{C}");
@@ -574,7 +601,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
     put("\u{1d6a2}", "\\mathtt{y}");
     put("\u{1d6a3}", "\\mathtt{z}");
 
-    // ===== 手写/哥特/双空大写字母（带缺口，缺失字母在 Unicode 未编码）=====
+    // ===== Script, fraktur and double-struck capitals (the gaps are letters encoded elsewhere) =====
     put("\u{1d49c}", "\\mathcal{A}");
     put("\u{1d49e}", "\\mathcal{C}");
     put("\u{1d49f}", "\\mathcal{D}");
@@ -634,7 +661,7 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
     put("\u{1d54f}", "\\mathbb{X}");
     put("\u{1d550}", "\\mathbb{Y}");
 
-    // ===== 数学数字（U+1D7CE..U+1D7FF：粗体/双空/无衬线/等宽）=====
+    // ===== Math digits (U+1D7CE..U+1D7FF: bold, double-struck, sans-serif, monospace) =====
     put("\u{1d7ce}", "\\mathbf{0}");
     put("\u{1d7cf}", "\\mathbf{1}");
     put("\u{1d7d0}", "\\mathbf{2}");
@@ -738,21 +765,21 @@ pub(crate) fn build_text_symbols() -> HashMap<String, String> {
 ///
 /// Keys are plain function names as they appear in OMML `<m:t>`; values are LaTeX
 /// command templates containing the `{fe}` placeholder for the function argument.
-pub(crate) fn build_func_names() -> HashMap<&'static str, &'static str> {
+fn build_func_names() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
-    m.insert("sin", "\\sin({fe})");
-    m.insert("cos", "\\cos({fe})");
-    m.insert("tan", "\\tan({fe})");
-    m.insert("arcsin", "\\arcsin({fe})");
-    m.insert("arccos", "\\arccos({fe})");
-    m.insert("arctan", "\\arctan({fe})");
-    m.insert("arccot", "\\arccot({fe})");
-    m.insert("sinh", "\\sinh({fe})");
-    m.insert("cosh", "\\cosh({fe})");
-    m.insert("tanh", "\\tanh({fe})");
-    m.insert("coth", "\\coth({fe})");
-    m.insert("sec", "\\sec({fe})");
-    m.insert("csc", "\\csc({fe})");
+    m.insert("sin", "\\sin {fe}");
+    m.insert("cos", "\\cos {fe}");
+    m.insert("tan", "\\tan {fe}");
+    m.insert("arcsin", "\\arcsin {fe}");
+    m.insert("arccos", "\\arccos {fe}");
+    m.insert("arctan", "\\arctan {fe}");
+    m.insert("arccot", "\\arccot {fe}");
+    m.insert("sinh", "\\sinh {fe}");
+    m.insert("cosh", "\\cosh {fe}");
+    m.insert("tanh", "\\tanh {fe}");
+    m.insert("coth", "\\coth {fe}");
+    m.insert("sec", "\\sec {fe}");
+    m.insert("csc", "\\csc {fe}");
     m
 }
 
@@ -760,11 +787,11 @@ pub(crate) fn build_func_names() -> HashMap<&'static str, &'static str> {
 ///
 /// The key is the OMML `m:type` attribute value on a `<m:fPr>` element.
 /// The value is a LaTeX template with `{num}` and `{den}` placeholders.
-pub(crate) fn build_fraction_styles() -> HashMap<&'static str, &'static str> {
+fn build_fraction_styles() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
     m.insert("bar", "\\frac{{num}}{{den}}");
     m.insert("skw", "^{{num}}/_{{den}}");
-    m.insert("noBar", "\\genfrac{{}}{{0pt}}{{}}{{num}}{{den}}");
+    m.insert("noBar", "\\genfrac{}{0pt}{}{{num}}{{den}}");
     m.insert("lin", "{{num}}/{{den}}");
     m
 }
@@ -775,14 +802,38 @@ pub(crate) const FRACTION_DEFAULT: &str = "\\frac{{num}}{{den}}";
 /// Delimiter template with `\left` / `\right`.
 pub(crate) const DELIMITER_TEMPLATE: &str = "\\left{left}{text}\\right{right}";
 
-/// Delimiter template for stacked content (multiple `<m:e>` children).
-pub(crate) const DELIMITER_STACK_TEMPLATE: &str =
-    "\\left{left}\\begin{matrix}{text}\\end{matrix}\\right{right}";
-
-/// Default delimiters: left=`(`, right=`)`, null=`.`.
+/// Default delimiters: left=`(`, right=`)`, separator=`|`.
 pub(crate) const DELIMITER_DEFAULT_LEFT: &str = "(";
 pub(crate) const DELIMITER_DEFAULT_RIGHT: &str = ")";
-pub(crate) const DELIMITER_NULL: &str = ".";
+pub(crate) const DELIMITER_DEFAULT_SEPARATOR: &str = "|";
+
+/// The LaTeX form of a delimiter character after `\left` or `\right`, or `None` when
+/// LaTeX has no such delimiter. An empty character is the null delimiter `.`. Commands
+/// end with a space, so that a letter after them cannot extend their name.
+pub(crate) fn delimiter(chr: &str) -> Option<&'static str> {
+    Some(match chr {
+        "" => ".",
+        "(" => "(",
+        ")" => ")",
+        "[" => "[",
+        "]" => "]",
+        "|" => "|",
+        "/" => "/",
+        "{" => "\\{",
+        "}" => "\\}",
+        "‖" => "\\| ",
+        "⟨" => "\\langle ",
+        "⟩" => "\\rangle ",
+        "⌈" => "\\lceil ",
+        "⌉" => "\\rceil ",
+        "⌊" => "\\lfloor ",
+        "⌋" => "\\rfloor ",
+        "\\" => "\\backslash ",
+        "↑" => "\\uparrow ",
+        "↓" => "\\downarrow ",
+        _ => return None,
+    })
+}
 
 /// Radical template with an explicit degree.
 pub(crate) const RADICAL_DEG_TEMPLATE: &str = "\\sqrt[{deg}]{{text}}";
@@ -792,11 +843,11 @@ pub(crate) const RADICAL_DEFAULT_TEMPLATE: &str = "\\sqrt{{text}}";
 
 /// Array template with explicit column alignment (`{spec}` placeholder).
 ///
-/// 用于带列对齐的矩阵（`mcJc` 非居中）与带 `baseJc` 的等式数组。
+/// For matrices with aligned columns (`mcJc` other than centre) and equation arrays with `baseJc`.
 pub(crate) const ARRAY_SPEC_TEMPLATE: &str = "\\begin{array}{{spec}}{text}\\end{array}";
 
 /// Limit-function mapping (lower-limit objects).
-pub(crate) fn build_limit_functions() -> HashMap<&'static str, &'static str> {
+fn build_limit_functions() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
     m.insert("lim", "\\lim_{{lim}}");
     m.insert("max", "\\max_{{lim}}");
@@ -826,11 +877,11 @@ pub(crate) const ACCENT_DEFAULT: &str = "\\hat{{0}}";
 /// Default group-character value (underbrace).
 pub(crate) const GROUP_CHR_DEFAULT: &str = "\\underbrace{{0}}";
 
-/// Default bar position (overline).
-pub(crate) const BAR_POS_DEFAULT: &str = "\\overline{{0}}";
+/// Default bar position: `bot` in OMML, an underline.
+pub(crate) const BAR_POS_DEFAULT: &str = "\\underline{{0}}";
 
 /// Position mapping for bar elements.
-pub(crate) fn build_bar_positions() -> HashMap<&'static str, &'static str> {
+fn build_bar_positions() -> HashMap<&'static str, &'static str> {
     let mut m = HashMap::new();
     m.insert("top", "\\overline{{0}}");
     m.insert("bot", "\\underline{{0}}");
@@ -840,9 +891,9 @@ pub(crate) fn build_bar_positions() -> HashMap<&'static str, &'static str> {
 /// Map an OMML run style value (`<m:sty>` or `<m:scr>` `val` attribute) to a
 /// LaTeX style command prefix.
 ///
-/// `m:sty` 取值：`p`（正体）、`b`（粗体）、`i`（斜体）、`bi`（粗斜体）；
-/// `m:scr` 取值：`nor`/`b`/`i`/`bi`/`ds`（双空）/`sc`（手写）/`fr`（哥特）等。
-/// 两表的取值有重叠，统一映射到 LaTeX 命令，转换器在 run 级别包裹内容。
+/// `m:sty` values: `p` (plain), `b` (bold), `i` (italic), `bi` (bold italic);
+/// `m:scr` values: `nor`, `b`, `i`, `bi`, `ds` (double-struck), `sc` (script), `fr` (fraktur)...
+/// Both share values; each maps to one LaTeX command, which wraps the run's text.
 pub(crate) fn run_style_command(val: &str) -> Option<&'static str> {
     match val {
         "p" | "nor" | "normal" | "roman" => Some("\\mathrm"),
@@ -850,10 +901,10 @@ pub(crate) fn run_style_command(val: &str) -> Option<&'static str> {
         "i" | "italic" => Some("\\mathit"),
         "bi" | "bold-italic" => Some("\\boldsymbol"),
         "ds" | "double-struck" => Some("\\mathbb"),
-        // 粗体手写/哥特没有独立的 LaTeX 命令，退化为普通手写/哥特
+        // Bold script and bold fraktur have no command of their own: plain script and fraktur
         "sc" | "script" | "bsc" | "bold-script" => Some("\\mathcal"),
         "fr" | "fraktur" | "bfr" | "bold-fraktur" => Some("\\mathfrak"),
-        // 无衬线各变体共用 \mathsf
+        // Every sans-serif variant uses \mathsf
         "ss"
         | "sans-serif"
         | "ssb"
@@ -875,7 +926,7 @@ mod tests {
     fn accents_non_empty_and_keyed_by_combining_chars() {
         let accents = build_accents();
         assert!(!accents.is_empty());
-        // 每个键都是 Unicode 组合字符（非 ASCII 字母），值为 LaTeX 模板
+        // Every key is a combining character, every value a LaTeX template
         for (key, value) in &accents {
             assert!(!key.is_empty());
             assert!(
@@ -917,7 +968,7 @@ mod tests {
     fn func_names_known_math_functions() {
         let funcs = build_func_names();
         assert!(!funcs.is_empty());
-        // 常见数学函数应存在
+        // The common functions are there
         assert!(funcs.contains_key("sin") || funcs.values().any(|v| v.contains("sin")));
         assert!(funcs.contains_key("cos") || funcs.values().any(|v| v.contains("cos")));
     }
@@ -946,7 +997,7 @@ mod tests {
     fn constants_defined() {
         assert!(CHARS.contains(&'{'));
         assert!(CHARS.contains(&'%'));
-        assert!(!CHARS.contains(&'a')); // 普通字符不需要转义
+        assert!(!CHARS.contains(&'a')); // plain letters need no escape
         assert_eq!(ALN, "&");
         assert_eq!(BRK, "\\\\");
         assert_eq!(FUNC_PLACE, "{fe}");
@@ -954,7 +1005,7 @@ mod tests {
 
     #[test]
     fn all_dicts_keys_unique() {
-        // 各字典内部键不重复（HashMap 天然保证，此处验证构建不 panic 且规模合理）
+        // The tables build without a panic and have a sensible size
         let accents = build_accents();
         let ops = build_big_operators();
         let symbols = build_text_symbols();
@@ -1004,7 +1055,7 @@ mod tests {
     #[test]
     fn text_symbols_bold_alphabets() {
         let symbols = build_text_symbols();
-        // 数学粗体 A（U+1D400）与粗体 α（U+1D6C2）
+        // Math bold A (U+1D400) and bold alpha (U+1D6C2)
         assert_eq!(
             symbols.get("\u{1d400}").map(String::as_str),
             Some("\\mathbf{A}")
@@ -1017,7 +1068,7 @@ mod tests {
             symbols.get("\u{1d6c2}").map(String::as_str),
             Some("\\boldsymbol{\\alpha}")
         );
-        // 双空/手写/哥特小写首尾
+        // First and last double-struck, script and fraktur small letters
         assert_eq!(
             symbols.get("\u{1d552}").map(String::as_str),
             Some("\\mathbb{a}")
@@ -1038,7 +1089,7 @@ mod tests {
 
     #[test]
     fn omicron_maps_to_plain_letter() {
-        // \omicron 不是标准 LaTeX 命令，应映射为普通字母 o
+        // \omicron is not a standard LaTeX command: a plain o
         let symbols = build_text_symbols();
         assert_eq!(symbols.get("\u{1d70a}").map(String::as_str), Some("o"));
         assert_eq!(symbols.get("\u{03bf}").map(String::as_str), Some("o"));

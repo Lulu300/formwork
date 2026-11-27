@@ -1,50 +1,52 @@
-//! LaTeX → OMML（Office Math Markup Language，Word 原生公式）转换。
+//! Modified for Formwork: comments and errors in English; the parser reads ranges of one
+//! buffer instead of copying each body into a new parser; it refuses a double script, a
+//! stray `}`, a missing argument, an unknown `\left`/`\right` delimiter, an unknown
+//! environment, a missing `\end`, an empty matrix or equation array and characters XML
+//! forbids; `\text{…}` is read as text, spaces included; the depth limit says what it
+//! counts; `\operatorname*` drops its star. See CHANGES.md.
 //!
-//! 设计参考 [tex2word-math](https://github.com/yfyang86/rstex2word)（MIT，
-//! 作者 Yifan Yang；其符号表/字母表又源自 Python `mathml/symbols.py`），
-//! 吸收其"LaTeX 递归下降解析 → 数学 AST → OMML 渲染"的架构与符号映射，
-//! 并在此基础上有意改进：
+//! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
 //!
-//! - **严格错误通道**：未知命令、括号不配对、嵌套过深、无法无损表达的构造
-//!   一律返回 `Err`（调用方回退保留 `$latex$` 原文），杜绝 tex2word-math
-//!   那种"未知命令被静默吞掉、输入字符凭空消失"的内容丢失。
-//! - **新增命令**：`\underbrace/\overbrace`（`m:groupChr`）、
-//!   `\overset/\underset/\stackrel`（`m:limUpp/m:limLow`）、
-//!   `\lim_{x\to 0}` 极限布局（`m:limLow`）、`\boxed`（`m:borderBox`）、
-//!   `\operatorname*`（星号剥离）。
-//! - **内容保真的近似映射**（仅视觉差异，不丢内容）：`\widehat` 降级为窄
-//!   重音（U+0302）、`aligned` 行内 `&` 对齐标记剥离后映射为 `m:eqArr`、
-//!   `array` 列格式忽略（渲染为居中矩阵）、`\mathsf/\mathtt` 降级为正体。
+//! Derived from [tex2word-math](https://github.com/yfyang86/rstex2word) (MIT, Yifan Yang;
+//! its symbol and alphabet tables come from the Python `mathml/symbols.py`): a
+//! recursive-descent parser builds a math AST, which is rendered as OMML. Unlike
+//! tex2word-math, anything that cannot be written without loss is refused, so that the
+//! caller keeps the source instead of losing characters. Added commands:
+//! `\underbrace`/`\overbrace` (`m:groupChr`), `\overset`/`\underset`/`\stackrel`
+//! (`m:limUpp`/`m:limLow`), limits under `\lim` (`m:limLow`), `\boxed` (`m:borderBox`),
+//! `\operatorname*`. Approximations that change only the look: `\widehat` as a narrow
+//! hat (U+0302), `aligned` as `m:eqArr` without its `&` marks, the column format of
+//! `array` ignored (a centred matrix), `\mathsf`/`\mathtt` upright.
 
 use std::fmt::Write;
 
-use crate::Refused;
+use crate::{Refused, is_xml_char};
 
-/// 最大嵌套深度，防止病态输入（如数千层 `\frac`/`{`）导致栈溢出。
-///
-/// 取 64：真实公式嵌套极少超过 10 层，64 已足够宽松；同时保证在默认
-/// 2MiB 测试线程栈上、递归到该深度时不会先溢出（每层约 8KiB 栈帧）。
-const MAX_DEPTH: usize = 64;
+/// The deepest nesting parsed: atoms inside atoms, an atom being a braced group, a
+/// command argument or a script. Real formulas rarely go past 10; the limit keeps the
+/// recursive descent well within a 2 MiB thread stack.
+pub(crate) const MAX_DEPTH: usize = 64;
 
-/// 数学 AST（吸收 tex2word-math 的 Node 设计并扩展 GroupChar/Lim/EqArray/BorderBox）。
+/// The math AST (tex2word-math's `Node`, with GroupChar, Lim, EqArray and BorderBox).
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
-    /// 数学斜体文本（run）。
+    /// Math italic text (a run).
     Run(String),
-    /// 正体文本（函数名、`\mathrm` 类），渲染为 `<m:nor/>` run。
+    /// Upright text (function names, `\mathrm`, `\text`), a run with `<m:nor/>`.
     Upright(String),
-    /// 序列。
+    /// A sequence.
     Row(Vec<Node>),
-    /// 分式。
+    /// A fraction.
     Frac(Box<Node>, Box<Node>),
-    /// 上标 / 下标 / 上下标。
+    /// Superscript, subscript, both.
     Sup(Box<Node>, Box<Node>),
     Sub(Box<Node>, Box<Node>),
     SubSup(Box<Node>, Box<Node>, Box<Node>),
-    /// 平方根 / n 次根（index, radicand）。
+    /// Square root; n-th root (index, radicand).
     Sqrt(Box<Node>),
     Root(Box<Node>, Box<Node>),
-    /// n-ary 大算子（∑/∫/∏…），`over_under` 决定上下限置于上下还是角标。
+    /// A big n-ary operator (∑, ∫, ∏…); `over_under` sets the limits above and below
+    /// rather than beside.
     Nary {
         op: String,
         sub: Option<Box<Node>>,
@@ -52,67 +54,86 @@ enum Node {
         body: Box<Node>,
         over_under: bool,
     },
-    /// `\left...\right` 定界符。
+    /// `\left...\right` delimiters.
     Delim {
         open: String,
         close: String,
         body: Box<Node>,
     },
-    /// 重音（`\hat` 等），chr 为组合字符。
+    /// An accent (`\hat`…); `chr` is the combining character.
     Accent {
         chr: char,
         base: Box<Node>,
     },
-    /// 上下线（`\overline/\underline`）。
+    /// A bar above or below (`\overline`, `\underline`).
     Bar {
         top: bool,
         base: Box<Node>,
     },
-    /// 矩阵（含定界符环境）。
+    /// A matrix, with the delimiters of its environment.
     Matrix {
         rows: Vec<Vec<Node>>,
         delim: Option<(String, String)>,
     },
-    /// 等式数组（`aligned`，行内 `&` 已剥离）。
+    /// An equation array (`aligned`, its `&` marks left out).
     EqArray {
         rows: Vec<Node>,
     },
-    /// 粗体/斜体样式 run（仅作用于扁平文本）。
+    /// A bold or italic run (flat text only).
     Styled {
         sty: &'static str,
         text: String,
     },
-    /// 二项式系数（括号包 noBar 分式）。
+    /// A binomial coefficient (a fraction without bar in parentheses).
     Binom(Box<Node>, Box<Node>),
-    /// 花括号（`\underbrace/\overbrace`）。
+    /// A brace above or below (`\underbrace`, `\overbrace`).
     GroupChar {
         chr: char,
         pos: &'static str,
         base: Box<Node>,
     },
-    /// 上下标极限（`\overset/\underset/\stackrel`、`\lim` 极限布局）。
+    /// A limit above or below (`\overset`, `\underset`, `\stackrel`, limits under `\lim`).
     Lim {
         pos: &'static str,
         base: Box<Node>,
         lim: Box<Node>,
     },
-    /// 边框盒子（`\boxed`）。
+    /// A box drawn around the content (`\boxed`).
     BorderBox(Box<Node>),
 }
 
-/// 解析结果类型，`Err` 携带人类可读的错误描述。
-type PResult<T> = Result<T, String>;
+/// A parse result.
+type PResult<T> = Result<T, Refused>;
 
-/// 递归下降解析器（按字符扫描，架构同 tex2word-math，改为严格报错）。
+/// A refusal with its reason.
+fn refuse<T>(reason: impl Into<String>) -> PResult<T> {
+    Err(Refused::new(reason))
+}
+
+/// The kind of a LaTeX environment the parser knows.
+enum Environment {
+    /// A matrix, with the delimiters of `pmatrix`, `bmatrix`… (`None`: none).
+    Matrix(Option<(&'static str, &'static str)>),
+    /// An equation array.
+    EqArray,
+}
+
+/// The recursive-descent parser (tex2word-math's design, with strict errors). It reads
+/// the characters `s[i..end]`; a sub-parse narrows `end` rather than copying.
 struct Parser {
     s: Vec<char>,
     i: usize,
+    end: usize,
     depth: usize,
 }
 
 impl Parser {
     fn peek(&self) -> Option<char> {
-        self.s.get(self.i).copied()
+        if self.i < self.end {
+            Some(self.s[self.i])
+        } else {
+            None
+        }
     }
 
     fn skip_space(&mut self) {
@@ -121,71 +142,56 @@ impl Parser {
         }
     }
 
-    /// 解析一串元素（`{...}` 分组或整个公式），遇到 `}` 或结尾停止。
+    /// Parses a sequence (a `{...}` group or the whole formula), up to a `}` or the end.
     fn parse_row(&mut self) -> PResult<Node> {
         let mut items: Vec<Node> = Vec::new();
         loop {
             self.skip_space();
-            match self.peek() {
+            let atom = match self.peek() {
                 None | Some('}') => break,
-                _ => {}
-            }
-            let atom = self.parse_atom()?;
+                // A script with nothing before it (`^{14}C`) has an empty base.
+                Some('^' | '_') => Node::Row(Vec::new()),
+                _ => self.parse_atom()?,
+            };
             let atom = self.maybe_scripts(atom)?;
             push_merge(&mut items, atom);
         }
         Ok(Node::Row(items))
     }
 
-    /// 解析一个原子：`{...}` 分组、命令或单字符。
+    /// Parses an atom: a `{...}` group, a command or one character.
     fn parse_atom(&mut self) -> PResult<Node> {
         if self.depth >= MAX_DEPTH {
-            return Err("嵌套过深（超过 256 层），拒绝继续解析".to_string());
+            return refuse(format!("nested deeper than {MAX_DEPTH} atoms"));
         }
         self.depth += 1;
         let node = match self.peek() {
             Some('{') => {
                 self.i += 1;
                 let inner = self.parse_row()?;
-                if self.peek() == Some('}') {
-                    self.i += 1;
-                } else {
-                    return Err(format!("缺少闭合的 }}（位置 {}）", self.i));
+                if self.peek() != Some('}') {
+                    return refuse("missing }");
                 }
+                self.i += 1;
                 inner
             }
             Some('\\') => self.parse_command()?,
+            None | Some('}' | '^' | '_') => return refuse("missing argument"),
             Some(c) => {
                 self.i += 1;
                 Node::Run(c.to_string())
             }
-            None => Node::Run(String::new()),
         };
         self.depth -= 1;
         Ok(node)
     }
 
-    /// 原子后追加 `^`/`_` 上下标（顺序任意）；极限函数（lim/max/min…）转为 Lim。
+    /// Reads the `^`/`_` scripts after an atom, in any order; a limit function (lim,
+    /// max, min…) with scripts becomes a Lim. A second script of the same kind is refused,
+    /// as LaTeX does (`x^a^b`).
     fn maybe_scripts(&mut self, base: Node) -> PResult<Node> {
-        let mut sub: Option<Box<Node>> = None;
-        let mut sup: Option<Box<Node>> = None;
-        loop {
-            self.skip_space();
-            match self.peek() {
-                Some('^') => {
-                    self.i += 1;
-                    self.skip_space();
-                    sup = Some(Box::new(self.parse_atom()?));
-                }
-                Some('_') => {
-                    self.i += 1;
-                    self.skip_space();
-                    sub = Some(Box::new(self.parse_atom()?));
-                }
-                _ => break,
-            }
-        }
-        // 极限函数（\lim_{x\to 0}、\max_{x\in X}）→ m:limLow/m:limUpp 布局。
+        let (sub, sup) = self.parse_scripts()?;
+        // Limit functions (\lim_{x\to 0}, \max_{x\in X}): m:limLow/m:limUpp layout.
         if let Node::Upright(name) = &base
             && is_limit_function(name)
             && (sub.is_some() || sup.is_some())
@@ -200,9 +206,40 @@ impl Parser {
         })
     }
 
-    /// 读取命令名（字母序列）或单个非字母控制符号，消耗开头的 `\`。
+    /// Reads `_lower` and `^upper`, in any order, at most one of each. `\limits` and
+    /// `\nolimits` are skipped: the n-ary layout already comes from the operator.
+    #[allow(clippy::type_complexity)]
+    fn parse_scripts(&mut self) -> PResult<(Option<Box<Node>>, Option<Box<Node>>)> {
+        let mut sub = None;
+        let mut sup = None;
+        loop {
+            self.skip_space();
+            if self.at_command("limits") {
+                self.i += "\\limits".len();
+                continue;
+            }
+            if self.at_command("nolimits") {
+                self.i += "\\nolimits".len();
+                continue;
+            }
+            let slot = match self.peek() {
+                Some('_') => &mut sub,
+                Some('^') => &mut sup,
+                _ => break,
+            };
+            if slot.is_some() {
+                return refuse("double subscript or superscript");
+            }
+            self.i += 1;
+            self.skip_space();
+            *slot = Some(Box::new(self.parse_atom()?));
+        }
+        Ok((sub, sup))
+    }
+
+    /// Reads a command name (letters) or one control symbol, after the `\`.
     fn read_name(&mut self) -> String {
-        self.i += 1; // 消费 '\'
+        self.i += 1; // the '\'
         match self.peek() {
             Some(c) if c.is_ascii_alphabetic() => {
                 let start = self.i;
@@ -237,22 +274,26 @@ impl Parser {
                     Ok(Node::Sqrt(Box::new(self.parse_atom()?)))
                 }
             }
-            // 正体内容：\mathrm/\text/\operatorname/\mathsf/\mathtt（后两者降级为正体）
-            "mathrm" | "text" | "operatorname" | "mathsf" | "mathtt" => {
+            "text" => self.parse_text(),
+            // Upright math: \mathrm, \operatorname; \mathsf and \mathtt fall back to it.
+            "mathrm" | "operatorname" | "mathsf" | "mathtt" => {
+                if name == "operatorname" && self.peek() == Some('*') {
+                    self.i += 1;
+                }
                 let text = flatten_text(&self.parse_atom()?)?;
                 Ok(Node::Upright(text))
             }
-            // 粗体：仅对扁平文本生效；含结构时（如 \mathbf{x+y}）flatten 成文本，
-            // 内容不丢但结构扁平化——属于可接受的近似（与 tex2word-math 一致）。
+            // Bold applies to flat text only; a structure (\mathbf{x+y}) is flattened to
+            // its text, which keeps the content and loses the structure (as tex2word-math).
             "mathbf" | "boldsymbol" | "bm" => {
                 let text = flatten_text(&self.parse_atom()?)?;
                 Ok(Node::Styled { sty: "b", text })
             }
             "mathit" => Ok(Node::Run(flatten_text(&self.parse_atom()?)?)),
-            // 数学类别包装只影响间距 → 内容透明透传
+            // Math class wrappers change only the spacing: the content passes through.
             "mathbin" | "mathrel" | "mathop" | "mathord" | "mathopen" | "mathclose"
             | "mathpunct" | "mathinner" => self.parse_atom(),
-            // 黑板/手写/哥特字母表 → Unicode 数学字母
+            // Double-struck, script and fraktur alphabets: Unicode math letters.
             "mathbb" | "mathcal" | "mathscr" | "mathfrak" => {
                 let text = flatten_text(&self.parse_atom()?)?;
                 Ok(Node::Run(alphabet(&name, &text)))
@@ -306,9 +347,9 @@ impl Parser {
             }
             "boxed" => Ok(Node::BorderBox(Box::new(self.parse_atom()?))),
             "left" => self.parse_delim(),
-            "right" => Err("游离的 \\right（缺少配对的 \\left）".to_string()),
+            "right" => refuse("\\right without \\left"),
             "begin" => self.parse_environment(),
-            "end" => Err("游离的 \\end{...}（缺少配对的 \\begin）".to_string()),
+            "end" => refuse("\\end without \\begin"),
             "overline" => Ok(Node::Bar {
                 top: true,
                 base: Box::new(self.parse_atom()?),
@@ -317,7 +358,7 @@ impl Parser {
                 top: false,
                 base: Box::new(self.parse_atom()?),
             }),
-            // 通用符号/函数/重音/大算子查表
+            // Symbols, functions, accents and big operators, from the tables.
             _ => {
                 if let Some(chr) = math_accent(&name) {
                     return Ok(Node::Accent {
@@ -326,7 +367,7 @@ impl Parser {
                     });
                 }
                 if let Some((op, over_under)) = nary_symbol(&name) {
-                    let (sub, sup) = self.parse_nary_limits()?;
+                    let (sub, sup) = self.parse_scripts()?;
                     let body = self.parse_operand()?;
                     return Ok(Node::Nary {
                         op: op.to_string(),
@@ -342,48 +383,13 @@ impl Parser {
                 if let Some(sym) = math_symbol(&name) {
                     return Ok(Node::Run(sym.to_string()));
                 }
-                Err(format!("不支持的 LaTeX 命令 \\{name}（位置 {}）", self.i))
+                refuse(format!("unsupported command \\{name}"))
             }
         }
     }
 
-    /// 读取 n-ary 算子的 `_下限`/`^上限`（顺序任意）。
-    ///
-    /// 跳过 `\limits`/`\nolimits` 布局修饰符（n-ary 的 `limLoc` 已编码
-    /// 布局信息，修饰符仅需消费无需输出）。
-    #[allow(clippy::type_complexity)]
-    fn parse_nary_limits(&mut self) -> PResult<(Option<Box<Node>>, Option<Box<Node>>)> {
-        let mut sub = None;
-        let mut sup = None;
-        loop {
-            self.skip_space();
-            if self.at_command("limits") {
-                self.i += "\\limits".len();
-                continue;
-            }
-            if self.at_command("nolimits") {
-                self.i += "\\nolimits".len();
-                continue;
-            }
-            match self.peek() {
-                Some('_') => {
-                    self.i += 1;
-                    self.skip_space();
-                    sub = Some(Box::new(self.parse_atom()?));
-                }
-                Some('^') => {
-                    self.i += 1;
-                    self.skip_space();
-                    sup = Some(Box::new(self.parse_atom()?));
-                }
-                _ => break,
-            }
-        }
-        Ok((sub, sup))
-    }
-
-    /// n-ary 算子的操作数：下一个原子（含自身上下标）。只取一个原子以匹配
-    /// LaTeX 优先级（`\sum_{i=1}^n i + j` 的操作数是 `i` 而非 `i + j`）。
+    /// The operand of an n-ary operator: the next atom, with its scripts. One atom only,
+    /// as LaTeX binds it (the operand of `\sum_{i=1}^n i + j` is `i`, not `i + j`).
     fn parse_operand(&mut self) -> PResult<Node> {
         self.skip_space();
         match self.peek() {
@@ -395,12 +401,12 @@ impl Parser {
         }
     }
 
-    /// 解析 `\left<open> … \right<close>`（`\left` 已消费）；不配对则报错。
+    /// Parses `\left<open> … \right<close>` (`\left` already read).
     fn parse_delim(&mut self) -> PResult<Node> {
-        let open = self.read_delim();
+        let open = self.read_delim()?;
         let start = self.i;
         let mut depth = 1;
-        while self.i < self.s.len() {
+        while self.i < self.end {
             if self.at_command("left") {
                 depth += 1;
                 self.i += "\\left".len();
@@ -409,109 +415,178 @@ impl Parser {
             if self.at_command("right") {
                 depth -= 1;
                 if depth == 0 {
-                    let inner: String = self.s[start..self.i].iter().collect();
+                    let body_end = self.i;
                     self.i += "\\right".len();
-                    if self.peek().is_none() {
-                        return Err(format!(
-                            "\\right 缺少定界符（位置 {}；可用 . 表示空定界符）",
-                            self.i
-                        ));
-                    }
-                    let close = self.read_delim();
+                    let close = self.read_delim()?;
+                    let after = self.i;
+                    let body = self.parse_range(start, body_end)?;
+                    self.i = after;
                     return Ok(Node::Delim {
                         open,
                         close,
-                        body: Box::new(self.parse_with_depth(&inner)?),
+                        body: Box::new(body),
                     });
                 }
                 self.i += "\\right".len();
                 continue;
             }
-            self.i += 1;
+            // A control symbol (`\\`, `\{`) is skipped whole.
+            self.i += if self.s[self.i] == '\\' { 2 } else { 1 };
         }
-        Err(format!("\\left{open} 缺少配对的 \\right（位置 {start}）"))
+        refuse("\\left without \\right")
     }
 
-    /// 以指定深度种子解析子串（跨子解析器的递归仍计入 `MAX_DEPTH`）。
-    fn parse_with_depth(&self, latex: &str) -> PResult<Node> {
-        let mut p = Parser {
-            s: latex.chars().collect(),
-            i: 0,
-            depth: self.depth,
-        };
-        p.parse_row()
+    /// Parses `s[start..end]` as a sequence, which must use all of it (a stray `}` is
+    /// refused), then restores the outer range. The cursor is left at `end`.
+    fn parse_range(&mut self, start: usize, end: usize) -> PResult<Node> {
+        let outer_end = self.end;
+        self.i = start;
+        self.end = end;
+        let node = self.parse_row()?;
+        if self.peek().is_some() {
+            return refuse("unmatched }");
+        }
+        self.end = outer_end;
+        Ok(node)
     }
 
-    /// 读取平衡的 `{...}` 分组内文并越过其结尾。
-    fn read_raw_group(&mut self) -> String {
+    /// Reads a balanced `{...}` group and returns the range inside the braces, the cursor
+    /// past the closing one. A missing group or `}` is refused.
+    fn read_group(&mut self) -> PResult<(usize, usize)> {
         self.skip_space();
         if self.peek() != Some('{') {
-            return String::new();
+            return refuse("missing {");
         }
         self.i += 1;
         let start = self.i;
         let mut depth = 1;
-        while self.i < self.s.len() {
+        while self.i < self.end {
             match self.s[self.i] {
                 '\\' => {
-                    self.i = (self.i + 2).min(self.s.len());
+                    self.i += 2;
                     continue;
                 }
                 '{' => depth += 1,
                 '}' => {
                     depth -= 1;
                     if depth == 0 {
-                        let inner: String = self.s[start..self.i].iter().collect();
                         self.i += 1;
-                        return inner;
+                        return Ok((start, self.i - 1));
                     }
                 }
                 _ => {}
             }
             self.i += 1;
         }
-        self.s[start..].iter().collect()
+        refuse("missing }")
     }
 
-    fn matches(&self, pat: &[char]) -> bool {
-        self.i + pat.len() <= self.s.len() && self.s[self.i..self.i + pat.len()] == *pat
-    }
-
-    /// 解析 `\begin{env} … \end{env}`（`\begin` 已消费）。
-    fn parse_environment(&mut self) -> PResult<Node> {
-        let raw = self.read_raw_group();
-        let env_raw = raw.trim().to_string();
-        if env_raw.is_empty() {
-            return Err("\\begin 缺少环境名".to_string());
+    /// Reads `\text{…}` as text, after the command: spaces are kept (a run of them as
+    /// one, as LaTeX does), braces only group, and the escapes `\{ \} \% \& \_ \# \$ \ `
+    /// give their character. Anything else LaTeX would read as a command or as math is
+    /// refused.
+    fn parse_text(&mut self) -> PResult<Node> {
+        let (start, end) = self.read_group()?;
+        let mut text = String::new();
+        let mut k = start;
+        while k < end {
+            let c = self.s[k];
+            k += 1;
+            match c {
+                '{' | '}' => {}
+                '\\' => match self.s.get(k) {
+                    Some(&escaped) if k < end && "{}%&_#$ ".contains(escaped) => {
+                        text.push(escaped);
+                        k += 1;
+                    }
+                    _ => return refuse("unsupported command in \\text"),
+                },
+                '~' => text.push('\u{a0}'),
+                '$' => return refuse("math inside \\text"),
+                c if c.is_whitespace() => {
+                    if !text.ends_with(' ') {
+                        text.push(' ');
+                    }
+                }
+                c => text.push(c),
+            }
         }
-        let env = env_raw.trim_end_matches('*').to_string();
-        // array/alignat 携带列格式参数，解析但不使用（渲染为居中矩阵）。
+        Ok(Node::Upright(text))
+    }
+
+    /// Parses `\begin{env} … \end{env}` (`\begin` already read). Unknown environments
+    /// are refused rather than drawn as a matrix.
+    fn parse_environment(&mut self) -> PResult<Node> {
+        let (start, end) = self.read_group()?;
+        let env_raw: String = self.s[start..end].iter().collect();
+        let env_raw = env_raw.trim().to_string();
+        if env_raw.is_empty() {
+            return refuse("\\begin without an environment name");
+        }
+        let env = env_raw.trim_end_matches('*');
+        let Some(kind) = environment(env) else {
+            return refuse(format!("unsupported environment {env_raw}"));
+        };
+        // array and alignat take a column format, read and ignored (a centred matrix).
         if env == "array" || env == "alignat" {
             self.skip_space();
             if self.peek() == Some('{') {
-                let _ = self.read_raw_group();
+                self.read_group()?;
             }
         }
-        let body = self.read_env_body(&env_raw);
-        if env == "aligned" || env == "align" || env == "gathered" {
-            // 等式数组：按 \\ 分行，剥离行内 & 对齐标记，映射为 m:eqArr
-            let rows = split_rows(&body, self.depth)?;
-            return Ok(Node::EqArray { rows });
+        let (body_start, body_end) = self.read_env_body(&env_raw)?;
+        let after = self.i;
+        let rows = split_cells(&self.s[..body_end], body_start);
+        if rows.is_empty() {
+            return refuse(format!("empty {env_raw} environment"));
         }
-        let rows = split_matrix(&body, self.depth)?;
-        Ok(Node::Matrix {
-            rows,
-            delim: matrix_delim(&env),
-        })
+        let node = match kind {
+            Environment::EqArray => {
+                // One math node per row, its & marks left out.
+                let mut parsed = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut items = Vec::new();
+                    for (cell_start, cell_end) in row {
+                        match self.parse_range(cell_start, cell_end)? {
+                            Node::Row(nodes) => {
+                                for node in nodes {
+                                    push_merge(&mut items, node);
+                                }
+                            }
+                            node => push_merge(&mut items, node),
+                        }
+                    }
+                    parsed.push(Node::Row(items));
+                }
+                Node::EqArray { rows: parsed }
+            }
+            Environment::Matrix(delim) => {
+                let mut parsed = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut cells = Vec::with_capacity(row.len());
+                    for (cell_start, cell_end) in row {
+                        cells.push(self.parse_range(cell_start, cell_end)?);
+                    }
+                    parsed.push(cells);
+                }
+                Node::Matrix {
+                    rows: parsed,
+                    delim: delim.map(|(o, c)| (o.to_string(), c.to_string())),
+                }
+            }
+        };
+        self.i = after;
+        Ok(node)
     }
 
-    /// 读取到匹配的 `\end{env}`（嵌套感知，含星号形式）。
-    fn read_env_body(&mut self, env: &str) -> String {
+    /// Reads up to the matching `\end{env}` (nesting-aware, starred forms too) and
+    /// returns the body's range, the cursor past `\end{env}`. A missing `\end` is refused.
+    fn read_env_body(&mut self, env: &str) -> PResult<(usize, usize)> {
         let bpat: Vec<char> = format!("\\begin{{{env}}}").chars().collect();
         let epat: Vec<char> = format!("\\end{{{env}}}").chars().collect();
         let start = self.i;
         let mut depth = 1;
-        while self.i < self.s.len() {
+        while self.i < self.end {
             if self.matches(&bpat) {
                 depth += 1;
                 self.i += bpat.len();
@@ -520,102 +595,108 @@ impl Parser {
             if self.matches(&epat) {
                 depth -= 1;
                 if depth == 0 {
-                    let inner: String = self.s[start..self.i].iter().collect();
+                    let body_end = self.i;
                     self.i += epat.len();
-                    return inner;
+                    return Ok((start, body_end));
                 }
                 self.i += epat.len();
                 continue;
             }
             self.i += 1;
         }
-        let inner: String = self.s[start..].iter().collect();
-        self.i = self.s.len();
-        inner
+        refuse(format!("\\begin{{{env}}} without \\end"))
     }
 
-    /// 读取 `\left`/`\right` 后的定界符：单字符、`\cmd` 或 `.`（空）。
-    fn read_delim(&mut self) -> String {
+    fn matches(&self, pat: &[char]) -> bool {
+        self.i + pat.len() <= self.end && self.s[self.i..self.i + pat.len()] == *pat
+    }
+
+    /// Reads the delimiter after `\left` or `\right`: one character, a command, or `.`
+    /// (none). One LaTeX does not know is refused rather than dropped.
+    fn read_delim(&mut self) -> PResult<String> {
         self.skip_space();
         match self.peek() {
             Some('\\') => {
-                // `\|` 是控制符号（双竖线），与直接写 `|` 区分开
-                if self.i + 1 < self.s.len() && self.s[self.i + 1] == '|' {
-                    self.i += 2;
-                    return "‖".to_string();
-                }
                 let name = self.read_name();
-                delim_symbol(&name).to_string()
+                match delim_symbol(&name) {
+                    Some(symbol) => Ok(symbol.to_string()),
+                    None => refuse(format!("unsupported delimiter \\{name}")),
+                }
             }
             Some('.') => {
                 self.i += 1;
-                String::new()
+                Ok(String::new())
             }
             Some(c) => {
+                let symbol = match c {
+                    '(' | ')' | '[' | ']' | '|' | '/' => c,
+                    '<' => '⟨',
+                    '>' => '⟩',
+                    _ => return refuse(format!("unsupported delimiter {c}")),
+                };
                 self.i += 1;
-                c.to_string()
+                Ok(symbol.to_string())
             }
-            None => String::new(),
+            None => refuse("missing delimiter"),
         }
     }
 
-    /// 读取 `[...]` 可选组并解析其内容为数学。
+    /// Reads an optional `[...]` group and parses its content as math.
     fn read_bracket(&mut self) -> PResult<Node> {
-        self.i += 1; // 消费 '['
+        self.i += 1; // the '['
         let start = self.i;
         while self.peek().is_some() && self.peek() != Some(']') {
             self.i += 1;
         }
-        let inner: String = self.s[start..self.i].iter().collect();
-        if self.peek() == Some(']') {
-            self.i += 1;
-        } else {
-            return Err("缺少闭合的 ]（\\sqrt 的次根参数）".to_string());
+        if self.peek() != Some(']') {
+            return refuse("missing ] after \\sqrt[");
         }
-        self.parse_with_depth(&inner)
+        let body_end = self.i;
+        let node = self.parse_range(start, body_end)?;
+        self.i = body_end + 1;
+        Ok(node)
     }
 
-    /// 光标处是否为完整命令 `\name`（词边界）。
+    /// Whether the cursor is on the whole command `\name` (not on `\namex`).
     fn at_command(&self, name: &str) -> bool {
         if self.peek() != Some('\\') {
             return false;
         }
         let mut k = self.i + 1;
         for pc in name.chars() {
-            if self.s.get(k) != Some(&pc) {
+            if k >= self.end || self.s[k] != pc {
                 return false;
             }
             k += 1;
         }
-        !matches!(self.s.get(k), Some(c) if c.is_ascii_alphabetic())
+        !(k < self.end && self.s[k].is_ascii_alphabetic())
     }
 }
 
-/// 入口：将 LaTeX 数学源码转换为完整的 `<m:oMath>…</m:oMath>` 元素。
+/// Converts LaTeX math to a whole `<m:oMath>…</m:oMath>` element.
 ///
-/// 任何无法无损表达的构造返回 `Err`（调用方应回退保留 `$latex$` 原文，
-/// 杜绝静默内容丢失）。
-pub fn convert(latex: &str) -> Result<String, Refused> {
+/// Anything that cannot be written without loss is refused, so that the caller keeps
+/// the `$latex$` source and nothing is lost silently.
+pub(crate) fn convert(latex: &str) -> Result<String, Refused> {
+    if let Some(c) = latex.chars().find(|&c| !is_xml_char(c)) {
+        return refuse(format!("invalid character U+{:04X}", u32::from(c)));
+    }
+    let s: Vec<char> = latex.chars().collect();
     let mut p = Parser {
-        s: latex.chars().collect(),
+        end: s.len(),
+        s,
         i: 0,
         depth: 0,
     };
-    let node = p
-        .parse_row()
-        .map_err(|e| Refused::new(format!("LaTeX→OMML 解析失败：{e}")))?;
+    let node = p.parse_row()?;
     if p.peek().is_some() {
-        return Err(Refused::new(format!(
-            "LaTeX→OMML 解析失败：多余的 }}（位置 {}）",
-            p.i
-        )));
+        return refuse("unmatched }");
     }
-    let inner = render(&node);
-    Ok(format!("<m:oMath>{inner}</m:oMath>"))
+    Ok(format!("<m:oMath>{}</m:oMath>", render(&node)))
 }
 
-/// 极限函数名（`\lim_{x\to 0}`、`\max_{x\in X}` 等需要极限布局）。
-/// 注意：函数名已经过 `function_name` 映射（`\limsup` → "lim sup"）。
+/// Limit functions, whose scripts go under them (`\lim_{x\to 0}`, `\max_{x\in X}`).
+/// The names are those of `function_name` (`\limsup` is "lim sup").
 fn is_limit_function(name: &str) -> bool {
     matches!(
         name,
@@ -623,7 +704,8 @@ fn is_limit_function(name: &str) -> bool {
     )
 }
 
-/// 构建极限节点：上下标同时存在时下标进入 m:limLow，上标退化为上标节点。
+/// Builds a limit: with both scripts, the subscript goes under (m:limLow) and the
+/// superscript stays a superscript.
 fn build_lim(base: Node, sub: Option<Box<Node>>, sup: Option<Box<Node>>) -> Node {
     let base = Box::new(base);
     match (sub, sup) {
@@ -645,18 +727,18 @@ fn build_lim(base: Node, sub: Option<Box<Node>>, sup: Option<Box<Node>>) -> Node
             };
             Node::Sup(Box::new(low), sp)
         }
-        (None, None) => unreachable!("build_lim 仅在存在上下标时调用"),
+        (None, None) => *base,
     }
 }
 
 // ---------------------------------------------------------------------------
-// 符号表（LaTeX 命令 → Unicode 字形）
+// Symbol tables (LaTeX command → Unicode)
 // ---------------------------------------------------------------------------
 
-/// 重音命令 → 组合字符（`m:acc` 的 chr）。
+/// Accent command → combining character (the `chr` of `m:acc`).
 fn math_accent(name: &str) -> Option<char> {
     Some(match name {
-        "hat" | "widehat" => '\u{0302}', // \widehat 降级为窄帽（内容保真）
+        "hat" | "widehat" => '\u{0302}', // \widehat as a narrow hat: same content
         "tilde" | "widetilde" => '\u{0303}',
         "bar" => '\u{0304}',
         "vec" | "overrightarrow" => '\u{20D7}',
@@ -668,13 +750,14 @@ fn math_accent(name: &str) -> Option<char> {
         "acute" => '\u{0301}',
         "grave" => '\u{0300}',
         "mathring" => '\u{030A}',
-        // \not：否定斜线（组合字符），如 \not= → ≠
+        // \not: the negation slash (combining), \not= gives ≠
         "not" => '\u{0338}',
         _ => return None,
     })
 }
 
-/// n-ary 大算子：`(字形, over_under)`——求和类上下限置于上下，积分类置于角标。
+/// Big n-ary operators: `(character, over_under)`; sums set their limits above and
+/// below, integrals beside.
 fn nary_symbol(name: &str) -> Option<(&'static str, bool)> {
     Some(match name {
         "sum" => ("∑", true),
@@ -696,7 +779,7 @@ fn nary_symbol(name: &str) -> Option<(&'static str, bool)> {
     })
 }
 
-/// 数学函数名（正体渲染）。
+/// Math function names (upright).
 fn function_name(name: &str) -> Option<&'static str> {
     Some(match name {
         "sin" => "sin",
@@ -736,10 +819,10 @@ fn function_name(name: &str) -> Option<&'static str> {
     })
 }
 
-/// 普通符号（希腊字母、二元运算符、关系、箭头、逻辑/集合等）。
+/// Ordinary symbols (Greek letters, binary operators, relations, arrows, logic, sets…).
 fn math_symbol(name: &str) -> Option<&'static str> {
     Some(match name {
-        // ---- 希腊字母（小写） ----
+        // ---- Greek, small letters ----
         "alpha" => "α",
         "beta" => "β",
         "gamma" => "γ",
@@ -769,7 +852,7 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "chi" => "χ",
         "psi" => "ψ",
         "omega" => "ω",
-        // ---- 希腊字母（大写） ----
+        // ---- Greek, capitals ----
         "Gamma" => "Γ",
         "Delta" => "Δ",
         "Theta" => "Θ",
@@ -781,7 +864,7 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "Phi" => "Φ",
         "Psi" => "Ψ",
         "Omega" => "Ω",
-        // ---- 二元运算符 ----
+        // ---- Binary operators ----
         "times" => "×",
         "div" => "÷",
         "pm" => "±",
@@ -802,7 +885,7 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "vee" | "lor" => "∨",
         "sqcup" => "⊔",
         "sqcap" => "⊓",
-        // ---- 关系 ----
+        // ---- Relations ----
         "leq" | "le" => "≤",
         "geq" | "ge" => "≥",
         "neq" | "ne" => "≠",
@@ -840,7 +923,7 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "upharpoonleft" => "↿",
         "downharpoonright" => "⇂",
         "downharpoonleft" => "⇃",
-        // ---- 箭头 ----
+        // ---- Arrows ----
         "to" | "rightarrow" => "→",
         "leftarrow" | "gets" => "←",
         "leftrightarrow" => "↔",
@@ -855,7 +938,7 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "longleftarrow" => "⟵",
         "implies" => "⟹",
         "iff" => "⟺",
-        // ---- 逻辑/集合/杂项 ----
+        // ---- Logic, sets, miscellaneous ----
         "forall" => "∀",
         "exists" => "∃",
         "nexists" => "∄",
@@ -881,12 +964,12 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "surd" => "√",
         "flat" => "♭",
         "sharp" => "♯",
-        // ---- 点 ----
+        // ---- Dots ----
         "cdots" => "⋯",
         "ldots" | "dots" => "…",
         "vdots" => "⋮",
         "ddots" => "⋱",
-        // ---- 转义字面量 ----
+        // ---- Escaped literals ----
         "{" => "{",
         "}" => "}",
         "|" => "‖",
@@ -902,27 +985,28 @@ fn math_symbol(name: &str) -> Option<&'static str> {
         "rceil" => "⌉",
         "lfloor" => "⌊",
         "rfloor" => "⌋",
-        // ---- 空格（按 LaTeX 层级映射为对应 Unicode 空格） ----
-        // `\,` 细空格 / `\:` 中等 / `\;` 厚 / `\quad` 全角 / `\qquad` 双全角；
-        // `\!` 负细空格无法用 Unicode 表达，映射为空（不输出）；
-        // `\ ` 反斜杠空格 ≈ 细空格。
+        // ---- Spaces, by LaTeX width, as Unicode spaces ----
+        // `\,` thin, `\:` medium, `\;` thick, `\quad` em, `\qquad` two em; `\!` (negative
+        // thin space) has no Unicode form and gives nothing; `\ ` is about a thin space.
         "," | "thinspace" | " " => "\u{2009}", // thin space
         ":" => "\u{2005}",                     // medium: four-per-em space
         ";" => "\u{2004}",                     // thick: three-per-em space
         "quad" => "\u{2003}",                  // em space
-        "qquad" => "\u{2003}\u{2003}",         // 两个 em space（双全角）
-        "!" => "",                             // 负细空格 → 不输出
+        "qquad" => "\u{2003}\u{2003}",         // two em spaces
+        "!" => "",                             // negative thin space: nothing
         _ => return None,
     })
 }
 
-/// `\left`/`\right` 定界符命令 → 字形。
-fn delim_symbol(name: &str) -> &'static str {
-    match name {
+/// `\left`/`\right` delimiter commands → character, `None` for an unknown one.
+fn delim_symbol(name: &str) -> Option<&'static str> {
+    Some(match name {
         "lbrace" | "{" => "{",
         "rbrace" | "}" => "}",
-        "vert" => "|",
-        "Vert" | "lVert" | "rVert" => "‖",
+        "lbrack" => "[",
+        "rbrack" => "]",
+        "vert" | "lvert" | "rvert" => "|",
+        "Vert" | "lVert" | "rVert" | "|" => "‖",
         "langle" => "⟨",
         "rangle" => "⟩",
         "lceil" => "⌈",
@@ -932,25 +1016,27 @@ fn delim_symbol(name: &str) -> &'static str {
         "backslash" => "\\",
         "uparrow" => "↑",
         "downarrow" => "↓",
-        other => math_symbol(other).unwrap_or(""),
-    }
+        _ => return None,
+    })
 }
 
-/// 矩阵环境 → 定界符（`None` = 裸 `m:m`）。
-fn matrix_delim(env: &str) -> Option<(String, String)> {
-    let (o, c) = match env {
-        "pmatrix" => ("(", ")"),
-        "bmatrix" => ("[", "]"),
-        "Bmatrix" => ("{", "}"),
-        "vmatrix" => ("|", "|"),
-        "Vmatrix" => ("‖", "‖"),
-        "cases" => ("{", ""),
-        _ => return None, // matrix, smallmatrix, array, alignat, gathered…
-    };
-    Some((o.to_string(), c.to_string()))
+/// The environments the parser knows (name without its `*`).
+fn environment(env: &str) -> Option<Environment> {
+    Some(match env {
+        "matrix" | "smallmatrix" | "array" | "alignat" => Environment::Matrix(None),
+        "pmatrix" => Environment::Matrix(Some(("(", ")"))),
+        "bmatrix" => Environment::Matrix(Some(("[", "]"))),
+        "Bmatrix" => Environment::Matrix(Some(("{", "}"))),
+        "vmatrix" => Environment::Matrix(Some(("|", "|"))),
+        "Vmatrix" => Environment::Matrix(Some(("‖", "‖"))),
+        "cases" => Environment::Matrix(Some(("{", ""))),
+        "aligned" | "align" | "gathered" => Environment::EqArray,
+        _ => return None,
+    })
 }
 
-/// 数学字母表：ASCII 字母/数字 → Unicode 数学字母（黑板/手写/哥特）。
+/// Math alphabets: ASCII letters and digits → Unicode math letters (double-struck,
+/// script, fraktur).
 fn alphabet(style: &str, s: &str) -> String {
     s.chars()
         .map(|c| alpha_char(style, c).unwrap_or(c))
@@ -992,10 +1078,10 @@ fn alpha_char(style: &str, c: char) -> Option<char> {
 }
 
 // ---------------------------------------------------------------------------
-// 工具函数
+// Helpers
 // ---------------------------------------------------------------------------
 
-/// 合并相邻 Run 并丢弃空 Run。
+/// Merges adjacent runs and drops empty ones.
 fn push_merge(items: &mut Vec<Node>, atom: Node) {
     if let Node::Run(s) = &atom {
         if s.is_empty() {
@@ -1009,9 +1095,9 @@ fn push_merge(items: &mut Vec<Node>, atom: Node) {
     items.push(atom);
 }
 
-/// 展平节点为纯文本（用于 `\mathrm`/`\text` 等正体内容）。
+/// Flattens a node to plain text (for `\mathrm` and the like).
 ///
-/// 含数学结构（分式/根式/脚本等）时返回 `Err`——展平会丢内容，宁可直接报错。
+/// A math structure (fraction, root, script…) is refused: flattening would lose it.
 fn flatten_text(node: &Node) -> PResult<String> {
     match node {
         Node::Run(s) | Node::Upright(s) => Ok(s.clone()),
@@ -1022,67 +1108,48 @@ fn flatten_text(node: &Node) -> PResult<String> {
             }
             Ok(out)
         }
-        _ => Err("\\mathrm/\\text 等命令的内容含数学结构，无法无损展平".to_string()),
+        _ => refuse("math structure inside \\mathrm or a similar command"),
     }
 }
 
-/// 将矩阵/数组环境体按顶层 `\\` 分行、顶层 `&` 分列，逐格解析为数学。
-fn split_matrix(body: &str, seed_depth: usize) -> PResult<Vec<Vec<Node>>> {
-    let cells = split_cells(body);
-    let mut rows = Vec::new();
-    for row in &cells {
-        let mut parsed = Vec::new();
-        for cell in row {
-            parsed.push(parse_depth_seeded(cell, seed_depth)?);
-        }
-        rows.push(parsed);
-    }
-    Ok(rows)
-}
-
-/// 将等式数组环境体按顶层 `\\` 分行，剥离顶层 `&` 对齐标记，逐行解析。
-fn split_rows(body: &str, seed_depth: usize) -> PResult<Vec<Node>> {
-    let cells = split_cells(body);
-    let mut rows = Vec::new();
-    for row in cells {
-        // 剥离 & 对齐标记后整行作为一个数学节点
-        let joined = row.join("");
-        rows.push(parse_depth_seeded(&joined, seed_depth)?);
-    }
-    Ok(rows)
-}
-
-/// 顶层切分：`\\` 分行（跳过可选 `[间距]`），顶层 `&` 分列；`\cr` 同 `\\`。
-/// 括号/命令内的 `&`/`\\` 不切分；尾部空行（结尾 `\\`）丢弃。
-#[allow(clippy::many_single_char_names)]
-fn split_cells(body: &str) -> Vec<Vec<String>> {
-    let s: Vec<char> = body.chars().collect();
+/// Splits an environment body `s[start..]` into rows (top-level `\\`, with an optional
+/// `[spacing]`, or `\cr`) and cells (top-level `&`), as trimmed ranges. `&` and `\\`
+/// inside braces or a nested environment do not split. Rows with only empty cells
+/// (a final `\\`) are left out.
+fn split_cells(s: &[char], start: usize) -> Vec<Vec<(usize, usize)>> {
     let n = s.len();
-    let mut rows: Vec<Vec<String>> = vec![vec![String::new()]];
-    let mut depth = 0;
-    let mut i = 0;
+    let mut rows: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut row: Vec<(usize, usize)> = Vec::new();
+    let mut cell_start = start;
+    let mut depth = 0_i32;
+    let mut env_depth = 0_i32;
+    let mut i = start;
     while i < n {
         let c = s[i];
         if c == '\\' {
+            let top = depth == 0 && env_depth == 0;
             if i + 1 < n && s[i + 1] == '\\' {
+                if !top {
+                    i += 2;
+                    continue;
+                }
+                row.push((cell_start, i));
+                rows.push(std::mem::take(&mut row));
                 let mut j = i + 2;
-                while j < n && matches!(s[j], ' ' | '\n' | '\t' | '\r') {
+                while j < n && s[j].is_whitespace() {
                     j += 1;
                 }
                 if j < n && s[j] == '[' {
                     while j < n && s[j] != ']' {
                         j += 1;
                     }
-                    if j < n {
-                        j += 1;
-                    }
+                    j = (j + 1).min(n);
                 }
-                rows.push(vec![String::new()]);
+                cell_start = j;
                 i = j;
                 continue;
             }
-            // 命令：连同名字拷贝，命令内的 &/\\ 不切分
-            let start = i;
+            // A command, read whole, so that `&` or `\\` in its name never split.
             let mut j = i + 1;
             if j < n && s[j].is_ascii_alphabetic() {
                 while j < n && s[j].is_ascii_alphabetic() {
@@ -1091,68 +1158,56 @@ fn split_cells(body: &str) -> Vec<Vec<String>> {
             } else if j < n {
                 j += 1;
             }
-            let cmd: String = s[start + 1..j].iter().collect();
-            if cmd == "cr" {
-                rows.push(vec![String::new()]);
-                i = j;
-                continue;
+            let name: String = s[i + 1..j].iter().collect();
+            match name.as_str() {
+                "begin" => env_depth += 1,
+                "end" => env_depth -= 1,
+                "cr" if top => {
+                    row.push((cell_start, i));
+                    rows.push(std::mem::take(&mut row));
+                    cell_start = j;
+                }
+                _ => {}
             }
-            rows.last_mut()
-                .unwrap()
-                .last_mut()
-                .unwrap()
-                .extend(&s[start..j]);
             i = j;
             continue;
         }
         match c {
-            '{' => {
-                depth += 1;
-                rows.last_mut().unwrap().last_mut().unwrap().push(c);
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            '&' if depth == 0 && env_depth == 0 => {
+                row.push((cell_start, i));
+                cell_start = i + 1;
             }
-            '}' => {
-                depth -= 1;
-                rows.last_mut().unwrap().last_mut().unwrap().push(c);
-            }
-            '&' if depth == 0 => rows.last_mut().unwrap().push(String::new()),
-            _ => rows.last_mut().unwrap().last_mut().unwrap().push(c),
+            _ => {}
         }
         i += 1;
     }
+    row.push((cell_start, n));
+    rows.push(row);
     rows.into_iter()
-        .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()))
-        .map(|row| {
-            row.into_iter()
-                .map(|cell| cell.trim().to_string())
-                .collect()
-        })
+        .map(|row| row.into_iter().map(|(a, b)| trim(s, a, b)).collect())
+        .filter(|row: &Vec<(usize, usize)>| row.iter().any(|(a, b)| a < b))
         .collect()
 }
 
-/// 以指定深度种子解析一个子串（跨单元格递归仍计入 `MAX_DEPTH`）。
-fn parse_depth_seeded(latex: &str, seed_depth: usize) -> PResult<Node> {
-    let mut p = Parser {
-        s: latex.chars().collect(),
-        i: 0,
-        depth: seed_depth,
-    };
-    let node = p.parse_row()?;
-    if p.peek().is_some() {
-        return Err(format!("单元格/行内多余的 }}（位置 {}）", p.i));
+/// The range `s[start..end]` without its leading and trailing whitespace.
+fn trim(s: &[char], mut start: usize, mut end: usize) -> (usize, usize) {
+    while start < end && s[start].is_whitespace() {
+        start += 1;
     }
-    Ok(node)
+    while end > start && s[end - 1].is_whitespace() {
+        end -= 1;
+    }
+    (start, end)
 }
 
 // ---------------------------------------------------------------------------
-// OMML 渲染
+// OMML rendering
 // ---------------------------------------------------------------------------
 
-/// `c` 是否为 XML 1.0 合法文本字符（控制字符除 tab/换行/回车外必须剔除）。
-fn is_xml_char(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..)
-}
-
-/// 转义 XML 文本/属性内容；`"` 一并转义以安全用于属性位置。
+/// Escapes XML text or an attribute value; `"` too, for attributes. The input holds
+/// only characters XML allows (checked by [`convert`]).
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -1161,22 +1216,26 @@ fn escape(s: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            c if is_xml_char(c) => out.push(c),
-            _ => {}
+            c => out.push(c),
         }
     }
     out
 }
 
-/// 数学斜体 run。
+/// A math italic run; `xml:space` keeps a leading or trailing space.
 fn run(s: &str) -> String {
     if s.is_empty() {
         return String::new();
     }
-    format!("<m:r><m:t>{}</m:t></m:r>", escape(s))
+    let space = if s.starts_with(' ') || s.ends_with(' ') {
+        " xml:space=\"preserve\""
+    } else {
+        ""
+    };
+    format!("<m:r><m:t{space}>{}</m:t></m:r>", escape(s))
 }
 
-/// 正体 run（`<m:nor/>` 抑制默认数学斜体）。
+/// An upright run (`<m:nor/>` turns off the math italic).
 fn upright(s: &str) -> String {
     if s.is_empty() {
         return String::new();
@@ -1187,7 +1246,7 @@ fn upright(s: &str) -> String {
     )
 }
 
-/// 渲染节点内容为容器子元素（`m:e`/`m:num`/…），保证至少一个 run。
+/// Renders a node as the content of a container (`m:e`, `m:num`…), at least one run.
 fn cell(node: &Node) -> String {
     let r = render(node);
     if r.is_empty() {
@@ -1197,7 +1256,7 @@ fn cell(node: &Node) -> String {
     }
 }
 
-/// 将数学 AST 渲染为 OMML。
+/// Renders the math AST as OMML.
 fn render(node: &Node) -> String {
     match node {
         Node::Run(s) => run(s),
@@ -1342,234 +1401,4 @@ fn render(node: &Node) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 断言转换成功且包含指定子串。
-    fn ok_contains(latex: &str, expected: &str) {
-        let omml = convert(latex).unwrap_or_else(|e| panic!("{latex} 应转换成功：{e}"));
-        assert!(
-            omml.contains(expected),
-            "{latex} 应包含 {expected}，实际：{omml}"
-        );
-    }
-
-    /// 断言转换失败（未知命令/不配对/无法无损表达）。
-    fn err(latex: &str) {
-        let r = convert(latex);
-        assert!(r.is_err(), "{latex} 应转换失败，实际成功：{r:?}");
-    }
-
-    #[test]
-    fn simple_run() {
-        let omml = convert("x^2").unwrap();
-        assert_eq!(
-            omml,
-            "<m:oMath><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>"
-        );
-    }
-
-    #[test]
-    fn fraction() {
-        ok_contains(r"\frac{1}{2}", "<m:f>");
-        ok_contains(r"\frac{1}{2}", "m:val=\"bar\"");
-    }
-
-    #[test]
-    fn sqrt_and_root() {
-        ok_contains(r"\sqrt{x}", "<m:rad>");
-        ok_contains(r"\sqrt[3]{x}", "<m:deg>");
-        ok_contains(r"\sqrt[3]{x}", "m:val=\"0\"");
-    }
-
-    #[test]
-    fn scripts_both_orders() {
-        ok_contains("x_i^2", "<m:sSubSup>");
-        ok_contains("x^2_i", "<m:sSubSup>");
-    }
-
-    #[test]
-    fn nary_sum_int() {
-        ok_contains(r"\sum_{i=1}^{n} i", "m:limLoc m:val=\"undOvr\"");
-        ok_contains(r"\int_0^1 x", "m:limLoc m:val=\"subSup\"");
-    }
-
-    #[test]
-    fn nary_operand_single_atom() {
-        // 操作数只取一个原子（LaTeX 优先级）：\sum_{i=1}^n i + j 的操作数是 i
-        let omml = convert(r"\sum_{i=1}^n i + j").unwrap();
-        assert!(
-            omml.contains("<m:e><m:r><m:t>i</m:t></m:r></m:e>"),
-            "{omml}"
-        );
-        assert!(omml.contains("+j"), "操作数后的 + j 应保留：{omml}");
-    }
-
-    #[test]
-    fn left_right_delim() {
-        ok_contains(r"\left(\frac{a}{b}\right)", "<m:d>");
-        ok_contains(r"\left(\frac{a}{b}\right)", "m:begChr m:val=\"(\"");
-        ok_contains(r"\left\{x\right\}", "m:begChr m:val=\"{\"");
-        // \left| 应映射为单竖线而非 ‖
-        ok_contains(r"\left|x\right|", "m:begChr m:val=\"|\"");
-    }
-
-    #[test]
-    fn accent_bar() {
-        ok_contains(r"\hat{x}", "<m:acc>");
-        ok_contains(r"\vec{v}", "\u{20D7}");
-        ok_contains(r"\overline{AB}", "<m:bar>");
-        ok_contains(r"\overline{AB}", "m:pos m:val=\"top\"");
-        ok_contains(r"\underline{x}", "m:pos m:val=\"bot\"");
-    }
-
-    #[test]
-    fn styled_and_functions() {
-        ok_contains(r"\mathbf{v}", "<m:sty m:val=\"b\"/>");
-        ok_contains(r"\sin x", "<m:nor/>");
-        ok_contains(r"\mathrm{d}x", "<m:nor/>");
-        ok_contains(r"\text{hello}", "hello");
-    }
-
-    #[test]
-    fn binom() {
-        ok_contains(r"\binom{n}{k}", "m:type m:val=\"noBar\"");
-        ok_contains(r"\binom{n}{k}", "m:begChr m:val=\"(\"");
-    }
-
-    #[test]
-    fn matrix_envs() {
-        ok_contains(r"\begin{pmatrix}a&b\\c&d\end{pmatrix}", "<m:m>");
-        ok_contains(
-            r"\begin{pmatrix}a&b\\c&d\end{pmatrix}",
-            "m:begChr m:val=\"(\"",
-        );
-        ok_contains(
-            r"\begin{cases}x&x>0\\-x&x\le0\end{cases}",
-            "m:begChr m:val=\"{\"",
-        );
-        // 星号形式的环境
-        ok_contains(r"\begin{matrix*}a&b\\c&d\end{matrix*}", "<m:m>");
-    }
-
-    #[test]
-    fn aligned_becomes_eq_arr() {
-        ok_contains(r"\begin{aligned}a&=b\\c&=d\end{aligned}", "<m:eqArr>");
-        let omml = convert(r"\begin{aligned}a&=b\\c&=d\end{aligned}").unwrap();
-        assert!(!omml.contains('&'), "aligned 的对齐标记应剥离：{omml}");
-        assert!(omml.matches("<m:e>").count() >= 2, "{omml}");
-    }
-
-    #[test]
-    fn greek_and_operators() {
-        ok_contains(r"\alpha + \beta", "α");
-        ok_contains(r"\leq", "≤");
-        ok_contains(r"\to", "→");
-        ok_contains(r"\infty", "∞");
-        ok_contains(r"\Gamma", "Γ");
-    }
-
-    #[test]
-    fn under_overbrace() {
-        ok_contains(r"\underbrace{x+y}", "<m:groupChr>");
-        ok_contains(r"\underbrace{x+y}", "\u{23df}");
-        ok_contains(r"\overbrace{x+y}", "\u{23de}");
-        ok_contains(r"\overbrace{x+y}", "m:pos m:val=\"top\"");
-    }
-
-    #[test]
-    fn overset_underset() {
-        ok_contains(r"\overset{\to}{x}", "<m:limUpp>");
-        ok_contains(r"\underset{x\to 0}{\lim}", "<m:limLow>");
-        ok_contains(r"\stackrel{def}{=}", "<m:limUpp>");
-    }
-
-    #[test]
-    fn lim_with_limits_uses_lim_low() {
-        ok_contains(r"\lim_{x\to 0}", "<m:limLow>");
-        ok_contains(r"\max_{x\in X}", "<m:limLow>");
-        let omml = convert(r"\lim_{x\to 0} f(x)").unwrap();
-        assert!(omml.contains("<m:limLow>"), "{omml}");
-    }
-
-    #[test]
-    fn boxed() {
-        ok_contains(r"\boxed{x}", "<m:borderBox>");
-    }
-
-    #[test]
-    fn mathbb_alphabet() {
-        ok_contains(r"\mathbb{R}", "ℝ");
-        ok_contains(r"\mathcal{L}", "ℒ");
-        ok_contains(r"\mathfrak{g}", "𝔤");
-    }
-
-    #[test]
-    fn unsupported_commands_error() {
-        err(r"\cancel{x}");
-        err(r"\xrightarrow{a}");
-        err(r"\color{red}x");
-        err(r"\begin"); // 缺环境名
-        err(r"\end{pmatrix}"); // 游离 \end
-    }
-
-    #[test]
-    fn unbalanced_braces_error() {
-        err(r"\frac{1}{2");
-        err(r"x^2}");
-        err(r"\left(x\right");
-    }
-
-    #[test]
-    fn escaped_literals() {
-        ok_contains(r"\{x\}", "{");
-        ok_contains(r"a\%b", "%");
-    }
-
-    #[test]
-    fn xml_escaping() {
-        let omml = convert(r"\text{a<b&c}").unwrap();
-        assert!(omml.contains("a&lt;b&amp;c"), "{omml}");
-    }
-
-    #[test]
-    fn empty_input() {
-        let omml = convert("").unwrap();
-        assert_eq!(omml, "<m:oMath></m:oMath>");
-    }
-
-    #[test]
-    fn deep_nesting_errors() {
-        let deep = format!("{}1{}", "\\frac{".repeat(300), "}".repeat(300));
-        assert!(convert(&deep).is_err(), "过深嵌套应报错");
-    }
-
-    #[test]
-    fn not_uses_negation_slash() {
-        // \not → 组合字符 U+0338（m:acc）
-        let omml = convert(r"\not{=}").unwrap();
-        assert!(omml.contains("\u{0338}"), "{omml}");
-        assert!(omml.contains("<m:acc>"), "{omml}");
-    }
-
-    #[test]
-    fn spacing_levels_distinct() {
-        // 细/中等/厚/全角空格映射为不同 Unicode 空格
-        let thin = convert(r"a\,b").unwrap();
-        assert!(thin.contains("\u{2009}"), "thin: {thin}");
-        let med = convert(r"a\:b").unwrap();
-        assert!(med.contains("\u{2005}"), "med: {med}");
-        let thick = convert(r"a\;b").unwrap();
-        assert!(thick.contains("\u{2004}"), "thick: {thick}");
-        let quad = convert(r"a\quad b").unwrap();
-        assert!(quad.contains("\u{2003}"), "quad: {quad}");
-    }
-
-    #[test]
-    fn negative_space_dropped() {
-        // \! 负细空格无法用 Unicode 表达 → 不输出
-        let omml = convert(r"a\!b").unwrap();
-        assert!(omml.contains("ab"), "{omml}");
-        assert!(!omml.contains("\u{2009}"), "负空格不应输出空格：{omml}");
-    }
-}
+mod tests;

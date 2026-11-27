@@ -1,67 +1,780 @@
+//! Modified for Formwork: comments and errors in English; a first pass refuses input
+//! nested too deep, unclosed or with unknown entities, and more than one equation;
+//! entity and character references and CDATA are read; the LaTeX written is safe to
+//! embed (text `\`, `$`, `{`, `}` escaped, no stray attribute text, attribute values
+//! mapped, never a newline); elements that hold content but are not understood are
+//! refused rather than dropped; `m:sPre` is read; the OMML defaults are applied
+//! (integral sign, separator of `m:d`, position of `m:bar`); templates are filled in
+//! one pass. See CHANGES.md.
+//!
 //! OMML (Office Math Markup Language) to LaTeX converter.
 //!
 //! Recursive descent over `<m:oMath>` XML, producing a LaTeX string suitable
 //! for inclusion in Markdown `$...$` or `$$...$$`.
 //!
 //! Ported from the Python `markitdown` project (`omml.py`), which itself was
-//! adapted from [dwml](https://github.com/xiilei/dwml)。结构语义（phantom/
-//! borderBox/run 样式）参考 [litchi](https://crates.io/crates/litchi)
-//! （Apache-2.0）。来源与版权详见仓库根 `THIRD_PARTY.md`。
-
-use std::collections::HashMap;
-use std::io::BufRead;
+//! adapted from [dwml](https://github.com/xiilei/dwml). The handling of phantoms,
+//! border boxes and run styles follows [litchi](https://crates.io/crates/litchi)
+//! (Apache-2.0). Sources and licences: NOTICE and the repository's THIRD_PARTY.md.
 
 use quick_xml::Reader;
-use quick_xml::events::BytesStart;
-use quick_xml::events::Event;
-
-use crate::Refused;
+use quick_xml::events::{BytesRef, BytesStart, Event};
 
 use super::latex_dict::{
-    self, ACCENT_DEFAULT, ALN, ARRAY_SPEC_TEMPLATE, BAR_POS_DEFAULT, BRK, CHARS,
-    DELIMITER_DEFAULT_LEFT, DELIMITER_DEFAULT_RIGHT, DELIMITER_NULL, DELIMITER_STACK_TEMPLATE,
-    DELIMITER_TEMPLATE, FRACTION_DEFAULT, FUNC_PLACE, GROUP_CHR_DEFAULT, LIM_ARROW_FROM,
-    LIM_ARROW_TO, LIM_UPPER_TEMPLATE, MATRIX_TEMPLATE, RADICAL_DEFAULT_TEMPLATE,
-    RADICAL_DEG_TEMPLATE, SUB_TEMPLATE, SUP_TEMPLATE, run_style_command,
+    ACCENT_DEFAULT, ACCENTS, ALN, ARRAY_SPEC_TEMPLATE, BAR_POS_DEFAULT, BAR_POSITIONS,
+    BIG_OPERATORS, BRK, CHARS, DELIMITER_DEFAULT_LEFT, DELIMITER_DEFAULT_RIGHT,
+    DELIMITER_DEFAULT_SEPARATOR, DELIMITER_TEMPLATE, FRACTION_DEFAULT, FRACTION_STYLES, FUNC_NAMES,
+    FUNC_PLACE, GROUP_CHR_DEFAULT, LIM_ARROW_FROM, LIM_ARROW_TO, LIM_UPPER_TEMPLATE,
+    LIMIT_FUNCTIONS, MATRIX_TEMPLATE, RADICAL_DEFAULT_TEMPLATE, RADICAL_DEG_TEMPLATE, SUB_TEMPLATE,
+    SUP_TEMPLATE, TEXT_SYMBOLS, delimiter, run_style_command,
 };
+use crate::{Refused, is_xml_char};
 
-/// The OMML XML namespace prefix as it appears in prefixed documents (`m:`).
-const OMML_NS_PREFIX: &str = "m:";
+/// The deepest element nesting read. Real equations stay far below; the limit keeps the
+/// recursive descent well within a 2 MiB thread stack.
+pub(crate) const MAX_DEPTH: usize = 256;
 
-/// Top-level entry point: convert an OMML XML string to a LaTeX string.
+/// The default character of `m:nary` when `m:chr` is absent.
+const NARY_DEFAULT_CHR: &str = "\u{222b}";
+
+/// The reader over an in-memory OMML string.
+type Xml<'a> = Reader<&'a [u8]>;
+
+/// Converts an OMML XML string to a LaTeX string.
 ///
-/// The input should be the `<m:oMath>...</m:oMath>` element (with or without
-/// a wrapping root element and namespace declarations).
-///
-/// # Errors
-///
-/// Returns an error if the XML is malformed.
-pub fn convert(omml: &str) -> Result<String, Refused> {
-    let mut converter = OmmlConverter::new();
-    converter.convert_str(omml)
+/// The input is one `<m:oMath>` element, bare or inside a wrapper (`m:oMathPara`, a
+/// root with namespace declarations), or a fragment of OMML elements.
+pub(crate) fn convert(omml: &str) -> Result<String, Refused> {
+    check(omml)?;
+    let mut reader = Reader::from_str(omml);
+    loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(e) if local_name(&e) == "oMath" => return math_content(&mut reader),
+            Event::Empty(e) if local_name(&e) == "oMath" => return Ok(String::new()),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    // No <m:oMath>: read the whole input as a fragment.
+    math_content(&mut Reader::from_str(omml))
+}
+
+/// Refuses, in one pass without recursion, what the converter must not see: elements
+/// nested deeper than [`MAX_DEPTH`] (the descent would overflow the stack), an element
+/// left open, an unknown entity, a malformed attribute and more than one `m:oMath`.
+fn check(omml: &str) -> Result<(), Refused> {
+    let mut reader = Reader::from_str(omml);
+    let mut depth = 0_usize;
+    let mut equations = 0_usize;
+    loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(e) => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return Err(Refused::new(format!(
+                        "OMML nested deeper than {MAX_DEPTH} elements"
+                    )));
+                }
+                equations += usize::from(local_name(&e) == "oMath");
+                check_attributes(&e)?;
+            }
+            Event::Empty(e) => {
+                equations += usize::from(local_name(&e) == "oMath");
+                check_attributes(&e)?;
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::GeneralRef(e) => {
+                resolve_ref(&e)?;
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if depth > 0 {
+        return Err(Refused::new("OMML element left open"));
+    }
+    if equations > 1 {
+        return Err(Refused::new("more than one m:oMath"));
+    }
+    Ok(())
+}
+
+/// Refuses an element whose attributes cannot be read.
+fn check_attributes(e: &BytesStart) -> Result<(), Refused> {
+    for attr in e.attributes() {
+        attr.map_err(|err| Refused::new(format!("OMML attribute error: {err}")))?
+            .unescape_value()
+            .map_err(xml_error)?;
+    }
+    Ok(())
+}
+
+/// A malformed XML input.
+fn xml_error(e: impl std::fmt::Display) -> Refused {
+    Refused::new(format!("OMML XML parse error: {e}"))
 }
 
 // ---------------------------------------------------------------------------
-// Internal converter
+// Recursive child processing
 // ---------------------------------------------------------------------------
 
-/// Stateful converter holding lazily-built symbol tables.
-struct OmmlConverter {
-    text_symbols: HashMap<String, String>,
-    big_operators: HashMap<&'static str, &'static str>,
-    accents: HashMap<&'static str, &'static str>,
-    func_names: HashMap<&'static str, &'static str>,
-    fraction_styles: HashMap<&'static str, &'static str>,
-    limit_functions: HashMap<&'static str, &'static str>,
-    bar_positions: HashMap<&'static str, &'static str>,
+/// Converts the content of the current element, up to its end tag: math elements,
+/// and any text outside runs.
+fn math_content(reader: &mut Xml) -> Result<String, Refused> {
+    let mut out = String::new();
+    loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(e) => out.push_str(&element(reader, &local_name(&e))?),
+            Event::Empty(e) => {
+                if local_name(&e) == "brk" {
+                    out.push_str(BRK);
+                }
+            }
+            // Text outside `m:t` is kept, except the whitespace that indents the XML.
+            Event::Text(t) => {
+                let text = t.decode().map_err(xml_error)?;
+                if !text.trim().is_empty() {
+                    out.push_str(&text_to_latex(&text)?);
+                }
+            }
+            Event::GeneralRef(e) => out.push_str(&text_to_latex(&resolve_ref(&e)?)?),
+            Event::CData(c) => out.push_str(&text_to_latex(&c.decode().map_err(xml_error)?)?),
+            Event::End(_) | Event::Eof => return Ok(out),
+            _ => {}
+        }
+    }
 }
+
+/// Converts the element just opened, `name` being its local name, up to its end tag.
+fn element(reader: &mut Xml, name: &str) -> Result<String, Refused> {
+    match name {
+        // Containers, and the revision marks Word puts around inserted runs.
+        "oMath" | "e" | "num" | "den" | "deg" | "sSub" | "sSup" | "sSubSup" | "mr" | "ins" => {
+            math_content(reader)
+        }
+        "sub" => Ok(fill(SUB_TEMPLATE, &[("{0}", &math_content(reader)?)])),
+        "sup" => Ok(fill(SUP_TEMPLATE, &[("{0}", &math_content(reader)?)])),
+        "r" => run(reader),
+        "f" => fraction(reader),
+        "rad" => radical(reader),
+        "d" => delimited(reader),
+        "acc" => accent(reader),
+        "bar" => bar(reader),
+        "nary" => nary(reader),
+        "func" => func(reader),
+        "groupChr" => group_chr(reader),
+        "limLow" => lim_low(reader),
+        "limUpp" => lim_upp(reader),
+        "lim" => lim(reader),
+        "m" => matrix(reader),
+        "eqArr" => eq_arr(reader),
+        "sPre" => pre_scripts(reader),
+        "box" => boxed_expression(reader),
+        // A phantom: invisible content that takes space (litchi's `MathNode::Phantom`).
+        "phant" => Ok(format!("\\phantom{{{}}}", math_content(reader)?)),
+        // A box drawn around the content (litchi's `MathNode::BorderBox`).
+        "borderBox" => Ok(format!("\\boxed{{{}}}", math_content(reader)?)),
+        // Deleted revisions are not part of the equation.
+        "del" | "moveFrom" => skip(reader),
+        name if name.ends_with("Pr") => skip(reader),
+        name => {
+            if math_content(reader)?.is_empty() {
+                Ok(String::new())
+            } else {
+                Err(Refused::new(format!("unsupported OMML element {name}")))
+            }
+        }
+    }
+}
+
+/// Skips the rest of the element just opened.
+fn skip(reader: &mut Xml) -> Result<String, Refused> {
+    let mut depth = 1_usize;
+    while depth > 0 {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth -= 1,
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(String::new())
+}
+
+/// A child element of a math structure (`m:f`, `m:nary`…).
+struct Child<'a> {
+    /// The local name, without prefix.
+    name: String,
+    /// The start tag, for its attributes.
+    start: BytesStart<'a>,
+    /// Whether it is an empty element (`<m:e/>`), with nothing more to read.
+    empty: bool,
+}
+
+impl Child<'_> {
+    /// Converts the child's content.
+    fn content(&self, reader: &mut Xml) -> Result<String, Refused> {
+        if self.empty {
+            Ok(String::new())
+        } else {
+            math_content(reader)
+        }
+    }
+
+    /// Reads the child as a property element (`m:fPr`…) into `pr`.
+    fn props(&self, reader: &mut Xml, pr: &mut PrProps) -> Result<(), Refused> {
+        apply_pr_attrs(&self.start, pr);
+        if !self.empty {
+            fill_pr(reader, pr)?;
+        }
+        Ok(())
+    }
+
+    /// Reads a child the structure does not expect: skipped when it is empty or a property
+    /// element, refused when it holds content.
+    fn other(&self, reader: &mut Xml) -> Result<(), Refused> {
+        if self.empty {
+            return Ok(());
+        }
+        element(reader, &self.name).map(drop)
+    }
+}
+
+/// Calls `f` on each child element of the element just opened, up to its end tag. `f`
+/// reads the child through [`Child::content`], [`Child::props`] or [`Child::other`].
+/// Text between the children of a structure is not part of the equation.
+fn each_child<'a>(
+    reader: &mut Xml<'a>,
+    mut f: impl FnMut(&mut Xml<'a>, Child<'a>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    loop {
+        let (start, empty) = match reader.read_event().map_err(xml_error)? {
+            Event::Start(start) => (start, false),
+            Event::Empty(start) => (start, true),
+            Event::End(_) | Event::Eof => return Ok(()),
+            _ => continue,
+        };
+        let name = local_name(&start);
+        f(reader, Child { name, start, empty })?;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// OMML element handlers
+// ---------------------------------------------------------------------------
+
+/// `<m:r>` -- text run. Maps each character through the symbol table and
+/// escapes LaTeX special characters.
+///
+/// Consumes through the closing `</m:r>` tag (depth-tracked). Honors the
+/// run style from `<m:rPr>`: `<m:sty>` (`p`/`b`/`i`/`bi`) and `<m:scr>`
+/// (double-struck, script, ...) wrap the run text in the corresponding
+/// LaTeX style command (`\mathrm{}`, `\mathbf{}`, ...).
+fn run(reader: &mut Xml) -> Result<String, Refused> {
+    let mut text = String::new();
+    let mut in_text = false;
+    let mut depth = 1_u32;
+    let mut sty_cmd: Option<&'static str> = None;
+    let mut scr_cmd: Option<&'static str> = None;
+    loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(e) => {
+                depth += 1;
+                let tag = local_name(&e);
+                if tag == "t" {
+                    in_text = true;
+                } else if tag == "sty" || tag == "scr" {
+                    capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
+                }
+            }
+            Event::Empty(e) => {
+                let tag = local_name(&e);
+                if tag == "sty" || tag == "scr" {
+                    capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
+                }
+            }
+            Event::Text(t) if in_text => text.push_str(&t.decode().map_err(xml_error)?),
+            Event::GeneralRef(e) if in_text => text.push_str(&resolve_ref(&e)?),
+            Event::CData(c) if in_text => text.push_str(&c.decode().map_err(xml_error)?),
+            Event::End(_) => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+                in_text = false;
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let content = text_to_latex(&text)?;
+    if content.is_empty() {
+        return Ok(content);
+    }
+    // `<m:scr>` says more than `<m:sty>` and wins over it.
+    Ok(match scr_cmd.or(sty_cmd) {
+        Some(cmd) => format!("{cmd}{{{content}}}"),
+        None => content,
+    })
+}
+
+/// `<m:f>` -- fraction. Extracts `<m:num>` and `<m:den>` children and
+/// applies the fraction style from `<m:fPr>`.
+fn fraction(reader: &mut Xml) -> Result<String, Refused> {
+    let mut num = String::new();
+    let mut den = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "num" => num = child.content(reader)?,
+            "den" => den = child.content(reader)?,
+            "fPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let template = pr
+        .typ
+        .as_deref()
+        .and_then(|t| FRACTION_STYLES.get(t))
+        .map_or(FRACTION_DEFAULT, |s| *s);
+    Ok(fill(template, &[("{num}", &num), ("{den}", &den)]))
+}
+
+/// `<m:rad>` -- radical (square root or n-th root).
+fn radical(reader: &mut Xml) -> Result<String, Refused> {
+    let mut text = String::new();
+    let mut deg = String::new();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => text = child.content(reader)?,
+            "deg" => deg = child.content(reader)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    Ok(if deg.is_empty() {
+        fill(RADICAL_DEFAULT_TEMPLATE, &[("{text}", &text)])
+    } else {
+        fill(RADICAL_DEG_TEMPLATE, &[("{deg}", &deg), ("{text}", &text)])
+    })
+}
+
+/// `<m:d>` -- delimiter (parentheses, brackets, etc.). Several `<m:e>` sit side by side,
+/// with the separator character (`m:sepChr`, `|` by default) between them.
+fn delimited(reader: &mut Xml) -> Result<String, Refused> {
+    let mut texts = Vec::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => texts.push(child.content(reader)?),
+            "dPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let left = delimiter_latex(pr.beg_chr.as_deref().unwrap_or(DELIMITER_DEFAULT_LEFT))?;
+    let right = delimiter_latex(pr.end_chr.as_deref().unwrap_or(DELIMITER_DEFAULT_RIGHT))?;
+    let separator = text_to_latex(pr.sep_chr.as_deref().unwrap_or(DELIMITER_DEFAULT_SEPARATOR))?;
+    let text = texts.join(&separator);
+    Ok(fill(
+        DELIMITER_TEMPLATE,
+        &[("{left}", left), ("{text}", &text), ("{right}", right)],
+    ))
+}
+
+/// The LaTeX form of a delimiter character, refused when LaTeX has none.
+fn delimiter_latex(chr: &str) -> Result<&'static str, Refused> {
+    delimiter(chr).ok_or_else(|| Refused::new(format!("unsupported delimiter {chr:?}")))
+}
+
+/// `<m:acc>` -- accent (hat, tilde, bar, etc.).
+fn accent(reader: &mut Xml) -> Result<String, Refused> {
+    let mut inner = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => inner = child.content(reader)?,
+            "accPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let template = pr
+        .chr
+        .as_deref()
+        .and_then(|c| ACCENTS.get(c))
+        .map_or(ACCENT_DEFAULT, |s| *s);
+    Ok(fill(template, &[("{0}", &inner)]))
+}
+
+/// `<m:bar>` -- overbar / underline.
+fn bar(reader: &mut Xml) -> Result<String, Refused> {
+    let mut inner = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => inner = child.content(reader)?,
+            "barPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let template = pr
+        .pos
+        .as_deref()
+        .and_then(|p| BAR_POSITIONS.get(p))
+        .map_or(BAR_POS_DEFAULT, |s| *s);
+    Ok(fill(template, &[("{0}", &inner)]))
+}
+
+/// `<m:nary>` -- n-ary operator (sum, integral, product, etc.).
+///
+/// Structure: `<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr>
+/// <m:sub>lower</m:sub><m:sup>upper</m:sup><m:e>base</m:e></m:nary>`.
+/// LaTeX: `\sum_{lower}^{upper}base`, an empty script left out, with `\limits` or
+/// `\nolimits` when `limLoc` departs from the operator's LaTeX default, and without the
+/// scripts `subHide`/`supHide` hide.
+/// Without `m:chr`, the operator is an integral, the OMML default.
+fn nary(reader: &mut Xml) -> Result<String, Refused> {
+    let mut sub = String::new();
+    let mut sup = String::new();
+    let mut base = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "naryPr" => child.props(reader, &mut pr)?,
+            "sub" => sub = child.content(reader)?,
+            "sup" => sup = child.content(reader)?,
+            "e" => base = child.content(reader)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let op_chr = pr.chr.as_deref().unwrap_or(NARY_DEFAULT_CHR);
+    let bo = match BIG_OPERATORS.get(op_chr) {
+        Some(command) => (*command).to_owned(),
+        None => text_to_latex(op_chr)?,
+    };
+    // subHide/supHide=1 leave out their script, even when it has content.
+    if pr.sub_hide.as_deref() == Some("1") {
+        sub.clear();
+    }
+    if pr.sup_hide.as_deref() == Some("1") {
+        sup.clear();
+    }
+    // \sum\limits_{sub}^{sup}base, without the scripts when both are empty.
+    let mut result = bo.clone();
+    if !sub.is_empty() || !sup.is_empty() {
+        // limLoc is written only when it departs from the operator's LaTeX default:
+        // \limits for sums, \nolimits for integrals; bo must be a known command.
+        let wants_limits = pr.lim_loc.as_deref() == Some("undOvr");
+        if bo.starts_with('\\') && wants_limits == is_integral_operator(op_chr) {
+            if wants_limits {
+                result.push_str("\\limits");
+            } else {
+                result.push_str("\\nolimits");
+            }
+        }
+        // An empty script is left out: `^{}` would read back as an empty box.
+        if !sub.is_empty() {
+            result.push_str(&format!("_{{{sub}}}"));
+        }
+        if !sup.is_empty() {
+            result.push_str(&format!("^{{{sup}}}"));
+        }
+    } else if bo.starts_with('\\') && !base.is_empty() {
+        // A command right before the base would read as another command (\sumx).
+        result.push(' ');
+    }
+    result.push_str(&base);
+    Ok(result)
+}
+
+/// `<m:func>` -- function application (sin, cos, etc.).
+fn func(reader: &mut Xml) -> Result<String, Refused> {
+    let mut func_name = String::new();
+    let mut arg = String::new();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "fName" if !child.empty => func_name = func_name_of(reader)?,
+            "e" => arg = child.content(reader)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    if func_name.contains(FUNC_PLACE) {
+        Ok(fill(&func_name, &[(FUNC_PLACE, &arg)]))
+    } else {
+        Ok(format!("{func_name}{arg}"))
+    }
+}
+
+/// Process the `<m:fName>` child of `<m:func>`.
+fn func_name_of(reader: &mut Xml) -> Result<String, Refused> {
+    let mut parts = Vec::new();
+    each_child(reader, |reader, child| {
+        if child.empty {
+            return Ok(());
+        }
+        if child.name == "r" {
+            let text = run(reader)?;
+            match FUNC_NAMES.get(text.as_str()) {
+                Some(template) => parts.push((*template).to_owned()),
+                None => parts.push(text),
+            }
+        } else {
+            parts.push(element(reader, &child.name)?);
+        }
+        Ok(())
+    })?;
+    let joined = parts.join("");
+    if joined.contains(FUNC_PLACE) {
+        Ok(joined)
+    } else {
+        Ok(format!("{joined}{FUNC_PLACE}"))
+    }
+}
+
+/// `<m:groupChr>` -- group character (underbrace, overbrace, etc.).
+fn group_chr(reader: &mut Xml) -> Result<String, Refused> {
+    let mut inner = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => inner = child.content(reader)?,
+            "groupChrPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let template = pr
+        .chr
+        .as_deref()
+        .and_then(|c| ACCENTS.get(c))
+        .map_or(GROUP_CHR_DEFAULT, |s| *s);
+    Ok(fill(template, &[("{0}", &inner)]))
+}
+
+/// The base and the limit of `<m:limLow>` or `<m:limUpp>`.
+fn base_and_limit(reader: &mut Xml) -> Result<(String, String), Refused> {
+    let mut base = String::new();
+    let mut limit = String::new();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => base = child.content(reader)?,
+            "lim" if !child.empty => limit = lim(reader)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    Ok((base, limit))
+}
+
+/// `<m:limLow>` -- lower-limit object.
+fn lim_low(reader: &mut Xml) -> Result<String, Refused> {
+    let (base, limit) = base_and_limit(reader)?;
+    Ok(match LIMIT_FUNCTIONS.get(base.as_str()) {
+        Some(template) => fill(template, &[("{lim}", &limit)]),
+        None => format!("{base}_{{{limit}}}"),
+    })
+}
+
+/// `<m:limUpp>` -- upper-limit object.
+fn lim_upp(reader: &mut Xml) -> Result<String, Refused> {
+    let (base, limit) = base_and_limit(reader)?;
+    Ok(fill(
+        LIM_UPPER_TEMPLATE,
+        &[("{lim}", &limit), ("{text}", &base)],
+    ))
+}
+
+/// `<m:lim>` -- limit text (used inside limLow / limUpp).
+/// Replaces `\rightarrow` with `\to`.
+fn lim(reader: &mut Xml) -> Result<String, Refused> {
+    let inner = math_content(reader)?;
+    Ok(inner.replace(LIM_ARROW_FROM, LIM_ARROW_TO))
+}
+
+/// A matrix cell: its content and its horizontal alignment (`l`, `r`, `c`; `None` when
+/// not given, which centres it).
+type MatrixCell = (String, Option<char>);
+
+/// `<m:m>` -- matrix.
+///
+/// Reads `mPr` (layout properties without a LaTeX form, ignored), the rows `mr` and the
+/// column sequences `mcs` (cells laid out in one row, content kept). The cells'
+/// alignment `mcPr/mcJc` becomes the column format of `\begin{array}{lcr}`; when every
+/// column is centred, the result stays `\begin{matrix}`.
+fn matrix(reader: &mut Xml) -> Result<String, Refused> {
+    let mut rows: Vec<Vec<MatrixCell>> = Vec::new();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "mr" | "mcs" if !child.empty => rows.push(matrix_row(reader)?),
+            "mPr" => child.props(reader, &mut PrProps::default())?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    // A column is aligned left or right when all its cells with a mcJc agree; centred else.
+    let ncols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut col_jc = vec!['c'; ncols];
+    for (c, col) in col_jc.iter_mut().enumerate() {
+        let mut jc: Option<char> = None;
+        let mut uniform = true;
+        for row in &rows {
+            if let Some((_, Some(cell_jc))) = row.get(c) {
+                match jc {
+                    None => jc = Some(*cell_jc),
+                    Some(prev) if prev != *cell_jc => {
+                        uniform = false;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if uniform && let Some(j) = jc {
+            *col = j;
+        }
+    }
+    let text = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|(cell, _)| cell.as_str())
+                .collect::<Vec<_>>()
+                .join(ALN)
+        })
+        .collect::<Vec<_>>()
+        .join(BRK);
+    if col_jc.iter().all(|&j| j == 'c') {
+        Ok(fill(MATRIX_TEMPLATE, &[("{text}", &text)]))
+    } else {
+        let spec: String = col_jc.iter().collect();
+        Ok(fill(
+            ARRAY_SPEC_TEMPLATE,
+            &[("{spec}", &spec), ("{text}", &text)],
+        ))
+    }
+}
+
+/// `<m:mr>` -- a row of a matrix, or `<m:mcs>` -- a column sequence, whose `mc` cells
+/// are laid out in document order as one row (content kept, layout approximated).
+fn matrix_row(reader: &mut Xml) -> Result<Vec<MatrixCell>, Refused> {
+    let mut cells = Vec::new();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => cells.push((child.content(reader)?, None)),
+            "mc" if !child.empty => cells.push(matrix_cell(reader)?),
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    Ok(cells)
+}
+
+/// `<m:mc>` -- matrix cell with properties (`mcPr/mcJc` and `e`).
+fn matrix_cell(reader: &mut Xml) -> Result<MatrixCell, Refused> {
+    let mut content = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => content = child.content(reader)?,
+            "mcPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    Ok((content, pr.mc_jc.as_deref().and_then(jc_char)))
+}
+
+/// `<m:eqArr>` -- equation array.
+///
+/// The `baseJc` of `eqArrPr` becomes the column format of an array.
+fn eq_arr(reader: &mut Xml) -> Result<String, Refused> {
+    let mut rows = Vec::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => rows.push(child.content(reader)?),
+            "eqArrPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let text = rows.join(BRK);
+    let spec = pr.base_jc.as_deref().and_then(jc_char).unwrap_or('c');
+    Ok(fill(
+        ARRAY_SPEC_TEMPLATE,
+        &[("{spec}", &spec.to_string()), ("{text}", &text)],
+    ))
+}
+
+/// `<m:sPre>` -- pre-sub-superscript.
+///
+/// Structure: `<m:sPre><m:sub>bot</m:sub><m:sup>top</m:sup><m:e>base</m:e></m:sPre>`
+///
+/// LaTeX output: `{}^{top}_{bot}base`
+fn pre_scripts(reader: &mut Xml) -> Result<String, Refused> {
+    let mut base = String::new();
+    let mut upper_script = String::new();
+    let mut lower_script = String::new();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => base = child.content(reader)?,
+            "sup" => upper_script = child.content(reader)?,
+            "sub" => lower_script = child.content(reader)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    let mut result = String::new();
+    if !upper_script.is_empty() || !lower_script.is_empty() {
+        result.push_str("{}");
+        if !upper_script.is_empty() {
+            result.push_str(&format!("^{{{upper_script}}}"));
+        }
+        if !lower_script.is_empty() {
+            result.push_str(&format!("_{{{lower_script}}}"));
+        }
+    }
+    result.push_str(&base);
+    Ok(result)
+}
+
+/// `<m:box>` -- boxed expression.
+///
+/// Reads `boxPr`: `opEmu` (operator emulator, the content behaves as a big operator)
+/// gives `\mathop{...}`; `noBreak` and `diff` change nothing in LaTeX.
+fn boxed_expression(reader: &mut Xml) -> Result<String, Refused> {
+    let mut inner = String::new();
+    let mut pr = PrProps::default();
+    each_child(reader, |reader, child| {
+        match child.name.as_str() {
+            "e" => inner = child.content(reader)?,
+            "boxPr" => child.props(reader, &mut pr)?,
+            _ => child.other(reader)?,
+        }
+        Ok(())
+    })?;
+    if pr.op_emu.as_deref() == Some("1") {
+        Ok(format!("\\mathop{{{inner}}}"))
+    } else {
+        Ok(inner)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Property parsing
+// ---------------------------------------------------------------------------
 
 /// Parsed properties from an `<m:xxxPr>` element.
 ///
-/// 属性既可能出现在 Pr 元素的**自身属性**上（`<m:dPr m:begChr="["/>`，
-/// 真实 Word 的常见形式），也可能出现在**子元素带 `m:val`** 上
-/// （`<m:dPr><m:begChr m:val="["/></m:dPr>`，本项目自产 OMML 的形式）；
-/// [`OmmlConverter::fill_pr`] 两种形式都读取。
+/// A property can sit on the Pr element itself (`<m:dPr m:begChr="["/>`, common in
+/// Word) or on a child with `m:val` (`<m:dPr><m:begChr m:val="["/></m:dPr>`, the
+/// form Formwork writes); both are read.
+#[derive(Default)]
 struct PrProps {
     /// Raw `chr` attribute value.
     chr: Option<String>,
@@ -73,1284 +786,37 @@ struct PrProps {
     end_chr: Option<String>,
     /// Raw `type` attribute value.
     typ: Option<String>,
-    /// Raw `sepChr` attribute value（分隔符内堆叠元素之间的分隔符）。
+    /// Raw `sepChr` attribute value (separator between the elements of a delimiter).
     sep_chr: Option<String>,
-    /// Raw `limLoc` attribute value（n-ary 上下限位置：`undOvr`/`subSup`）。
+    /// Raw `limLoc` attribute value (n-ary limits: `undOvr` or `subSup`).
     lim_loc: Option<String>,
-    /// Raw `subHide` attribute value（n-ary 下标隐藏）。
+    /// Raw `subHide` attribute value (n-ary lower limit hidden).
     sub_hide: Option<String>,
-    /// Raw `supHide` attribute value（n-ary 上标隐藏）。
+    /// Raw `supHide` attribute value (n-ary upper limit hidden).
     sup_hide: Option<String>,
-    /// Raw `grow` attribute value（n-ary 是否拉伸）。
-    grow: Option<String>,
-    /// Raw `opEmu` attribute value（box 运算符模拟器）。
+    /// Raw `opEmu` attribute value (box as an operator).
     op_emu: Option<String>,
-    /// Raw `noBreak` attribute value（box 禁止换行）。
-    no_break: Option<String>,
-    /// Raw `diff` attribute value（box 微分算子）。
-    diff: Option<String>,
-    /// Raw `baseJc` attribute value（矩阵/等式数组基准对齐）。
+    /// Raw `baseJc` attribute value (alignment of a matrix or equation array).
     base_jc: Option<String>,
-    /// Raw `mcJc` attribute value（矩阵单元格水平对齐：`left`/`center`/`right`）。
+    /// Raw `mcJc` attribute value (horizontal alignment of a matrix column).
     mc_jc: Option<String>,
-    /// Raw `count` attribute value（矩阵列数）。
-    count: Option<String>,
-    /// Raw `rSp` / `cGp` attribute value（矩阵行列间距）。
-    r_sp: Option<String>,
-    c_gp: Option<String>,
 }
 
-impl PrProps {
-    fn empty() -> Self {
-        Self {
-            chr: None,
-            pos: None,
-            beg_chr: None,
-            end_chr: None,
-            typ: None,
-            sep_chr: None,
-            lim_loc: None,
-            sub_hide: None,
-            sup_hide: None,
-            grow: None,
-            op_emu: None,
-            no_break: None,
-            diff: None,
-            base_jc: None,
-            mc_jc: None,
-            count: None,
-            r_sp: None,
-            c_gp: None,
+/// Reads the children of a Pr element (`<m:begChr m:val="["/>`) into `pr`, up to its
+/// end tag.
+fn fill_pr(reader: &mut Xml, pr: &mut PrProps) -> Result<(), Refused> {
+    each_child(reader, |reader, child| {
+        if let Some(val) = attr_val(&child.start, "val") {
+            apply_pr_field(pr, &child.name, val);
         }
-    }
-}
-
-/// 一个矩阵单元格：内容 + 水平对齐字符（`l`/`r`/`c`；`None` 表示未指定/居中）。
-type MatrixCell = (String, Option<char>);
-
-impl OmmlConverter {
-    fn new() -> Self {
-        Self {
-            text_symbols: latex_dict::build_text_symbols(),
-            big_operators: latex_dict::build_big_operators(),
-            accents: latex_dict::build_accents(),
-            func_names: latex_dict::build_func_names(),
-            fraction_styles: latex_dict::build_fraction_styles(),
-            limit_functions: latex_dict::build_limit_functions(),
-            bar_positions: latex_dict::build_bar_positions(),
-        }
-    }
-
-    /// Convert an OMML XML string to LaTeX.
-    fn convert_str(&mut self, omml: &str) -> Result<String, Refused> {
-        let mut reader = Reader::from_str(omml);
-        // We need to find the <m:oMath> element. The input may be a bare
-        // <m:oMath> or wrapped in a root element with namespace declarations.
-        loop {
-            let mut buf = Vec::new();
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) if is_omath(&e) => {
-                    return self.process_children_to_string(&mut reader);
-                }
-                Ok(Event::Empty(e)) if is_omath(&e) => {
-                    return Ok(String::new());
-                }
-                Ok(Event::Eof) => {
-                    // No <m:oMath> found; try parsing the whole input as-is.
-                    let mut reader2 = Reader::from_str(omml);
-                    return self.process_children_to_string(&mut reader2);
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Recursive child processing
-    // -----------------------------------------------------------------------
-
-    /// Process all children of the current element, concatenating their LaTeX
-    /// output. Consumes events until the matching `End` tag is found.
-    fn process_children_to_string<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> Result<String, Refused> {
-        let mut parts = Vec::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let stag = local_name(&e);
-                    if let Some(latex) = self.dispatch_element(&stag, reader)? {
-                        parts.push(latex);
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let stag = local_name(&e);
-                    if let Some(latex) = dispatch_empty(&stag, &e) {
-                        parts.push(latex);
-                    }
-                }
-                Ok(Event::Text(t)) => {
-                    let text = decode_text(&t)?;
-                    if !text.is_empty() {
-                        parts.push(text);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        Ok(parts.join(""))
-    }
-
-    /// Dispatch a start-tag to the appropriate handler, consuming through its
-    /// end-tag. Returns `None` for unrecognized tags (silently skipped).
-    fn dispatch_element<R: BufRead>(
-        &mut self,
-        stag: &str,
-        reader: &mut Reader<R>,
-    ) -> Result<Option<String>, Refused> {
-        match stag {
-            "oMath" | "e" | "num" | "den" | "deg" | "sSub" | "sSup" | "sSubSup" => {
-                let latex = self.process_children_to_string(reader)?;
-                Ok(Some(latex))
-            }
-            "box" => {
-                let latex = self.process_box(reader)?;
-                Ok(Some(latex))
-            }
-            "spre" => {
-                let latex = self.process_spre(reader)?;
-                Ok(Some(latex))
-            }
-            "phant" => {
-                let latex = self.process_phantom(reader)?;
-                Ok(Some(latex))
-            }
-            "borderBox" => {
-                let latex = self.process_border_box(reader)?;
-                Ok(Some(latex))
-            }
-            "r" => {
-                let latex = self.process_run(reader)?;
-                Ok(Some(latex))
-            }
-            "f" => {
-                let latex = self.process_fraction(reader)?;
-                Ok(Some(latex))
-            }
-            "rad" => {
-                let latex = self.process_radical(reader)?;
-                Ok(Some(latex))
-            }
-            "d" => {
-                let latex = self.process_delimiter(reader)?;
-                Ok(Some(latex))
-            }
-            "acc" => {
-                let latex = self.process_accent(reader)?;
-                Ok(Some(latex))
-            }
-            "bar" => {
-                let latex = self.process_bar(reader)?;
-                Ok(Some(latex))
-            }
-            "nary" => {
-                let latex = self.process_nary(reader)?;
-                Ok(Some(latex))
-            }
-            "func" => {
-                let latex = self.process_func(reader)?;
-                Ok(Some(latex))
-            }
-            "groupChr" => {
-                let latex = self.process_group_chr(reader)?;
-                Ok(Some(latex))
-            }
-            "limLow" => {
-                let latex = self.process_lim_low(reader)?;
-                Ok(Some(latex))
-            }
-            "limUpp" => {
-                let latex = self.process_lim_upp(reader)?;
-                Ok(Some(latex))
-            }
-            "lim" => {
-                let latex = self.process_lim(reader)?;
-                Ok(Some(latex))
-            }
-            "m" => {
-                let latex = self.process_matrix(reader)?;
-                Ok(Some(latex))
-            }
-            "mr" => {
-                // 顶层游离的 <m:mr>：按内容渲染（行结构由 process_matrix 内部处理）
-                let latex = self.process_children_to_string(reader)?;
-                Ok(Some(latex))
-            }
-            "eqArr" => {
-                let latex = self.process_eq_arr(reader)?;
-                Ok(Some(latex))
-            }
-            "sub" => {
-                let inner = self.process_children_to_string(reader)?;
-                Ok(Some(SUB_TEMPLATE.replace("{0}", &inner)))
-            }
-            "sup" => {
-                let inner = self.process_children_to_string(reader)?;
-                Ok(Some(SUP_TEMPLATE.replace("{0}", &inner)))
-            }
-            tag if tag.ends_with("Pr") => {
-                let _ = self.process_children_to_string(reader)?;
-                Ok(None)
-            }
-            _ => {
-                let _ = self.process_children_to_string(reader)?;
-                Ok(None)
-            }
-        }
-    }
-
-    /// `<m:phant>` -- phantom：内容不可见但占据空间（常用于对齐排版）。
-    ///
-    /// 参考 litchi 的 `MathNode::Phantom` 处理，输出 `\phantom{...}`。
-    fn process_phantom<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let inner = self.process_children_to_string(reader)?;
-        Ok(format!("\\phantom{{{inner}}}"))
-    }
-
-    /// `<m:borderBox>` -- 边框盒子：内容外加方框。
-    ///
-    /// 参考 litchi 的 `MathNode::BorderBox` 处理，输出 `\boxed{...}`。
-    fn process_border_box<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> Result<String, Refused> {
-        let inner = self.process_children_to_string(reader)?;
-        Ok(format!("\\boxed{{{inner}}}"))
-    }
-
-    /// `<m:box>` -- 盒装表达式。
-    ///
-    /// 解析 `boxPr`：`opEmu`（运算符模拟器，内容按大算子行为）→ `\mathop{...}`；
-    /// `noBreak`（禁止换行）/`diff`（微分算子）对 LaTeX 文本输出无影响，保持内容。
-    fn process_box<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut inner = String::new();
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => inner = self.process_children_to_string(reader)?,
-                        "boxPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "boxPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        if pr.op_emu.as_deref() == Some("1") {
-            Ok(format!("\\mathop{{{inner}}}"))
-        } else {
-            Ok(inner)
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // OMML element handlers
-    // -----------------------------------------------------------------------
-
-    /// `<m:r>` -- text run. Maps each character through the symbol table and
-    /// escapes LaTeX special characters.
-    ///
-    /// Consumes through the closing `</m:r>` tag (depth-tracked). Honors the
-    /// run style from `<m:rPr>`: `<m:sty>` (`p`/`b`/`i`/`bi`) and `<m:scr>`
-    /// (double-struck, script, ...) wrap the run text in the corresponding
-    /// LaTeX style command (`\mathrm{}`, `\mathbf{}`, ...).
-    fn process_run<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut text_parts = Vec::new();
-        let mut buf = Vec::new();
-        let mut in_text = false;
-        let mut depth = 1_u32;
-        let mut sty_cmd: Option<&'static str> = None;
-        let mut scr_cmd: Option<&'static str> = None;
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    depth += 1;
-                    let tag = local_name(&e);
-                    if tag == "t" {
-                        in_text = true;
-                    } else if tag == "sty" || tag == "scr" {
-                        capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "sty" || tag == "scr" {
-                        capture_run_style(&e, &tag, &mut sty_cmd, &mut scr_cmd);
-                    }
-                }
-                Ok(Event::Text(t)) if in_text => {
-                    let raw = decode_text(&t)?;
-                    let mut mapped = String::with_capacity(raw.len());
-                    for c in raw.chars() {
-                        let mut char_buf = [0u8; 4];
-                        let s = c.encode_utf8(&mut char_buf);
-                        match self.text_symbols.get(s) {
-                            Some(replacement) => mapped.push_str(replacement),
-                            None => mapped.push_str(&escape_char(c)),
-                        }
-                    }
-                    text_parts.push(mapped);
-                }
-                Ok(Event::End(_)) => {
-                    depth -= 1;
-                    if depth == 0 {
-                        break;
-                    }
-                    in_text = false;
-                }
-                Ok(Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let content = text_parts.join("");
-        if content.is_empty() {
-            return Ok(content);
-        }
-        // `<m:scr>` 语义更丰富，优先级高于 `<m:sty>`。
-        let cmd = scr_cmd.or(sty_cmd);
-        Ok(match cmd {
-            Some(cmd) => format!("{cmd}{{{content}}}"),
-            None => content,
-        })
-    }
-
-    /// `<m:f>` -- fraction. Extracts `<m:num>` and `<m:den>` children and
-    /// applies the fraction style from `<m:fPr>`.
-    fn process_fraction<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut num = String::new();
-        let mut den = String::new();
-        let mut pr = PrProps::empty();
-        let pr_text = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "num" => num = self.process_children_to_string(reader)?,
-                        "den" => den = self.process_children_to_string(reader)?,
-                        "fPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "fPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let template = pr
-            .typ
-            .as_deref()
-            .and_then(|t| self.fraction_styles.get(t))
-            .map_or(FRACTION_DEFAULT, |s| *s);
-        let result = template.replace("{num}", &num).replace("{den}", &den);
-        Ok(format!("{pr_text}{result}"))
-    }
-
-    /// `<m:rad>` -- radical (square root or n-th root).
-    fn process_radical<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut text = String::new();
-        let mut deg = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => text = self.process_children_to_string(reader)?,
-                        "deg" => deg = self.process_children_to_string(reader)?,
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        if deg.is_empty() {
-            Ok(RADICAL_DEFAULT_TEMPLATE.replace("{text}", &text))
-        } else {
-            Ok(RADICAL_DEG_TEMPLATE
-                .replace("{deg}", &deg)
-                .replace("{text}", &text))
-        }
-    }
-
-    /// `<m:d>` -- delimiter (parentheses, brackets, etc.).
-    fn process_delimiter<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut texts = Vec::new();
-        let mut pr = PrProps::empty();
-        let pr_text = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => texts.push(self.process_children_to_string(reader)?),
-                        "dPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "dPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let left = match pr.beg_chr.as_deref() {
-            Some(v) => match self.text_symbols.get(v) {
-                Some(s) => s.clone(),
-                None => escape_latex(v),
-            },
-            None => DELIMITER_DEFAULT_LEFT.to_owned(),
-        };
-        let right = match pr.end_chr.as_deref() {
-            Some(v) => match self.text_symbols.get(v) {
-                Some(s) => s.clone(),
-                None => escape_latex(v),
-            },
-            None => DELIMITER_DEFAULT_RIGHT.to_owned(),
-        };
-        let left = if left.is_empty() {
-            DELIMITER_NULL.to_owned()
-        } else {
-            left
-        };
-        let right = if right.is_empty() {
-            DELIMITER_NULL.to_owned()
-        } else {
-            right
-        };
-        // 多个 `<m:e>` 表示上下堆叠（如 \left(\begin{matrix}..\end{matrix}\right)）；
-        // `sepChr`（分隔符内堆叠元素的分隔字符）在 LaTeX 中由矩阵行换行承担，不单独输出。
-        let text = texts.join(BRK);
-        let result = if texts.len() > 1 {
-            DELIMITER_STACK_TEMPLATE
-                .replace("{left}", &left)
-                .replace("{text}", &text)
-                .replace("{right}", &right)
-        } else {
-            DELIMITER_TEMPLATE
-                .replace("{left}", &left)
-                .replace("{text}", &text)
-                .replace("{right}", &right)
-        };
-        Ok(format!("{pr_text}{result}"))
-    }
-
-    /// `<m:acc>` -- accent (hat, tilde, bar, etc.).
-    fn process_accent<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut inner = String::new();
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => inner = self.process_children_to_string(reader)?,
-                        "accPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "accPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let template = pr
-            .chr
-            .as_deref()
-            .and_then(|c| self.accents.get(c))
-            .map_or(ACCENT_DEFAULT, |s| *s);
-        Ok(template.replace("{0}", &inner))
-    }
-
-    /// `<m:bar>` -- overbar / underline.
-    fn process_bar<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut inner = String::new();
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => inner = self.process_children_to_string(reader)?,
-                        "barPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "barPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let template = pr
-            .pos
-            .as_deref()
-            .and_then(|p| self.bar_positions.get(p))
-            .map_or(BAR_POS_DEFAULT, |s| *s);
-        Ok(template.replace("{0}", &inner))
-    }
-
-    /// `<m:nary>` -- n-ary operator (sum, integral, product, etc.).
-    ///
-    /// 结构：`<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr>
-    /// <m:sub>lower</m:sub><m:sup>upper</m:sup><m:e>base</m:e></m:nary>`
-    /// LaTeX 输出：`\sum_{lower}^{upper}base`，并按 `limLoc` 在非默认布局时
-    /// 显式输出 `\limits`/`\nolimits`，按 `subHide`/`supHide` 省略上下标。
-    fn process_nary<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut bo = String::new();
-        let mut op_chr = String::new();
-        let mut sub = String::new();
-        let mut sup = String::new();
-        let mut base = String::new();
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "naryPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                            if let Some(chr) = &pr.chr {
-                                op_chr.clone_from(chr);
-                                bo = self
-                                    .big_operators
-                                    .get(chr.as_str())
-                                    .map_or_else(|| chr.clone(), |s| (*s).to_owned());
-                            }
-                        }
-                        "sub" => sub = self.process_children_to_string(reader)?,
-                        "sup" => sup = self.process_children_to_string(reader)?,
-                        "e" => base = self.process_children_to_string(reader)?,
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "naryPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                        if let Some(chr) = &pr.chr {
-                            op_chr.clone_from(chr);
-                            bo = self
-                                .big_operators
-                                .get(chr.as_str())
-                                .map_or_else(|| chr.clone(), |s| (*s).to_owned());
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        // subHide/supHide=1 时省略对应上下标（即使子元素存在内容）
-        if pr.sub_hide.as_deref() == Some("1") {
-            sub.clear();
-        }
-        if pr.sup_hide.as_deref() == Some("1") {
-            sup.clear();
-        }
-        // 组装：\sum\limits_{sub}^{sup}base（无上下标时省略）
-        let mut result = bo.clone();
-        if !sub.is_empty() || !sup.is_empty() {
-            // limLoc 仅在偏离该算子 LaTeX 默认布局时显式写出：
-            // 求和类默认 \limits，积分类默认 \nolimits；bo 须为已知命令。
-            let wants_limits = pr.lim_loc.as_deref() == Some("undOvr");
-            if bo.starts_with('\\') && wants_limits == is_integral_operator(&op_chr) {
-                if wants_limits {
-                    result.push_str("\\limits");
-                } else {
-                    result.push_str("\\nolimits");
-                }
-            }
-            result.push_str("_{");
-            result.push_str(&sub);
-            result.push_str("}^{");
-            result.push_str(&sup);
-            result.push('}');
-        } else if bo.starts_with('\\') && !base.is_empty() {
-            // 命令后无上下标直接接基式会拼成 \sumx 之类的非法命令，补空格分隔
-            result.push(' ');
-        }
-        result.push_str(&base);
-        Ok(result)
-    }
-
-    /// `<m:func>` -- function application (sin, cos, etc.).
-    fn process_func<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut func_name = String::new();
-        let mut arg = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "fName" => func_name = self.process_func_name(reader)?,
-                        "e" => arg = self.process_children_to_string(reader)?,
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        if func_name.contains(FUNC_PLACE) {
-            Ok(func_name.replace(FUNC_PLACE, &arg))
-        } else {
-            Ok(format!("{func_name}{arg}"))
-        }
-    }
-
-    /// Process the `<m:fName>` child of `<m:func>`.
-    fn process_func_name<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut parts = Vec::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "r" {
-                        let text = self.process_run(reader)?;
-                        if let Some(template) = self.func_names.get(text.as_str()) {
-                            parts.push((*template).to_owned());
-                        } else {
-                            parts.push(text);
-                        }
-                    } else {
-                        let latex = self.process_children_to_string(reader)?;
-                        parts.push(latex);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let joined = parts.join("");
-        if joined.contains(FUNC_PLACE) {
-            Ok(joined)
-        } else {
-            Ok(format!("{joined}{FUNC_PLACE}"))
-        }
-    }
-
-    /// `<m:groupChr>` -- group character (underbrace, overbrace, etc.).
-    fn process_group_chr<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut inner = String::new();
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => inner = self.process_children_to_string(reader)?,
-                        "groupChrPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "groupChrPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let template = pr
-            .chr
-            .as_deref()
-            .and_then(|c| self.accents.get(c))
-            .map_or(GROUP_CHR_DEFAULT, |s| *s);
-        Ok(template.replace("{0}", &inner))
-    }
-
-    /// `<m:limLow>` -- lower-limit object.
-    fn process_lim_low<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut base = String::new();
-        let mut lim = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => base = self.process_children_to_string(reader)?,
-                        "lim" => lim = self.process_lim(reader)?,
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        if let Some(template) = self.limit_functions.get(base.as_str()) {
-            Ok(template.replace("{lim}", &lim))
-        } else {
-            Ok(format!("{base}_{{{lim}}}"))
-        }
-    }
-
-    /// `<m:limUpp>` -- upper-limit object.
-    fn process_lim_upp<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut base = String::new();
-        let mut lim = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => base = self.process_children_to_string(reader)?,
-                        "lim" => lim = self.process_lim(reader)?,
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        Ok(LIM_UPPER_TEMPLATE
-            .replace("{lim}", &lim)
-            .replace("{text}", &base))
-    }
-
-    /// `<m:lim>` -- limit text (used inside limLow / limUpp).
-    /// Replaces `\rightarrow` with `\to`.
-    fn process_lim<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let inner = self.process_children_to_string(reader)?;
-        Ok(inner.replace(LIM_ARROW_FROM, LIM_ARROW_TO))
-    }
-
-    /// `<m:m>` -- matrix.
-    ///
-    /// 解析 `mPr`（布局属性，LaTeX 无对应表达，解析后忽略）、`mr`（行）与
-    /// `mcs`（列序列，单元格平铺、内容保留）。单元格 `mcPr/mcJc` 的水平
-    /// 对齐映射为 `\begin{array}{lcr}` 列格式；全部居中时保持 `\begin{matrix}`。
-    fn process_matrix<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut rows: Vec<Vec<MatrixCell>> = Vec::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "mr" => rows.push(self.process_matrix_row(reader)?),
-                        "mcs" => rows.push(self.process_matrix_mcs(reader)?),
-                        "mPr" => {
-                            let mut pr = PrProps::empty();
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "mPr" {
-                        apply_pr_attrs(&e, &mut PrProps::empty());
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        // 计算每列对齐：列内单元格 mcJc 一致且非居中 → l/r，否则居中 c
-        let ncols = rows.iter().map(Vec::len).max().unwrap_or(0);
-        let mut col_jc = vec!['c'; ncols];
-        for (c, col) in col_jc.iter_mut().enumerate() {
-            let mut jc: Option<char> = None;
-            let mut uniform = true;
-            for row in &rows {
-                if let Some((_, Some(cell_jc))) = row.get(c) {
-                    match jc {
-                        None => jc = Some(*cell_jc),
-                        Some(prev) if prev != *cell_jc => {
-                            uniform = false;
-                            break;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if uniform && let Some(j) = jc {
-                *col = j;
-            }
-        }
-        let text = rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|(cell, _)| cell.as_str())
-                    .collect::<Vec<_>>()
-                    .join(ALN)
-            })
-            .collect::<Vec<_>>()
-            .join(BRK);
-        if col_jc.iter().all(|&j| j == 'c') {
-            Ok(MATRIX_TEMPLATE.replace("{text}", &text))
-        } else {
-            let spec: String = col_jc.iter().collect();
-            Ok(ARRAY_SPEC_TEMPLATE
-                .replace("{spec}", &spec)
-                .replace("{text}", &text))
-        }
-    }
-
-    /// `<m:mr>` -- a single row of a matrix.
-    fn process_matrix_row<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> Result<Vec<MatrixCell>, Refused> {
-        let mut cells = Vec::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => cells.push((self.process_children_to_string(reader)?, None)),
-                        "mc" => cells.push(self.process_matrix_cell(reader)?),
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        Ok(cells)
-    }
-
-    /// `<m:mcs>` -- matrix column sequence：`mc` 单元格按文档顺序平铺为一行。
-    ///
-    /// 内容完整保留；行结构（列优先排列）不做重构——属布局近似，见 A6 说明。
-    fn process_matrix_mcs<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> Result<Vec<MatrixCell>, Refused> {
-        let mut cells = Vec::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "mc" {
-                        cells.push(self.process_matrix_cell(reader)?);
-                    } else {
-                        let _ = self.process_children_to_string(reader)?;
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        Ok(cells)
-    }
-
-    /// `<m:mc>` -- matrix cell with properties（`mcPr/mcJc` + `e`）。
-    fn process_matrix_cell<R: BufRead>(
-        &mut self,
-        reader: &mut Reader<R>,
-    ) -> Result<MatrixCell, Refused> {
-        let mut content = String::new();
-        let mut jc: Option<char> = None;
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => content = self.process_children_to_string(reader)?,
-                        "mcPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                            jc = pr.mc_jc.as_deref().and_then(jc_char);
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "mcPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                        jc = pr.mc_jc.as_deref().and_then(jc_char);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        Ok((content, jc))
-    }
-
-    /// `<m:eqArr>` -- equation array.
-    ///
-    /// 解析 `eqArrPr` 的 `baseJc`（等式数组整体水平对齐）→ array 列格式。
-    fn process_eq_arr<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut rows = Vec::new();
-        let mut pr = PrProps::empty();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => rows.push(self.process_children_to_string(reader)?),
-                        "eqArrPr" => {
-                            self.fill_pr(&e, reader, &mut pr)?;
-                        }
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if tag == "eqArrPr" {
-                        apply_pr_attrs(&e, &mut pr);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        let text = rows.join(BRK);
-        let spec = pr.base_jc.as_deref().and_then(jc_char).unwrap_or('c');
-        Ok(ARRAY_SPEC_TEMPLATE
-            .replace("{spec}", &spec.to_string())
-            .replace("{text}", &text))
-    }
-
-    /// `<m:spre>` -- pre-sub-superscript.
-    ///
-    /// Structure: `<m:spre><m:e>base</m:e><m:sup>top</m:sup><m:sub>bot</m:sub></m:spre>`
-    ///
-    /// LaTeX output: `${}^{top}_{bot}base`
-    fn process_spre<R: BufRead>(&mut self, reader: &mut Reader<R>) -> Result<String, Refused> {
-        let mut base = String::new();
-        let mut upper_script = String::new();
-        let mut lower_script = String::new();
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    match tag.as_str() {
-                        "e" => base = self.process_children_to_string(reader)?,
-                        "sup" => upper_script = self.process_children_to_string(reader)?,
-                        "sub" => lower_script = self.process_children_to_string(reader)?,
-                        _ => {
-                            let _ = self.process_children_to_string(reader)?;
-                        }
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
-        }
-        // Pre-sub-superscript: ${}^{sup}_{sub}base
-        let mut result = String::new();
-        if !upper_script.is_empty() || !lower_script.is_empty() {
-            result.push_str("{}");
-            if !upper_script.is_empty() {
-                result.push('^');
-                result.push('{');
-                result.push_str(&upper_script);
-                result.push('}');
-            }
-            if !lower_script.is_empty() {
-                result.push('_');
-                result.push('{');
-                result.push_str(&lower_script);
-                result.push('}');
-            }
-        }
-        result.push_str(&base);
-        Ok(result)
-    }
-
-    // -----------------------------------------------------------------------
-    // Property parsing
-    // -----------------------------------------------------------------------
-
-    /// Fill a `PrProps` struct from an `xxxPr` element.
-    ///
-    /// 同时读取两种属性形式：
-    /// 1. Pr 元素**自身属性**（`<m:dPr m:begChr="["/>`，真实 Word 的常见形式）；
-    /// 2. **子元素带 `m:val`**（`<m:dPr><m:begChr m:val="["/></m:dPr>`，
-    ///    本项目自产 OMML 的形式）。
-    ///
-    /// 对 Start 形式的 Pr，消费到匹配的 end-tag。
-    fn fill_pr<R: BufRead>(
-        &mut self,
-        e: &BytesStart,
-        reader: &mut Reader<R>,
-        pr: &mut PrProps,
-    ) -> Result<(), Refused> {
-        apply_pr_attrs(e, pr);
-        let mut buf = Vec::new();
-        loop {
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) => {
-                    let tag = local_name(&e);
-                    if PR_FIELDS.contains(&tag.as_str())
-                        && let Some(val) = attr_val(&e, "val")
-                    {
-                        apply_pr_field(pr, &tag, val);
-                    }
-                    let _ = self.process_children_to_string(reader)?;
-                }
-                Ok(Event::Empty(e)) => {
-                    let tag = local_name(&e);
-                    if PR_FIELDS.contains(&tag.as_str())
-                        && let Some(val) = attr_val(&e, "val")
-                    {
-                        apply_pr_field(pr, &tag, val);
-                    }
-                }
-                Ok(Event::End(_) | Event::Eof) => break,
-                Ok(_) => {}
-                Err(e) => {
-                    return Err(Refused::new(format!("OMML XML parse error: {e}")));
-                }
-            }
-            buf.clear();
+        if !child.empty {
+            skip(reader)?;
         }
         Ok(())
-    }
+    })
 }
 
-// ---------------------------------------------------------------------------
-// Free helpers (no `&self` needed)
-// ---------------------------------------------------------------------------
-
-/// Decodes a text event (quick-xml 0.38 hands out raw bytes).
-fn decode_text(t: &quick_xml::events::BytesText) -> Result<String, Refused> {
-    t.decode()
-        .map(std::borrow::Cow::into_owned)
-        .map_err(|e| Refused::new(format!("OMML XML parse error: {e}")))
-}
-
-/// Check if a start-event is the `<m:oMath>` element.
-fn is_omath(e: &BytesStart) -> bool {
-    local_name(e) == "oMath"
-}
-
-/// Get the local name (stripping `m:` prefix) from a start event.
-fn local_name(e: &BytesStart) -> String {
-    let qname = e.name();
-    let s = String::from_utf8_lossy(qname.as_ref());
-    match s.strip_prefix(OMML_NS_PREFIX) {
-        Some(stripped) => stripped.to_owned(),
-        None => s.into_owned(),
-    }
-}
-
-/// Handle self-closing (empty) elements.
-fn dispatch_empty(stag: &str, e: &BytesStart) -> Option<String> {
-    match stag {
-        "brk" => Some(BRK.to_owned()),
-        _ => attr_val(e, "val"),
-    }
-}
-
-/// Try to read an attribute value (e.g. `m:val`) from a start event.
-fn attr_val(e: &BytesStart, name: &str) -> Option<String> {
-    let prefixed = format!("{OMML_NS_PREFIX}{name}");
-    for attr in e.attributes().flatten() {
-        let key = String::from_utf8_lossy(attr.key.as_ref());
-        if key == prefixed || key == name {
-            return Some(String::from_utf8_lossy(&attr.value).into_owned());
-        }
-    }
-    None
-}
-
-/// `<m:xxxPr>` 可解析的属性名全集（自身属性形式与子元素 `m:val` 形式共用）。
-const PR_FIELDS: &[&str] = &[
-    "chr", "pos", "begChr", "endChr", "type", "sepChr", "limLoc", "subHide", "supHide", "grow",
-    "opEmu", "noBreak", "diff", "baseJc", "mcJc", "count", "rSp", "cGp",
-];
-
-/// n-ary 算子是否为积分类（LaTeX 默认上下限置于角标 `\nolimits`）；
-/// 求和/乘积类默认置于上下 `\limits`。
-fn is_integral_operator(chr: &str) -> bool {
-    matches!(
-        chr,
-        "\u{222b}" | "\u{222c}" | "\u{222d}" | "\u{222e}" | "\u{222f}" | "\u{2230}"
-    )
-}
-
-/// 把一个属性字段写入 `PrProps`。
+/// Writes one property into `pr`; other names are ignored.
 fn apply_pr_field(pr: &mut PrProps, tag: &str, val: String) {
     match tag {
         "chr" => pr.chr = Some(val),
@@ -1362,29 +828,66 @@ fn apply_pr_field(pr: &mut PrProps, tag: &str, val: String) {
         "limLoc" => pr.lim_loc = Some(val),
         "subHide" => pr.sub_hide = Some(val),
         "supHide" => pr.sup_hide = Some(val),
-        "grow" => pr.grow = Some(val),
         "opEmu" => pr.op_emu = Some(val),
-        "noBreak" => pr.no_break = Some(val),
-        "diff" => pr.diff = Some(val),
         "baseJc" => pr.base_jc = Some(val),
         "mcJc" => pr.mc_jc = Some(val),
-        "count" => pr.count = Some(val),
-        "rSp" => pr.r_sp = Some(val),
-        "cGp" => pr.c_gp = Some(val),
         _ => {}
     }
 }
 
-/// 读取 Pr 元素**自身属性**形式的所有字段（`<m:dPr m:begChr="["/>`）。
+/// Reads the properties written as attributes of the Pr element (`<m:dPr m:begChr="["/>`).
 fn apply_pr_attrs(e: &BytesStart, pr: &mut PrProps) {
-    for tag in PR_FIELDS {
-        if let Some(val) = attr_val(e, tag) {
-            apply_pr_field(pr, tag, val);
+    for attr in e.attributes().flatten() {
+        let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
+        if let Ok(val) = attr.unescape_value() {
+            apply_pr_field(pr, &key, val.into_owned());
         }
     }
 }
 
-/// OMML 对齐值（`left`/`center`/`right`）→ LaTeX array 列对齐字符。
+// ---------------------------------------------------------------------------
+// Free helpers
+// ---------------------------------------------------------------------------
+
+/// The local name of an element, without its prefix (`m:`, `w:`…).
+fn local_name(e: &BytesStart) -> String {
+    String::from_utf8_lossy(e.local_name().as_ref()).into_owned()
+}
+
+/// The unescaped value of the attribute `m:<name>` or `<name>`.
+fn attr_val(e: &BytesStart, name: &str) -> Option<String> {
+    let prefixed = format!("m:{name}");
+    e.attributes().flatten().find_map(|attr| {
+        let key = attr.key.as_ref();
+        if key == prefixed.as_bytes() || key == name.as_bytes() {
+            attr.unescape_value().ok().map(std::borrow::Cow::into_owned)
+        } else {
+            None
+        }
+    })
+}
+
+/// The text of an entity or character reference (`&lt;`, `&#x2212;`).
+fn resolve_ref(e: &BytesRef) -> Result<String, Refused> {
+    if let Some(c) = e.resolve_char_ref().map_err(xml_error)? {
+        return Ok(c.to_string());
+    }
+    let name = e.decode().map_err(xml_error)?;
+    quick_xml::escape::resolve_predefined_entity(&name)
+        .map(str::to_owned)
+        .ok_or_else(|| Refused::new(format!("unknown entity &{name};")))
+}
+
+/// Whether an n-ary operator is an integral, whose limits LaTeX sets beside it
+/// (`\nolimits`); sums and products set them above and below (`\limits`).
+fn is_integral_operator(chr: &str) -> bool {
+    matches!(
+        chr,
+        "\u{222b}" | "\u{222c}" | "\u{222d}" | "\u{222e}" | "\u{222f}" | "\u{2230}"
+    )
+}
+
+/// OMML alignment (`left`, `center`, `right`) as a LaTeX array column format character.
 fn jc_char(val: &str) -> Option<char> {
     match val {
         "left" => Some('l'),
@@ -1415,838 +918,52 @@ fn capture_run_style(
     }
 }
 
-/// Escape LaTeX special characters in a text string.
-///
-/// Characters `{ } _ ^ # & $ % ~` are backslash-escaped unless already preceded
-/// by a backslash. Existing LaTeX commands are preserved.
-fn escape_latex(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            // Preserve existing LaTeX commands -- consume until non-alphanumeric.
-            output.push(c);
-            while let Some(&next) = chars.peek() {
-                if next.is_ascii_alphanumeric() {
-                    output.push(next);
-                    chars.next();
-                } else {
-                    break;
-                }
+/// Converts the text of a run to LaTeX: symbols through the symbol table, LaTeX
+/// special characters escaped (a backslash too), tabs and line breaks as spaces, so
+/// that the result never breaks a Markdown paragraph. A character XML forbids is refused.
+fn text_to_latex(text: &str) -> Result<String, Refused> {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let mut char_buf = [0u8; 4];
+        if let Some(replacement) = TEXT_SYMBOLS.get(c.encode_utf8(&mut char_buf) as &str) {
+            out.push_str(replacement);
+            continue;
+        }
+        match c {
+            '\\' => out.push_str("\\backslash "),
+            '\t' | '\n' | '\r' => out.push(' '),
+            c if CHARS.contains(&c) => {
+                out.push('\\');
+                out.push(c);
             }
-        } else if CHARS.contains(&c) {
-            output.push('\\');
-            output.push(c);
-        } else {
-            output.push(c);
+            c if !is_xml_char(c) => {
+                return Err(Refused::new(format!(
+                    "invalid character U+{:04X} in OMML",
+                    u32::from(c)
+                )));
+            }
+            c => out.push(c),
         }
     }
-    output
+    Ok(out)
 }
 
-/// Escape a single LaTeX special character (`{ } _ ^ # & $ % ~`).
-///
-/// 与 `escape_latex` 的区别：`process_run` 中已映射的符号（如 `\mathbf{A}`）
-/// 原样输出、不再转义，只有未映射的字符走这里逐个转义。
-fn escape_char(c: char) -> String {
-    if CHARS.contains(&c) {
-        let mut out = String::with_capacity(2);
-        out.push('\\');
-        out.push(c);
-        out
-    } else {
-        c.to_string()
+/// Fills the `{name}` placeholders of a template in one pass, so that a value which
+/// holds a placeholder's text (`x_{den}`) is never filled again.
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(c) = rest.chars().next() {
+        if let Some((key, value)) = values.iter().find(|(key, _)| rest.starts_with(key)) {
+            out.push_str(value);
+            rest = &rest[key.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
     }
+    out
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Helper: wrap raw inner XML in a proper `<m:oMath>` envelope.
-    fn omath(inner: &str) -> String {
-        format!(
-            "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">\
-             {inner}</m:oMath>"
-        )
-    }
-
-    #[test]
-    fn simple_text_run() {
-        let xml = omath("<m:r><m:t>abc</m:t></m:r>");
-        assert_eq!(convert(&xml).unwrap(), "abc");
-    }
-
-    #[test]
-    fn text_with_special_chars() {
-        // Characters like $, %, _, ^ should be escaped
-        let xml = omath("<m:r><m:t>$x</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert!(result.contains("\\$"), "got: {result}");
-        assert!(result.contains('x'), "got: {result}");
-    }
-
-    #[test]
-    fn fraction_simple() {
-        let xml = omath(
-            "<m:f>\
-               <m:num><m:r><m:t>1</m:t></m:r></m:num>\
-               <m:den><m:r><m:t>2</m:t></m:r></m:den>\
-             </m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\frac{1}{2}");
-    }
-
-    #[test]
-    fn fraction_with_variables() {
-        let xml = omath(
-            "<m:f>\
-               <m:num><m:r><m:t>a+b</m:t></m:r></m:num>\
-               <m:den><m:r><m:t>c</m:t></m:r></m:den>\
-             </m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\frac{a+b}{c}");
-    }
-
-    #[test]
-    fn square_root() {
-        let xml = omath(
-            "<m:rad>\
-               <m:deg/>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-             </m:rad>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\sqrt{x}");
-    }
-
-    #[test]
-    fn nth_root() {
-        let xml = omath(
-            "<m:rad>\
-               <m:deg><m:r><m:t>3</m:t></m:r></m:deg>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-             </m:rad>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\sqrt[3]{x}");
-    }
-
-    #[test]
-    fn subscript() {
-        let xml = omath(
-            "<m:sSub>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-               <m:sub><m:r><m:t>1</m:t></m:r></m:sub>\
-             </m:sSub>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "x_{1}");
-    }
-
-    #[test]
-    fn superscript() {
-        let xml = omath(
-            "<m:sSup>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-               <m:sup><m:r><m:t>2</m:t></m:r></m:sup>\
-             </m:sSup>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "x^{2}");
-    }
-
-    #[test]
-    fn sub_superscript() {
-        let xml = omath(
-            "<m:sSubSup>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-               <m:sub><m:r><m:t>i</m:t></m:r></m:sub>\
-               <m:sup><m:r><m:t>2</m:t></m:r></m:sup>\
-             </m:sSubSup>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "x_{i}^{2}");
-    }
-
-    #[test]
-    fn pre_sub_superscript() {
-        let xml = omath(
-            "<m:spre>\
-               <m:e><m:r><m:t>A</m:t></m:r></m:e>\
-               <m:sup><m:r><m:t>i</m:t></m:r></m:sup>\
-               <m:sub><m:r><m:t>j</m:t></m:r></m:sub>\
-             </m:spre>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "{}^{i}_{j}A");
-    }
-
-    #[test]
-    fn pre_sub_superscript_base_first() {
-        // base element comes before sup/sub in the XML
-        let xml = omath(
-            "<m:spre>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-               <m:sup><m:r><m:t>2</m:t></m:r></m:sup>\
-               <m:sub><m:r><m:t>n</m:t></m:r></m:sub>\
-             </m:spre>",
-        );
-        let result = convert(&xml).unwrap();
-        // base "x" should appear at the end
-        assert!(result.ends_with('x'), "got: {result}");
-        assert!(result.contains("^{2}"), "got: {result}");
-        assert!(result.contains("_{n}"), "got: {result}");
-    }
-
-    #[test]
-    fn delimiter_parentheses() {
-        let xml = omath(
-            "<m:d>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-             </m:d>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\left(x\right)");
-    }
-
-    #[test]
-    fn nary_sum() {
-        let xml = omath(
-            "<m:nary>\
-               <m:naryPr><m:chr m:val=\"\u{2211}\"/></m:naryPr>\
-               <m:sub><m:r><m:t>i=0</m:t></m:r></m:sub>\
-               <m:sup><m:r><m:t>n</m:t></m:r></m:sup>\
-               <m:e><m:r><m:t>x_i</m:t></m:r></m:e>\
-             </m:nary>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains(r"\sum"), "got: {result}");
-        assert!(result.contains("i=0"), "got: {result}");
-        assert!(result.contains('n'), "got: {result}");
-    }
-
-    #[test]
-    fn matrix_2x2() {
-        let xml = omath(
-            "<m:m>\
-               <m:mr>\
-                 <m:e><m:r><m:t>a</m:t></m:r></m:e>\
-                 <m:e><m:r><m:t>b</m:t></m:r></m:e>\
-               </m:mr>\
-               <m:mr>\
-                 <m:e><m:r><m:t>c</m:t></m:r></m:e>\
-                 <m:e><m:r><m:t>d</m:t></m:r></m:e>\
-               </m:mr>\
-             </m:m>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains(r"\begin{matrix}"), "got: {result}");
-        assert!(result.contains(r"\end{matrix}"), "got: {result}");
-        assert!(result.contains('a'), "got: {result}");
-        assert!(result.contains('d'), "got: {result}");
-        assert!(result.contains('&'), "got: {result}");
-        assert!(result.contains("\\\\"), "got: {result}");
-    }
-
-    #[test]
-    fn accent_hat() {
-        let xml = omath(
-            "<m:acc>\
-               <m:accPr><m:chr m:val=\"\u{0302}\"/></m:accPr>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-             </m:acc>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\hat{x}");
-    }
-
-    #[test]
-    fn bar_overline() {
-        let xml = omath(
-            "<m:bar>\
-               <m:barPr><m:pos m:val=\"top\"/></m:barPr>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-             </m:bar>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\overline{x}");
-    }
-
-    #[test]
-    fn func_sin() {
-        let xml = omath(
-            "<m:func>\
-               <m:fName><m:r><m:t>sin</m:t></m:r></m:fName>\
-               <m:e><m:r><m:t>x</m:t></m:r></m:e>\
-             </m:func>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\sin(x)");
-    }
-
-    #[test]
-    fn quadratic_formula() {
-        // x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
-        let xml = omath(
-            "<m:r><m:t>x=</m:t></m:r>\
-             <m:f>\
-               <m:num>\
-                 <m:r><m:t>-b</m:t></m:r>\
-                 <m:sSup>\
-                   <m:e><m:rad><m:deg/><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad></m:e>\
-                   <m:sup><m:r><m:t>2</m:t></m:r></m:sup>\
-                 </m:sSup>\
-               </m:num>\
-               <m:den><m:r><m:t>2a</m:t></m:r></m:den>\
-             </m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains(r"\frac"), "got: {result}");
-        assert!(result.contains(r"\sqrt"), "got: {result}");
-        assert!(result.contains("2a"), "got: {result}");
-    }
-
-    #[test]
-    fn empty_omath_returns_empty() {
-        let xml =
-            "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"/>";
-        assert_eq!(convert(xml).unwrap(), "");
-    }
-
-    #[test]
-    fn escape_latex_preserves_commands() {
-        let result = escape_latex(r"\alpha + \beta");
-        assert_eq!(result, r"\alpha + \beta");
-    }
-
-    #[test]
-    fn escape_latex_escapes_special_chars() {
-        let result = escape_latex("$x%y");
-        assert!(result.contains("\\$"), "got: {result}");
-        assert!(result.contains("\\%"), "got: {result}");
-    }
-
-    #[test]
-    fn greek_alpha_symbol() {
-        // Mathematical italic alpha U+1D6FC
-        let xml = omath("<m:r><m:t>\u{1d6fc}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "\\alpha ");
-    }
-
-    #[test]
-    fn infinity_symbol() {
-        let xml = omath("<m:r><m:t>\u{221e}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "\\infty ");
-    }
-
-    #[test]
-    fn lim_low() {
-        let xml = omath(
-            "<m:limLow>\
-               <m:e><m:r><m:t>lim</m:t></m:r></m:e>\
-               <m:lim><m:r><m:t>x\\rightarrow 0</m:t></m:r></m:lim>\
-             </m:limLow>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains(r"\lim"), "got: {result}");
-        assert!(result.contains(r"\to"), "got: {result}");
-    }
-
-    #[test]
-    fn group_chr_underbrace() {
-        let xml = omath(
-            "<m:groupChr>\
-               <m:groupChrPr><m:chr m:val=\"\u{23df}\"/></m:groupChrPr>\
-               <m:e><m:r><m:t>x+y</m:t></m:r></m:e>\
-             </m:groupChr>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\underbrace{x+y}");
-    }
-    // === 批量补充：常见 OMML 数学结构（0.1.0 测试扩充） ===
-
-    #[test]
-    fn fraction_simple_basic() {
-        let xml = omath(
-            "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains("frac"), "got: {result}");
-        assert!(
-            result.contains('1') && result.contains('2'),
-            "got: {result}"
-        );
-    }
-
-    #[test]
-    fn subscript_simple() {
-        let xml = omath(
-            "<m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>i</m:t></m:r></m:sub></m:sSub>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains('x') && result.contains('i'),
-            "got: {result}"
-        );
-        assert!(
-            result.contains('_'),
-            "expected subscript underscore, got: {result}"
-        );
-    }
-
-    #[test]
-    fn superscript_simple() {
-        let xml = omath(
-            "<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains('x') && result.contains('2'),
-            "got: {result}"
-        );
-        assert!(
-            result.contains('^'),
-            "expected superscript caret, got: {result}"
-        );
-    }
-
-    #[test]
-    fn sub_sup_combined() {
-        let xml = omath(
-            "<m:sSubSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>a</m:t></m:r></m:sub><m:sup><m:r><m:t>b</m:t></m:r></m:sup></m:sSubSup>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains('x'), "got: {result}");
-        assert!(
-            result.contains('a') && result.contains('b'),
-            "got: {result}"
-        );
-    }
-
-    #[test]
-    fn radical_simple_basic() {
-        let xml = omath(
-            "<m:rad><m:deg><m:r><m:t>3</m:t></m:r></m:deg><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains("sqrt") || result.contains("root"),
-            "got: {result}"
-        );
-        assert!(result.contains('x'), "got: {result}");
-    }
-
-    #[test]
-    fn nary_summation() {
-        let xml = omath(
-            "<m:nary><m:naryPr><m:chr m:val=\"∑\"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>x_i</m:t></m:r></m:e></m:nary>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains("sum") || result.contains("∑"),
-            "got: {result}"
-        );
-    }
-
-    #[test]
-    fn delimiter_paren_with_content_basic() {
-        let xml = omath(
-            "<m:d><m:dPr><m:begChr m:val=\"(\"/><m:endChr m:val=\")\"/></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains("left") || result.contains('('),
-            "got: {result}"
-        );
-        assert!(result.contains('x'), "got: {result}");
-    }
-
-    #[test]
-    fn function_name_application() {
-        let xml = omath(
-            "<m:func><m:fName><m:r><m:t>sin</m:t></m:r></m:fName><m:e><m:r><m:t>x</m:t></m:r></m:e></m:func>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains("sin"), "got: {result}");
-        assert!(result.contains('x'), "got: {result}");
-    }
-
-    #[test]
-    fn matrix_2x2_basic() {
-        let xml = omath(
-            "<m:m><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e><m:e><m:r><m:t>d</m:t></m:r></m:e></m:mr></m:m>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains('a') && result.contains('d'),
-            "got: {result}"
-        );
-        assert!(
-            result.contains('&') || result.contains("\\\\"),
-            "matrix should have separators, got: {result}"
-        );
-    }
-
-    #[test]
-    fn nested_fraction_in_fraction() {
-        let xml = omath(
-            "<m:f><m:num><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:num><m:den><m:r><m:t>3</m:t></m:r></m:den></m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.matches("frac").count() >= 2,
-            "expected nested frac, got: {result}"
-        );
-    }
-
-    #[test]
-    fn empty_run_produces_nothing() {
-        let xml = omath("<m:r><m:t></m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert!(result.trim().is_empty(), "got: {result}");
-    }
-
-    #[test]
-    fn mixed_text_and_math() {
-        let xml = omath(
-            "<m:r><m:t>x</m:t></m:r><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>y</m:t></m:r></m:den></m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains('x'), "got: {result}");
-        assert!(result.contains('y'), "got: {result}");
-    }
-
-    #[test]
-    fn phantom_hides_content() {
-        // m:phant 的内容不可见但占据空间 → \phantom{...}（参考 litchi）
-        let xml = omath("<m:phant><m:e><m:r><m:t>x</m:t></m:r></m:e></m:phant>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\phantom{x}");
-    }
-
-    #[test]
-    fn border_box_wraps_content() {
-        // m:borderBox → \boxed{...}（参考 litchi）
-        let xml = omath("<m:borderBox><m:e><m:r><m:t>x</m:t></m:r></m:e></m:borderBox>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\boxed{x}");
-    }
-
-    #[test]
-    fn bold_run_style() {
-        // m:sty val="b" → \mathbf{...}
-        let xml = omath("<m:r><m:rPr><m:sty m:val=\"b\"/></m:rPr><m:t>x</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbf{x}");
-    }
-
-    #[test]
-    fn italic_run_style() {
-        let xml = omath("<m:r><m:rPr><m:sty m:val=\"i\"/></m:rPr><m:t>f</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathit{f}");
-    }
-
-    #[test]
-    fn double_struck_scr_style() {
-        // m:scr val="ds"（双空）→ \mathbb{...}
-        let xml = omath("<m:r><m:rPr><m:scr m:val=\"ds\"/></m:rPr><m:t>x</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbb{x}");
-    }
-
-    #[test]
-    fn scr_takes_precedence_over_sty() {
-        let xml = omath(
-            "<m:r><m:rPr><m:sty m:val=\"b\"/><m:scr m:val=\"ds\"/></m:rPr><m:t>z</m:t></m:r>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbb{z}");
-    }
-
-    #[test]
-    fn bold_math_unicode_codepoint() {
-        // 数学粗体 A（U+1D400）与粗体 a（U+1D41A）
-        let xml = omath("<m:r><m:t>\u{1d400}\u{1d41a}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbf{A}\mathbf{a}");
-    }
-
-    #[test]
-    fn bold_greek_codepoint() {
-        // 数学粗体 α（U+1D6C2）
-        let xml = omath("<m:r><m:t>\u{1d6c2}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\boldsymbol{\alpha}");
-    }
-
-    #[test]
-    fn bmp_greek_letter() {
-        // BMP 区段 α（U+03B1）
-        let xml = omath("<m:r><m:t>\u{03b1}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "\\alpha ");
-    }
-
-    #[test]
-    fn bmp_double_struck_r() {
-        // BMP 双空 ℝ（U+211D）
-        let xml = omath("<m:r><m:t>\u{211d}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbb{R}");
-    }
-
-    #[test]
-    fn symbol_mapping_survives_special_char_escaping() {
-        // 映射值含花括号时不得被二次转义；未映射的 _ 仍按字面转义
-        let xml = omath("<m:r><m:t>\u{211d}_x</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbb{R}\_x");
-    }
-
-    #[test]
-    fn plain_text_special_chars_still_escaped() {
-        // 未映射字符仍需转义
-        let xml = omath("<m:r><m:t>a%b</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "a\\%b");
-    }
-
-    // ===== A1: 属性形式 Pr（真实 Word 产出 `<m:dPr m:begChr="["/>`）=====
-
-    #[test]
-    fn delimiter_attr_form_pr() {
-        // 真实 Word 的空元素属性形式：<m:dPr m:begChr="[" m:endChr="]"/>
-        let xml = omath(
-            "<m:d><m:dPr m:begChr=\"[\" m:endChr=\"]\"/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\left[x\right]");
-    }
-
-    #[test]
-    fn delimiter_attr_form_start_tag() {
-        // Start 标签自身带属性（非 Empty 形式）
-        let xml = omath(
-            "<m:d><m:dPr m:begChr=\"{\" m:endChr=\"}\"></m:dPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\left\{x\right\}");
-    }
-
-    #[test]
-    fn nary_attr_form_pr() {
-        // 属性形式的 naryPr：chr/limLoc 直接从属性读取
-        let xml = omath(
-            "<m:nary><m:naryPr m:chr=\"∫\" m:limLoc=\"subSup\"/>\
-             <m:sub><m:r><m:t>0</m:t></m:r></m:sub>\
-             <m:sup><m:r><m:t>1</m:t></m:r></m:sup>\
-             <m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\int_{0}^{1}x");
-    }
-
-    #[test]
-    fn fraction_attr_form_pr() {
-        // 属性形式的 fPr：type 直接从属性读取
-        let xml = omath(
-            "<m:f><m:fPr m:type=\"noBar\"/><m:num><m:r><m:t>a</m:t></m:r></m:num>\
-             <m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(
-            result.contains("genfrac"),
-            "noBar 应输出 \\genfrac：{result}"
-        );
-    }
-
-    // ===== A2: m:box / boxPr =====
-
-    #[test]
-    fn box_passthrough_content() {
-        let xml = omath("<m:box><m:e><m:r><m:t>x+y</m:t></m:r></m:e></m:box>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, "x+y");
-    }
-
-    #[test]
-    fn box_op_emu_wraps_mathop() {
-        let xml =
-            omath("<m:box><m:boxPr m:opEmu=\"1\"/><m:e><m:r><m:t>max</m:t></m:r></m:e></m:box>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathop{max}");
-    }
-
-    // ===== A3: m:d 多 e 堆叠 =====
-
-    #[test]
-    fn delimiter_stacked_multiple_e() {
-        let xml = omath(
-            "<m:d><m:dPr m:begChr=\"(\" m:endChr=\")\"/>\
-             <m:e><m:r><m:t>a</m:t></m:r></m:e>\
-             <m:e><m:r><m:t>b</m:t></m:r></m:e>\
-             <m:e><m:r><m:t>c</m:t></m:r></m:e></m:d>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(
-            result, r"\left(\begin{matrix}a\\b\\c\end{matrix}\right)",
-            "多 e 应上下堆叠：{result}"
-        );
-    }
-
-    // ===== A4: m:naryPr limLoc / subHide / supHide =====
-
-    #[test]
-    fn nary_lim_loc_undovr_int_emits_limits() {
-        // 积分默认 \nolimits；显式 undOvr 时输出 \limits
-        let xml = omath(
-            "<m:nary><m:naryPr m:chr=\"∫\" m:limLoc=\"undOvr\"/>\
-             <m:sub><m:r><m:t>0</m:t></m:r></m:sub>\
-             <m:sup><m:r><m:t>1</m:t></m:r></m:sup>\
-             <m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\int\limits_{0}^{1}x");
-    }
-
-    #[test]
-    fn nary_sub_sup_hide_omits_scripts() {
-        let xml = omath(
-            "<m:nary><m:naryPr m:chr=\"∑\" m:subHide=\"1\" m:supHide=\"1\"/>\
-             <m:sub><m:r><m:t>i</m:t></m:r></m:sub>\
-             <m:sup><m:r><m:t>n</m:t></m:r></m:sup>\
-             <m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(
-            result, r"\sum x",
-            "隐藏上下标后不应输出 _{{...}}^{{...}}：{result}"
-        );
-    }
-
-    #[test]
-    fn nary_sum_default_no_limits_marker() {
-        // 求和默认 \limits，不显式输出，保持简洁
-        let xml = omath(
-            "<m:nary><m:naryPr><m:chr m:val=\"∑\"/><m:limLoc m:val=\"undOvr\"/></m:naryPr>\
-             <m:sub><m:r><m:t>i</m:t></m:r></m:sub>\
-             <m:sup><m:r><m:t>n</m:t></m:r></m:sup>\
-             <m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\sum_{i}^{n}x");
-    }
-
-    // ===== A5: 字母表补全 =====
-
-    #[test]
-    fn bold_italic_alphabet() {
-        // 数学粗斜体 A（U+1D468）与 a（U+1D482）
-        let xml = omath("<m:r><m:t>\u{1d468}\u{1d482}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\boldsymbol{A}\boldsymbol{a}");
-    }
-
-    #[test]
-    fn sans_serif_alphabet() {
-        // 数学无衬线 A（U+1D5A0）
-        let xml = omath("<m:r><m:t>\u{1d5a0}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathsf{A}");
-    }
-
-    #[test]
-    fn monospace_alphabet() {
-        // 数学等宽 a（U+1D68A）
-        let xml = omath("<m:r><m:t>\u{1d68a}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathtt{a}");
-    }
-
-    #[test]
-    fn double_struck_uppercase() {
-        // 数学双空 S（U+1D54A）
-        let xml = omath("<m:r><m:t>\u{1d54a}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbb{S}");
-    }
-
-    #[test]
-    fn math_digits() {
-        // 数学粗体数字 0（U+1D7CE）与双空 1（U+1D7D9）
-        let xml = omath("<m:r><m:t>\u{1d7ce}\u{1d7d9}</m:t></m:r>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\mathbf{0}\mathbb{1}");
-    }
-
-    // ===== A6: m:mPr / mcs / mcPr / eqArrPr 布局属性 =====
-
-    #[test]
-    fn matrix_mc_jc_left_uses_array() {
-        // 单元格 mcJc=left → \begin{array}{l}
-        let xml = omath(
-            "<m:m>\
-             <m:mr><m:mc><m:mcPr m:mcJc=\"left\"/><m:e><m:r><m:t>a</m:t></m:r></m:e></m:mc>\
-             <m:mc><m:mcPr m:mcJc=\"left\"/><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mc></m:mr>\
-             <m:mr><m:mc><m:mcPr m:mcJc=\"left\"/><m:e><m:r><m:t>c</m:t></m:r></m:e></m:mc>\
-             <m:mc><m:mcPr m:mcJc=\"left\"/><m:e><m:r><m:t>d</m:t></m:r></m:e></m:mc></m:mr>\
-             </m:m>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\begin{array}{ll}a&b\\c&d\end{array}", "{result}");
-    }
-
-    #[test]
-    fn matrix_all_center_keeps_matrix() {
-        // mcJc 全部居中（默认）→ 保持 \begin{matrix}
-        let xml = omath(
-            "<m:m>\
-             <m:mr><m:mc><m:mcPr m:mcJc=\"center\"/><m:e><m:r><m:t>a</m:t></m:r></m:e></m:mc>\
-             <m:mc><m:mcPr m:mcJc=\"center\"/><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mc></m:mr>\
-             </m:m>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\begin{matrix}a&b\end{matrix}", "{result}");
-    }
-
-    #[test]
-    fn matrix_mcs_cells_preserved() {
-        // mcs 列序列：单元格内容平铺保留
-        let xml = omath(
-            "<m:m><m:mcs>\
-             <m:mc><m:mcPr m:count=\"2\" m:mcJc=\"center\"/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:mc>\
-             <m:mc><m:mcPr m:count=\"2\" m:mcJc=\"center\"/><m:e><m:r><m:t>y</m:t></m:r></m:e></m:mc>\
-             </m:mcs></m:m>",
-        );
-        let result = convert(&xml).unwrap();
-        assert!(result.contains('x') && result.contains('y'), "{result}");
-        assert!(
-            result.contains("matrix") || result.contains("array"),
-            "{result}"
-        );
-    }
-
-    #[test]
-    fn eq_arr_base_jc_left() {
-        let xml = omath(
-            "<m:eqArr><m:eqArrPr m:baseJc=\"left\"/>\
-             <m:e><m:r><m:t>a=b</m:t></m:r></m:e>\
-             <m:e><m:r><m:t>c=d</m:t></m:r></m:e></m:eqArr>",
-        );
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\begin{array}{l}a=b\\c=d\end{array}", "{result}");
-    }
-
-    #[test]
-    fn eq_arr_default_center() {
-        let xml = omath("<m:eqArr><m:e><m:r><m:t>a</m:t></m:r></m:e></m:eqArr>");
-        let result = convert(&xml).unwrap();
-        assert_eq!(result, r"\begin{array}{c}a\end{array}", "{result}");
-    }
-}
+mod tests;

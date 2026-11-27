@@ -49,11 +49,24 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// The longest LaTeX formula converted, in bytes. Real formulas are under 1 KiB; the
+/// limit bounds the time and memory a crafted one can take.
+pub const MAX_LATEX_BYTES: usize = 16 * 1024;
+
+/// The longest OMML equation converted, in bytes. Word's markup is verbose (fonts on
+/// every run), so a large matrix can reach a few hundred KiB.
+pub const MAX_OMML_BYTES: usize = 1024 * 1024;
+
 /// Converts LaTeX math (the text between `$…$` or `$$…$$`) to OMML.
 ///
 /// The result has no namespace declaration: the caller declares the `m` prefix
 /// (`http://schemas.openxmlformats.org/officeDocument/2006/math`) on its root.
 pub fn latex_to_omml(latex: &str, display: Display) -> Result<String, Refused> {
+    if latex.len() > MAX_LATEX_BYTES {
+        return Err(Refused::new(format!(
+            "formula longer than {MAX_LATEX_BYTES} bytes"
+        )));
+    }
     let omath = latex_to_omml::convert(latex)?;
     Ok(match display {
         Display::Inline => omath,
@@ -62,7 +75,19 @@ pub fn latex_to_omml(latex: &str, display: Display) -> Result<String, Refused> {
 }
 
 /// Converts one Word equation (an `m:oMath` element, bare or inside a wrapper such as
-/// `m:oMathPara`) to LaTeX, without the surrounding `$`.
+/// `m:oMathPara`) to LaTeX, without the surrounding `$`. The LaTeX is safe to put
+/// between `$` signs: text `$`, `\`, `{` and `}` are escaped, and it has no line break.
 pub fn omml_to_latex(omml: &str) -> Result<String, Refused> {
+    if omml.len() > MAX_OMML_BYTES {
+        return Err(Refused::new(format!(
+            "equation longer than {MAX_OMML_BYTES} bytes"
+        )));
+    }
     omml_to_latex::convert(omml)
+}
+
+/// Whether XML 1.0 allows the character in text: not a control character other than
+/// tab, line feed and carriage return, not a surrogate, not U+FFFE or U+FFFF.
+pub(crate) fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
 }

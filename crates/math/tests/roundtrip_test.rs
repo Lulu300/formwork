@@ -1,17 +1,28 @@
-//! LaTeX → OMML → LaTeX 往返测试。
+//! Modified for Formwork: comments in English, through the crate's public API. See
+//! CHANGES.md.
 //!
-//! 两个方向均为自研转换器（确定性、无第三方方差），因此可以对受支持构造
-//! 断言**精确还原**——这是"内容零丢失"的生产级保证。
+//! LaTeX → OMML → LaTeX round trips.
+//!
+//! Both directions are deterministic, so for the supported constructs, written in the
+//! converters' normal form, the round trip gives back the same LaTeX.
 
-use formwork_math::omml_to_latex;
-use formwork_math::{Display, latex_to_omml};
+use formwork_math::{Display, latex_to_omml, omml_to_latex};
 
-/// 断言 LaTeX 经 OMML 往返后精确还原（已按转换器的归一化形式书写）。
+/// Asserts that LaTeX comes back unchanged through OMML.
 fn roundtrip_exact(latex: &str) {
     let omml = latex_to_omml(latex, Display::Inline)
-        .unwrap_or_else(|e| panic!("{latex} → OMML 失败：{e}"));
-    let back = omml_to_latex(&omml).unwrap_or_else(|e| panic!("{latex} 的 OMML → LaTeX 失败：{e}"));
-    assert_eq!(back, latex, "往返失真：{latex} → {omml} → {back}");
+        .unwrap_or_else(|e| panic!("{latex} → OMML failed: {e}"));
+    let back =
+        omml_to_latex(&omml).unwrap_or_else(|e| panic!("OMML of {latex} → LaTeX failed: {e}"));
+    assert_eq!(
+        back, latex,
+        "round trip changed it: {latex} → {omml} → {back}"
+    );
+}
+
+/// The LaTeX read back from the OMML of `latex`.
+fn back(latex: &str) -> String {
+    omml_to_latex(&latex_to_omml(latex, Display::Inline).unwrap()).unwrap()
 }
 
 #[test]
@@ -37,12 +48,16 @@ fn radicals_roundtrip() {
 fn nary_roundtrip() {
     roundtrip_exact(r"\sum_{i=1}^{n}i");
     roundtrip_exact(r"\int_{0}^{1}x");
+    roundtrip_exact(r"\iint_{D}f");
+    roundtrip_exact(r"\oint_{C}F");
 }
 
 #[test]
 fn delimiters_roundtrip() {
     roundtrip_exact(r"\left(x\right)");
     roundtrip_exact(r"\left\{x\right\}");
+    roundtrip_exact(r"\left[x\right]");
+    roundtrip_exact(r"\left|x\right|");
 }
 
 #[test]
@@ -66,48 +81,62 @@ fn lim_roundtrip() {
 #[test]
 fn styled_roundtrip() {
     roundtrip_exact(r"\mathbf{v}");
-    // \sin x 渲染为两个独立 run（非 m:func），内容保留但非精确还原
-    let omml = latex_to_omml(r"\sin x", Display::Inline).unwrap();
-    let back = omml_to_latex(&omml).unwrap();
-    assert!(back.contains("sin") && back.contains('x'), "{back}");
+    // \sin x is two runs (no m:func): the content comes back, not the same LaTeX
+    let back = back(r"\sin x");
+    assert_eq!(back, "sinx");
 }
 
 #[test]
 fn greek_and_symbols_roundtrip() {
-    // 符号表值带尾随空格，单符号往返会归一化，按内容保留断言
-    for latex in [r"\alpha", r"\infty", r"\leq", r"\to", r"\Gamma"] {
-        let omml = latex_to_omml(latex, Display::Inline).unwrap();
-        let back = omml_to_latex(&omml).unwrap();
-        assert!(!back.is_empty(), "{latex} 往返为空");
+    // The symbol table writes a space after each command
+    for (latex, expected) in [
+        (r"\alpha", "\\alpha "),
+        (r"\infty", "\\infty "),
+        (r"\leq", "\\leq "),
+        (r"\to", "\\rightarrow "),
+        (r"\Gamma", "\\Gamma "),
+    ] {
+        assert_eq!(back(latex), expected, "{latex}");
     }
 }
 
 #[test]
 fn matrix_roundtrip_content() {
-    // 矩阵往返不是精确的（分隔符/对齐归一化），但内容必须完整保留
-    let omml = latex_to_omml(r"\begin{pmatrix}a&b\\c&d\end{pmatrix}", Display::Inline).unwrap();
-    let back = omml_to_latex(&omml).unwrap();
-    assert!(back.contains('a'), "{back}");
-    assert!(back.contains('b'), "{back}");
-    assert!(back.contains('c'), "{back}");
-    assert!(back.contains('d'), "{back}");
-    assert!(back.contains("matrix"), "{back}");
+    // The delimiters come back as \left…\right around a plain matrix
+    assert_eq!(
+        back(r"\begin{pmatrix}a&b\\c&d\end{pmatrix}"),
+        r"\left(\begin{matrix}a&b\\c&d\end{matrix}\right)"
+    );
 }
 
 #[test]
 fn aligned_roundtrip_rows_preserved() {
-    let omml = latex_to_omml(r"\begin{aligned}a&=b\\c&=d\end{aligned}", Display::Inline).unwrap();
-    let back = omml_to_latex(&omml).unwrap();
-    assert!(back.contains('a') && back.contains('b') && back.contains('c') && back.contains('d'));
-    assert!(
-        back.matches("\\\\").count() >= 1,
-        "eqArr 应保留行分隔：{back}"
+    // The rows come back, without their & marks
+    assert_eq!(
+        back(r"\begin{aligned}a&=b\\c&=d\end{aligned}"),
+        r"\begin{array}{c}a=b\\c=d\end{array}"
     );
 }
 
 #[test]
 fn unsupported_latex_is_rejected_not_silent() {
-    // 未知命令必须报错而非静默丢内容
+    // An unknown command is refused, never dropped
     assert!(latex_to_omml(r"\cancel{x}", Display::Inline).is_err());
     assert!(latex_to_omml(r"\xrightarrow{a}", Display::Inline).is_err());
+}
+
+#[test]
+fn text_roundtrip_keeps_its_spaces() {
+    // \text writes an upright run with its spaces, which the reader gives back as text
+    assert_eq!(back(r"\text{if } x"), "if x");
+}
+
+#[test]
+fn display_block_wraps_in_omath_para() {
+    let omml = latex_to_omml("x", Display::Block).unwrap();
+    assert_eq!(
+        omml,
+        "<m:oMathPara><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></m:oMathPara>"
+    );
+    assert_eq!(omml_to_latex(&omml).unwrap(), "x");
 }
