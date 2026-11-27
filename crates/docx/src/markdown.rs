@@ -697,8 +697,9 @@ impl<'a> Converter<'a> {
                     }
                 }
                 NodeValue::Math(math) => {
-                    self.check_formula(&math.literal, Display::Inline, line_of(node));
-                    Inline::Math(math.literal)
+                    let latex = math_literal(&math.literal);
+                    self.check_formula(&latex, Display::Inline, line_of(node));
+                    Inline::Math(latex)
                 }
                 _ => continue,
             };
@@ -844,6 +845,12 @@ fn split_row(row: &str) -> Vec<&str> {
     cells
 }
 
+/// The LaTeX of a formula as comrak gives it, CRLF line endings read as LF (ENC-02).
+/// Inside inline math, comrak writes a line end as a space, after the `\r` it keeps.
+fn math_literal(literal: &str) -> String {
+    literal.replace("\r\n", "\n").replace("\r ", " ")
+}
+
 /// The LaTeX of a paragraph that holds one display formula `$$…$$` and nothing else but
 /// white space (MTH-02).
 fn display_math<'a>(paragraph: &'a AstNode<'a>) -> Option<String> {
@@ -851,7 +858,7 @@ fn display_math<'a>(paragraph: &'a AstNode<'a>) -> Option<String> {
     for child in paragraph.children() {
         match &child.data.borrow().value {
             NodeValue::Math(math) if math.display_math && latex.is_none() => {
-                latex = Some(math.literal.trim().to_owned());
+                latex = Some(math_literal(math.literal.trim()));
             }
             NodeValue::Text(text) if text.trim().is_empty() => {}
             NodeValue::SoftBreak => {}
@@ -1625,6 +1632,15 @@ mod tests {
                 Inline::Math("b".into())
             ])]
         );
+    }
+
+    #[test]
+    fn enc_02_crlf_math_reads_as_lf() {
+        // A multi-line display block: its LaTeX keeps no `\r`.
+        let crlf = "$$\r\na \\\\\r\nb\r\n$$\r\n";
+        assert_eq!(blocks(crlf), blocks("$$\na \\\\\nb\n$$\n"));
+        assert_eq!(blocks(crlf), [Block::Math("a \\\\\nb".into())]);
+        assert_eq!(blocks("x $a\r\nb$"), blocks("x $a\nb$"));
     }
 
     #[test]
