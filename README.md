@@ -13,6 +13,7 @@ Version 3 covers:
 - the way back: unchanged blocks return as you wrote them, field values edited in Word return to the front matter, and comments and tracked changes go to a review file;
 - PDF, through Microsoft Word or LibreOffice;
 - profiles: a Word template plus its settings, with one variant per language (`fr`, `en`…), an organization and a kind of document, field labels and default values, and preview images of their pages; shared as a `.formwork-profile` file, or several at once as a `.formwork-profiles` file;
+- formulas: LaTeX math (`$…$`, `$$…$$`) becomes native Word equations, prices stay text, and a formula Word cannot hold stays code with a warning;
 - typography per language: French profiles get thin no-break spaces before `; ! ?`, « » quotes, curly apostrophes and French numbers in the Word output, while the Markdown stays as you wrote it;
 - clean output file names (no accents, spaces or symbols), and a choice when an output file exists: stop, replace, or keep both;
 - a CLI (`formwork`), an MCP server (`formwork mcp`) and a desktop app:

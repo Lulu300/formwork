@@ -83,6 +83,7 @@ Options go under `formwork:` in the front matter. They override the options of t
 | `styles_from_samples` | `true` (default), `false` | Styles take the look of the sample text in the template. | `styles_from_samples: false` |
 | `pdf_engine` | `auto` (default), `word`, `libreoffice` | The PDF engine, when `--pdf-engine` does not name one. | `pdf_engine: libreoffice` |
 | `clean_file_names` | `true` (default), `false` | `false` keeps spaces and accents in a name built from the profile's `output_name` (see [Output names](#convert)). | `clean_file_names: false` |
+| `math` | `true` (default), `false` | `false` keeps `$` as text, as in Formwork 3.0: no formulas (see [Formulas](#formulas)). | `math: false` |
 
 ## Markdown features
 
@@ -143,6 +144,37 @@ Formwork writes the table back in one form: one row per line, `<th>` for header 
 ```
 
 Also supported: headings 1 to 6, bold, italic, strikethrough, inline code, bullet, ordered and nested lists, quotes, links and `#heading` links, footnotes, and the tags `<u>`, `<sub>`, `<sup>` and `<br>`. Any other HTML comment becomes hidden text in Word and comes back as a comment. Do not number headings by hand (HDG-04), and do not write your own table of contents: use `<!-- toc -->` or `toc: true`.
+
+## Formulas
+
+Formulas written in LaTeX become Word equations, which you can edit in Word.
+
+```markdown
+The area is $\pi r^2$.
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+```
+
+**Syntax.** `$…$` is a formula inside the text. `$$…$$` alone in its paragraph, or a code block tagged `math`, is a formula on its own line. There is no space after the opening `$` and none before the closing one.
+
+**Prices are not formulas.** `It costs $5 and $10.` stays text. One case still reads as a formula, `from $10 to 20$`: write `\$10` there.
+
+**What works.** Fractions, roots, sub- and superscripts, Greek letters, operators and relations, sums, products, integrals, limits, function names (`\sin`, `\log`, `\operatorname`), brackets that grow (`\left( … \right)`), matrices (`pmatrix`, `bmatrix`, `vmatrix`), `cases`, `aligned` and `gathered`, `\binom`, `\text`, accents (`\hat`, `\vec`, `\overline`, `\underbrace`), `\mathbf`, `\mathbb`, `\mathcal`, `\mathrm` and `\boxed`. `\displaystyle` is ignored, and `\\` in a formula on its own line starts a new line.
+
+**What is refused.** Unknown commands, `\tag`, `\color`, macros (`\newcommand`, `\def`) and `\lVert`. Formwork never converts half a formula: a refused one stays as code, its LaTeX shown in monospace, with an MTH-02 warning that names it and its line. `formwork check` lists them before you convert.
+
+**Titles and fields.** A field cannot hold an equation. A formula in a front matter value, or in a leading `# Title` that becomes the title, stays LaTeX text, `$` included, with an MTH-04 warning: a page header that shows the title reads `Energy $E = mc^2$`.
+
+**Turning it off.** `math: false` in a variant's options, or under `formwork:` in the front matter, keeps every `$` as text, as in Formwork 3.0. In the app, it is the "Formulas" switch of the Typography tab. `formwork check` follows the same switch.
+
+**What Word and LibreOffice do with them.**
+- When Word updates the table of contents, a heading's formula becomes flat text, and some symbols are lost, such as the integral sign and the root sign. The table of contents Formwork writes shows the equation until Word updates it.
+- Word centers a formula that is alone in a table cell, as it does a formula on its own line. LibreOffice keeps it on the left.
+- Word draws a function name with no space after it: `\sin x` shows as "sinx". Write `\sin(x)` when it matters.
+- LibreOffice draws the equations with its own fonts instead of Cambria Math, puts the limits of an integral above and below it, and spaces them more loosely: readable, not identical.
+- In a PDF made by Word, the text of a formula cannot be searched or copied as written.
 
 ## Commands
 
@@ -207,7 +239,7 @@ It reads the front matter of a Markdown file, the data Formwork stores in its DO
 
 ### check
 
-Lints a Markdown file against the known conversion traps. Nothing is written.
+Lints a Markdown file against the known conversion traps. Nothing is written. It reads formulas as `convert` would: off when the front matter, or else the variant of the document's profile, sets `math: false`.
 
 ```sh
 formwork check report.md

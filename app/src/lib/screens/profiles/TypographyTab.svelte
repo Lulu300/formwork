@@ -1,11 +1,13 @@
 <!-- The Typography tab of the editor (05-03, D15): the rules of the chosen variant, each
      with the choices the engine supports and the language default shown as such. The
-     sample sentence stays in view and shows the engine's result for the current rules. -->
+     sample sentence stays in view and shows the engine's result for the current rules.
+     The last row turns the variant's formulas on or off (`math`, MTH-01): like the rules,
+     it changes how the body text is written, per language. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
-  import { DATE_FORMATS, fromLdml } from "$lib/profiles";
+  import { DATE_FORMATS, fromLdml, setMath, writesMath } from "$lib/profiles";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
@@ -238,6 +240,12 @@
         {t("typography.hyphenation")}
       </Switch>
       {@render origin("hyphenation")}
+    </div>
+
+    <div class="rule">
+      <Switch checked={writesMath(variant.options)} onchange={(on) => setMath(variant, on)} hint={t("typography.mathHint")}>
+        {t("typography.math")}
+      </Switch>
     </div>
   </div>
 {/if}

@@ -443,15 +443,15 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Lint Markdown against the known conversion pitfalls without writing anything. Give a path or a markdown string. Returns the warnings."
+        description = "Lint Markdown against the known conversion pitfalls without writing anything. Give a path or a markdown string. Formulas are read as the conversion reads them: off when the front matter `formwork: math` or, when it does not say, the variant of the document's profile sets `math: false`. Returns the warnings."
     )]
     fn check_markdown(
         &self,
         Parameters(args): Parameters<CheckMarkdownArgs>,
     ) -> Result<CallToolResult, String> {
         let warnings = match (args.path, args.markdown) {
-            (Some(path), None) => formwork_ops::check_file(&absolute(&path)?),
-            (None, Some(markdown)) => formwork_ops::check_markdown(&markdown),
+            (Some(path), None) => formwork_ops::check_file(&profile_store(), &absolute(&path)?),
+            (None, Some(markdown)) => formwork_ops::check_markdown(&profile_store(), &markdown),
             _ => return Err("give exactly one of `path` and `markdown`".into()),
         }
         .map_err(message)?;

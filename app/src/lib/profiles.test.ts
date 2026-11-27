@@ -15,12 +15,14 @@ import {
   patternKeys,
   profileDetails,
   profileTitle,
+  setMath,
   targetName,
   toFields,
   toLdml,
   toRows,
   uniqueKey,
   usedValues,
+  writesMath,
 } from "./profiles";
 
 const variant = (fields: Record<string, api.ProfileField> = {}): api.Variant => ({
@@ -228,6 +230,18 @@ describe("unsaved changes", () => {
       { kind: "fieldRemoved", name: "Client", lang: "fr" },
       { kind: "typography", lang: "en" },
     ]);
+  });
+
+  it("name the formulas switch of a variant, which is on by default", () => {
+    const edited = structuredClone(saved);
+    expect(writesMath(edited.variants.fr.options)).toBe(true);
+    setMath(edited.variants.fr, false);
+    expect(edited.variants.fr.options).toEqual({ math: false });
+    expect(changes(saved, edited)).toEqual([{ kind: "math", lang: "fr" }]);
+    // Back on, the option goes: the profile is as saved.
+    setMath(edited.variants.fr, true);
+    expect(edited.variants.fr.options).toEqual({});
+    expect(changes(saved, edited)).toEqual([]);
   });
 
   it("do not name the variant of a profile with one language", () => {

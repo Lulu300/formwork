@@ -45,6 +45,7 @@
         return t(key, { name: change.name, where });
       }
       case "typography":
+      case "math":
       case "layout":
         return t(`changes.${change.kind}`, { lang: change.lang.toUpperCase() });
       default:

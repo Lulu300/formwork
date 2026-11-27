@@ -401,11 +401,15 @@ fn form_lists_enabled_fields_with_current_values() {
 fn check_file_reports_pitfalls_and_missing_files() {
     let home = Home::new();
     let input = home.write("doc.md", "\n---\ntitle: A\n---\nBody\n");
-    let ids: Vec<_> = check_file(&input).unwrap().iter().map(|w| w.id).collect();
+    let ids: Vec<_> = check_file(&home.store(), &input)
+        .unwrap()
+        .iter()
+        .map(|w| w.id)
+        .collect();
     assert_eq!(ids, ["FMT-03"]);
 
     let missing = home.work().join("missing.md");
-    match check_file(&missing) {
+    match check_file(&home.store(), &missing) {
         Err(Error::Io(e)) => assert!(e.to_string().contains("missing.md"), "{e}"),
         other => panic!("expected an I/O error, got {other:?}"),
     }
@@ -413,12 +417,61 @@ fn check_file_reports_pitfalls_and_missing_files() {
 
 #[test]
 fn check_markdown_lints_text_like_check_file() {
-    let ids: Vec<_> = formwork_ops::check_markdown("\n---\ntitle: A\n---\nBody\n")
+    let home = Home::new();
+    let ids: Vec<_> = formwork_ops::check_markdown(&home.store(), "\n---\ntitle: A\n---\nBody\n")
         .unwrap()
         .iter()
         .map(|w| w.id)
         .collect();
     assert_eq!(ids, ["FMT-03"]);
+}
+
+/// The warnings `check` gives for `markdown`, as `ID@line`.
+fn checked(home: &Home, markdown: &str) -> Vec<String> {
+    formwork_ops::check_markdown(&home.store(), markdown)
+        .unwrap()
+        .iter()
+        .map(|w| match &w.location {
+            Some(formwork_core::warning::Location::Line(line)) => format!("{}@{line}", w.id),
+            _ => w.id.to_string(),
+        })
+        .collect()
+}
+
+/// MTH-01: `check` reads formulas as the conversion would, with the switch of the document,
+/// else of its profile variant, so a formula written as text gives no MTH-02.
+#[test]
+fn mth_01_check_follows_the_math_switch_of_the_profile_and_the_document() {
+    let home = Home::new();
+    let mut profile = common::default_profile();
+    profile.id = "plain".into();
+    profile.options.math = Some(false);
+    home.store()
+        .save(&FamilyPackage::single(profile, "en".into(), template()))
+        .unwrap();
+    let body = "\n$\\foo{x}$ and [b](b.md)\n";
+
+    // On by default: the refused formula warns, at its line in the file.
+    let on = checked(&home, &format!("---\ntitle: A\n---\n{body}"));
+    assert_eq!(on, ["MTH-02@5", "LNK-08@5"]);
+    // Off by the profile: no MTH-02, and the other warnings keep their lines.
+    let by_profile = checked(&home, &format!("\n---\nprofile: plain\n---\n{body}"));
+    assert_eq!(by_profile, ["FMT-03@1", "LNK-08@6"]);
+    // Off by the front matter.
+    let by_document = checked(
+        &home,
+        &format!("---\nformwork:\n  math: false\n---\n{body}"),
+    );
+    assert_eq!(by_document, ["LNK-08@6"]);
+    // The front matter wins over the profile.
+    let back_on = checked(
+        &home,
+        &format!("---\nprofile: plain\nformwork: {{math: true}}\n---\n{body}"),
+    );
+    assert_eq!(back_on, ["MTH-02@6", "LNK-08@6"]);
+    // A profile that is not installed leaves the choice to the front matter.
+    let unknown = checked(&home, &format!("---\nprofile: gone\n---\n{body}"));
+    assert_eq!(unknown, ["MTH-02@5", "LNK-08@5"]);
 }
 
 #[test]
