@@ -15,6 +15,7 @@ use crate::model::{Alignment, ListItem, ListKind, Table};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const M: &str = crate::math::NAMESPACE;
 
 // ---- Helpers ----
 
@@ -97,7 +98,7 @@ fn write_into(
 ) -> Output<WrittenBody> {
     let out = write_body(blocks, package, profile, base, None).unwrap();
     well_formed(&format!(
-        r#"<w:body xmlns:w="{W}" xmlns:w14="{W14}">{}</w:body>"#,
+        r#"<w:body xmlns:w="{W}" xmlns:w14="{W14}" xmlns:m="{M}">{}</w:body>"#,
         out.value.xml
     ));
     out
@@ -308,10 +309,13 @@ fn cod_12_a_collapsed_paragraph_separates_two_code_blocks() {
         code(None, "b"),
         para(vec![text("x")]),
         code(None, "c"),
+        Block::Math(r"\foo{x}".into()),
         Block::Math("x^2".into()),
+        code(None, "f"),
         Block::Quote(vec![code(None, "d"), code(None, "e")]),
     ]);
-    // Between a and b, c and the math, the math and the quote, d and e.
+    // Between a and b, c and the refused math, which is code, f and the quote, d and e;
+    // an equation is no code.
     assert_eq!(count(&xml, separator), 4, "{xml}");
     // The separator before the quote stays out of its bookmark range.
     let quote = xml.find("_FormworkQuote1").expect("quote bookmark");
@@ -1506,21 +1510,92 @@ fn htm_02_comments_become_hidden_text() {
 }
 
 #[test]
-fn mth_02_math_is_kept_as_code_with_a_warning() {
-    let (out, _) = write(&[
+fn mth_02_formulas_are_word_equations_and_refused_ones_code() {
+    let (out, package) = write(&[
         Block::Math("E = mc^2".into()),
-        para(vec![Inline::Math("x_1".into())]),
+        para(vec![text("a "), Inline::Math("x_1".into())]),
+        Block::Math(r"\foo{x}".into()),
+        para(vec![Inline::Math(r"\bar".into())]),
     ]);
     let xml = &out.value.xml;
-    assert!(xml.contains(r#"<w:pStyle w:val="CodeBlock"/></w:pPr><w:bookmarkStart"#));
+    // Display math: its own body paragraph; inline math: an m:oMath among the runs.
+    assert!(xml.starts_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr><m:oMathPara><m:oMath><m:r>"#
+    ));
+    assert!(xml.contains(
+        r#"<w:t xml:space="preserve">a </w:t></w:r><m:oMath><m:sSub><m:e><m:r><m:t>x</m:t>"#
+    ));
+    // Refused: kept as code. Parsing warns about them, with their line.
     assert!(
-        xml.contains(r#"w:name="_FormworkCode0"/><w:r><w:t xml:space="preserve">E = mc^2</w:t>"#)
+        xml.contains(r#"w:name="_FormworkCode0"/><w:r><w:t xml:space="preserve">\foo{x}</w:t>"#)
     );
     assert!(
-        xml.contains(r#"<w:rStyle w:val="CodeChar"/></w:rPr><w:t xml:space="preserve">x_1</w:t>"#)
+        xml.contains(r#"<w:rStyle w:val="CodeChar"/></w:rPr><w:t xml:space="preserve">\bar</w:t>"#)
     );
-    assert_eq!(ids(&out).iter().filter(|id| **id == "MTH-02").count(), 2);
+    assert!(!ids(&out).contains(&"MTH-02"));
     assert_eq!(out.value.code_languages, [Some("latex".to_owned())]);
+    // Every formula is recorded, in order.
+    let recorded: Vec<(&str, bool, bool)> = out
+        .value
+        .equations
+        .iter()
+        .map(|e| (e.latex.as_str(), e.refused, e.fingerprint.is_empty()))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            ("E = mc^2", false, false),
+            ("x_1", false, false),
+            (r"\foo{x}", true, true),
+            (r"\bar", true, true),
+        ]
+    );
+    assert_eq!(
+        out.value.equations[1].fingerprint,
+        "sSub[](e[]('x') sub[]('1'))"
+    );
+    // The main part declares the OMML namespace on its root, as Word does.
+    assert!(part(&package, "word/document.xml").contains(&format!(r#"<w:document xmlns:m="{M}""#)));
+    let (_, plain) = write(&[para(vec![text("$5")])]);
+    assert!(!part(&plain, "word/document.xml").contains("xmlns:m"));
+}
+
+#[test]
+fn mth_02_a_formula_in_a_footnote_declares_the_namespace_there() {
+    let (out, package) = write(&[para(vec![
+        text("a"),
+        Inline::Footnote(vec![para(vec![Inline::Math("y".into())])]),
+    ])]);
+    assert_eq!(out.value.equations.len(), 1);
+    let footnotes = part(&package, "word/footnotes.xml");
+    assert!(footnotes.contains(&format!(r#"<w:footnotes xmlns:m="{M}""#)));
+    assert!(footnotes.contains("<m:oMath>"));
+    assert!(!part(&package, "word/document.xml").contains("xmlns:m"));
+}
+
+#[test]
+fn mth_02_toc_entries_hold_the_equations_of_headings() {
+    let (out, _) = write(&[
+        Block::Toc,
+        Block::Heading {
+            level: 1,
+            content: vec![text("Energy "), Inline::Math("E=mc^2".into())],
+        },
+        Block::Heading {
+            level: 2,
+            content: vec![Inline::Math(r"\foo".into()), text(" kept")],
+        },
+    ]);
+    let xml = &out.value.xml;
+    // The equation is in the entry and in the heading; the refused formula is text.
+    assert_eq!(count(xml, "<m:oMath><m:r><m:t>E=m</m:t>"), 2, "{xml}");
+    assert_eq!(
+        count(xml, r#"<w:t xml:space="preserve">\foo kept</w:t>"#),
+        1,
+        "{xml}"
+    );
+    // Only the formulas of the body are recorded, not their TOC copies.
+    assert_eq!(out.value.equations.len(), 2);
 }
 
 #[test]

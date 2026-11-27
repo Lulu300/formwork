@@ -16,12 +16,19 @@ use crate::model::{
 };
 
 use crate::html_table;
+use crate::math::Display;
 
-/// Parses a Markdown body, without front matter, into the document model.
+/// Parses a Markdown body, without front matter, into the document model, math on
+/// (MTH-01).
 ///
 /// Warning lines are relative to `body`.
 pub fn parse(body: &str) -> Output<Vec<Block>> {
-    let Output { value, warnings } = parse_sourced(body);
+    parse_with_math(body, true)
+}
+
+/// Parses a Markdown body as [`parse`] does, with math on or off (MTH-01).
+pub(crate) fn parse_with_math(body: &str, math: bool) -> Output<Vec<Block>> {
+    let Output { value, warnings } = parse_sourced(body, math);
     Output {
         value: value.into_iter().flat_map(|node| node.blocks).collect(),
         warnings,
@@ -41,11 +48,12 @@ pub(crate) struct SourceNode {
 
 /// Parses a Markdown body as [`parse`] does, keeping the blocks of each top-level node
 /// together with the node's source text range.
-pub(crate) fn parse_sourced(body: &str) -> Output<Vec<SourceNode>> {
+pub(crate) fn parse_sourced(body: &str, math: bool) -> Output<Vec<SourceNode>> {
     let arena = Arena::new();
-    let root = parse_document(&arena, body, &options());
+    let root = parse_document(&arena, body, &options(math));
     let mut converter = Converter {
         arena: &arena,
+        math,
         lines: body.lines().collect(),
         warnings: Vec::new(),
         footnotes: root
@@ -95,14 +103,16 @@ fn line_range(body: &str, line_starts: &[usize], position: Sourcepos) -> Range<u
 /// Lints Markdown, front matter included, against the pitfalls (`formwork check`).
 ///
 /// Reports the front matter warnings, the parse warnings and the lint warnings,
-/// with lines relative to the whole file.
+/// with lines relative to the whole file. Math is read unless the front matter turns it
+/// off (MTH-01).
 pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
     let Output {
-        value: (_, body),
+        value: (front_matter, body),
         mut warnings,
     } = front_matter::parse(markdown)?;
-    let mut body_warnings = parse(body).warnings;
-    body_warnings.extend(lint(body));
+    let math = crate::math::enabled(&front_matter.formwork);
+    let mut body_warnings = parse_with_math(body, math).warnings;
+    body_warnings.extend(lint(body, math));
     to_file_lines(&mut body_warnings, markdown, body);
     warnings.extend(body_warnings);
     Ok(warnings)
@@ -126,9 +136,9 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
 /// Lints a Markdown body for problems that parsing alone does not report.
 ///
 /// Warning lines are relative to `body`.
-pub(crate) fn lint(body: &str) -> Vec<Warning> {
+pub(crate) fn lint(body: &str, math: bool) -> Vec<Warning> {
     let arena = Arena::new();
-    let root = parse_document(&arena, body, &options());
+    let root = parse_document(&arena, body, &options(math));
     let mut warnings = Vec::new();
     lint_leading_toc(root, &mut warnings);
     for node in root.descendants() {
@@ -149,13 +159,16 @@ pub(crate) fn lint(body: &str) -> Vec<Warning> {
     warnings
 }
 
-/// The comrak options for Formwork: GFM extensions, no math, no smart typography.
+/// The comrak options for Formwork: GFM extensions, math when `math` is set (`$…$`,
+/// `$$…$$` and `` $`…`$ ``, MTH-01), no smart typography.
 ///
 /// The `underline`, `subscript` and `superscript` extensions stay off: they would
 /// change the meaning of `__x__`, `~x~` (INL-12) and `^x^`.
-fn options() -> Options<'static> {
+fn options(math: bool) -> Options<'static> {
     let mut options = Options::default();
     let extension = &mut options.extension;
+    extension.math_dollars = math;
+    extension.math_code = math;
     extension.table = true;
     extension.strikethrough = true;
     extension.tasklist = true;
@@ -166,6 +179,19 @@ fn options() -> Options<'static> {
     // Keep unreferenced footnote definitions in the tree, to warn about them (FTN-02).
     options.parse.leave_footnote_definitions = true;
     options
+}
+
+/// The formulas of a line of text read as Markdown with math, e.g. a field value that
+/// would show them as LaTeX (MTH-04).
+pub(crate) fn formulas(text: &str) -> Vec<String> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, text, &options(true));
+    root.descendants()
+        .filter_map(|node| match &node.data.borrow().value {
+            NodeValue::Math(math) => Some(math.literal.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// 1-based line where a node starts.
@@ -408,6 +434,8 @@ pub(crate) fn attribute<'a>(attributes: &'a [(String, String)], name: &str) -> O
 struct Converter<'a> {
     /// The arena of the parsed document, to parse the cells comrak drops (TBL-08).
     arena: &'a Arena<'a>,
+    /// Whether math is read (MTH-01).
+    math: bool,
     /// Source lines of the document.
     lines: Vec<&'a str>,
     warnings: Vec<Warning>,
@@ -433,6 +461,11 @@ impl<'a> Converter<'a> {
         let value = node.data.borrow().value.clone();
         match value {
             NodeValue::Paragraph => {
+                if let Some(latex) = display_math(node) {
+                    self.check_formula(&latex, Display::Block, line_of(node));
+                    out.push(Block::Math(latex));
+                    return;
+                }
                 let content = self.inlines(node);
                 out.push(if is_newpage(&content) {
                     Block::PageBreak
@@ -447,9 +480,17 @@ impl<'a> Converter<'a> {
             NodeValue::CodeBlock(code) => {
                 // CRLF source lines give the same code as LF ones (ENC-02).
                 let literal = code.literal.replace("\r\n", "\n");
+                let text = literal.strip_suffix('\n').unwrap_or(&literal).to_string();
+                let language = code.info.split_whitespace().next().map(str::to_string);
+                // A `math` fence is display math (MTH-02).
+                if self.math && language.as_deref() == Some("math") {
+                    self.check_formula(&text, Display::Block, line_of(node));
+                    out.push(Block::Math(text));
+                    return;
+                }
                 out.push(Block::CodeBlock {
-                    language: code.info.split_whitespace().next().map(str::to_string),
-                    code: literal.strip_suffix('\n').unwrap_or(&literal).to_string(),
+                    language,
+                    code: text,
                 });
             }
             NodeValue::List(list) => out.push(Block::List(List {
@@ -568,7 +609,7 @@ impl<'a> Converter<'a> {
             "| - ".repeat(cells.len()),
             cells.join(" | "),
         );
-        let root = parse_document(self.arena, &source, &options());
+        let root = parse_document(self.arena, &source, &options(self.math));
         let body_row = root
             .descendants()
             .find(|node| matches!(node.data.borrow().value, NodeValue::TableRow(false)));
@@ -655,6 +696,10 @@ impl<'a> Converter<'a> {
                         None => continue,
                     }
                 }
+                NodeValue::Math(math) => {
+                    self.check_formula(&math.literal, Display::Inline, line_of(node));
+                    Inline::Math(math.literal)
+                }
                 _ => continue,
             };
             tags.push(inline);
@@ -699,6 +744,15 @@ impl<'a> Converter<'a> {
     /// Adds the warnings of a [`TagStack`], at the line of their tag.
     fn tag_warnings(&mut self, warnings: Vec<(Text, Location)>) {
         for (text, line) in warnings {
+            self.warnings.push(Warning::new(text).at(line));
+        }
+    }
+
+    /// Warns, at its line, about a formula that cannot become a Word equation: the
+    /// writer keeps it as code (MTH-02).
+    fn check_formula(&mut self, latex: &str, display: Display, line: Location) {
+        if crate::math::to_omml(latex, display).is_err() {
+            let text = message::mth_02_refused(crate::math::shown(latex));
             self.warnings.push(Warning::new(text).at(line));
         }
     }
@@ -790,6 +844,23 @@ fn split_row(row: &str) -> Vec<&str> {
     cells
 }
 
+/// The LaTeX of a paragraph that holds one display formula `$$…$$` and nothing else but
+/// white space (MTH-02).
+fn display_math<'a>(paragraph: &'a AstNode<'a>) -> Option<String> {
+    let mut latex = None;
+    for child in paragraph.children() {
+        match &child.data.borrow().value {
+            NodeValue::Math(math) if math.display_math && latex.is_none() => {
+                latex = Some(math.literal.trim().to_owned());
+            }
+            NodeValue::Text(text) if text.trim().is_empty() => {}
+            NodeValue::SoftBreak => {}
+            _ => return None,
+        }
+    }
+    latex
+}
+
 /// Whether a paragraph is only `\newpage` (BRK-02).
 fn is_newpage(content: &[Inline]) -> bool {
     matches!(content, [Inline::Text(text)] if text.trim() == "\\newpage")
@@ -847,7 +918,7 @@ mod tests {
     }
 
     fn lint_ids(src: &str) -> Vec<&'static str> {
-        lint(src).iter().map(|w| w.id).collect()
+        lint(src, true).iter().map(|w| w.id).collect()
     }
 
     fn text(s: &str) -> Inline {
@@ -1480,8 +1551,123 @@ mod tests {
     }
 
     #[test]
-    fn math_stays_text() {
-        assert_eq!(blocks("$x$"), vec![para(vec![text("$x$")])]);
+    fn mth_01_prices_and_variables_are_not_math() {
+        // The probes of the WP-48 spike.
+        for src in [
+            "It costs $5 and $10.",
+            "Pay $5, then $10 more.",
+            "$10-$20",
+            "$100/$200",
+            "US$5 and US$10",
+            "$5–$10",
+            "cost $5/month or $50/year",
+            "The $HOME and $PATH variables",
+            "a $ sign and another $ sign",
+            "price $ 5 $ here",
+            "$x $ y",
+            "$x$5",
+            "`$x$`",
+            r"\$x\$",
+        ] {
+            let parsed = blocks(src);
+            assert!(
+                !format!("{parsed:?}").contains("Math("),
+                "{src}: {parsed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mth_01_math_follows_the_pandoc_rules() {
+        let math = |latex: &str| Inline::Math(latex.into());
+        assert_eq!(
+            blocks("$x$ is a variable"),
+            [para(vec![math("x"), text(" is a variable")])]
+        );
+        assert_eq!(
+            blocks("$a$-$b$"),
+            [para(vec![math("a"), text("-"), math("b")])]
+        );
+        assert_eq!(
+            blocks(r"Use $\alpha$, $\beta$."),
+            [para(vec![
+                text("Use "),
+                math(r"\alpha"),
+                text(", "),
+                math(r"\beta"),
+                text(".")
+            ])]
+        );
+        assert_eq!(blocks("$`a+b`$"), [para(vec![math("a+b")])]);
+        // The one false positive the spike found.
+        assert_eq!(
+            blocks("from $10 to 20$ more"),
+            [para(vec![text("from "), math("10 to 20"), text(" more")])]
+        );
+    }
+
+    #[test]
+    fn mth_02_display_math_alone_in_its_paragraph_is_a_block() {
+        let display = |latex: &str| vec![Block::Math(latex.into())];
+        assert_eq!(blocks("$$x^2$$"), display("x^2"));
+        assert_eq!(blocks("$$\nx^2\n$$\n"), display("x^2"));
+        assert_eq!(blocks("```math\na \\\\ b\n```\n"), display(r"a \\ b"));
+        // Display math among other content is inline.
+        assert_eq!(
+            blocks("a $$x$$ b"),
+            [para(vec![text("a "), Inline::Math("x".into()), text(" b")])]
+        );
+        assert_eq!(
+            blocks("$$a$$ $$b$$"),
+            [para(vec![
+                Inline::Math("a".into()),
+                text(" "),
+                Inline::Math("b".into())
+            ])]
+        );
+    }
+
+    #[test]
+    fn mth_01_math_off_keeps_dollars_as_text() {
+        let src = "$x$ and $$y$$\n\n```math\nz\n```\n";
+        assert_eq!(
+            parse_with_math(src, false).value,
+            [
+                para(vec![text("$x$ and $$y$$")]),
+                Block::CodeBlock {
+                    language: Some("math".into()),
+                    code: "z".into()
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn mth_02_a_refused_formula_warns_with_its_line() {
+        let out = parse("a\n\nb $\\foo{x}$\n\n$$\n\\bar\n$$\n\n$x$\n");
+        let refused: Vec<_> = out
+            .warnings
+            .iter()
+            .map(|w| (w.id, w.location.clone(), w.message.clone()))
+            .collect();
+        assert_eq!(refused.len(), 2, "{refused:?}");
+        assert_eq!(refused[0].0, "MTH-02");
+        assert_eq!(refused[0].1, Some(Location::Line(3)));
+        assert!(refused[0].2.contains(r"`\foo{x}`"), "{}", refused[0].2);
+        assert_eq!(refused[1].1, Some(Location::Line(5)));
+        // `formwork check` reports them too, unless math is off.
+        assert_eq!(check("$\\foo$\n").unwrap()[0].id, "MTH-02");
+        assert!(
+            check("---\nformwork:\n  math: false\n---\n$\\foo$\n")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn mth_04_formulas_of_a_value() {
+        assert_eq!(formulas("Energy $E=mc^2$ and $x$"), ["E=mc^2", "x"]);
+        assert!(formulas("It costs $5 and $10").is_empty());
     }
 
     #[test]
@@ -1530,7 +1716,7 @@ mod tests {
 
     #[test]
     fn lint_reports_lines() {
-        let warnings = lint("ok\n\n## 1. Intro\n");
+        let warnings = lint("ok\n\n## 1. Intro\n", true);
         assert_eq!(warnings[0].location, Some(Location::Line(3)));
     }
 }

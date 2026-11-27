@@ -18,7 +18,7 @@ use std::path::Path;
 
 use formwork_core::layout::{LayoutRules, TableWidth, Toggle};
 use formwork_core::message::{self, Text};
-use formwork_core::metadata::{Bookmark, ImageEntry};
+use formwork_core::metadata::{Bookmark, Equation, ImageEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
 use formwork_core::{Error, Output, Profile, Warning};
 use percent_encoding::percent_decode_str;
@@ -31,11 +31,12 @@ use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
 use self::styles::{HeaderRule, Styles, header_rule};
 use self::xml::{
-    HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_w14, esc, first_attr, run,
-    text_run,
+    HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_math, declare_w14, esc,
+    first_attr, run, text_run,
 };
 use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
+use crate::math::{self, Display};
 use crate::model::{AlertKind, Block, Inline, List, ListKind};
 use crate::package::{Package, REL_BASE, max_attr_value, sha256_hex};
 use crate::typography::Typographer;
@@ -96,6 +97,8 @@ pub struct WrittenBody {
     pub code_languages: Vec<Option<String>>,
     /// Heading slug to Word bookmark name (LNK-01).
     pub bookmarks: Vec<Bookmark>,
+    /// Each formula written, in document order, refused ones included (MTH-02).
+    pub equations: Vec<Equation>,
 }
 
 /// One heading listed in a table of contents.
@@ -103,10 +106,19 @@ pub struct WrittenBody {
 pub struct TocEntry {
     /// Heading level, 1 to 6.
     pub level: u8,
-    /// Heading text, as displayed.
-    pub text: String,
+    /// Heading content, as displayed.
+    pub content: Vec<TocPiece>,
     /// Bookmark on the heading, the target of the entry.
     pub bookmark: String,
+}
+
+/// A piece of a TOC entry.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TocPiece {
+    /// Text.
+    Text(String),
+    /// The OMML of a formula, as in the heading (MTH-02).
+    Equation(String),
 }
 
 /// Writes the body blocks as DOCX XML into `package` (SPEC §7).
@@ -127,7 +139,7 @@ pub fn write_body(
     let mut writer = Writer::new(package, profile, base_dir, written, blocks)?;
     let mut xml = String::new();
     writer.blocks(&mut xml, written, Ctx::BODY)?;
-    writer.declare_w14_parts();
+    writer.declare_namespaces();
     Ok(writer.finish(xml))
 }
 
@@ -200,17 +212,15 @@ fn toc_xml(
             number_tab,
             ..ParaProps::default()
         };
-        let text = match number {
-            Some(number) => format!("{number}\t{}", entry.text),
-            None => entry.text.clone(),
-        };
+        let number = number.as_ref().map(|number| format!("{number}\t"));
+        let text = toc_runs(number.unwrap_or_default(), &entry.content);
         let bookmark = esc(&entry.bookmark);
         let (page_begin, page_end) = field_runs(&format!("PAGEREF {} \\h", entry.bookmark));
         x += &format!(
             r#"<w:p>{}{}<w:hyperlink w:anchor="{bookmark}" w:history="1">{}<w:r><w:tab/></w:r>{page_begin}{page_end}</w:hyperlink>{}</w:p>"#,
             props.xml(),
             if i == 0 { begin.as_str() } else { "" },
-            text_run(&RunProps::default(), &text),
+            text,
             if i + 1 == shown.len() {
                 end.as_str()
             } else {
@@ -219,6 +229,61 @@ fn toc_xml(
         );
     }
     Ok(x)
+}
+
+/// The runs of a TOC entry: its heading number `prefix` (with its tab), then its content,
+/// the number in the run of the text that follows it.
+fn toc_runs(mut prefix: String, content: &[TocPiece]) -> String {
+    let mut runs = String::new();
+    for piece in content {
+        match piece {
+            TocPiece::Text(text) => {
+                runs += &text_run(&RunProps::default(), &(std::mem::take(&mut prefix) + text));
+            }
+            TocPiece::Equation(omml) => {
+                runs += &text_run(&RunProps::default(), &std::mem::take(&mut prefix));
+                runs += omml;
+            }
+        }
+    }
+    runs + &text_run(&RunProps::default(), &prefix)
+}
+
+/// The pieces of a TOC entry for heading content: its displayed text, as [`plain_text`]
+/// gives it, and each formula as its equation, or as its LaTeX when it is refused.
+fn toc_content(inlines: &[Inline]) -> Vec<TocPiece> {
+    fn push(inlines: &[Inline], pieces: &mut Vec<TocPiece>) {
+        for inline in inlines {
+            let text = match inline {
+                Inline::Math(latex) => match math::to_omml(latex, Display::Inline) {
+                    Ok(omml) => {
+                        pieces.push(TocPiece::Equation(omml));
+                        continue;
+                    }
+                    Err(_) => latex.clone(),
+                },
+                Inline::Emphasis(content)
+                | Inline::Strong(content)
+                | Inline::Strikethrough(content)
+                | Inline::Underline(content)
+                | Inline::Subscript(content)
+                | Inline::Superscript(content)
+                | Inline::Link { content, .. } => {
+                    push(content, pieces);
+                    continue;
+                }
+                other => plain_text(std::slice::from_ref(other)),
+            };
+            match pieces.last_mut() {
+                Some(TocPiece::Text(last)) => last.push_str(&text),
+                _ if text.is_empty() => {}
+                _ => pieces.push(TocPiece::Text(text)),
+            }
+        }
+    }
+    let mut pieces = Vec::new();
+    push(inlines, &mut pieces);
+    pieces
 }
 
 /// Twips from the start of a TOC entry to the tab stop after its heading number: Word's
@@ -372,6 +437,10 @@ struct Writer<'a> {
     quote_marks: u32,
     /// Parts that hold a checkbox content control and need the `w14` namespace (LST-06).
     w14_parts: HashSet<Part>,
+    /// Parts that hold an equation and need the `m` namespace (MTH-02).
+    math_parts: HashSet<Part>,
+    /// Each formula written so far, in document order (MTH-02).
+    equations: Vec<Equation>,
 }
 
 impl<'a> Writer<'a> {
@@ -411,6 +480,8 @@ impl<'a> Writer<'a> {
             depth_warned: false,
             quote_marks: 0,
             w14_parts: HashSet::new(),
+            math_parts: HashSet::new(),
+            equations: Vec::new(),
         };
         writer.collect_headings(blocks, source);
         Ok(writer)
@@ -432,14 +503,13 @@ impl<'a> Writer<'a> {
             else {
                 continue;
             };
-            let text = plain_text(content);
             let slug = slugger.slug(&plain_text(source));
             let name = bookmark_name(&slug, &mut taken);
             self.heading_index
                 .insert(std::ptr::from_ref(block), self.headings.len());
             self.headings.push(TocEntry {
                 level: (*level).clamp(1, 6),
-                text,
+                content: toc_content(content),
                 bookmark: name.clone(),
             });
             self.bookmarks.push(Bookmark { slug, name });
@@ -454,6 +524,7 @@ impl<'a> Writer<'a> {
                 images: self.image_entries,
                 code_languages: self.code_languages,
                 bookmarks: self.bookmarks,
+                equations: self.equations,
             },
             warnings: self.warnings,
         }
@@ -593,10 +664,17 @@ impl<'a> Writer<'a> {
                 }
                 Ok(())
             }
-            Block::Math(latex) => {
-                self.warn(message::mth_02_display());
-                self.code_block(out, Some("latex"), false, latex, ctx)
-            }
+            // A refused formula is kept as code; parsing warned, with its line (MTH-02).
+            Block::Math(latex) => match math::to_omml(latex, Display::Block) {
+                Ok(omml) => {
+                    self.record_equation(latex, Some(&omml), ctx.part);
+                    self.styled_paragraph(out, ctx.role, ctx, &omml)
+                }
+                Err(_) => {
+                    self.record_equation(latex, None, ctx.part);
+                    self.code_block(out, Some("latex"), false, latex, ctx)
+                }
+            },
         }
     }
 
@@ -714,13 +792,22 @@ impl<'a> Writer<'a> {
         );
     }
 
-    /// Declares the `w14` namespace in each part that holds a checkbox content control.
-    fn declare_w14_parts(&mut self) {
+    /// Declares the `w14` namespace in each part that holds a checkbox content control,
+    /// and the `m` namespace in each part that holds an equation.
+    fn declare_namespaces(&mut self) {
         for part in std::mem::take(&mut self.w14_parts) {
-            let name = self.part_name(part);
-            let declared = declare_w14(self.package.part_str(&name).unwrap_or_default());
-            self.package.set_part(&name, declared.into_bytes());
+            self.declare(part, declare_w14);
         }
+        for part in std::mem::take(&mut self.math_parts) {
+            self.declare(part, declare_math);
+        }
+    }
+
+    /// Rewrites the root of `part` with `declare`.
+    fn declare(&mut self, part: Part, declare: fn(&str) -> String) {
+        let name = self.part_name(part);
+        let declared = declare(self.package.part_str(&name).unwrap_or_default());
+        self.package.set_part(&name, declared.into_bytes());
     }
 
     /// The profile's code theme, or `InspiredGitHub` with a warning when unknown.
@@ -1039,12 +1126,31 @@ impl<'a> Writer<'a> {
             Inline::Footnote(content) => self.footnote(out, content, props, ctx)?,
             Inline::LineBreak => *out += &run(props, "<w:br/>"),
             Inline::Comment(text) => *out += &comment_run(props, text),
-            Inline::Math(latex) => {
-                self.warn(message::mth_02_inline());
-                *out += &self.code_run(props, latex)?;
-            }
+            Inline::Math(latex) => match math::to_omml(latex, Display::Inline) {
+                Ok(omml) => {
+                    self.record_equation(latex, Some(&omml), ctx.part);
+                    *out += &omml;
+                }
+                Err(_) => {
+                    self.record_equation(latex, None, ctx.part);
+                    *out += &self.code_run(props, latex)?;
+                }
+            },
         }
         Ok(())
+    }
+
+    /// Records a formula for the metadata, with the fingerprint of its equation `omml`;
+    /// `None` when it was refused and kept as code (MTH-02).
+    fn record_equation(&mut self, latex: &str, omml: Option<&str>, part: Part) {
+        if omml.is_some() {
+            self.math_parts.insert(part);
+        }
+        self.equations.push(Equation {
+            latex: latex.to_owned(),
+            fingerprint: omml.map(math::fingerprint).unwrap_or_default(),
+            refused: omml.is_none(),
+        });
     }
 
     /// Inline code in the `Code Char` style (INL-07, INL-08).
@@ -1288,10 +1394,11 @@ fn ends_with_table(xml: &str) -> bool {
 }
 
 /// Whether the first thing `block` writes is a code block, also inside quotes (COD-12).
-/// Display math is written as one.
+/// A refused display formula is written as one (MTH-02).
 fn starts_with_code(block: &Block) -> bool {
     match block {
-        Block::CodeBlock { .. } | Block::Math(_) => true,
+        Block::CodeBlock { .. } => true,
+        Block::Math(latex) => math::to_omml(latex, Display::Block).is_err(),
         Block::Quote(content) => content.first().is_some_and(starts_with_code),
         _ => false,
     }
@@ -1387,19 +1494,26 @@ fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block)) {
 }
 
 /// Displayed text of inlines, as GitHub reads it for slugs: no footnotes,
-/// comments or image alt text.
+/// comments or image alt text; a formula is its LaTeX (LNK-01).
 pub(crate) fn plain_text(inlines: &[Inline]) -> String {
+    text_with_math(inlines, &mut |latex| latex.to_owned())
+}
+
+/// Displayed text of inlines as [`plain_text`] gives it, each formula as `math` gives
+/// its LaTeX.
+pub(crate) fn text_with_math(inlines: &[Inline], math: &mut dyn FnMut(&str) -> String) -> String {
     inlines
         .iter()
         .map(|inline| match inline {
-            Inline::Text(text) | Inline::Code(text) | Inline::Math(text) => text.clone(),
+            Inline::Text(text) | Inline::Code(text) => text.clone(),
+            Inline::Math(latex) => math(latex),
             Inline::Emphasis(content)
             | Inline::Strong(content)
             | Inline::Strikethrough(content)
             | Inline::Underline(content)
             | Inline::Subscript(content)
             | Inline::Superscript(content)
-            | Inline::Link { content, .. } => plain_text(content),
+            | Inline::Link { content, .. } => text_with_math(content, math),
             Inline::LineBreak => " ".to_owned(),
             Inline::Image { .. } | Inline::Footnote(_) | Inline::Comment(_) => String::new(),
         })

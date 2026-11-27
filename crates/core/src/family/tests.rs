@@ -640,3 +640,20 @@ fn a_partial_save_keeps_or_replaces_the_layout() {
         Err(Error::Profile(_))
     ));
 }
+
+#[test]
+fn mth_01_the_math_switch_is_saved_only_when_set() {
+    let package = family_package();
+    // Unset, the switch writes no key: a variant keeps the hash it had before 4.0.
+    assert!(!yaml_of(&package.family).unwrap().contains("math"));
+    let Mapping::Variant(settings) = Mapping::from_yaml("options: {math: false}\n").unwrap() else {
+        panic!("one variant");
+    };
+    let mut switched = package.clone();
+    let variant = switched.family.variants.get_mut("fr").unwrap();
+    *variant = settings.apply(variant);
+    assert_eq!(variant.options.math, Some(false));
+    assert_ne!(switched.hash().unwrap(), package.hash().unwrap());
+    let read = FamilyPackage::from_bytes(&switched.to_bytes().unwrap()).unwrap();
+    assert_eq!(read.family.variants["fr"].options.math, Some(false));
+}

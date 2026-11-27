@@ -422,16 +422,20 @@ fn english_texts_are_unchanged() {
             "a list typed by hand was converted to a real list",
         ),
         (
-            mth_02_display(),
-            "Display math is not converted to a Word equation; its LaTeX is kept as code",
-        ),
-        (
-            mth_02_inline(),
-            "Inline math is not converted to a Word equation; its LaTeX is kept as code",
+            mth_02_refused(r"\foo{x}"),
+            r"Formula `\foo{x}` cannot become a Word equation; its LaTeX is kept as code",
         ),
         (
             mth_03_as_text(3, "E=mc2"),
             "Word equations kept as text: 3, the first one `E=mc2`; Formwork 4.0 will read them as LaTeX",
+        ),
+        (
+            mth_04_field("subject", "x^2"),
+            "Field `subject` shows the formula `x^2` as LaTeX text: a field cannot hold a Word equation",
+        ),
+        (
+            mth_04_title("E = mc^2"),
+            "The title taken from the first heading shows the formula `E = mc^2` as LaTeX text: a field cannot hold a Word equation",
         ),
         (
             prf_01_misnamed(

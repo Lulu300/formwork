@@ -19,6 +19,7 @@ pub use crate::write::default_styles;
 pub(crate) mod emit;
 pub(crate) mod html_table;
 pub(crate) mod markdown;
+pub(crate) mod math;
 pub mod model;
 pub(crate) mod package;
 pub(crate) mod read;
@@ -109,7 +110,7 @@ pub fn docx_to_markdown(
     let Output {
         value: emitted,
         mut warnings,
-    } = reuse::emit_body(body, metadata.as_ref());
+    } = reuse::emit_body(body, metadata.as_ref(), math::enabled(&profile.options));
 
     let mut markdown = String::new();
     if let Some(parsed) = parsed {
