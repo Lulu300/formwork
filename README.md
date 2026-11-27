@@ -203,4 +203,4 @@ Rules for contributors and agents: [AGENTS.md](AGENTS.md). Plan and progress: [d
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option, except the equation converter in `crates/math`, vendored from easydoc-math, which stays under Apache-2.0 only ([THIRD_PARTY.md](THIRD_PARTY.md)).
