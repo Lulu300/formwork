@@ -81,8 +81,8 @@ fn f1_deep_latex_is_refused_without_overflow() {
 
 #[test]
 fn f2_entities_character_references_and_cdata_are_read() {
-    assert_eq!(read(&run("x &gt; 0")), "x > 0");
-    assert_eq!(read(&run("a &lt; b &amp; c")), r"a < b \& c");
+    assert_eq!(read(&run("x&gt;0")), "x>0");
+    assert_eq!(read(&run("a&lt;b&amp;c")), r"a<b\&c");
     assert_eq!(read(&run("&#x2212;1")), "\u{2212}1");
     assert_eq!(read(&run("&quot;&apos;")), "\"'");
     assert_eq!(read(&run("<![CDATA[x<y]]>")), "x<y");
@@ -170,7 +170,7 @@ fn f7_latex_read_back_is_safe_to_embed() {
     assert_eq!(read(nary), r"\$ x");
     let backslash = "<m:d><m:dPr><m:begChr m:val=\"\\\"/><m:endChr m:val=\"\\\"/></m:dPr>\
                      <m:e><m:r><m:t>x</m:t></m:r></m:e></m:d>";
-    assert_eq!(read(backslash), r"\left\backslash x\right\backslash ");
+    assert_eq!(read(backslash), r"\left\backslash x\right\backslash");
     let dollar = "<m:d><m:dPr><m:begChr m:val=\"$\"/></m:dPr><m:e/></m:d>";
     assert!(omml_to_latex(&omath(dollar)).is_err());
     // Never a line break

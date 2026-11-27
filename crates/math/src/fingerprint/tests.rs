@@ -36,7 +36,7 @@ fn a_word_save_keeps_the_fingerprint() {
     assert_eq!(
         fingerprint(ours),
         "f[type=bar](num[]('x') den[]('2')) '-' \
-         nary[chr=\u{222b},subHide=on,supHide=on](sub[]() sup[]() e[]('f+R<double-struck>'))"
+         nary[chr=\u{222b},limLoc=subSup,subHide=on,supHide=on](sub[]() sup[]() e[]('f+R<double-struck>'))"
     );
 }
 

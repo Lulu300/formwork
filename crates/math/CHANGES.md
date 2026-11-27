@@ -90,6 +90,24 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   - `\genfrac` for a fraction without bar has its arguments right (`{}{0pt}{}`), and an
     n-ary operator leaves out an empty script;
   - `∬`, `∭` and `∮` are big operators.
+- Read back in the forms Formwork's writer gives back (WP-49c), so that the LaTeX of an
+  equation converts to the same equation again:
+  - text between the children of a structure, and text in `m:r` outside `m:t`, is
+    refused rather than dropped; a tracked deletion inside a run is left out;
+  - a normal-text run (`m:nor`) or an upright one (`m:sty p`) reads as a function
+    command (`\sin x`, also as a script base: `\sin^{2}\theta`), `\mathrm{…}` for
+    letters and digits, or `\text{…}` for other text of a normal-text run or text with a
+    space; a space in a plain run reads as `\text{ }`;
+  - an n-ary operator without `m:limLoc` has its limits where Word's document defaults
+    put them (beside an integral, above and below any other operator), and a base of
+    more than one atom is braced (`latex_to_omml::is_one_operand` tells);
+  - an equation array reads as `gathered`, or `aligned` with Word's `&` marks kept; its
+    `baseJc` (a vertical alignment) no longer becomes a column format;
+  - a fraction without bar is a six-argument `\genfrac`, and alone in parentheses a
+    `\binom`; a limit under a base that is no limit function is `\underset`;
+  - the Greek variant letters read as the commands that write them (`ε` `\varepsilon`,
+    `ϵ` `\epsilon`, `φ` `\varphi`, `ϕ` `\phi`, `ϑ`, `ϖ`, `ϱ`, and the math italic ones);
+  - `omml_to_latex` trims the LaTeX: `$x $` would not be math in Markdown.
 
 ## Fingerprint (`src/fingerprint.rs`, added)
 
@@ -99,6 +117,12 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   and run alphabets (`m:scr`) as letter + alphabet, `m:sty` ignored, `−` as `-`, an
   empty `m:sepChr` as the default. Formwork stores it with each equation it writes, so
   that an equation left unchanged in Word reads back as its LaTeX.
+- Forms that show the same give one fingerprint (WP-49c): a function (`m:func`) is its
+  name and argument side by side; a delimiter of several parts is one part with their
+  separator between them; an n-ary operator without `m:limLoc` has Word's default
+  limits; a run in plain style without an alphabet (`m:sty p`) is upright, as `m:nor`
+  is; a tracked deletion (`w:del`, `w:moveFrom`) is left out and a tracked insertion
+  (`w:ins`, `w:moveTo`) counts as content.
 
 ## Tests
 
@@ -109,3 +133,8 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   of `scripts/schema-check.sh` are in `target/ecma-376`.
 - `tests/property.rs`: random LaTeX, random OMML and random bytes: no panic, well-formed
   output, bounded time.
+- WP-49c: `tests/corpus.rs` also checks that the whole corpus, as Word saved it, reads
+  back with no stored LaTeX into LaTeX that gives the same equation again, and reports
+  how much of it gives the source byte for byte. The expectations of
+  `tests/roundtrip_test.rs`, `tests/findings.rs` and
+  `tests/omml_to_latex_integration_test.rs` follow the new read-back forms.

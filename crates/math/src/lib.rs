@@ -1,5 +1,6 @@
 //! Modified for Formwork: a public API of two functions and an error type of our own
-//! replace easydoc-core and the public modules; `fingerprint` is added. See CHANGES.md.
+//! replace easydoc-core and the public modules; `fingerprint` is added; the LaTeX read
+//! from OMML is trimmed. See CHANGES.md.
 //!
 //! LaTeX ↔ OMML (Office Math Markup Language, the format of Word equations).
 //!
@@ -80,14 +81,23 @@ pub fn latex_to_omml(latex: &str, display: Display) -> Result<String, Refused> {
 
 /// Converts one Word equation (an `m:oMath` element, bare or inside a wrapper such as
 /// `m:oMathPara`) to LaTeX, without the surrounding `$`. The LaTeX is safe to put
-/// between `$` signs: text `$`, `\`, `{` and `}` are escaped, and it has no line break.
+/// between `$` signs: text `$`, `\`, `{` and `}` are escaped, it has no line break, and
+/// it neither starts nor ends with a space, which would stop `$…$` from being math.
 pub fn omml_to_latex(omml: &str) -> Result<String, Refused> {
     if omml.len() > MAX_OMML_BYTES {
         return Err(Refused::new(format!(
             "equation longer than {MAX_OMML_BYTES} bytes"
         )));
     }
-    omml_to_latex::convert(omml)
+    let mut latex = omml_to_latex::convert(omml)?.trim_start().to_owned();
+    while latex.ends_with(' ') && !omml_to_latex::ends_with_control_space(&latex) {
+        latex.pop();
+    }
+    // A control space (`\ `) at the end stays content, closed by an empty group.
+    if latex.ends_with(' ') {
+        latex.push_str("{}");
+    }
+    Ok(latex)
 }
 
 /// Whether XML 1.0 allows the character in text: not a control character other than

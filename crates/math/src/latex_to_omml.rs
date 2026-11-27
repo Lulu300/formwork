@@ -5,7 +5,8 @@
 //! forbids, a bare `%`, `#` or `&`, environment options (`array` included) and a `\\[…]`
 //! without a length; `\\*` is a row break; `\text{…}` is read as text, spaces included;
 //! the depth limit says what it counts; `\operatorname*` drops its star; prescripts, one
-//! script or two, are `m:sPre`; brace labels are limits.
+//! script or two, are `m:sPre`; brace labels are limits; `is_one_operand` tells the
+//! reader when an n-ary base needs braces.
 //! See CHANGES.md.
 //!
 //! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
@@ -771,6 +772,22 @@ pub(crate) fn convert(latex: &str) -> Result<String, Refused> {
         return refuse("unmatched }");
     }
     Ok(format!("<m:oMath>{}</m:oMath>", render(&node)))
+}
+
+/// Whether the whole of `latex` is one operand of an n-ary operator (one atom with its
+/// scripts), as the parser binds it: the reader braces any other n-ary base.
+pub(crate) fn is_one_operand(latex: &str) -> bool {
+    let s: Vec<char> = latex.chars().collect();
+    let mut p = Parser {
+        end: s.len(),
+        s,
+        i: 0,
+        depth: 0,
+    };
+    p.parse_operand().is_ok() && {
+        p.skip_space();
+        p.peek().is_none()
+    }
 }
 
 /// Limit functions, whose scripts go under them (`\lim_{x\to 0}`, `\max_{x\in X}`).
