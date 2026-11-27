@@ -380,3 +380,15 @@ fn garbage_never_panics() {
         let _ = timed(&text, || omml_to_latex(&text));
     }
 }
+
+#[test]
+fn many_attributes_stay_fast() {
+    // quick-xml 0.38 checks duplicate attributes in quadratic time (RUSTSEC-2026-0194).
+    let attributes: String = (0..60_000).map(|i| format!(" a{i}=\"\"")).collect();
+    let omml = format!("<m:oMath><m:r{attributes}><m:t>x</m:t></m:r></m:oMath>");
+    assert!(omml.len() < formwork_math::MAX_OMML_BYTES);
+    assert_eq!(
+        timed("many attributes", || omml_to_latex(&omml)).unwrap(),
+        "x"
+    );
+}

@@ -100,8 +100,12 @@ fn check(omml: &str) -> Result<(), Refused> {
 }
 
 /// Refuses an element whose attributes cannot be read.
+///
+/// Here and below, attributes are read without quick-xml's duplicate check: a duplicate
+/// does no harm, and the check takes quadratic time on a tag with many attributes
+/// (RUSTSEC-2026-0194).
 fn check_attributes(e: &BytesStart) -> Result<(), Refused> {
-    for attr in e.attributes() {
+    for attr in e.attributes().with_checks(false) {
         attr.map_err(|err| Refused::new(format!("OMML attribute error: {err}")))?
             .unescape_value()
             .map_err(xml_error)?;
@@ -837,7 +841,7 @@ fn apply_pr_field(pr: &mut PrProps, tag: &str, val: String) {
 
 /// Reads the properties written as attributes of the Pr element (`<m:dPr m:begChr="["/>`).
 fn apply_pr_attrs(e: &BytesStart, pr: &mut PrProps) {
-    for attr in e.attributes().flatten() {
+    for attr in e.attributes().with_checks(false).flatten() {
         let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
         if let Ok(val) = attr.unescape_value() {
             apply_pr_field(pr, &key, val.into_owned());
@@ -857,14 +861,17 @@ fn local_name(e: &BytesStart) -> String {
 /// The unescaped value of the attribute `m:<name>` or `<name>`.
 fn attr_val(e: &BytesStart, name: &str) -> Option<String> {
     let prefixed = format!("m:{name}");
-    e.attributes().flatten().find_map(|attr| {
-        let key = attr.key.as_ref();
-        if key == prefixed.as_bytes() || key == name.as_bytes() {
-            attr.unescape_value().ok().map(std::borrow::Cow::into_owned)
-        } else {
-            None
-        }
-    })
+    e.attributes()
+        .with_checks(false)
+        .flatten()
+        .find_map(|attr| {
+            let key = attr.key.as_ref();
+            if key == prefixed.as_bytes() || key == name.as_bytes() {
+                attr.unescape_value().ok().map(std::borrow::Cow::into_owned)
+            } else {
+                None
+            }
+        })
 }
 
 /// The text of an entity or character reference (`&lt;`, `&#x2212;`).

@@ -44,7 +44,9 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
 
 - F1: a first pass without recursion refuses elements nested deeper than 256, an
   element left open and more than one `m:oMath`; the recursive descent never overflows
-  the stack. `omml_to_latex` refuses input over `MAX_OMML_BYTES` (1 MiB).
+  the stack. `omml_to_latex` refuses input over `MAX_OMML_BYTES` (1 MiB). Attributes are
+  read without quick-xml's duplicate check, which is quadratic (RUSTSEC-2026-0194): a tag
+  with 60,000 attributes took 23 s, now under 0.1 s.
 - F2: entity and character references and CDATA sections are read, in text and in
   attributes; an unknown entity is refused.
 - F7: the LaTeX is safe between `$` signs: a text backslash becomes `\backslash`, text
