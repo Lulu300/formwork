@@ -237,12 +237,13 @@ fn negative_space_dropped() {
 
 #[test]
 fn script_without_base() {
-    // `^{14}C`: an empty base, not a literal ^
-    let omml = convert("^{14}C").unwrap();
+    // `^{14}`: an empty base, not a literal ^; before a base, a prescript
+    let omml = convert("^{14}").unwrap();
     assert!(
         omml.starts_with("<m:oMath><m:sSup><m:e><m:r><m:t></m:t></m:r></m:e>"),
         "{omml}"
     );
+    ok_contains("^{14}C", "<m:sPre>");
 }
 
 #[test]
@@ -311,6 +312,8 @@ fn tie_is_a_space() {
 fn environment_options_are_refused() {
     err(r"\begin{pmatrix*}[r] a \end{pmatrix*}");
     err(r"\begin{aligned}[t] a \end{aligned}");
+    err(r"\begin{array}[t]{cc} a & b \end{array}");
+    ok_contains(r"\begin{array}{cc} a & b \end{array}", "<m:m>");
     // pmatrix takes no option: a bracket is content
     ok_contains(r"\begin{pmatrix}[a] & b\end{pmatrix}", "[a]");
 }
@@ -341,4 +344,21 @@ fn scripts_before_a_base_are_prescripts() {
     );
     // Without a base after them, they stay scripts on an empty base
     ok_contains(r"x + {}^{14}_{6}", "<m:sSubSup>");
+    // One script before a base is a prescript too, the other one empty
+    assert_eq!(
+        convert(r"{}^{14}\mathrm{C}").unwrap(),
+        convert(r"{}^{14}_{}\mathrm{C}").unwrap()
+    );
+    ok_contains(
+        r"{}_{6}C",
+        "<m:sPre><m:sub><m:r><m:t>6</m:t></m:r></m:sub><m:sup><m:r><m:t></m:t></m:r></m:sup>",
+    );
+    ok_contains(r"x + {}^{14}", "<m:sSup>");
+}
+
+#[test]
+fn a_starred_row_break_is_a_row_break() {
+    let omml = convert(r"\begin{aligned} a \\* b \\*[2pt] c \end{aligned}").unwrap();
+    assert_eq!(omml.matches("<m:e>").count(), 3, "{omml}");
+    assert!(!omml.contains('*') && !omml.contains("pt"), "{omml}");
 }

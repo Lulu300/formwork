@@ -23,6 +23,8 @@ let latex = omml_to_latex(&omml)?; // "\frac{a}{b}"
   between `$` signs.
 - Both return `Refused` for anything they cannot convert without loss, and never panic.
   The reason is for logs and tests only.
+- `fingerprint` gives the canonical form of an equation's OMML, which a Word save keeps
+  (empty for malformed OMML).
 
 ## Supported LaTeX
 

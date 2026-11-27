@@ -6,8 +6,9 @@
 //! expected, repeated children, unknown accents and group characters, and content
 //! outside the equation are refused rather than dropped or swapped; `m:sPre` is read; the
 //! OMML defaults are applied (integral sign, separator of `m:d`, position of `m:bar`);
-//! Word's upright function names are read; script bases are braced; templates are
-//! filled in one pass. See CHANGES.md.
+//! Word's upright function names are read; script bases are braced, found by a scan back
+//! that copies nothing; templates are filled in one pass; an `m:mcs` outside `m:mPr` is
+//! not a row. See CHANGES.md.
 //!
 //! OMML (Office Math Markup Language) to LaTeX converter.
 //!
@@ -684,15 +685,14 @@ type MatrixCell = (String, Option<char>);
 
 /// `<m:m>` -- matrix.
 ///
-/// Reads `mPr` (layout properties without a LaTeX form, ignored), the rows `mr` and the
-/// column sequences `mcs` (cells laid out in one row, content kept). The cells'
-/// alignment `mcPr/mcJc` becomes the column format of `\begin{array}{lcr}`; when every
-/// column is centred, the result stays `\begin{matrix}`.
+/// Reads `mPr` (layout properties without a LaTeX form, ignored) and the rows `mr`. The
+/// cells' alignment `mcPr/mcJc` becomes the column format of `\begin{array}{lcr}`; when
+/// every column is centred, the result stays `\begin{matrix}`.
 fn matrix(reader: &mut Xml) -> Result<String, Refused> {
     let mut rows: Vec<Vec<MatrixCell>> = Vec::new();
-    each_part(reader, &["mr", "mcs"], |reader, child| {
+    each_part(reader, &["mr"], |reader, child| {
         match child.name.as_str() {
-            "mr" | "mcs" if !child.empty => rows.push(matrix_row(reader)?),
+            "mr" if !child.empty => rows.push(matrix_row(reader)?),
             "mPr" => child.props(reader, &mut PrProps::default())?,
             _ => child.other(reader)?,
         }
@@ -741,8 +741,7 @@ fn matrix(reader: &mut Xml) -> Result<String, Refused> {
     }
 }
 
-/// `<m:mr>` -- a row of a matrix, or `<m:mcs>` -- a column sequence, whose `mc` cells
-/// are laid out in document order as one row (content kept, layout approximated).
+/// `<m:mr>` -- a row of a matrix, its `e` (or `mc`) cells in document order.
 fn matrix_row(reader: &mut Xml) -> Result<Vec<MatrixCell>, Refused> {
     let mut cells = Vec::new();
     each_part(reader, &["e", "mc"], |reader, child| {
@@ -942,32 +941,31 @@ fn script_base(base: String) -> String {
 
 /// Whether LaTeX ends with a script group: `^{…}` or `_{…}`.
 fn ends_with_script(latex: &str) -> bool {
-    let chars: Vec<char> = latex.chars().collect();
+    // The syntax is ASCII, which no byte of a multi-byte UTF-8 character can be: the
+    // bytes are scanned back in place.
+    let bytes = latex.as_bytes();
     // A brace or caret after a backslash is text (`\}`), not syntax.
-    let escaped = |i: usize| i > 0 && chars[i - 1] == '\\';
-    let Some(mut i) = chars.len().checked_sub(1) else {
+    let escaped = |i: usize| i > 0 && bytes[i - 1] == b'\\';
+    let Some(last) = bytes.len().checked_sub(1) else {
         return false;
     };
-    if chars[i] != '}' || escaped(i) {
+    if bytes[last] != b'}' || escaped(last) {
         return false;
     }
     let mut depth = 0;
-    loop {
-        match chars[i] {
-            '}' if !escaped(i) => depth += 1,
-            '{' if !escaped(i) => {
+    for i in (0..=last).rev() {
+        match bytes[i] {
+            b'}' if !escaped(i) => depth += 1,
+            b'{' if !escaped(i) => {
                 depth -= 1;
                 if depth == 0 {
-                    return i > 0 && matches!(chars[i - 1], '^' | '_') && !escaped(i - 1);
+                    return i > 0 && matches!(bytes[i - 1], b'^' | b'_') && !escaped(i - 1);
                 }
             }
             _ => {}
         }
-        if i == 0 {
-            return false;
-        }
-        i -= 1;
     }
+    false
 }
 
 /// A name without the `\mathrm{…}` that an upright run (`m:sty p`, as Word writes function
