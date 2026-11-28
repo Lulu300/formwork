@@ -95,6 +95,7 @@ Current phase: **V4 phase 17 (Mermaid and Typst spikes) — spikes done, awaitin
 | WP-55 | done | — | Spike done (`docs/work/WP-55-report.md`): 15 themes surveyed, 7 proposed first (paper, article, report, memo, spec, docs, handout), PDF through Typst 0.15.1 as a library, HTML through a direct writer (Typst's HTML export still experimental and lossy), one self-contained HTML file, a `type: theme` profile; about 25 agent-days. Mock-ups in the user's Downloads (`formwork-themes-mockups/`). Awaiting the user's decisions |
 | WP-56 | done | — | Proposal done (`docs/work/WP-56-proposal.md`): model B (one profile holding Word templates and/or a theme), names "Modèles Word" / "Thème", filter "Sorties", one PDF per conversion with a Word/Thème switch, built-in themes outside the profile list, format 2 while every language has a Word template, F0 forward compatibility in 4.0; about 30.5 agent-days. Mock-ups in the user's Downloads (`formwork-profils-themes-maquettes/`). User approved all six recommendations on 2026-11-28 (V4-D12) |
 | WP-57 | in progress | — | F0: forward compatibility of profiles in 4.0 (unknown keys and package entries kept, format 3 message, bundle import skips a newer package) |
+| WP-53 | ready | — | Must-have polish for 4.0 (V4-D13): third-party notices in the installers, quick-xml ≥ 0.41 and cargo deny, tests never drive Word, math corpus schema test in CI, TOC 4–9 in the built-in template, PDF messages. Starts after WP-54c (both touch the package scripts) |
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
