@@ -329,23 +329,8 @@ fn styles() -> String {
         .into_iter()
         .map(native)
         .collect();
-    // Formwork's defaults stop at TOC 3. The deeper levels, in the same form, let a TOC
-    // list every level `toc_levels` allows without a TPL-15 warning.
-    let deeper_toc: String = (4..=MAX_TOC_LEVELS)
-        .map(|level| {
-            style(
-                "paragraph",
-                &format!("TOC{level}"),
-                &format!("TOC {level}"),
-                &format!(
-                    r#"<w:uiPriority w:val="39"/><w:qFormat/><w:pPr><w:spacing w:after="100"/><w:ind w:left="{}"/></w:pPr>"#,
-                    220 * u32::from(level - 1)
-                ),
-            )
-        })
-        .collect();
     format!(
-        r#"{DECLARATION}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>{}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>{}{formwork}{deeper_toc}</w:styles>"#,
+        r#"{DECLARATION}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>{}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>{}{formwork}</w:styles>"#,
         fonts("minorHAnsi"),
         own.concat(),
     )

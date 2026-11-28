@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use formwork_core::layout::MAX_TOC_LEVELS;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning, message};
 use quick_xml::Reader;
@@ -117,7 +118,7 @@ pub fn default_styles(profile: &Profile) -> Vec<String> {
         .chain(roles)
         .map(StyleKey::Role)
         .chain([StyleKey::FootnoteReference])
-        .chain((1..=3).map(StyleKey::Toc));
+        .chain((1..=MAX_TOC_LEVELS).map(StyleKey::Toc));
     keys.map(|key| {
         let name = key.name(profile);
         definition(key, &name, &name.replace(' ', ""), Some("Normal"))
