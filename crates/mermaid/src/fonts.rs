@@ -39,7 +39,15 @@ impl TextFont {
     /// and print).
     pub(crate) fn for_request(font: &DiagramFont) -> (Self, Vec<String>) {
         let Some(regular) = &font.file else {
-            return (Self::Outlines, Vec::new());
+            // A bold face alone cannot draw the regular labels: say why it is ignored.
+            let notes = font
+                .bold_file
+                .iter()
+                .map(|_| {
+                    "text outlined: a bold font file was given without a regular one".to_owned()
+                })
+                .collect();
+            return (Self::Outlines, notes);
         };
         let regular = match usable(regular) {
             Ok(data) => data,

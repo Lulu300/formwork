@@ -184,16 +184,32 @@ impl CliRenderer {
         self
     }
 
+    /// Starts the helper. On Linux, a just-written executable can fail to start with
+    /// "Text file busy" while another thread's fork still holds it open, so that error is
+    /// retried a few times.
+    fn spawn(&self) -> io::Result<Child> {
+        let mut attempt = 0;
+        loop {
+            let started = Command::new(&self.cli)
+                .arg(HELPER_COMMAND)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn();
+            match started {
+                Err(e) if e.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
+                    attempt += 1;
+                    thread::sleep(Duration::from_millis(20 * attempt));
+                }
+                started => return started,
+            }
+        }
+    }
+
     /// Runs the helper on `requests`: its results, and why the rest are missing when
     /// fewer came back.
     fn ask(&self, requests: &[DiagramRequest]) -> (Vec<DiagramResult>, String) {
-        let mut child = match Command::new(&self.cli)
-            .arg(HELPER_COMMAND)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-        {
+        let mut child = match self.spawn() {
             Ok(child) => child,
             Err(e) => {
                 let reason = format!("cannot run the diagram helper {}: {e}", self.cli.display());
@@ -399,13 +415,8 @@ mod tests {
         }
     }
 
-    /// Held by each test that runs a helper. On Linux, a script being written while
-    /// another thread starts a process can fail to run with "Text file busy".
-    static SPAWNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     #[test]
     fn a_missing_helper_refuses_every_diagram() {
-        let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
         let results = CliRenderer::new("/no/such/formwork").render(&requests());
         assert_refused_from(&results, 0, "cannot run the diagram helper");
     }
@@ -415,7 +426,6 @@ mod tests {
     #[cfg(unix)]
     fn render_with(body: &str, per_diagram: Duration) -> Vec<DiagramResult> {
         use std::os::unix::fs::PermissionsExt;
-        let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("formwork");
         std::fs::write(&path, format!("#!/bin/sh\ncat > /dev/null\n{body}\n")).unwrap();

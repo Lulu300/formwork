@@ -237,6 +237,15 @@ fn an_unusable_bold_file_is_noted_and_left_out() {
 }
 
 #[test]
+fn a_bold_file_without_a_regular_one_is_noted() {
+    let mut request = bold_request(Some(liberation()));
+    request.font.file = None;
+    let said = notes(request);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("without a regular one"), "{said:?}");
+}
+
+#[test]
 fn a_missing_font_file_is_outlined() {
     let drawn = svg(
         "pie\n  \"Acme\": 3\n  \"Orbis\": 2",
