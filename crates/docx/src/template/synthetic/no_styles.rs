@@ -7,6 +7,7 @@ use std::path::Path;
 use formwork_core::ProfilePackage;
 
 use super::{FRONT_MATTER, part, profile, template};
+use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{add_missing_styles, docx_to_markdown, markdown_to_docx};
 
@@ -53,7 +54,16 @@ fn tpl_15_a_template_without_styles_gets_the_formwork_defaults_at_conversion() {
     );
     let package = ProfilePackage::new(profile(), template).unwrap();
     let markdown = format!("{FRONT_MATTER}\n# Intro\n\n- item\n\n`code`\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     let styles: Vec<&str> = output
         .warnings
         .iter()

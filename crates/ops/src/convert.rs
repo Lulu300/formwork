@@ -60,6 +60,13 @@ pub struct ConvertRequest {
     /// Skip every layout rule of the profile variant for this conversion: the output is
     /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only.
     pub skip_layout: bool,
+    /// The `formwork` CLI that draws the Mermaid diagrams, through its hidden
+    /// [`HELPER_COMMAND`](crate::diagram::HELPER_COMMAND): the CLI and the MCP server set
+    /// their own executable. Without one, each diagram stays a code block with a warning
+    /// (MER-02). Never read from JSON, so that a front end cannot name a program to run.
+    /// Markdown input only.
+    #[serde(skip)]
+    pub diagram_cli: Option<PathBuf>,
 }
 
 /// What a conversion does when an output file already exists (D17).
@@ -567,6 +574,7 @@ fn markdown_to_docx(
         &explicit_values(request),
         request.allow_missing,
         request.lang.as_deref(),
+        crate::diagram::renderer(request.diagram_cli.as_deref()).as_ref(),
     )?;
     let mut warnings = docx.warnings;
     warnings.extend(job.warnings);

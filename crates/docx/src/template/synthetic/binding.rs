@@ -6,6 +6,7 @@ use std::path::Path;
 use formwork_core::ProfilePackage;
 
 use super::{FRONT_MATTER, document, part, template_with};
+use crate::diagram::testing::NoDiagrams;
 use crate::inspect;
 use crate::package::{Package, REL_BASE, REL_CUSTOM_XML};
 use crate::{docx_to_markdown, markdown_to_docx};
@@ -50,7 +51,16 @@ fn convert(template: Vec<u8>) -> (Package, Vec<formwork_core::Warning>) {
     let profile = inspect(&template).unwrap().value;
     let package = ProfilePackage::new(profile, template).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     (Package::open(&output.value).unwrap(), output.warnings)
 }
 
@@ -84,7 +94,16 @@ fn tpl_19_wrd_11_a_bound_control_is_read_back_from_its_text() {
     let profile = inspect(&template).unwrap().value;
     let package = ProfilePackage::new(profile, template).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
-    let docx = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let docx = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     let mut edited = Package::open(&docx.value).unwrap();
     let document =
         part(&edited, "word/document.xml").replacen(">Module facturation<", ">Module paiement<", 1);

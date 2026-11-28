@@ -8,6 +8,7 @@ use formwork_core::profile::{BodyStart, StyleRole};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{NAMESPACES, build, p, part, styles};
+use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{docx_to_markdown, inspect, markdown_to_docx};
 
@@ -52,9 +53,17 @@ fn package(style: &str, mapped: bool) -> ProfilePackage {
 }
 
 fn convert(package: &ProfilePackage) -> Vec<u8> {
-    markdown_to_docx(MARKDOWN, Path::new("."), package, &[], true, None)
-        .unwrap()
-        .value
+    markdown_to_docx(
+        MARKDOWN,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap()
+    .value
 }
 
 #[test]
@@ -84,7 +93,18 @@ fn tpl_09_first_heading_follows_the_profile_mapping() {
     assert!(document.contains("Cover text") && !document.contains("Sample text"));
     // Without the mapping, that style is no Heading 1: the template has none.
     let unmapped = package("Societe1", false);
-    assert!(markdown_to_docx(MARKDOWN, Path::new("."), &unmapped, &[], true, None).is_err());
+    assert!(
+        markdown_to_docx(
+            MARKDOWN,
+            Path::new("."),
+            &unmapped,
+            &[],
+            true,
+            None,
+            &NoDiagrams
+        )
+        .is_err()
+    );
 }
 
 #[test]

@@ -11,6 +11,8 @@ use super::xml::{self, Node};
 use crate::model::{AlertKind, ListKind};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
 
+const REL_THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+
 /// What Formwork makes of a paragraph or character style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -87,6 +89,8 @@ pub struct Styles {
     named: Vec<(String, Role)>,
     /// The paragraph properties of the document defaults (`w:pPrDefault`).
     default_ppr: Option<Node>,
+    /// The run properties of the document defaults (`w:rPrDefault`).
+    default_rpr: Option<Node>,
 }
 
 /// Where a paragraph property comes from: see [`Styles::paragraph_property`].
@@ -112,14 +116,19 @@ impl Styles {
             by_id: HashMap::new(),
             named,
             default_ppr: None,
+            default_rpr: None,
         };
         let Some(root) = related_part(package, REL_STYLES)? else {
             return Ok(styles);
         };
-        styles.default_ppr = root
-            .child("w:docDefaults")
+        let defaults = root.child("w:docDefaults");
+        styles.default_ppr = defaults
             .and_then(|d| d.child("w:pPrDefault"))
             .and_then(|d| d.child("w:pPr"))
+            .cloned();
+        styles.default_rpr = defaults
+            .and_then(|d| d.child("w:rPrDefault"))
+            .and_then(|d| d.child("w:rPr"))
             .cloned();
         for style in root.elements().filter(|n| n.name == "w:style") {
             let Some(id) = style.attr("w:styleId") else {
@@ -286,6 +295,54 @@ impl Styles {
     pub fn stored_name(&self, id: &str) -> Option<&str> {
         self.by_id.get(id).map(|i| i.stored_name.as_str())
     }
+}
+
+/// The font family of body text in the paragraph style `body` (MER-03): the `w:rFonts`
+/// of the nearest style along its `basedOn` chain that names a font, then the document
+/// defaults, then the theme minor font. A theme slot (`w:asciiTheme`) wins over a name
+/// (`w:ascii`), as in Word. `None` when nothing names one.
+pub fn body_font_family(
+    package: &Package,
+    profile: &Profile,
+    body: Option<&str>,
+) -> Result<Option<String>, Error> {
+    let styles = Styles::read(package, profile)?;
+    let along_chain = body
+        .into_iter()
+        .flat_map(|id| styles.chain(id))
+        .filter_map(|(_, info)| info.rpr.as_ref());
+    let fonts = along_chain
+        .chain(styles.default_rpr.as_ref())
+        .filter_map(|rpr| rpr.child("w:rFonts"));
+    for fonts in fonts {
+        if let Some(slot) = fonts.attr("w:asciiTheme") {
+            return theme_font(package, slot);
+        }
+        if let Some(name) = fonts.attr("w:ascii").filter(|name| !name.is_empty()) {
+            return Ok(Some(name.to_owned()));
+        }
+    }
+    theme_font(package, "minorHAnsi")
+}
+
+/// The Latin typeface of a theme font slot: `majorHAnsi` and the other `major…` slots name
+/// the heading font, any other the body font.
+fn theme_font(package: &Package, slot: &str) -> Result<Option<String>, Error> {
+    let Some(theme) = related_part(package, REL_THEME)? else {
+        return Ok(None);
+    };
+    let scheme = if slot.starts_with("major") {
+        "a:majorFont"
+    } else {
+        "a:minorFont"
+    };
+    Ok(theme
+        .descendants(scheme, &[])
+        .first()
+        .and_then(|font| font.child("a:latin"))
+        .and_then(|latin| latin.attr("typeface"))
+        .filter(|typeface| !typeface.is_empty())
+        .map(str::to_owned))
 }
 
 /// Where the first line of a `w:ind` starts: the left indent (`w:start` stands for it),

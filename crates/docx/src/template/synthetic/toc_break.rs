@@ -7,6 +7,7 @@ use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{document, part, profile, template_with};
+use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{docx_to_markdown, markdown_to_docx};
 
@@ -36,13 +37,31 @@ fn without_toc(document: String) -> String {
 
 /// The main document of the output of `markdown`.
 fn convert(package: &ProfilePackage, markdown: &str) -> String {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     part(&Package::open(&output.value).unwrap(), "word/document.xml")
 }
 
 /// The Markdown read back from the output of `markdown`.
 fn round_trip(package: &ProfilePackage, markdown: &str) -> String {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     docx_to_markdown(&output.value, &package.profile, Path::new("back.md"))
         .unwrap()
         .value

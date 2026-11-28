@@ -29,6 +29,7 @@ use super::fill::{Context, fill};
 use super::props;
 use super::toc;
 use super::xml::{paragraphs, parse};
+use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::write::{TocEntry, TocPiece};
 use crate::{inspect, markdown_to_docx, read_metadata};
@@ -785,7 +786,16 @@ fn tpl_13_foreign_custom_xml_is_untouched() {
     profile.id = "synthetic".into();
     let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown = format!("{FRONT_MATTER}\nText.\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     let after = Package::open(&output.value).unwrap();
     assert_eq!(after.part(name), Some(before.as_slice()));
 }
@@ -798,7 +808,16 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown =
         format!("{FRONT_MATTER}\n# Introduction\n\nGenerated *body*.\n\n## Scope\n\nMore text.\n");
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     assert_eq!(output.warnings, []);
 
     let docx = Package::open(&output.value).unwrap();

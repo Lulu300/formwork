@@ -6,7 +6,6 @@ use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
 use formwork_core::profile::DefaultDates;
 use formwork_core::version::{self, Bump};
-use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Profile, Warning, profile::ProfileStore};
 use serde::{Deserialize, Serialize};
 
@@ -96,44 +95,35 @@ pub fn form(
 
 /// Lints a Markdown file against the pitfalls, without writing anything (`formwork check`).
 ///
-/// Formulas are read as the conversion reads them: see [`check_markdown`].
-pub fn check_file(store: &ProfileStore, path: &Path) -> Result<Vec<Warning>, Error> {
-    check_markdown(store, &read_text(path)?)
+/// Formulas and diagrams are handled as the conversion handles them: see [`check_markdown`].
+pub fn check_file(
+    store: &ProfileStore,
+    path: &Path,
+    diagram_cli: Option<&Path>,
+) -> Result<Vec<Warning>, Error> {
+    check_markdown(store, &read_text(path)?, diagram_cli)
 }
-
-/// A front matter that turns formulas off, put before a body to lint it with math off.
-const MATH_OFF: &str = "---\nformwork:\n  math: false\n---\n";
 
 /// Lints Markdown text, front matter included, against the pitfalls (MCP `check_markdown`).
 ///
-/// Formulas are read unless the front matter or, when it does not say, the profile variant
-/// the document converts with turns them off (MTH-01), so that a formula written as text
-/// gives no MTH-02. A profile that cannot be loaded leaves the choice to the front matter:
-/// the conversion reports it.
-pub fn check_markdown(store: &ProfileStore, markdown: &str) -> Result<Vec<Warning>, Error> {
-    let Output {
-        value: (front_matter, body),
-        mut warnings,
-    } = front_matter::parse(markdown)?;
-    let off_by_profile = front_matter.formwork.math.is_none()
-        && document_variant(store, None, None, &front_matter)
-            .is_ok_and(|profile| profile.options.math == Some(false));
-    if !off_by_profile {
-        return formwork_docx::check(markdown);
-    }
-    // `formwork_docx::check` reads the switch from the front matter alone: lint the body
-    // under one that turns math off, then give its warnings the lines of the real file.
-    let first_line = markdown[..markdown.len() - body.len()]
-        .matches('\n')
-        .count();
-    let mut body_warnings = formwork_docx::check(&format!("{MATH_OFF}{body}"))?;
-    for warning in &mut body_warnings {
-        if let Some(Location::Line(line)) = &mut warning.location {
-            *line = *line + first_line - MATH_OFF.matches('\n').count();
-        }
-    }
-    warnings.extend(body_warnings);
-    Ok(warnings)
+/// The options are those of the profile variant the document converts with, with the
+/// front matter's `formwork:` options over them, so that formulas are read and diagrams
+/// drawn as the conversion does (MTH-01, MER-01): a formula written as text gives no
+/// MTH-02. A profile that cannot be loaded leaves the choice to the front matter: the
+/// conversion reports it. The diagrams are drawn by the `formwork` CLI at `diagram_cli`,
+/// as in [`ConvertRequest::diagram_cli`](crate::ConvertRequest::diagram_cli), and each one
+/// it refuses is reported (MER-02); nothing is written.
+pub fn check_markdown(
+    store: &ProfileStore,
+    markdown: &str,
+    diagram_cli: Option<&Path>,
+) -> Result<Vec<Warning>, Error> {
+    let front_matter = front_matter::parse(markdown)?.value.0;
+    let options = document_variant(store, None, None, &front_matter)
+        .map(|profile| profile.options)
+        .unwrap_or_default();
+    let renderer = crate::diagram::renderer(diagram_cli);
+    formwork_docx::check(markdown, &options, renderer.as_ref())
 }
 
 /// Bumps the version of a Markdown file and returns the new version (SPEC §10).

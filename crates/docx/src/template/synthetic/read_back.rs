@@ -10,6 +10,7 @@ use formwork_core::profile::{Field, Target};
 use formwork_core::{FrontMatter, Profile, ProfilePackage, Warning};
 
 use super::{FRONT_MATTER, document, p, part, row, table, template_with};
+use crate::diagram::testing::NoDiagrams;
 use crate::package::{Package, REL_BASE};
 use crate::template::checkbox;
 use crate::template::xml::{paragraphs, parse, splice};
@@ -72,7 +73,16 @@ fn markdown() -> String {
 
 /// The DOCX generated from [`markdown`], without warnings.
 fn generated(package: &ProfilePackage) -> Vec<u8> {
-    let output = markdown_to_docx(&markdown(), Path::new("."), package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown(),
+        Path::new("."),
+        package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     assert_eq!(output.warnings, []);
     output.value
 }
@@ -414,7 +424,16 @@ fn wrd_11_a_value_placed_where_it_cannot_be_found_again_warns() {
         "classification: Interne\n",
         "classification: Interne\nentry: Intro\n",
     );
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     assert_eq!(keys(&output.warnings), ["WRD-11.untraceable"]);
     let fields = read_metadata(&output.value).unwrap().unwrap().fields;
     assert!(fields.iter().all(|f| f.key != "entry"));

@@ -10,6 +10,7 @@ use super::styles::Role;
 use super::xml::Node;
 use super::{Item, ListRef, Para, Reader, Scope};
 use crate::model::{Block, Inline, ListKind, push_inline};
+use crate::package::sha256_hex;
 use crate::write::{CODE_BOOKMARK, MATH_BOOKMARK, MAX_LEVEL};
 
 const ITALIC: u8 = 1;
@@ -74,6 +75,19 @@ enum Leaf {
     /// The text of display equations that cannot be read as LaTeX, a line per equation
     /// (MTH-03).
     DisplayText(String),
+    /// A picture of a Mermaid diagram unchanged since MD → DOCX (MER-01).
+    Diagram(Box<Diagram>),
+}
+
+/// A picture of a diagram drawn by MD → DOCX: its fence where a block fits, else its image.
+#[derive(Clone)]
+struct Diagram {
+    /// The diagram source.
+    source: String,
+    /// The image part, placed only when the picture reads as an image.
+    part: String,
+    alt: String,
+    title: Option<String>,
 }
 
 /// Characters of the first equation the MTH-03 warning quotes.
@@ -294,6 +308,7 @@ impl Reader<'_> {
         let mut atoms = Vec::new();
         self.walk(p, &mut atoms);
         let atoms = self.resolve_hidden(atoms);
+        let atoms = self.place_diagrams(atoms);
         let mut content = nest(atoms);
         trim_edges(&mut content);
         content
@@ -323,9 +338,9 @@ impl Reader<'_> {
             }));
             return;
         }
-        // A paragraph of display equations reads as their blocks, except in a heading,
-        // which holds inlines only.
-        let display = if matches!(role, Role::Heading(_)) || !is_display(&atoms) {
+        // A paragraph of display equations and diagrams reads as their blocks, except in a
+        // heading, which holds inlines only.
+        let display: Vec<Block> = if matches!(role, Role::Heading(_)) || !is_display(&atoms) {
             Vec::new()
         } else {
             atoms
@@ -336,9 +351,18 @@ impl Reader<'_> {
                         language: Some("math".to_owned()),
                         code: code.clone(),
                     }),
+                    Leaf::Diagram(diagram) => Some(Block::CodeBlock {
+                        language: Some(crate::diagram::LANGUAGE.to_owned()),
+                        code: diagram.source.clone(),
+                    }),
                     _ => None,
                 })
                 .collect()
+        };
+        let atoms = if display.is_empty() {
+            self.place_diagrams(atoms)
+        } else {
+            atoms
         };
         let mut content = nest(atoms);
         trim_edges(&mut content);
@@ -974,15 +998,28 @@ impl Reader<'_> {
                 .filter_map(|d| d.attr("r:id").or(d.attr("o:relid")))
                 .map(|id| vec![id]),
         );
+        let package = self.package;
         let mut found = false;
         for ids in pictures {
-            let Some((rel, data)) = ids.into_iter().find_map(|id| {
+            let Some((target, data)) = ids.into_iter().find_map(|id| {
                 let rel = self.rels.get(id).filter(|r| !r.external)?;
-                Some((rel, self.package.part(&rel.target)?))
+                Some((rel.target.clone(), package.part(&rel.target)?))
             }) else {
                 continue;
             };
-            let src = self.images.place(&rel.target, data);
+            found = true;
+            if let Some(source) = self.matched_diagram(node, data) {
+                let diagram = Diagram {
+                    source,
+                    part: target,
+                    alt: alt.to_owned(),
+                    title: title.map(str::to_owned),
+                };
+                let leaf = Leaf::Diagram(Box::new(diagram));
+                self.push(out, Atom { fmt: 0, leaf });
+                continue;
+            }
+            let src = self.images.place(&target, data);
             let image = Inline::Image {
                 src,
                 alt: alt.to_owned(),
@@ -995,9 +1032,55 @@ impl Reader<'_> {
                     leaf: Leaf::Inline(image),
                 },
             );
-            found = true;
         }
         found
+    }
+
+    /// The source of the diagram whose SVG part is `data`: the first entry of the
+    /// metadata with its hash that no picture has matched yet, so that duplicates match in
+    /// order (MER-01). A cropped picture still matches, with a warning that the crop is
+    /// lost.
+    fn matched_diagram(&mut self, drawing: &Node, data: &[u8]) -> Option<String> {
+        let entries = &self.metadata?.mermaid;
+        let hash = sha256_hex(data);
+        let index = entries
+            .iter()
+            .zip(&self.diagrams_matched)
+            .position(|(entry, matched)| !matched && entry.hash == hash)?;
+        self.diagrams_matched[index] = true;
+        let source = entries[index].source.clone();
+        let cropped = drawing.descendants("a:srcRect", &[]).iter().any(|rect| {
+            ["l", "t", "r", "b"]
+                .iter()
+                .any(|side| rect.attr(side).is_some_and(|v| v.parse::<i64>() != Ok(0)))
+        });
+        if cropped {
+            self.warn(crate::diagram::cropped(index + 1, &source));
+        }
+        Some(source)
+    }
+
+    /// The atoms with each diagram turned into its image, where its fence cannot stand:
+    /// a paragraph with other content, a heading or a table cell (MER-01).
+    fn place_diagrams(&mut self, atoms: Vec<Atom>) -> Vec<Atom> {
+        atoms
+            .into_iter()
+            .map(|atom| match atom.leaf {
+                Leaf::Diagram(diagram) => {
+                    let data = self.package.part(&diagram.part).unwrap_or_default();
+                    let image = Inline::Image {
+                        src: self.images.place(&diagram.part, data),
+                        alt: diagram.alt,
+                        title: diagram.title,
+                    };
+                    Atom {
+                        fmt: atom.fmt,
+                        leaf: Leaf::Inline(image),
+                    }
+                }
+                leaf => Atom { leaf, ..atom },
+            })
+            .collect()
     }
 
     /// The content of a footnote or endnote, read with the body rules (FTN).
@@ -1080,17 +1163,20 @@ fn display_text(lines: &mut Vec<String>) -> Option<Leaf> {
     (!lines.is_empty()).then(|| Leaf::DisplayText(std::mem::take(lines).join("\n")))
 }
 
-/// Whether atoms hold display equations and nothing else but spaces: a paragraph Word
-/// gives to its equations, read as their blocks (MTH-02, MTH-03).
+/// Whether atoms hold display equations or diagrams and nothing else but spaces: a
+/// paragraph Word gives to its equations, or Formwork to a diagram, read as their blocks
+/// (MTH-02, MTH-03, MER-01).
 fn is_display(atoms: &[Atom]) -> bool {
-    atoms
-        .iter()
-        .any(|a| matches!(a.leaf, Leaf::DisplayMath(_) | Leaf::DisplayText(_)))
-        && atoms.iter().all(|a| match &a.leaf {
-            Leaf::DisplayMath(_) | Leaf::DisplayText(_) => true,
-            Leaf::Text(text) => text.trim().is_empty(),
-            _ => false,
-        })
+    atoms.iter().any(|a| {
+        matches!(
+            a.leaf,
+            Leaf::DisplayMath(_) | Leaf::DisplayText(_) | Leaf::Diagram(_)
+        )
+    }) && atoms.iter().all(|a| match &a.leaf {
+        Leaf::DisplayMath(_) | Leaf::DisplayText(_) | Leaf::Diagram(_) => true,
+        Leaf::Text(text) => text.trim().is_empty(),
+        _ => false,
+    })
 }
 
 /// The state of a checkbox content control; `None` when `sdt` is another control.
@@ -1303,6 +1389,9 @@ fn push_leaf(out: &mut Vec<Inline>, leaf: Leaf) {
         // Inline content cannot hold a block: a display equation is inline math there,
         // or its text inline code on one line.
         Leaf::DisplayText(lines) => push_leaf(out, Leaf::Code(lines.replace('\n', " "))),
+        // Diagrams are placed as images before inlines are built; the source stands in for
+        // one that is not, so that nothing is lost.
+        Leaf::Diagram(diagram) => push_leaf(out, Leaf::Code(diagram.source.replace('\n', " "))),
         Leaf::Hidden(_) | Leaf::PageBreak => {}
     }
 }

@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use comrak::nodes::{AstNode, NodeValue, Sourcepos, TableAlignment};
 use comrak::{Arena, Options, parse_document};
+use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message::Text;
 use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Warning, front_matter, message};
@@ -103,18 +104,29 @@ fn line_range(body: &str, line_starts: &[usize], position: Sourcepos) -> Range<u
 /// Lints Markdown, front matter included, against the pitfalls (`formwork check`).
 ///
 /// Reports the front matter warnings, the parse warnings and the lint warnings,
-/// with lines relative to the whole file. Math is read unless the front matter turns it
-/// off (MTH-01).
-pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
+/// with lines relative to the whole file, then the diagrams `diagrams` refuses (MER-02).
+/// `options` are those of the profile variant the document converts with; the front
+/// matter's `formwork:` options win over them, as in a conversion. Math is read and
+/// diagrams are drawn unless they turn them off (MTH-01, MER-01).
+pub fn check(
+    markdown: &str,
+    options: &formwork_core::profile::Options,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Vec<Warning>, Error> {
     let Output {
         value: (front_matter, body),
         mut warnings,
     } = front_matter::parse(markdown)?;
-    let math = crate::math::enabled(&front_matter.formwork);
-    let mut body_warnings = parse_with_math(body, math).warnings;
+    let options = options.with_overrides(&front_matter.formwork);
+    let math = crate::math::enabled(&options);
+    let parsed = parse_with_math(body, math);
+    let mut body_warnings = parsed.warnings;
     body_warnings.extend(lint(body, math));
     to_file_lines(&mut body_warnings, markdown, body);
     warnings.extend(body_warnings);
+    if crate::diagram::enabled(&options) {
+        warnings.extend(crate::diagram::check(&parsed.value, diagrams));
+    }
     Ok(warnings)
 }
 
@@ -915,6 +927,7 @@ fn strip_tags(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagram::testing::NoDiagrams;
 
     fn blocks(src: &str) -> Vec<Block> {
         parse(src).value
@@ -1278,7 +1291,12 @@ mod tests {
 
     #[test]
     fn check_reports_file_lines() {
-        let warnings = check("---\ntitle: T\n---\n| A |\n|---|\n| a | b |\n").expect("valid");
+        let warnings = check(
+            "---\ntitle: T\n---\n| A |\n|---|\n| a | b |\n",
+            &Default::default(),
+            &NoDiagrams,
+        )
+        .expect("valid");
         assert_eq!(warnings[0].id, "TBL-08");
         assert_eq!(warnings[0].location, Some(Location::Line(6)));
     }
@@ -1672,11 +1690,18 @@ mod tests {
         assert!(refused[0].2.contains(r"`\foo{x}`"), "{}", refused[0].2);
         assert_eq!(refused[1].1, Some(Location::Line(5)));
         // `formwork check` reports them too, unless math is off.
-        assert_eq!(check("$\\foo$\n").unwrap()[0].id, "MTH-02");
+        assert_eq!(
+            check("$\\foo$\n", &Default::default(), &NoDiagrams).unwrap()[0].id,
+            "MTH-02"
+        );
         assert!(
-            check("---\nformwork:\n  math: false\n---\n$\\foo$\n")
-                .unwrap()
-                .is_empty()
+            check(
+                "---\nformwork:\n  math: false\n---\n$\\foo$\n",
+                &Default::default(),
+                &NoDiagrams
+            )
+            .unwrap()
+            .is_empty()
         );
     }
 

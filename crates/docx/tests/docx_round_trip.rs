@@ -4,11 +4,12 @@
 mod common;
 
 use std::fs;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read};
 use std::ops::Range;
 use std::path::Path;
 
-use common::{Fixture, check_fixtures};
+use common::Sketch;
+use common::{Fixture, check_fixtures, edit_parts, plain};
 use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
 use formwork_core::warning::Location;
 use formwork_core::{Output, ProfilePackage};
@@ -82,7 +83,7 @@ fn read_back(
     source: &str,
     package: &ProfilePackage,
 ) -> Result<[String; 2], String> {
-    let docx = markdown_to_docx(source, &fixture.dir, package, &[], true, None)
+    let docx = markdown_to_docx(source, &fixture.dir, package, &[], true, None, &Sketch)
         .map_err(|e| format!("MD → DOCX failed: {e}"))?
         .value;
     let markdown = |bytes: &[u8]| {
@@ -148,8 +149,8 @@ fn inserted_deleted_and_moved_blocks_leave_the_others_as_written() {
 fn tbl_10_adjacent_tables_read_back_without_a_separator_block() {
     let package = profile_package();
     let markdown = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n| C | D |\n| --- | --- |\n| 3 | 4 |\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     for bytes in [docx.value.clone(), plain(&docx.value)] {
         let back =
             docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
@@ -164,8 +165,8 @@ fn tbl_10_a_table_after_a_quote_reads_back_without_a_separator_block() {
     let package = profile_package();
     let markdown =
         "> | A |\n> | --- |\n\n| B |\n| --- |\n\n> | C |\n> | --- |\n\n> | D |\n> | --- |\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     for bytes in [docx.value.clone(), plain(&docx.value)] {
         let back =
             docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
@@ -181,8 +182,8 @@ fn tbl_10_a_table_after_a_quote_reads_back_without_a_separator_block() {
 fn cod_12_adjacent_code_blocks_read_back_as_two_blocks() {
     let package = profile_package();
     let markdown = "```python\nprint(1)\n```\n\n```\nplain\n```\n\n> ```sh\n> a\n> ```\n>\n> ```\n> b\n> ```\n\n- item\n\n  ```\n  c\n  ```\n\n  ```\n  d\n  ```\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let without_languages = markdown.replace("python", "").replace("sh", "");
     let without_bookmarks = edit_parts(&plain(&docx.value), |_, xml| {
         xml.replace("_FormworkCode", "_OtherMark")
@@ -212,7 +213,7 @@ fn quo_05_alerts_keep_their_blocks_round_after_round() {
     ] {
         let mut text = markdown.to_owned();
         for _ in 0..3 {
-            let docx = markdown_to_docx(&text, Path::new("."), &package, &[], true, None)
+            let docx = markdown_to_docx(&text, Path::new("."), &package, &[], true, None, &Sketch)
                 .expect("MD → DOCX");
             let plain_back =
                 docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
@@ -304,15 +305,15 @@ const FORMULAS: &str = "# Energy $E = mc^2$\n\n\
 #[test]
 fn mth_02_unchanged_formulas_round_trip_with_and_without_metadata() {
     let package = profile_package();
-    let docx =
-        markdown_to_docx(FORMULAS, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(FORMULAS, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert_eq!(back.value.markdown, FORMULAS);
     assert!(back.warnings.is_empty(), "{:?}", back.warnings);
 
     let read_plain = |markdown: &str| {
-        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None)
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
             .expect("MD → DOCX");
         docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
             .expect("DOCX → MD")
@@ -401,8 +402,8 @@ fn mth_02_tracked_changes_in_an_equation_read_as_accepted() {
 fn mth_02_refused_formulas_come_back_as_formulas() {
     let markdown = "Unknown $\\foo{x}$ and known $x$.\n\n$$\n\\bar{x} \\tag{1}\n$$\n";
     let package = profile_package();
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let refused = docx.warnings.iter().filter(|w| w.id == "MTH-02").count();
     assert_eq!(refused, 2);
     let back =
@@ -423,8 +424,8 @@ fn mth_02_refused_formulas_keep_their_own_code() {
     let markdown = "Use `\\foo{x}` in code, and math $\\foo{x}$ here.\n\n\
                     ```latex\n\\foo{x}\n```\n\n$$\n\\foo{x}\n$$\n";
     let package = profile_package();
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert_eq!(back.value.markdown, markdown);
@@ -585,7 +586,7 @@ fn quo_05_an_alert_or_a_quote_in_a_list_item_comes_back_once_with_a_warning() {
             "- item\n\n> Quoted:\n\n```\ny\n```\n",
         ),
     ] {
-        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None)
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
             .expect("MD → DOCX");
         for bytes in [docx.value.clone(), plain(&docx.value)] {
             let back = docx_to_markdown(&bytes, &package.profile, Path::new("back.md"))
@@ -605,8 +606,8 @@ fn quo_05_an_alert_or_a_quote_in_a_list_item_comes_back_once_with_a_warning() {
 fn quo_05_an_alert_in_a_quote_keeps_its_blocks() {
     let package = profile_package();
     let markdown = "> Outer:\n>\n> > [!CAUTION]\n> > Inner:\n> >\n> > ```\n> > z\n> > ```\n>\n> Outer again.\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     for bytes in [docx.value.clone(), plain(&docx.value)] {
         let back =
             docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
@@ -622,8 +623,8 @@ fn quo_05_an_alert_in_a_quote_keeps_its_blocks() {
 fn quo_05_a_label_like_paragraph_after_code_in_an_alert_stays() {
     let package = profile_package();
     let markdown = "> [!WARNING]\n> Intro.\n>\n> ```\n> x\n> ```\n>\n> Warning\n>\n> Last.\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     for bytes in [docx.value.clone(), plain(&docx.value)] {
         let back =
             docx_to_markdown(&bytes, &package.profile, Path::new("back.md")).expect("DOCX → MD");
@@ -647,8 +648,8 @@ fn quo_05_a_label_like_paragraph_after_code_in_an_alert_stays() {
 fn quo_01_is_not_warned_when_only_an_alert_is_re_read() {
     let package = profile_package();
     let markdown = "> Outer\n>\n> > Inner\n\n- item\n\n  > [!NOTE]\n  > In a list.\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert!(
@@ -671,8 +672,8 @@ fn a_nested_quote_before_a_remote_image_comes_back_as_written() {
     let package = profile_package();
     let markdown =
         "> The logo comes next.\n>\n> > A nested quote.\n\n![logo](https://example.com/logo.png)\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert_eq!(back.value.markdown, markdown);
@@ -683,8 +684,8 @@ fn a_nested_quote_before_a_remote_image_comes_back_as_written() {
 fn a_leading_definition_comes_back_in_place() {
     let package = profile_package();
     let markdown = "[top]: https://example.com\n\nSee [it][top]\nwrapped.\n\nOther\npara.\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert_eq!(back.value.markdown, markdown);
@@ -730,7 +731,7 @@ fn link_titles_come_back() {
         "See [the site](https://example.com \"T\")\nhere.\n",
         "See [the site][s]\nhere.\n\n[s]: https://example.com \"T\"\n",
     ] {
-        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None)
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
             .expect("MD → DOCX");
         let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
             .expect("DOCX → MD");
@@ -752,8 +753,8 @@ fn link_titles_come_back() {
 fn a_link_in_a_footnote_reads_back_as_a_link() {
     let package = profile_package();
     let markdown = "Text[^1].\n\n[^1]: Note with [f](https://example.com/f \"F\").\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
         .expect("DOCX → MD");
     assert_eq!(
@@ -785,8 +786,8 @@ fn a_heading_moved_to_the_title_leaves_the_rest_as_written() {
     let mut package = profile_package();
     package.profile.options.first_h1 = None;
     let markdown = "# Title\n\nText\nwrapped.[^1] See [it][ref].\n\n[^1]: Note.\n\n[ref]: https://example.com\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
     assert_eq!(
@@ -801,8 +802,8 @@ fn a_heading_moved_to_the_title_leaves_the_rest_as_written() {
 fn a_1_0_0_metadata_part_still_converts() {
     let package = profile_package();
     let markdown = "Text wrapped\nby hand.\n\n> outer\n>\n> > inner\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let hashes = regex::Regex::new(r"&quot;block_hashes&quot;:\[[^\]]*\]").expect("regex");
     let old = edit_parts(&docx.value, |_, xml| {
         hashes
@@ -831,6 +832,7 @@ fn bookmark_ids_are_unique_across_the_document_and_its_footnotes() {
         &[],
         true,
         None,
+        &Sketch,
     )
     .expect("MD → DOCX");
     let mut zip = zip::ZipArchive::new(Cursor::new(docx.value)).expect("zip");
@@ -868,7 +870,7 @@ fn bookmark_ids_are_unique_across_the_document_and_its_footnotes() {
 fn a_quote_inside_a_list_item_warns_with_quo_02() {
     let package = profile_package();
     let warnings = |markdown: &str| {
-        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None)
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
             .expect("MD → DOCX");
         let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
             .expect("DOCX → MD");
@@ -888,6 +890,7 @@ fn a_quote_inside_a_list_item_warns_with_quo_02() {
         &[],
         true,
         None,
+        &Sketch,
     )
     .expect("MD → DOCX");
     let read = |docx: &[u8]| {
@@ -906,8 +909,8 @@ fn task_boxes_quoted_lists_and_hidden_breaks_round_trip() {
     let mut package = profile_package();
     package.profile.options.thematic_break = Some(formwork_core::profile::ThematicBreak::Hidden);
     let markdown = "- [x] done\n- [ ] todo\n\n> text\n>\n> - a\n> - b\n\n---\n\nend\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let mut zip = zip::ZipArchive::new(Cursor::new(docx.value.clone())).expect("zip");
     let mut xml = String::new();
     zip.by_name("word/document.xml")
@@ -940,7 +943,7 @@ fn nested_quotes_around_lists_warn_with_quo_01() {
         "> > - a\n",
         "> - a\n>\n> > q\n",
     ] {
-        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None)
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
             .expect("MD → DOCX");
         let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
             .expect("DOCX → MD");
@@ -955,6 +958,7 @@ fn nested_quotes_around_lists_warn_with_quo_01() {
         &[],
         true,
         None,
+        &Sketch,
     )
     .expect("MD → DOCX");
     let back =
@@ -974,6 +978,7 @@ fn convert_keeps_extra_cells_and_warns_at_the_lines_check_gives() {
         &[],
         true,
         None,
+        &Sketch,
     )
     .expect("MD → DOCX");
     let mut xml = String::new();
@@ -996,7 +1001,7 @@ fn convert_keeps_extra_cells_and_warns_at_the_lines_check_gives() {
             .collect::<Vec<_>>()
     };
     let converted = located(&docx.warnings);
-    let checked = located(&check(markdown).expect("valid document"));
+    let checked = located(&check(markdown, &Default::default(), &Sketch).expect("valid document"));
     assert_eq!(converted, [("HTM-01", 5), ("HTM-01", 5), ("TBL-08", 9)]);
     assert_eq!(checked, converted);
 }
@@ -1040,7 +1045,7 @@ fn round_trip(fixture: &Fixture, package: &ProfilePackage) -> Result<(), String>
 
 /// Converts `source`, the Markdown of `fixture`, to DOCX and back, and compares bodies.
 fn round_trip_of(fixture: &Fixture, source: &str, package: &ProfilePackage) -> Result<(), String> {
-    let docx = markdown_to_docx(source, &fixture.dir, package, &[], true, None)
+    let docx = markdown_to_docx(source, &fixture.dir, package, &[], true, None, &Sketch)
         .map_err(|e| format!("MD → DOCX failed: {e}"))?;
     let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
         .map_err(|e| format!("DOCX → MD failed: {e}"))?;
@@ -1082,8 +1087,8 @@ fn profile_package() -> ProfilePackage {
 /// save a change, and converts the result back.
 fn edited(markdown: &str, edit: impl Fn(String) -> String) -> Output<MarkdownFiles> {
     let package = profile_package();
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD → DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
     let changed = edit_parts(&docx.value, |name, xml| {
         if name == "word/document.xml" {
             edit(xml)
@@ -1093,33 +1098,6 @@ fn edited(markdown: &str, edit: impl Fn(String) -> String) -> Output<MarkdownFil
     });
     assert_ne!(changed, docx.value, "the edit changed nothing");
     docx_to_markdown(&changed, &package.profile, Path::new("back.md")).expect("DOCX → MD")
-}
-
-/// The DOCX without its Formwork metadata, as a plain Word file (WRD-09).
-fn plain(docx: &[u8]) -> Vec<u8> {
-    edit_parts(docx, |_, xml| {
-        xml.replace("urn:formwork:v1", "urn:example:other")
-    })
-}
-
-/// The DOCX with each UTF-8 part replaced by what `edit` gives for its name and text.
-fn edit_parts(docx: &[u8], edit: impl Fn(&str, String) -> String) -> Vec<u8> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(docx)).expect("zip");
-    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    for index in 0..archive.len() {
-        let mut file = archive.by_index(index).expect("zip entry");
-        let name = file.name().expect("entry name").into_owned();
-        let mut data = Vec::new();
-        file.read_to_end(&mut data).expect("zip read");
-        let data = match String::from_utf8(data) {
-            Ok(text) => edit(&name, text).into_bytes(),
-            Err(binary) => binary.into_bytes(),
-        };
-        out.start_file(name, zip::write::SimpleFileOptions::default())
-            .expect("zip entry");
-        out.write_all(&data).expect("zip write");
-    }
-    out.finish().expect("zip finish").into_inner()
 }
 
 /// The range of the `<w:p>` element of `xml` that holds `text`.

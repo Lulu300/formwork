@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
+use common::Sketch;
 use common::check_fixtures;
 use formwork_core::FamilyPackage;
 use formwork_core::family::template_lang;
@@ -800,7 +801,7 @@ fn fixtures_convert_with_the_default_profile() {
             return Ok(());
         }
         let source = fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
-        let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true, None)
+        let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true, None, &Sketch)
             .map_err(|e| format!("MD → DOCX failed: {e}"))?;
         if let Some(warning) = docx.warnings.iter().find(|w| w.id == "TPL-15") {
             return Err(warning.message.clone());
@@ -837,8 +838,8 @@ fn a_table_header_row_stands_apart() {
         .expect("default variant")
         .value;
     let markdown = "| Name | Value |\n|---|---|\n| a | 1 |\n";
-    let docx =
-        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None).expect("MD to DOCX");
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD to DOCX");
     let mut archive = zip::ZipArchive::new(Cursor::new(docx.value)).expect("zip");
     let mut part = |name: &str| {
         let mut text = String::new();
@@ -885,6 +886,7 @@ fn a_conversion_fills_the_template() {
         &values,
         false,
         None,
+        &Sketch,
     )
     .expect("MD to DOCX");
     // Only the fields without a value warn.

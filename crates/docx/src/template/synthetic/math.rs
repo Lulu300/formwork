@@ -10,6 +10,7 @@ use formwork_core::warning::Location;
 use formwork_core::{EmbeddedMetadata, FamilyPackage, Profile, ProfilePackage, Warning};
 
 use super::{part, profile, template};
+use crate::diagram::testing::NoDiagrams;
 use crate::markdown_to_docx;
 use crate::package::Package;
 use crate::write::slug::Slugger;
@@ -64,7 +65,16 @@ fn convert_with(profile: Profile, markdown: &str) -> Converted {
 }
 
 fn convert_package(package: &ProfilePackage, markdown: &str) -> Converted {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     let docx = Package::open(&output.value).unwrap();
     Converted {
         document: part(&docx, "word/document.xml"),

@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::time::SystemTime;
 
+use formwork_core::diagram::DiagramRenderer;
 use formwork_core::front_matter::{self, ResolvedField};
 use formwork_core::metadata::ProfileRef;
 use formwork_core::profile::{FirstH1, Target};
@@ -32,7 +33,12 @@ use toc_break::TocGap;
 const SCHEMA_VERSION: u32 = 1;
 
 /// Converts Markdown to a DOCX built on the profile template, at time `now` (TPL-12).
-/// `lang` is the language asked for the conversion (TPL-14).
+/// `lang` is the language asked for the conversion (TPL-14). `diagrams` draws the Mermaid
+/// diagrams (MER-01).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the arguments of the public `markdown_to_docx`, and the time"
+)]
 pub(crate) fn markdown_to_docx(
     markdown: &str,
     base_dir: &Path,
@@ -40,6 +46,7 @@ pub(crate) fn markdown_to_docx(
     values: &[(String, String)],
     allow_missing: bool,
     lang: Option<&str>,
+    diagrams: &dyn DiagramRenderer,
     now: SystemTime,
 ) -> Result<Output<Vec<u8>>, Error> {
     let Output {
@@ -105,7 +112,15 @@ pub(crate) fn markdown_to_docx(
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
     }
 
-    let written = write_body(&blocks, &mut docx, profile, base_dir, typographer.as_ref())?;
+    let written = write_body(
+        &blocks,
+        &mut docx,
+        profile,
+        base_dir,
+        typographer.as_ref(),
+        diagrams,
+        &package.lang,
+    )?;
     warnings.extend(written.warnings);
     let body = written.value;
 
@@ -184,6 +199,7 @@ pub(crate) fn markdown_to_docx(
         bookmarks: body.bookmarks,
         fields: fields.value,
         equations: body.equations,
+        mermaid: body.mermaid,
         ..EmbeddedMetadata::default()
     })?;
     if let Some(typographer) = &typographer {

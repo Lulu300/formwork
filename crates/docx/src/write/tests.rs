@@ -11,6 +11,7 @@ use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 
 use super::*;
+use crate::diagram::testing::NoDiagrams;
 use crate::model::{Alignment, ListItem, ListKind, Table};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -96,7 +97,7 @@ fn write_into(
     profile: &Profile,
     base: &Path,
 ) -> Output<WrittenBody> {
-    let out = write_body(blocks, package, profile, base, None).unwrap();
+    let out = write_body(blocks, package, profile, base, None, &NoDiagrams, "en").unwrap();
     well_formed(&format!(
         r#"<w:body xmlns:w="{W}" xmlns:w14="{W14}" xmlns:m="{M}">{}</w:body>"#,
         out.value.xml

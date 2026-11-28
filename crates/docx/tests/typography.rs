@@ -6,6 +6,7 @@ mod common;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
+use common::Sketch;
 use common::check_fixtures;
 use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
 use formwork_core::typography::{Quotes, Typography};
@@ -63,7 +64,7 @@ fn french() -> ProfilePackage {
 }
 
 fn convert(markdown: &str, package: &ProfilePackage) -> Vec<u8> {
-    markdown_to_docx(markdown, Path::new("."), package, &[], false, None)
+    markdown_to_docx(markdown, Path::new("."), package, &[], false, None, &Sketch)
         .expect("MD → DOCX")
         .value
 }
@@ -143,8 +144,16 @@ fn french_typography_reaches_the_body_and_the_fields() {
 
 #[test]
 fn typ_01_code_urls_field_codes_and_links_are_left() {
-    let converted =
-        markdown_to_docx(MARKDOWN, Path::new("."), &french(), &[], false, None).unwrap();
+    let converted = markdown_to_docx(
+        MARKDOWN,
+        Path::new("."),
+        &french(),
+        &[],
+        false,
+        None,
+        &Sketch,
+    )
+    .unwrap();
     let document = part(&converted.value, "word/document.xml");
     assert!(document.contains("l&apos;&quot;code&quot;") || document.contains("l'\"code\""));
     assert!(
@@ -269,7 +278,7 @@ fn typ_04_every_fixture_comes_back_as_written_with_french_typography() {
             return Ok(());
         }
         let source = std::fs::read_to_string(fixture.input()).map_err(|e| e.to_string())?;
-        let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true, None)
+        let docx = markdown_to_docx(&source, &fixture.dir, &package, &[], true, None, &Sketch)
             .map_err(|e| format!("MD → DOCX failed: {e}"))?;
         let back = docx_to_markdown(&docx.value, &package.profile, &fixture.dir.join("back.md"))
             .map_err(|e| format!("DOCX → MD failed: {e}"))?;

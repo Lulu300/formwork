@@ -449,9 +449,14 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<CheckMarkdownArgs>,
     ) -> Result<CallToolResult, String> {
+        let helper = crate::diagrams::helper();
         let warnings = match (args.path, args.markdown) {
-            (Some(path), None) => formwork_ops::check_file(&profile_store(), &absolute(&path)?),
-            (None, Some(markdown)) => formwork_ops::check_markdown(&profile_store(), &markdown),
+            (Some(path), None) => {
+                formwork_ops::check_file(&profile_store(), &absolute(&path)?, helper.as_deref())
+            }
+            (None, Some(markdown)) => {
+                formwork_ops::check_markdown(&profile_store(), &markdown, helper.as_deref())
+            }
             _ => return Err("give exactly one of `path` and `markdown`".into()),
         }
         .map_err(message)?;
@@ -800,8 +805,13 @@ fn formats<F: Into<Format>>(formats: Option<Vec<F>>, default: Format) -> Vec<For
     }
 }
 
-/// Runs a conversion. The reply leaves out `input_updated`: the MCP has no write-back.
+/// Runs a conversion, its diagrams drawn by this executable. The reply leaves out
+/// `input_updated`: the MCP has no write-back.
 fn convert(request: ConvertRequest) -> Result<CallToolResult, String> {
+    let request = ConvertRequest {
+        diagram_cli: crate::diagrams::helper(),
+        ..request
+    };
     let Output { value, warnings } =
         formwork_ops::convert(&profile_store(), &request).map_err(message)?;
     let mut value = serde_json::to_value(value).expect("results serialize to JSON");

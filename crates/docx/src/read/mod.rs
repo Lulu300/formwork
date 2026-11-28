@@ -36,7 +36,7 @@ pub(crate) use inline::{canonical as canonical_inlines, on_off};
 pub use review::Review;
 pub(crate) use review::read as read_review;
 use styles::Numbering;
-pub(crate) use styles::{PropertySource, Role, Styles};
+pub(crate) use styles::{PropertySource, Role, Styles, body_font_family};
 use xml::Node;
 
 const REL_FOOTNOTES: &str =
@@ -235,6 +235,8 @@ struct Reader<'a> {
     /// The code marks of refused formulas open at this point of a paragraph: bookmark id,
     /// bookmark name, where their atoms start, and in which list (MTH-02).
     math_marks: Vec<(String, String, usize, usize)>,
+    /// Which diagrams of the metadata a picture has matched so far (MER-01).
+    diagrams_matched: Vec<bool>,
 }
 
 impl<'a> Reader<'a> {
@@ -302,6 +304,7 @@ impl<'a> Reader<'a> {
             found: Vec::new(),
             html_tables: Vec::new(),
             math_marks: Vec::new(),
+            diagrams_matched: vec![false; metadata.map_or(0, |m| m.mermaid.len())],
         })
     }
 

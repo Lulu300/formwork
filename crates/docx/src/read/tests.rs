@@ -8,6 +8,7 @@ use formwork_core::profile::{Body, BodyStart, Options};
 use formwork_core::{EmbeddedMetadata, Output, Profile};
 
 use super::{ImagePlacer, read_body};
+use crate::diagram::testing::NoDiagrams;
 use crate::emit_markdown;
 use crate::model::{Alignment, Block, Inline, ListKind};
 use crate::package::Package;
@@ -1519,8 +1520,16 @@ fn markdown_to_docx_and_back_keeps_the_model() {
         .save()
         .unwrap();
     let package = formwork_core::ProfilePackage::new(profile.clone(), template).unwrap();
-    let written =
-        crate::markdown_to_docx(markdown, dir.path(), &package, &[], false, None).unwrap();
+    let written = crate::markdown_to_docx(
+        markdown,
+        dir.path(),
+        &package,
+        &[],
+        false,
+        None,
+        &NoDiagrams,
+    )
+    .unwrap();
     let back =
         crate::docx_to_markdown(&written.value, &profile, &dir.path().join("back.md")).unwrap();
 

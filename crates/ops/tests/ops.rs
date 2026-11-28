@@ -401,7 +401,7 @@ fn form_lists_enabled_fields_with_current_values() {
 fn check_file_reports_pitfalls_and_missing_files() {
     let home = Home::new();
     let input = home.write("doc.md", "\n---\ntitle: A\n---\nBody\n");
-    let ids: Vec<_> = check_file(&home.store(), &input)
+    let ids: Vec<_> = check_file(&home.store(), &input, None)
         .unwrap()
         .iter()
         .map(|w| w.id)
@@ -409,7 +409,7 @@ fn check_file_reports_pitfalls_and_missing_files() {
     assert_eq!(ids, ["FMT-03"]);
 
     let missing = home.work().join("missing.md");
-    match check_file(&home.store(), &missing) {
+    match check_file(&home.store(), &missing, None) {
         Err(Error::Io(e)) => assert!(e.to_string().contains("missing.md"), "{e}"),
         other => panic!("expected an I/O error, got {other:?}"),
     }
@@ -418,17 +418,18 @@ fn check_file_reports_pitfalls_and_missing_files() {
 #[test]
 fn check_markdown_lints_text_like_check_file() {
     let home = Home::new();
-    let ids: Vec<_> = formwork_ops::check_markdown(&home.store(), "\n---\ntitle: A\n---\nBody\n")
-        .unwrap()
-        .iter()
-        .map(|w| w.id)
-        .collect();
+    let ids: Vec<_> =
+        formwork_ops::check_markdown(&home.store(), "\n---\ntitle: A\n---\nBody\n", None)
+            .unwrap()
+            .iter()
+            .map(|w| w.id)
+            .collect();
     assert_eq!(ids, ["FMT-03"]);
 }
 
 /// The warnings `check` gives for `markdown`, as `ID@line`.
 fn checked(home: &Home, markdown: &str) -> Vec<String> {
-    formwork_ops::check_markdown(&home.store(), markdown)
+    formwork_ops::check_markdown(&home.store(), markdown, None)
         .unwrap()
         .iter()
         .map(|w| match &w.location {

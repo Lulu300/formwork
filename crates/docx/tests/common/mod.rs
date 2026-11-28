@@ -1,13 +1,15 @@
 //! Fixture harness shared by integration tests. Layout: `tests/fixtures/README.md`.
 
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
+use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
 use formwork_core::profile::{Body, BodyStart, Profile};
 use formwork_docx::{emit_markdown, parse_markdown};
 
 /// One fixture folder: `tests/fixtures/<category>/<ID>-<slug>/`.
+#[allow(dead_code, reason = "unused by some test binaries")]
 pub struct Fixture {
     /// Category folder name, e.g. `inl`.
     pub category: String,
@@ -25,6 +27,7 @@ impl Fixture {
 }
 
 /// Lists every fixture, sorted by path. An empty corpus gives an empty list.
+#[allow(dead_code, reason = "unused by some test binaries")]
 pub fn fixtures() -> Vec<Fixture> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     let mut fixtures = Vec::new();
@@ -41,6 +44,7 @@ pub fn fixtures() -> Vec<Fixture> {
 }
 
 /// Runs `check` on every fixture and panics with the list of failures.
+#[allow(dead_code, reason = "unused by some test binaries")]
 pub fn check_fixtures(check: impl Fn(&Fixture) -> Result<(), String>) {
     let failures: Vec<String> = fixtures()
         .iter()
@@ -156,4 +160,65 @@ fn file_name(path: &Path) -> String {
         .expect("folder name")
         .to_string_lossy()
         .into_owned()
+}
+
+/// Draws each Mermaid diagram as a small SVG that holds its source, and refuses a source
+/// that starts with `fail:`, the rest of its first line being the reason. Tests never run
+/// the real renderer, which only the CLI links.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub struct Sketch;
+
+impl DiagramRenderer for Sketch {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        requests.iter().map(|r| sketch(&r.source)).collect()
+    }
+}
+
+/// What [`Sketch`] draws for `source`: a 320 × 120 px box.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn sketch(source: &str) -> DiagramResult {
+    if let Some(reason) = source.strip_prefix("fail:") {
+        let reason = reason.lines().next().unwrap_or_default().trim();
+        return DiagramResult::Refused(reason.to_owned());
+    }
+    let label = source
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('\n', " ");
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120"><rect x="1" y="1" width="318" height="118" fill="#eeeeff" stroke="#333366"/><desc>{label}</desc></svg>"##
+    );
+    DiagramResult::Svg {
+        svg: svg.into_bytes(),
+        notes: Vec::new(),
+    }
+}
+
+/// The DOCX without its Formwork metadata, as a plain Word file (WRD-09).
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn plain(docx: &[u8]) -> Vec<u8> {
+    edit_parts(docx, |_, xml| {
+        xml.replace("urn:formwork:v1", "urn:example:other")
+    })
+}
+
+/// The DOCX with each UTF-8 part replaced by what `edit` gives for its name and text.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn edit_parts(docx: &[u8], edit: impl Fn(&str, String) -> String) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(docx)).expect("zip");
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).expect("zip entry");
+        let name = file.name().expect("entry name").into_owned();
+        let mut data = Vec::new();
+        file.read_to_end(&mut data).expect("zip read");
+        let data = match String::from_utf8(data) {
+            Ok(text) => edit(&name, text).into_bytes(),
+            Err(binary) => binary.into_bytes(),
+        };
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .expect("zip entry");
+        out.write_all(&data).expect("zip write");
+    }
+    out.finish().expect("zip finish").into_inner()
 }

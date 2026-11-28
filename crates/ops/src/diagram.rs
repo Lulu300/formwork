@@ -10,7 +10,7 @@
 //! received and refuses only the rest.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -157,6 +157,26 @@ fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()>
     serde_json::to_writer(&mut *output, value)?;
     output.write_all(b"\n")?;
     output.flush()
+}
+
+/// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a
+/// renderer that refuses every diagram, which then stays code with a warning (MER-02).
+pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
+    match cli {
+        Some(cli) => Box::new(CliRenderer::new(cli)),
+        None => Box::new(NoHelper),
+    }
+}
+
+/// Refuses every diagram: the caller set no diagram helper, as the app does until it
+/// runs its CLI (WP-54d).
+pub(crate) struct NoHelper;
+
+impl DiagramRenderer for NoHelper {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        let reason = "no diagram helper is set for this conversion";
+        vec![DiagramResult::Refused(reason.to_owned()); requests.len()]
+    }
 }
 
 /// Draws diagrams by running a `formwork` CLI with [`HELPER_COMMAND`]. When the helper

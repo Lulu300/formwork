@@ -27,10 +27,18 @@ const SVG_FALLBACK_SCALE: f32 = 2.0;
 /// Largest side of the PNG fallback, in pixels.
 const SVG_FALLBACK_MAX: f32 = 4096.0;
 
-/// System fonts for text inside SVG images, loaded once.
-static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+/// The fonts Word ships inside its app on macOS (Calibri, Cambria…), which the readers of
+/// a document made for Word have.
+#[cfg(target_os = "macos")]
+const WORD_FONTS: &str = "/Applications/Microsoft Word.app/Contents/Resources/DFonts";
+
+/// System fonts for text inside SVG images and Mermaid diagrams, loaded once: those of the
+/// OS and, on macOS, those of Word (MER-03).
+pub(crate) static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut fonts = usvg::fontdb::Database::new();
     fonts.load_system_fonts();
+    #[cfg(target_os = "macos")]
+    fonts.load_fonts_dir(WORD_FONTS);
     Arc::new(fonts)
 });
 
@@ -235,9 +243,9 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
     head.contains("<svg")
 }
 
-/// Renders the PNG fallback of an SVG at its native size. A failure is the IMG-04
+/// An SVG with its PNG fallback, rendered at its native size. A failure is the IMG-04
 /// warning naming the image `src`.
-fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
+pub(super) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
     let options = usvg::Options {
         fontdb: FONTS.clone(),
         ..usvg::Options::default()
@@ -267,14 +275,20 @@ fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
     })
 }
 
-/// Size in EMUs: native size at 96 DPI, scaled down to fit `max_width` (IMG-02).
-pub(super) fn extent(picture: &Picture, max_width: u64) -> (u64, u64) {
+/// Size in EMUs and the scale applied: native size at 96 DPI, scaled down to fit
+/// `max_width` and `max_height` (IMG-02, MER-01).
+pub(super) fn extent(picture: &Picture, max_width: u64, max_height: u64) -> ((u64, u64), f64) {
     let width = picture.width * EMU_PER_PIXEL;
     let height = picture.height * EMU_PER_PIXEL;
-    let scale = (max_width as f64 / width).min(1.0);
+    let scale = (max_width as f64 / width)
+        .min(max_height as f64 / height)
+        .min(1.0);
     (
-        (width * scale).round() as u64,
-        (height * scale).round() as u64,
+        (
+            (width * scale).round() as u64,
+            (height * scale).round() as u64,
+        ),
+        scale,
     )
 }
 
