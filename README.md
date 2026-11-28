@@ -207,4 +207,4 @@ Rules for contributors and agents: [AGENTS.md](AGENTS.md). Plan and progress: [d
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option, except the equation converter in `crates/math`, vendored from easydoc-math, which stays under Apache-2.0 only ([THIRD_PARTY.md](THIRD_PARTY.md)).
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option, except the equation converter in `crates/math`, vendored from easydoc-math, which stays under Apache-2.0 only ([THIRD_PARTY.md](THIRD_PARTY.md)). The licences of the third-party code inside the programs are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which every installer ships.

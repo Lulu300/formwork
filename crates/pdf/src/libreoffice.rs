@@ -25,6 +25,17 @@ pub(crate) fn find() -> Option<PathBuf> {
     )
 }
 
+/// The command that installs LibreOffice on this OS, which the `pdf.no-engine` message names.
+pub(crate) fn install_command() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "brew install --cask libreoffice"
+    } else if cfg!(windows) {
+        "winget install TheDocumentFoundation.LibreOffice"
+    } else {
+        "sudo apt install libreoffice-writer"
+    }
+}
+
 /// Where the LibreOffice installer puts `soffice` on this OS.
 fn default_locations() -> Vec<PathBuf> {
     if cfg!(target_os = "macos") {

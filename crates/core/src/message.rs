@@ -240,8 +240,8 @@ catalog! {
         fr: "Fichier non pris en charge : ancien fichier .doc ou document chiffré ; enregistrez-le en .docx non chiffré",
     }
     unsupported_typst() "unsupported.typst" {
-        en: "the Typst PDF engine comes in V3",
-        fr: "Le moteur PDF Typst arrive en V3",
+        en: "the Typst PDF engine is not available yet: Typst output comes later, with themes",
+        fr: "Le moteur PDF Typst n’est pas encore disponible : la sortie Typst viendra plus tard, avec les thèmes",
     }
     unsupported_theme_format() "unsupported.theme-format" {
         en: "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template",
@@ -253,9 +253,9 @@ catalog! {
         en: "PDF engine {engine} not found on this computer; choose another engine or auto",
         fr: "Moteur PDF {engine} introuvable sur cet ordinateur ; choisissez un autre moteur ou auto",
     }
-    pdf_no_engine() "pdf.no-engine" {
-        en: "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from libreoffice.org, or set SOFFICE to its soffice program",
-        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word et LibreOffice ; installez LibreOffice depuis libreoffice.org, ou indiquez son programme soffice dans SOFFICE",
+    pdf_no_engine(command) "pdf.no-engine" {
+        en: "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from https://www.libreoffice.org/download/ or with “{command}”, or set SOFFICE to its soffice program",
+        fr: "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word et LibreOffice ; installez LibreOffice depuis https://www.libreoffice.org/download/ ou avec « {command} », ou indiquez son programme soffice dans SOFFICE",
     }
     pdf_automation() "pdf.automation" {
         en: "Formwork is not allowed to control Microsoft Word; allow the app that runs it (Terminal, Formwork…) in System Settings › Privacy & Security › Automation",

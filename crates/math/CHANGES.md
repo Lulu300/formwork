@@ -12,7 +12,7 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
 - The crate is `formwork-math`, a member of the Formwork workspace, not published. Its
   licence stays Apache-2.0.
 - `easydoc-core` is gone: its `DocError` gives way to `Refused`, a short English reason.
-- quick-xml is the workspace's 0.38, not 0.42.
+- quick-xml is the workspace's, 0.42 as upstream.
 - The public modules give way to two functions, `latex_to_omml` (with a `Display`
   choice: `m:oMath` or `m:oMathPara`) and `omml_to_latex`, and two size limits.
 - The proptest suite and the proptest and tempfile dependencies are gone; a property
@@ -61,9 +61,9 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
 - F1: a first pass without recursion refuses elements nested deeper than 256, an
   element left open, more than one `m:oMath` and an attribute named twice; the
   recursive descent never overflows the stack. `omml_to_latex` refuses input over
-  `MAX_OMML_BYTES` (1 MiB). quick-xml's own duplicate-attribute check is quadratic
-  (RUSTSEC-2026-0194: a tag with 60,000 attributes took 23 s), so it is off and the first
-  pass checks duplicates in linear time.
+  `MAX_OMML_BYTES` (1 MiB). quick-xml's own duplicate-attribute check was quadratic
+  before 0.41 (RUSTSEC-2026-0194: a tag with 60,000 attributes took 23 s), so it is off
+  and the first pass checks duplicates in linear time.
 - F2: entity and character references and CDATA sections are read, in text and in
   attributes; an unknown entity is refused.
 - F7: the LaTeX is safe between `$` signs: a text backslash becomes `\backslash`, text

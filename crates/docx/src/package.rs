@@ -157,7 +157,7 @@ impl Package {
         let mut rels = Vec::new();
         loop {
             match reader.read_event().map_err(xml_err)? {
-                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == b"Relationship" => {
+                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == "Relationship" => {
                     let external = attr_value(&e, "TargetMode")?.as_deref() == Some("External");
                     let raw = attr_value(&e, "Target")?.unwrap_or_default();
                     rels.push(Relationship {
@@ -263,9 +263,9 @@ impl Package {
         let mut json = String::new();
         loop {
             match reader.read_event().map_err(xml_err)? {
-                Event::Text(t) => json.push_str(&t.decode().map_err(xml_err)?),
+                Event::Text(t) => json.push_str(&t),
                 Event::GeneralRef(r) => {
-                    let entity = format!("&{};", r.decode().map_err(xml_err)?);
+                    let entity = format!("&{};", &*r);
                     json.push_str(&unescape(&entity).map_err(xml_err)?);
                 }
                 Event::Eof => break,
@@ -342,17 +342,17 @@ impl Package {
         let mut current: Option<String> = None;
         loop {
             match reader.read_event().map_err(xml_err)? {
-                Event::Start(e) if e.local_name().as_ref() == b"style" => {
+                Event::Start(e) if e.local_name().as_ref() == "style" => {
                     current = attr_value(&e, "styleId")?;
                 }
-                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == b"name" => {
+                Event::Empty(e) | Event::Start(e) if e.local_name().as_ref() == "name" => {
                     let found =
                         attr_value(&e, "val")?.is_some_and(|v| v.eq_ignore_ascii_case(name));
                     if found && current.is_some() {
                         return Ok(current);
                     }
                 }
-                Event::End(e) if e.local_name().as_ref() == b"style" => current = None,
+                Event::End(e) if e.local_name().as_ref() == "style" => current = None,
                 Event::Eof => return Ok(None),
                 _ => {}
             }
@@ -504,8 +504,8 @@ fn xml_err(e: impl std::fmt::Display) -> Error {
 pub(crate) fn attr_value(e: &BytesStart<'_>, key: &str) -> Result<Option<String>, Error> {
     for a in e.attributes() {
         let a = a.map_err(xml_err)?;
-        if a.key.local_name().as_ref() == key.as_bytes() {
-            return Ok(Some(a.unescape_value().map_err(xml_err)?.into_owned()));
+        if a.key.local_name().as_ref() == key {
+            return Ok(Some(unescape(&a.value).map_err(xml_err)?.into_owned()));
         }
     }
     Ok(None)

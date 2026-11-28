@@ -1,5 +1,6 @@
 # Linux: fmt, clippy, tests, the speed target, the LibreOffice, schema and PDF checks on
-# every push and pull request, plus a build with the minimum Rust version.
+# every push and pull request, plus a build with the minimum Rust version and the
+# dependency checks (advisories, licences, third-party notices).
 # macOS: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the user's Mac (started on demand).
 # Windows: in windows.yml, so that its manual runs never queue Mac jobs.
@@ -64,11 +65,45 @@ jobs:
       # SPEC §15: the XML parts against the ECMA-376 Transitional schemas.
       - name: Schema check
         run: scripts/schema-check.sh
+      # The math corpus checks its equations against the schemas the step above downloaded.
+      - name: Math corpus schema test
+        run: cargo test -p formwork-math --test corpus
       # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
       - name: PDF engine tests
         run: cargo test -p formwork-pdf --test libreoffice
       - name: PDF check
         run: scripts/pdf-check.sh
+
+  # The advisories and licences of every crate (deny.toml), and THIRD_PARTY_NOTICES.txt
+  # against the dependencies (scripts/notices.mjs). cargo-deny and cargo-about are their
+  # release binaries, in a temporary folder.
+  dependencies:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust, cargo-deny and cargo-about
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          tools=$(mktemp -d -t formwork-XXXX)
+          for tool in cargo-deny@0.20.2 cargo-about@0.9.3; do
+            name=${tool%@*}
+            folder="$name-${tool#*@}-x86_64-unknown-linux-musl"
+            curl --proto '=https' --tlsv1.2 -sSfL \
+              "https://github.com/EmbarkStudios/$name/releases/download/${tool#*@}/$folder.tar.gz" \
+              | tar -xz -C "$tools" --strip-components 1 "$folder/$name"
+          done
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Advisories and licences
+        run: cargo deny --workspace check advisories licenses
+      - name: npm ci
+        working-directory: app
+        run: npm ci
+      - name: Third-party notices
+        run: node scripts/notices.mjs --check
 
   msrv:
     if: github.event_name != 'workflow_dispatch'

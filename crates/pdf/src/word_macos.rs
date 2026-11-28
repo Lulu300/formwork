@@ -88,9 +88,10 @@ fn osascript(script: &str) -> std::process::Command {
 /// an empty list for an empty collection), `docs` (Word's open documents), and `cleanUp`.
 ///
 /// `cleanUp` closes the documents of the folder without saving, then quits Word when
-/// `quit` is set and no other document is open. It never throws, so that it cannot hide
-/// the export's own result, and each step runs even if the one before failed. It returns
-/// whether every step worked.
+/// `quit` is set and no other document is open. Word keeps the path of a document whose
+/// folder is gone, so its document is closed even then. It never throws, so that it cannot
+/// hide the export's own result, and each step, and each document, is handled even if the
+/// one before failed. It returns whether every step worked.
 fn prelude(folder: &Path, quit: bool) -> String {
     format!(
         r#"const word = Application("com.microsoft.Word");
@@ -102,8 +103,13 @@ function cleanUp() {{
     let ok = true;
     try {{
         if (!word.running()) return ok;
-        for (const doc of docs()) {{
-            if (doc.posixFullName().startsWith(folder + "/")) doc.close({{ saving: "no" }});
+        // Last first: Word may name documents by their place, which a close shifts.
+        for (const doc of docs().reverse()) {{
+            try {{
+                if (doc.posixFullName().startsWith(folder + "/")) doc.close({{ saving: "no" }});
+            }} catch (e) {{
+                ok = false;
+            }}
         }}
     }} catch (e) {{
         ok = false;
@@ -406,6 +412,53 @@ const fakeWord = {
         assert_eq!(
             failed_export_events(fake, true),
             "closed input,failed: disk full"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_clean_up_closes_the_document_of_a_folder_that_is_gone() {
+        // Word keeps the path of a document whose folder was removed (checked with Word
+        // 16 on macOS), so the clean-up still finds it. A document whose path Word cannot
+        // give does not stop it.
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("word-export");
+        let fake = format!(
+            r#"let events = [];
+const unreadable = {{
+    posixFullName: () => {{ throw new Error("no path"); }},
+    close: () => events.push("closed unreadable"),
+}};
+const input = {{
+    posixFullName: () => {input},
+    close: () => {{
+        open = open.filter((d) => d !== input);
+        events.push("closed input");
+    }},
+}};
+let open = [unreadable, input];
+const fakeWord = {{
+    running: () => true,
+    documents: () => (open.length ? open : null),
+    quit: () => events.push("quit"),
+}};"#,
+            input = js_string(folder.join("input.docx")),
+        );
+        assert!(!folder.exists());
+        let script = format!(
+            "{}cleanUp() + ' ' + events.join(',');",
+            prelude(&folder, true)
+        );
+        assert_eq!(
+            run_with_fake_word(&fake, &script),
+            (true, "false closed input".into())
+        );
+
+        // Alone, the document of the gone folder is closed and Word quits.
+        let alone = fake.replace("let open = [unreadable, input];", "let open = [input];");
+        assert_eq!(
+            run_with_fake_word(&alone, &script),
+            (true, "true closed input,quit".into())
         );
     }
 

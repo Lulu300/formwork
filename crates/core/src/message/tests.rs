@@ -132,7 +132,10 @@ fn english_texts_are_unchanged() {
             unsupported_legacy(),
             "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
         ),
-        (unsupported_typst(), "the Typst PDF engine comes in V3"),
+        (
+            unsupported_typst(),
+            "the Typst PDF engine is not available yet: Typst output comes later, with themes",
+        ),
         (
             unsupported_theme_format(),
             "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template",
@@ -142,8 +145,8 @@ fn english_texts_are_unchanged() {
             "PDF engine Word not found on this computer; choose another engine or auto",
         ),
         (
-            pdf_no_engine(),
-            "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from libreoffice.org, or set SOFFICE to its soffice program",
+            pdf_no_engine("brew install --cask libreoffice"),
+            "no PDF engine found: Formwork looks for Microsoft Word and LibreOffice; install LibreOffice from https://www.libreoffice.org/download/ or with “brew install --cask libreoffice”, or set SOFFICE to its soffice program",
         ),
         (
             pdf_automation(),

@@ -15,6 +15,7 @@ use common::Sketch;
 use common::check_fixtures;
 use formwork_core::FamilyPackage;
 use formwork_core::family::template_lang;
+use formwork_core::layout::{MAX_TOC_LEVELS, TocLevels};
 use formwork_core::profile::{
     Body, BodyStart, FirstH1, HistoryColumn, Profile, ProfileStore, Target,
 };
@@ -748,13 +749,13 @@ fn the_template_is_a_valid_package() {
                     let attr = |key: &str| {
                         e.attributes()
                             .flatten()
-                            .find(|a| a.key.as_ref() == key.as_bytes())
-                            .map(|a| String::from_utf8_lossy(&a.value).into_owned())
+                            .find(|a| a.key.as_ref() == key)
+                            .map(|a| a.value.into_owned())
                     };
-                    if e.local_name().as_ref() == b"Override" {
+                    if e.local_name().as_ref() == "Override" {
                         overrides.extend(attr("PartName"));
                     }
-                    if e.local_name().as_ref() == b"Relationship" {
+                    if e.local_name().as_ref() == "Relationship" {
                         let target = attr("Target").unwrap_or_default();
                         let base = name
                             .strip_suffix(".rels")
@@ -865,6 +866,33 @@ fn a_table_header_row_stands_apart() {
     for property in ["<w:b/>", "<w:shd ", "<w:bottom "] {
         assert!(header.contains(property), "{property} missing: {header}");
     }
+}
+
+/// The template has a style for every TOC level, so a deeper TOC gives no TPL-15.
+#[test]
+fn a_toc_of_every_level_needs_no_style_from_formwork() {
+    let mut package = ProfileStore::new(profile_dir().join("none"))
+        .load("default")
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
+    package.profile.layout.toc_levels = Some(TocLevels::try_from(MAX_TOC_LEVELS).unwrap());
+    let markdown: String = (1..=6)
+        .map(|level| format!("{} Level {level}\n\nText.\n\n", "#".repeat(level)))
+        .collect();
+    let docx = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &Sketch,
+    )
+    .expect("MD to DOCX");
+    let ids: Vec<&str> = docx.warnings.iter().map(|w| w.id).collect();
+    assert!(!ids.contains(&"TPL-15"), "{:?}", docx.warnings);
 }
 
 /// A conversion fills the cover, the header title and the table of contents.

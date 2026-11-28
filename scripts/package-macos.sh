@@ -4,7 +4,8 @@
 # inside it, at Contents/MacOS/formwork, where the app finds it to draw diagrams (V4-D9).
 # A postinstall script links /usr/local/bin/formwork to that CLI: one copy of each
 # program. Both are signed ad hoc with the hardened runtime, since Apple Silicon refuses
-# to run unsigned code. The script then checks the package it wrote.
+# to run unsigned code. The app's resources hold THIRD_PARTY_NOTICES.txt, the licences of
+# the third-party code inside. The script then checks the package it wrote.
 #
 # Usage: scripts/package-macos.sh
 # Needs: the Xcode command line tools, rustup with the aarch64-apple-darwin and
@@ -19,6 +20,8 @@ identifier=io.github.lulu300.formwork
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 # Where the CLI is installed, and the link on PATH to it.
 installed_cli=/Applications/Formwork.app/Contents/MacOS/formwork
+# Where the third-party notices are installed.
+installed_notices=/Applications/Formwork.app/Contents/Resources/THIRD_PARTY_NOTICES.txt
 cli_link=/usr/local/bin/formwork
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
@@ -42,6 +45,8 @@ version=$(cargo pkgid -p formwork | sed 's/.*@//')
 out="$root/target/package"
 pkg="$out/Formwork-$version-macos-universal.pkg"
 app="$root/target/universal-apple-darwin/release/bundle/macos/Formwork.app"
+notices="$root/THIRD_PARTY_NOTICES.txt"
+[[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
 work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
 
@@ -52,7 +57,10 @@ for target in "${targets[@]}"; do
 done
 
 echo "==> Building the app $version"
-(cd app && npm ci && npm run tauri build -- --target universal-apple-darwin --bundles app)
+# The notices go into Contents/Resources, inside the bundle's seal.
+resources='{"bundle":{"resources":{"../../THIRD_PARTY_NOTICES.txt":"THIRD_PARTY_NOTICES.txt"}}}'
+(cd app && npm ci &&
+    npm run tauri build -- --target universal-apple-darwin --bundles app --config "$resources")
 
 echo "==> Staging the payload"
 stage="$work/root"
@@ -116,7 +124,7 @@ payload_files=$(pkgutil --payload-files "$pkg")
 unexpected=$(grep -vxE '\.|\./Applications|\./Applications/Formwork\.app(/.*)?' <<<"$payload_files" ||
     true)
 [[ -z $unexpected ]] || fail "unexpected files in the payload:"$'\n'"$unexpected"
-for path in ./Applications/Formwork.app ".$installed_cli"; do
+for path in ./Applications/Formwork.app ".$installed_cli" ".$installed_notices"; do
     grep -qx "$path" <<<"$payload_files" || fail "$path is missing from the payload"
 done
 # Installed files belong to root, so other users need read access (and search on folders).
@@ -130,6 +138,9 @@ payload_cli="$expanded/Payload$installed_cli"
 postinstall="$expanded/Scripts/postinstall"
 plist="$payload_app/Contents/Info.plist"
 app_binary="$payload_app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
+
+cmp -s "$notices" "$expanded/Payload$installed_notices" ||
+    fail "$installed_notices differs from THIRD_PARTY_NOTICES.txt"
 
 # One copy of the CLI: the bundle's, which the postinstall script links /usr/local/bin to.
 [[ -x $postinstall ]] || fail "the package has no postinstall script"

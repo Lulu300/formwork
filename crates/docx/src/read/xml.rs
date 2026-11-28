@@ -128,14 +128,14 @@ fn xml_err(e: impl std::fmt::Display) -> Error {
 
 fn element(e: &BytesStart<'_>) -> Result<Node, Error> {
     let mut node = Node {
-        name: String::from_utf8_lossy(e.name().as_ref()).into_owned(),
+        name: e.name().as_ref().to_owned(),
         ..Node::default()
     };
     for a in e.attributes() {
         let a = a.map_err(xml_err)?;
         node.attrs.push((
-            String::from_utf8_lossy(a.key.as_ref()).into_owned(),
-            a.unescape_value().map_err(xml_err)?.into_owned(),
+            a.key.as_ref().to_owned(),
+            unescape(&a.value).map_err(xml_err)?.into_owned(),
         ));
     }
     Ok(node)
@@ -156,15 +156,15 @@ pub fn parse(xml: &str) -> Result<Vec<Node>, Error> {
             Event::Empty(e) => Some(element(&e)?),
             Event::End(_) => Some(stack.pop().ok_or_else(|| xml_err("unbalanced tags"))?),
             Event::Text(t) => {
-                add_text(&mut stack, t.decode().map_err(xml_err)?.into_owned());
+                add_text(&mut stack, t.into_inner().into_owned());
                 None
             }
             Event::CData(t) => {
-                add_text(&mut stack, t.decode().map_err(xml_err)?.into_owned());
+                add_text(&mut stack, t.into_inner().into_owned());
                 None
             }
             Event::GeneralRef(r) => {
-                let entity = format!("&{};", r.decode().map_err(xml_err)?);
+                let entity = format!("&{};", &*r);
                 add_text(&mut stack, unescape(&entity).map_err(xml_err)?.into_owned());
                 None
             }
@@ -183,5 +183,30 @@ pub fn parse(xml: &str) -> Result<Vec<Node>, Error> {
 fn add_text(stack: &mut [Node], text: String) {
     if let Some(parent) = stack.last_mut() {
         parent.children.push(Child::Text(text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::parse;
+
+    #[test]
+    fn a_tag_with_many_attributes_parses_fast() {
+        // quick-xml before 0.41 checked duplicate attributes in quadratic time: a crafted
+        // part with 60,000 attributes on one tag took seconds (RUSTSEC-2026-0194).
+        let attributes: String = (0..60_000).map(|i| format!(" a{i}=\"\"")).collect();
+        let xml = format!("<w:p{attributes}/>");
+        let start = Instant::now();
+        let nodes = parse(&xml).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(nodes[0].attrs.len(), 60_000);
+        let twice = parse(r#"<w:p a="1" a="2"/>"#);
+        assert!(twice.is_err(), "a repeated attribute is refused");
     }
 }

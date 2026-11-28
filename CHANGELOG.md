@@ -20,10 +20,22 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Profiles keep what a later Formwork adds (the theme part of 4.1): unknown family and variant keys and unknown package files survive load, edit, save, import, export and template replace; a format 3 profile is skipped in `profile list` and in a bundle import with a warning that it needs Formwork 4.1 (PRF-06).
 - Conversion draws ```` ```mermaid ```` blocks as pictures in the template's font, the same way in the CLI, the MCP server and the app; an unchanged picture gives its block back as written, a changed one an image, a diagram that cannot be drawn stays code with a warning, `formwork check` reports those, and `mermaid: false` keeps the 3.x code blocks.
 - App: Mermaid diagrams are drawn by the CLI installed with the app, never one on `PATH`, so they come out as in the CLI; a "Mermaid diagrams" switch per language in the profile editor's Typography tab turns them off (`mermaid: false`), and the MCP guide explains how to write them. The macOS package now puts the CLI inside the app, with `/usr/local/bin/formwork` a link to it.
+- Every installer ships `THIRD_PARTY_NOTICES.txt`, the licences of the code and fonts copied into Formwork and of every Rust crate and npm package inside its programs: in the macOS app's resources, the Windows install folder, `/usr/share/doc/formwork/` and the `.tar.gz`.
+
+### Changed
+
+- CI checks the dependencies' advisories and licences with `cargo deny`, checks that `THIRD_PARTY_NOTICES.txt` matches the dependencies, and runs the math corpus against the ECMA-376 schemas.
+
+### Security
+
+- quick-xml 0.42 ends a quadratic duplicate-attribute check that a crafted DOCX part could trigger (RUSTSEC-2026-0194), and the CLI now holds one copy of it; cookie, url and rmcp move to their fixed releases.
 
 ### Fixed
 
 - The body starts on a new page after the template TOC also when a continuous section break comes between them, which starts no page (TPL-18).
+- The built-in template has the `TOC 4` to `TOC 9` styles, so a TOC deeper than three levels no longer warns TPL-15.
+- "No PDF engine found" names the LibreOffice download page and the install command of the OS, in the CLI, the MCP server and the app's PDF settings; the Typst message no longer promises it for V3.
+- Word on macOS closes Formwork's copy of the document after a failed export even when another open document cannot be read, and no test drives Word unless `FORMWORK_TEST_WORD=1`.
 
 ## [3.0.4] - 2026-11-27
 

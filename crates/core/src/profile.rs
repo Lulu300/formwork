@@ -402,13 +402,13 @@ pub enum ThematicBreak {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PdfEngine {
-    /// First available engine: Word, then LibreOffice, then Typst.
+    /// First available engine: Word, then LibreOffice.
     Auto,
     /// Microsoft Word.
     Word,
     /// LibreOffice.
     Libreoffice,
-    /// Built-in Typst (V3).
+    /// Built-in Typst: refused for now; Typst output comes later, with themes.
     Typst,
 }
 

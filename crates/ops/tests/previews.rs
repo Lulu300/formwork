@@ -249,7 +249,14 @@ fn a_language_the_profile_lacks_is_an_error() {
     let home = Home::new();
     let store = home.store();
     for error in [
-        render_preview(&store, home.root(), CORP, Some("de"), None).unwrap_err(),
+        render_preview(
+            &store,
+            home.root(),
+            CORP,
+            Some("de"),
+            Some(PdfEngine::Libreoffice),
+        )
+        .unwrap_err(),
         preview_files(&store, home.root(), CORP, Some("de")).unwrap_err(),
     ] {
         assert_eq!(

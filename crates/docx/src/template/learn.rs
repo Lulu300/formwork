@@ -322,15 +322,14 @@ fn declared(raw: &str, root_tag: &str) -> bool {
             Ok(_) => continue,
             Err(_) => return false,
         };
-        let mut names = vec![start.name().as_ref().to_vec()];
+        let mut names = vec![start.name().as_ref().to_owned()];
         names.extend(
             start
                 .attributes()
                 .flatten()
-                .map(|a| a.key.as_ref().to_vec()),
+                .map(|a| a.key.as_ref().to_owned()),
         );
         for name in names {
-            let name = String::from_utf8_lossy(&name);
             if let Some((prefix, _)) = name.split_once(':')
                 && prefix != "xml"
                 && !root_tag.contains(&format!("xmlns:{prefix}="))

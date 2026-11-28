@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use formwork_core::layout::MAX_TOC_LEVELS;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning, message};
 use quick_xml::Reader;
+use quick_xml::escape::unescape;
 use quick_xml::events::Event;
 
 use super::HEADINGS;
@@ -116,7 +118,7 @@ pub fn default_styles(profile: &Profile) -> Vec<String> {
         .chain(roles)
         .map(StyleKey::Role)
         .chain([StyleKey::FootnoteReference])
-        .chain((1..=3).map(StyleKey::Toc));
+        .chain((1..=MAX_TOC_LEVELS).map(StyleKey::Toc));
     keys.map(|key| {
         let name = key.name(profile);
         definition(key, &name, &name.replace(' ', ""), Some("Normal"))
@@ -454,13 +456,13 @@ fn bottom_border(element: &str) -> Option<String> {
     let Ok(Event::Empty(e)) = reader.read_event() else {
         return None;
     };
-    let prefix = e.name().prefix().map(|p| p.as_ref().to_vec());
+    let prefix = e.name().prefix().map(|p| p.as_ref().to_owned());
     let mut border = String::from("<w:bottom");
     for attr in e.attributes() {
         let attr = attr.ok()?;
-        if attr.key.prefix().map(|p| p.as_ref().to_vec()) == prefix {
-            let name = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
-            let value = attr.unescape_value().ok()?;
+        if attr.key.prefix().map(|p| p.as_ref().to_owned()) == prefix {
+            let name = attr.key.local_name().as_ref().to_owned();
+            let value = unescape(&attr.value).ok()?;
             border += &format!(r#" w:{name}="{}""#, esc(&value));
         }
     }

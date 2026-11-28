@@ -284,7 +284,7 @@ fn assert_well_formed(omml: &str, input: &str) {
         match reader.read_event() {
             Ok(quick_xml::events::Event::Eof) => break,
             Ok(quick_xml::events::Event::Text(t)) => {
-                let text = t.decode().unwrap();
+                let text: &str = &t;
                 assert!(
                     !text.contains(['\u{FFFE}', '\u{FFFF}', '\u{1}']),
                     "{input:?} gave a character XML forbids"
@@ -388,7 +388,7 @@ fn garbage_never_panics() {
 
 #[test]
 fn many_attributes_stay_fast() {
-    // quick-xml 0.38 checks duplicate attributes in quadratic time (RUSTSEC-2026-0194).
+    // quick-xml before 0.41 checked duplicate attributes in quadratic time (RUSTSEC-2026-0194).
     let attributes: String = (0..60_000).map(|i| format!(" a{i}=\"\"")).collect();
     let omml = format!("<m:oMath><m:r{attributes}><m:t>x</m:t></m:r></m:oMath>");
     assert!(omml.len() < formwork_math::MAX_OMML_BYTES);
