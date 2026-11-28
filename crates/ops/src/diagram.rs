@@ -161,6 +161,33 @@ fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()>
     output.flush()
 }
 
+/// The file name of the `formwork` CLI on this OS.
+const CLI_NAME: &str = if cfg!(windows) {
+    "formwork.exe"
+} else {
+    "formwork"
+};
+
+/// The `formwork` CLI installed with the running program, as [`cli_beside`] its
+/// executable finds it; `None` when the OS cannot say where the program is.
+pub fn installed_cli() -> Option<PathBuf> {
+    cli_beside(&std::env::current_exe().ok()?)
+}
+
+/// The `formwork` CLI installed with the program at `exe`, never one found on `PATH`: the
+/// one beside it (the Linux package's `/usr/bin`, the macOS bundle's `Contents/MacOS`, a
+/// development build's `target/<profile>`) or in its `bin` folder (the Windows install
+/// folder). When neither exists, the place the installer of this OS uses, so that the
+/// warning of each diagram names where the CLI was looked for (MER-02).
+pub fn cli_beside(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let beside = dir.join(CLI_NAME);
+    let in_bin = dir.join("bin").join(CLI_NAME);
+    let found = [&beside, &in_bin].into_iter().find(|cli| cli.is_file());
+    let installed = if cfg!(windows) { &in_bin } else { &beside };
+    Some(found.unwrap_or(installed).clone())
+}
+
 /// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a
 /// renderer that refuses every diagram, which then stays code with a warning (MER-02).
 pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
@@ -424,6 +451,22 @@ mod tests {
             };
             assert!(said.contains(reason), "{said}");
         }
+    }
+
+    #[test]
+    fn the_cli_is_found_beside_the_program_or_in_its_bin_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let exe = folder.path().join("formwork-app");
+        let beside = folder.path().join(CLI_NAME);
+        let in_bin = folder.path().join("bin").join(CLI_NAME);
+        // Neither exists: the place this OS's installer uses.
+        let expected = if cfg!(windows) { &in_bin } else { &beside };
+        assert_eq!(cli_beside(&exe).as_ref(), Some(expected));
+        std::fs::create_dir(folder.path().join("bin")).unwrap();
+        std::fs::write(&in_bin, "").unwrap();
+        assert_eq!(cli_beside(&exe), Some(in_bin));
+        std::fs::write(&beside, "").unwrap();
+        assert_eq!(cli_beside(&exe), Some(beside));
     }
 
     #[test]
