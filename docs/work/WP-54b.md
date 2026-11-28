@@ -6,7 +6,7 @@ Goal:
 - A changed picture comes back as an image.
 - Nothing is lost: every failure keeps the fence as code, with a warning.
 
-This works in the CLI and MCP. The app keeps the code block, with a warning, until WP-54d makes it call its CLI.
+This works in the CLI and MCP. The app keeps the code block, with a warning, until WP-54c makes it call its CLI.
 
 Read:
 - AGENTS.md (with Disk hygiene and Private files);
@@ -35,7 +35,7 @@ Owns:
 - **The writer API takes a renderer** (contract change approved): the DOCX writer receives a `&dyn DiagramRenderer`. How ops chooses one is yours to design, with these limits:
   - no hidden global state;
   - tests use a fake renderer;
-  - the app keeps building and, until WP-54d, gets refusals, which leave code blocks with a warning.
+  - the app keeps building and, until WP-54c, gets refusals, which leave code blocks with a warning.
   Keep the change to public signatures small and documented.
 - **One render call per conversion.** Collect every diagram of the document, then call `render` once.
 
@@ -88,4 +88,4 @@ Owns:
 
 ## Out of scope
 
-- The app calling its CLI, the MCP guide, installers and their size, the Linux headless CI test (WP-54d).
+- The app calling its CLI, the MCP guide, installers and their size, the Linux headless CI test (WP-54c).
