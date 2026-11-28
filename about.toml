@@ -102,3 +102,6 @@ license = "MIT"
 path = "LICENSE"
 license = "MIT"
 checksum = "9fb62b415784b27e358a03677cac6b56de73425f4fdbb5f4ecf19650af5dfe0c"
+
+# block2, objc2, objc2-encode and objc2-foundation stay on the template MIT text: their
+# upstream licence (LICENSE.md) names no copyright holder, so there is nothing to clarify.
