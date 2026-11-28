@@ -1150,7 +1150,7 @@ async fn renders_a_profile_preview_and_returns_the_image_paths() {
     let refused = error(
         &client,
         "render_profile_preview",
-        json!({ "id": "corp", "lang": "de" }),
+        json!({ "id": "corp", "lang": "de", "pdf_engine": "libreoffice" }),
     )
     .await;
     assert!(

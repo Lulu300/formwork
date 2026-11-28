@@ -160,7 +160,7 @@ fn convert_writes_the_docx_and_the_pdf_and_names_the_engine() {
     );
     assert!(home.work().join("Spec-V1.09.pdf").is_file());
 
-    let again = formwork(&home, &["convert", "spec.md", "--to", "pdf", "--json"]);
+    let again = formwork(&home, &[&args[..], &["--json"]].concat());
     assert_eq!(again.code, 1);
     assert!(again.json()["error"].as_str().unwrap().contains("--force"));
 

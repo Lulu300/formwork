@@ -528,16 +528,25 @@ fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
     // Markdown input, not the newest template copied to open in Word.
     let stranger = app.home.write("other.docx", template());
     let refused = app
-        .invoke("export_pdf", json!({ "docx": stranger }))
+        .invoke(
+            "export_pdf",
+            json!({ "docx": stranger, "engine": "libreoffice" }),
+        )
         .expect_err("not a file of the last conversion");
     assert!(message(&refused).contains("other.docx"), "{refused}");
-    app.invoke("export_pdf", json!({ "docx": input }))
-        .expect_err("the Markdown input");
+    app.invoke(
+        "export_pdf",
+        json!({ "docx": input, "engine": "libreoffice" }),
+    )
+    .expect_err("the Markdown input");
     let copy = app
         .invoke("template_copy", json!({ "id": CORP, "lang": "en" }))
         .expect("template copy");
     let refused = app
-        .invoke("export_pdf", json!({ "docx": copy }))
+        .invoke(
+            "export_pdf",
+            json!({ "docx": copy, "engine": "libreoffice" }),
+        )
         .expect_err("the template copy");
     let name = copy
         .as_str()
