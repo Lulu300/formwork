@@ -1067,6 +1067,7 @@ impl Reader<'_> {
             .into_iter()
             .map(|atom| match atom.leaf {
                 Leaf::Diagram(diagram) => {
+                    self.warn(crate::diagram::placed(&diagram.source));
                     let data = self.package.part(&diagram.part).unwrap_or_default();
                     let image = Inline::Image {
                         src: self.images.place(&diagram.part, data),

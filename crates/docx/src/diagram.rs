@@ -171,6 +171,12 @@ pub(crate) fn changed(source: &str) -> Text {
     message::mer_01_changed(shown(source))
 }
 
+/// The MER-01 warning of a diagram whose fence cannot stand where Word now holds its
+/// picture, so that it comes back as an image.
+pub(crate) fn placed(source: &str) -> Text {
+    message::mer_01_placed(shown(source))
+}
+
 /// The alt text and title of a diagram's picture, in `lang`: its `accDescr`, else its
 /// `accTitle`, else "Mermaid diagram (<type>)"; the title is its `accTitle`.
 pub(crate) fn alt_and_title(source: &str, lang: &str) -> (String, Option<String>) {

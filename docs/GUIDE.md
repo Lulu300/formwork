@@ -198,7 +198,7 @@ flowchart LR
 
 **What fails.** A diagram with a syntax error, of an unknown type, too large or too slow to draw stays a code block, with an MER-02 warning naming the diagram (its number and first line) and the reason. `formwork check` draws the diagrams and lists the same warnings before you convert. The desktop app does not draw diagrams yet: it keeps them as code blocks, with a warning.
 
-**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`; one converted to shapes is dropped, with an IMG-09 warning. Either way, and for a picture deleted in Word, an MER-01 warning names the diagram by its first line: its Mermaid source is not kept. A DOCX without Formwork's hidden data gives images.
+**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`, and so does a picture that shares its paragraph with text or sits in a heading or a table cell; one converted to shapes is dropped, with an IMG-09 warning. Either way, and for a picture deleted in Word, an MER-01 warning names the diagram by its first line: its Mermaid source is not kept. A DOCX without Formwork's hidden data gives images.
 
 **Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0.
 

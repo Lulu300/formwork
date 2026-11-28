@@ -60,7 +60,7 @@ pub struct NoRenderer;
 
 impl NoRenderer {
     /// The reason of each refusal.
-    pub const REASON: &'static str = "no diagram helper is set for this conversion";
+    const REASON: &'static str = "no diagram helper is set for this conversion";
 }
 
 impl DiagramRenderer for NoRenderer {

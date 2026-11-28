@@ -589,6 +589,10 @@ catalog! {
         en: "Mermaid diagram `{diagram}` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
         fr: "Le diagramme Mermaid `{diagram}` a été modifié ou supprimé dans Word : sa source est abandonnée, et une image modifiée revient comme image",
     }
+    mer_01_placed(diagram) "MER-01.placed" {
+        en: "Mermaid diagram `{diagram}` shares its paragraph with other content, or sits in a heading or a table cell, in Word: it comes back as an image and its source is dropped",
+        fr: "Le diagramme Mermaid `{diagram}` partage son paragraphe avec un autre contenu, ou se trouve dans un titre ou une cellule de tableau, dans Word : il revient comme image et sa source est abandonnée",
+    }
     mer_02_syntax(number, diagram, detail) "MER-02.syntax" {
         en: "Mermaid diagram {number} (`{diagram}`) has a syntax error and is kept as code: {detail}",
         fr: "Le diagramme Mermaid {number} (`{diagram}`) a une erreur de syntaxe et est gardé en code : {detail}",

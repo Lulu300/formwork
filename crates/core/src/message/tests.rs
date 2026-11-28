@@ -451,6 +451,10 @@ fn english_texts_are_unchanged() {
             "Mermaid diagram `flowchart LR` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
         ),
         (
+            mer_01_placed("pie"),
+            "Mermaid diagram `pie` shares its paragraph with other content, or sits in a heading or a table cell, in Word: it comes back as an image and its source is dropped",
+        ),
+        (
             mer_02_syntax(1, "flowchart TD", "parse error"),
             "Mermaid diagram 1 (`flowchart TD`) has a syntax error and is kept as code: parse error",
         ),

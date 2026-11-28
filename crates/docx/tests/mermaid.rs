@@ -247,6 +247,9 @@ fn mer_01_a_picture_with_text_beside_it_is_an_image() {
         read.value.markdown,
         "![Mermaid diagram (pie)](back_assets/image-001.svg)Figure 1\n"
     );
+    // The source is dropped, so a warning says so (principle 8).
+    let ids: Vec<&str> = read.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["MER-01"], "{:?}", read.warnings);
 }
 
 #[test]
