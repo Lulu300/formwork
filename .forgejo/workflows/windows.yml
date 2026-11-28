@@ -156,6 +156,15 @@ jobs:
             $app = Join-Path $installDir $installed.MainBinaryName
             if (-not (Test-Path $app)) { throw "the app $app is missing" }
             "app: $app"
+            # The app runs the CLI in the bin folder beside it to draw diagrams: its helper
+            # answers this version.
+            $helper = Join-Path (Split-Path $app) 'bin\formwork.exe'
+            $header = "{""protocol"":1,""version"":""$version"",""diagrams"":[]}" |
+              & $helper render-diagrams | Select-Object -First 1
+            if ($header -ne "{""protocol"":1,""version"":""$version""}") {
+              throw "the diagram helper $helper answers '$header'"
+            }
+            "diagram helper: $header"
 
             # A new terminal reads PATH from the registry: the machine entries, then the user ones.
             $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +

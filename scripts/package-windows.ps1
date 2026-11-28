@@ -1,6 +1,7 @@
 # Builds the Windows installer: one unsigned NSIS setup file, x64, for Windows 10 or later,
 # that installs the app and the `formwork` CLI for the current user and puts the CLI on the
-# user PATH (app/src-tauri/installer/hooks.nsh). Both programs link the C runtime
+# user PATH (app/src-tauri/installer/hooks.nsh). The app runs that CLI, in the `bin` folder
+# of its install folder, to draw diagrams (V4-D9). Both programs link the C runtime
 # statically (.cargo/config.toml). The script then checks the setup file it wrote, without
 # installing it.
 #
@@ -39,6 +40,11 @@ function Assert-StaticRuntime($program) {
     if ($runtime) {
         throw "$program needs the Visual C++ runtime: $($runtime -join ', ')"
     }
+}
+
+# Whether a program's bytes name merman, the diagram renderer, as its strings do.
+function Test-Renderer($program) {
+    [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($program)).Contains('merman')
 }
 
 if (-not $IsWindows) {
@@ -107,6 +113,19 @@ Assert-StaticRuntime $app
 $cliVersion = Invoke-Checked $cli --version
 if ($cliVersion -ne "formwork $version") {
     throw "formwork --version prints '$cliVersion'"
+}
+# Only the CLI links the diagram renderer (V4-D9).
+if (-not (Test-Renderer $cli)) {
+    throw "$cli does not contain the diagram renderer"
+}
+if (Test-Renderer $app) {
+    throw "$app contains the diagram renderer"
+}
+# The diagram helper answers this version: its header only, for a request with no diagram.
+$header = "{""protocol"":1,""version"":""$version"",""diagrams"":[]}" | & $cli render-diagrams |
+    Select-Object -First 1
+if ($header -ne "{""protocol"":1,""version"":""$version""}") {
+    throw "the diagram helper answers '$header'"
 }
 if ($sevenZip) {
     $files = Invoke-Checked $sevenZip l -ba -slt $setup |

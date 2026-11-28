@@ -53,7 +53,7 @@ SPEC §15 asks for a manual check in Word before each release. Convert a few fix
 scripts/package-macos.sh
 ```
 
-It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, signs them ad hoc, checks the package and prints its path and SHA-256:
+It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, links `/usr/local/bin/formwork` to it, signs both ad hoc, checks the package (one copy of the CLI, the renderer in the CLI only, the CLI's diagram helper answering this version) and prints its path and SHA-256:
 
 ```
 target/package/Formwork-<version>-macos-universal.pkg
@@ -70,14 +70,14 @@ On Windows, in PowerShell 7:
 scripts/package-windows.ps1
 ```
 
-It needs Node, the Visual Studio C++ build tools and the `x86_64-pc-windows-msvc` Rust target; 7-Zip is optional. It builds the CLI and the app with the C runtime linked statically, makes the NSIS setup file (Tauri downloads NSIS on its first build), checks the version in the file properties, the DLLs both programs load and `formwork --version`, lists the files of the setup file when 7-Zip is there, and prints its path and SHA-256:
+It needs Node, the Visual Studio C++ build tools and the `x86_64-pc-windows-msvc` Rust target; 7-Zip is optional. It builds the CLI and the app with the C runtime linked statically, makes the NSIS setup file (Tauri downloads NSIS on its first build), checks the version in the file properties, the DLLs both programs load, `formwork --version`, the renderer in the CLI only and the CLI's diagram helper, lists the files of the setup file when 7-Zip is there, and prints its path and SHA-256:
 
 ```
 target/package/Formwork-<version>-windows-x64-setup.exe
 target/package/Formwork-<version>-windows-x64-setup.exe.sha256
 ```
 
-The `package` job of `.forgejo/workflows/windows.yml` runs the same script on the Windows runner. Start it by hand (workflow dispatch). It installs the setup file silently in the runner account, checks `formwork --version` with the user `PATH` of a new process, the app and one conversion, then uninstalls it and checks that the files and the `PATH` entry are gone. It keeps both files as the `formwork-windows-package` artifact.
+The `package` job of `.forgejo/workflows/windows.yml` runs the same script on the Windows runner. Start it by hand (workflow dispatch). It installs the setup file silently in the runner account, checks `formwork --version` with the user `PATH` of a new process, the app, the diagram helper of `bin\formwork.exe` beside it and one conversion, then uninstalls it and checks that the files and the `PATH` entry are gone. It keeps both files as the `formwork-windows-package` artifact.
 
 ### Linux
 
@@ -92,7 +92,7 @@ target/package/formwork_<version>_amd64.deb
 target/package/formwork-<version>-linux-x64.tar.gz
 ```
 
-Each file has a `.sha256` file next to it. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
+Each file has a `.sha256` file next to it. The `package` job of `.forgejo/workflows/linux.yml` runs the script in an Ubuntu 22.04 container, installs the `.deb` there, checks the diagram helper of `/usr/bin/formwork`, converts a fixture and removes the package again. Start it by hand (workflow dispatch); it keeps the files as the artifact `formwork-linux-package`.
 
 ## 5. Install on a clean account
 
@@ -102,8 +102,8 @@ Log in to a macOS user account that never had Formwork, copy the package there a
 
 Then check that:
 
-- `formwork --version` prints `formwork <version>`;
-- Formwork opens from `/Applications`, shows the new icon, and converts a Markdown file to DOCX and back;
+- `formwork --version` prints `formwork <version>`, through the link `/usr/local/bin/formwork` to `/Applications/Formwork.app/Contents/MacOS/formwork`;
+- Formwork opens from `/Applications`, shows the new icon, and converts a Markdown file with a Mermaid diagram to DOCX and back, the diagram as a picture;
 - `pkgutil --pkg-info io.github.lulu300.formwork` shows the new version.
 
 To start again from scratch:

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Builds the macOS installer: one unsigned package, universal (Apple Silicon and Intel),
-# for macOS 11 or later, that installs /Applications/Formwork.app and the `formwork` CLI
-# at /usr/local/bin/formwork. Both are signed ad hoc, since Apple Silicon refuses to run
-# unsigned code. The script then checks the package it wrote.
+# for macOS 11 or later, that installs /Applications/Formwork.app with the `formwork` CLI
+# inside it, at Contents/MacOS/formwork, where the app finds it to draw diagrams (V4-D9),
+# and /usr/local/bin/formwork, a symbolic link to that CLI: one copy of each program. Both
+# are signed ad hoc, since Apple Silicon refuses to run unsigned code. The script then
+# checks the package it wrote.
 #
 # Usage: scripts/package-macos.sh
 # Needs: the Xcode command line tools, rustup with the aarch64-apple-darwin and
@@ -15,6 +17,9 @@ cd "$root"
 
 identifier=io.github.lulu300.formwork
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
+# Where the CLI is installed, and the link on PATH to it.
+installed_cli=/Applications/Formwork.app/Contents/MacOS/formwork
+cli_link=/usr/local/bin/formwork
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
 fail() {
@@ -37,7 +42,7 @@ version=$(cargo pkgid -p formwork | sed 's/.*@//')
 out="$root/target/package"
 pkg="$out/Formwork-$version-macos-universal.pkg"
 app="$root/target/universal-apple-darwin/release/bundle/macos/Formwork.app"
-work=$(mktemp -d)
+work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
 
 echo "==> Building the CLI $version"
@@ -51,15 +56,18 @@ echo "==> Building the app $version"
 
 echo "==> Staging the payload"
 stage="$work/root"
-mkdir -p "$stage/Applications" "$stage/usr/local/bin"
+mkdir -p "$stage/Applications" "$stage$(dirname "$cli_link")"
 ditto "$app" "$stage/Applications/Formwork.app"
-cli="$stage/usr/local/bin/formwork"
+cli="$stage$installed_cli"
 slices=()
 for target in "${targets[@]}"; do
     slices+=("$root/target/$target/release/formwork")
 done
 lipo -create -output "$cli" "${slices[@]}"
+# The CLI first, then the bundle again, whose seal now covers the CLI as nested code.
 codesign --force --sign - "$cli"
+codesign --force --sign - "$stage/Applications/Formwork.app"
+ln -s "$installed_cli" "$stage$cli_link"
 # The payload records each mode, and Installer writes the files as root: everyone must
 # read them, whatever the umask of the build (the CI runner uses 077).
 chmod -R u=rwX,go=rX "$stage"
@@ -103,15 +111,24 @@ for path in ./Applications/Formwork.app ./usr/local/bin/formwork; do
     pkgutil --payload-files "$pkg" | grep -qx "$path" || fail "$path is missing from the payload"
 done
 # Installed files belong to root, so other users need read access (and search on folders).
-unreadable=$(lsbom -p Mf "$flat/Bom" | grep -vE '^(d|-)r..r..r' || true)
+unreadable=$(lsbom -p Mf "$flat/Bom" | grep -vE '^(d|-|l)r..r..r' || true)
 [[ -z $unreadable ]] || fail "payload entries other users cannot read:"$'\n'"$unreadable"
 
 expanded="$work/expanded"
 pkgutil --expand-full "$pkg" "$expanded"
 payload_app="$expanded/Payload/Applications/Formwork.app"
-payload_cli="$expanded/Payload/usr/local/bin/formwork"
+payload_cli="$expanded/Payload$installed_cli"
+payload_link="$expanded/Payload$cli_link"
 plist="$payload_app/Contents/Info.plist"
 app_binary="$payload_app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
+
+# One copy of the CLI: the bundle's, which /usr/local/bin links to.
+[[ -L $payload_link && $(readlink "$payload_link") == "$installed_cli" ]] ||
+    fail "$cli_link is not a link to $installed_cli"
+[[ -f $payload_cli && ! -L $payload_cli ]] || fail "$installed_cli is missing from the app bundle"
+# Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
+grep -q merman "$payload_cli" || fail "the CLI does not contain the diagram renderer"
+! grep -q merman "$app_binary" || fail "the app binary contains the diagram renderer"
 
 # Prints the value of a key of the app's Info.plist.
 info() { plutil -extract "$1" raw "$plist"; }
@@ -131,6 +148,12 @@ codesign --verify --deep --strict "$payload_app"
 # Rosetta may be missing: this runs the native slice only.
 cli_version=$("$payload_cli" --version)
 [[ $cli_version == "formwork $version" ]] || fail "formwork --version prints '$cli_version'"
+# The CLI beside the app's executable, where the app looks for it, answers as the
+# diagram helper of this version: its header only, for a request with no diagram.
+header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" |
+    "$(dirname "$app_binary")/formwork" render-diagrams | head -n 1)
+[[ $header == "{\"protocol\":1,\"version\":\"$version\"}" ]] ||
+    fail "the app's diagram helper answers '$header'"
 
 (cd "$out" && shasum -a 256 "$(basename "$pkg")" >"$(basename "$pkg").sha256")
 echo "==> Done"
