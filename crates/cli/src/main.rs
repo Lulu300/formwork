@@ -3,6 +3,7 @@
 //!
 //! Every command calls `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
+mod diagrams;
 mod mcp;
 
 use std::collections::BTreeMap;
@@ -64,6 +65,9 @@ enum Command {
         #[command(subcommand)]
         command: ProfileCommand,
     },
+    /// Draw diagrams for another Formwork process: JSON on stdin and stdout.
+    #[command(name = formwork_ops::diagram::HELPER_COMMAND, hide = true)]
+    RenderDiagrams,
 }
 
 #[derive(Args)]
@@ -403,6 +407,10 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
     let code = match command {
         Command::Mcp => {
             mcp::serve()?;
+            ExitCode::SUCCESS
+        }
+        Command::RenderDiagrams => {
+            diagrams::serve()?;
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {

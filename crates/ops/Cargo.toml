@@ -16,10 +16,10 @@ quick-xml.workspace = true
 same-file.workspace = true
 sha2.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 whatlang.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
 regex.workspace = true
-serde_json.workspace = true
