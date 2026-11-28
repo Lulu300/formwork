@@ -163,7 +163,7 @@ Install 4.0.0 over 3.0.x with the installer of your system. Then:
 - **Formulas and diagrams are on by default**: `$…$` becomes a Word equation and a ```` ```mermaid ```` block a picture. To keep the 3.0 output, set `math: false` or `mermaid: false` in the profile options or in the document's `formwork:` block, or turn off "Formulas" or "Mermaid diagrams" in the app's Typography tab.
 - **macOS: the CLI becomes a link into the app.** `/usr/local/bin/formwork`, a file in 3.0, is now a link to `/Applications/Formwork.app/Contents/MacOS/formwork`. The installer replaces it; your commands and MCP settings stay the same.
 - **Building from source** needs Rust 1.95 or later.
-- **Files made by 4.0 in Formwork 3.x.** A 3.x Formwork cannot use the equation and diagram data of a DOCX made by 4.0: it cannot convert back a DOCX that holds a formula or a diagram ("bad Formwork metadata"), and reads the others as before. Keep everyone who converts a document back on 4.0.
+- **Files made by 4.0 in Formwork 3.x.** A 3.x Formwork cannot use the equation and diagram data of a DOCX made by 4.0. It opens such a file and reads it as before, without the round trip of formulas and diagrams: 3.0.4 gives each equation back as plain text (an MTH-03 warning) and each diagram as an image. Keep everyone who converts a document back on 4.0 to get the LaTeX and the Mermaid you wrote.
 
 ## Uninstall
 

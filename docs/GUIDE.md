@@ -823,5 +823,5 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 - **No updates yet.** The "automatic updates" switch and the "Check" button of the app's Settings are disabled until a later version. Download each new version from the releases page.
 - **Formulas in Word and LibreOffice** have the limits listed under [Formulas](#formulas): a heading's formula becomes flat text when Word updates the table of contents, and LibreOffice draws equations with its own fonts and spacing.
 - **Gantt charts** draw their labels at about 6 pt on an A4 portrait page, with no warning (see [Mermaid diagrams](#mermaid-diagrams)).
-- **Formwork 3.x and 4.0 files.** A 3.x Formwork cannot convert back a DOCX made by 4.0 that holds a formula or a diagram ("bad Formwork metadata"); it reads the others as before. It drops the `layout:` record of a profile it imports or saves.
+- **Formwork 3.x and 4.0 files.** A 3.x Formwork opens a DOCX made by 4.0 and reads it as before, without the round trip of formulas and diagrams: 3.0.4 gives each equation back as plain text and each diagram as an image. It drops the `layout:` record of a profile it imports or saves.
 - **The installers are unsigned** (macOS, Windows and Linux). See the [README](../README.md#install) for the first opening on each system.

@@ -43,7 +43,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Formulas and diagrams are on by default. `math: false` and `mermaid: false`, in the profile options or the document's `formwork:` block, keep the 3.0 output.
 - macOS: `/usr/local/bin/formwork` becomes a link to the CLI inside the app; the installer replaces the 3.0 file.
 - Building from source needs Rust 1.95 or later.
-- A 3.x Formwork cannot convert back a DOCX made by 4.0 that holds a formula or a diagram ("bad Formwork metadata"); it reads the others as before.
+- A 3.x Formwork cannot use the equation and diagram data of a DOCX made by 4.0: it opens such a file and reads it as before, without the round trip (3.0.4 gives equations back as text and diagrams as images).
 
 ### Known limitations
 

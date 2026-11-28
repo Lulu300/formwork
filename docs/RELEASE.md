@@ -110,7 +110,7 @@ Then check that:
 
 Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular file: on an account with Formwork 3.0.4 installed, install the new package over it, then check that `readlink /usr/local/bin/formwork` prints `/Applications/Formwork.app/Contents/MacOS/formwork` and that `formwork --version` prints `formwork <version>`. From Terminal, run `formwork convert x.md --to pdf --pdf-engine word` once: the CLI is now signed with the hardened runtime, and its PDF through Word must still work.
 
-Also check, after that upgrade, that the profiles made with 3.0.4 are still listed (`formwork profile list`) and convert, and that a DOCX made with 3.0.4 converts back to the same Markdown.
+Also check, after that upgrade, that the profiles made with 3.0.4 are still listed (`formwork profile list`) and convert, and that a DOCX made with 3.0.4 converts back to the same Markdown. The other way: a DOCX made by the new version, with a formula and a diagram, converts back in Formwork 3.0.4 without an error, the equation as text and the diagram as an image.
 
 To start again from scratch:
 
