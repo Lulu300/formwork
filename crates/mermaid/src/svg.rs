@@ -2,53 +2,69 @@
 //! embed: parsed and written again by `usvg`, with no CSS, no scripts, no external
 //! references, no images and no filters (WP-50 §2 and §5).
 
-use std::ops::Range;
 use std::sync::Arc;
+
+use formwork_core::edit::splice;
 
 use usvg::{ImageHrefResolver, Options, Tree, WriteOptions, fontdb, roxmltree};
 
+use crate::Deadline;
 use crate::fonts::TextFont;
 use crate::text;
 
 /// The SVG namespace, which every element `usvg` writes is in.
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
-/// The safe SVG of merman's `svg`, with its text in `font`. Real text that plain SVG
-/// text cannot carry the same way is drawn as outlines of the same font instead.
-pub(crate) fn clean(svg: &str, font: &TextFont) -> Result<Vec<u8>, String> {
+/// The safe SVG of merman's `svg`, with its text in `font`, and a note when real text
+/// had to be outlined: text plain SVG text cannot carry the same way is drawn as
+/// outlines of the same font instead. Fails once `deadline` has passed.
+pub(crate) fn clean(
+    svg: &str,
+    font: &TextFont,
+    deadline: Deadline,
+) -> Result<(Vec<u8>, Option<String>), String> {
     let tree = parse(svg, font)?;
-    let real = match font {
-        TextFont::Real { family, .. } => with_real_text(&tree, family),
-        TextFont::Outlines => None,
-    };
-    let out = match real {
-        Some(out) => out,
-        None => without_filters_and_css(&tree.to_string(&write_options(false)))?,
-    };
-    Ok(out.into_bytes())
+    deadline.check()?;
+    if let TextFont::Real { family, .. } = font
+        && let Some(out) = with_real_text(&tree, family, deadline)?
+    {
+        return Ok((out.into_bytes(), None));
+    }
+    let out = without_filters_and_css(&tree.to_string(&write_options(false)))?;
+    deadline.check()?;
+    let note = matches!(font, TextFont::Real { .. })
+        .then(|| "text outlined: some labels cannot be kept as plain SVG text".to_string());
+    Ok((out.into_bytes(), note))
 }
 
 /// The SVG of `tree` with its text as plain `<text>` elements in `family` (see
-/// [`text`](crate::text)), or `None` when some text cannot be written that way.
-fn with_real_text(tree: &Tree, family: &str) -> Option<String> {
-    let written = without_filters_and_css(&tree.to_string(&write_options(true))).ok()?;
-    let document = roxmltree::Document::parse(&written).ok()?;
+/// [`text`](crate::text)), or `None` when some text cannot be written that way. Fails
+/// once `deadline` has passed.
+fn with_real_text(tree: &Tree, family: &str, deadline: Deadline) -> Result<Option<String>, String> {
+    let Ok(written) = without_filters_and_css(&tree.to_string(&write_options(true))) else {
+        return Ok(None);
+    };
+    deadline.check()?;
+    let Ok(document) = roxmltree::Document::parse(&written) else {
+        return Ok(None);
+    };
     let elements: Vec<_> = document
         .descendants()
         .filter(|n| n.has_tag_name((SVG_NAMESPACE, "text")))
         .collect();
     let nodes = text::nodes(tree);
     if elements.len() != nodes.len() {
-        return None;
+        return Ok(None);
     }
     let mut edits = Vec::with_capacity(nodes.len());
     for (element, node) in elements.iter().zip(nodes) {
-        edits.push((
-            element.range(),
-            text::elements(node, tree.fontdb(), family)?,
-        ));
+        deadline.check()?;
+        let Some(replacement) = text::elements(node, tree.fontdb(), family) else {
+            return Ok(None);
+        };
+        edits.push((element.range(), replacement));
     }
-    Some(splice(&written, edits))
+    Ok(Some(splice(&written, edits)))
 }
 
 /// How `usvg` writes the cleaned SVG: compact, text kept or turned into paths.
@@ -117,20 +133,6 @@ fn without_filters_and_css(svg: &str) -> Result<String, String> {
     Ok(splice(svg, cuts))
 }
 
-/// `text` with each byte range replaced by its text. The ranges do not overlap.
-fn splice(text: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
-    edits.sort_by_key(|(range, _)| range.start);
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (range, replacement) in edits {
-        out.push_str(&text[at..range.start]);
-        out.push_str(&replacement);
-        at = range.end;
-    }
-    out.push_str(&text[at..]);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,7 +140,7 @@ mod tests {
     fn real() -> TextFont {
         TextFont::Real {
             family: "Acme Sans".to_string(),
-            data: include_bytes!("../fonts/LiberationSans-Regular.ttf").to_vec(),
+            faces: vec![include_bytes!("../fonts/LiberationSans-Regular.ttf").to_vec()],
         }
     }
 
@@ -146,7 +148,8 @@ mod tests {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">{body}</svg>"#
         );
-        String::from_utf8(clean(&svg, &real()).unwrap()).unwrap()
+        let deadline = Deadline::after(std::time::Duration::from_secs(60));
+        String::from_utf8(clean(&svg, &real(), deadline).unwrap().0).unwrap()
     }
 
     #[test]
@@ -174,6 +177,14 @@ mod tests {
         let out = cleaned(r#"<text x="10" y="50" stroke="red">Globex</text>"#);
         assert!(!out.contains("<text"), "{out}");
         assert!(out.contains("<path"), "{out}");
+    }
+
+    #[test]
+    fn the_deadline_covers_the_cleaning() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><text y="20">Acme</text></svg>"#;
+        let expired = Deadline::after(std::time::Duration::ZERO);
+        let refused = clean(svg, &real(), expired).unwrap_err();
+        assert!(refused.contains("deadline_exceeded"), "{refused}");
     }
 
     #[test]

@@ -14,6 +14,7 @@ fn request(source: &str) -> DiagramRequest {
         font: DiagramFont {
             family: "Acme Sans".to_string(),
             file: None,
+            bold_file: None,
         },
     }
 }
@@ -26,12 +27,12 @@ fn the_client_gets_one_result_per_diagram_from_the_cli() {
         request("pie\n  \"Acme\": 2\n  \"Orbis\": 1"),
     ]);
     assert_eq!(results.len(), 3);
-    let DiagramResult::Svg(svg) = &results[0] else {
+    let DiagramResult::Svg { svg, .. } = &results[0] else {
         panic!("{:?}", results[0]);
     };
     assert!(String::from_utf8_lossy(svg).starts_with("<svg"));
     assert!(matches!(&results[1], DiagramResult::Refused(r) if r.contains("parse error")));
-    assert!(matches!(results[2], DiagramResult::Svg(_)));
+    assert!(matches!(results[2], DiagramResult::Svg { .. }));
 }
 
 #[test]

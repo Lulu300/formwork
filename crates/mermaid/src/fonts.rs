@@ -2,7 +2,9 @@
 //! text when its licence allows embedding, otherwise the bundled Liberation Sans, drawn as
 //! outlines.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
 
 use formwork_core::diagram::DiagramFont;
 use ttf_parser::{Face, Permissions};
@@ -12,36 +14,51 @@ const BUNDLED_FAMILY: &str = "Liberation Sans";
 const BUNDLED_REGULAR: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
 const BUNDLED_BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
 
+/// The largest font file read. A larger one, or anything but a regular file (a FIFO
+/// would block the read), is not used.
+const MAX_FONT_BYTES: u64 = 64 * 1024 * 1024;
+
 /// How a diagram's text ends up in the SVG.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TextFont {
-    /// SVG text in the caller's family, measured with its font file.
+    /// SVG text in the caller's family, measured with its font files.
     Real {
         /// The family the SVG names, as the caller gave it.
         family: String,
-        /// The caller's font file.
-        data: Vec<u8>,
+        /// The caller's regular font file, then the bold one when usable.
+        faces: Vec<Vec<u8>>,
     },
     /// Paths drawn from the bundled font.
     Outlines,
 }
 
 impl TextFont {
-    /// The text mode for `font`: real text when its file can be read and its OS/2
-    /// `fsType` allows embedding (installable, editable, or preview and print), outlines
-    /// otherwise.
-    pub(crate) fn for_request(font: &DiagramFont) -> Self {
-        let Some(data) = font.file.as_ref().and_then(|path| fs::read(path).ok()) else {
-            return Self::Outlines;
+    /// The text mode for `font`, with what did not come out as asked: real text when its
+    /// regular file is usable, outlines otherwise. A usable file is a regular file of at
+    /// most 64 MB whose OS/2 `fsType` allows embedding (installable, editable, or preview
+    /// and print).
+    pub(crate) fn for_request(font: &DiagramFont) -> (Self, Vec<String>) {
+        let Some(regular) = &font.file else {
+            return (Self::Outlines, Vec::new());
         };
-        if embeddable(&data) {
-            Self::Real {
-                family: font.family.clone(),
-                data,
+        let regular = match usable(regular) {
+            Ok(data) => data,
+            Err(reason) => {
+                let note = format!("text outlined: the font file {reason}");
+                return (Self::Outlines, vec![note]);
             }
-        } else {
-            Self::Outlines
+        };
+        let mut faces = vec![regular];
+        let mut notes = Vec::new();
+        match font.bold_file.as_deref().map(usable) {
+            Some(Ok(bold)) => faces.push(bold),
+            Some(Err(reason)) => notes.push(format!(
+                "bold labels drawn in the regular face: the bold font file {reason}"
+            )),
+            None => {}
         }
+        let family = font.family.clone();
+        (Self::Real { family, faces }, notes)
     }
 
     /// The family name the diagram's layout asks for.
@@ -55,10 +72,36 @@ impl TextFont {
     /// The font files that measure and draw the text.
     pub(crate) fn faces(&self) -> Vec<Vec<u8>> {
         match self {
-            Self::Real { data, .. } => vec![data.clone()],
+            Self::Real { faces, .. } => faces.clone(),
             Self::Outlines => vec![BUNDLED_REGULAR.to_vec(), BUNDLED_BOLD.to_vec()],
         }
     }
+}
+
+/// The bytes of the font file at `path`, or why it cannot be used, worded to follow
+/// "the font file".
+fn usable(path: &Path) -> Result<Vec<u8>, String> {
+    let shown = path.display();
+    let metadata = fs::metadata(path).map_err(|e| format!("{shown} cannot be read: {e}"))?;
+    if !metadata.is_file() {
+        return Err(format!("{shown} is not a regular file"));
+    }
+    if metadata.len() > MAX_FONT_BYTES {
+        return Err(format!("{shown} is larger than 64 MB"));
+    }
+    let mut data = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_FONT_BYTES + 1).read_to_end(&mut data))
+        .map_err(|e| format!("{shown} cannot be read: {e}"))?;
+    if data.len() as u64 > MAX_FONT_BYTES {
+        return Err(format!("{shown} is larger than 64 MB"));
+    }
+    if !embeddable(&data) {
+        return Err(format!(
+            "{shown} is not a font whose licence allows embedding"
+        ));
+    }
+    Ok(data)
 }
 
 /// Whether the font's licence lets a document carry text in it: an OS/2 table whose

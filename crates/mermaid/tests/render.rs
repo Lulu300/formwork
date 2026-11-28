@@ -16,6 +16,7 @@ fn request(source: &str, file: Option<PathBuf>) -> DiagramRequest {
         font: DiagramFont {
             family: "Acme Sans".to_string(),
             file,
+            bold_file: None,
         },
     }
 }
@@ -31,8 +32,16 @@ fn draw(source: &str, file: Option<PathBuf>) -> DiagramResult {
 /// The SVG of a diagram that must draw.
 fn svg(source: &str, file: Option<PathBuf>) -> String {
     match draw(source, file) {
-        DiagramResult::Svg(svg) => String::from_utf8(svg).expect("UTF-8 SVG"),
+        DiagramResult::Svg { svg, .. } => String::from_utf8(svg).expect("UTF-8 SVG"),
         DiagramResult::Refused(reason) => panic!("refused: {reason}\n{source}"),
+    }
+}
+
+/// The notes of a diagram that must draw.
+fn notes(request: DiagramRequest) -> Vec<String> {
+    match MermaidRenderer.render(&[request]).pop() {
+        Some(DiagramResult::Svg { notes, .. }) => notes,
+        other => panic!("{other:?}"),
     }
 }
 
@@ -40,7 +49,7 @@ fn svg(source: &str, file: Option<PathBuf>) -> String {
 fn refusal(source: &str) -> String {
     match draw(source, None) {
         DiagramResult::Refused(reason) => reason,
-        DiagramResult::Svg(_) => panic!("drawn: {source}"),
+        DiagramResult::Svg { .. } => panic!("drawn: {source}"),
     }
 }
 
@@ -87,7 +96,7 @@ fn every_family_draws_a_safe_svg() {
     for (family, source) in FAMILIES {
         for file in [None, Some(liberation())] {
             let drawn = match draw(source, file) {
-                DiagramResult::Svg(svg) => String::from_utf8(svg).expect("UTF-8 SVG"),
+                DiagramResult::Svg { svg, .. } => String::from_utf8(svg).expect("UTF-8 SVG"),
                 DiagramResult::Refused(reason) => panic!("{family} refused: {reason}"),
             };
             assert_safe(&drawn);
@@ -148,8 +157,83 @@ fn a_font_whose_licence_forbids_embedding_is_outlined() {
         with_fs_type(&std::fs::read(liberation()).unwrap(), 0x0002),
     )
     .unwrap();
-    let drawn = svg("flowchart LR\n  A[Acme] --> B[Orbis]", Some(restricted));
+    let drawn = svg(
+        "flowchart LR\n  A[Acme] --> B[Orbis]",
+        Some(restricted.clone()),
+    );
     assert!(!drawn.contains("<text"), "{drawn}");
+    let said = notes(request("pie\n  \"Acme\": 1", Some(restricted)));
+    assert!(said[0].contains("licence"), "{said:?}");
+}
+
+#[test]
+fn a_font_file_too_large_is_not_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let large = folder.path().join("large.ttf");
+    std::fs::File::create(&large)
+        .unwrap()
+        .set_len(65 * 1024 * 1024)
+        .unwrap();
+    let said = notes(request("pie\n  \"Acme\": 1", Some(large)));
+    assert!(said[0].contains("larger than 64 MB"), "{said:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_font_path_that_is_not_a_regular_file_is_not_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let fifo = folder.path().join("font.ttf");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    // Reading a FIFO would block until a writer comes: the helper must not open it.
+    let said = notes(request("pie\n  \"Acme\": 1", Some(fifo)));
+    assert!(said[0].contains("not a regular file"), "{said:?}");
+}
+
+/// A flowchart with a bold word, and the request for it with a bold font file.
+fn bold_request(bold_file: Option<PathBuf>) -> DiagramRequest {
+    let mut request = request(
+        "flowchart LR\n  A[\"`**Acme** order`\"] --> B[Orbis]",
+        Some(liberation()),
+    );
+    request.font.bold_file = bold_file;
+    request
+}
+
+#[test]
+fn bold_labels_use_the_bold_font_file() {
+    let bold = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/LiberationSans-Bold.ttf");
+    let results = MermaidRenderer.render(&[bold_request(Some(bold)), bold_request(None)]);
+    let texts: Vec<String> = results
+        .into_iter()
+        .map(|result| match result {
+            DiagramResult::Svg { svg, notes } => {
+                assert!(notes.is_empty(), "{notes:?}");
+                String::from_utf8(svg).unwrap()
+            }
+            DiagramResult::Refused(reason) => panic!("{reason}"),
+        })
+        .collect();
+    assert!(
+        texts[0].contains(r##"font-weight="bold" fill="#333333">Acme</text>"##),
+        "{}",
+        texts[0]
+    );
+    // Without a bold file, nothing is synthesized: the regular face measures and draws.
+    assert!(!texts[1].contains("font-weight"), "{}", texts[1]);
+}
+
+#[test]
+fn an_unusable_bold_file_is_noted_and_left_out() {
+    let said = notes(bold_request(Some("/no/such/bold.ttf".into())));
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("bold labels drawn in the regular face"),
+        "{said:?}"
+    );
 }
 
 #[test]
@@ -227,9 +311,9 @@ fn a_batch_keeps_its_order() {
         request("not mermaid", None),
         request("flowchart TD\n  A[Orbis]", None),
     ]);
-    assert!(matches!(results[0], DiagramResult::Svg(_)));
+    assert!(matches!(results[0], DiagramResult::Svg { .. }));
     assert!(matches!(results[1], DiagramResult::Refused(_)));
-    assert!(matches!(results[2], DiagramResult::Svg(_)));
+    assert!(matches!(results[2], DiagramResult::Svg { .. }));
 }
 
 /// One small synthetic source per family merman draws: all 37 of Mermaid 12.3.0.

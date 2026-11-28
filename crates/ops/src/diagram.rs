@@ -2,13 +2,17 @@
 //! links the Mermaid renderer, so the app sends its diagrams to the CLI's hidden
 //! [`HELPER_COMMAND`], one process per conversion.
 //!
-//! The protocol is one JSON request on the helper's stdin and one JSON answer on its
-//! stdout. Both carry [`PROTOCOL`] and the Formwork version, and the client refuses an
-//! answer from another protocol or another version.
+//! The protocol is one JSON request on the helper's stdin, of at most
+//! [`MAX_REQUEST_BYTES`]. The helper answers on stdout with JSON lines: first a header
+//! with [`PROTOCOL`] and the Formwork version (or why it read no request), then one line
+//! per diagram as soon as it is drawn. The client refuses a header from another protocol
+//! or another version, and when the helper is too slow it keeps the results already
+//! received and refuses only the rest.
 
-use std::io::{Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,12 +25,18 @@ pub const HELPER_COMMAND: &str = "render-diagrams";
 /// The version of the helper's JSON protocol.
 pub const PROTOCOL: u32 = 1;
 
+/// The largest request the helper reads.
+pub const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
+
 /// The Formwork version on both sides of the protocol.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// How long the helper may take per diagram, before the client stops it. The renderer
-/// gives up on one diagram after 2 s.
-const TIME_PER_DIAGRAM: Duration = Duration::from_secs(3);
+/// How long the helper may take to start and send its header.
+const TIME_TO_START: Duration = Duration::from_secs(5);
+
+/// How long the helper may take per diagram, well above the renderer's own 2 s limit per
+/// diagram, so that slow diagrams do not use up the time of the others.
+const TIME_PER_DIAGRAM: Duration = Duration::from_secs(5);
 
 /// What the client writes on the helper's stdin.
 #[derive(Serialize, Deserialize)]
@@ -42,39 +52,71 @@ struct WireDiagram {
     source: String,
     family: String,
     file: Option<PathBuf>,
+    #[serde(default)]
+    bold_file: Option<PathBuf>,
 }
 
-/// What the helper writes on its stdout: one result per diagram, or why it read none.
+/// The first line the helper writes: who answers, and why it read no request if so.
 #[derive(Serialize, Deserialize)]
-struct WireAnswer {
+struct WireHeader {
     protocol: u32,
     version: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    results: Vec<WireResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
-/// One result of a [`WireAnswer`].
+/// One line per diagram after the header, in the request's order.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum WireResult {
-    Svg(String),
+    Svg {
+        svg: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
+    },
     Refused(String),
 }
 
-/// The helper's side: the JSON answer to the JSON `request`, drawn with `renderer`.
-/// A request the helper cannot read gets an answer with an error and no results.
-pub fn answer(renderer: &dyn DiagramRenderer, request: &[u8]) -> Vec<u8> {
-    let mut answer = WireAnswer {
-        protocol: PROTOCOL,
-        version: VERSION.to_string(),
-        results: Vec::new(),
-        error: None,
-    };
+/// The helper's side: reads one request from `input`, draws its diagrams with
+/// `renderer` one by one and writes the header and each result to `output` as soon as
+/// they are ready. A request the helper cannot read gets a header that says why.
+pub fn serve(
+    renderer: &dyn DiagramRenderer,
+    input: impl Read,
+    mut output: impl Write,
+) -> io::Result<()> {
+    let mut request = Vec::new();
+    input
+        .take(MAX_REQUEST_BYTES + 1)
+        .read_to_end(&mut request)?;
+    let (requests, error) = read_request(&request);
+    write_line(
+        &mut output,
+        &WireHeader {
+            protocol: PROTOCOL,
+            version: VERSION.to_string(),
+            error,
+        },
+    )?;
+    for request in requests {
+        for result in renderer.render(std::slice::from_ref(&request)) {
+            write_line(&mut output, &to_wire(result))?;
+        }
+    }
+    Ok(())
+}
+
+/// The diagrams of a request, or why it cannot be read.
+fn read_request(request: &[u8]) -> (Vec<DiagramRequest>, Option<String>) {
+    if request.len() as u64 > MAX_REQUEST_BYTES {
+        return (
+            Vec::new(),
+            Some("the request is larger than 64 MB".to_string()),
+        );
+    }
     match serde_json::from_slice::<WireRequest>(request) {
         Ok(request) if request.protocol == PROTOCOL => {
-            let requests: Vec<DiagramRequest> = request
+            let requests = request
                 .diagrams
                 .into_iter()
                 .map(|d| DiagramRequest {
@@ -82,35 +124,44 @@ pub fn answer(renderer: &dyn DiagramRenderer, request: &[u8]) -> Vec<u8> {
                     font: DiagramFont {
                         family: d.family,
                         file: d.file,
+                        bold_file: d.bold_file,
                     },
                 })
                 .collect();
-            answer.results = renderer
-                .render(&requests)
-                .into_iter()
-                .map(|result| match result {
-                    DiagramResult::Svg(svg) => match String::from_utf8(svg) {
-                        Ok(svg) => WireResult::Svg(svg),
-                        Err(_) => WireResult::Refused("the SVG is not UTF-8".to_string()),
-                    },
-                    DiagramResult::Refused(reason) => WireResult::Refused(reason),
-                })
-                .collect();
+            (requests, None)
         }
         Ok(request) => {
-            answer.error = Some(format!(
+            let error = format!(
                 "protocol {} asked, this helper speaks {PROTOCOL}",
                 request.protocol
-            ));
+            );
+            (Vec::new(), Some(error))
         }
-        Err(e) => answer.error = Some(format!("unreadable request: {e}")),
+        Err(e) => (Vec::new(), Some(format!("unreadable request: {e}"))),
     }
-    serde_json::to_vec(&answer).expect("an answer serializes")
 }
 
-/// Draws diagrams by running a `formwork` CLI with [`HELPER_COMMAND`]. Any failure of the
-/// helper (missing, another version, a crash, too slow) refuses every diagram of the
-/// batch with the reason, so that the caller keeps their sources.
+/// A result as the protocol carries it.
+fn to_wire(result: DiagramResult) -> WireResult {
+    match result {
+        DiagramResult::Svg { svg, notes } => match String::from_utf8(svg) {
+            Ok(svg) => WireResult::Svg { svg, notes },
+            Err(_) => WireResult::Refused("the SVG is not UTF-8".to_string()),
+        },
+        DiagramResult::Refused(reason) => WireResult::Refused(reason),
+    }
+}
+
+/// Writes `value` as one JSON line and sends it at once.
+fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
+    serde_json::to_writer(&mut *output, value)?;
+    output.write_all(b"\n")?;
+    output.flush()
+}
+
+/// Draws diagrams by running a `formwork` CLI with [`HELPER_COMMAND`]. When the helper
+/// fails (missing, another version, a crash, too slow), each diagram it did not draw is
+/// refused with the reason, so that the caller keeps their sources.
 #[derive(Debug, Clone)]
 pub struct CliRenderer {
     cli: PathBuf,
@@ -126,102 +177,127 @@ impl CliRenderer {
         }
     }
 
-    /// The same renderer with another time limit: a batch of `n` diagrams may take
-    /// `n + 1` times `per_diagram`, the extra one for starting the process.
+    /// The same renderer with another time limit: a batch of `n` diagrams may take 5 s
+    /// to start plus `n` times `per_diagram`.
     pub fn with_time_limit(mut self, per_diagram: Duration) -> Self {
         self.time_per_diagram = per_diagram;
         self
     }
 
-    /// The helper's results for `requests`, or why there are none.
-    fn ask(&self, requests: &[DiagramRequest]) -> Result<Vec<DiagramResult>, String> {
-        let request = WireRequest {
-            protocol: PROTOCOL,
-            version: VERSION.to_string(),
-            diagrams: requests
-                .iter()
-                .map(|r| WireDiagram {
-                    source: r.source.clone(),
-                    family: r.font.family.clone(),
-                    file: r.font.file.clone(),
-                })
-                .collect(),
-        };
-        let input = serde_json::to_vec(&request).expect("a request serializes");
-        let limit =
-            self.time_per_diagram * (u32::try_from(requests.len()).unwrap_or(u32::MAX - 1) + 1);
-        let output = self.run(input, limit)?;
-        let answer: WireAnswer = serde_json::from_slice(&output)
-            .map_err(|_| "the diagram helper gave an unreadable answer".to_string())?;
-        if answer.protocol != PROTOCOL || answer.version != VERSION {
-            return Err(format!(
-                "the diagram helper is Formwork {} (protocol {}), not {VERSION} (protocol {PROTOCOL})",
-                answer.version, answer.protocol
-            ));
-        }
-        if let Some(error) = answer.error {
-            return Err(format!("the diagram helper refused the request: {error}"));
-        }
-        if answer.results.len() != requests.len() {
-            return Err("the diagram helper gave a wrong number of results".to_string());
-        }
-        Ok(answer
-            .results
-            .into_iter()
-            .map(|result| match result {
-                WireResult::Svg(svg) => DiagramResult::Svg(svg.into_bytes()),
-                WireResult::Refused(reason) => DiagramResult::Refused(reason),
-            })
-            .collect())
-    }
-
-    /// The helper's stdout for `input` on its stdin, when it exits successfully within
-    /// `limit`. A helper past the limit is killed.
-    fn run(&self, input: Vec<u8>, limit: Duration) -> Result<Vec<u8>, String> {
-        let mut child = Command::new(&self.cli)
+    /// Runs the helper on `requests`: its results, and why the rest are missing when
+    /// fewer came back.
+    fn ask(&self, requests: &[DiagramRequest]) -> (Vec<DiagramResult>, String) {
+        let mut child = match Command::new(&self.cli)
             .arg(HELPER_COMMAND)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("cannot run the diagram helper {}: {e}", self.cli.display()))?;
-        // Writing and reading run beside each other, so that neither pipe fills up.
-        let mut stdin = child.stdin.take().expect("stdin is piped");
-        let writer = thread::spawn(move || {
-            let _ = stdin.write_all(&input);
-        });
-        let mut stdout = child.stdout.take().expect("stdout is piped");
-        let reader = thread::spawn(move || {
-            let mut output = Vec::new();
-            stdout.read_to_end(&mut output).map(|_| output)
-        });
-        let deadline = Instant::now() + limit;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-                Ok(None) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "the diagram helper took longer than {} s",
-                        limit.as_secs_f32()
-                    ));
-                }
-                Err(e) => return Err(format!("the diagram helper failed: {e}")),
+        {
+            Ok(child) => child,
+            Err(e) => {
+                let reason = format!("cannot run the diagram helper {}: {e}", self.cli.display());
+                return (Vec::new(), reason);
             }
         };
-        let _ = writer.join();
-        let output = reader
-            .join()
-            .ok()
-            .and_then(Result::ok)
-            .ok_or("the diagram helper's answer could not be read")?;
-        if !status.success() {
-            return Err(format!("the diagram helper failed ({status})"));
-        }
-        Ok(output)
+        send(&mut child, requests);
+        let lines = read_lines(&mut child);
+        let count = u32::try_from(requests.len()).unwrap_or(u32::MAX);
+        let deadline = Instant::now() + TIME_TO_START + self.time_per_diagram.saturating_mul(count);
+        let outcome = receive(&lines, deadline, requests.len());
+        // A finished helper exits by itself; a slow or confused one is stopped.
+        let _ = child.kill();
+        let _ = child.wait();
+        outcome
     }
+}
+
+/// Writes the request on the helper's stdin, beside the reading, so that neither pipe
+/// fills up.
+fn send(child: &mut Child, requests: &[DiagramRequest]) {
+    let request = WireRequest {
+        protocol: PROTOCOL,
+        version: VERSION.to_string(),
+        diagrams: requests
+            .iter()
+            .map(|r| WireDiagram {
+                source: r.source.clone(),
+                family: r.font.family.clone(),
+                file: r.font.file.clone(),
+                bold_file: r.font.bold_file.clone(),
+            })
+            .collect(),
+    };
+    let input = serde_json::to_vec(&request).expect("a request serializes");
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+}
+
+/// The lines of the helper's stdout, as they come.
+fn read_lines(child: &mut Child) -> mpsc::Receiver<String> {
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
+/// Reads the header, then up to `expected` results, until `deadline`: the results, and
+/// why the rest are missing.
+fn receive(
+    lines: &mpsc::Receiver<String>,
+    deadline: Instant,
+    expected: usize,
+) -> (Vec<DiagramResult>, String) {
+    let next = || match lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(line) => Ok(line),
+        Err(RecvTimeoutError::Timeout) => Err("the diagram helper took too long".to_string()),
+        Err(RecvTimeoutError::Disconnected) => Err("the diagram helper stopped early".to_string()),
+    };
+    let header = match next().and_then(|line| {
+        serde_json::from_str::<WireHeader>(&line)
+            .map_err(|_| "the diagram helper gave an unreadable answer".to_string())
+    }) {
+        Ok(header) => header,
+        Err(reason) => return (Vec::new(), reason),
+    };
+    if header.protocol != PROTOCOL || header.version != VERSION {
+        let reason = format!(
+            "the diagram helper is Formwork {} (protocol {}), not {VERSION} (protocol {PROTOCOL})",
+            header.version, header.protocol
+        );
+        return (Vec::new(), reason);
+    }
+    if let Some(error) = header.error {
+        return (
+            Vec::new(),
+            format!("the diagram helper refused the request: {error}"),
+        );
+    }
+    let mut results = Vec::with_capacity(expected);
+    while results.len() < expected {
+        let result = next().and_then(|line| {
+            serde_json::from_str::<WireResult>(&line)
+                .map_err(|_| "the diagram helper gave an unreadable answer".to_string())
+        });
+        match result {
+            Ok(WireResult::Svg { svg, notes }) => results.push(DiagramResult::Svg {
+                svg: svg.into_bytes(),
+                notes,
+            }),
+            Ok(WireResult::Refused(reason)) => results.push(DiagramResult::Refused(reason)),
+            Err(reason) => return (results, reason),
+        }
+    }
+    (results, String::new())
 }
 
 impl DiagramRenderer for CliRenderer {
@@ -229,8 +305,9 @@ impl DiagramRenderer for CliRenderer {
         if requests.is_empty() {
             return Vec::new();
         }
-        self.ask(requests)
-            .unwrap_or_else(|reason| vec![DiagramResult::Refused(reason); requests.len()])
+        let (mut results, reason) = self.ask(requests);
+        results.resize(requests.len(), DiagramResult::Refused(reason));
+        results
     }
 }
 
@@ -247,7 +324,10 @@ mod tests {
                 .iter()
                 .map(|r| match r.source.as_str() {
                     "" => DiagramResult::Refused("empty".to_string()),
-                    source => DiagramResult::Svg(format!("<svg>{source}</svg>").into_bytes()),
+                    source => DiagramResult::Svg {
+                        svg: format!("<svg>{source}</svg>").into_bytes(),
+                        notes: Vec::new(),
+                    },
                 })
                 .collect()
         }
@@ -260,6 +340,7 @@ mod tests {
                 font: DiagramFont {
                     family: "Orbis Sans".to_string(),
                     file: None,
+                    bold_file: None,
                 },
             })
             .to_vec()
@@ -274,29 +355,43 @@ mod tests {
         .unwrap()
     }
 
+    /// The lines `serve` writes for `request`, as JSON.
+    fn served(request: impl Read) -> Vec<serde_json::Value> {
+        let mut output = Vec::new();
+        serve(&Echo, request, &mut output).unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
     #[test]
-    fn the_helper_answers_with_its_protocol_and_version() {
-        let answer: serde_json::Value =
-            serde_json::from_slice(&answer(&Echo, &wire_request(PROTOCOL))).unwrap();
-        assert_eq!(answer["protocol"], PROTOCOL);
-        assert_eq!(answer["version"], VERSION);
-        assert_eq!(answer["results"][0]["svg"], "<svg>Acme</svg>");
+    fn the_helper_sends_its_header_then_one_line_per_diagram() {
+        let lines = served(&wire_request(PROTOCOL)[..]);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["protocol"], PROTOCOL);
+        assert_eq!(lines[0]["version"], VERSION);
+        assert_eq!(lines[1]["svg"]["svg"], "<svg>Acme</svg>");
     }
 
     #[test]
     fn the_helper_says_why_it_reads_no_request() {
-        for request in [wire_request(PROTOCOL + 1), b"not json".to_vec()] {
-            let answer: serde_json::Value =
-                serde_json::from_slice(&answer(&Echo, &request)).unwrap();
-            assert!(answer["error"].is_string(), "{answer}");
-            assert!(answer.get("results").is_none(), "{answer}");
+        let too_large = io::repeat(b' ').take(MAX_REQUEST_BYTES + 1);
+        for lines in [
+            served(&wire_request(PROTOCOL + 1)[..]),
+            served(&b"not json"[..]),
+            served(too_large),
+        ] {
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0]["error"].is_string(), "{lines:?}");
         }
     }
 
-    /// Fails unless every result is a refusal that says `reason`.
-    fn assert_all_refused(results: &[DiagramResult], reason: &str) {
+    /// Fails unless the results from `from` on are refusals that say `reason`.
+    fn assert_refused_from(results: &[DiagramResult], from: usize, reason: &str) {
         assert_eq!(results.len(), requests().len());
-        for result in results {
+        for result in &results[from..] {
             let DiagramResult::Refused(said) = result else {
                 panic!("not refused: {result:?}");
             };
@@ -307,7 +402,7 @@ mod tests {
     #[test]
     fn a_missing_helper_refuses_every_diagram() {
         let results = CliRenderer::new("/no/such/formwork").render(&requests());
-        assert_all_refused(&results, "cannot run the diagram helper");
+        assert_refused_from(&results, 0, "cannot run the diagram helper");
     }
 
     /// A stand-in for the CLI: a shell script running `body`.
@@ -320,36 +415,44 @@ mod tests {
         path
     }
 
+    /// The helper's lines for a header of `version` and one drawn diagram.
+    #[cfg(unix)]
+    fn header_and_one_result(version: &str) -> String {
+        format!(
+            "echo '{{\"protocol\":1,\"version\":\"{version}\"}}'\necho '{{\"svg\":{{\"svg\":\"<svg/>\"}}}}'"
+        )
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_helper_of_another_version_refuses_every_diagram() {
         let folder = tempfile::tempdir().unwrap();
-        let answer =
-            r#"{"protocol":1,"version":"0.0.1","results":[{"svg":"<svg/>"},{"svg":"<svg/>"}]}"#;
-        let cli = fake_cli(folder.path(), &format!("echo '{answer}'"));
+        let cli = fake_cli(folder.path(), &header_and_one_result("0.0.1"));
         let results = CliRenderer::new(cli).render(&requests());
-        assert_all_refused(&results, "Formwork 0.0.1");
+        assert_refused_from(&results, 0, "Formwork 0.0.1");
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_crashed_helper_refuses_every_diagram() {
+    fn a_crashed_helper_refuses_the_diagrams_it_did_not_draw() {
         let folder = tempfile::tempdir().unwrap();
-        let cli = fake_cli(folder.path(), "echo '{\"protocol\":1'; exit 3");
-        let results = CliRenderer::new(cli).render(&requests());
-        assert_all_refused(&results, "failed");
+        let body = format!("{}\nexit 3", header_and_one_result(VERSION));
+        let results = CliRenderer::new(fake_cli(folder.path(), &body)).render(&requests());
+        assert!(matches!(results[0], DiagramResult::Svg { .. }));
+        assert_refused_from(&results, 1, "stopped early");
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_slow_helper_is_stopped_and_refuses_every_diagram() {
+    fn a_slow_helper_keeps_the_diagrams_already_drawn() {
         let folder = tempfile::tempdir().unwrap();
-        let cli = fake_cli(folder.path(), "exec sleep 30");
+        let body = format!("{}\nexec sleep 30", header_and_one_result(VERSION));
         let started = Instant::now();
-        let results = CliRenderer::new(cli)
+        let results = CliRenderer::new(fake_cli(folder.path(), &body))
             .with_time_limit(Duration::from_millis(100))
             .render(&requests());
-        assert_all_refused(&results, "took longer");
+        assert!(matches!(results[0], DiagramResult::Svg { .. }));
+        assert_refused_from(&results, 1, "took too long");
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 }
