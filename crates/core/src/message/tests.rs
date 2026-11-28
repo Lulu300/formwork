@@ -134,6 +134,10 @@ fn english_texts_are_unchanged() {
         ),
         (unsupported_typst(), "the Typst PDF engine comes in V3"),
         (
+            unsupported_theme_format(),
+            "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template",
+        ),
+        (
             Error::Pdf(pdf_not_found("Word")).text(),
             "PDF engine Word not found on this computer; choose another engine or auto",
         ),
@@ -537,6 +541,18 @@ fn english_texts_are_unchanged() {
         (
             prf_05_previews("corp", "fr", "image 2 is not a PNG file"),
             "profile corp: the preview images of its fr variant cannot be read (image 2 is not a PNG file) and are left out; render them again",
+        ),
+        (
+            prf_06_theme_format("/p/acme.formwork-profile"),
+            "skipped profile /p/acme.formwork-profile: it needs Formwork 4.1 or later, as it holds a theme for a language without a Word template",
+        ),
+        (
+            prf_07_unsafe_entry("acme", "../logo.svg"),
+            "profile acme: the file ../logo.svg in its package has an unsafe path and is left out",
+        ),
+        (
+            prf_07_too_large("acme", "theme/huge.bin", 64),
+            "profile acme: the file theme/huge.bin in its package is left out, as the files this Formwork does not know would take more than 64 MB",
         ),
         (
             quo_01_nested(),

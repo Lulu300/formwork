@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
-use formwork_core::family::PROFILE_YAML;
+use formwork_core::family::{PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
-use formwork_core::{Error, FamilyPackage, Output, message};
+use formwork_core::{Error, FamilyPackage, Output, Warning, message};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -162,14 +162,20 @@ pub fn export_profiles(
     })
 }
 
-/// The profiles of a bundle or of a single package, each with its status in `store`.
+/// The profiles of a bundle or of a single package, each with its status in `store`. A
+/// package of a bundle that needs a newer Formwork is left out of the list; the real
+/// import, [`import_profiles`], warns about it (PRF-06). An installed profile that cannot
+/// be loaded, such as one that needs a newer Formwork, has no `installed_modified`.
 pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>, Error> {
     let mut entries = Vec::new();
-    for package in packages(file)? {
+    for package in packages(file)?.value {
         let family = package.family;
         let installed = store.is_installed(&family.id)?;
         let installed_modified = if installed {
-            store.load(&family.id)?.family.modified
+            store
+                .load(&family.id)
+                .ok()
+                .and_then(|installed| installed.family.modified)
         } else {
             None
         };
@@ -194,18 +200,22 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>
 /// Installs the profiles of a bundle or of a single package, keeping their `modified`.
 /// A profile whose id is installed follows its choice in `choices`; without one, nothing
 /// is written for it ([`ImportOutcome::Conflict`]). A profile chosen as
-/// [`ImportChoice::Skip`] is never imported. Returns what was done with each profile, in
-/// bundle order, with a PRF-05 warning for each imported variant whose previews cannot be
-/// read and are left out.
+/// [`ImportChoice::Skip`] is never imported. A package of a bundle that needs Formwork 4.1
+/// is skipped with a PRF-06 warning, and the others are imported; a single such package
+/// fails with [`Error::Unsupported`]. Returns what was done with each profile, in bundle
+/// order, with a PRF-05 warning for each imported variant whose previews cannot be read
+/// and are left out, and a PRF-07 warning for each file with an unsafe path.
 pub fn import_profiles(
     store: &ProfileStore,
     file: &Path,
     choices: &BTreeMap<String, ImportChoice>,
 ) -> Result<Output<Vec<ImportedProfile>>, Error> {
-    let packages = packages(file)?;
+    let Output {
+        value: packages,
+        mut warnings,
+    } = packages(file)?;
     let bundled: Vec<String> = packages.iter().map(|p| p.family.id.clone()).collect();
     let mut imported = Vec::new();
-    let mut warnings = Vec::new();
     for mut package in packages {
         let id = package.family.id.clone();
         let installed = store.is_installed(&id)?;
@@ -254,8 +264,9 @@ fn free_number(store: &ProfileStore, id: &str, bundled: &[String]) -> Result<u32
 }
 
 /// The packages of a bundle, in its order, or the one package of a `.formwork-profile`
-/// file. A bundle that holds an id twice fails with [`Error::Profile`].
-fn packages(file: &Path) -> Result<Vec<FamilyPackage>, Error> {
+/// file. A bundle that holds an id twice fails with [`Error::Profile`]. A package of a
+/// bundle that needs Formwork 4.1 is left out with a PRF-06 warning.
+fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
     let bytes = read(file)?;
     let not_profiles = |e: zip::result::ZipError| {
         Error::Profile(format!(
@@ -265,9 +276,13 @@ fn packages(file: &Path) -> Result<Vec<FamilyPackage>, Error> {
     };
     let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).map_err(not_profiles)?;
     if archive.index_for_name(PROFILE_YAML).is_some() {
-        return Ok(vec![FamilyPackage::from_bytes(&bytes)?]);
+        return Ok(Output {
+            value: vec![FamilyPackage::from_bytes(&bytes)?],
+            warnings: Vec::new(),
+        });
     }
     let mut packages: Vec<FamilyPackage> = Vec::new();
+    let mut warnings = Vec::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(not_profiles)?;
         let name = entry.name().map_err(not_profiles)?.into_owned();
@@ -277,8 +292,15 @@ fn packages(file: &Path) -> Result<Vec<FamilyPackage>, Error> {
         }
         let mut data = Vec::new();
         entry.read_to_end(&mut data)?;
-        let package = FamilyPackage::from_bytes(&data)
-            .map_err(|e| Error::Profile(format!("{}: {name}: {e}", file.display())))?;
+        let package = match FamilyPackage::from_bytes(&data) {
+            Ok(package) => package,
+            Err(e) if needs_later_formwork(&e) => {
+                let path = format!("{}: {name}", file.display());
+                warnings.push(Warning::new(message::prf_06_theme_format(path)));
+                continue;
+            }
+            Err(e) => return Err(Error::Profile(format!("{}: {name}: {e}", file.display()))),
+        };
         if packages.iter().any(|p| p.family.id == package.family.id) {
             return Err(Error::Profile(format!(
                 "{}: holds profile {} twice",
@@ -288,7 +310,10 @@ fn packages(file: &Path) -> Result<Vec<FamilyPackage>, Error> {
         }
         packages.push(package);
     }
-    Ok(packages)
+    Ok(Output {
+        value: packages,
+        warnings,
+    })
 }
 
 /// A zip of named entries, stored as they are: packages are zips already.
