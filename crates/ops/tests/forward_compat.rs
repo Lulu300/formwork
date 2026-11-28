@@ -11,8 +11,9 @@ use std::io::{Cursor, Write};
 use common::{Home, corp_profile, docx_of, package, template};
 use formwork_core::family::UnknownKeys;
 use formwork_ops::{
-    Error, FamilyPackage, ImportOutcome, Mapping, ProfileFamily, ProfileStore, export_profiles,
-    import_profiles, list_profiles, read_bundle, replace_template, save_mapping,
+    BundleStatus, Error, FamilyPackage, ImportChoice, ImportOutcome, Mapping, ProfileFamily,
+    ProfileStore, export_profiles, import_profiles, list_profiles, read_bundle, replace_template,
+    save_mapping,
 };
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -219,4 +220,57 @@ fn prf_06_a_format_3_profile_is_skipped_in_the_list_and_refused_alone() {
     assert!(listed.value.iter().all(|family| family.id != "globex"));
     let warnings: Vec<_> = listed.warnings.iter().map(|w| w.id).collect();
     assert_eq!(warnings, ["PRF-06"]);
+}
+
+#[test]
+fn prf_06_an_installed_format_3_profile_does_not_block_an_import() {
+    let home = Home::new();
+    let store = home.store();
+    // A colleague on Formwork 4.1 installed Globex in format 3 in the shared folder.
+    let globex_3 = ACME_YAML
+        .replace("format_version: 2", "format_version: 3")
+        .replace("id: acme", "id: globex");
+    let shared = store.dir().unwrap().join("globex.formwork-profile");
+    fs::write(&shared, acme_package(&globex_3)).unwrap();
+    // A bundle with Globex in format 2 and Orbis.
+    let mut orbis = corp_profile();
+    orbis.id = "orbis".into();
+    let entries = [
+        (
+            "globex.formwork-profile",
+            acme_package(&ACME_YAML.replace("id: acme", "id: globex")),
+        ),
+        ("orbis.formwork-profile", package(orbis).to_bytes().unwrap()),
+    ];
+    let borrowed: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, data)| (*name, data.as_slice()))
+        .collect();
+    let bundle = home.write("team.formwork-profiles", zip_of(&borrowed));
+
+    let listed = read_bundle(&store, &bundle).unwrap();
+    let statuses: Vec<_> = listed
+        .iter()
+        .map(|entry| {
+            (
+                entry.id.as_str(),
+                entry.status,
+                entry.installed_modified.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ("globex", BundleStatus::Installed, None),
+            ("orbis", BundleStatus::New, None)
+        ]
+    );
+    let imported = import_profiles(&store, &bundle, &BTreeMap::new()).unwrap();
+    let outcomes: Vec<_> = imported.value.iter().map(|p| p.outcome).collect();
+    assert_eq!(outcomes, [ImportOutcome::Conflict, ImportOutcome::Added]);
+    let replace = BTreeMap::from([("globex".to_owned(), ImportChoice::Replace)]);
+    let imported = import_profiles(&store, &bundle, &replace).unwrap();
+    assert_eq!(imported.value[0].outcome, ImportOutcome::Replaced);
+    assert!(!store.load("globex").unwrap().family.unknown.is_empty());
 }

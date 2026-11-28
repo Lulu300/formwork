@@ -547,8 +547,12 @@ fn english_texts_are_unchanged() {
             "skipped profile /p/acme.formwork-profile: it needs Formwork 4.1 or later, as it holds a theme for a language without a Word template",
         ),
         (
-            prf_07_unsafe_entry("acme", r#""../logo.svg""#),
-            r#"profile acme: the file "../logo.svg" in its package has an unsafe path and is left out"#,
+            prf_07_unsafe_entry("acme", "../logo.svg"),
+            "profile acme: the file ../logo.svg in its package has an unsafe path and is left out",
+        ),
+        (
+            prf_07_too_large("acme", "theme/huge.bin", 64),
+            "profile acme: the file theme/huge.bin in its package is left out, as the files this Formwork does not know would take more than 64 MB",
         ),
         (
             quo_01_nested(),

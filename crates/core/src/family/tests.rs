@@ -916,3 +916,47 @@ fn a_profile_without_unknown_keys_or_files_is_written_as_before() {
     let yaml = read_entry(&mut archive, PROFILE_YAML).unwrap();
     assert_eq!(yaml, package.yaml().unwrap().as_bytes());
 }
+
+/// `megabytes` MB of zeros: a small entry once deflated, a large one unpacked.
+fn zeros(megabytes: u64) -> Vec<u8> {
+    vec![0; (megabytes * MEGABYTE) as usize]
+}
+
+#[test]
+fn prf_07_unknown_files_are_capped_in_all_before_they_are_read() {
+    let compressed = zip_of(&[("theme/huge.bin", &zeros(MAX_UNKNOWN_BYTES / MEGABYTE + 1))]);
+    assert!(compressed.len() < 1024 * 1024, "{}", compressed.len());
+    let package = package_with(vec![
+        ("theme/logo.svg".into(), LOGO.to_vec()),
+        (
+            "theme/huge.bin".into(),
+            zeros(MAX_UNKNOWN_BYTES / MEGABYTE + 1),
+        ),
+        ("theme/a.bin".into(), zeros(40)),
+        ("theme/b.bin".into(), zeros(40)),
+    ]);
+    let kept: Vec<_> = package.unknown_files.keys().map(String::as_str).collect();
+    assert_eq!(kept, ["theme/a.bin", "theme/logo.svg"]);
+    let left_out: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
+    assert_eq!(
+        left_out,
+        [
+            message::prf_07_too_large("corp", "theme/huge.bin", 64),
+            message::prf_07_too_large("corp", "theme/b.bin", 64),
+        ]
+    );
+}
+
+#[test]
+fn a_template_over_the_entry_limit_is_an_error() {
+    let zip = zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", &zeros(MAX_ENTRY_BYTES / MEGABYTE + 1)),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let error = FamilyPackage::from_bytes(&zip).unwrap_err().to_string();
+    assert!(
+        error.contains("templates/fr.docx in the package is larger than 100 MB"),
+        "{error}"
+    );
+}

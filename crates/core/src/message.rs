@@ -685,6 +685,10 @@ catalog! {
         en: "profile {id}: the file {name} in its package has an unsafe path and is left out",
         fr: "Profil {id} : le fichier {name} de son paquet a un chemin non sûr et est ignoré",
     }
+    prf_07_too_large(id, name, limit) "PRF-07.too-large" {
+        en: "profile {id}: the file {name} in its package is left out, as the files this Formwork does not know would take more than {limit} MB",
+        fr: "Profil {id} : le fichier {name} de son paquet est ignoré, car les fichiers que cette version de Formwork ne connaît pas dépasseraient {limit} Mo",
+    }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
         fr: "Les citations imbriquées ont été réunies en une seule citation",

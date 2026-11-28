@@ -43,6 +43,14 @@ pub const PROFILE_YAML: &str = "profile.yaml";
 const PREVIEWS: &str = "previews";
 /// Folder of the templates inside a package.
 const TEMPLATES: &str = "templates";
+/// One megabyte, as the size limits are stated.
+const MEGABYTE: u64 = 1024 * 1024;
+/// Most bytes of one known package entry (`profile.yaml`, a template, a preview image):
+/// more than any real template, and a bound on what a malformed package can make Formwork
+/// read.
+pub const MAX_ENTRY_BYTES: u64 = 100 * MEGABYTE;
+/// Most bytes of all the package entries this Formwork does not know, together (PRF-07).
+pub const MAX_UNKNOWN_BYTES: u64 = 64 * MEGABYTE;
 /// Name of the preview record of a variant, next to its images.
 pub const PREVIEW_RECORD: &str = "previews.yaml";
 /// Most pages of a sample document kept as preview images (D11).
@@ -572,9 +580,10 @@ impl FamilyPackage {
     /// Reads a `.formwork-profile` zip, format 1 or 2. A format 1 package becomes a family
     /// with one variant, in the language of its template ([`template_lang`]). Previews that
     /// cannot be read are left out, each with a PRF-05 warning in `warnings`. Entries this
-    /// Formwork does not know are kept in `unknown_files`, except those with an unsafe path,
-    /// left out with a PRF-07 warning. A format 3 package, which needs Formwork 4.1, fails
-    /// with [`Error::Unsupported`] (PRF-06).
+    /// Formwork does not know are kept in `unknown_files`, except those with an unsafe path
+    /// or past [`MAX_UNKNOWN_BYTES`] in all, left out with a PRF-07 warning. A known entry
+    /// over [`MAX_ENTRY_BYTES`] is an error. A format 3 package, which needs Formwork 4.1,
+    /// fails with [`Error::Unsupported`] ([`needs_later_formwork`], PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
@@ -784,7 +793,8 @@ impl FamilyPackage {
 
     /// Keeps the entries of `archive` that this Formwork does not know: all but
     /// `profile.yaml`, the templates read, the `templates/` and `previews/` folders and the
-    /// folder entries. One with an unsafe path is left out with a PRF-07 warning.
+    /// folder entries. One with an unsafe path, or one that would take the kept entries past
+    /// [`MAX_UNKNOWN_BYTES`] in all, is left out with a PRF-07 warning.
     fn read_unknown_files(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<(), Error> {
         let names: Vec<_> = archive
             .file_names()
@@ -794,6 +804,7 @@ impl FamilyPackage {
                     .map_err(|_| String::from_utf8_lossy(raw).into_owned())
             })
             .collect();
+        let mut kept = 0;
         for name in names {
             let managed = |name: &str| {
                 name == PROFILE_YAML
@@ -803,19 +814,29 @@ impl FamilyPackage {
                         .iter()
                         .any(|folder| name.starts_with(&format!("{folder}/")))
             };
-            match name {
-                Ok(name) if managed(&name) => {}
-                Ok(name) if is_safe_entry(&name) => {
-                    let data = read_entry(archive, &name)?;
-                    self.unknown_files.insert(name, data);
-                }
+            let name = match name {
+                Ok(name) if managed(&name) => continue,
+                Ok(name) if is_safe_entry(&name) => name,
                 // A name that cannot be decoded is unsafe too.
                 Ok(name) | Err(name) => {
-                    self.warnings
-                        .push(Warning::new(message::prf_07_unsafe_entry(
-                            &self.family.id,
-                            format!("{name:?}"),
-                        )));
+                    let warning = message::prf_07_unsafe_entry(&self.family.id, name);
+                    self.warnings.push(Warning::new(warning));
+                    continue;
+                }
+            };
+            let room = MAX_UNKNOWN_BYTES - kept;
+            match read_limited(archive, &name, room)? {
+                Some(data) => {
+                    kept += data.len() as u64;
+                    self.unknown_files.insert(name, data);
+                }
+                None => {
+                    let warning = message::prf_07_too_large(
+                        &self.family.id,
+                        name,
+                        MAX_UNKNOWN_BYTES / MEGABYTE,
+                    );
+                    self.warnings.push(Warning::new(warning));
                 }
             }
         }
@@ -921,6 +942,11 @@ fn known_keys<T: DeserializeOwned>() -> &'static [&'static str] {
     names.get()
 }
 
+/// Whether `error` says that a profile needs Formwork 4.1 or later: format 3 (PRF-06).
+pub fn needs_later_formwork(error: &Error) -> bool {
+    matches!(error, Error::Unsupported(text) if text.key() == message::unsupported_theme_format().key())
+}
+
 /// The error for a `profile.yaml` of a later format: format 3 needs Formwork 4.1 (PRF-06).
 fn newer_format(version: u32) -> Error {
     if version == THEME_FORMAT_VERSION {
@@ -931,7 +957,7 @@ fn newer_format(version: u32) -> Error {
     ))
 }
 
-/// Whether a package entry name is a plain relative path: no absolute path, drive, `..`,
+/// Whether a package entry name is a plain relative path: no absolute path, colon, `..`,
 /// `.`, empty part or backslash, so that no tool that unpacks the package writes outside it.
 fn is_safe_entry(name: &str) -> bool {
     !name.contains(['\\', ':'])
@@ -1028,14 +1054,34 @@ pub fn primary_subtag(tag: &str) -> String {
     }
 }
 
-/// Reads one named entry of a package, or fails with a message naming it.
+/// Reads one named entry of a package, at most [`MAX_ENTRY_BYTES`], or fails with a message
+/// naming it.
 fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, Error> {
-    let mut entry = archive
+    read_limited(archive, name, MAX_ENTRY_BYTES)?.ok_or_else(|| {
+        Error::Profile(format!(
+            "{name} in the package is larger than {} MB",
+            MAX_ENTRY_BYTES / MEGABYTE
+        ))
+    })
+}
+
+/// Reads one named entry of a package; `None` when it holds more than `limit` bytes. The
+/// size is checked before reading and while reading, so a small entry that unpacks to a
+/// huge one never fills the memory.
+fn read_limited(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    limit: u64,
+) -> Result<Option<Vec<u8>>, Error> {
+    let entry = archive
         .by_name(name)
         .map_err(|_| Error::Profile(format!("package has no {name}")))?;
+    if entry.size() > limit {
+        return Ok(None);
+    }
     let mut data = Vec::new();
-    entry.read_to_end(&mut data)?;
-    Ok(data)
+    entry.take(limit + 1).read_to_end(&mut data)?;
+    Ok((data.len() as u64 <= limit).then_some(data))
 }
 
 /// Path of the preview record of variant `lang` inside a package.

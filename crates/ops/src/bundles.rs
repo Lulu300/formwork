@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
-use formwork_core::family::PROFILE_YAML;
+use formwork_core::family::{PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
 use formwork_core::{Error, FamilyPackage, Output, Warning, message};
 use serde::{Deserialize, Serialize};
@@ -163,15 +163,19 @@ pub fn export_profiles(
 }
 
 /// The profiles of a bundle or of a single package, each with its status in `store`. A
-/// package of a bundle that needs Formwork 4.1 is not listed; [`import_profiles`] warns
-/// about it (PRF-06).
+/// package of a bundle that needs a newer Formwork is left out of the list; the real
+/// import, [`import_profiles`], warns about it (PRF-06). An installed profile that cannot
+/// be loaded, such as one that needs a newer Formwork, has no `installed_modified`.
 pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>, Error> {
     let mut entries = Vec::new();
     for package in packages(file)?.value {
         let family = package.family;
         let installed = store.is_installed(&family.id)?;
         let installed_modified = if installed {
-            store.load(&family.id)?.family.modified
+            store
+                .load(&family.id)
+                .ok()
+                .and_then(|installed| installed.family.modified)
         } else {
             None
         };
@@ -290,7 +294,7 @@ fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
         entry.read_to_end(&mut data)?;
         let package = match FamilyPackage::from_bytes(&data) {
             Ok(package) => package,
-            Err(Error::Unsupported(_)) => {
+            Err(e) if needs_later_formwork(&e) => {
                 let path = format!("{}: {name}", file.display());
                 warnings.push(Warning::new(message::prf_06_theme_format(path)));
                 continue;

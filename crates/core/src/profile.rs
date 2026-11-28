@@ -14,7 +14,9 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::family::{FamilyPackage, ProfileFamily, built_in_default, template_lang};
+use crate::family::{
+    FamilyPackage, ProfileFamily, built_in_default, needs_later_formwork, template_lang,
+};
 use crate::home;
 use crate::layout::Layout;
 use crate::message;
@@ -608,7 +610,7 @@ impl ProfileStore {
                             warnings.extend(package.warnings);
                             profiles.push(package.family);
                         }
-                        Err(Error::Unsupported(_)) => warnings
+                        Err(e) if needs_later_formwork(&e) => warnings
                             .push(Warning::new(message::prf_06_theme_format(path.display()))),
                         Err(e) => warnings
                             .push(Warning::new(message::prf_01_unreadable(path.display(), e))),
