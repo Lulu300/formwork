@@ -14,6 +14,7 @@ Version 3 covers:
 - PDF, through Microsoft Word or LibreOffice;
 - profiles: a Word template plus its settings, with one variant per language (`fr`, `en`…), an organization and a kind of document, field labels and default values, and preview images of their pages; shared as a `.formwork-profile` file, or several at once as a `.formwork-profiles` file;
 - formulas: LaTeX math (`$…$`, `$$…$$`) becomes native Word equations, prices stay text, and a formula Word cannot hold stays code with a warning;
+- Mermaid diagrams: a ```` ```mermaid ```` block becomes a picture in the template's font, drawn offline the same way in the app, the CLI and the MCP server, and an unchanged picture comes back as its block;
 - typography per language: French profiles get thin no-break spaces before `; ! ?`, « » quotes, curly apostrophes and French numbers in the Word output, while the Markdown stays as you wrote it;
 - clean output file names (no accents, spaces or symbols), and a choice when an output file exists: stop, replace, or keep both;
 - a CLI (`formwork`), an MCP server (`formwork mcp`) and a desktop app:
@@ -30,7 +31,7 @@ Version 3 covers:
 2. Open it. The package is not signed, so macOS may block it the first time. Then either:
    - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
    - run `xattr -d com.apple.quarantine Formwork-3.0.4-macos-universal.pkg` in a terminal, then open the package again.
-3. Follow the installer. It installs `/Applications/Formwork.app` and `/usr/local/bin/formwork`.
+3. Follow the installer. It installs `/Applications/Formwork.app`, with the CLI inside it, and `/usr/local/bin/formwork`, a link to that CLI.
 
 Or install from a terminal, which skips the Gatekeeper prompt:
 
