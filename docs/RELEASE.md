@@ -53,7 +53,7 @@ SPEC §15 asks for a manual check in Word before each release. Convert a few fix
 scripts/package-macos.sh
 ```
 
-It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, links `/usr/local/bin/formwork` to it, signs both ad hoc, checks the package (one copy of the CLI, the renderer in the CLI only, the CLI's diagram helper answering this version) and prints its path and SHA-256:
+It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, adds a postinstall script that links `/usr/local/bin/formwork` to it, signs both ad hoc with the hardened runtime, checks the package (one copy of the CLI, the postinstall script, the hardened runtime, the renderer in the CLI only, the CLI's diagram helper answering this version) and prints its path and SHA-256:
 
 ```
 target/package/Formwork-<version>-macos-universal.pkg
@@ -105,6 +105,8 @@ Then check that:
 - `formwork --version` prints `formwork <version>`, through the link `/usr/local/bin/formwork` to `/Applications/Formwork.app/Contents/MacOS/formwork`;
 - Formwork opens from `/Applications`, shows the new icon, and converts a Markdown file with a Mermaid diagram to DOCX and back, the diagram as a picture;
 - `pkgutil --pkg-info io.github.lulu300.formwork` shows the new version.
+
+Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular file: on an account with Formwork 3.0.4 installed, install the new package over it, then check that `readlink /usr/local/bin/formwork` prints `/Applications/Formwork.app/Contents/MacOS/formwork` and that `formwork --version` prints `formwork <version>`.
 
 To start again from scratch:
 

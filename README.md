@@ -172,6 +172,8 @@ sudo rm -rf /Applications/Formwork.app /usr/local/bin/formwork
 sudo pkgutil --forget io.github.lulu300.formwork
 ```
 
+The `formwork` command is a link to the CLI inside the app, so dragging the app to the Trash breaks it too: uninstall with the commands above.
+
 **Windows.** Open Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10), find Formwork, then choose "Uninstall". This removes the app, the CLI and its entry in your user `PATH`.
 
 **Linux.** Run `sudo apt remove formwork` (or delete the `formwork` you copied from the `.tar.gz`).
