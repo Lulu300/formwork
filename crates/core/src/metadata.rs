@@ -38,11 +38,15 @@ pub struct EmbeddedMetadata {
     /// One entry per filled field, to read values edited in Word back (V2, WRD-11).
     /// Empty in files written by 1.0.0.
     pub fields: Vec<FieldRecord>,
-    /// Each Mermaid diagram drawn as a picture, in document order (MER-01). Empty in files
-    /// written by 3.x, which drew no diagram.
+    /// Each Mermaid diagram drawn as a picture, in document order (MER-01). Written as
+    /// `diagrams`: 3.x read `mermaid` as a list of strings and would refuse the whole file
+    /// on these entries, while it ignores a key it does not know. The `mermaid` key that
+    /// 3.x wrote, always empty, still reads.
+    #[serde(rename = "diagrams", alias = "mermaid")]
     pub mermaid: Vec<MermaidEntry>,
     /// Each formula of the body, in document order, refused ones included (MTH-02).
-    /// Empty in files written by 3.x.
+    /// Written as `formulas`, for the same reason; the empty `equations` of 3.x still reads.
+    #[serde(rename = "formulas", alias = "equations")]
     pub equations: Vec<Equation>,
 }
 
@@ -178,11 +182,41 @@ mod tests {
         );
         // 3.x wrote an empty list of strings, or nothing at all.
         for old in [
-            r#"{"schema_version":1,"mermaid":[]}"#,
+            r#"{"schema_version":1,"mermaid":[],"equations":[]}"#,
             r#"{"schema_version":1}"#,
         ] {
             let read: EmbeddedMetadata = serde_json::from_str(old).unwrap();
-            assert!(read.mermaid.is_empty());
+            assert!(read.mermaid.is_empty() && read.equations.is_empty());
         }
+    }
+
+    /// The metadata as Formwork 3.x reads it: its two lists held strings.
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Read3x {
+        source: String,
+        mermaid: Vec<String>,
+        equations: Vec<String>,
+    }
+
+    #[test]
+    fn mer_01_mth_02_formwork_3x_still_reads_a_4_0_file() {
+        let meta = EmbeddedMetadata {
+            source: "Area $x^2$.".into(),
+            mermaid: vec![MermaidEntry {
+                source: "pie".into(),
+                hash: "ab12".into(),
+            }],
+            equations: vec![Equation {
+                latex: "x^2".into(),
+                fingerprint: "f".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&meta).unwrap();
+        let read: Read3x = serde_json::from_str(&json).expect("3.x reads the 4.0 metadata");
+        assert_eq!(read.source, "Area $x^2$.");
+        assert!(read.mermaid.is_empty() && read.equations.is_empty());
     }
 }
