@@ -15,6 +15,7 @@ use common::Sketch;
 use common::check_fixtures;
 use formwork_core::FamilyPackage;
 use formwork_core::family::template_lang;
+use formwork_core::layout::{MAX_TOC_LEVELS, TocLevels};
 use formwork_core::profile::{
     Body, BodyStart, FirstH1, HistoryColumn, Profile, ProfileStore, Target,
 };
@@ -328,8 +329,23 @@ fn styles() -> String {
         .into_iter()
         .map(native)
         .collect();
+    // Formwork's defaults stop at TOC 3. The deeper levels, in the same form, let a TOC
+    // list every level `toc_levels` allows without a TPL-15 warning.
+    let deeper_toc: String = (4..=MAX_TOC_LEVELS)
+        .map(|level| {
+            style(
+                "paragraph",
+                &format!("TOC{level}"),
+                &format!("TOC {level}"),
+                &format!(
+                    r#"<w:uiPriority w:val="39"/><w:qFormat/><w:pPr><w:spacing w:after="100"/><w:ind w:left="{}"/></w:pPr>"#,
+                    220 * u32::from(level - 1)
+                ),
+            )
+        })
+        .collect();
     format!(
-        r#"{DECLARATION}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>{}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>{}{formwork}</w:styles>"#,
+        r#"{DECLARATION}<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>{}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>{}{formwork}{deeper_toc}</w:styles>"#,
         fonts("minorHAnsi"),
         own.concat(),
     )
@@ -865,6 +881,33 @@ fn a_table_header_row_stands_apart() {
     for property in ["<w:b/>", "<w:shd ", "<w:bottom "] {
         assert!(header.contains(property), "{property} missing: {header}");
     }
+}
+
+/// The template has a style for every TOC level, so a deeper TOC gives no TPL-15.
+#[test]
+fn a_toc_of_every_level_needs_no_style_from_formwork() {
+    let mut package = ProfileStore::new(profile_dir().join("none"))
+        .load("default")
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
+    package.profile.layout.toc_levels = Some(TocLevels::try_from(MAX_TOC_LEVELS).unwrap());
+    let markdown: String = (1..=6)
+        .map(|level| format!("{} Level {level}\n\nText.\n\n", "#".repeat(level)))
+        .collect();
+    let docx = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &Sketch,
+    )
+    .expect("MD to DOCX");
+    let ids: Vec<&str> = docx.warnings.iter().map(|w| w.id).collect();
+    assert!(!ids.contains(&"TPL-15"), "{:?}", docx.warnings);
 }
 
 /// A conversion fills the cover, the header title and the table of contents.
