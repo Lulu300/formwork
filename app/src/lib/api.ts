@@ -59,7 +59,7 @@ export interface Typography {
 
 /**
  * The tool options of a variant; the window edits `clean_file_names`,
- * `page_break_after_toc` and `math`, and keeps the others.
+ * `page_break_after_toc`, `math` and `mermaid`, and keeps the others.
  */
 export interface VariantOptions {
   /** Names built from the output name pattern lose accents, spaces and symbols (D16); on when absent. */
@@ -68,6 +68,8 @@ export interface VariantOptions {
   page_break_after_toc?: boolean;
   /** `$…$`, `$$…$$` and ```` ```math ```` are written as Word equations (MTH-01); on when absent. */
   math?: boolean;
+  /** ```` ```mermaid ```` fences are drawn as pictures of their diagrams (MER-01); on when absent. */
+  mermaid?: boolean;
   [option: string]: unknown;
 }
 

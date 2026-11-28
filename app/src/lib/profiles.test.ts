@@ -9,20 +9,20 @@ import {
   groupProfiles,
   importChoices,
   importCount,
+  isOn,
   languageCounts,
   languageName,
   newRow,
   patternKeys,
   profileDetails,
   profileTitle,
-  setMath,
+  setOn,
   targetName,
   toFields,
   toLdml,
   toRows,
   uniqueKey,
   usedValues,
-  writesMath,
 } from "./profiles";
 
 const variant = (fields: Record<string, api.ProfileField> = {}): api.Variant => ({
@@ -232,14 +232,14 @@ describe("unsaved changes", () => {
     ]);
   });
 
-  it("name the formulas switch of a variant, which is on by default", () => {
+  it.each(["math", "mermaid"] as const)("name the %s switch of a variant, which is on by default", (option) => {
     const edited = structuredClone(saved);
-    expect(writesMath(edited.variants.fr.options)).toBe(true);
-    setMath(edited.variants.fr, false);
-    expect(edited.variants.fr.options).toEqual({ math: false });
-    expect(changes(saved, edited)).toEqual([{ kind: "math", lang: "fr" }]);
+    expect(isOn(edited.variants.fr.options, option)).toBe(true);
+    setOn(edited.variants.fr, option, false);
+    expect(edited.variants.fr.options).toEqual({ [option]: false });
+    expect(changes(saved, edited)).toEqual([{ kind: option, lang: "fr" }]);
     // Back on, the option goes: the profile is as saved.
-    setMath(edited.variants.fr, true);
+    setOn(edited.variants.fr, option, true);
     expect(edited.variants.fr.options).toEqual({});
     expect(changes(saved, edited)).toEqual([]);
   });
