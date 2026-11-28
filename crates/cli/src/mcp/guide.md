@@ -70,6 +70,17 @@ Formulas in LaTeX become Word equations.
 - **Titles and fields.** A field cannot hold an equation: math in a front matter value or in a leading `# Title` stays LaTeX text, `$` included (MTH-04). Keep formulas out of them.
 - **Off switch.** `math: false` under `formwork:`, or in the profile variant, keeps `$` as text, as in 3.0. `check_markdown` follows it.
 
+## Mermaid diagrams
+
+A ```` ```mermaid ```` fence becomes a picture of its diagram, in a paragraph of its own.
+
+- **Families.** All 37 diagram families of Mermaid 12.3 are drawn (flowchart, sequence, class, state, ER, Gantt, pie, mindmap, timeline…), with Mermaid's `default` theme; `%%{init}%%` picks another theme for one diagram. Nothing is fetched from the network.
+- **Text.** The labels use the template's body font when it is installed and may be embedded; otherwise they are outlines of Liberation Sans, with an MER-03 warning that says why.
+- **Alt text.** Add `accTitle: …` and `accDescr: …` lines: `accDescr`, else `accTitle`, is the picture's alt text, and `accTitle` its title. Without them the alt text is "Mermaid diagram (<type>)".
+- **What stays code.** A syntax error, an unknown diagram type, a diagram over the renderer's size budget or its 2 s limit, or a missing or mismatched diagram helper keeps the fence as a code block with an MER-02 warning naming the diagram and the reason. `check_markdown` draws the diagrams too and lists them; fix the source and check again. A diagram shrunk to fit the page with text under about 7 pt also gets an MER-02 warning: split it or make it narrower.
+- **Off switch.** `mermaid: false` under `formwork:`, or in the profile variant, keeps the fences as code blocks, as in 3.x.
+- **The way back.** `convert_docx` gives an unchanged picture back as its fence, written as before. A picture changed in Word comes back as an image, with an MER-01 warning that its source is dropped.
+
 ## Front matter
 
 Put one YAML block at the very top of the file.

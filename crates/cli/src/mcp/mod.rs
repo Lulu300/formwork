@@ -443,7 +443,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Lint Markdown against the known conversion pitfalls without writing anything. Give a path or a markdown string. Formulas are read as the conversion reads them: off when the front matter `formwork: math` or, when it does not say, the variant of the document's profile sets `math: false`. Returns the warnings."
+        description = "Lint Markdown against the known conversion pitfalls without writing anything. Give a path or a markdown string. Formulas are read as the conversion reads them: off when the front matter `formwork: math` or, when it does not say, the variant of the document's profile sets `math: false`. Mermaid diagrams are drawn as the conversion draws them, following `mermaid: false` the same way, and each one that would stay code is reported (MER-02). Returns the warnings."
     )]
     fn check_markdown(
         &self,
