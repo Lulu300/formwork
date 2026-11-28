@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use formwork_core::family::{
-    Mapping, VariantSettings, built_in_default, primary_subtag, template_lang,
+    Mapping, VariantSettings, built_in_default, merge_unknown_keys, primary_subtag, template_lang,
 };
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
@@ -86,7 +86,7 @@ pub enum FolderChange {
 }
 
 /// The installed profile families and the built-in `default` that `filter` keeps, sorted
-/// by id, with the PRF-01 warnings of [`ProfileStore::list`].
+/// by id, with the warnings of [`ProfileStore::list`] (PRF-01, PRF-05, PRF-06, PRF-07).
 pub fn list_profiles(
     store: &ProfileStore,
     filter: &ProfileFilter,
@@ -199,8 +199,9 @@ pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
 /// whole family gives the installed one its family data and
 /// the variants it holds: its id stays `id`, and each of its variants must be installed,
 /// since it keeps that variant's template. A variant the file leaves out stays as
-/// installed; only [`crate::remove_variant`] removes one. Returns the saved family, with
-/// the PRF-05 warnings of previews that cannot be read.
+/// installed; only [`crate::remove_variant`] removes one. Keys this Formwork does not know
+/// (PRF-06) stay as installed, unless the file gives a new value for one. Returns the saved
+/// family, with the PRF-05 warnings of previews that cannot be read.
 pub fn save_mapping(
     store: &ProfileStore,
     id: &str,
@@ -221,6 +222,7 @@ pub fn save_mapping(
                 .collect();
             let family = ProfileFamily {
                 id: id.to_owned(),
+                unknown: merge_unknown_keys(package.family.unknown.clone(), family.unknown),
                 variants: package.family.variants.clone(),
                 ..family
             };

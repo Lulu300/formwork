@@ -1,0 +1,59 @@
+format_version: 2
+id: acme-rapport
+name: Rapport Acme
+organization: Acme
+kind: Rapport
+output_name: "{title}-V{version}"
+default_lang: fr
+theme:
+  base: report
+  accent: "#5E3A8C"
+  fonts:
+    text: Source Serif 4
+    headings: Inter
+    code: IBM Plex Mono
+  logo: theme/logo.svg
+  cover: true
+  toc:
+    show: auto
+    depth: 2
+  numbering: true
+  header: "{title}"
+  footer: "{organization} · Diffusion interne"
+  page: a4
+  html:
+    color_scheme: auto
+    fonts: embed
+  custom:
+    typst: theme/custom.typ
+    css: theme/custom.css
+variants:
+  fr:
+    template: templates/fr.docx
+    body:
+      start: after-toc
+    fields:
+      title:
+        target: text:TITRE
+        required: true
+        label: Titre
+    styles: {}
+    options: {}
+    typography:
+      em_dash: parentheses
+    layout:
+      tables:
+        width: content
+  en:
+    template: templates/en.docx
+    body:
+      start: marker
+    fields:
+      title:
+        target: text:TITLE
+        required: true
+        label: Title
+    styles: {}
+    options: {}
+    theme:
+      footer: "{organization} · Internal"

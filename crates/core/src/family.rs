@@ -4,13 +4,17 @@
 //! language; each variant holds its own template and settings. The engine never sees a
 //! family: it converts with one variant merged with the family data, a [`ProfilePackage`].
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::io::{Cursor, Read, Write};
+use std::marker::PhantomData;
 use std::sync::LazyLock;
 
 use indexmap::IndexMap;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 use zip::ZipWriter;
@@ -26,6 +30,9 @@ use crate::warning::{Output, Warning};
 /// The `format_version` written in every `profile.yaml`. A file without it is format 1,
 /// as written by Formwork 2.0.0: one template, no variants.
 pub const FORMAT_VERSION: u32 = 2;
+/// The format of a profile that only Formwork 4.1 or later reads: one with a theme for a
+/// language without a Word template (WP-56 §5).
+pub const THEME_FORMAT_VERSION: u32 = 3;
 
 /// Language of a variant whose template states none (BCP 47 "undetermined").
 pub const UNDETERMINED: &str = "und";
@@ -34,6 +41,8 @@ pub const UNDETERMINED: &str = "und";
 pub const PROFILE_YAML: &str = "profile.yaml";
 /// Folder of the preview images inside a package, one subfolder per variant.
 const PREVIEWS: &str = "previews";
+/// Folder of the templates inside a package.
+const TEMPLATES: &str = "templates";
 /// Name of the preview record of a variant, next to its images.
 pub const PREVIEW_RECORD: &str = "previews.yaml";
 /// Most pages of a sample document kept as preview images (D11).
@@ -78,6 +87,10 @@ pub struct ProfileFamily {
     /// [`crate::ProfileStore::save`]. Files saved before Formwork 3.0.0 have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
+    /// Family keys this Formwork does not know, such as the `theme` record of Formwork
+    /// 4.1, kept as read and written before the variants.
+    #[serde(flatten, skip_deserializing)]
+    pub unknown: UnknownKeys,
     /// The variants, keyed by language code (`fr`, `en`…), in `profile.yaml` order.
     pub variants: IndexMap<String, Variant>,
 }
@@ -107,6 +120,105 @@ pub struct Variant {
     /// Layout rules set for this variant; unset rules leave the template as it is (V4).
     #[serde(default, skip_serializing_if = "Layout::is_unset")]
     pub layout: Layout,
+    /// Variant keys this Formwork does not know, such as the `theme` override of Formwork
+    /// 4.1, kept as read and written last.
+    #[serde(flatten, skip_deserializing)]
+    pub unknown: UnknownKeys,
+}
+
+/// The keys of a `profile.yaml` record that this Formwork does not read, with their values,
+/// in file order: what a later Formwork added (V4 F0). Loading, editing and saving keep
+/// them, and they count in the profile hash. Only the family and the variants keep them;
+/// inside the records this Formwork reads (`body`, `fields`, `options`…), an unknown key is
+/// ignored and dropped on save, as before.
+pub type UnknownKeys = IndexMap<String, YamlValue>;
+
+/// A YAML value kept as read, to be written back. A value reads back the same, but the
+/// writer chooses its form: quotes, flow or block style, and `1.10` becomes `1.1`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum YamlValue {
+    /// `null` or `~`.
+    Null,
+    /// `true` or `false`.
+    Bool(bool),
+    /// A whole number.
+    Integer(i64),
+    /// A whole number too large for [`YamlValue::Integer`].
+    Unsigned(u64),
+    /// A number with a fraction.
+    Float(f64),
+    /// A string.
+    Text(String),
+    /// A sequence.
+    List(Vec<YamlValue>),
+    /// A mapping with string keys, in file order.
+    Map(IndexMap<String, YamlValue>),
+}
+
+impl<'de> Deserialize<'de> for YamlValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(YamlValueVisitor)
+    }
+}
+
+/// Reads any YAML value as a [`YamlValue`].
+struct YamlValueVisitor;
+
+impl<'de> Visitor<'de> for YamlValueVisitor {
+    type Value = YamlValue;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a YAML value")
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<YamlValue, E> {
+        Ok(YamlValue::Null)
+    }
+
+    fn visit_none<E: de::Error>(self) -> Result<YamlValue, E> {
+        Ok(YamlValue::Null)
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<YamlValue, D::Error> {
+        YamlValue::deserialize(deserializer)
+    }
+
+    fn visit_bool<E: de::Error>(self, value: bool) -> Result<YamlValue, E> {
+        Ok(YamlValue::Bool(value))
+    }
+
+    fn visit_i64<E: de::Error>(self, value: i64) -> Result<YamlValue, E> {
+        Ok(YamlValue::Integer(value))
+    }
+
+    fn visit_u64<E: de::Error>(self, value: u64) -> Result<YamlValue, E> {
+        Ok(i64::try_from(value).map_or(YamlValue::Unsigned(value), YamlValue::Integer))
+    }
+
+    fn visit_f64<E: de::Error>(self, value: f64) -> Result<YamlValue, E> {
+        Ok(YamlValue::Float(value))
+    }
+
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<YamlValue, E> {
+        Ok(YamlValue::Text(value.to_owned()))
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<YamlValue, A::Error> {
+        let mut items = Vec::new();
+        while let Some(item) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(YamlValue::List(items))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<YamlValue, A::Error> {
+        let mut entries = IndexMap::new();
+        while let Some((key, value)) = map.next_entry()? {
+            entries.insert(key, value);
+        }
+        Ok(YamlValue::Map(entries))
+    }
 }
 
 /// A family with its templates: the content of a `.formwork-profile` zip.
@@ -119,8 +231,13 @@ pub struct FamilyPackage {
     /// The preview images of the variants that have some, by variant key (D11). Written
     /// only for the variants of the family.
     pub previews: BTreeMap<String, Previews>,
-    /// What reading the package left out: previews that cannot be read (PRF-05). Never
-    /// written; empty for a package made in memory.
+    /// Package entries this Formwork does not know, such as the `theme/` files of Formwork
+    /// 4.1, by path: kept as read and written after the previews. Everything except
+    /// `profile.yaml`, the templates the variants use and the `templates/` and `previews/`
+    /// folders, which Formwork manages.
+    pub unknown_files: BTreeMap<String, Vec<u8>>,
+    /// What reading the package left out: previews that cannot be read (PRF-05), entries
+    /// with an unsafe path (PRF-07). Never written; empty for a package made in memory.
     pub warnings: Vec<Warning>,
 }
 
@@ -194,7 +311,8 @@ pub enum Mapping {
 /// variant keeps its own, and each part the mapping leaves out (`None`) keeps its installed
 /// value, so `typography:` alone changes only the typography, and `layout:` alone only the
 /// layout. A part set to null counts as left out, except `version_table`, where null
-/// removes the table. Other keys, such as the family keys of a format 1 file, are ignored.
+/// removes the table. Other keys, such as the family keys of a format 1 file, are ignored,
+/// and the installed variant keeps the keys this Formwork does not know.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct VariantSettings {
     /// Where the generated body goes in the template.
@@ -212,6 +330,10 @@ pub struct VariantSettings {
     pub typography: Option<Typography>,
     /// Layout rules.
     pub layout: Option<Layout>,
+    /// Keys this Formwork does not know, from a whole family read by [`Mapping::from_yaml`]:
+    /// each replaces the installed key of that name.
+    #[serde(skip)]
+    pub unknown: UnknownKeys,
 }
 
 /// Reads a key that is present, `null` included, as `Some`: a missing key stays `None`.
@@ -224,11 +346,12 @@ where
 }
 
 impl VariantSettings {
-    /// The `installed` variant with these settings: its template and the parts left out
-    /// stay as installed.
+    /// The `installed` variant with these settings: its template, the parts left out and
+    /// its unknown keys that these settings do not hold stay as installed.
     pub fn apply(self, installed: &Variant) -> Variant {
         let installed = installed.clone();
         Variant {
+            unknown: merge_unknown_keys(installed.unknown, self.unknown),
             template: installed.template,
             body: self.body.unwrap_or(installed.body),
             fields: self.fields.unwrap_or(installed.fields),
@@ -257,8 +380,18 @@ impl From<Variant> for VariantSettings {
             options: Some(variant.options),
             typography: Some(variant.typography),
             layout: Some(variant.layout),
+            unknown: variant.unknown,
         }
     }
+}
+
+/// The `installed` unknown keys, each replaced by the `edited` one of the same name, then
+/// the other `edited` keys: an edit made by a Formwork that does not know them, or that
+/// leaves them out, never removes them.
+pub fn merge_unknown_keys(installed: UnknownKeys, edited: UnknownKeys) -> UnknownKeys {
+    let mut keys = installed;
+    keys.extend(edited);
+    keys
 }
 
 /// Reads the `format_version` of a `profile.yaml`, before the rest.
@@ -280,6 +413,7 @@ impl ProfileFamily {
             output_name: None,
             default_lang: lang.clone(),
             modified: None,
+            unknown: UnknownKeys::new(),
             variants: IndexMap::new(),
         };
         family.set_profile(&lang, profile);
@@ -322,7 +456,7 @@ impl ProfileFamily {
     }
 
     /// Stores an edited profile as the variant `lang`, adding it when missing. The family
-    /// takes its name and output name pattern; the id stays.
+    /// takes its name and output name pattern; the id and the unknown keys stay.
     pub fn set_profile(&mut self, lang: &str, profile: Profile) {
         let Profile {
             name,
@@ -339,6 +473,11 @@ impl ProfileFamily {
         } = profile;
         self.name = name;
         self.output_name = output_name;
+        let unknown = self
+            .variants
+            .get(lang)
+            .map(|variant| variant.unknown.clone())
+            .unwrap_or_default();
         self.variants.insert(
             lang.to_owned(),
             Variant {
@@ -350,6 +489,7 @@ impl ProfileFamily {
                 options,
                 typography,
                 layout,
+                unknown,
             },
         );
     }
@@ -378,9 +518,10 @@ impl ProfileFamily {
 
 impl Mapping {
     /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or
-    /// `variants`, as `formwork profile show` prints it, else the settings of one variant
-    /// ([`Mapping::Variant`]), of which there must be at least one. JSON is YAML, so MCP
-    /// mappings are read here too.
+    /// `variants`, as `formwork profile show` prints it, with the keys this Formwork does
+    /// not know, else the settings of one variant ([`Mapping::Variant`]), of which there
+    /// must be at least one. JSON is YAML, so MCP mappings are read here too. Format 3
+    /// fails with [`Error::Unsupported`] (PRF-06).
     pub fn from_yaml(yaml: &str) -> Result<Self, Error> {
         /// What tells the two forms apart.
         #[derive(Deserialize)]
@@ -393,14 +534,12 @@ impl Mapping {
         let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("{PROFILE_YAML}: {e}"));
         let shape: Shape = serde_saphyr::from_str(yaml).map_err(parse_error)?;
         match shape.format_version {
-            Some(version) if version > FORMAT_VERSION => Err(Error::Profile(format!(
-                "{PROFILE_YAML} has format_version {version}; this Formwork reads up to {FORMAT_VERSION}"
-            ))),
+            Some(version) if version > FORMAT_VERSION => Err(newer_format(version)),
             Some(FORMAT_VERSION) => Ok(Self::Family(
-                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+                read_family(yaml.as_bytes()).map_err(parse_error)?,
             )),
             _ if shape.variants.is_some() => Ok(Self::Family(
-                serde_saphyr::from_str(yaml).map_err(parse_error)?,
+                read_family(yaml.as_bytes()).map_err(parse_error)?,
             )),
             _ => {
                 let settings: VariantSettings =
@@ -425,24 +564,29 @@ impl FamilyPackage {
             family: ProfileFamily::single(profile, lang),
             templates: BTreeMap::from([(path, template)]),
             previews: BTreeMap::new(),
+            unknown_files: BTreeMap::new(),
             warnings: Vec::new(),
         }
     }
 
     /// Reads a `.formwork-profile` zip, format 1 or 2. A format 1 package becomes a family
     /// with one variant, in the language of its template ([`template_lang`]). Previews that
-    /// cannot be read are left out, each with a PRF-05 warning in `warnings`.
+    /// cannot be read are left out, each with a PRF-05 warning in `warnings`. Entries this
+    /// Formwork does not know are kept in `unknown_files`, except those with an unsafe path,
+    /// left out with a PRF-07 warning. A format 3 package, which needs Formwork 4.1, fails
+    /// with [`Error::Unsupported`] (PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
         let yaml = read_entry(&mut archive, PROFILE_YAML)?;
         let mut package = Self::from_yaml(&yaml, |path| read_entry(&mut archive, path))?;
         package.read_previews(&mut archive);
+        package.read_unknown_files(&mut archive)?;
         Ok(package)
     }
 
-    /// Writes a `.formwork-profile` zip in format 2: `profile.yaml`, each template, then
-    /// the previews of the family's variants.
+    /// Writes a `.formwork-profile` zip in format 2: `profile.yaml`, each template, the
+    /// previews of the family's variants, then the entries this Formwork does not know.
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
         let yaml = self.yaml()?;
         let templates = self.used_templates()?;
@@ -454,13 +598,24 @@ impl FamilyPackage {
             writer.write_all(data)?;
             Ok(())
         };
-        std::iter::once((PROFILE_YAML, yaml.as_bytes()))
+        let known: Vec<(&str, &[u8])> = std::iter::once((PROFILE_YAML, yaml.as_bytes()))
             .chain(templates.iter().map(|(path, data)| (*path, *data)))
             .chain(
                 previews
                     .iter()
                     .map(|(name, data)| (name.as_str(), data.as_slice())),
             )
+            .collect();
+        // A template path may since have taken the name of an unknown entry.
+        let unknown = self
+            .unknown_files
+            .iter()
+            .map(|(name, data)| (name.as_str(), data.as_slice()))
+            .filter(|(name, _)| known.iter().all(|(known, _)| known != name));
+        known
+            .iter()
+            .copied()
+            .chain(unknown)
             .try_for_each(|(name, data)| add(name, data))
             .map_err(|e| Error::Profile(format!("cannot write package: {e}")))?;
         let cursor = writer
@@ -537,7 +692,7 @@ impl FamilyPackage {
                 Ok(Self::single(profile, lang, data))
             }
             Some(FORMAT_VERSION) => {
-                let family: ProfileFamily = serde_saphyr::from_slice(yaml).map_err(parse_error)?;
+                let family = read_family(yaml).map_err(parse_error)?;
                 family.check()?;
                 let mut templates = BTreeMap::new();
                 for variant in family.variants.values() {
@@ -551,12 +706,11 @@ impl FamilyPackage {
                     family,
                     templates,
                     previews: BTreeMap::new(),
+                    unknown_files: BTreeMap::new(),
                     warnings: Vec::new(),
                 })
             }
-            Some(other) => Err(Error::Profile(format!(
-                "{PROFILE_YAML} has format_version {other}; this Formwork reads up to {FORMAT_VERSION}"
-            ))),
+            Some(other) => Err(newer_format(other)),
         }
     }
 
@@ -628,12 +782,162 @@ impl FamilyPackage {
         }
     }
 
+    /// Keeps the entries of `archive` that this Formwork does not know: all but
+    /// `profile.yaml`, the templates read, the `templates/` and `previews/` folders and the
+    /// folder entries. One with an unsafe path is left out with a PRF-07 warning.
+    fn read_unknown_files(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<(), Error> {
+        let names: Vec<_> = archive
+            .file_names()
+            .zip(archive.file_names_raw())
+            .map(|(name, raw)| {
+                name.map(|name| name.into_owned())
+                    .map_err(|_| String::from_utf8_lossy(raw).into_owned())
+            })
+            .collect();
+        for name in names {
+            let managed = |name: &str| {
+                name == PROFILE_YAML
+                    || name.ends_with('/')
+                    || self.templates.contains_key(name)
+                    || [TEMPLATES, PREVIEWS]
+                        .iter()
+                        .any(|folder| name.starts_with(&format!("{folder}/")))
+            };
+            match name {
+                Ok(name) if managed(&name) => {}
+                Ok(name) if is_safe_entry(&name) => {
+                    let data = read_entry(archive, &name)?;
+                    self.unknown_files.insert(name, data);
+                }
+                // A name that cannot be decoded is unsafe too.
+                Ok(name) | Err(name) => {
+                    self.warnings
+                        .push(Warning::new(message::prf_07_unsafe_entry(
+                            &self.family.id,
+                            format!("{name:?}"),
+                        )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn template_of(&self, path: &str) -> Result<&[u8], Error> {
         self.templates
             .get(path)
             .map(Vec::as_slice)
             .ok_or_else(|| Error::Profile(format!("package has no {path}")))
     }
+}
+
+/// Reads a format 2 `profile.yaml`, with the keys this Formwork does not know on the
+/// family and on each variant.
+fn read_family(yaml: &[u8]) -> Result<ProfileFamily, serde_saphyr::Error> {
+    /// The unknown keys of each variant.
+    #[derive(Deserialize)]
+    struct Variants {
+        variants: IndexMap<String, Unknown<Variant>>,
+    }
+    let mut family: ProfileFamily = serde_saphyr::from_slice(yaml)?;
+    family.unknown = serde_saphyr::from_slice::<Unknown<ProfileFamily>>(yaml)?.keys;
+    for (lang, unknown) in serde_saphyr::from_slice::<Variants>(yaml)?.variants {
+        if let Some(variant) = family.variants.get_mut(&lang) {
+            variant.unknown = unknown.keys;
+        }
+    }
+    Ok(family)
+}
+
+/// The keys of a YAML mapping that the derived `Deserialize` of `T` does not read, with
+/// their values. `format_version` is never one: Formwork writes it apart from the family.
+struct Unknown<T> {
+    keys: UnknownKeys,
+    record: PhantomData<T>,
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Unknown<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Sorts the keys of the mapping into known and unknown.
+        struct UnknownVisitor(&'static [&'static str]);
+
+        impl<'de> Visitor<'de> for UnknownVisitor {
+            type Value = UnknownKeys;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a mapping")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<UnknownKeys, A::Error> {
+                let mut keys = UnknownKeys::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "format_version" || self.0.contains(&key.as_str()) {
+                        map.next_value::<IgnoredAny>()?;
+                    } else {
+                        keys.insert(key, map.next_value()?);
+                    }
+                }
+                Ok(keys)
+            }
+        }
+        Ok(Self {
+            keys: deserializer.deserialize_map(UnknownVisitor(known_keys::<T>()))?,
+            record: PhantomData,
+        })
+    }
+}
+
+/// The keys the derived `Deserialize` of the struct `T` reads. Serde names them when it
+/// asks for a struct, so the list can never drift from the fields.
+fn known_keys<T: DeserializeOwned>() -> &'static [&'static str] {
+    /// A deserializer that only records the field names it is asked for.
+    struct FieldNames<'a>(&'a Cell<&'static [&'static str]>);
+
+    impl<'de> Deserializer<'de> for FieldNames<'_> {
+        type Error = de::value::Error;
+
+        fn deserialize_struct<V: Visitor<'de>>(
+            self,
+            _name: &'static str,
+            fields: &'static [&'static str],
+            _visitor: V,
+        ) -> Result<V::Value, Self::Error> {
+            self.0.set(fields);
+            Err(de::Error::custom("field names only"))
+        }
+
+        fn deserialize_any<V: Visitor<'de>>(self, _visitor: V) -> Result<V::Value, Self::Error> {
+            Err(de::Error::custom("not a struct"))
+        }
+
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes
+            byte_buf option unit unit_struct newtype_struct seq tuple tuple_struct map enum
+            identifier ignored_any
+        }
+    }
+    let names = Cell::new(&[][..]);
+    // The error is expected: only the names matter.
+    let _ = T::deserialize(FieldNames(&names));
+    names.get()
+}
+
+/// The error for a `profile.yaml` of a later format: format 3 needs Formwork 4.1 (PRF-06).
+fn newer_format(version: u32) -> Error {
+    if version == THEME_FORMAT_VERSION {
+        return Error::Unsupported(message::unsupported_theme_format());
+    }
+    Error::Profile(format!(
+        "{PROFILE_YAML} has format_version {version}; this Formwork reads up to {FORMAT_VERSION}"
+    ))
+}
+
+/// Whether a package entry name is a plain relative path: no absolute path, drive, `..`,
+/// `.`, empty part or backslash, so that no tool that unpacks the package writes outside it.
+fn is_safe_entry(name: &str) -> bool {
+    !name.contains(['\\', ':'])
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// `profile.yaml` in format 2 for `family`.

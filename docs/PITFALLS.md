@@ -208,6 +208,8 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | PRF-03 | ⇄ | The language asked for (`--lang`, MCP `lang`, or the document's language for a family with several variants) has no variant in the profile family. | Use the family's `default_lang` variant + warning naming both languages. A family with one variant has no choice to make: the document's language alone does not warn. |
 | PRF-04 | — | The default variant of a family is removed. | The first remaining variant becomes the default + warning naming both languages. The last variant cannot be removed. |
 | PRF-05 | — | The preview images of a variant in a package cannot be read: a broken `previews.yaml`, a missing image, or a file that is not a PNG. | Leave that variant's previews out + warning; the profile stays usable, and a new render replaces them. At most 4 images per variant are read. |
+| PRF-06 | — | A profile written by a later Formwork. With `format_version: 3` it holds a theme for a language without a Word template, which only Formwork 4.1 or later reads. In format 2 it may hold keys (`theme:`) or package files (`theme/logo.svg`) this version does not know. | Format 3: `profile list` skips it + warning, a bundle import skips that package + warning and imports the others, and loading it fails with "needs Formwork 4.1 or later". Format 2: unknown family and variant keys and unknown package files are kept through load, edit, save, import, export and template replace (SPEC §6.1). |
+| PRF-07 | — | A package file this version does not know has an unsafe path: absolute, with a drive, `..`, `.`, an empty part or a backslash, or a name that cannot be decoded. | Leave it out + warning naming it; the rest of the package loads. |
 
 ## TPL · Templates
 

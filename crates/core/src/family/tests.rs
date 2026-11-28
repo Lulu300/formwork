@@ -116,7 +116,7 @@ fn saving_format_1_writes_format_2() {
 #[test]
 fn package_errors() {
     let no_variant = FAMILY_YAML.replace("default_lang: fr", "default_lang: de");
-    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
+    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 4");
     let fr = docx_in("fr");
     let cases: Vec<Vec<u8>> = vec![
         zip_of(&[("template.docx", &fake_docx())]),
@@ -469,8 +469,13 @@ fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
         panic!("settings alone are one variant");
     };
     assert_eq!(settings.body.unwrap().start, BodyStart::Marker);
-    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
+    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 4");
     assert!(matches!(Mapping::from_yaml(&newer), Err(Error::Profile(_))));
+    let themed = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
+    assert!(matches!(
+        Mapping::from_yaml(&themed),
+        Err(Error::Unsupported(text)) if text == message::unsupported_theme_format()
+    ));
 }
 
 /// A small change, such as the typography alone, keeps the other parts of the installed
@@ -656,4 +661,258 @@ fn mth_01_the_math_switch_is_saved_only_when_set() {
     assert_ne!(switched.hash().unwrap(), package.hash().unwrap());
     let read = FamilyPackage::from_bytes(&switched.to_bytes().unwrap()).unwrap();
     assert_eq!(read.family.variants["fr"].options.math, Some(false));
+}
+
+/// A profile as Formwork 4.1 may write it (WP-56 §1, model B): a `theme` record for the
+/// family, a `theme` override in the `en` variant, every language with a Word template, so
+/// format 2. Acme is made up.
+const THEME_YAML: &str = r##"
+format_version: 2
+id: acme-rapport
+name: Rapport Acme
+organization: Acme
+kind: Rapport
+output_name: "{title}-V{version}"
+default_lang: fr
+theme:
+  base: report
+  accent: "#5E3A8C"
+  fonts: { text: Source Serif 4, headings: Inter, code: IBM Plex Mono }
+  logo: theme/logo.svg
+  cover: true
+  toc: { show: auto, depth: 2 }
+  numbering: true
+  header: "{title}"
+  footer: "{organization} · Diffusion interne"
+  page: a4
+  html: { color_scheme: auto, fonts: embed }
+  custom: { typst: theme/custom.typ, css: theme/custom.css }
+variants:
+  fr:
+    template: templates/fr.docx
+    body: { start: after-toc }
+    fields: { title: { label: Titre, target: "text:TITRE", required: true } }
+    typography: { em_dash: parentheses }
+    layout: { tables: { width: content } }
+  en:
+    template: templates/en.docx
+    body: { start: marker }
+    fields: { title: { label: Title, target: "text:TITLE", required: true } }
+    theme: { footer: "{organization} · Internal" }
+"##;
+
+/// [`THEME_YAML`] as Formwork 4.0 writes it back.
+const THEME_SAVED_YAML: &str = include_str!("fixtures/theme-profile.yaml");
+
+/// The theme logo of [`theme_zip`].
+const LOGO: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+
+/// A package of `yaml` with its templates, `en` previews and the theme files.
+fn theme_zip(yaml: &str) -> Vec<u8> {
+    zip_of(&[
+        ("profile.yaml", yaml.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+        ("previews/en/previews.yaml", &record(1)),
+        ("previews/en/1.png", &png(1)),
+        ("theme/", b""),
+        ("theme/logo.svg", LOGO),
+        ("theme/custom.typ", b"#let accent = rgb(\"#5E3A8C\")"),
+    ])
+}
+
+/// The theme part of a family: its `theme` record, the `theme` of each variant and the
+/// `theme/` files.
+fn theme_part(package: &FamilyPackage) -> (UnknownKeys, Vec<UnknownKeys>, Vec<String>) {
+    (
+        package.family.unknown.clone(),
+        package
+            .family
+            .variants
+            .values()
+            .map(|variant| variant.unknown.clone())
+            .collect(),
+        package.unknown_files.keys().cloned().collect(),
+    )
+}
+
+#[test]
+fn prf_06_a_later_profile_keeps_its_theme_through_load_and_save() {
+    let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
+    assert!(package.warnings.is_empty(), "{:?}", package.warnings);
+    let theme = &package.family.unknown["theme"];
+    let YamlValue::Map(theme) = theme else {
+        panic!("{theme:?}");
+    };
+    assert_eq!(theme["accent"], YamlValue::Text("#5E3A8C".into()));
+    assert_eq!(theme["cover"], YamlValue::Bool(true));
+    let keys: Vec<_> = theme.keys().map(String::as_str).collect();
+    assert_eq!(keys[..3], ["base", "accent", "fonts"]);
+    assert!(package.family.variants["fr"].unknown.is_empty());
+    assert_eq!(
+        package.family.variants["en"].unknown["theme"],
+        YamlValue::Map(IndexMap::from([(
+            "footer".into(),
+            YamlValue::Text("{organization} · Internal".into())
+        )]))
+    );
+    assert_eq!(package.unknown_files["theme/logo.svg"], LOGO);
+    assert_eq!(
+        package.unknown_files.keys().collect::<Vec<_>>(),
+        ["theme/custom.typ", "theme/logo.svg"]
+    );
+    // The known keys read as before.
+    assert_eq!(
+        package.family.variants["fr"].fields["title"]
+            .label
+            .as_deref(),
+        Some("Titre")
+    );
+
+    // Saved, the theme part comes back the same, and the theme record sits before the
+    // variants, as in the file.
+    let saved = package.to_bytes().unwrap();
+    let again = FamilyPackage::from_bytes(&saved).unwrap();
+    assert_eq!(again, package);
+    assert_eq!(package.yaml().unwrap(), THEME_SAVED_YAML);
+    // What Formwork 4.0 writes, it writes again byte for byte.
+    let rewritten = FamilyPackage::from_bytes(&theme_zip(THEME_SAVED_YAML)).unwrap();
+    assert_eq!(rewritten.yaml().unwrap(), THEME_SAVED_YAML);
+    assert_eq!(theme_part(&rewritten), theme_part(&package));
+}
+
+#[test]
+fn prf_06_an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
+    let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
+    // A field label edited through a variant mapping, or through the variant itself.
+    let Mapping::Variant(settings) =
+        Mapping::from_yaml("fields: { title: { label: Name, target: \"text:TITLE\" } }\n").unwrap()
+    else {
+        panic!("one variant");
+    };
+    let mut edited = package.clone();
+    let en = edited.family.variants.get_mut("en").unwrap();
+    *en = settings.apply(en);
+    assert_eq!(en.fields["title"].label.as_deref(), Some("Name"));
+    let mut profile = edited.family.profile("fr").unwrap();
+    profile.fields["title"].label = Some("Intitulé".into());
+    edited.family.set_profile("fr", profile);
+    let edited = FamilyPackage::from_bytes(&edited.to_bytes().unwrap()).unwrap();
+    assert_eq!(theme_part(&edited), theme_part(&package));
+    assert_ne!(edited.hash().unwrap(), package.hash().unwrap());
+
+    // A whole family read from YAML holds its unknown keys; a variant edit with its own
+    // `theme` replaces that key only.
+    let Mapping::Family(family) = Mapping::from_yaml(THEME_YAML).unwrap() else {
+        panic!("a family");
+    };
+    assert_eq!(family, package.family);
+    let changed = THEME_YAML.replace("· Internal", "· Confidential");
+    let Mapping::Family(changed) = Mapping::from_yaml(&changed).unwrap() else {
+        panic!("a family");
+    };
+    let en =
+        VariantSettings::from(changed.variants["en"].clone()).apply(&package.family.variants["en"]);
+    assert_eq!(en.unknown, changed.variants["en"].unknown);
+
+    // The theme counts in the hash: previews of another theme are stale.
+    let mut retinted = package.clone();
+    retinted.family.unknown["theme"] = YamlValue::Text("paper".into());
+    assert_ne!(retinted.hash().unwrap(), package.hash().unwrap());
+    // The theme files do not, like the previews.
+    let mut relogoed = package.clone();
+    relogoed
+        .unknown_files
+        .insert("theme/logo.svg".into(), b"<svg/>".to_vec());
+    assert_eq!(relogoed.hash().unwrap(), package.hash().unwrap());
+}
+
+#[test]
+fn unknown_values_of_every_kind_read_back_the_same() {
+    let yaml = FAMILY_YAML.replace(
+        "default_lang: fr\n",
+        "default_lang: fr\nlater: { none: ~, list: [1, -2, 2.5, x, \"3\"], big: 18446744073709551615, deep: { on: false } }\n",
+    );
+    let zip = zip_of(&[
+        ("profile.yaml", yaml.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let package = FamilyPackage::from_bytes(&zip).unwrap();
+    let YamlValue::Map(later) = &package.family.unknown["later"] else {
+        panic!("{:?}", package.family.unknown);
+    };
+    assert_eq!(later["none"], YamlValue::Null);
+    assert_eq!(
+        later["list"],
+        YamlValue::List(vec![
+            YamlValue::Integer(1),
+            YamlValue::Integer(-2),
+            YamlValue::Float(2.5),
+            YamlValue::Text("x".into()),
+            YamlValue::Text("3".into()),
+        ])
+    );
+    assert_eq!(later["big"], YamlValue::Unsigned(u64::MAX));
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again.family, package.family);
+}
+
+#[test]
+fn prf_06_format_3_needs_formwork_4_1() {
+    let yaml = THEME_YAML.replace("format_version: 2", "format_version: 3");
+    assert!(matches!(
+        FamilyPackage::from_bytes(&theme_zip(&yaml)),
+        Err(Error::Unsupported(text)) if text == message::unsupported_theme_format()
+    ));
+}
+
+#[test]
+fn prf_07_a_package_file_with_an_unsafe_path_is_left_out() {
+    let unsafe_names = [
+        "../logo.svg",
+        "theme/../../x",
+        "/etc/x",
+        "C:/x",
+        "theme\\x",
+        "a//b",
+        "./x",
+    ];
+    let mut entries: Entries = unsafe_names
+        .iter()
+        .map(|name| (name.to_string(), b"x".to_vec()))
+        .collect();
+    entries.push(("theme/logo.svg".into(), LOGO.to_vec()));
+    let package = package_with(entries);
+    assert_eq!(
+        package.unknown_files.keys().collect::<Vec<_>>(),
+        ["theme/logo.svg"]
+    );
+    let ids: Vec<_> = package.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["PRF-07"; 7]);
+    assert!(
+        package.warnings[0].message.contains("../logo.svg"),
+        "{}",
+        package.warnings[0].message
+    );
+}
+
+#[test]
+fn a_profile_without_unknown_keys_or_files_is_written_as_before() {
+    let package = family_package();
+    assert!(package.family.unknown.is_empty() && package.unknown_files.is_empty());
+    let bytes = package.to_bytes().unwrap();
+    let again = FamilyPackage::from_bytes(&bytes).unwrap();
+    assert_eq!(again.to_bytes().unwrap(), bytes);
+    let mut archive = ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+    let names: Vec<_> = archive
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        [PROFILE_YAML, "templates/en.docx", "templates/fr.docx"]
+    );
+    let yaml = read_entry(&mut archive, PROFILE_YAML).unwrap();
+    assert_eq!(yaml, package.yaml().unwrap().as_bytes());
 }

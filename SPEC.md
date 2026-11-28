@@ -115,11 +115,12 @@ corp.formwork-profile          (zip)
 ├── templates/
 │   ├── fr.docx                (.docx or .dotx, one per variant)
 │   └── en.docx
-└── previews/                  (V3, optional: images of a sample document per variant)
-    └── fr/
-        ├── previews.yaml      (pages, engine, date, profile hash)
-        ├── 1.png
-        └── 2.png
+├── previews/                  (V3, optional: images of a sample document per variant)
+│   └── fr/
+│       ├── previews.yaml      (pages, engine, date, profile hash)
+│       ├── 1.png
+│       └── 2.png
+└── theme/                     (Formwork 4.1: kept as they are by 4.0, see below)
 ```
 
 ```yaml
@@ -213,6 +214,13 @@ variants:                    # keyed by language code
 - A level or a TOC depth out of range, a level listed twice, or an unknown value (`width: wide`) is an error naming the key. Unknown keys are ignored, as in the rest of the profile.
 - **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. The record counts in the profile hash, so previews rendered before a layout change count as stale.
 - **Bypass.** `enabled: false` in the record skips every rule, the table width included: the output is laid out as in Formwork 3.0. A conversion request can set it for that conversion only, without changing the profile.
+
+**Forward compatibility (V4 F0, PRF-06).** Formwork 4.0 keeps what a later Formwork adds to a profile, such as the theme part of 4.1 (`theme:` on the family and on a variant, files under `theme/`).
+- **Unknown keys.** A key of the family or of a variant that this version does not know is kept with its value through load, edit, save, import, export and template replace. It is written back in its record, after the known keys of a variant and before `variants:` for the family; the writer chooses quotes and flow or block style, and a number such as `1.10` comes back as `1.1`. An edit that leaves such a key out (the app, a variant mapping) keeps it; a whole family mapping that gives one replaces that key. The kept keys count in the profile hash.
+- **Strict and open records.** Only the family and the variants keep unknown keys. Inside the records this version reads (`body`, each field, `version_table`, `styles`, `options`, `typography`, `layout`), an unknown key is ignored and dropped on save, as before; a known key keeps its checks, and a field `default` mapping still allows only `date`.
+- **Unknown files.** A package entry outside `profile.yaml`, the templates the variants use and the `templates/` and `previews/` folders is kept as it is and written back after the previews. It does not count in the profile hash. An entry with an unsafe path (absolute, with a drive, `..`, `.`, an empty part or a backslash) is left out + warning (PRF-07).
+- **Format 3.** A `profile.yaml` with `format_version: 3` holds a theme for a language without a Word template, which only Formwork 4.1 or later reads. Loading it fails with "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template"; `profile list` skips it + warning, and a bundle import skips that package + warning and imports the others. A later format keeps the message "this Formwork reads up to 2".
+- A profile without unknown keys or files is written byte for byte as before, with the same hash and previews.
 
 **Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options, typography, layout and template, under `templates/<lang>.docx`; it can get its own template at once. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
 

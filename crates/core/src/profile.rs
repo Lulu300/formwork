@@ -576,8 +576,9 @@ impl ProfileStore {
     ///
     /// A package that cannot be read or parsed, or whose file name differs from its id
     /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the
-    /// other profiles stay available. Previews that cannot be read add their `PRF-05`
-    /// warning. A missing folder lists as empty; only an existing
+    /// other profiles stay available. A format 3 package, which needs Formwork 4.1, is
+    /// skipped with a `PRF-06` warning. Previews that cannot be read add their `PRF-05`
+    /// warning, unsafe entries their `PRF-07`. A missing folder lists as empty; only an existing
     /// folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<ProfileFamily>>, Error> {
         let mut profiles = Vec::new();
@@ -607,6 +608,8 @@ impl ProfileStore {
                             warnings.extend(package.warnings);
                             profiles.push(package.family);
                         }
+                        Err(Error::Unsupported(_)) => warnings
+                            .push(Warning::new(message::prf_06_theme_format(path.display()))),
                         Err(e) => warnings
                             .push(Warning::new(message::prf_01_unreadable(path.display(), e))),
                     }
@@ -1145,6 +1148,36 @@ options:
                 .message
                 .contains("broken.formwork-profile")
         );
+    }
+
+    #[test]
+    fn prf_06_store_skips_a_format_3_package_with_its_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        store.save(&package("acme")).unwrap();
+        let globex = package("globex");
+        let yaml = format!(
+            "format_version: 3\n{}",
+            serde_saphyr::to_string(&globex.family).unwrap()
+        );
+        let path = dir.path().join("globex.formwork-profile");
+        fs::write(
+            &path,
+            zip_of(&[
+                ("profile.yaml", yaml.as_bytes()),
+                ("template.docx", &fake_docx()),
+            ]),
+        )
+        .unwrap();
+        let listed = store.list().unwrap();
+        let ids: Vec<_> = listed.value.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["acme", "default"]);
+        assert_eq!(listed.warnings.len(), 1);
+        assert_eq!(
+            listed.warnings[0].text,
+            message::prf_06_theme_format(path.display())
+        );
+        assert!(matches!(store.load("globex"), Err(Error::Unsupported(_))));
     }
 
     #[test]

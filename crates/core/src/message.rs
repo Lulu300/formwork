@@ -243,6 +243,10 @@ catalog! {
         en: "the Typst PDF engine comes in V3",
         fr: "Le moteur PDF Typst arrive en V3",
     }
+    unsupported_theme_format() "unsupported.theme-format" {
+        en: "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template",
+        fr: "Ce profil demande Formwork 4.1 ou plus récent : il contient un thème pour une langue sans modèle Word",
+    }
 
     // ---- `Error::Pdf`: PDF engines (SPEC §11) ----
     pdf_not_found(engine) "pdf.not-found" {
@@ -672,6 +676,14 @@ catalog! {
     prf_05_previews(id, lang, reason) "PRF-05.previews" {
         en: "profile {id}: the preview images of its {lang} variant cannot be read ({reason}) and are left out; render them again",
         fr: "Profil {id} : les aperçus de sa variante {lang} sont illisibles ({reason}) et sont ignorés ; générez-les de nouveau",
+    }
+    prf_06_theme_format(path) "PRF-06.theme-format" {
+        en: "skipped profile {path}: it needs Formwork 4.1 or later, as it holds a theme for a language without a Word template",
+        fr: "Profil {path} ignoré : il demande Formwork 4.1 ou plus récent, car il contient un thème pour une langue sans modèle Word",
+    }
+    prf_07_unsafe_entry(id, name) "PRF-07.unsafe-entry" {
+        en: "profile {id}: the file {name} in its package has an unsafe path and is left out",
+        fr: "Profil {id} : le fichier {name} de son paquet a un chemin non sûr et est ignoré",
     }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
