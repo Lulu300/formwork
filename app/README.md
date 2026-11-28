@@ -4,6 +4,7 @@ Tauri 2 + SvelteKit (static) + TypeScript. See SPEC.md §14 for the screens.
 
 ```sh
 npm install
+cargo build -p formwork         # the CLI the app runs to draw diagrams
 npm run tauri dev               # run the app
 npm run check                   # type-check the front end
 npm test                        # front-end unit tests (Vitest)
@@ -15,7 +16,9 @@ member: run `cargo test -p formwork-app` after `npm run build`, which writes the
 front end the app embeds.
 
 - `src-tauri/src/commands.rs`: thin commands over `formwork-ops`. The app adds no file
-  or conversion logic.
+  or conversion logic. Mermaid diagrams are drawn by the `formwork` CLI installed with
+  the app (beside its executable, or in its `bin` folder on Windows; `target/<profile>/`
+  in development), never one on `PATH`. Without it, diagrams stay code with a warning.
 - `src-tauri/src/settings.rs`: the app settings, `settings.json` in the Formwork folder.
   The CLI and the MCP server never read them.
 - `src/routes/+page.svelte`: the shell, with the Convert, Profiles and Settings tabs

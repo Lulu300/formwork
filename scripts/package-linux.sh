@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Linux installers, both unsigned, x86_64: a .deb with the app and the CLI at
-# /usr/bin/formwork, and a .tar.gz with the CLI alone. The script then checks what it wrote.
+# /usr/bin/formwork, beside the app, which runs it to draw diagrams (V4-D9), and a .tar.gz
+# with the CLI alone. The script then checks what it wrote.
 # Build on the oldest release to support (CI uses Ubuntu 22.04): the binaries need its glibc
 # or newer.
 #
@@ -30,7 +31,7 @@ out="$root/target/package"
 deb="$out/formwork_${version}_amd64.deb"
 archive_name="formwork-$version-linux-x64"
 archive="$out/$archive_name.tar.gz"
-work=$(mktemp -d)
+work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
 
 echo "==> Building the CLI $version"
@@ -92,6 +93,15 @@ grep -q '^Exec=formwork-app' "$extracted"/usr/share/applications/*.desktop ||
     fail "the desktop entry does not start formwork-app"
 cli_version=$("$extracted/usr/bin/formwork" --version)
 [[ $cli_version == "formwork $version" ]] || fail "the .deb's formwork --version prints '$cli_version'"
+# Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
+grep -q merman "$extracted/usr/bin/formwork" || fail "the CLI does not contain the diagram renderer"
+! grep -q merman "$extracted/usr/bin/formwork-app" || fail "the app binary contains the diagram renderer"
+# The CLI beside the app, where the app looks for it, answers as the diagram helper of
+# this version: its header only, for a request with no diagram.
+header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" |
+    "$extracted/usr/bin/formwork" render-diagrams | head -n 1)
+[[ $header == "{\"protocol\":1,\"version\":\"$version\"}" ]] ||
+    fail "the app's diagram helper answers '$header'"
 
 echo "==> Checking the archive"
 listing=$(tar -tzf "$archive" | sort | xargs)

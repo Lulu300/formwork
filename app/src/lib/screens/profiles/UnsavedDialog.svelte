@@ -46,6 +46,7 @@
       }
       case "typography":
       case "math":
+      case "mermaid":
       case "layout":
         return t(`changes.${change.kind}`, { lang: change.lang.toUpperCase() });
       default:

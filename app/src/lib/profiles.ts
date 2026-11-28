@@ -339,13 +339,22 @@ export function fromLdml(ldml: string): string {
   return translateLetters(ldml, pairs.toSorted((a, b) => b[0].length - a[0].length));
 }
 
-/** Whether a variant writes formulas as Word equations: the default when the option is absent (MTH-01). */
-export const writesMath = (options: api.VariantOptions) => options.math !== false;
+/**
+ * The variant options the editor switches on or off: `math` writes formulas as Word
+ * equations (MTH-01), `mermaid` draws diagrams as pictures (MER-01). Both are on by default.
+ */
+export const SWITCHES = ["math", "mermaid"] as const;
 
-/** Turns formulas on or off for a variant; on removes the option, the default. */
-export function setMath(variant: api.Variant, on: boolean) {
-  if (on) delete variant.options.math;
-  else variant.options.math = false;
+/** One of `SWITCHES`. */
+export type Switchable = (typeof SWITCHES)[number];
+
+/** Whether `option` is on for a variant: the default when the option is absent. */
+export const isOn = (options: api.VariantOptions, option: Switchable) => options[option] !== false;
+
+/** Turns `option` on or off for a variant; on removes the option, the default. */
+export function setOn(variant: api.Variant, option: Switchable, on: boolean) {
+  if (on) delete variant.options[option];
+  else variant.options[option] = false;
 }
 
 // Unsaved changes
@@ -358,7 +367,7 @@ export type Change =
   | { kind: "name" | "organization" | "kind" | "outputName" | "defaultLang" }
   | { kind: "field"; name: string; lang: string | null; parts: FieldPart[] }
   | { kind: "fieldAdded" | "fieldRemoved"; name: string; lang: string | null }
-  | { kind: "typography" | "math"; lang: string };
+  | { kind: "typography" | Switchable; lang: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
@@ -411,7 +420,9 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
       if (!(key in after.fields)) out.push({ kind: "fieldRemoved", name: name(key, field), lang: variant });
     }
     if (!same(before.typography ?? {}, after.typography ?? {})) out.push({ kind: "typography", lang });
-    if (writesMath(before.options) !== writesMath(after.options)) out.push({ kind: "math", lang });
+    for (const option of SWITCHES) {
+      if (isOn(before.options, option) !== isOn(after.options, option)) out.push({ kind: option, lang });
+    }
   }
   return out;
 }

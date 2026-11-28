@@ -72,6 +72,11 @@ jobs:
           apt-get install -y -q ./target/package/formwork_${version}_amd64.deb
           formwork --version
           test -x /usr/bin/formwork-app
+          # The app runs the CLI beside it to draw diagrams: its helper answers this version.
+          header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" \
+            | /usr/bin/formwork render-diagrams | head -n 1)
+          echo "diagram helper: $header"
+          test "$header" = "{\"protocol\":1,\"version\":\"$version\"}"
           ls /usr/share/applications/*.desktop
           home=$(mktemp -d -t formwork-XXXX)
           cp tests/fixtures/hdg/HDG-04-manual-numbers/input.md "$home/in.md"

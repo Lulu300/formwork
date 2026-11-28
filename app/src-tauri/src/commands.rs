@@ -134,6 +134,12 @@ impl UiLanguage {
     }
 }
 
+/// The `formwork` CLI that draws the Mermaid diagrams of the app's conversions (V4-D9): the
+/// one installed with the app ([`formwork_ops::diagram::installed_cli`]), never one found
+/// on `PATH`. `None` leaves each diagram as code, with a warning (MER-02).
+#[derive(Debug, Clone, Default)]
+pub struct DiagramCli(pub Option<PathBuf>);
+
 /// The files the window may open or reveal, so a compromised webview cannot launch
 /// arbitrary files: those of the last conversion, the newest template copied or inspected,
 /// the files of the conversions in the history, and the files listed in pinned folders.
@@ -522,15 +528,17 @@ pub fn remove_all_profiles(
 
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
 /// that failed after the document was written comes back in `pdf_error`, its message in
-/// the UI language (D18).
+/// the UI language (D18). The app's CLI draws the Mermaid diagrams of a Markdown input.
 #[tauri::command(async)]
 pub fn convert(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     openable: State<'_, OpenablePaths>,
     file: State<'_, SettingsFile>,
-    request: ConvertRequest,
+    cli: State<'_, DiagramCli>,
+    mut request: ConvertRequest,
 ) -> Result<Output<Converted>, CommandError> {
+    request.diagram_cli = cli.0.clone();
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
     // The history is a convenience of the home page: the files are written either way.
     let _ = history::record(file.home(), &request.input, &converted.value);
