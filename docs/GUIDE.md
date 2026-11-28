@@ -84,6 +84,7 @@ Options go under `formwork:` in the front matter. They override the options of t
 | `pdf_engine` | `auto` (default), `word`, `libreoffice` | The PDF engine, when `--pdf-engine` does not name one. | `pdf_engine: libreoffice` |
 | `clean_file_names` | `true` (default), `false` | `false` keeps spaces and accents in a name built from the profile's `output_name` (see [Output names](#convert)). | `clean_file_names: false` |
 | `math` | `true` (default), `false` | `false` keeps `$` as text, as in Formwork 3.0: no formulas (see [Formulas](#formulas)). | `math: false` |
+| `mermaid` | `true` (default), `false` | `false` keeps ```` ```mermaid ```` blocks as code, as in Formwork 3.0 (see [Mermaid diagrams](#mermaid-diagrams)). | `mermaid: false` |
 
 ## Markdown features
 
@@ -176,6 +177,31 @@ $$
 - LibreOffice draws the equations with its own fonts instead of Cambria Math, puts the limits of an integral above and below it, and spaces them more loosely: readable, not identical.
 - In a PDF made by Word, the text of a formula cannot be searched or copied as written.
 
+## Mermaid diagrams
+
+A code block tagged `mermaid` becomes a picture of the diagram in Word. Every Mermaid diagram type works: flowcharts, sequence, class, state and entity-relationship diagrams, Gantt charts, pie charts, mind maps and the others of Mermaid 12.3. No network is used.
+
+````markdown
+```mermaid
+flowchart LR
+  accTitle: Order flow
+  A[Order] --> B{Paid?}
+  B -->|yes| C[Ship]
+```
+````
+
+**Font.** The text of a diagram uses the body font of the template, when that font is installed on the computer that converts (on a Mac, the fonts that come with Word count). The text then stays text in Word. When the font is missing, or its licence forbids embedding, the text is drawn as outlines of Liberation Sans, which look like Arial but cannot be searched, with an MER-03 warning.
+
+**Size.** A diagram has its natural size, made smaller to fit the width of the text and the height of the page. When that makes its text smaller than about 7 pt, an MER-02 warning says so: split the diagram, or draw it top to bottom (`flowchart TD`) instead of left to right.
+
+**Alt text.** The picture's alt text is the diagram's `accDescr`, else its `accTitle`, else "Mermaid diagram (flowchart)" (in French for a French variant). Add `accTitle` and `accDescr` lines for readers who use a screen reader.
+
+**What fails.** A diagram with a syntax error, of an unknown type, too large or too slow to draw stays a code block, with an MER-02 warning naming the diagram (its number and first line) and the reason. `formwork check` draws the diagrams and lists the same warnings before you convert. The desktop app does not draw diagrams yet: it keeps them as code blocks, with a warning.
+
+**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`; one converted to shapes is dropped, with an IMG-09 warning. A DOCX without Formwork's hidden data gives images.
+
+**Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0.
+
 ## Commands
 
 Every command takes `--json` to print `{"value": …, "warnings": […]}` (or `{"error": …}`) on stdout. Without it, warnings go to stderr as `ID: message`.
@@ -239,7 +265,7 @@ It reads the front matter of a Markdown file, the data Formwork stores in its DO
 
 ### check
 
-Lints a Markdown file against the known conversion traps. Nothing is written. It reads formulas as `convert` would: off when the front matter, or else the variant of the document's profile, sets `math: false`.
+Lints a Markdown file against the known conversion traps. Nothing is written. It reads formulas and draws Mermaid diagrams as `convert` would: off when the front matter, or else the variant of the document's profile, sets `math: false` or `mermaid: false`.
 
 ```sh
 formwork check report.md
