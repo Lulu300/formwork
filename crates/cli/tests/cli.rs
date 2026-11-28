@@ -238,10 +238,43 @@ fn convert_arguments_are_checked() {
         &["convert", "spec.md", "--to", "html"][..],
         &["convert", "spec.md", "--pdf-engine", "typst"],
         &["convert", "spec.md", "--to", "md"],
-        &["convert", "spec.md", "--to", "pdf,md"],
-        &["convert", "doc.docx", "--to", "docx,pdf"],
-        &["convert", "spec.md", "--to", "docx,pdf", "-o", "x.pdf"],
-        &["convert", "spec.md", "--to", "pdf", "-o", "x.docx"],
+        // The PDF refusals name LibreOffice: were one let through, it would not reach Word.
+        &[
+            "convert",
+            "spec.md",
+            "--to",
+            "pdf,md",
+            "--pdf-engine",
+            "libreoffice",
+        ],
+        &[
+            "convert",
+            "doc.docx",
+            "--to",
+            "docx,pdf",
+            "--pdf-engine",
+            "libreoffice",
+        ],
+        &[
+            "convert",
+            "spec.md",
+            "--to",
+            "docx,pdf",
+            "-o",
+            "x.pdf",
+            "--pdf-engine",
+            "libreoffice",
+        ],
+        &[
+            "convert",
+            "spec.md",
+            "--to",
+            "pdf",
+            "-o",
+            "x.docx",
+            "--pdf-engine",
+            "libreoffice",
+        ],
     ] {
         let run = formwork(&home, args);
         assert_eq!(run.code, 1, "{args:?}: {}", run.stderr);

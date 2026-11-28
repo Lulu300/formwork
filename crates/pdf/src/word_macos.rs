@@ -103,7 +103,8 @@ function cleanUp() {{
     let ok = true;
     try {{
         if (!word.running()) return ok;
-        for (const doc of docs()) {{
+        // Last first: Word may name documents by their place, which a close shifts.
+        for (const doc of docs().reverse()) {{
             try {{
                 if (doc.posixFullName().startsWith(folder + "/")) doc.close({{ saving: "no" }});
             }} catch (e) {{
