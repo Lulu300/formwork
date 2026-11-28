@@ -41,6 +41,11 @@ jobs:
     runs-on: windows
     # Cold builds of the engine and the Tauri app, no cache between runs: about 20 min.
     timeout-minutes: 60
+    # Without debug info, the debug builds stay well within the VM's free disk: with it,
+    # the app's library archive filled the disk (run 594).
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     defaults:
       run:
         # pwsh, not bash: Git for Windows' bash is not on PATH, and the bash.exe in
