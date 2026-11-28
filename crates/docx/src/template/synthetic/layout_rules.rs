@@ -9,6 +9,7 @@ use formwork_core::{Profile, ProfilePackage};
 use super::{build, document, part, profile, style_xml, styles};
 use crate::package::Package;
 use crate::{docx_to_markdown, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 const MARKDOWN: &str =
     "# Introduction\n\nText.\n\n## Scope\n\nMore text.\n\n### Details\n\nLast.\n";
@@ -59,7 +60,16 @@ fn package(edit: impl Fn(String) -> String, layout: serde_json::Value) -> Profil
 
 /// The output of `package` for `markdown`.
 fn convert(package: &ProfilePackage, markdown: &str) -> Package {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoRenderer,
+    )
+    .unwrap();
     Package::open(&output.value).unwrap()
 }
 
@@ -70,9 +80,17 @@ fn output_styles(package: &ProfilePackage) -> String {
 
 /// The Markdown read back from the output, with and without its metadata.
 fn read_back(package: &ProfilePackage) -> [String; 2] {
-    let output = markdown_to_docx(MARKDOWN, Path::new("."), package, &[], true, None)
-        .unwrap()
-        .value;
+    let output = markdown_to_docx(
+        MARKDOWN,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoRenderer,
+    )
+    .unwrap()
+    .value;
     let plain = strip_metadata(&output);
     [output, plain].map(|bytes| {
         docx_to_markdown(&bytes, &package.profile, Path::new("back.md"))
@@ -286,7 +304,15 @@ fn lay_toc_levels_change_the_template_toc_depth() {
     let entry = &document[document[..details].rfind("<w:p>").unwrap()..details];
     assert!(entry.contains(r#"<w:pStyle w:val="TOC3"/>"#), "{entry}");
     let added = |package: &ProfilePackage| {
-        let output = markdown_to_docx(MARKDOWN, Path::new("."), package, &[], true, None);
+        let output = markdown_to_docx(
+            MARKDOWN,
+            Path::new("."),
+            package,
+            &[],
+            true,
+            None,
+            &NoRenderer,
+        );
         let warnings = output.unwrap().warnings;
         warnings.iter().filter(|w| w.id == "TPL-15").count()
     };

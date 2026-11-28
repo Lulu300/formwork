@@ -13,6 +13,7 @@ use super::{part, profile, template};
 use crate::markdown_to_docx;
 use crate::package::Package;
 use crate::write::slug::Slugger;
+use formwork_core::diagram::NoRenderer;
 
 /// What a conversion gives: the main document, the footnotes, the metadata and the
 /// warnings.
@@ -64,7 +65,16 @@ fn convert_with(profile: Profile, markdown: &str) -> Converted {
 }
 
 fn convert_package(package: &ProfilePackage, markdown: &str) -> Converted {
-    let output = markdown_to_docx(markdown, Path::new("."), package, &[], true, None).unwrap();
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        package,
+        &[],
+        true,
+        None,
+        &NoRenderer,
+    )
+    .unwrap();
     let docx = Package::open(&output.value).unwrap();
     Converted {
         document: part(&docx, "word/document.xml"),

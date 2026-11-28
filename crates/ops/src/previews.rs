@@ -66,7 +66,16 @@ pub fn render_preview(
     let markdown = sample_markdown(&variant.profile, &key, &today)?;
 
     let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
-    let docx = formwork_docx::markdown_to_docx(&markdown, work.path(), &variant, &[], true, None)?;
+    // The sample has no diagram to draw.
+    let docx = formwork_docx::markdown_to_docx(
+        &markdown,
+        work.path(),
+        &variant,
+        &[],
+        true,
+        None,
+        &crate::diagram::NoRenderer,
+    )?;
     // Previews of the package that cannot be read go at the save: say so (PRF-05).
     let mut warnings = [package.warnings.clone(), docx.warnings].concat();
     let source = work.path().join("sample.docx");

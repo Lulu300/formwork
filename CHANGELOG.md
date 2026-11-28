@@ -17,6 +17,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: a "Formulas" switch per language in the profile editor's Typography tab turns formulas off (`math: false`), and `formwork check` and MCP `check_markdown` follow that switch of the document's profile.
 - Word equations read back as LaTeX math: unchanged ones as written, ones edited or made in Word converted and checked, with a warning when the check fails; only equations that cannot be converted stay text.
 - `formwork-mermaid` draws Mermaid diagrams (all 37 families of Mermaid 12.3.0, with merman 0.11.0) as safe SVG that Word and LibreOffice draw the same way: real text in the template's font when its file allows embedding, else outlines of the bundled Liberation Sans; the app reaches it through a hidden CLI helper. Building from source now needs Rust 1.95.
+- Conversion draws ```` ```mermaid ```` blocks as pictures in the template's font (CLI and MCP; the app keeps them as code with a warning for now); an unchanged picture gives its block back as written, a changed one an image, a diagram that cannot be drawn stays code with a warning, `formwork check` reports those, and `mermaid: false` keeps the 3.x code blocks.
 
 ### Fixed
 

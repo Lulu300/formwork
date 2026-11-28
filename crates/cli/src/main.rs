@@ -434,7 +434,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             summary_text,
         ),
         Command::Check { file } => {
-            let warnings = formwork_ops::check_file(&store, &file)?;
+            let warnings = formwork_ops::check_file(&store, &file, diagrams::helper().as_deref())?;
             report(
                 json,
                 Output {
@@ -787,6 +787,7 @@ impl ConvertArgs {
             write_back: self.write_back,
             skip_typography: self.typography == Switch::Off,
             skip_layout: self.layout == Switch::Off,
+            diagram_cli: diagrams::helper(),
         }
     }
 }

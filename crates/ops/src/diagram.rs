@@ -10,13 +10,15 @@
 //! received and refuses only the rest.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult};
+pub use formwork_core::diagram::{
+    DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer,
+};
 use serde::{Deserialize, Serialize};
 
 /// The hidden CLI subcommand that draws diagrams for another process.
@@ -157,6 +159,15 @@ fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()>
     serde_json::to_writer(&mut *output, value)?;
     output.write_all(b"\n")?;
     output.flush()
+}
+
+/// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a
+/// renderer that refuses every diagram, which then stays code with a warning (MER-02).
+pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
+    match cli {
+        Some(cli) => Box::new(CliRenderer::new(cli)),
+        None => Box::new(NoRenderer),
+    }
 }
 
 /// Draws diagrams by running a `formwork` CLI with [`HELPER_COMMAND`]. When the helper

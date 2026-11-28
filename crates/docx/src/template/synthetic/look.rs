@@ -10,6 +10,7 @@ use formwork_core::{Profile, ProfilePackage};
 use super::{NAMESPACES, build, cell, p, part, style_xml, table};
 use crate::package::Package;
 use crate::{inspect, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 /// A row of exact height, or of automatic height without `height`.
 fn row(height: Option<u32>, cells: &[&str]) -> String {
@@ -160,7 +161,16 @@ fn profile_package(template: Vec<u8>) -> ProfilePackage {
 /// The output of [`MARKDOWN`] with `options` as front matter options, and its warnings.
 fn convert(package: &ProfilePackage, options: &str) -> Package {
     let markdown = MARKDOWN.replacen("---\n\n", &format!("{options}---\n\n"), 1);
-    let output = markdown_to_docx(&markdown, Path::new("."), package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        package,
+        &[],
+        false,
+        None,
+        &NoRenderer,
+    )
+    .unwrap();
     assert_eq!(output.warnings, []);
     Package::open(&output.value).unwrap()
 }
@@ -302,6 +312,15 @@ fn front_matter_options_reach_the_writer() {
         "formwork:\n  code_theme: No Such Theme\n---\n\n```rust\nfn main() {}\n```\n\n",
         1,
     );
-    let output = markdown_to_docx(&markdown, Path::new("."), &package, &[], false, None).unwrap();
+    let output = markdown_to_docx(
+        &markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &NoRenderer,
+    )
+    .unwrap();
     assert!(output.warnings.iter().any(|w| w.id == "COD-11"));
 }

@@ -36,7 +36,7 @@ pub(crate) use inline::{canonical as canonical_inlines, on_off};
 pub use review::Review;
 pub(crate) use review::read as read_review;
 use styles::Numbering;
-pub(crate) use styles::{PropertySource, Role, Styles};
+pub(crate) use styles::{PropertySource, Role, Styles, body_font_family};
 use xml::Node;
 
 const REL_FOOTNOTES: &str =
@@ -68,6 +68,7 @@ pub fn read_body(
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, Scope::Body);
     reader.settle_equations(&mut blocks);
+    reader.warn_unmatched_diagrams();
     debug_assert!(
         !math::holds_placeholder(&mut blocks),
         "an equation placeholder is left in the body"
@@ -235,6 +236,8 @@ struct Reader<'a> {
     /// The code marks of refused formulas open at this point of a paragraph: bookmark id,
     /// bookmark name, where their atoms start, and in which list (MTH-02).
     math_marks: Vec<(String, String, usize, usize)>,
+    /// Which diagrams of the metadata a picture has matched so far (MER-01).
+    diagrams_matched: Vec<bool>,
 }
 
 impl<'a> Reader<'a> {
@@ -302,6 +305,7 @@ impl<'a> Reader<'a> {
             found: Vec::new(),
             html_tables: Vec::new(),
             math_marks: Vec::new(),
+            diagrams_matched: vec![false; metadata.map_or(0, |m| m.mermaid.len())],
         })
     }
 
@@ -314,6 +318,20 @@ impl<'a> Reader<'a> {
             warning = warning.at(location.clone());
         }
         self.warnings.push(warning);
+    }
+
+    /// One warning per diagram of the metadata that no picture matched: its picture was
+    /// changed (it reads as an image) or removed in Word, and its source is lost (MER-01).
+    fn warn_unmatched_diagrams(&mut self) {
+        let Some(metadata) = self.metadata else {
+            return;
+        };
+        for (entry, matched) in metadata.mermaid.iter().zip(&self.diagrams_matched) {
+            if !matched {
+                let text = crate::diagram::changed(&entry.source);
+                self.warnings.push(Warning::new(text));
+            }
+        }
     }
 
     /// Warns once per document for this message, not once per occurrence.

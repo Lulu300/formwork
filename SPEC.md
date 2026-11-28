@@ -76,12 +76,13 @@ CI builds and checks each installer on its OS: the Mac, Linux and Windows Forgej
 | YAML | A YAML 1.2 parser (e.g. `saphyr`) | Avoid YAML 1.1 coercions; `serde_yaml` is unmaintained |
 | Syntax highlighting | `syntect` | Bundled grammars, emits colors per token |
 | LaTeX ⇄ OMML (V4) | `formwork-math`, vendored from `easydoc-math` 0.1.2 (Apache-2.0) and fixed | Word equations from Markdown math; refuses what it cannot convert without loss |
+| Mermaid → SVG (V4) | `formwork-mermaid`, on `merman` 0.11.0 (pinned) | All Mermaid 12.3.0 families offline, with no browser; safe SVG that Word and LibreOffice draw alike |
 | SVG → PNG | `resvg` | Fallback images for SVG |
 | MCP | `rmcp` (official Rust SDK), stdio transport | |
 | Desktop app | Tauri 2 + Svelte | Small install, low RAM, modern UI |
 | PDF fallback (V4) | Typst | Embeddable, offline, fast |
 
-**Layering.** `core` knows no output format. `docx` depends on `core`, and on `math` through one module, `crates/docx/src/math.rs`, so that the converter can be replaced behind it. `ops` depends on both and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
+**Layering.** `core` knows no output format. `docx` depends on `core`, and on `math` through one module, `crates/docx/src/math.rs`, so that the converter can be replaced behind it. Diagrams reach `docx` through the `DiagramRenderer` trait of `core` (`crates/docx/src/diagram.rs` is the seam); only the CLI links `formwork-mermaid` (V4-D9). `ops` depends on `core` and `docx` and is the only API the CLI, the MCP server and the app call. The workspace uses one date crate, `chrono`, which reads the local date reliably on macOS, Linux and Windows.
 
 Pandoc is used only in tests, as a reference. It is not shipped.
 
@@ -91,6 +92,7 @@ Pandoc is used only in tests, as a reference. It is not shipped.
 crates/core/         format-neutral: profiles, metadata, front matter, images, slugs
 crates/docx/         Markdown ⇄ DOCX; public API: the functions of `lib.rs` and `model`
 crates/math/         LaTeX ⇄ OMML; vendored, Apache-2.0, changes in its CHANGES.md
+crates/mermaid/      Mermaid → safe SVG, on merman; linked by the CLI only
 crates/ops/          file operations shared by the CLI, the MCP server and the app
 crates/pdf/          PDF engines
 crates/cli/          `formwork` binary (CLI + `mcp` subcommand); calls `ops` only
@@ -300,7 +302,8 @@ Each generated DOCX carries a hidden custom XML part (namespace `urn:formwork:v1
 | Source Markdown + per-block hash | Source reuse, change detection |
 | Field record (V2): key, target, text written, format, and the template text around each `text:` placeholder | Read back field values edited in Word (§8), without the template |
 | Image manifest (hash → original path, alt) | Restore image files (§9) |
-| Code block languages, Mermaid sources | Restore what Word cannot show |
+| Code block languages | Restore what Word cannot show |
+| Mermaid diagrams (V4): each diagram drawn as a picture, in document order, with its source and the SHA-256 of its SVG part. Files from 3.x have none | Give back the fence of a picture left unchanged in Word (MER-01) |
 | Equations (V4): each formula of the body in document order, refused ones included, with its LaTeX, the fingerprint of its Word equation and whether it was refused. Files from 3.x have none | Give back the LaTeX of an equation left unchanged in Word (MTH-02) |
 
 If the part is missing (plain Word file, or a file saved by LibreOffice or Google Docs), DOCX → MD runs in **plain mode**: default profile mapping, images to `<name>_assets/`, no source reuse. When the profile's body start (marker, TOC) cannot be found, the whole body is read, with a warning (WRD-09).
@@ -358,7 +361,7 @@ Please add the SLA figures here.
 | Other HTML comment | Hidden text, restored on return | — |
 | `<u>` `<sub>` `<sup>` `<br>` | Underline, subscript, superscript, line break | — |
 | Math `$…$`, `$$…$$`, ```` ```math ```` (V4) | Native Word equation: inline, or in a paragraph of its own for display math | body style |
-| Mermaid block (V3) | Image | — |
+| ```` ```mermaid ```` (V4) | Picture of the diagram (SVG with a PNG fallback) in a paragraph of its own | body style |
 
 Styles missing from the template are added from Formwork defaults. Callout styles are paragraph styles, so a template can restyle them like any other.
 
@@ -377,7 +380,11 @@ Styles missing from the template are added from Formwork defaults. Callout style
 
 **Default code look.** `Code Char` is monospace in a muted color, without shading. `Code Block` lines form one shaded box, padded, with space around it.
 
-**Mermaid rendering (V3):** mermaid.js runs in the OS web view (WKWebView, WebView2, WebKitGTK). CLI and MCP open it as a hidden window. Without a display (headless Linux server), the code block is kept + warning.
+**Mermaid diagrams (V4).** A ```` ```mermaid ```` fence becomes a picture of its diagram (MER-01); `mermaid: false` (variant option or `formwork:`) keeps it a code block, as in 3.x.
+- *Rendering.* `formwork-mermaid` draws the diagrams with merman 0.11.0, which follows Mermaid 12.3.0: every family, Mermaid's `default` theme (a `%%{init}%%` may pick another), strict security, SVG text labels, a 2 s deadline and merman's size budgets per diagram, no network. It always runs in a helper process: the CLI and the MCP server run their own executable with the hidden `render-diagrams` command, so that a renderer crash, which aborts a release build, never takes the conversion with it. All the diagrams of a document go to the helper in one request; identical sources are drawn once. The app keeps the fences as code, with a warning, until it calls its CLI.
+- *Text.* The diagrams use the template's body font (MER-03): the body style's font along `basedOn`, then the document defaults, then the theme minor font. When its regular file is among the system fonts (on macOS also Word's own) and its licence allows embedding, the SVG holds real text in that family, so it can be searched and the readers' Word draws it with their copy of the font; the bold file is used for bold labels. Otherwise the text is drawn as outlines of the bundled Liberation Sans (Arial's metrics, OFL), with a warning that says whether the template names no font, the font is not installed, or it has no usable regular face. Either way the SVG has no CSS, no filter and no external reference: Word ignores CSS and drops filtered groups (WP-50).
+- *Picture.* The SVG goes in through the image path (§9, IMG-04), with a PNG fallback drawn from it at ×2, at its native size at 96 DPI, capped to the text width (IMG-02) and to the text height of the page; text that falls below about 7 pt gets a warning (MER-02). Alt text: `accDescr`, else `accTitle`, else "Mermaid diagram (<type>)" in the variant's language; `accTitle` is also the picture title. Typography never touches a diagram (TYP-01).
+- *Failures.* A syntax error, an unknown type, a size over budget, the deadline, a missing helper or one of another version keeps the fence as a code block with one warning naming the diagram and the reason (MER-02); `formwork check` and MCP `check_markdown` draw the diagrams too, with outlined text, and report the same refusals at the line of each fence. Each drawn diagram is recorded in the metadata (§6.3).
 
 ### 7.1 Typography (V3)
 
@@ -441,6 +448,7 @@ Rules:
 - Word equations read as LaTeX math (V4): `$…$` inline, `$$…$$` for a display equation, inline in a heading or a table cell. The equations are aligned with the formulas stored in the metadata by a common subsequence of their fingerprints, weighted by equal letter styles, with relative position breaking ties; an aligned equation is unchanged and gives back its stored formula, so its block's source is reused byte for byte, also after a copy and paste or a swap in Word. A formula refused at MD → DOCX was kept as code inside a marking bookmark: that code reads back as the formula while it is unchanged, and other code with the same text stays code (MTH-02). An equation edited or made in Word, or read from a file without stored formulas, is converted, and its LaTeX converted back to check it: a different equation gives a warning naming it (MTH-05). An equation with tracked changes counts as edited and reads as accepted, a structure Word marks deleted left out whole. One that cannot be converted, or that sits in a code line, keeps its plain text, in a code span or a `math` code block, with one warning per document (MTH-03). Word's TOC copies of heading equations are skipped.
 - Unchanged blocks reuse their original Markdown source (V2). Changed or new blocks use the canonical style below. A block that differs from its source only by the typography of §7.1 is unchanged (V3); an edited block comes back with the characters Word holds, typography included.
 - A Word table with merged cells becomes an HTML `<table>` with `rowspan` / `colspan` (V2).
+- Mermaid pictures (V4): a picture whose SVG part has the hash of a diagram in the metadata, each entry taken once and in order, reads as that diagram's fence where a block fits; source reuse then gives its text back byte for byte. A resized picture keeps its bytes, so it is unchanged (IMG-02); a cropped one too, with a warning that the crop is lost. A changed picture or an edited SVG has a new hash and is an image in `<name>_assets/`; so is a picture beside text in its paragraph, in a heading or a table cell, and any diagram in plain mode. "Convert to Shape" leaves no picture (IMG-09). A diagram of the metadata that no picture matched gets a warning naming it by its first line: its source is dropped (MER-01).
 
 **Source reuse (V2).** With embedded metadata, each block read from Word is compared with the source blocks, aligned in order, so inserted, deleted and moved blocks do not shift the others. A block whose document model equals that of a source block is written as its original Markdown text, byte for byte. Equality is on the model, so a change of Markdown style alone (`*` → `-`) never counts as an edit. Plain mode has no source and gives canonical Markdown.
 

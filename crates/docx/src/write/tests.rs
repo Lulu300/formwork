@@ -12,6 +12,7 @@ use quick_xml::name::ResolveResult;
 
 use super::*;
 use crate::model::{Alignment, ListItem, ListKind, Table};
+use formwork_core::diagram::NoRenderer;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -96,7 +97,7 @@ fn write_into(
     profile: &Profile,
     base: &Path,
 ) -> Output<WrittenBody> {
-    let out = write_body(blocks, package, profile, base, None).unwrap();
+    let out = write_body(blocks, package, profile, base, None, &NoRenderer, "en").unwrap();
     well_formed(&format!(
         r#"<w:body xmlns:w="{W}" xmlns:w14="{W14}" xmlns:m="{M}">{}</w:body>"#,
         out.value.xml

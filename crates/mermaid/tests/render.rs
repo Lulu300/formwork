@@ -604,3 +604,30 @@ Buyer -> Cup"#,
   Orbis-->Acme: Done"#,
     ),
 ];
+
+/// Sources over merman's budgets are refused with merman's own reasons, which
+/// `formwork_docx` sorts into MER-02 kinds: the tests there quote these reasons.
+#[test]
+fn over_budget_sources_are_refused_with_merman_reasons() {
+    let edges: String = (0..1500)
+        .map(|i| format!("  N{i} --> N{}\n", i + 1))
+        .collect();
+    assert_eq!(
+        refusal(&format!("flowchart TD\n{edges}")),
+        "Diagram parse error (flowchart-v2): Flowchart edge limit exceeded: this edge group would create 1 edges, but only 0 of the maxEdges budget remain"
+    );
+    let long_label = format!("flowchart TD\n  A[{}] --> B", "Acme ".repeat(40_000));
+    assert_eq!(
+        refusal(&long_label),
+        "resource limit `native_font_label_bytes` exceeded during native-font-measurement: actual=200014 maximum=65536 cause=ceiling"
+    );
+    let big = format!(
+        "flowchart TD\n{}",
+        "%% Globex padding line\n".repeat(100_000)
+    );
+    assert!(
+        refusal(&big).starts_with("resource limit `max_source_bytes` exceeded during source:"),
+        "{}",
+        refusal(&big)
+    );
+}

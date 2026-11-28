@@ -16,16 +16,17 @@ pub(crate) mod xml;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use formwork_core::diagram::{DiagramRenderer, DiagramResult};
 use formwork_core::layout::{LayoutRules, TableWidth, Toggle};
-use formwork_core::message::{self, Text};
-use formwork_core::metadata::{Bookmark, Equation, ImageEntry};
+use formwork_core::message::{self, Language, Text};
+use formwork_core::metadata::{Bookmark, Equation, ImageEntry, MermaidEntry};
 use formwork_core::profile::{StyleRole, ThematicBreak};
 use formwork_core::{Error, Output, Profile, Warning};
 use percent_encoding::percent_decode_str;
 use quick_xml::escape::unescape;
 use syntect::highlighting::Theme;
 
-use self::image::{Drawing, EMU_PER_TWIP};
+use self::image::{Drawing, EMU_PER_TWIP, Picture};
 pub(crate) use self::numbering::MAX_LEVEL;
 use self::numbering::Numbering;
 use self::slug::{Slugger, bookmark_name};
@@ -34,6 +35,7 @@ use self::xml::{
     HANGING, HIDDEN_MARK, Indent, ParaProps, RunProps, checkbox, declare_math, declare_w14, esc,
     first_attr, run, text_run,
 };
+use crate::diagram;
 use crate::html_table::{self, HtmlTable, alignment_name};
 use crate::markdown::is_relative_md_link;
 use crate::math::{self, Display};
@@ -77,6 +79,10 @@ const TOC_DEPTH: u8 = 3;
 const KEEP_TOGETHER_LINES: usize = 10;
 /// Text width in twips when the document has no section properties: A4, 2.5 cm margins.
 const DEFAULT_TEXT_WIDTH: u32 = 9071;
+/// Text height in twips when the document has no section properties: A4, 2.5 cm margins.
+const DEFAULT_TEXT_HEIGHT: u32 = 14004;
+/// Room left under a diagram as tall as the text, for the spacing of its paragraph: 1 cm.
+const DIAGRAM_SPACING: u32 = 567;
 /// Heading roles by level.
 pub(crate) const HEADINGS: [StyleRole; 6] = [
     StyleRole::Heading1,
@@ -102,6 +108,8 @@ pub struct WrittenBody {
     pub bookmarks: Vec<Bookmark>,
     /// Each formula written, in document order, refused ones included (MTH-02).
     pub equations: Vec<Equation>,
+    /// Each Mermaid diagram drawn as a picture, in document order (MER-01).
+    pub mermaid: Vec<MermaidEntry>,
 }
 
 /// One heading listed in a table of contents.
@@ -130,16 +138,21 @@ pub enum TocPiece {
 /// hyperlink relationships, images and footnotes. `base_dir` resolves relative
 /// image paths (SPEC §9). `typography` applies to the text written; heading slugs
 /// still come from the Markdown text, so `#slug` links keep their target (TYP-01).
+/// `diagrams` draws the Mermaid diagrams, all in one call, and `lang`, the variant's
+/// language, says their default alt text (MER-01).
 pub fn write_body(
     blocks: &[Block],
     package: &mut Package,
     profile: &Profile,
     base_dir: &Path,
     typography: Option<&Typographer>,
+    diagrams: &dyn DiagramRenderer,
+    lang: &str,
 ) -> Result<Output<WrittenBody>, Error> {
     let typed = typography.map(|typographer| typographer.blocks(blocks));
     let written = typed.as_deref().unwrap_or(blocks);
-    let mut writer = Writer::new(package, profile, base_dir, written, blocks)?;
+    let mut writer = Writer::new(package, profile, base_dir, lang, written, blocks)?;
+    writer.draw_diagrams(written, diagrams)?;
     let mut xml = String::new();
     writer.blocks(&mut xml, written, Ctx::BODY)?;
     writer.declare_namespaces();
@@ -333,20 +346,35 @@ fn max_in_parts(package: &Package, attr_prefix: &str) -> u32 {
 
 /// Text width in twips, from the last section properties of the main document (IMG-02).
 fn text_width(package: &Package) -> Result<u32, Error> {
+    Ok(text_extent(package, ("w", "left", "right"))?.unwrap_or(DEFAULT_TEXT_WIDTH))
+}
+
+/// Text height in twips, from the last section properties of the main document (MER-01).
+fn text_height(package: &Package) -> Result<u32, Error> {
+    Ok(text_extent(package, ("h", "top", "bottom"))?.unwrap_or(DEFAULT_TEXT_HEIGHT))
+}
+
+/// The page size attribute of `side` less its two margins, from the last section
+/// properties of the main document; `None` without them. A negative top or bottom margin
+/// (text that may not push it) counts by its size.
+fn text_extent(package: &Package, side: (&str, &str, &str)) -> Result<Option<u32>, Error> {
     let main = package.main_document()?;
     let document = package.part_str(&main).unwrap_or_default();
     let Some(start) = document.rfind("<w:sectPr") else {
-        return Ok(DEFAULT_TEXT_WIDTH);
+        return Ok(None);
     };
     let section = &document[start..];
-    let number =
-        |name: &str, attr: &str| -> Option<u32> { first_attr(section, name, attr)?.parse().ok() };
-    let width = (|| {
-        let page = number("pgSz", "w")?;
-        let margins = number("pgMar", "left")? + number("pgMar", "right")?;
-        page.checked_sub(margins).filter(|w| *w > 0)
-    })();
-    Ok(width.unwrap_or(DEFAULT_TEXT_WIDTH))
+    let number = |name: &str, attr: &str| -> Option<u32> {
+        let value: i64 = first_attr(section, name, attr)?.parse().ok()?;
+        u32::try_from(value.unsigned_abs()).ok()
+    };
+    let (size, first, second) = side;
+    let page = number("pgSz", size);
+    let margins = number("pgMar", first).zip(number("pgMar", second));
+    Ok(page
+        .zip(margins)
+        .and_then(|(page, (a, b))| page.checked_sub(a + b))
+        .filter(|extent| *extent > 0))
 }
 
 /// The part a piece of content goes to; relationships are per part.
@@ -399,6 +427,16 @@ impl Ctx {
     }
 }
 
+/// A picture placed in the document.
+struct Placed {
+    /// Its `w:drawing` element.
+    xml: String,
+    /// The hash of its part: the SVG when it has one (IMG-04).
+    hash: String,
+    /// The scale its native size was drawn at, 1 or less.
+    scale: f64,
+}
+
 /// The footnotes part and the next free footnote id.
 struct Footnotes {
     part: String,
@@ -412,6 +450,7 @@ struct Writer<'a> {
     base_dir: &'a Path,
     main: String,
     text_width: u32,
+    text_height: u32,
     /// The layout rules of the conversion, for the tables and the TOC it writes.
     layout: LayoutRules,
     /// In a table cell being written, the width in twips of its widest picture, so that
@@ -444,6 +483,14 @@ struct Writer<'a> {
     math_parts: HashSet<Part>,
     /// Each formula written so far, in document order (MTH-02).
     equations: Vec<Equation>,
+    /// The variant's language, for the default alt text of diagrams (MER-01).
+    lang: &'a str,
+    /// The result of each Mermaid source, drawn up front (MER-01).
+    diagrams: HashMap<String, DiagramResult>,
+    /// Mermaid fences written so far, to number them in warnings (MER-02).
+    diagrams_seen: usize,
+    /// Each diagram drawn as a picture so far, in document order (MER-01).
+    mermaid: Vec<MermaidEntry>,
 }
 
 impl<'a> Writer<'a> {
@@ -451,6 +498,7 @@ impl<'a> Writer<'a> {
         package: &'a mut Package,
         profile: &'a Profile,
         base_dir: &'a Path,
+        lang: &'a str,
         blocks: &[Block],
         source: &[Block],
     ) -> Result<Self, Error> {
@@ -459,6 +507,7 @@ impl<'a> Writer<'a> {
         let next_drawing_id = max_in_parts(package, r#" id=""#) + 1;
         let mut writer = Self {
             text_width: text_width(package)?,
+            text_height: text_height(package)?,
             layout: profile.layout.rules(),
             cell_picture: None,
             package,
@@ -485,6 +534,10 @@ impl<'a> Writer<'a> {
             w14_parts: HashSet::new(),
             math_parts: HashSet::new(),
             equations: Vec::new(),
+            lang,
+            diagrams: HashMap::new(),
+            diagrams_seen: 0,
+            mermaid: Vec::new(),
         };
         writer.collect_headings(blocks, source);
         Ok(writer)
@@ -528,9 +581,30 @@ impl<'a> Writer<'a> {
                 code_languages: self.code_languages,
                 bookmarks: self.bookmarks,
                 equations: self.equations,
+                mermaid: self.mermaid,
             },
             warnings: self.warnings,
         }
+    }
+
+    /// Draws the Mermaid diagrams of `blocks` with one call to `renderer`, their text in
+    /// the template's body font, unless `mermaid: false` (MER-01, MER-03).
+    fn draw_diagrams(
+        &mut self,
+        blocks: &[Block],
+        renderer: &dyn DiagramRenderer,
+    ) -> Result<(), Error> {
+        if !diagram::enabled(&self.profile.options) {
+            return Ok(());
+        }
+        let sources = diagram::sources(blocks);
+        if sources.is_empty() {
+            return Ok(());
+        }
+        let font = diagram::font(self.package, self.profile)?;
+        self.warnings.extend(font.warnings);
+        self.diagrams = diagram::draw(&sources, renderer, &font.value);
+        Ok(())
     }
 
     fn style(&mut self, key: StyleKey) -> Result<String, Error> {
@@ -610,7 +684,11 @@ impl<'a> Writer<'a> {
                 self.styled_paragraph(out, ctx.role, ctx, &runs)
             }
             Block::CodeBlock { language, code } => {
-                self.code_block(out, language.as_deref(), true, code, ctx)
+                // Diagrams are drawn up front, unless `mermaid: false` (MER-01).
+                match diagram::source(block).filter(|_| !self.diagrams.is_empty()) {
+                    Some(source) => self.diagram(out, source, ctx),
+                    None => self.code_block(out, language.as_deref(), true, code, ctx),
+                }
             }
             Block::List(list) => self.list(out, list, ctx),
             Block::Quote(content) => {
@@ -1260,15 +1338,67 @@ impl<'a> Writer<'a> {
         let Some(picture) = image::load(src, self.base_dir, &mut self.warnings) else {
             return Ok(text_run(props, alt));
         };
-        let embedded = picture.svg.as_deref().unwrap_or(&picture.raster);
-        let hash = sha256_hex(embedded);
-        if !self.image_entries.iter().any(|e| e.hash == hash) {
+        let placed = self.picture(&picture, alt, title, u64::MAX, ctx)?;
+        if !self.image_entries.iter().any(|e| e.hash == placed.hash) {
             self.image_entries.push(ImageEntry {
-                hash: hash.clone(),
+                hash: placed.hash,
                 path: src.to_owned(),
                 alt: alt.to_owned(),
             });
         }
+        Ok(run(props, &placed.xml))
+    }
+
+    /// A Mermaid fence: a picture of its diagram in its own paragraph, recorded for the way
+    /// back, or its code with a warning when the diagram was not drawn (MER-01, MER-02).
+    fn diagram(&mut self, out: &mut String, source: &str, ctx: Ctx) -> Result<(), Error> {
+        self.diagrams_seen += 1;
+        let number = self.diagrams_seen;
+        let drawn = match self.diagrams.get(source).cloned() {
+            Some(DiagramResult::Svg { svg, notes }) => {
+                for text in notes {
+                    self.warn(diagram::note(number, source, &text));
+                }
+                let label = format!("Mermaid diagram {number}");
+                image::render_svg(&label, svg)
+                    .map_err(|text| diagram::refusal(number, source, &text.render(Language::En)))
+            }
+            Some(DiagramResult::Refused(reason)) => Err(diagram::refusal(number, source, &reason)),
+            None => Err(diagram::refusal(number, source, "not drawn")),
+        };
+        let picture = match drawn {
+            Ok(picture) => picture,
+            Err(text) => {
+                self.warn(text);
+                return self.code_block(out, Some(diagram::LANGUAGE), true, source, ctx);
+            }
+        };
+        let (alt, title) = diagram::alt_and_title(source, self.lang);
+        let max_height = u64::from(self.text_height.saturating_sub(DIAGRAM_SPACING)) * EMU_PER_TWIP;
+        let placed = self.picture(&picture, &alt, title.as_deref(), max_height, ctx)?;
+        if let Some(text) = diagram::small_text(number, source, placed.scale) {
+            self.warn(text);
+        }
+        self.mermaid.push(MermaidEntry {
+            source: source.to_owned(),
+            hash: placed.hash,
+        });
+        let runs = run(&RunProps::default(), &placed.xml);
+        self.styled_paragraph(out, ctx.role, ctx, &runs)
+    }
+
+    /// Embeds `picture` once per part (IMG-07) and gives its drawing, at its native size
+    /// capped to the text width left in `ctx` and to `max_height` EMUs (IMG-02).
+    fn picture(
+        &mut self,
+        picture: &Picture,
+        alt: &str,
+        title: Option<&str>,
+        max_height: u64,
+        ctx: Ctx,
+    ) -> Result<Placed, Error> {
+        let embedded = picture.svg.as_deref().unwrap_or(&picture.raster);
+        let hash = sha256_hex(embedded);
         let key = (ctx.part, hash.clone());
         let (raster_rid, svg_rid) = match self.images.get(&key) {
             Some(rids) => rids.clone(),
@@ -1288,7 +1418,7 @@ impl<'a> Writer<'a> {
         let max_width = u64::from(self.text_width.saturating_sub(ctx.indent())) * EMU_PER_TWIP;
         let id = self.next_drawing_id;
         self.next_drawing_id += 1;
-        let extent = image::extent(&picture, max_width);
+        let (extent, scale) = image::extent(picture, max_width, max_height);
         if let Some(widest) = &mut self.cell_picture {
             let width = u32::try_from(extent.0 / EMU_PER_TWIP).unwrap_or(u32::MAX);
             *widest = (*widest).max(width);
@@ -1301,7 +1431,11 @@ impl<'a> Writer<'a> {
             alt,
             title,
         };
-        Ok(run(props, &drawing.xml()))
+        Ok(Placed {
+            xml: drawing.xml(),
+            hash,
+            scale,
+        })
     }
 
     /// Adds the media part `name`, or links to it when another part already

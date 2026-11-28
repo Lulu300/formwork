@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use formwork_core::diagram::DiagramRenderer;
 use formwork_core::layout::LayoutReport;
 use formwork_core::profile::Target;
 use formwork_core::typography::TypographyRules;
@@ -16,6 +17,7 @@ pub use crate::template::places::{Place, PlaceKind, PlacePart};
 // Public for the default profile generator test, which compares the generated styles.
 pub use crate::write::default_styles;
 
+pub(crate) mod diagram;
 pub(crate) mod emit;
 pub(crate) mod html_table;
 pub(crate) mod markdown;
@@ -54,7 +56,9 @@ pub struct ImageFile {
 /// `base_dir` resolves relative image paths (SPEC §9). `values` are explicit field
 /// values (`--set`, app form, MCP argument) that win over the front matter. `lang` is
 /// the language asked for the conversion (`--lang`, MCP `lang`), the proofing language
-/// when the front matter has no `lang` (TPL-14). Returns the DOCX bytes.
+/// when the front matter has no `lang` (TPL-14). `diagrams` draws the Mermaid diagrams,
+/// in one call for the whole document; a diagram it refuses stays a code block, with a
+/// warning (MER-01, MER-02). Returns the DOCX bytes.
 pub fn markdown_to_docx(
     markdown: &str,
     base_dir: &Path,
@@ -62,6 +66,7 @@ pub fn markdown_to_docx(
     values: &[(String, String)],
     allow_missing: bool,
     lang: Option<&str>,
+    diagrams: &dyn DiagramRenderer,
 ) -> Result<Output<Vec<u8>>, Error> {
     template::convert::markdown_to_docx(
         markdown,
@@ -70,6 +75,7 @@ pub fn markdown_to_docx(
         values,
         allow_missing,
         lang,
+        diagrams,
         std::time::SystemTime::now(),
     )
 }

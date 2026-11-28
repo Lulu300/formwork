@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use comrak::nodes::{AstNode, NodeValue, Sourcepos, TableAlignment};
 use comrak::{Arena, Options, parse_document};
+use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message::Text;
 use formwork_core::warning::Location;
 use formwork_core::{Error, Output, Warning, front_matter, message};
@@ -103,19 +104,66 @@ fn line_range(body: &str, line_starts: &[usize], position: Sourcepos) -> Range<u
 /// Lints Markdown, front matter included, against the pitfalls (`formwork check`).
 ///
 /// Reports the front matter warnings, the parse warnings and the lint warnings,
-/// with lines relative to the whole file. Math is read unless the front matter turns it
-/// off (MTH-01).
-pub fn check(markdown: &str) -> Result<Vec<Warning>, Error> {
+/// with lines relative to the whole file, then the diagrams `diagrams` refuses (MER-02).
+/// `options` are those of the profile variant the document converts with; the front
+/// matter's `formwork:` options win over them, as in a conversion. Math is read and
+/// diagrams are drawn unless they turn them off (MTH-01, MER-01).
+pub fn check(
+    markdown: &str,
+    options: &formwork_core::profile::Options,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Vec<Warning>, Error> {
     let Output {
         value: (front_matter, body),
         mut warnings,
     } = front_matter::parse(markdown)?;
-    let math = crate::math::enabled(&front_matter.formwork);
-    let mut body_warnings = parse_with_math(body, math).warnings;
+    let options = options.with_overrides(&front_matter.formwork);
+    let math = crate::math::enabled(&options);
+    let parsed = parse_with_math(body, math);
+    let mut body_warnings = parsed.warnings;
     body_warnings.extend(lint(body, math));
     to_file_lines(&mut body_warnings, markdown, body);
     warnings.extend(body_warnings);
+    if crate::diagram::enabled(&options) {
+        // Each refused diagram at the line of its fence, fences taken in order.
+        let mut fences = mermaid_fences(body, math);
+        let mut refused: Vec<Warning> = crate::diagram::check(&parsed.value, diagrams)
+            .into_iter()
+            .map(
+                |(source, warning)| match fences.iter().position(|(code, _)| code == source) {
+                    Some(at) => warning.at(fences.remove(at).1),
+                    None => warning,
+                },
+            )
+            .collect();
+        to_file_lines(&mut refused, markdown, body);
+        warnings.extend(refused);
+    }
     Ok(warnings)
+}
+
+/// The code of each ```` ```mermaid ```` fence of a body, as the model holds it, with its
+/// line, in source order.
+fn mermaid_fences(body: &str, math: bool) -> Vec<(String, Location)> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, body, &options(math));
+    root.descendants()
+        .filter_map(|node| match &node.data.borrow().value {
+            NodeValue::CodeBlock(code)
+                if code.info.split_whitespace().next() == Some(crate::diagram::LANGUAGE) =>
+            {
+                Some((code_text(&code.literal), line_of(node)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The code of a code block as the model holds it: CRLF lines as LF ones (ENC-02), without
+/// the last line end.
+fn code_text(literal: &str) -> String {
+    let literal = literal.replace("\r\n", "\n");
+    literal.strip_suffix('\n').unwrap_or(&literal).to_string()
 }
 
 /// Makes the lines of body warnings relative to the whole file, front matter included.
@@ -478,9 +526,7 @@ impl<'a> Converter<'a> {
                 content: self.inlines(node),
             }),
             NodeValue::CodeBlock(code) => {
-                // CRLF source lines give the same code as LF ones (ENC-02).
-                let literal = code.literal.replace("\r\n", "\n");
-                let text = literal.strip_suffix('\n').unwrap_or(&literal).to_string();
+                let text = code_text(&code.literal);
                 let language = code.info.split_whitespace().next().map(str::to_string);
                 // A `math` fence is display math (MTH-02).
                 if self.math && language.as_deref() == Some("math") {
@@ -915,6 +961,7 @@ fn strip_tags(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use formwork_core::diagram::NoRenderer;
 
     fn blocks(src: &str) -> Vec<Block> {
         parse(src).value
@@ -1278,7 +1325,12 @@ mod tests {
 
     #[test]
     fn check_reports_file_lines() {
-        let warnings = check("---\ntitle: T\n---\n| A |\n|---|\n| a | b |\n").expect("valid");
+        let warnings = check(
+            "---\ntitle: T\n---\n| A |\n|---|\n| a | b |\n",
+            &Default::default(),
+            &NoRenderer,
+        )
+        .expect("valid");
         assert_eq!(warnings[0].id, "TBL-08");
         assert_eq!(warnings[0].location, Some(Location::Line(6)));
     }
@@ -1672,11 +1724,18 @@ mod tests {
         assert!(refused[0].2.contains(r"`\foo{x}`"), "{}", refused[0].2);
         assert_eq!(refused[1].1, Some(Location::Line(5)));
         // `formwork check` reports them too, unless math is off.
-        assert_eq!(check("$\\foo$\n").unwrap()[0].id, "MTH-02");
+        assert_eq!(
+            check("$\\foo$\n", &Default::default(), &NoRenderer).unwrap()[0].id,
+            "MTH-02"
+        );
         assert!(
-            check("---\nformwork:\n  math: false\n---\n$\\foo$\n")
-                .unwrap()
-                .is_empty()
+            check(
+                "---\nformwork:\n  math: false\n---\n$\\foo$\n",
+                &Default::default(),
+                &NoRenderer
+            )
+            .unwrap()
+            .is_empty()
         );
     }
 
