@@ -2,40 +2,57 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [4.0.0] - unreleased
 
 ### Added
 
-- Profiles: an optional `layout:` record per variant (table width, rows split across pages, heading page breaks, keep with next, widow control, TOC depth), read, saved in part and counted in the profile hash. Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile.
-- Profiles: a layout report per variant (`template_layout` in `formwork-ops`) says what the template already does for each layout rule, which style or part sets it, and which paragraphs outside the body (a cover title, the TOC heading) a heading rule would reach.
-- Conversion applies the layout rules: tables fit their content by default (an estimated grid for LibreOffice), rows kept whole, heading page breaks, keep with next and widow control on the output's styles, and the TOC depth. This changes the tables of existing outputs; `layout: {enabled: false}` gives the 3.0 layout.
-- App: a "Layout" tab in the profile editor turns the layout rules of each language on or off and sets each one and the page break after the TOC, shows what the template already does for each one, marks a choice that changes nothing, and warns when a heading page break also reaches the cover.
-- App: preview pages made before a change in the profile (layout, typography, template…) say they are out of date and offer "Update the preview" in the editor and the preview window.
-- CLI and MCP: `convert --layout off` (MCP `layout: false`) skips the layout rules for one conversion; `inspect`, `profile show --layout-report` and MCP `get_profile` and `inspect_template` report what the template already does for each rule; `profile save` and MCP `save_profile` take a `layout` part.
-- `formwork-math`, a LaTeX ↔ Word equation converter vendored from easydoc-math 0.1.2 (Apache-2.0, notices in `THIRD_PARTY.md`) and fixed: it refuses what it cannot convert without loss and never crashes on deep, large or malformed input.
-- Conversion writes Markdown math (`$…$`, `$$…$$`, ```` ```math ````) as native Word equations, with prices left as text; a formula Word equations cannot hold stays code with a warning naming it, and a profile or document turns math off with `math: false`.
-- App: a "Formulas" switch per language in the profile editor's Typography tab turns formulas off (`math: false`), and `formwork check` and MCP `check_markdown` follow that switch of the document's profile.
-- Word equations read back as LaTeX math: unchanged ones as written, ones edited or made in Word converted and checked, with a warning when the check fails; only equations that cannot be converted stay text.
-- `formwork-mermaid` draws Mermaid diagrams (all 37 families of Mermaid 12.3.0, with merman 0.11.0) as safe SVG that Word and LibreOffice draw the same way: real text in the template's font when its file allows embedding, else outlines of the bundled Liberation Sans; the app reaches it through a hidden CLI helper. Building from source now needs Rust 1.95.
-- Profiles keep what a later Formwork adds (the theme part of 4.1): unknown family and variant keys and unknown package files survive load, edit, save, import, export and template replace; a format 3 profile is skipped in `profile list` and in a bundle import with a warning that it needs Formwork 4.1 (PRF-06).
-- Conversion draws ```` ```mermaid ```` blocks as pictures in the template's font, the same way in the CLI, the MCP server and the app; an unchanged picture gives its block back as written, a changed one an image, a diagram that cannot be drawn stays code with a warning, `formwork check` reports those, and `mermaid: false` keeps the 3.x code blocks.
-- App: Mermaid diagrams are drawn by the CLI installed with the app, never one on `PATH`, so they come out as in the CLI; a "Mermaid diagrams" switch per language in the profile editor's Typography tab turns them off (`mermaid: false`), and the MCP guide explains how to write them. The macOS package now puts the CLI inside the app, with `/usr/local/bin/formwork` a link to it.
-- Every installer ships `THIRD_PARTY_NOTICES.txt`, the licences of the code and fonts copied into Formwork and of every Rust crate and npm package inside its programs: in the macOS app's resources, the Windows install folder, `/usr/share/doc/formwork/` and the `.tar.gz`.
+- Installers with the 4.0.0 names: `Formwork-4.0.0-macos-universal.pkg`, `Formwork-4.0.0-windows-x64-setup.exe`, `formwork_4.0.0_amd64.deb` and `formwork-4.0.0-linux-x64.tar.gz`, each with a `.sha256` file.
+- Layout rules per language variant (`layout:` in `profile.yaml`): table width (`content` or `page`), table rows kept whole across pages, a page break before chosen heading levels, keep a heading with the next paragraph, widow and orphan control, and the depth of the table of contents. The template itself never changes. `layout: {enabled: false}` turns them off for a variant, and `formwork convert --layout off` (MCP `layout: false`) for one conversion.
+- What a template already does for each layout rule, and where it says so (a style, the document defaults, the TOC field): `formwork inspect`, `formwork profile show --layout-report`, MCP `get_profile` and `inspect_template` (`layout_report`). It also names the paragraphs outside the body, such as a cover title, that a heading rule reaches. `profile save` and MCP `save_profile` take a `layout` part.
+- App: a "Layout" tab in the profile editor ("Mise en page" in French) turns the rules of each language on or off, sets each one and the page break after the table of contents, shows what the template already does, marks a choice that changes nothing, and warns when a heading page break also reaches the cover.
+- App: preview pages made before a change in the profile (layout, typography, template…) say they are out of date and offer "Update the preview".
+- Formulas: LaTeX math (`$…$`, `$$…$$` and ```` ```math ```` blocks) becomes native Word equations, which you can edit in Word; prices such as `$5 and $10` stay text. A formula Word equations cannot hold stays code, with an MTH-02 warning that names it, and `formwork check` lists those before you convert. A formula in the title or a field stays LaTeX text (MTH-04).
+- Formulas on the way back: an equation left unchanged in Word gives back its LaTeX as written; one edited or made in Word is converted to LaTeX and checked, with an MTH-05 warning when the check fails; only an equation that cannot be converted stays text (MTH-03).
+- Mermaid diagrams: a ```` ```mermaid ```` block becomes a picture of the diagram, offline, for all 37 diagram types of Mermaid 12.3. Its text uses the template's body font when that font is installed and may be embedded, else outlines of the bundled Liberation Sans (MER-03). A diagram that cannot be drawn stays code with an MER-02 warning, and `formwork check` lists those. The CLI, the MCP server and the app draw them the same way: the app uses the CLI installed with it.
+- Mermaid on the way back: a picture left unchanged in Word, even resized, gives back its block as written; a changed picture comes back as an image, with an MER-01 warning.
+- `math: false` and `mermaid: false`, in a variant's options or under `formwork:` in the front matter, keep `$` as text and `mermaid` blocks as code, as in 3.x. In the app, they are the "Formulas" and "Mermaid diagrams" switches of the editor's Typography tab. `formwork check` and MCP `check_markdown` follow them.
+- Profiles keep what a later Formwork adds to them (the themes of 4.1): unknown keys and files survive load, edit, save, import, export and template replace. A profile that needs Formwork 4.1 is skipped by `profile list` and by a bundle import, with a PRF-06 warning, and importing it alone is an error that says so; an unknown file with an unsafe name or past 64 MB in all is left out, with a PRF-07 warning.
+- Every installer ships `THIRD_PARTY_NOTICES.txt`, the licences of the code and fonts inside Formwork: in the macOS app's resources, the Windows install folder, `/usr/share/doc/formwork/` and the `.tar.gz`.
 
 ### Changed
 
+- **Tables fit their content** in every profile, instead of spanning the page with equal columns: this changes the tables of existing outputs. `layout: {tables: {width: page}}` in a variant gives the 3.0 tables back, and `--layout off` does for one conversion.
+- Formulas and Mermaid diagrams are on by default: a document with `$x$` or a `mermaid` block gives an equation or a picture where 3.x wrote text or code.
+- macOS: the CLI now lives inside the app, at `/Applications/Formwork.app/Contents/MacOS/formwork`, and `/usr/local/bin/formwork` is a link to it, made by the installer.
+- The installers are larger, since the CLI draws the diagrams: the macOS package is about 52 MB (3.0.4: 33.5 MB), the `.deb` about 30 MB and the `.tar.gz` about 19 MB.
+- Building from source needs Rust 1.95 or later.
 - CI checks the dependencies' advisories and licences with `cargo deny`, checks that `THIRD_PARTY_NOTICES.txt` matches the dependencies, and runs the math corpus against the ECMA-376 schemas.
-
-### Security
-
-- quick-xml 0.42 ends a quadratic duplicate-attribute check that a crafted DOCX part could trigger (RUSTSEC-2026-0194), and the CLI now holds one copy of it; cookie, url and rmcp move to their fixed releases.
 
 ### Fixed
 
-- The body starts on a new page after the template TOC also when a continuous section break comes between them, which starts no page (TPL-18).
-- The built-in template has the `TOC 4` to `TOC 9` styles, so a TOC deeper than three levels no longer warns TPL-15.
-- "No PDF engine found" names the LibreOffice download page and the install command of the OS, in the CLI, the MCP server and the app's PDF settings; the Typst message no longer promises it for V3.
-- Word on macOS closes Formwork's copy of the document after a failed export even when another open document cannot be read, and no test drives Word unless `FORMWORK_TEST_WORD=1`.
+- The body starts on a new page after the template's table of contents also when a continuous section break comes between them, which starts no page (TPL-18).
+- The built-in template has the `TOC 4` to `TOC 9` styles, so a table of contents deeper than three levels no longer warns TPL-15.
+- "No PDF engine found" names the LibreOffice download page and the install command of your system, in the CLI, the MCP server and the app's PDF settings.
+- Word on macOS closes Formwork's copy of the document after a failed export, also when another open document cannot be read; no test drives Word unless `FORMWORK_TEST_WORD=1`.
+- Security: quick-xml 0.42 ends a quadratic duplicate-attribute check that a crafted DOCX could trigger (RUSTSEC-2026-0194); cookie, url and rmcp move to their fixed releases.
+
+### Upgrading from 3.0
+
+- Your profiles are kept and read as they are. The `layout:` part is optional; Formwork 3.0.x converts with such a profile without its layout rules, and drops them if it imports or saves it.
+- Tables now fit their content. To keep the 3.0 tables, set `layout: { tables: { width: page } }` in the variant, or convert once with `--layout off` (MCP `layout: false`).
+- Formulas and diagrams are on by default. `math: false` and `mermaid: false`, in the profile options or the document's `formwork:` block, keep the 3.0 output.
+- macOS: `/usr/local/bin/formwork` becomes a link to the CLI inside the app; the installer replaces the 3.0 file.
+- Building from source needs Rust 1.95 or later.
+- A 3.x Formwork cannot use the equation and diagram data of a DOCX made by 4.0: it opens such a file and reads it as before, without the round trip (3.0.4 gives equations back as text and diagrams as images).
+
+### Known limitations
+
+- The PDF through Word on Windows has not been verified yet. Use LibreOffice there.
+- The app has no updates yet: download each new version from the releases page.
+- None of the installers is signed: each system warns at the first opening.
+- When Word updates the table of contents, a formula in a heading becomes flat text there. LibreOffice draws equations with its own fonts and spacing.
+- Gantt charts draw their labels at about 6 pt on an A4 portrait page, with no warning.
+- A diagram picture changed in Word, or deleted, loses its Mermaid source (MER-01).
 
 ## [3.0.4] - 2026-11-27
 

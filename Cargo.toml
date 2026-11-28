@@ -5,7 +5,7 @@ members = ["crates/core", "crates/docx", "crates/math", "crates/mermaid", "crate
 default-members = ["crates/core", "crates/docx", "crates/math", "crates/mermaid", "crates/pdf", "crates/ops", "crates/cli"]
 
 [workspace.package]
-version = "3.0.4"
+version = "4.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
