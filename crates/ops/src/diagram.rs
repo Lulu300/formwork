@@ -399,20 +399,30 @@ mod tests {
         }
     }
 
+    /// Held by each test that runs a helper. On Linux, a script being written while
+    /// another thread starts a process can fail to run with "Text file busy".
+    static SPAWNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_missing_helper_refuses_every_diagram() {
+        let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
         let results = CliRenderer::new("/no/such/formwork").render(&requests());
         assert_refused_from(&results, 0, "cannot run the diagram helper");
     }
 
-    /// A stand-in for the CLI: a shell script running `body`.
+    /// The results of a stand-in for the CLI, a shell script running `body`, within
+    /// `per_diagram`.
     #[cfg(unix)]
-    fn fake_cli(folder: &std::path::Path, body: &str) -> PathBuf {
+    fn render_with(body: &str, per_diagram: Duration) -> Vec<DiagramResult> {
         use std::os::unix::fs::PermissionsExt;
-        let path = folder.join("formwork");
+        let _spawning = SPAWNING.lock().unwrap_or_else(|e| e.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("formwork");
         std::fs::write(&path, format!("#!/bin/sh\ncat > /dev/null\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        CliRenderer::new(path)
+            .with_time_limit(per_diagram)
+            .render(&requests())
     }
 
     /// The helper's lines for a header of `version` and one drawn diagram.
@@ -426,18 +436,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_helper_of_another_version_refuses_every_diagram() {
-        let folder = tempfile::tempdir().unwrap();
-        let cli = fake_cli(folder.path(), &header_and_one_result("0.0.1"));
-        let results = CliRenderer::new(cli).render(&requests());
+        let results = render_with(&header_and_one_result("0.0.1"), TIME_PER_DIAGRAM);
         assert_refused_from(&results, 0, "Formwork 0.0.1");
     }
 
     #[cfg(unix)]
     #[test]
     fn a_crashed_helper_refuses_the_diagrams_it_did_not_draw() {
-        let folder = tempfile::tempdir().unwrap();
         let body = format!("{}\nexit 3", header_and_one_result(VERSION));
-        let results = CliRenderer::new(fake_cli(folder.path(), &body)).render(&requests());
+        let results = render_with(&body, TIME_PER_DIAGRAM);
         assert!(matches!(results[0], DiagramResult::Svg { .. }));
         assert_refused_from(&results, 1, "stopped early");
     }
@@ -445,12 +452,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_slow_helper_keeps_the_diagrams_already_drawn() {
-        let folder = tempfile::tempdir().unwrap();
         let body = format!("{}\nexec sleep 30", header_and_one_result(VERSION));
         let started = Instant::now();
-        let results = CliRenderer::new(fake_cli(folder.path(), &body))
-            .with_time_limit(Duration::from_millis(100))
-            .render(&requests());
+        let results = render_with(&body, Duration::from_millis(100));
         assert!(matches!(results[0], DiagramResult::Svg { .. }));
         assert_refused_from(&results, 1, "took too long");
         assert!(started.elapsed() < Duration::from_secs(10));
