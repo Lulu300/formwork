@@ -1,11 +1,11 @@
 //! PDF export through the engine chain: Microsoft Word, then LibreOffice. Typst output
-//! comes later, with themes. Also draws the pages of a PDF as images, for profile previews. See SPEC.md §11 and
-//! the `PDF` pitfalls in docs/PITFALLS.md.
+//! comes later, with themes. Also draws the pages of a PDF as images, for profile previews.
+//! See SPEC.md §11 and the `PDF` pitfalls in docs/PITFALLS.md.
 
 use std::fmt;
 use std::path::Path;
 
-use formwork_core::message;
+use formwork_core::message::{self, Text};
 use formwork_core::profile::PdfEngine;
 use formwork_core::{Error, Output};
 
@@ -62,6 +62,12 @@ pub fn available() -> Vec<Engine> {
     engines
 }
 
+/// What to do when no engine is found (`pdf.no-engine`): install LibreOffice from its
+/// download page or with the install command of this OS.
+pub fn no_engine_help() -> Text {
+    message::pdf_no_engine(libreoffice::install_command())
+}
+
 /// The version of `engine` on this computer, e.g. `16.89`, where it can be read from its
 /// files without starting it: on macOS for both engines, and on Linux for the
 /// libreoffice.org packages. `None` otherwise.
@@ -102,7 +108,7 @@ fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
             return available
                 .first()
                 .copied()
-                .ok_or_else(|| Error::Pdf(message::pdf_no_engine(libreoffice::install_command())));
+                .ok_or_else(|| Error::Pdf(no_engine_help()));
         }
         PdfEngine::Typst => return Err(Error::Unsupported(message::unsupported_typst())),
         PdfEngine::Word => Engine::Word,

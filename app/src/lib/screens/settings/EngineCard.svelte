@@ -1,7 +1,8 @@
 <!-- Settings › Advanced › PDF engine: Automatic, Word or LibreOffice, each with the state
      found on this computer and its version. The engines are looked up when the section is
      first shown and again on "Redetect", which shows the time of the last look-up. With no
-     engine found, it says how to install LibreOffice, as the `pdf.no-engine` error does. -->
+     engine found, it shows the engines' install help (`pdf.no-engine`); a failed look-up
+     says so, without guessing. -->
 <script lang="ts">
   import { untrack } from "svelte";
 
@@ -16,7 +17,6 @@
   import Card from "$lib/ui/Card.svelte";
   import RadioRow from "./RadioRow.svelte";
   import { drawn, save } from "./save.svelte";
-  import { libreofficeInstallCommand } from "./sections";
 
   interface Props {
     /** The section is shown: the engines are looked up the first time. */
@@ -30,8 +30,9 @@
     { id: "libreoffice", hint: "settings.engineLibreOfficeHint" },
   ];
 
-  /** The engines found; `null` while looking. */
-  let found = $state<api.FoundEngine[] | null>(null);
+  /** The engines found; `null` while looking, `"failed"` when the look-up failed. */
+  let detected = $state<api.PdfEngines | "failed" | null>(null);
+  const found = $derived(detected === null || detected === "failed" ? null : detected.found);
   let checkedAt = $state<Date | null>(null);
 
   const settings = $derived(appSettings.settings);
@@ -47,12 +48,13 @@
   });
 
   async function detect() {
-    found = null;
-    found = await api.detectPdfEngines().catch(() => []);
+    detected = null;
+    detected = await api.detectPdfEngines().catch(() => "failed" as const);
     checkedAt = new Date();
   }
 
   function engineState(engine: api.PdfEngine): string {
+    if (detected === "failed") return t("settings.engineUnknown");
     if (found === null) return t("settings.engineLooking");
     const match = found.find((item) => item.engine === engine);
     if (!match) return t("settings.engineMissing");
@@ -63,20 +65,17 @@
 <Card title={t("settings.engineHeading")} note={t("settings.engineNote")}>
   {#snippet actions()}
     {#if time}<span class="checked">{t("settings.engineChecked", { time })}</span>{/if}
-    <Button size="small" disabled={found === null} onclick={detect}>
+    <Button size="small" disabled={detected === null} onclick={detect}>
       <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
         <path d="M11 6.5A4.5 4.5 0 1 1 9.7 3.3M11 1.8v2.6H8.4" />
       </svg>
       {t("settings.engineRedetect")}
     </Button>
   {/snippet}
-  {#if found?.length === 0}
-    <div class="none">
-      <Banner tone="warn">
-        {t("settings.engineNone")}
-        <code>{libreofficeInstallCommand(navigator.userAgent)}</code>
-      </Banner>
-    </div>
+  {#if detected === "failed"}
+    <div class="notice"><Banner>{t("settings.engineFailed")}</Banner></div>
+  {:else if detected?.install_help}
+    <div class="notice"><Banner tone="warn">{detected.install_help}</Banner></div>
   {/if}
   {#key drawn.revision}
     <div class="engines" role="radiogroup" aria-label={t("settings.engineHeading")}>
@@ -88,7 +87,7 @@
         hint={t("settings.engineHelp")}
       />
       {#each ENGINES as engine (engine.id)}
-        {@const present = found?.some((item) => item.engine === engine.id) ?? false}
+        {@const present = found?.some((item) => item.engine === engine.id) ?? detected === "failed"}
         <RadioRow
           name="pdf-engine"
           checked={settings.pdf_engine === engine.id}
@@ -119,15 +118,8 @@
     stroke-linejoin: round;
   }
 
-  .none {
+  .notice {
     margin-bottom: 10px;
-  }
-
-  code {
-    display: block;
-    margin-top: 6px;
-    font-family: var(--font-mono);
-    font-size: 12px;
     user-select: text;
     -webkit-user-select: text;
   }

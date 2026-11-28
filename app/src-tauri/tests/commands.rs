@@ -822,7 +822,10 @@ fn pdf_engines_are_detected_with_their_versions() {
         .into_iter()
         .map(|engine| json!({ "engine": engine.id(), "version": formwork_pdf::version(engine) }))
         .collect();
-    assert_eq!(found, json!(expected));
+    assert_eq!(found["found"], json!(expected));
+    // The install help comes only when no engine is found.
+    let help = &found["install_help"];
+    assert_eq!(help.is_null(), !expected.is_empty(), "{help}");
 }
 
 #[test]

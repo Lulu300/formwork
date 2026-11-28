@@ -361,17 +361,41 @@ pub struct FoundEngine {
     pub version: Option<String>,
 }
 
+/// The PDF engines found on this computer, and what to do when there is none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PdfEngines {
+    /// The engines found with their versions, in the order `auto` tries them.
+    pub found: Vec<FoundEngine>,
+    /// With no engine found, how to install LibreOffice (`pdf.no-engine`), in the UI
+    /// language.
+    pub install_help: Option<String>,
+}
+
+impl PdfEngines {
+    /// `found`, with the install help in `language` when it is empty.
+    fn new(found: Vec<FoundEngine>, language: Language) -> Self {
+        let install_help = found
+            .is_empty()
+            .then(|| formwork_pdf::no_engine_help().render(language));
+        Self {
+            found,
+            install_help,
+        }
+    }
+}
+
 /// The PDF engines found on this computer with their versions, in the order `auto` tries
-/// them. Looked up on each call, for "Redetect".
+/// them, and the install help when there is none. Looked up on each call, for "Redetect".
 #[tauri::command(async)]
-pub fn detect_pdf_engines() -> Vec<FoundEngine> {
-    formwork_pdf::available()
+pub fn detect_pdf_engines(ui: State<'_, UiLanguage>) -> PdfEngines {
+    let found = formwork_pdf::available()
         .into_iter()
         .map(|engine| FoundEngine {
             engine: engine.id(),
             version: formwork_pdf::version(engine),
         })
-        .collect()
+        .collect();
+    PdfEngines::new(found, ui.get())
 }
 
 /// The version of the app, e.g. `3.0.0`.
@@ -860,6 +884,22 @@ mod tests {
         openable.remember("/work/a.md".into(), &converted);
         assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());
         assert!(openable.check(Path::new("/work/a.docx")).is_ok());
+    }
+
+    #[test]
+    fn the_install_help_comes_only_without_any_engine() {
+        let none = PdfEngines::new(Vec::new(), Language::Fr);
+        let help = none.install_help.expect("help");
+        assert!(help.starts_with("Aucun moteur PDF trouvé"), "{help}");
+        assert!(
+            help.contains("https://www.libreoffice.org/download/"),
+            "{help}"
+        );
+        let word = FoundEngine {
+            engine: "word",
+            version: None,
+        };
+        assert_eq!(PdfEngines::new(vec![word], Language::En).install_help, None);
     }
 
     #[test]

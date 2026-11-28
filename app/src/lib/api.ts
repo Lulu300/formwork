@@ -420,6 +420,14 @@ export interface FoundEngine {
   version: string | null;
 }
 
+/** The PDF engines found on this computer (`commands::PdfEngines`). */
+export interface PdfEngines {
+  /** In the order `auto` tries them. */
+  found: FoundEngine[];
+  /** With no engine found, how to install LibreOffice, in the UI language. */
+  install_help: string | null;
+}
+
 /** The profile folder, as Settings shows it (`commands::ProfilesFolder`). */
 export interface ProfilesFolder {
   /** The folder in use, or the one `config.json` names when it cannot be reached. */
@@ -630,7 +638,7 @@ export const settings = () => invoke<LoadedSettings>("settings");
 export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
 
 /** The PDF engines found on this computer with their versions, looked up again on each call. */
-export const detectPdfEngines = () => invoke<FoundEngine[]>("detect_pdf_engines");
+export const detectPdfEngines = () => invoke<PdfEngines>("detect_pdf_engines");
 
 /** The version of the app, e.g. `3.0.0`. */
 export const appVersion = () => invoke<string>("app_version");

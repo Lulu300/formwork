@@ -1,6 +1,6 @@
 // The pure rules of the Settings screen: its sections and the keys that move between
-// them, the default profile row, the default formats, the typed confirmation, the backup
-// file name and the command that installs LibreOffice.
+// them, the default profile row, the default formats, the typed confirmation and the
+// backup file name.
 
 import type * as api from "$lib/api";
 import type { Format } from "$lib/convert";
@@ -100,14 +100,4 @@ export function bundleName(base: string, date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   return `${base}-${day}.formwork-profiles`;
-}
-
-/**
- * The command that installs LibreOffice on the OS of `userAgent`, the webview's user agent,
- * as the `pdf.no-engine` message of the engines gives it.
- */
-export function libreofficeInstallCommand(userAgent: string): string {
-  if (/Macintosh|Mac OS X/.test(userAgent)) return "brew install --cask libreoffice";
-  if (/Windows/.test(userAgent)) return "winget install TheDocumentFoundation.LibreOffice";
-  return "sudo apt install libreoffice-writer";
 }
