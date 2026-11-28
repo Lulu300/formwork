@@ -6,7 +6,6 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Added
 
-- Installers with the 4.0.0 names: `Formwork-4.0.0-macos-universal.pkg`, `Formwork-4.0.0-windows-x64-setup.exe`, `formwork_4.0.0_amd64.deb` and `formwork-4.0.0-linux-x64.tar.gz`, each with a `.sha256` file.
 - Layout rules per language variant (`layout:` in `profile.yaml`): table width (`content` or `page`), table rows kept whole across pages, a page break before chosen heading levels, keep a heading with the next paragraph, widow and orphan control, and the depth of the table of contents. The template itself never changes. `layout: {enabled: false}` turns them off for a variant, and `formwork convert --layout off` (MCP `layout: false`) for one conversion.
 - What a template already does for each layout rule, and where it says so (a style, the document defaults, the TOC field): `formwork inspect`, `formwork profile show --layout-report`, MCP `get_profile` and `inspect_template` (`layout_report`). It also names the paragraphs outside the body, such as a cover title, that a heading rule reaches. `profile save` and MCP `save_profile` take a `layout` part.
 - App: a "Layout" tab in the profile editor ("Mise en page" in French) turns the rules of each language on or off, sets each one and the page break after the table of contents, shows what the template already does, marks a choice that changes nothing, and warns when a heading page break also reaches the cover.
@@ -26,14 +25,13 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - macOS: the CLI now lives inside the app, at `/Applications/Formwork.app/Contents/MacOS/formwork`, and `/usr/local/bin/formwork` is a link to it, made by the installer.
 - The installers are larger, since the CLI draws the diagrams: the macOS package is about 52 MB (3.0.4: 33.5 MB), the `.deb` about 30 MB and the `.tar.gz` about 19 MB.
 - Building from source needs Rust 1.95 or later.
-- CI checks the dependencies' advisories and licences with `cargo deny`, checks that `THIRD_PARTY_NOTICES.txt` matches the dependencies, and runs the math corpus against the ECMA-376 schemas.
 
 ### Fixed
 
 - The body starts on a new page after the template's table of contents also when a continuous section break comes between them, which starts no page (TPL-18).
 - The built-in template has the `TOC 4` to `TOC 9` styles, so a table of contents deeper than three levels no longer warns TPL-15.
 - "No PDF engine found" names the LibreOffice download page and the install command of your system, in the CLI, the MCP server and the app's PDF settings.
-- Word on macOS closes Formwork's copy of the document after a failed export, also when another open document cannot be read; no test drives Word unless `FORMWORK_TEST_WORD=1`.
+- Word on macOS closes Formwork's copy of the document after a failed export, also when another open document cannot be read.
 - Security: quick-xml 0.42 ends a quadratic duplicate-attribute check that a crafted DOCX could trigger (RUSTSEC-2026-0194); cookie, url and rmcp move to their fixed releases.
 
 ### Upgrading from 3.0

@@ -454,7 +454,7 @@ The profiles, as cards with their cover, grouped by organization or by kind, wit
 - **General**: name, organization and kind (suggested from the values in use), the output file name pattern with a live example, and the languages, each with its template: add a language (a copy of the one shown), replace its template (the app shows the fields found, lost and new before it applies), make it the default, or remove it.
 - **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the allowed values of check boxes. Suggested fields, found in the template but not used, can be added in one click.
 - **Typography**: the rules of the language shown, each at its language default until you change it, with a sample sentence as the conversion writes it, and the "Formulas" and "Mermaid diagrams" switches (`math: false`, `mermaid: false` when off).
-- **Layout** ("Mise en page" in French; "Pages" in the rail of a narrow window): "Apply these rules", then one row per [layout](#layout) rule of the language shown, including the page break after the table of contents. Each row says what the template already does, marks a choice that changes nothing ("no effect"), and warns when a heading page break also reaches a paragraph outside the body, such as the cover title.
+- **Layout** ("Mise en page" in French; in the rail of a narrow window, "Layout" in English and "Pages" in French): "Apply these rules", then one row per [layout](#layout) rule of the language shown, including the page break after the table of contents. Each row says what the template already does, marks a choice that changes nothing ("no effect"), and warns when a heading page break also reaches a paragraph outside the body, such as the cover title.
 
 Name, organization, kind, output names, fields, typography and layout are a draft until you click Save; leaving with changes lists them and asks. Adding or removing a language and replacing a template change the installed profile at once, and the editor says so. Previews are made in the background, through the PDF engine of the Settings, when a profile is created or imported without images, a language is added or a template replaced; a failed preview keeps the template and offers Retry. A preview made before a later change of the profile (layout, typography, template) says it is out of date and offers "Update the preview".
 
@@ -552,7 +552,7 @@ A 2.0 profile is read as it is: a profile with one variant, in the language of i
 
 ### Profiles made with Formwork 3.0, or with a later Formwork
 
-A 3.0 profile is read as it is: it has no `layout:` part, so only the default table width (`content`) changes its output. Formwork 3.0.x reads a 4.0 profile and converts without its layout rules, but drops them when it imports or saves the profile.
+A 3.0 profile is read as it is: it has no `layout:` part, so it converts as before, except that tables now fit their content and that formulas and Mermaid diagrams are drawn (see [Upgrading from 3.0](../README.md#upgrading-from-30)). Formwork 3.0.x reads a 4.0 profile and converts without its layout rules, but drops them when it imports or saves the profile.
 
 A profile may also hold what a later Formwork adds, such as the themes of 4.1: keys and package files Formwork 4.0 does not know are kept through every edit, save, export, import and template replace. A profile in format 3, which only Formwork 4.1 reads, is skipped by `profile list` and by a bundle import with a PRF-06 warning; importing it alone is an error. An unknown package file with an unsafe name, or past 64 MB in all, is left out with a PRF-07 warning.
 
@@ -803,9 +803,9 @@ The warnings of the 4.0 features:
 | MTH-03 | DOCX → Markdown: a Word equation that cannot be read as LaTeX without loss stays text, in a code span or a `math` block. |
 | MTH-04 | A formula in a front matter value, or in a leading `# Title` that becomes the title, stays LaTeX text: a field cannot hold an equation. |
 | MTH-05 | DOCX → Markdown: the LaTeX read from an equation edited or made in Word does not give the same equation again, so it may have lost something; it is kept, and the warning shows both. |
-| MER-01 | DOCX → Markdown: a diagram picture was cropped, changed, deleted, set beside text or converted to shapes in Word; its Mermaid source is not given back. |
-| MER-02 | A diagram stays code (syntax error, unknown type, too large or too slow, no diagram helper), or is shrunk until its text is under about 7 pt. |
-| MER-03 | A diagram's text is drawn as outlines of Liberation Sans: the template's body font is not named, not installed, has no usable regular face, or forbids embedding. |
+| MER-01 | DOCX → Markdown: a diagram picture was cropped in Word (its whole source comes back, the crop is lost), or changed, deleted, set beside text or converted to shapes (its Mermaid source is not given back). |
+| MER-02 | A diagram stays code (syntax error, unknown type, too large or too slow, no diagram helper, a helper from another Formwork version, or another drawing error), or is shrunk until its text is under about 7 pt. |
+| MER-03 | A diagram's text is drawn as outlines of Liberation Sans: the template's body font is not named, not installed, has no usable regular face, or forbids embedding. A note per diagram also says when something was not drawn as asked, such as a bold font file left out. |
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
 
