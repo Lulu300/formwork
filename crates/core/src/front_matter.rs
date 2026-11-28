@@ -494,7 +494,7 @@ fn history(value: Value, warnings: &mut Vec<Warning>) -> Result<Vec<HistoryEntry
 }
 
 /// The keys of [`Options`], used to report unknown keys under `formwork:`.
-const OPTION_KEYS: [&str; 11] = [
+const OPTION_KEYS: [&str; 12] = [
     "first_h1",
     "strip_heading_numbers",
     "date_format",
@@ -506,6 +506,7 @@ const OPTION_KEYS: [&str; 11] = [
     "page_break_after_toc",
     "clean_file_names",
     "math",
+    "mermaid",
 ];
 
 /// Reads `formwork:` by writing it back as YAML for the typed [`Options`].
@@ -1591,6 +1592,7 @@ mod tests {
             page_break_after_toc: Some(true),
             clean_file_names: Some(false),
             math: Some(false),
+            mermaid: Some(false),
         };
         let yaml = serde_saphyr::to_string(&every_option).unwrap();
         let Some(Value::Map(entries)) = read_document(&yaml).unwrap() else {

@@ -366,6 +366,10 @@ pub struct Options {
     /// `true` when unset. Off, `$` is text, as in 3.0 (MTH-01).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub math: Option<bool>,
+    /// Draw ```` ```mermaid ```` fences as pictures of their diagrams; `true` when unset.
+    /// Off, they stay code blocks, as in 3.x (MER-01).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mermaid: Option<bool>,
 }
 
 /// Handling of a leading `# Heading`, with or without a front matter title (HDG-05).
@@ -525,6 +529,7 @@ impl Options {
             page_break_after_toc: overrides.page_break_after_toc.or(self.page_break_after_toc),
             clean_file_names: overrides.clean_file_names.or(self.clean_file_names),
             math: overrides.math.or(self.math),
+            mermaid: overrides.mermaid.or(self.mermaid),
         }
     }
 }

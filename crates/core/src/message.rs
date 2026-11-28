@@ -577,6 +577,54 @@ catalog! {
         en: "Word equation `{equation}` was read as `{latex}`, which gives a different equation: check the formula",
         fr: "L’équation Word `{equation}` a été lue `{latex}`, qui donne une autre équation : vérifiez la formule",
     }
+    mer_01_alt(kind) "MER-01.alt" {
+        en: "Mermaid diagram ({kind})",
+        fr: "Diagramme Mermaid ({kind})",
+    }
+    mer_01_cropped(number, diagram) "MER-01.cropped" {
+        en: "Mermaid diagram {number} (`{diagram}`) was cropped in Word: the crop is lost, its whole source comes back",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) a été rogné dans Word : le rognage est perdu, toute sa source revient",
+    }
+    mer_02_syntax(number, diagram, detail) "MER-02.syntax" {
+        en: "Mermaid diagram {number} (`{diagram}`) has a syntax error and is kept as code: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) a une erreur de syntaxe et est gardé en code : {detail}",
+    }
+    mer_02_unknown_type(number, diagram, detail) "MER-02.unknown-type" {
+        en: "Mermaid diagram {number} (`{diagram}`) has no known diagram type and is kept as code: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) n’a pas de type de diagramme connu et est gardé en code : {detail}",
+    }
+    mer_02_budget(number, diagram, detail) "MER-02.budget" {
+        en: "Mermaid diagram {number} (`{diagram}`) is too large to draw and is kept as code: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) est trop grand pour être dessiné et est gardé en code : {detail}",
+    }
+    mer_02_deadline(number, diagram, detail) "MER-02.deadline" {
+        en: "Mermaid diagram {number} (`{diagram}`) took too long to draw and is kept as code: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) a pris trop de temps à dessiner et est gardé en code : {detail}",
+    }
+    mer_02_helper(number, diagram, detail) "MER-02.helper" {
+        en: "Mermaid diagram {number} (`{diagram}`) is kept as code, as the diagram helper of Formwork could not run: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) est gardé en code, car l’outil de dessin des diagrammes de Formwork n’a pas pu s’exécuter : {detail}",
+    }
+    mer_02_version(number, diagram, detail) "MER-02.version" {
+        en: "Mermaid diagram {number} (`{diagram}`) is kept as code, as the diagram helper is another version of Formwork: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) est gardé en code, car l’outil de dessin des diagrammes est une autre version de Formwork : {detail}",
+    }
+    mer_02_other(number, diagram, detail) "MER-02.other" {
+        en: "Mermaid diagram {number} (`{diagram}`) cannot be drawn and is kept as code: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) ne peut pas être dessiné et est gardé en code : {detail}",
+    }
+    mer_02_small_text(number, diagram, size) "MER-02.small-text" {
+        en: "Mermaid diagram {number} (`{diagram}`) is scaled down to fit the page: its text is about {size} pt",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) est réduit pour tenir dans la page : son texte fait environ {size} pt",
+    }
+    mer_03_font_not_found(family) "MER-03.font-not-found" {
+        en: "The template font {family} is not installed: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
+        fr: "La police {family} du modèle n’est pas installée : le texte des diagrammes Mermaid est dessiné en contours de Liberation Sans",
+    }
+    mer_03_note(number, diagram, detail) "MER-03.note" {
+        en: "Mermaid diagram {number} (`{diagram}`) is not drawn as asked: {detail}",
+        fr: "Le diagramme Mermaid {number} (`{diagram}`) n’est pas dessiné comme demandé : {detail}",
+    }
     prf_01_misnamed(path, id, file) "PRF-01.misnamed" {
         en: "skipped profile file {path}: its id is {id}, so the file must be named {file}",
         fr: "Fichier de profil {path} ignoré : son identifiant est {id}, le fichier doit donc s’appeler {file}",

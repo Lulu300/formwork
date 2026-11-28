@@ -441,6 +441,51 @@ fn english_texts_are_unchanged() {
             mth_04_title("E = mc^2"),
             "The title taken from the first heading shows the formula `E = mc^2` as LaTeX text: a field cannot hold a Word equation",
         ),
+        (mer_01_alt("flowchart"), "Mermaid diagram (flowchart)"),
+        (
+            mer_01_cropped(2, "flowchart LR"),
+            "Mermaid diagram 2 (`flowchart LR`) was cropped in Word: the crop is lost, its whole source comes back",
+        ),
+        (
+            mer_02_syntax(1, "flowchart TD", "parse error"),
+            "Mermaid diagram 1 (`flowchart TD`) has a syntax error and is kept as code: parse error",
+        ),
+        (
+            mer_02_unknown_type(1, "notadiagram", "no type"),
+            "Mermaid diagram 1 (`notadiagram`) has no known diagram type and is kept as code: no type",
+        ),
+        (
+            mer_02_budget(1, "flowchart TD", "maxEdges"),
+            "Mermaid diagram 1 (`flowchart TD`) is too large to draw and is kept as code: maxEdges",
+        ),
+        (
+            mer_02_deadline(1, "flowchart TD", "deadline_exceeded"),
+            "Mermaid diagram 1 (`flowchart TD`) took too long to draw and is kept as code: deadline_exceeded",
+        ),
+        (
+            mer_02_helper(1, "pie", "not found"),
+            "Mermaid diagram 1 (`pie`) is kept as code, as the diagram helper of Formwork could not run: not found",
+        ),
+        (
+            mer_02_version(1, "pie", "Formwork 0.1"),
+            "Mermaid diagram 1 (`pie`) is kept as code, as the diagram helper is another version of Formwork: Formwork 0.1",
+        ),
+        (
+            mer_02_other(1, "pie", "crashed"),
+            "Mermaid diagram 1 (`pie`) cannot be drawn and is kept as code: crashed",
+        ),
+        (
+            mer_02_small_text(3, "flowchart LR", 5),
+            "Mermaid diagram 3 (`flowchart LR`) is scaled down to fit the page: its text is about 5 pt",
+        ),
+        (
+            mer_03_font_not_found("Acme Sans"),
+            "The template font Acme Sans is not installed: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
+        ),
+        (
+            mer_03_note(1, "pie", "text outlined"),
+            "Mermaid diagram 1 (`pie`) is not drawn as asked: text outlined",
+        ),
         (
             prf_01_misnamed(
                 "/p/copy.formwork-profile",
