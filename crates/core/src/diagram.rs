@@ -20,17 +20,27 @@ pub struct DiagramRequest {
 pub struct DiagramFont {
     /// The font family name, as the document's readers have it installed.
     pub family: String,
-    /// The font file of that family, when the caller found one. Without it, or when the
-    /// font's licence forbids embedding, the renderer draws the text as outlines with its
-    /// own font.
+    /// The regular font file of that family, when the caller found one. Without a usable
+    /// one (a readable regular file whose licence allows embedding), the renderer draws
+    /// the text as outlines with its own font.
     pub file: Option<PathBuf>,
+    /// The bold font file of that family, for bold labels. Without a usable one, bold
+    /// labels use the regular face: no bold is synthesized, so that the text drawn is the
+    /// text measured.
+    pub bold_file: Option<PathBuf>,
 }
 
 /// What became of one [`DiagramRequest`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiagramResult {
     /// A self-contained SVG, safe to embed: no scripts, no CSS, no external references.
-    Svg(Vec<u8>),
+    Svg {
+        /// The SVG bytes.
+        svg: Vec<u8>,
+        /// What did not come out as asked, each with its reason, for a warning: text
+        /// outlined although a font file was given, or a bold file left out.
+        notes: Vec<String>,
+    },
     /// The diagram could not be drawn, with a short English reason.
     Refused(String),
 }

@@ -4,6 +4,7 @@
 //! See SPEC.md §6 and §10.
 
 pub mod diagram;
+pub mod edit;
 pub mod error;
 pub mod family;
 pub mod front_matter;

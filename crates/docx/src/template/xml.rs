@@ -24,8 +24,7 @@ pub(crate) struct Element {
     pub children: Vec<Element>,
 }
 
-/// One edit: replace the bytes of the range with the text.
-pub(crate) type Edit = (Range<usize>, String);
+pub(crate) use formwork_core::edit::{Edit, splice};
 
 /// New text for a byte range of a [`Paragraph::text`].
 pub(crate) type Replacement = (Range<usize>, String);
@@ -164,20 +163,6 @@ impl Element {
             .map(|e| e.text(xml))
             .collect()
     }
-}
-
-/// Applies non-overlapping edits to `xml`.
-pub(crate) fn splice(xml: &str, mut edits: Vec<Edit>) -> String {
-    edits.sort_by_key(|(range, _)| range.start);
-    let mut out = String::with_capacity(xml.len());
-    let mut at = 0;
-    for (range, text) in edits {
-        out.push_str(&xml[at..range.start]);
-        out.push_str(&text);
-        at = range.end;
-    }
-    out.push_str(&xml[at..]);
-    out
 }
 
 /// Text with runs of whitespace collapsed to one space, trimmed.
