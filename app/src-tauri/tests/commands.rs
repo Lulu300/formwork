@@ -5,6 +5,7 @@
 mod common;
 
 use std::fs;
+use std::path::PathBuf;
 
 use common::{
     CORP, Home, default_profile, docx_of, installed, libreoffice_available, pixel_png, plain_docx,
@@ -35,12 +36,20 @@ struct TestApp {
 }
 
 impl TestApp {
+    /// The app without a CLI: its diagrams stay code (MER-02).
     fn new() -> Self {
+        Self::with_cli(|_| None)
+    }
+
+    /// The app whose diagrams the CLI `cli` draws, given the temporary home.
+    fn with_cli(cli: impl FnOnce(&Home) -> Option<PathBuf>) -> Self {
         let home = Home::new();
+        let cli = cli(&home);
         let app = mock_builder()
             .manage(ProfileStore::in_home(home.root()))
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
+            .manage(formwork_app_lib::DiagramCli(cli))
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
             .manage(formwork_app_lib::FormworkHome(home.root().to_path_buf()))
             .invoke_handler(formwork_app_lib::handler())
@@ -241,6 +250,89 @@ fn warnings_and_errors_come_in_the_ui_language_with_their_id() {
         notes.display()
     );
     assert_eq!(error["message"], expected);
+}
+
+const DIAGRAM: &str = "# Flow\n\n```mermaid\nflowchart LR\n  Acme --> Orbis\n```\n";
+
+/// A stand-in for the app's CLI: a script that answers the diagram helper's request with a
+/// header of `version` and one drawn diagram.
+#[cfg(unix)]
+fn fake_cli(home: &Home, version: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let svg = r#"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\" viewBox=\"0 0 120 60\"><rect width=\"120\" height=\"60\"/></svg>"#;
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\necho '{{\"protocol\":1,\"version\":\"{version}\"}}'\necho '{{\"svg\":{{\"svg\":\"{svg}\"}}}}'\n"
+    );
+    let path = home.root().join("formwork");
+    fs::write(&path, script).expect("fake CLI");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+    path
+}
+
+/// The names of the parts of the DOCX at `path`.
+fn part_names(path: &Value) -> Vec<String> {
+    let file = fs::File::open(path.as_str().expect("path")).expect("DOCX");
+    let zip = zip::ZipArchive::new(file).expect("zip");
+    zip.file_names()
+        .map(|name| name.expect("part name").into_owned())
+        .collect()
+}
+
+/// The MER-02 warning of a conversion.
+fn diagram_warning(converted: &Value) -> &Value {
+    let warnings = converted["warnings"].as_array().expect("warnings");
+    let found = warnings.iter().find(|w| w["id"] == "MER-02");
+    found.unwrap_or_else(|| panic!("no MER-02 in {warnings:?}"))
+}
+
+#[cfg(unix)]
+#[test]
+fn the_app_cli_draws_the_diagrams_of_a_conversion() {
+    let app = TestApp::with_cli(|home| Some(fake_cli(home, env!("CARGO_PKG_VERSION"))));
+    let input = app.home.write("flow.md", DIAGRAM);
+    let converted = app.convert(json!({ "input": input })).expect("convert");
+    assert!(!warning_ids(&converted["warnings"]).contains(&"MER-02"));
+    let parts = part_names(&converted["value"]["output"]);
+    assert!(parts.iter().any(|name| name.ends_with(".svg")), "{parts:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cli_of_another_version_leaves_the_diagrams_as_code() {
+    let app = TestApp::with_cli(|home| Some(fake_cli(home, "3.0.3")));
+    app.invoke("set_language", json!({ "language": "fr" }))
+        .expect("set language");
+    let input = app.home.write("flow.md", DIAGRAM);
+    let converted = app.convert(json!({ "input": input })).expect("convert");
+    let warning = diagram_warning(&converted);
+    assert_eq!(warning["key"], "MER-02.version");
+    let message = warning["message"].as_str().expect("message");
+    assert!(
+        message.contains("une autre version de Formwork"),
+        "{message}"
+    );
+    assert!(message.contains("Formwork 3.0.3"), "{message}");
+}
+
+#[test]
+fn without_its_cli_the_app_keeps_the_diagrams_as_code_with_a_french_warning() {
+    let app = TestApp::new();
+    app.invoke("set_language", json!({ "language": "fr" }))
+        .expect("set language");
+    let input = app.home.write("flow.md", DIAGRAM);
+    let converted = app.convert(json!({ "input": input })).expect("convert");
+    let warning = diagram_warning(&converted);
+    assert_eq!(warning["key"], "MER-02.helper");
+    let message = warning["message"].as_str().expect("message");
+    assert!(
+        message.starts_with("Le diagramme Mermaid 1 (`flowchart LR`) est gardé en code"),
+        "{message}"
+    );
+    let parts = part_names(&converted["value"]["output"]);
+    assert!(
+        !parts.iter().any(|name| name.ends_with(".svg")),
+        "{parts:?}"
+    );
 }
 
 #[test]

@@ -12,7 +12,7 @@ mod pinned;
 mod profiles;
 mod settings;
 
-pub use commands::{OpenablePaths, UiLanguage};
+pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
 pub use profiles::FormworkHome;
 pub use settings::{LoadedSettings, Settings, SettingsFile};
 
@@ -103,6 +103,7 @@ pub fn run() {
         .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
+        .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
         .invoke_handler(handler())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

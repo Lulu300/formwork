@@ -48,6 +48,11 @@
     font-size: 12.5px;
   }
 
+  li {
+    /* A long path in a message wraps instead of widening the result. */
+    overflow-wrap: anywhere;
+  }
+
   li + li {
     margin-top: 4px;
   }
