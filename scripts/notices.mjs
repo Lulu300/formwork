@@ -10,9 +10,9 @@
 //
 // Usage: node scripts/notices.mjs [--check]
 // Needs: cargo-about 0.9 (on PATH, or its path in CARGO_ABOUT), Node and npm, and the app's
-// npm packages (`npm ci` in app/). Downloads the crates (`cargo fetch`) and, through npx,
-// the npm licence tool; cargo about then reads the crates offline. Builds the front end
-// with source maps in app/build.
+// npm packages (`npm ci` in app/). Downloads the crates (`cargo fetch`), the licence files
+// that about.toml clarifies from the crates' git commits, and, through npx, the npm licence
+// tool. Builds the front end with source maps in app/build.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -66,7 +66,7 @@ function copiedCode() {
 function rustCrates() {
   run("cargo", ["fetch", "--locked"]);
   const about = process.env.CARGO_ABOUT || "cargo-about";
-  const report = JSON.parse(run(about, ["generate", "--workspace", "--frozen", "-c", "about.toml", "--format", "json"]));
+  const report = JSON.parse(run(about, ["generate", "--workspace", "--locked", "-c", "about.toml", "--format", "json"]));
   const groups = new Map();
   for (const license of report.licenses) {
     const text = clean(license.text);
