@@ -125,9 +125,45 @@ pub fn check(
     to_file_lines(&mut body_warnings, markdown, body);
     warnings.extend(body_warnings);
     if crate::diagram::enabled(&options) {
-        warnings.extend(crate::diagram::check(&parsed.value, diagrams));
+        // Each refused diagram at the line of its fence, fences taken in order.
+        let mut fences = mermaid_fences(body, math);
+        let mut refused: Vec<Warning> = crate::diagram::check(&parsed.value, diagrams)
+            .into_iter()
+            .map(
+                |(source, warning)| match fences.iter().position(|(code, _)| code == source) {
+                    Some(at) => warning.at(fences.remove(at).1),
+                    None => warning,
+                },
+            )
+            .collect();
+        to_file_lines(&mut refused, markdown, body);
+        warnings.extend(refused);
     }
     Ok(warnings)
+}
+
+/// The code of each ```` ```mermaid ```` fence of a body, as the model holds it, with its
+/// line, in source order.
+fn mermaid_fences(body: &str, math: bool) -> Vec<(String, Location)> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, body, &options(math));
+    root.descendants()
+        .filter_map(|node| match &node.data.borrow().value {
+            NodeValue::CodeBlock(code)
+                if code.info.split_whitespace().next() == Some(crate::diagram::LANGUAGE) =>
+            {
+                Some((code_text(&code.literal), line_of(node)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The code of a code block as the model holds it: CRLF lines as LF ones (ENC-02), without
+/// the last line end.
+fn code_text(literal: &str) -> String {
+    let literal = literal.replace("\r\n", "\n");
+    literal.strip_suffix('\n').unwrap_or(&literal).to_string()
 }
 
 /// Makes the lines of body warnings relative to the whole file, front matter included.
@@ -490,9 +526,7 @@ impl<'a> Converter<'a> {
                 content: self.inlines(node),
             }),
             NodeValue::CodeBlock(code) => {
-                // CRLF source lines give the same code as LF ones (ENC-02).
-                let literal = code.literal.replace("\r\n", "\n");
-                let text = literal.strip_suffix('\n').unwrap_or(&literal).to_string();
+                let text = code_text(&code.literal);
                 let language = code.info.split_whitespace().next().map(str::to_string);
                 // A `math` fence is display math (MTH-02).
                 if self.math && language.as_deref() == Some("math") {
@@ -927,7 +961,7 @@ fn strip_tags(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diagram::testing::NoDiagrams;
+    use formwork_core::diagram::NoRenderer;
 
     fn blocks(src: &str) -> Vec<Block> {
         parse(src).value
@@ -1294,7 +1328,7 @@ mod tests {
         let warnings = check(
             "---\ntitle: T\n---\n| A |\n|---|\n| a | b |\n",
             &Default::default(),
-            &NoDiagrams,
+            &NoRenderer,
         )
         .expect("valid");
         assert_eq!(warnings[0].id, "TBL-08");
@@ -1691,14 +1725,14 @@ mod tests {
         assert_eq!(refused[1].1, Some(Location::Line(5)));
         // `formwork check` reports them too, unless math is off.
         assert_eq!(
-            check("$\\foo$\n", &Default::default(), &NoDiagrams).unwrap()[0].id,
+            check("$\\foo$\n", &Default::default(), &NoRenderer).unwrap()[0].id,
             "MTH-02"
         );
         assert!(
             check(
                 "---\nformwork:\n  math: false\n---\n$\\foo$\n",
                 &Default::default(),
-                &NoDiagrams
+                &NoRenderer
             )
             .unwrap()
             .is_empty()

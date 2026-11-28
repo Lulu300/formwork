@@ -10,6 +10,7 @@ use std::path::Path;
 use common::{Sketch, edit_parts, plain, sketch};
 use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
 use formwork_core::profile::{BodyStart, FirstH1, Options};
+use formwork_core::warning::Location;
 use formwork_core::{EmbeddedMetadata, Output, ProfilePackage, Warning};
 use formwork_docx::{
     MarkdownFiles, check, docx_to_markdown, markdown_to_docx, parse_markdown, read_metadata,
@@ -66,12 +67,12 @@ fn metadata(docx: &[u8]) -> EmbeddedMetadata {
     read_metadata(docx).unwrap().expect("Formwork metadata")
 }
 
-/// The keys of the warnings, without those of the styles the minimal template lacks
-/// (TPL-15).
+/// The keys of the warnings, without those of what the minimal template lacks: styles
+/// (TPL-15) and a body font (MER-03).
 fn keys(warnings: &[Warning]) -> Vec<&'static str> {
     warnings
         .iter()
-        .filter(|w| w.id != "TPL-15")
+        .filter(|w| w.id != "TPL-15" && w.text.key() != "MER-03.no-font")
         .map(|w| w.text.key())
         .collect()
 }
@@ -187,7 +188,7 @@ fn mer_01_a_cropped_picture_keeps_its_source_with_a_warning() {
     assert!(
         read.warnings[0]
             .message
-            .starts_with("Mermaid diagram 1 (`flowchart LR`)"),
+            .starts_with("Mermaid diagram `flowchart LR` was cropped"),
         "{}",
         read.warnings[0].message
     );
@@ -218,6 +219,15 @@ fn mer_01_a_changed_picture_comes_back_as_an_image() {
     assert_eq!(
         read.value.images[0].path,
         Path::new("back_assets/image-001.svg")
+    );
+    // Its source is lost: said once, by its first line.
+    assert_eq!(keys(&read.warnings), ["MER-01.changed"]);
+    assert!(
+        read.warnings[0]
+            .message
+            .starts_with("Mermaid diagram `flowchart LR` was changed or removed in Word"),
+        "{}",
+        read.warnings[0].message
     );
 }
 
@@ -267,10 +277,10 @@ fn mer_01_identical_diagrams_embed_one_part_and_match_in_order() {
         }
         _ => xml,
     });
-    assert_eq!(
-        back(&first_gone).value.markdown,
-        "Between.\n\n```mermaid\npie\n```\n"
-    );
+    let read = back(&first_gone);
+    assert_eq!(read.value.markdown, "Between.\n\n```mermaid\npie\n```\n");
+    // The entry left over is the removed one, which is said.
+    assert_eq!(keys(&read.warnings), ["MER-01.changed"]);
 }
 
 #[test]
@@ -303,9 +313,13 @@ fn mer_01_a_picture_converted_to_shapes_is_img_09() {
     });
     let read = back(&shapes);
     assert_eq!(read.value.markdown, "Acme.\n");
+    // The shapes are dropped, and the diagram's source with them: both are said.
     assert_eq!(
-        read.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
-        ["IMG-09"]
+        read.warnings
+            .iter()
+            .map(|w| w.text.key())
+            .collect::<Vec<_>>(),
+        ["IMG-09.drawing", "MER-01.changed"]
     );
 }
 
@@ -381,6 +395,11 @@ fn mer_02_check_reports_the_same_refusals_unless_mermaid_is_off() {
     let warnings = check(markdown, &Options::default(), &Sketch).unwrap();
     assert_eq!(keys(&warnings), ["MER-02.syntax"]);
     assert!(warnings[0].message.starts_with("Mermaid diagram 2 "));
+    // At the line of its fence in the file, front matter included.
+    assert_eq!(warnings[0].location, Some(Location::Line(7)));
+    let with_front_matter = format!("---\ntitle: Acme\n---\n{markdown}");
+    let warnings = check(&with_front_matter, &Options::default(), &Sketch).unwrap();
+    assert_eq!(warnings[0].location, Some(Location::Line(10)));
     let off = Options {
         mermaid: Some(false),
         ..Options::default()
@@ -683,4 +702,19 @@ fn mer_01_a_word_saved_file_gives_its_fences_back() {
     assert_eq!(body, source);
     assert!(read.value.images.is_empty());
     assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+}
+
+#[test]
+fn mer_03_a_template_that_names_no_font_is_reported() {
+    // The minimal template has no font in its styles and no theme.
+    let docx = convert("```mermaid\npie\n```\n\n```mermaid\ngraph\n```\n", &Sketch);
+    let no_font: Vec<_> = docx
+        .warnings
+        .iter()
+        .filter(|w| w.text.key() == "MER-03.no-font")
+        .collect();
+    assert_eq!(no_font.len(), 1, "{:?}", docx.warnings);
+    // A document without diagrams says nothing about fonts.
+    let docx = convert("No diagram.\n", &Sketch);
+    assert!(docx.warnings.iter().all(|w| w.id != "MER-03"));
 }

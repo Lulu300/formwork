@@ -10,11 +10,11 @@ use formwork_core::profile::{Field, Target};
 use formwork_core::{FrontMatter, Profile, ProfilePackage, Warning};
 
 use super::{FRONT_MATTER, document, p, part, row, table, template_with};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::{Package, REL_BASE};
 use crate::template::checkbox;
 use crate::template::xml::{paragraphs, parse, splice};
 use crate::{docx_to_markdown, inspect, markdown_to_docx, read_metadata};
+use formwork_core::diagram::NoRenderer;
 
 const FOOTER: &str = "word/footer1.xml";
 
@@ -80,7 +80,7 @@ fn generated(package: &ProfilePackage) -> Vec<u8> {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     assert_eq!(output.warnings, []);
@@ -431,7 +431,7 @@ fn wrd_11_a_value_placed_where_it_cannot_be_found_again_warns() {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     assert_eq!(keys(&output.warnings), ["WRD-11.untraceable"]);

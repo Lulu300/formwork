@@ -1055,7 +1055,7 @@ impl Reader<'_> {
                 .any(|side| rect.attr(side).is_some_and(|v| v.parse::<i64>() != Ok(0)))
         });
         if cropped {
-            self.warn(crate::diagram::cropped(index + 1, &source));
+            self.warn(crate::diagram::cropped(&source));
         }
         Some(source)
     }

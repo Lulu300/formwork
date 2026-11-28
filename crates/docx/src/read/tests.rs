@@ -8,10 +8,10 @@ use formwork_core::profile::{Body, BodyStart, Options};
 use formwork_core::{EmbeddedMetadata, Output, Profile};
 
 use super::{ImagePlacer, read_body};
-use crate::diagram::testing::NoDiagrams;
 use crate::emit_markdown;
 use crate::model::{Alignment, Block, Inline, ListKind};
 use crate::package::Package;
+use formwork_core::diagram::NoRenderer;
 
 const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -1527,7 +1527,7 @@ fn markdown_to_docx_and_back_keeps_the_model() {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     let back =

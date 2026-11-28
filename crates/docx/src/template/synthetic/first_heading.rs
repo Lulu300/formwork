@@ -8,9 +8,9 @@ use formwork_core::profile::{BodyStart, StyleRole};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{NAMESPACES, build, p, part, styles};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{docx_to_markdown, inspect, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 const MARKDOWN: &str = "## Generated\n\nGenerated text.\n";
 
@@ -60,7 +60,7 @@ fn convert(package: &ProfilePackage) -> Vec<u8> {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap()
     .value
@@ -101,7 +101,7 @@ fn tpl_09_first_heading_follows_the_profile_mapping() {
             &[],
             true,
             None,
-            &NoDiagrams
+            &NoRenderer
         )
         .is_err()
     );

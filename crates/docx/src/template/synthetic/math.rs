@@ -10,10 +10,10 @@ use formwork_core::warning::Location;
 use formwork_core::{EmbeddedMetadata, FamilyPackage, Profile, ProfilePackage, Warning};
 
 use super::{part, profile, template};
-use crate::diagram::testing::NoDiagrams;
 use crate::markdown_to_docx;
 use crate::package::Package;
 use crate::write::slug::Slugger;
+use formwork_core::diagram::NoRenderer;
 
 /// What a conversion gives: the main document, the footnotes, the metadata and the
 /// warnings.
@@ -72,7 +72,7 @@ fn convert_package(package: &ProfilePackage, markdown: &str) -> Converted {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     let docx = Package::open(&output.value).unwrap();

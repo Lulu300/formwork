@@ -10,7 +10,7 @@ use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramRequest, Diagr
 use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{Options, StyleRole};
 use formwork_core::{Error, Output, Profile, Warning};
-use resvg::usvg::fontdb::{Family, Query, Source, Stretch, Style, Weight};
+use resvg::usvg::fontdb::{Database, Family, Query, Source, Stretch, Style, Weight};
 
 use crate::model::Block;
 use crate::package::Package;
@@ -89,43 +89,52 @@ pub(crate) fn draw(
         .collect()
 }
 
-/// The refusals of the diagrams of `blocks`, as a conversion would report them, for
-/// `formwork check` (MER-02). The text is outlined: refusals do not depend on the font.
-pub(crate) fn check(blocks: &[Block], renderer: &dyn DiagramRenderer) -> Vec<Warning> {
+/// The refusals of the diagrams of `blocks`, as a conversion would report them, each with
+/// the source it refuses, for `formwork check` (MER-02). The text is outlined: refusals do
+/// not depend on the font.
+pub(crate) fn check<'b>(
+    blocks: &'b [Block],
+    renderer: &dyn DiagramRenderer,
+) -> Vec<(&'b str, Warning)> {
     let sources = sources(blocks);
     if sources.is_empty() {
         return Vec::new();
     }
-    let font = DiagramFont {
-        family: OUTLINE_FAMILY.to_owned(),
-        file: None,
-        bold_file: None,
-    };
-    let drawn = draw(&sources, renderer, &font);
+    let drawn = draw(&sources, renderer, &outlined());
     sources
         .iter()
         .enumerate()
         .filter_map(|(index, source)| match &drawn[*source] {
             DiagramResult::Refused(reason) => {
-                Some(Warning::new(refusal(index + 1, source, reason)))
+                Some((*source, Warning::new(refusal(index + 1, source, reason))))
             }
             DiagramResult::Svg { .. } => None,
         })
         .collect()
 }
 
+/// The font that asks the renderer to outline the text with its own font.
+fn outlined() -> DiagramFont {
+    DiagramFont {
+        family: OUTLINE_FAMILY.to_owned(),
+        file: None,
+        bold_file: None,
+    }
+}
+
 /// The MER-02 warning of the diagram `number`, refused for `reason`: the kind of failure
-/// in words, the renderer's reason as its detail.
+/// in words, the renderer's reason as its detail. Budget words come first: merman reports
+/// some budgets as parse errors.
 pub(crate) fn refusal(number: usize, source: &str, reason: &str) -> Text {
     let diagram = shown(source);
     let reason_lower = reason.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| reason_lower.contains(w));
-    let make = if has(&["parse error", "syntax"]) {
+    let make = if has(&["limit exceeded", "resource limit", "budget", "larger than"]) {
+        message::mer_02_budget
+    } else if has(&["parse error", "syntax"]) {
         message::mer_02_syntax
     } else if has(&["no mermaid diagram", "unsupported diagram type"]) {
         message::mer_02_unknown_type
-    } else if has(&["budget", "limit exceeded", "larger than"]) {
-        message::mer_02_budget
     } else if has(&["deadline", "took too long"]) {
         message::mer_02_deadline
     } else if has(&["diagram helper is formwork"]) {
@@ -151,9 +160,15 @@ pub(crate) fn small_text(number: usize, source: &str, scale: f64) -> Option<Text
         .then(|| message::mer_02_small_text(number, shown(source), format!("{points:.1}")))
 }
 
-/// The MER-01 warning of the diagram `number`, cropped in Word.
-pub(crate) fn cropped(number: usize, source: &str) -> Text {
-    message::mer_01_cropped(number, shown(source))
+/// The MER-01 warning of a diagram cropped in Word.
+pub(crate) fn cropped(source: &str) -> Text {
+    message::mer_01_cropped(shown(source))
+}
+
+/// The MER-01 warning of a diagram whose picture no longer matches: changed or removed
+/// in Word.
+pub(crate) fn changed(source: &str) -> Text {
+    message::mer_01_changed(shown(source))
 }
 
 /// The alt text and title of a diagram's picture, in `lang`: its `accDescr`, else its
@@ -244,48 +259,63 @@ fn shown(source: &str) -> String {
 
 /// The font the diagrams of a document use: the template's body font, with its regular
 /// and bold files when the system has them (MER-03). Without a regular file, the text is
-/// outlined, with a warning.
+/// outlined, with a warning that says why: the template names no font, the font is not
+/// installed, or none of its faces can be used.
 pub(crate) fn font(package: &Package, profile: &Profile) -> Result<Output<DiagramFont>, Error> {
     let body = package.find_style_id(profile.style(StyleRole::Body))?;
     let Some(family) = crate::read::body_font_family(package, profile, body.as_deref())? else {
         return Ok(Output {
-            value: DiagramFont {
-                family: OUTLINE_FAMILY.to_owned(),
-                file: None,
-                bold_file: None,
-            },
-            warnings: Vec::new(),
+            value: outlined(),
+            warnings: vec![Warning::new(message::mer_03_no_font())],
         });
     };
-    let file = font_file(&family, Weight::NORMAL);
-    let bold_file = file.as_ref().and_then(|_| font_file(&family, Weight::BOLD));
-    let warnings = match file {
-        Some(_) => Vec::new(),
-        None => vec![Warning::new(message::mer_03_font_not_found(&family))],
-    };
-    Ok(Output {
-        value: DiagramFont {
-            family,
-            file,
-            bold_file,
-        },
-        warnings,
-    })
+    Ok(family_font(family, &FONTS))
 }
 
-/// The upright font file of `family` in `weight` among the system fonts: a file whose
-/// first face it is, as the renderer reads the first face of a file. A bold query that
-/// finds no bold face gives none.
-fn font_file(family: &str, weight: Weight) -> Option<PathBuf> {
+/// The font of `family` among `fonts`, with the MER-03 warning of a family whose regular
+/// file cannot be found or used.
+fn family_font(family: String, fonts: &Database) -> Output<DiagramFont> {
+    let Some(file) = font_file(&family, Weight::NORMAL, fonts) else {
+        let installed = fonts
+            .faces()
+            .any(|face| face.families.iter().any(|(name, _)| *name == family));
+        let text = if installed {
+            message::mer_03_font_unusable(&family)
+        } else {
+            message::mer_03_font_not_found(&family)
+        };
+        return Output {
+            value: DiagramFont {
+                family,
+                ..outlined()
+            },
+            warnings: vec![Warning::new(text)],
+        };
+    };
+    let bold_file = font_file(&family, Weight::BOLD, fonts);
+    Output {
+        value: DiagramFont {
+            family,
+            file: Some(file),
+            bold_file,
+        },
+        warnings: Vec::new(),
+    }
+}
+
+/// The upright font file of `family` in `weight` among `fonts`: a file whose first face it
+/// is, as the renderer reads the first face of a file. The face must have the weight
+/// asked: regular below semibold, bold from semibold.
+fn font_file(family: &str, weight: Weight, fonts: &Database) -> Option<PathBuf> {
     let query = Query {
         families: &[Family::Name(family)],
         weight,
         stretch: Stretch::Normal,
         style: Style::Normal,
     };
-    let face = FONTS.face(FONTS.query(&query)?)?;
-    let bold_enough = weight < Weight::SEMIBOLD || face.weight >= Weight::SEMIBOLD;
-    if face.index != 0 || face.style != Style::Normal || !bold_enough {
+    let face = fonts.face(fonts.query(&query)?)?;
+    let as_asked = (weight >= Weight::SEMIBOLD) == (face.weight >= Weight::SEMIBOLD);
+    if face.index != 0 || face.style != Style::Normal || !as_asked {
         return None;
     }
     match &face.source {
@@ -295,24 +325,9 @@ fn font_file(family: &str, weight: Weight) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-pub(crate) mod testing {
-    //! A renderer for unit tests, which never run the real one. The tests of diagrams
-    //! themselves sit in `tests/mermaid.rs`, with a renderer that draws.
-
-    use super::*;
-
-    /// Refuses every diagram: for tests whose documents have none.
-    pub(crate) struct NoDiagrams;
-
-    impl DiagramRenderer for NoDiagrams {
-        fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
-            vec![DiagramResult::Refused("no renderer in this test".into()); requests.len()]
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[test]
@@ -347,9 +362,28 @@ mod tests {
             key("No Mermaid diagram type detected"),
             "MER-02.unknown-type"
         );
+        // merman's own reasons, as `crates/mermaid/tests/render.rs` gets them.
         assert_eq!(
-            key("Flowchart edge limit exceeded: maxEdges budget"),
+            key(
+                "Diagram parse error (flowchart-v2): Flowchart edge limit exceeded: this edge group would create 1 edges, but only 0 of the maxEdges budget remain"
+            ),
             "MER-02.budget"
+        );
+        assert_eq!(
+            key(
+                "resource limit `native_font_label_bytes` exceeded during native-font-measurement: actual=200014 maximum=65536 cause=ceiling"
+            ),
+            "MER-02.budget"
+        );
+        assert_eq!(
+            key(
+                "resource limit `max_source_bytes` exceeded during source: actual=3500013 maximum=2097152 cause=ceiling"
+            ),
+            "MER-02.budget"
+        );
+        assert_eq!(
+            key("operation cancelled during layout: deadline_exceeded"),
+            "MER-02.deadline"
         );
         assert_eq!(
             key("drawing cancelled: deadline_exceeded"),
@@ -373,6 +407,30 @@ mod tests {
     }
 
     #[test]
+    fn mer_03_a_family_without_a_usable_regular_face_is_told_apart_from_a_missing_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let fonts_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mermaid/fonts");
+        let bold = folder.path().join("bold.ttf");
+        std::fs::copy(fonts_dir.join("LiberationSans-Bold.ttf"), &bold).unwrap();
+        let mut fonts = Database::new();
+        fonts.load_font_file(&bold).unwrap();
+        // Installed, but bold only: no regular face to draw with.
+        let font = family_font("Liberation Sans".into(), &fonts);
+        assert_eq!(font.value.file, None);
+        assert_eq!(font.warnings[0].text.key(), "MER-03.font-unusable");
+        let missing = family_font("Acme Sans".into(), &fonts);
+        assert_eq!(missing.warnings[0].text.key(), "MER-03.font-not-found");
+        // With its regular face, both files are found and nothing is said.
+        let regular = folder.path().join("regular.ttf");
+        std::fs::copy(fonts_dir.join("LiberationSans-Regular.ttf"), &regular).unwrap();
+        fonts.load_font_file(&regular).unwrap();
+        let font = family_font("Liberation Sans".into(), &fonts);
+        assert_eq!(font.value.file, Some(regular));
+        assert_eq!(font.value.bold_file, Some(bold));
+        assert!(font.warnings.is_empty());
+    }
+
+    #[test]
     fn mer_02_small_text_is_reported_below_7_pt() {
         assert!(small_text(1, "flowchart LR", 0.6).is_none());
         let text = small_text(1, "flowchart LR", 0.5).expect("6 pt is small");
@@ -385,7 +443,7 @@ mod tests {
         impl DiagramRenderer for Counting {
             fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
                 self.0.set(self.0.get() + 1);
-                testing::NoDiagrams.render(requests)
+                formwork_core::diagram::NoRenderer.render(requests)
             }
         }
         let renderer = Counting(std::cell::Cell::new(0));

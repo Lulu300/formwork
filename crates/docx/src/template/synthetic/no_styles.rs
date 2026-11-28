@@ -7,9 +7,9 @@ use std::path::Path;
 use formwork_core::ProfilePackage;
 
 use super::{FRONT_MATTER, part, profile, template};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{add_missing_styles, docx_to_markdown, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 /// The synthetic template without its styles part, as a hand-made file would be.
 fn without_styles() -> Vec<u8> {
@@ -61,7 +61,7 @@ fn tpl_15_a_template_without_styles_gets_the_formwork_defaults_at_conversion() {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     let styles: Vec<&str> = output

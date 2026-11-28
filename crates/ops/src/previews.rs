@@ -67,7 +67,6 @@ pub fn render_preview(
 
     let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
     // The sample has no diagram to draw.
-    let no_diagrams = crate::diagram::NoHelper;
     let docx = formwork_docx::markdown_to_docx(
         &markdown,
         work.path(),
@@ -75,7 +74,7 @@ pub fn render_preview(
         &[],
         true,
         None,
-        &no_diagrams,
+        &crate::diagram::NoRenderer,
     )?;
     // Previews of the package that cannot be read go at the save: say so (PRF-05).
     let mut warnings = [package.warnings.clone(), docx.warnings].concat();

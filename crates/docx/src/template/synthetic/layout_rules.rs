@@ -7,9 +7,9 @@ use formwork_core::profile::{BodyStart, FirstH1, StyleRole};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{build, document, part, profile, style_xml, styles};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{docx_to_markdown, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 const MARKDOWN: &str =
     "# Introduction\n\nText.\n\n## Scope\n\nMore text.\n\n### Details\n\nLast.\n";
@@ -67,7 +67,7 @@ fn convert(package: &ProfilePackage, markdown: &str) -> Package {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     Package::open(&output.value).unwrap()
@@ -87,7 +87,7 @@ fn read_back(package: &ProfilePackage) -> [String; 2] {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap()
     .value;
@@ -311,7 +311,7 @@ fn lay_toc_levels_change_the_template_toc_depth() {
             &[],
             true,
             None,
-            &NoDiagrams,
+            &NoRenderer,
         );
         let warnings = output.unwrap().warnings;
         warnings.iter().filter(|w| w.id == "TPL-15").count()

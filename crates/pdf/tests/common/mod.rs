@@ -7,7 +7,7 @@ pub mod check;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
+use formwork_core::diagram::NoRenderer;
 use formwork_core::profile::ProfileStore;
 
 /// The headings of [`toc_docx`], each one followed by about one page of text.
@@ -28,20 +28,11 @@ pub fn toc_docx(dir: &Path) -> PathBuf {
     let profile = store.load("default").unwrap().resolve(None).unwrap().value;
     // The document has no diagram: none is drawn, so no renderer is needed.
     let docx =
-        formwork_docx::markdown_to_docx(&markdown, dir, &profile, &[], false, None, &NoDiagrams)
+        formwork_docx::markdown_to_docx(&markdown, dir, &profile, &[], false, None, &NoRenderer)
             .unwrap();
     let path = dir.join("toc.docx");
     std::fs::write(&path, docx.value).unwrap();
     path
-}
-
-/// Refuses every diagram, for documents that have none.
-struct NoDiagrams;
-
-impl DiagramRenderer for NoDiagrams {
-    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
-        vec![DiagramResult::Refused("no renderer in this test".into()); requests.len()]
-    }
 }
 
 /// Writes a DOCX into `dir` whose document part is not XML: no engine can open it.

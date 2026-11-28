@@ -443,8 +443,12 @@ fn english_texts_are_unchanged() {
         ),
         (mer_01_alt("flowchart"), "Mermaid diagram (flowchart)"),
         (
-            mer_01_cropped(2, "flowchart LR"),
-            "Mermaid diagram 2 (`flowchart LR`) was cropped in Word: the crop is lost, its whole source comes back",
+            mer_01_cropped("flowchart LR"),
+            "Mermaid diagram `flowchart LR` was cropped in Word: the crop is lost, its whole source comes back",
+        ),
+        (
+            mer_01_changed("flowchart LR"),
+            "Mermaid diagram `flowchart LR` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
         ),
         (
             mer_02_syntax(1, "flowchart TD", "parse error"),
@@ -481,6 +485,14 @@ fn english_texts_are_unchanged() {
         (
             mer_03_font_not_found("Acme Sans"),
             "The template font Acme Sans is not installed: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
+        ),
+        (
+            mer_03_font_unusable("Acme Sans"),
+            "The template font Acme Sans is installed, but it has no upright regular face that is the first face of its file: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
+        ),
+        (
+            mer_03_no_font(),
+            "The template names no body font: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
         ),
         (
             mer_03_note(1, "pie", "text outlined"),

@@ -581,9 +581,13 @@ catalog! {
         en: "Mermaid diagram ({kind})",
         fr: "Diagramme Mermaid ({kind})",
     }
-    mer_01_cropped(number, diagram) "MER-01.cropped" {
-        en: "Mermaid diagram {number} (`{diagram}`) was cropped in Word: the crop is lost, its whole source comes back",
-        fr: "Le diagramme Mermaid {number} (`{diagram}`) a été rogné dans Word : le rognage est perdu, toute sa source revient",
+    mer_01_cropped(diagram) "MER-01.cropped" {
+        en: "Mermaid diagram `{diagram}` was cropped in Word: the crop is lost, its whole source comes back",
+        fr: "Le diagramme Mermaid `{diagram}` a été rogné dans Word : le rognage est perdu, toute sa source revient",
+    }
+    mer_01_changed(diagram) "MER-01.changed" {
+        en: "Mermaid diagram `{diagram}` was changed or removed in Word: its source is dropped, and a changed picture comes back as an image",
+        fr: "Le diagramme Mermaid `{diagram}` a été modifié ou supprimé dans Word : sa source est abandonnée, et une image modifiée revient comme image",
     }
     mer_02_syntax(number, diagram, detail) "MER-02.syntax" {
         en: "Mermaid diagram {number} (`{diagram}`) has a syntax error and is kept as code: {detail}",
@@ -620,6 +624,14 @@ catalog! {
     mer_03_font_not_found(family) "MER-03.font-not-found" {
         en: "The template font {family} is not installed: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
         fr: "La police {family} du modèle n’est pas installée : le texte des diagrammes Mermaid est dessiné en contours de Liberation Sans",
+    }
+    mer_03_font_unusable(family) "MER-03.font-unusable" {
+        en: "The template font {family} is installed, but it has no upright regular face that is the first face of its file: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
+        fr: "La police {family} du modèle est installée, mais aucun style droit et normal n’est le premier de son fichier : le texte des diagrammes Mermaid est dessiné en contours de Liberation Sans",
+    }
+    mer_03_no_font() "MER-03.no-font" {
+        en: "The template names no body font: the text of the Mermaid diagrams is drawn as outlines of Liberation Sans",
+        fr: "Le modèle ne nomme pas de police pour le corps du texte : le texte des diagrammes Mermaid est dessiné en contours de Liberation Sans",
     }
     mer_03_note(number, diagram, detail) "MER-03.note" {
         en: "Mermaid diagram {number} (`{diagram}`) is not drawn as asked: {detail}",

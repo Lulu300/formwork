@@ -6,10 +6,10 @@ use std::path::Path;
 use formwork_core::ProfilePackage;
 
 use super::{FRONT_MATTER, document, part, template_with};
-use crate::diagram::testing::NoDiagrams;
 use crate::inspect;
 use crate::package::{Package, REL_BASE, REL_CUSTOM_XML};
 use crate::{docx_to_markdown, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 const STORE_ID: &str = "{0F0F0F0F-1111-4222-8333-444455556666}";
 const ITEM: &str = "customXml/item2.xml";
@@ -58,7 +58,7 @@ fn convert(template: Vec<u8>) -> (Package, Vec<formwork_core::Warning>) {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     (Package::open(&output.value).unwrap(), output.warnings)
@@ -101,7 +101,7 @@ fn tpl_19_wrd_11_a_bound_control_is_read_back_from_its_text() {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     let mut edited = Package::open(&docx.value).unwrap();

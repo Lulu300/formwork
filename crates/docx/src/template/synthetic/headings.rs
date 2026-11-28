@@ -8,11 +8,11 @@ use formwork_core::profile::{Body, BodyStart};
 use formwork_core::{Profile, ProfilePackage, Warning};
 
 use super::{NAMESPACES, build, part, style_xml, texts};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::template::toc::heading_numbers;
 use crate::write::{HEADINGS, TocEntry};
 use crate::{docx_to_markdown, inspect, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 /// Run properties of the numbered headings.
 const LOOK: &str =
@@ -112,7 +112,7 @@ fn convert(package: &ProfilePackage, markdown: &str) -> (Package, Vec<Warning>) 
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     (Package::open(&output.value).unwrap(), output.warnings)
@@ -179,7 +179,7 @@ fn hdg_08_deep_headings_continue_the_numbered_chain() {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).unwrap();

@@ -68,6 +68,7 @@ pub fn read_body(
     reader.blocks_of(nodes.iter(), &mut items);
     let mut blocks = reader.group(items, Scope::Body);
     reader.settle_equations(&mut blocks);
+    reader.warn_unmatched_diagrams();
     debug_assert!(
         !math::holds_placeholder(&mut blocks),
         "an equation placeholder is left in the body"
@@ -317,6 +318,20 @@ impl<'a> Reader<'a> {
             warning = warning.at(location.clone());
         }
         self.warnings.push(warning);
+    }
+
+    /// One warning per diagram of the metadata that no picture matched: its picture was
+    /// changed (it reads as an image) or removed in Word, and its source is lost (MER-01).
+    fn warn_unmatched_diagrams(&mut self) {
+        let Some(metadata) = self.metadata else {
+            return;
+        };
+        for (entry, matched) in metadata.mermaid.iter().zip(&self.diagrams_matched) {
+            if !matched {
+                let text = crate::diagram::changed(&entry.source);
+                self.warnings.push(Warning::new(text));
+            }
+        }
     }
 
     /// Warns once per document for this message, not once per occurrence.

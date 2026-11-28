@@ -29,10 +29,10 @@ use super::fill::{Context, fill};
 use super::props;
 use super::toc;
 use super::xml::{paragraphs, parse};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::write::{TocEntry, TocPiece};
 use crate::{inspect, markdown_to_docx, read_metadata};
+use formwork_core::diagram::NoRenderer;
 
 const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -793,7 +793,7 @@ fn tpl_13_foreign_custom_xml_is_untouched() {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     let after = Package::open(&output.value).unwrap();
@@ -815,7 +815,7 @@ fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
         &[],
         false,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     assert_eq!(output.warnings, []);

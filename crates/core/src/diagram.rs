@@ -51,3 +51,20 @@ pub trait DiagramRenderer {
     /// panics: any failure is a [`DiagramResult::Refused`].
     fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult>;
 }
+
+/// Refuses every diagram, which then stays code with a warning: the renderer of a caller
+/// that has no diagram helper (the app until it runs its CLI), and of tests whose
+/// documents have no diagram.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoRenderer;
+
+impl NoRenderer {
+    /// The reason of each refusal.
+    pub const REASON: &'static str = "no diagram helper is set for this conversion";
+}
+
+impl DiagramRenderer for NoRenderer {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        vec![DiagramResult::Refused(Self::REASON.to_owned()); requests.len()]
+    }
+}

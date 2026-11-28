@@ -7,9 +7,9 @@ use formwork_core::profile::{BodyStart, FirstH1};
 use formwork_core::{Profile, ProfilePackage};
 
 use super::{document, part, profile, template_with};
-use crate::diagram::testing::NoDiagrams;
 use crate::package::Package;
 use crate::{docx_to_markdown, markdown_to_docx};
+use formwork_core::diagram::NoRenderer;
 
 const PAGE_BREAK: &str = r#"<w:br w:type="page"/>"#;
 const MARKDOWN: &str = "# Introduction\n\nText.\n\n## Scope\n\nMore text.\n";
@@ -44,7 +44,7 @@ fn convert(package: &ProfilePackage, markdown: &str) -> String {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     part(&Package::open(&output.value).unwrap(), "word/document.xml")
@@ -59,7 +59,7 @@ fn round_trip(package: &ProfilePackage, markdown: &str) -> String {
         &[],
         true,
         None,
-        &NoDiagrams,
+        &NoRenderer,
     )
     .unwrap();
     docx_to_markdown(&output.value, &package.profile, Path::new("back.md"))

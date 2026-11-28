@@ -190,15 +190,15 @@ flowchart LR
 ```
 ````
 
-**Font.** The text of a diagram uses the body font of the template, when that font is installed on the computer that converts (on a Mac, the fonts that come with Word count). The text then stays text in Word. When the font is missing, or its licence forbids embedding, the text is drawn as outlines of Liberation Sans, which look like Arial but cannot be searched, with an MER-03 warning.
+**Font.** The text of a diagram uses the body font of the template, when that font is installed on the computer that converts (on a Mac, the fonts that come with Word count). The text then stays text in Word. When the template names no font, the font is not installed, it has no regular face Formwork can use (an italic-only family, or a font file whose first style is bold), or its licence forbids embedding, the text is drawn as outlines of Liberation Sans, which look like Arial but cannot be searched, with an MER-03 warning that says which.
 
-**Size.** A diagram has its natural size, made smaller to fit the width of the text and the height of the page. When that makes its text smaller than about 7 pt, an MER-02 warning says so: split the diagram, or draw it top to bottom (`flowchart TD`) instead of left to right.
+**Size.** A diagram has its natural size, made smaller to fit the width of the text and the height of the page. When that makes its text smaller than about 7 pt, an MER-02 warning says so: split the diagram, or draw it top to bottom (`flowchart TD`) instead of left to right. The warning assumes Mermaid's usual text size: Gantt charts draw smaller labels at a fixed width, so on an A4 portrait page their labels come out at about 6 pt with no warning.
 
 **Alt text.** The picture's alt text is the diagram's `accDescr`, else its `accTitle`, else "Mermaid diagram (flowchart)" (in French for a French variant). Add `accTitle` and `accDescr` lines for readers who use a screen reader.
 
 **What fails.** A diagram with a syntax error, of an unknown type, too large or too slow to draw stays a code block, with an MER-02 warning naming the diagram (its number and first line) and the reason. `formwork check` draws the diagrams and lists the same warnings before you convert. The desktop app does not draw diagrams yet: it keeps them as code blocks, with a warning.
 
-**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`; one converted to shapes is dropped, with an IMG-09 warning. A DOCX without Formwork's hidden data gives images.
+**Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`; one converted to shapes is dropped, with an IMG-09 warning. Either way, and for a picture deleted in Word, an MER-01 warning names the diagram by its first line: its Mermaid source is not kept. A DOCX without Formwork's hidden data gives images.
 
 **Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0.
 
@@ -265,7 +265,7 @@ It reads the front matter of a Markdown file, the data Formwork stores in its DO
 
 ### check
 
-Lints a Markdown file against the known conversion traps. Nothing is written. It reads formulas and draws Mermaid diagrams as `convert` would: off when the front matter, or else the variant of the document's profile, sets `math: false` or `mermaid: false`.
+Lints a Markdown file against the known conversion traps. Nothing is written. It reads formulas and draws Mermaid diagrams as `convert` would: off when the front matter, or else the variant of the document's profile, sets `math: false` or `mermaid: false`. Diagrams are drawn with outlined text, without looking for the template font: `check` reports the diagrams that cannot be drawn, at the line of their block, but not font warnings.
 
 ```sh
 formwork check report.md

@@ -62,14 +62,15 @@ fn formwork(home: &Home, args: &[&str]) -> (i32, Value) {
     (output.status.code().expect("exit code"), json)
 }
 
-/// The keys of the MER warnings of a JSON result.
+/// The keys of the MER-01 and MER-02 warnings of a JSON result: the font warnings
+/// (MER-03) depend on the test template and the fonts of the machine.
 fn mermaid_keys(json: &Value) -> Vec<String> {
     json["warnings"]
         .as_array()
         .expect("warnings")
         .iter()
         .map(|w| w["key"].as_str().unwrap_or_default().to_owned())
-        .filter(|key| key.starts_with("MER-0") && key != "MER-03.font-not-found")
+        .filter(|key| key.starts_with("MER-01") || key.starts_with("MER-02"))
         .collect()
 }
 

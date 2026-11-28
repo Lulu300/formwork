@@ -16,7 +16,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult};
+pub use formwork_core::diagram::{
+    DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer,
+};
 use serde::{Deserialize, Serialize};
 
 /// The hidden CLI subcommand that draws diagrams for another process.
@@ -164,18 +166,7 @@ fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()>
 pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
     match cli {
         Some(cli) => Box::new(CliRenderer::new(cli)),
-        None => Box::new(NoHelper),
-    }
-}
-
-/// Refuses every diagram: the caller set no diagram helper, as the app does until it
-/// runs its CLI (WP-54d).
-pub(crate) struct NoHelper;
-
-impl DiagramRenderer for NoHelper {
-    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
-        let reason = "no diagram helper is set for this conversion";
-        vec![DiagramResult::Refused(reason.to_owned()); requests.len()]
+        None => Box::new(NoRenderer),
     }
 }
 
