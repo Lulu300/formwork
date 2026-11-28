@@ -156,6 +156,11 @@ jobs:
             $app = Join-Path $installDir $installed.MainBinaryName
             if (-not (Test-Path $app)) { throw "the app $app is missing" }
             "app: $app"
+            $notices = Join-Path $installDir 'THIRD_PARTY_NOTICES.txt'
+            if ((Get-FileHash $notices).Hash -ne (Get-FileHash THIRD_PARTY_NOTICES.txt).Hash) {
+              throw "$notices differs from THIRD_PARTY_NOTICES.txt"
+            }
+            "notices: $notices"
             # The app runs the CLI in the bin folder beside it to draw diagrams: its helper
             # answers this version.
             $helper = Join-Path (Split-Path $app) 'bin\formwork.exe'

@@ -2,8 +2,9 @@
 # that installs the app and the `formwork` CLI for the current user and puts the CLI on the
 # user PATH (app/src-tauri/installer/hooks.nsh). The app runs that CLI, in the `bin` folder
 # of its install folder, to draw diagrams (V4-D9). Both programs link the C runtime
-# statically (.cargo/config.toml). The script then checks the setup file it wrote, without
-# installing it.
+# statically (.cargo/config.toml). The install folder also gets THIRD_PARTY_NOTICES.txt, the
+# licences of the third-party code inside. The script then checks the setup file it wrote,
+# without installing it.
 #
 # Usage: scripts/package-windows.ps1 (PowerShell 7)
 # Needs: rustup with the x86_64-pc-windows-msvc target, the Visual Studio C++ build tools,
@@ -83,19 +84,30 @@ $setup = Join-Path $out $name
 $cli = Join-Path $root "target\$target\release\formwork.exe"
 # Tauri keeps the Cargo binary name, and the setup file installs it under that name.
 $app = Join-Path $root 'target\release\formwork-app.exe'
+$notices = Join-Path $root 'THIRD_PARTY_NOTICES.txt'
+if (-not (Test-Path $notices)) {
+    throw "$notices is missing; write it with: node scripts/notices.mjs"
+}
 
 Write-Host "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
 Invoke-Checked cargo build --release --locked -p formwork --target $target
 
 Write-Host "==> Building the app $version and the setup file"
+# The notices go into the install folder (`bundle.resources`), through a config file that
+# Tauri merges with tauri.conf.json: a JSON argument would lose its quotes on the way to npx.
+$work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "formwork-$(New-Guid)")
 Push-Location app
 try {
+    $config = Join-Path $work 'notices.json'
+    @{ bundle = @{ resources = @{ $notices = 'THIRD_PARTY_NOTICES.txt' } } } |
+        ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM $config
     Invoke-Checked npm ci
     # npx, not `npm run tauri build -- …`: PowerShell drops the `--` it would pass to npm.ps1.
-    Invoke-Checked npx tauri build --bundles nsis
+    Invoke-Checked npx tauri build --bundles nsis --config $config
 } finally {
     Pop-Location
+    Remove-Item -Recurse -Force $work
 }
 if (Test-Path $out) {
     Remove-Item -Recurse -Force $out
@@ -131,7 +143,7 @@ if ($sevenZip) {
     $files = Invoke-Checked $sevenZip l -ba -slt $setup |
         Where-Object { $_ -like 'Path = *' } | ForEach-Object { $_.Substring(7) }
     "setup file contents: $($files -join ', ')"
-    foreach ($file in (Split-Path -Leaf $app), 'bin\formwork.exe') {
+    foreach ($file in (Split-Path -Leaf $app), 'bin\formwork.exe', 'THIRD_PARTY_NOTICES.txt') {
         if (-not ($files | Where-Object { $_ -eq $file -or $_ -like "*\$file" })) {
             throw "$file is missing from the setup file"
         }

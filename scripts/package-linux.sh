@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds the Linux installers, both unsigned, x86_64: a .deb with the app and the CLI at
 # /usr/bin/formwork, beside the app, which runs it to draw diagrams (V4-D9), and a .tar.gz
-# with the CLI alone. The script then checks what it wrote.
+# with the CLI alone. Both ship THIRD_PARTY_NOTICES.txt, the licences of the third-party
+# code inside: in /usr/share/doc/formwork/, and beside the CLI. The script then checks
+# what it wrote.
 # Build on the oldest release to support (CI uses Ubuntu 22.04): the binaries need its glibc
 # or newer.
 #
@@ -31,6 +33,9 @@ out="$root/target/package"
 deb="$out/formwork_${version}_amd64.deb"
 archive_name="formwork-$version-linux-x64"
 archive="$out/$archive_name.tar.gz"
+notices="$root/THIRD_PARTY_NOTICES.txt"
+installed_notices=usr/share/doc/formwork/THIRD_PARTY_NOTICES.txt
+[[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
 work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
 
@@ -40,7 +45,10 @@ echo "==> Building the CLI $version"
 cargo build --release --locked -p formwork
 
 echo "==> Building the app $version"
-(cd app && npm ci && npm run tauri build -- --bundles deb)
+# The notices go into the .deb beside the files tauri.conf.json names.
+deb_files=$(printf '{"bundle":{"linux":{"deb":{"files":{"/%s":"../../THIRD_PARTY_NOTICES.txt"}}}}}' \
+    "$installed_notices")
+(cd app && npm ci && npm run tauri build -- --bundles deb --config "$deb_files")
 
 built=("$root"/target/release/bundle/deb/*.deb)
 [[ ${#built[@]} -eq 1 && -f ${built[0]} ]] || fail "expected one .deb in target/release/bundle/deb"
@@ -52,7 +60,7 @@ echo "==> Building the archive"
 stage="$work/$archive_name"
 mkdir -p "$stage"
 install -m 755 "$root/target/release/formwork" "$stage/formwork"
-install -m 644 "$root"/LICENSE-* "$stage/"
+install -m 644 "$root"/LICENSE-* "$notices" "$stage/"
 cat >"$stage/README.txt" <<EOF
 Formwork $version: the command-line tool, for Linux x86_64.
 
@@ -75,14 +83,14 @@ maintainer=$(field Maintainer)
 [[ -n $maintainer && $maintainer != github ]] || fail "the maintainer is '$maintainer'; set bundle.publisher in tauri.conf.json"
 dpkg-deb --info "$deb"
 
-# Only the two binaries, the desktop entry, the icons and the folders above them.
+# Only the two binaries, the desktop entry, the icons, the notices and the folders above them.
 # Paths without the leading ./ and trailing /, whichever way dpkg-deb prints them.
 contents=$(dpkg-deb --contents "$deb" | awk '{print $NF}' | sed 's|^\./||; s|/$||' | grep -vx '\.' || true)
 unexpected=$(grep -vxE \
-    'usr|usr/bin|usr/share|usr/share/applications|usr/bin/(formwork|formwork-app)|usr/share/applications/[^/]*\.desktop|usr/share/icons(/.*)?' \
+    'usr|usr/bin|usr/share|usr/share/applications|usr/bin/(formwork|formwork-app)|usr/share/applications/[^/]*\.desktop|usr/share/icons(/.*)?|usr/share/doc|usr/share/doc/formwork|usr/share/doc/formwork/THIRD_PARTY_NOTICES\.txt' \
     <<<"$contents" || true)
 [[ -z $unexpected ]] || fail "unexpected files in the .deb:"$'\n'"$unexpected"
-for path in usr/bin/formwork usr/bin/formwork-app; do
+for path in usr/bin/formwork usr/bin/formwork-app "$installed_notices"; do
     grep -qx "$path" <<<"$contents" || fail "$path is missing from the .deb"
 done
 grep -qE '^usr/share/applications/[^/]*\.desktop$' <<<"$contents" || fail "the desktop entry is missing from the .deb"
@@ -91,6 +99,8 @@ extracted="$work/deb"
 dpkg-deb --extract "$deb" "$extracted"
 grep -q '^Exec=formwork-app' "$extracted"/usr/share/applications/*.desktop ||
     fail "the desktop entry does not start formwork-app"
+cmp -s "$notices" "$extracted/$installed_notices" ||
+    fail "the .deb's $installed_notices differs from THIRD_PARTY_NOTICES.txt"
 cli_version=$("$extracted/usr/bin/formwork" --version)
 [[ $cli_version == "formwork $version" ]] || fail "the .deb's formwork --version prints '$cli_version'"
 # Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
@@ -105,7 +115,7 @@ header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" |
 
 echo "==> Checking the archive"
 listing=$(tar -tzf "$archive" | sort | xargs)
-expected="$archive_name/ $archive_name/LICENSE-APACHE $archive_name/LICENSE-MIT $archive_name/README.txt $archive_name/formwork"
+expected="$archive_name/ $archive_name/LICENSE-APACHE $archive_name/LICENSE-MIT $archive_name/README.txt $archive_name/THIRD_PARTY_NOTICES.txt $archive_name/formwork"
 [[ $listing == "$expected" ]] || fail "the archive holds '$listing', not '$expected'"
 tar -xzf "$archive" -C "$work"
 cli_version=$("$work/$archive_name/formwork" --version)
