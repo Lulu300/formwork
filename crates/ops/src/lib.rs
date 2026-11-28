@@ -7,6 +7,7 @@
 
 mod bundles;
 mod convert;
+pub mod diagram;
 mod document;
 mod files;
 mod naming;

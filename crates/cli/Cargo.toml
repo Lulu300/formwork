@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 formwork-ops.workspace = true
+# The only crate that links the Mermaid renderer (V4-D9).
+formwork-mermaid.workspace = true
 clap.workspace = true
 indexmap.workspace = true
 rmcp.workspace = true

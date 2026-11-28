@@ -59,7 +59,7 @@ Each file comes with a `.sha256` file on the releases page. To check a download,
 
 **PDF.** To write PDFs, Formwork needs Microsoft Word (macOS, Windows) or LibreOffice (all three). On the first PDF, macOS asks twice: let the calling app control Word, and let Word read the Formwork folder. The PDF through Word on Windows is not verified yet: use LibreOffice there for now.
 
-**From source (developers).** You need Rust 1.92 or later.
+**From source (developers).** You need Rust 1.95 or later.
 
 ```sh
 cargo install --path crates/cli
