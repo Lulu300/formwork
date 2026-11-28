@@ -2,7 +2,8 @@
 
 Formwork is licensed under MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), except
 the code below, which comes from other projects and keeps its licence. This file covers
-code copied into this repository; the crates Formwork depends on carry their own notices.
+code and fonts copied into this repository, and the dependencies named at the end; the
+other crates Formwork depends on carry their own notices.
 
 ## crates/math: easydoc-math (Apache-2.0)
 
@@ -95,3 +96,36 @@ The handling of `m:phant` (`\phantom`), `m:borderBox` (`\boxed`) and run styles
 https://github.com/DevExzh/litchi. Licensed under the Apache License 2.0, the text of
 `LICENSE-APACHE`; its LICENSE leaves the copyright line unfilled, and it has no NOTICE
 file.
+
+## crates/mermaid/fonts: Liberation Sans (OFL-1.1)
+
+`crates/mermaid/fonts/LiberationSans-Regular.ttf` and `LiberationSans-Bold.ttf` are
+unmodified copies from Liberation Fonts 2.1.5. The `formwork` CLI embeds them to measure
+and outline the text of Mermaid diagrams.
+
+- Project: https://github.com/liberationfonts/liberation-fonts, release 2.1.5
+  (`liberation-fonts-ttf-2.1.5.tar.gz`).
+- Copyright: Digitized data copyright (c) 2010 Google Corporation, with Reserved Font
+  Arimo, Tinos and Cousine; copyright (c) 2012 Red Hat, Inc., with Reserved Font Name
+  Liberation.
+- Licence: SIL Open Font License 1.1, in `crates/mermaid/fonts/LICENSE`, shipped beside
+  the fonts.
+
+## Dependencies
+
+### merman (MIT OR Apache-2.0)
+
+`crates/mermaid` draws Mermaid diagrams with merman 0.11.0 (crates `merman`,
+`merman-core`, `merman-render`, `merman-export`, `merman-model` and their siblings).
+https://github.com/Latias94/merman, https://crates.io/crates/merman. Copyright (c) 2026
+merman contributors. Formwork uses it under the MIT licence, the text of `LICENSE-MIT`.
+Its `layout-elk` feature (EPL-2.0) is not built.
+
+### MPL-2.0 crates
+
+merman's CSS parsing pulls in `cssparser` 0.38.0, `cssparser-macros` 0.7.1 (build time
+only) and `dtoa-short` 0.3.5, by the Servo project developers, and Formwork already used
+`option-ext` 0.2.0 (through `directories`). They are under the Mozilla Public License 2.0,
+file by file, and Formwork does not modify them. Their source code is available on
+crates.io: https://crates.io/crates/cssparser, https://crates.io/crates/cssparser-macros,
+https://crates.io/crates/dtoa-short and https://crates.io/crates/option-ext.

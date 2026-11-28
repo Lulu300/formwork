@@ -59,7 +59,7 @@ Each file comes with a `.sha256` file on the releases page. To check a download,
 
 **PDF.** To write PDFs, Formwork needs Microsoft Word (macOS, Windows) or LibreOffice (all three). On the first PDF, macOS asks twice: let the calling app control Word, and let Word read the Formwork folder. The PDF through Word on Windows is not verified yet: use LibreOffice there for now.
 
-**From source (developers).** You need Rust 1.92 or later.
+**From source (developers).** You need Rust 1.95 or later.
 
 ```sh
 cargo install --path crates/cli
@@ -160,7 +160,7 @@ Install 3.0.0 over 2.0.0 with the installer of your system. Then:
 - **French profiles now get French typography** in the Word output: thin no-break spaces before `; ! ?`, « » quotes, curly apostrophes, `…`, dates written out and French numbers. Turn it off in the profile (`typography: {enabled: false}` in its `profile.yaml`, or rule by rule in the Typography section of the app's editor), or for one conversion with `formwork convert report.md --typography off`.
 - **Output names are cleaned**: a name built from the profile's `output_name` loses its accents, spaces and symbols (`Évaluation : coût-V1.2` gives `Evaluation_cout-V1.2`). To keep the names of 2.0, set `clean_file_names: false` in the profile options or in the document's `formwork:` block.
 - **Hyphenation is off by default.** A profile turns it on with `typography: {hyphenation: true}`.
-- **Building from source** needs Rust 1.92 or later.
+- **Building from source** needs Rust 1.95 or later.
 
 ## Uninstall
 
