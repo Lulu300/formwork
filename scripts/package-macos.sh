@@ -77,7 +77,8 @@ echo "==> Building the package"
 # would not reliably replace the regular file that 3.0.x installed there with a link.
 scripts="$work/scripts"
 mkdir -p "$scripts"
-link_command="mkdir -p $(dirname "$cli_link") && ln -sfn $installed_cli $cli_link"
+# `$3` is the target volume (`/` for the running system): the link goes on that volume.
+link_command="mkdir -p \"\$3$(dirname "$cli_link")\" && ln -sfn $installed_cli \"\$3$cli_link\""
 printf '#!/bin/sh\n# Links the formwork command to the CLI inside the app.\n%s\n' "$link_command" \
     >"$scripts/postinstall"
 chmod 755 "$scripts/postinstall"

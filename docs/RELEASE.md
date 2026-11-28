@@ -106,7 +106,7 @@ Then check that:
 - Formwork opens from `/Applications`, shows the new icon, and converts a Markdown file with a Mermaid diagram to DOCX and back, the diagram as a picture;
 - `pkgutil --pkg-info io.github.lulu300.formwork` shows the new version.
 
-Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular file: on an account with Formwork 3.0.4 installed, install the new package over it, then check that `readlink /usr/local/bin/formwork` prints `/Applications/Formwork.app/Contents/MacOS/formwork` and that `formwork --version` prints `formwork <version>`.
+Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular file: on an account with Formwork 3.0.4 installed, install the new package over it, then check that `readlink /usr/local/bin/formwork` prints `/Applications/Formwork.app/Contents/MacOS/formwork` and that `formwork --version` prints `formwork <version>`. From Terminal, run `formwork convert x.md --to pdf --pdf-engine word` once: the CLI is now signed with the hardened runtime, and its PDF through Word must still work.
 
 To start again from scratch:
 
