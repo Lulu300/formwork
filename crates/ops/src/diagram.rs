@@ -171,21 +171,36 @@ const CLI_NAME: &str = if cfg!(windows) {
 /// The `formwork` CLI installed with the running program, as [`cli_beside`] its
 /// executable finds it; `None` when the OS cannot say where the program is.
 pub fn installed_cli() -> Option<PathBuf> {
-    cli_beside(&std::env::current_exe().ok()?)
+    let exe = std::env::current_exe().ok()?;
+    // A link to the app's executable still finds the CLI beside the real one (macOS does
+    // not resolve it). Windows apps are not started through links, and its canonical
+    // paths take a `\\?\` prefix that would show in the warnings.
+    let exe = if cfg!(windows) {
+        exe
+    } else {
+        exe.canonicalize().unwrap_or(exe)
+    };
+    cli_beside(&exe)
 }
 
-/// The `formwork` CLI installed with the program at `exe`, never one found on `PATH`: the
-/// one beside it (the Linux package's `/usr/bin`, the macOS bundle's `Contents/MacOS`, a
-/// development build's `target/<profile>`) or in its `bin` folder (the Windows install
-/// folder). When neither exists, the place the installer of this OS uses, so that the
-/// warning of each diagram names where the CLI was looked for (MER-02).
+/// The `formwork` CLI installed with the program at `exe`, never one found on `PATH`. On
+/// macOS and Linux it sits beside the program: the bundle's `Contents/MacOS`, the
+/// package's `/usr/bin`, a development build's `target/<profile>`. On Windows it is in the
+/// `bin` folder of the install folder, else beside the program in a development build.
+/// A missing CLI is still named, so that the warning of each diagram says where it was
+/// looked for (MER-02).
 pub fn cli_beside(exe: &Path) -> Option<PathBuf> {
     let dir = exe.parent()?;
     let beside = dir.join(CLI_NAME);
+    if !cfg!(windows) {
+        return Some(beside);
+    }
     let in_bin = dir.join("bin").join(CLI_NAME);
-    let found = [&beside, &in_bin].into_iter().find(|cli| cli.is_file());
-    let installed = if cfg!(windows) { &in_bin } else { &beside };
-    Some(found.unwrap_or(installed).clone())
+    Some(if !in_bin.is_file() && beside.is_file() {
+        beside
+    } else {
+        in_bin
+    })
 }
 
 /// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a
@@ -454,19 +469,20 @@ mod tests {
     }
 
     #[test]
-    fn the_cli_is_found_beside_the_program_or_in_its_bin_folder() {
+    fn the_cli_is_the_one_this_os_installs_with_the_program() {
         let folder = tempfile::tempdir().unwrap();
         let exe = folder.path().join("formwork-app");
         let beside = folder.path().join(CLI_NAME);
         let in_bin = folder.path().join("bin").join(CLI_NAME);
-        // Neither exists: the place this OS's installer uses.
-        let expected = if cfg!(windows) { &in_bin } else { &beside };
-        assert_eq!(cli_beside(&exe).as_ref(), Some(expected));
+        let installed = if cfg!(windows) { &in_bin } else { &beside };
+        assert_eq!(cli_beside(&exe).as_ref(), Some(installed));
+        // A development build: the CLI beside the program, and no `bin` folder.
+        std::fs::write(&beside, "").unwrap();
+        assert_eq!(cli_beside(&exe).as_ref(), Some(&beside));
+        // Installed, the `bin` folder wins on Windows; elsewhere it is never read.
         std::fs::create_dir(folder.path().join("bin")).unwrap();
         std::fs::write(&in_bin, "").unwrap();
-        assert_eq!(cli_beside(&exe), Some(in_bin));
-        std::fs::write(&beside, "").unwrap();
-        assert_eq!(cli_beside(&exe), Some(beside));
+        assert_eq!(cli_beside(&exe).as_ref(), Some(installed));
     }
 
     #[test]
