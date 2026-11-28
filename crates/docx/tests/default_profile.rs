@@ -748,13 +748,13 @@ fn the_template_is_a_valid_package() {
                     let attr = |key: &str| {
                         e.attributes()
                             .flatten()
-                            .find(|a| a.key.as_ref() == key.as_bytes())
-                            .map(|a| String::from_utf8_lossy(&a.value).into_owned())
+                            .find(|a| a.key.as_ref() == key)
+                            .map(|a| a.value.into_owned())
                     };
-                    if e.local_name().as_ref() == b"Override" {
+                    if e.local_name().as_ref() == "Override" {
                         overrides.extend(attr("PartName"));
                     }
-                    if e.local_name().as_ref() == b"Relationship" {
+                    if e.local_name().as_ref() == "Relationship" {
                         let target = attr("Target").unwrap_or_default();
                         let base = name
                             .strip_suffix(".rels")

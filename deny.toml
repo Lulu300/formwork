@@ -1,0 +1,39 @@
+# cargo deny: advisories and licences of every crate the workspace builds, on every
+# target (CI: `cargo deny --workspace check advisories licenses`).
+
+[graph]
+all-features = false
+
+[advisories]
+# Each ignore has no fixed version yet; the reason says why it stays for now.
+ignore = [
+    { id = "RUSTSEC-2025-0141", reason = "bincode is unmaintained, no fix: syntect reads its built-in syntax and theme dumps with it, never user data" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, no fix: Formwork, rmcp and schemars use it for dates; no known vulnerability" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained, no fix: a build-time macro of gtk-rs 0.18, which Tauri uses on Linux" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained, no fix: usvg and merman shape text with it, from the bundled and system fonts" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained, no fix: it reads the bundled Liberation fonts and the system fonts" },
+    { id = "RUSTSEC-2025-0081", reason = "unic-char-property is unmaintained, no fix: urlpattern in tauri-utils, for the app's own URL patterns" },
+    { id = "RUSTSEC-2025-0075", reason = "unic-char-range is unmaintained, no fix: urlpattern in tauri-utils, for the app's own URL patterns" },
+    { id = "RUSTSEC-2025-0080", reason = "unic-common is unmaintained, no fix: urlpattern in tauri-utils, for the app's own URL patterns" },
+    { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident is unmaintained, no fix: urlpattern in tauri-utils, for the app's own URL patterns" },
+    { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version is unmaintained, no fix: urlpattern in tauri-utils, for the app's own URL patterns" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained, no fix: zbus in tauri-plugin-opener on Linux, talking to the desktop's own D-Bus" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained, no fix: zbus in tauri-plugin-opener on Linux, talking to the desktop's own D-Bus" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained, no fix: zbus in tauri-plugin-opener on Linux, talking to the desktop's own D-Bus" },
+]
+
+[licenses]
+# The licences Formwork may ship (THIRD_PARTY.md); a new one needs a review first.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.9

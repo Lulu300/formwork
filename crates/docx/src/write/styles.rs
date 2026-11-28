@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, Profile, Warning, message};
 use quick_xml::Reader;
+use quick_xml::escape::unescape;
 use quick_xml::events::Event;
 
 use super::HEADINGS;
@@ -454,13 +455,13 @@ fn bottom_border(element: &str) -> Option<String> {
     let Ok(Event::Empty(e)) = reader.read_event() else {
         return None;
     };
-    let prefix = e.name().prefix().map(|p| p.as_ref().to_vec());
+    let prefix = e.name().prefix().map(|p| p.as_ref().to_owned());
     let mut border = String::from("<w:bottom");
     for attr in e.attributes() {
         let attr = attr.ok()?;
-        if attr.key.prefix().map(|p| p.as_ref().to_vec()) == prefix {
-            let name = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
-            let value = attr.unescape_value().ok()?;
+        if attr.key.prefix().map(|p| p.as_ref().to_owned()) == prefix {
+            let name = attr.key.local_name().as_ref().to_owned();
+            let value = unescape(&attr.value).ok()?;
             border += &format!(r#" w:{name}="{}""#, esc(&value));
         }
     }

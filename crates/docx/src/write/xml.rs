@@ -218,14 +218,14 @@ pub(super) fn run(props: &RunProps, content: &str) -> String {
 /// `value`, as a slice of `xml`. Malformed or truncated XML gives `None`.
 pub(super) fn element<'x>(xml: &'x str, name: &str, attr: &str, value: &str) -> Option<&'x str> {
     find(xml, |e| {
-        e.local_name().as_ref() == name.as_bytes()
+        e.local_name().as_ref() == name
             && attr_value(e, attr).ok().flatten().as_deref() == Some(value)
     })
 }
 
 /// The first element named `name` (local name), as a slice of `xml`.
 pub(super) fn first_element<'x>(xml: &'x str, name: &str) -> Option<&'x str> {
-    find(xml, |e| e.local_name().as_ref() == name.as_bytes())
+    find(xml, |e| e.local_name().as_ref() == name)
 }
 
 /// The first element `wanted` accepts, as a slice of `xml`.
@@ -342,7 +342,7 @@ pub(super) fn first_attr(xml: &str, name: &str, attr: &str) -> Option<String> {
     reader.config_mut().check_end_names = false;
     loop {
         match reader.read_event().ok()? {
-            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == name.as_bytes() => {
+            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == name => {
                 return attr_value(&e, attr).ok().flatten();
             }
             Event::Eof => return None,

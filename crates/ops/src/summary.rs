@@ -148,13 +148,13 @@ impl Document {
         let mut zip = ZipArchive::new(Cursor::new(docx))
             .map_err(|e| Error::Docx(format!("not a zip file: {e}")))?;
         let core = part(&mut zip, CORE_PART)?;
-        let property = |element: &[u8]| -> Result<Option<String>, Error> {
+        let property = |element: &str| -> Result<Option<String>, Error> {
             let text = element_text(CORE_PART, &core, element, None)?;
             Ok(Some(text).filter(|text| !text.trim().is_empty()))
         };
         let front_matter = FrontMatter {
-            title: property(b"dc:title")?,
-            author: property(b"dc:creator")?.into_iter().collect(),
+            title: property("dc:title")?,
+            author: property("dc:creator")?.into_iter().collect(),
             ..FrontMatter::default()
         };
         let proofing = Some(template_lang(docx)).filter(|lang| lang != UNDETERMINED);
@@ -164,7 +164,7 @@ impl Document {
             profile: None,
             variant: None,
             proofing,
-            text: element_text(DOCUMENT_PART, &document, b"w:t", Some(b"w:p"))?,
+            text: element_text(DOCUMENT_PART, &document, "w:t", Some("w:p"))?,
         })
     }
 
@@ -235,8 +235,8 @@ fn part(zip: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<String, Error
 fn element_text(
     name: &str,
     xml: &str,
-    element: &[u8],
-    line_end: Option<&[u8]>,
+    element: &str,
+    line_end: Option<&str>,
 ) -> Result<String, Error> {
     let bad = |e: &dyn std::fmt::Display| Error::Docx(format!("{name}: {e}"));
     let mut reader = Reader::from_str(xml);
@@ -247,10 +247,10 @@ fn element_text(
             Event::Start(e) if e.name().as_ref() == element => inside += 1,
             Event::End(e) if e.name().as_ref() == element => inside = inside.saturating_sub(1),
             Event::End(e) if Some(e.name().as_ref()) == line_end => text.push('\n'),
-            Event::Text(t) if inside > 0 => text.push_str(&t.decode().map_err(|e| bad(&e))?),
-            Event::CData(t) if inside > 0 => text.push_str(&t.decode().map_err(|e| bad(&e))?),
+            Event::Text(t) if inside > 0 => text.push_str(&t),
+            Event::CData(t) if inside > 0 => text.push_str(&t),
             Event::GeneralRef(r) if inside > 0 => {
-                let entity = format!("&{};", r.decode().map_err(|e| bad(&e))?);
+                let entity = format!("&{};", &*r);
                 text.push_str(&unescape(&entity).map_err(|e| bad(&e))?);
             }
             Event::Eof => return Ok(text),
@@ -289,8 +289,8 @@ mod tests {
     #[test]
     fn element_text_decodes_entities_and_character_references() {
         let xml = r#"<w:p><w:r><w:t>A &amp; B&#233;&#x2019;</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> c</w:t></w:r></w:p><w:p><w:r><w:t>D</w:t></w:r></w:p>"#;
-        let text = element_text("x.xml", xml, b"w:t", Some(b"w:p")).unwrap();
+        let text = element_text("x.xml", xml, "w:t", Some("w:p")).unwrap();
         assert_eq!(text, "A & Bé\u{2019} c\nD\n");
-        assert!(element_text("x.xml", "<a><b></a>", b"b", None).is_err());
+        assert!(element_text("x.xml", "<a><b></a>", "b", None).is_err());
     }
 }

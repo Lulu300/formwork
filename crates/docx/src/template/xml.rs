@@ -46,14 +46,14 @@ pub(crate) fn parse(xml: &str) -> Result<Element, Error> {
         let after = position(&reader);
         match event {
             Event::Start(e) => stack.push(Element {
-                name: String::from_utf8_lossy(e.name().as_ref()).into_owned(),
+                name: e.name().as_ref().to_owned(),
                 span: before..after,
                 inner: after..after,
                 children: Vec::new(),
             }),
             Event::Empty(e) => {
                 let element = Element {
-                    name: String::from_utf8_lossy(e.name().as_ref()).into_owned(),
+                    name: e.name().as_ref().to_owned(),
                     span: before..after,
                     inner: after..after,
                     children: Vec::new(),
@@ -134,9 +134,8 @@ impl Element {
         };
         e.attributes()
             .flatten()
-            .find(|a| a.key.as_ref() == key.as_bytes())
-            .and_then(|a| a.unescape_value().ok())
-            .map(|v| v.into_owned())
+            .find(|a| a.key.as_ref() == key)
+            .and_then(|a| unescape(&a.value).ok().map(|v| v.into_owned()))
     }
 
     /// `w:val` of the child with this name, e.g. the tag of `w:sdtPr`.

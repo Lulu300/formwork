@@ -116,10 +116,10 @@ fn parse(omml: &str) -> Option<Vec<Element>> {
                     None => roots.push(element),
                 }
             }
-            Event::Text(text) => push_text(&mut stack, &text.decode().ok()?),
-            Event::CData(data) => push_text(&mut stack, &data.decode().ok()?),
+            Event::Text(text) => push_text(&mut stack, &text),
+            Event::CData(data) => push_text(&mut stack, &data),
             Event::GeneralRef(reference) => {
-                let entity = format!("&{};", reference.decode().ok()?);
+                let entity = format!("&{};", &*reference);
                 push_text(&mut stack, &quick_xml::escape::unescape(&entity).ok()?);
             }
             Event::Eof => break,
@@ -141,23 +141,27 @@ fn push_text(stack: &mut [Element], text: &str) {
 impl Element {
     /// The element a start tag opens. `None` when its attributes cannot be read.
     fn new(start: &BytesStart) -> Option<Self> {
-        let qualified = String::from_utf8_lossy(start.name().as_ref()).into_owned();
+        let qualified = start.name().as_ref().to_owned();
         let (math, name) = match qualified.split_once(':') {
             Some((prefix, local)) => (prefix == "m", local.to_owned()),
             None => (false, qualified),
         };
         let mut val = None;
         // The value of a property, or the character code of a `w:sym`.
-        let key: &[u8] = if !math && name == "sym" {
-            b"w:char"
+        let key = if !math && name == "sym" {
+            "w:char"
         } else {
-            b"m:val"
+            "m:val"
         };
-        // Without quick-xml's duplicate check, which is quadratic (RUSTSEC-2026-0194).
+        // Without quick-xml's duplicate check, quadratic before 0.41 (RUSTSEC-2026-0194).
         for attribute in start.attributes().with_checks(false) {
             let attribute = attribute.ok()?;
             if attribute.key.as_ref() == key && val.is_none() {
-                val = Some(attribute.unescape_value().ok()?.into_owned());
+                val = Some(
+                    quick_xml::escape::unescape(&attribute.value)
+                        .ok()?
+                        .into_owned(),
+                );
             }
         }
         Some(Self {

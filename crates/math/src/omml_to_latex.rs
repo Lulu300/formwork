@@ -22,9 +22,11 @@
 //! border boxes and run styles follows [litchi](https://crates.io/crates/litchi)
 //! (Apache-2.0). Sources and licences: NOTICE and the repository's THIRD_PARTY.md.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use quick_xml::Reader;
+use quick_xml::escape::unescape;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 
 use super::latex_dict::{
@@ -74,7 +76,7 @@ pub(crate) fn convert(omml: &str) -> Result<String, Refused> {
             Event::Start(_) if latex.is_some() => {
                 return Err(Refused::new("content after the m:oMath"));
             }
-            Event::Text(t) if !t.decode().map_err(xml_error)?.trim().is_empty() => {
+            Event::Text(t) if !t.trim().is_empty() => {
                 return Err(Refused::new("text outside the m:oMath"));
             }
             Event::GeneralRef(_) | Event::CData(_) => {
@@ -129,15 +131,15 @@ fn check(omml: &str) -> Result<usize, Refused> {
 
 /// Refuses an element whose attributes cannot be read, or name one twice.
 ///
-/// Here and below, attributes are read without quick-xml's duplicate check, which takes
-/// quadratic time on a tag with many attributes (RUSTSEC-2026-0194); this pass checks
-/// duplicates in linear time instead.
+/// Here and below, attributes are read without quick-xml's duplicate check, which took
+/// quadratic time on a tag with many attributes before quick-xml 0.41 (RUSTSEC-2026-0194);
+/// this pass checks duplicates in linear time instead.
 fn check_attributes(e: &BytesStart) -> Result<(), Refused> {
     let mut keys = HashSet::new();
     for attr in e.attributes().with_checks(false) {
         let attr = attr.map_err(|err| Refused::new(format!("OMML attribute error: {err}")))?;
-        attr.unescape_value().map_err(xml_error)?;
-        if !keys.insert(attr.key.as_ref().to_vec()) {
+        unescape(&attr.value).map_err(xml_error)?;
+        if !keys.insert(attr.key.as_ref().to_owned()) {
             return Err(Refused::new("repeated OMML attribute"));
         }
     }
@@ -167,13 +169,13 @@ fn math_content(reader: &mut Xml) -> Result<String, Refused> {
             }
             // Text outside `m:t` is kept, except the whitespace that indents the XML.
             Event::Text(t) => {
-                let text = t.decode().map_err(xml_error)?;
+                let text: &str = &t;
                 if !text.trim().is_empty() {
-                    out.push_str(&text_to_latex(&text)?);
+                    out.push_str(&text_to_latex(text)?);
                 }
             }
             Event::GeneralRef(e) => out.push_str(&text_to_latex(&resolve_ref(&e)?)?),
-            Event::CData(c) => out.push_str(&text_to_latex(&c.decode().map_err(xml_error)?)?),
+            Event::CData(c) => out.push_str(&text_to_latex(&c)?),
             Event::End(_) | Event::Eof => return Ok(out),
             _ => {}
         }
@@ -310,7 +312,7 @@ fn each_child<'a>(
             Event::Start(start) => (start, false),
             Event::Empty(start) => (start, true),
             Event::End(_) | Event::Eof => return Ok(()),
-            Event::Text(t) if !t.decode().map_err(xml_error)?.trim().is_empty() => {
+            Event::Text(t) if !t.trim().is_empty() => {
                 return Err(Refused::new("text between the children of a structure"));
             }
             Event::GeneralRef(_) | Event::CData(_) => {
@@ -374,9 +376,9 @@ fn run(reader: &mut Xml) -> Result<String, Refused> {
                 }
             }
             Event::Text(t) if deleted == 0 => {
-                let t = t.decode().map_err(xml_error)?;
+                let t: &str = &t;
                 if in_text {
-                    text.push_str(&t);
+                    text.push_str(t);
                 } else if !t.trim().is_empty() {
                     return Err(Refused::new("text in m:r outside m:t"));
                 }
@@ -391,7 +393,7 @@ fn run(reader: &mut Xml) -> Result<String, Refused> {
                 if !in_text {
                     return Err(Refused::new("text in m:r outside m:t"));
                 }
-                text.push_str(&c.decode().map_err(xml_error)?);
+                text.push_str(&c);
             }
             Event::End(_) => {
                 depth -= 1;
@@ -467,8 +469,8 @@ fn symbol(e: &BytesStart) -> Result<char, Refused> {
         .attributes()
         .with_checks(false)
         .flatten()
-        .find(|attr| attr.key.local_name().as_ref() == b"char")
-        .and_then(|attr| attr.unescape_value().ok())
+        .find(|attr| attr.key.local_name().as_ref() == "char")
+        .and_then(|attr| unescape(&attr.value).ok().map(Cow::into_owned))
         .and_then(|value| u32::from_str_radix(&value, 16).ok())
         .ok_or_else(|| Refused::new("w:sym without a character"))?;
     match char::from_u32(code) {
@@ -1084,8 +1086,8 @@ fn apply_pr_field(pr: &mut PrProps, tag: &str, val: String) {
 /// Reads the properties written as attributes of the Pr element (`<m:dPr m:begChr="["/>`).
 fn apply_pr_attrs(e: &BytesStart, pr: &mut PrProps) {
     for attr in e.attributes().with_checks(false).flatten() {
-        let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
-        if let Ok(val) = attr.unescape_value() {
+        let key = attr.key.local_name().as_ref().to_owned();
+        if let Ok(val) = unescape(&attr.value) {
             apply_pr_field(pr, &key, val.into_owned());
         }
     }
@@ -1165,7 +1167,7 @@ fn plain_name(latex: &str) -> &str {
 
 /// The local name of an element, without its prefix (`m:`, `w:`…).
 fn local_name(e: &BytesStart) -> String {
-    String::from_utf8_lossy(e.local_name().as_ref()).into_owned()
+    e.local_name().as_ref().to_owned()
 }
 
 /// The unescaped value of the attribute `m:<name>` or `<name>`.
@@ -1176,8 +1178,8 @@ fn attr_val(e: &BytesStart, name: &str) -> Option<String> {
         .flatten()
         .find_map(|attr| {
             let key = attr.key.as_ref();
-            if key == prefixed.as_bytes() || key == name.as_bytes() {
-                attr.unescape_value().ok().map(std::borrow::Cow::into_owned)
+            if key == prefixed || key == name {
+                unescape(&attr.value).ok().map(Cow::into_owned)
             } else {
                 None
             }
@@ -1189,8 +1191,8 @@ fn resolve_ref(e: &BytesRef) -> Result<String, Refused> {
     if let Some(c) = e.resolve_char_ref().map_err(xml_error)? {
         return Ok(c.to_string());
     }
-    let name = e.decode().map_err(xml_error)?;
-    quick_xml::escape::resolve_predefined_entity(&name)
+    let name: &str = e;
+    quick_xml::escape::resolve_predefined_entity(name)
         .map(str::to_owned)
         .ok_or_else(|| Refused::new(format!("unknown entity &{name};")))
 }

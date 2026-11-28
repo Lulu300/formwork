@@ -138,17 +138,17 @@ fn well_formed(xml: &str) {
             .unwrap_or_else(|e| panic!("malformed XML: {e}\n{xml}"));
         match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
-                let (ns, _) = reader.resolve_element(e.name());
+                let (ns, _) = reader.resolver().resolve_element(e.name());
                 assert!(
                     !matches!(ns, ResolveResult::Unknown(_)),
                     "unbound element prefix in {xml}"
                 );
                 for attr in e.attributes() {
                     let attr = attr.unwrap();
-                    if attr.key.as_ref().starts_with(b"xmlns") {
+                    if attr.key.as_ref().starts_with("xmlns") {
                         continue;
                     }
-                    let (ns, _) = reader.resolve_attribute(attr.key);
+                    let (ns, _) = reader.resolver().resolve_attribute(attr.key);
                     assert!(
                         !matches!(ns, ResolveResult::Unknown(_)),
                         "unbound attribute prefix in {xml}"
