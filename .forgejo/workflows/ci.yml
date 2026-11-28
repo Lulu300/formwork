@@ -65,6 +65,9 @@ jobs:
       # SPEC §15: the XML parts against the ECMA-376 Transitional schemas.
       - name: Schema check
         run: scripts/schema-check.sh
+      # The math corpus checks its equations against the schemas the step above downloaded.
+      - name: Math corpus schema test
+        run: cargo test -p formwork-math --test corpus
       # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
       - name: PDF engine tests
         run: cargo test -p formwork-pdf --test libreoffice
