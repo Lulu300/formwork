@@ -278,7 +278,8 @@ fn injections_do_not_survive() {
         "flowchart TD\n  A[\"<foreignObject><div>Acme</div></foreignObject>\"] --> B",
         &format!(
             "flowchart TD\n  A@{{ img: \"file://{}\", label: \"Acme\", pos: \"t\", w: 60, h: 60 }}",
-            local.display()
+            // Forward slashes: a Windows backslash would be a YAML escape in the quoted value.
+            local.display().to_string().replace('\\', "/")
         ),
         "flowchart TD\n  A[Acme] --> B[Orbis]\n  click A href \"javascript:alert(1)\"\n  click B href \"https://example.com\"",
         "%%{init: {\"securityLevel\": \"loose\", \"htmlLabels\": true}}%%\nflowchart TD\n  A[\"<b onclick=alert(1)>Acme</b>\"] --> B",
