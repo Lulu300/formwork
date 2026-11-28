@@ -69,6 +69,7 @@ Formulas in LaTeX become Word equations.
 - **Refused:** unknown commands, `\tag`, `\color`, macros (`\newcommand`, `\def`), `\lVert`. A refused formula stays as code (a code span or a `latex` block) with an MTH-02 warning naming it; `check_markdown` lists them. Rewrite it with supported commands.
 - **Titles and fields.** A field cannot hold an equation: math in a front matter value or in a leading `# Title` stays LaTeX text, `$` included (MTH-04). Keep formulas out of them.
 - **Off switch.** `math: false` under `formwork:`, or in the profile variant, keeps `$` as text, as in 3.0. `check_markdown` follows it.
+- **The way back.** `convert_docx` gives an unchanged equation back as its LaTeX, as written. One edited or made in Word is converted to LaTeX and checked, with an MTH-05 warning when the check fails; one that cannot be converted stays text, with an MTH-03 warning.
 
 ## Mermaid diagrams
 

@@ -1,8 +1,8 @@
 # Formwork guide
 
-Reference for Formwork 3.0. For installation and a first conversion, start with the [README](../README.md#install); the 3.0.4 installers are `Formwork-3.0.4-macos-universal.pkg` (macOS), `Formwork-3.0.4-windows-x64-setup.exe` (Windows), `formwork_3.0.4_amd64.deb` and `formwork-3.0.4-linux-x64.tar.gz` (Linux).
+Reference for Formwork 4.0. For installation and a first conversion, start with the [README](../README.md#install); the 4.0.0 installers are `Formwork-4.0.0-macos-universal.pkg` (macOS), `Formwork-4.0.0-windows-x64-setup.exe` (Windows), `formwork_4.0.0_amd64.deb` and `formwork-4.0.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
-Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
+Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
 ## Front matter
 
@@ -166,6 +166,8 @@ $$
 
 **What is refused.** Unknown commands, `\tag`, `\color`, macros (`\newcommand`, `\def`) and `\lVert`. Formwork never converts half a formula: a refused one stays as code, its LaTeX shown in monospace, with an MTH-02 warning that names it and its line. `formwork check` lists them before you convert.
 
+**Back to Markdown.** An equation left unchanged in Word gives back its LaTeX exactly as written, and a refused formula its code. An equation edited or made in Word is converted to LaTeX, then that LaTeX is converted to an equation again and compared with Word's: when they differ, the LaTeX is kept anyway, with an MTH-05 warning that shows both. An equation Formwork cannot read as LaTeX without loss stays plain text, in a code span or a `math` code block, with one MTH-03 warning per document. A DOCX made by Formwork 3.x, which wrote no equations, reads back as before.
+
 **Titles and fields.** A field cannot hold an equation. A formula in a front matter value, or in a leading `# Title` that becomes the title, stays LaTeX text, `$` included, with an MTH-04 warning: a page header that shows the title reads `Energy $E = mc^2$`.
 
 **Turning it off.** `math: false` in a variant's options, or under `formwork:` in the front matter, keeps every `$` as text, as in Formwork 3.0. In the app, it is the "Formulas" switch of the Typography tab. `formwork check` follows the same switch.
@@ -196,11 +198,11 @@ flowchart LR
 
 **Alt text.** The picture's alt text is the diagram's `accDescr`, else its `accTitle`, else "Mermaid diagram (flowchart)" (in French for a French variant). Add `accTitle` and `accDescr` lines for readers who use a screen reader.
 
-**What fails.** A diagram with a syntax error, of an unknown type, too large or too slow to draw stays a code block, with an MER-02 warning naming the diagram (its number and first line) and the reason. `formwork check` draws the diagrams and lists the same warnings before you convert. The desktop app does not draw diagrams yet: it keeps them as code blocks, with a warning.
+**What fails.** A diagram with a syntax error, of an unknown type, too large or too slow to draw stays a code block, with an MER-02 warning naming the diagram (its number and first line) and the reason. `formwork check` draws the diagrams and lists the same warnings before you convert. The desktop app draws them through the CLI installed with it (never a `formwork` found on `PATH`), so a diagram comes out the same in the app, the CLI and the MCP server.
 
 **Back to Markdown.** A picture left unchanged in Word gives back its code block exactly as written, also when it was resized. A cropped picture gives back the whole diagram, with a warning that the crop is lost. A picture changed in Word (Change Picture, an edited SVG) comes back as an image in `<name>_assets/`, and so does a picture that shares its paragraph with text or sits in a heading or a table cell; one converted to shapes is dropped, with an IMG-09 warning. Either way, and for a picture deleted in Word, an MER-01 warning names the diagram by its first line: its Mermaid source is not kept. A DOCX without Formwork's hidden data gives images.
 
-**Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0.
+**Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0. In the app, it is the "Mermaid diagrams" switch of the Typography tab. `formwork check` follows the same switch.
 
 ## Commands
 
@@ -447,13 +449,14 @@ The profiles, as cards with their cover, grouped by organization or by kind, wit
 
 **New profile** starts from a Word template you drop or choose (its language is detected and can be changed) or from the blank template.
 
-**The editor** has three sections, and the preview of the language shown on the side, with "Open in Word":
+**The editor** has four sections, and the preview of the language shown on the side, with "Open in Word":
 
 - **General**: name, organization and kind (suggested from the values in use), the output file name pattern with a live example, and the languages, each with its template: add a language (a copy of the one shown), replace its template (the app shows the fields found, lost and new before it applies), make it the default, or remove it.
 - **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the allowed values of check boxes. Suggested fields, found in the template but not used, can be added in one click.
-- **Typography**: the rules of the language shown, each at its language default until you change it, with a sample sentence as the conversion writes it.
+- **Typography**: the rules of the language shown, each at its language default until you change it, with a sample sentence as the conversion writes it, and the "Formulas" and "Mermaid diagrams" switches (`math: false`, `mermaid: false` when off).
+- **Layout** ("Mise en page" in French; "Pages" in the rail of a narrow window): "Apply these rules", then one row per [layout](#layout) rule of the language shown, including the page break after the table of contents. Each row says what the template already does, marks a choice that changes nothing ("no effect"), and warns when a heading page break also reaches a paragraph outside the body, such as the cover title.
 
-Name, organization, kind, output names, fields and typography are a draft until you click Save; leaving with changes lists them and asks. Adding or removing a language and replacing a template change the installed profile at once, and the editor says so. Previews are made in the background, through the PDF engine of the Settings, when a profile is created or imported without images, a language is added or a template replaced; a failed preview keeps the template and offers Retry.
+Name, organization, kind, output names, fields, typography and layout are a draft until you click Save; leaving with changes lists them and asks. Adding or removing a language and replacing a template change the installed profile at once, and the editor says so. Previews are made in the background, through the PDF engine of the Settings, when a profile is created or imported without images, a language is added or a template replaced; a failed preview keeps the template and offers Retry. A preview made before a later change of the profile (layout, typography, template) says it is out of date and offers "Update the preview".
 
 ### Settings
 
@@ -546,6 +549,12 @@ formwork profile new --from template.docx --id default --force
 ### Profiles made with Formwork 2.0
 
 A 2.0 profile is read as it is: a profile with one variant, in the language of its template's `Normal` style. Formwork rewrites it in the new format (`format_version: 2`) only when it is saved, edited or imported, and Formwork 2.0 cannot read that format. Documents made with 2.0 convert back as before.
+
+### Profiles made with Formwork 3.0, or with a later Formwork
+
+A 3.0 profile is read as it is: it has no `layout:` part, so only the default table width (`content`) changes its output. Formwork 3.0.x reads a 4.0 profile and converts without its layout rules, but drops them when it imports or saves the profile.
+
+A profile may also hold what a later Formwork adds, such as the themes of 4.1: keys and package files Formwork 4.0 does not know are kept through every edit, save, export, import and template replace. A profile in format 3, which only Formwork 4.1 reads, is skipped by `profile list` and by a bundle import with a PRF-06 warning; importing it alone is an error. An unknown package file with an unsafe name, or past 64 MB in all, is left out with a PRF-07 warning.
 
 ### Language variants
 
@@ -786,6 +795,22 @@ IMG-01: Image `missing.png` not found; its alt text is kept
 
 A warning does not stop the conversion. The exit code is `2` so scripts can notice it. The app lists the warnings under the result.
 
+The warnings of the 4.0 features:
+
+| ID | When |
+|---|---|
+| MTH-02 | A formula Word equations cannot hold stays code (a code span or a `latex` block), named with its line. `formwork check` reports it too. |
+| MTH-03 | DOCX → Markdown: a Word equation that cannot be read as LaTeX without loss stays text, in a code span or a `math` block. |
+| MTH-04 | A formula in a front matter value, or in a leading `# Title` that becomes the title, stays LaTeX text: a field cannot hold an equation. |
+| MTH-05 | DOCX → Markdown: the LaTeX read from an equation edited or made in Word does not give the same equation again, so it may have lost something; it is kept, and the warning shows both. |
+| MER-01 | DOCX → Markdown: a diagram picture was cropped, changed, deleted, set beside text or converted to shapes in Word; its Mermaid source is not given back. |
+| MER-02 | A diagram stays code (syntax error, unknown type, too large or too slow, no diagram helper), or is shrunk until its text is under about 7 pt. |
+| MER-03 | A diagram's text is drawn as outlines of Liberation Sans: the template's body font is not named, not installed, has no usable regular face, or forbids embedding. |
+| PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
+| PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
+
+The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The LAY entries of [PITFALLS.md](PITFALLS.md) explain how the rules are written into the Word file.
+
 ## Known limitations
 
 - **Field values edited in Word are not read back from a DOCX made by Formwork 1.0**, nor from the version table. See [Fields edited in Word](#fields-edited-in-word).
@@ -796,12 +821,7 @@ A warning does not stop the conversion. The exit code is `2` so scripts can noti
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
 - **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet. The PDF through Word on Windows is not verified yet; use LibreOffice there.
 - **No updates yet.** The "automatic updates" switch and the "Check" button of the app's Settings are disabled until a later version. Download each new version from the releases page.
-- **In the app:**
-  - some engine messages stay in English in the French interface;
-  - a failed PDF is forgotten after a restart: the recent file shows as up to date and "Retry the PDF" is gone; convert again to get the PDF;
-  - file states on the home page refresh when the window gets the focus or a folder is clicked, not when you switch tabs;
-  - after "Convert again" from the recent files, the output card may list the earlier names instead of the `_2` ones it writes;
-  - Settings › Conversion has no button to go back to the built-in default profile: pick `default` in the profile picker;
-  - two French texts read wrong: one banner does not elide "de" before a vowel, and the last line of the cancel summary ends with ";";
-  - the app's idle memory is about 105–112 MB, above the 100 MB target (2.0.0: 91 MB); a later version will reduce it.
+- **Formulas in Word and LibreOffice** have the limits listed under [Formulas](#formulas): a heading's formula becomes flat text when Word updates the table of contents, and LibreOffice draws equations with its own fonts and spacing.
+- **Gantt charts** draw their labels at about 6 pt on an A4 portrait page, with no warning (see [Mermaid diagrams](#mermaid-diagrams)).
+- **Formwork 3.x and 4.0 files.** A 3.x Formwork cannot convert back a DOCX made by 4.0 that holds a formula or a diagram ("bad Formwork metadata"); it reads the others as before. It drops the `layout:` record of a profile it imports or saves.
 - **The installers are unsigned** (macOS, Windows and Linux). See the [README](../README.md#install) for the first opening on each system.

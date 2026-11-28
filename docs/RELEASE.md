@@ -7,7 +7,7 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 3.0.4: `Formwork-3.0.4-macos-universal.pkg`, `Formwork-3.0.4-windows-x64-setup.exe`, `formwork_3.0.4_amd64.deb` and `formwork-3.0.4-linux-x64.tar.gz`.
+For 4.0.0: `Formwork-4.0.0-macos-universal.pkg`, `Formwork-4.0.0-windows-x64-setup.exe`, `formwork_4.0.0_amd64.deb` and `formwork-4.0.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
@@ -15,7 +15,7 @@ For 3.0.4: `Formwork-3.0.4-macos-universal.pkg`, `Formwork-3.0.4-windows-x64-set
 - Run `cargo update --workspace` to write the new version to `Cargo.lock`. It changes only the versions of the workspace crates.
 - Keep the new `CHANGELOG.md` entry as `## [<version>] - unreleased`: the date goes in at the tag (step 6).
 - Update the file names in the README Install section, in the first lines of the GUIDE and at the top of this file, and the version in the GUIDE's opening sentence ("Reference for Formwork <major>.<minor>.").
-- If `rust-version` in `Cargo.toml` changed since the last release, update the `msrv` job of `.forgejo/workflows/ci.yml` and the README "From source" line (Rust 1.92 for 3.0.0).
+- If `rust-version` in `Cargo.toml` changed since the last release, update the `msrv` job of `.forgejo/workflows/ci.yml` and the README "From source" line (Rust 1.92 for 3.0.0, Rust 1.95 for 4.0.0).
 - If `profiles/default/` changed since the last release, run `scripts/default-previews.sh` (Word on the Mac, else LibreOffice) and commit the new `profiles/default/previews/`. `cargo test` fails while the shipped previews do not match the built-in profile.
 - Commit: `release: <version>`.
 
@@ -43,7 +43,9 @@ Locally on the Mac, also run:
 
 ## 3. Check the output in Word
 
-SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template, and a document with `lang: fr` through a French variant, so that the typography rules show (`tests/fixtures/typ/`). Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields, images, and the no-break spaces and quotes of the French text. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and, once a Windows machine with Word is available, on Windows: the PDF through Word on Windows was not verified for 2.0.0, and is still not verified for 3.0.0.
+SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template, and a document with `lang: fr` through a French variant, so that the typography rules show (`tests/fixtures/typ/`). Since 4.0, add the layout, formula and diagram fixtures: `tests/fixtures/lay/`, `tests/fixtures/mth/` and `tests/fixtures/mer/MER-01-families/`, plus one document converted with layout rules set in its profile (heading page breaks, `toc_levels`, `split_rows: false`). Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields, images, the no-break spaces and quotes of the French text, tables that fit their content, equations that Word can edit, and diagrams drawn in the template's font. Edit one equation and one diagram picture in Word, save, and convert back: the equation comes back as LaTeX, the picture as an image with an MER-01 warning. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and on Windows.
+
+**Word on Windows (V4-D6).** The PDF through Word on Windows has never been verified. At the 4.0 gate, Word is installed on the Windows VM under a 30-day Microsoft 365 trial, which covers the whole test window: the user signs up for it (a Microsoft account and a card; it renews unless cancelled), and the coordinator asks before installing anything on the VM. On that VM, open the same DOCX files in Word, run `formwork convert report.md --to pdf --pdf-engine word` and an app conversion with the PDF engine set to Word, and compare the PDFs with the Word page layout. Until this passes, the README and the GUIDE keep saying that the PDF through Word on Windows is not verified.
 
 ## 4. Build the package
 
@@ -108,6 +110,8 @@ Then check that:
 
 Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular file: on an account with Formwork 3.0.4 installed, install the new package over it, then check that `readlink /usr/local/bin/formwork` prints `/Applications/Formwork.app/Contents/MacOS/formwork` and that `formwork --version` prints `formwork <version>`. From Terminal, run `formwork convert x.md --to pdf --pdf-engine word` once: the CLI is now signed with the hardened runtime, and its PDF through Word must still work.
 
+Also check, after that upgrade, that the profiles made with 3.0.4 are still listed (`formwork profile list`) and convert, and that a DOCX made with 3.0.4 converts back to the same Markdown.
+
 To start again from scratch:
 
 ```sh
@@ -122,10 +126,11 @@ Log in to a Windows 10 or 11 account that never had Formwork, without the Visual
 Then check that:
 
 - a new terminal finds `formwork` in `%LOCALAPPDATA%\Formwork\bin`, and `formwork --version` prints `formwork <version>`;
-- Formwork opens from the Start menu and converts a Markdown file to DOCX and back;
+- Formwork opens from the Start menu and converts a Markdown file with a formula and a Mermaid diagram to DOCX and back;
 - Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10) lists Formwork with the new version;
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
-- uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`.
+- uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`;
+- installed over Formwork 3.0.4, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4 profiles are still listed and convert.
 
 ### Linux
 
@@ -134,7 +139,8 @@ On an Ubuntu 22.04 or Debian 12 machine that never had Formwork, run `sudo apt i
 - `formwork --version` prints `formwork <version>`;
 - Formwork opens from the application menu and converts a Markdown file to DOCX and back;
 - the `.tar.gz` holds a `formwork` that runs on its own;
-- `sudo apt remove formwork` removes `/usr/bin/formwork`.
+- `sudo apt remove formwork` removes `/usr/bin/formwork`;
+- installed over `formwork_3.0.4_amd64.deb`, `formwork --version` prints the new version and the 3.0.4 profiles are still listed and convert.
 
 ## 6. Tag and publish
 
