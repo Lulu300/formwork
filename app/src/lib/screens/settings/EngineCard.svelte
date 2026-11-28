@@ -1,6 +1,7 @@
 <!-- Settings › Advanced › PDF engine: Automatic, Word or LibreOffice, each with the state
      found on this computer and its version. The engines are looked up when the section is
-     first shown and again on "Redetect", which shows the time of the last look-up. -->
+     first shown and again on "Redetect", which shows the time of the last look-up. With no
+     engine found, it says how to install LibreOffice, as the `pdf.no-engine` error does. -->
 <script lang="ts">
   import { untrack } from "svelte";
 
@@ -10,10 +11,12 @@
   import { t } from "$lib/i18n/current.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Badge from "$lib/ui/Badge.svelte";
+  import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Card from "$lib/ui/Card.svelte";
   import RadioRow from "./RadioRow.svelte";
   import { drawn, save } from "./save.svelte";
+  import { libreofficeInstallCommand } from "./sections";
 
   interface Props {
     /** The section is shown: the engines are looked up the first time. */
@@ -67,6 +70,14 @@
       {t("settings.engineRedetect")}
     </Button>
   {/snippet}
+  {#if found?.length === 0}
+    <div class="none">
+      <Banner tone="warn">
+        {t("settings.engineNone")}
+        <code>{libreofficeInstallCommand(navigator.userAgent)}</code>
+      </Banner>
+    </div>
+  {/if}
   {#key drawn.revision}
     <div class="engines" role="radiogroup" aria-label={t("settings.engineHeading")}>
       <RadioRow
@@ -106,6 +117,19 @@
     stroke-width: 1.4;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  .none {
+    margin-bottom: 10px;
+  }
+
+  code {
+    display: block;
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   .engines {

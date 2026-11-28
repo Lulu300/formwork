@@ -5,6 +5,7 @@ import {
   bundleName,
   confirmationMatches,
   defaultProfileRow,
+  libreofficeInstallCommand,
   recentCountChoices,
   sectionForKey,
   withFormat,
@@ -108,5 +109,16 @@ describe("recentCountChoices", () => {
   it("keeps a number from the settings file that the list lacks, in order", () => {
     expect(recentCountChoices(8)).toEqual([3, 5, 8, 10, 20]);
     expect(recentCountChoices(50)).toEqual([3, 5, 10, 20, 50]);
+  });
+});
+
+describe("libreofficeInstallCommand", () => {
+  it("gives the install command of the OS the window runs on", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+    const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0";
+    const linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15";
+    expect(libreofficeInstallCommand(mac)).toBe("brew install --cask libreoffice");
+    expect(libreofficeInstallCommand(windows)).toBe("winget install TheDocumentFoundation.LibreOffice");
+    expect(libreofficeInstallCommand(linux)).toBe("sudo apt install libreoffice-writer");
   });
 });

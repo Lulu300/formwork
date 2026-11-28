@@ -460,6 +460,7 @@
   "settings.engineMissing": "Non trouvé",
   "settings.engineChecked": "Dernière recherche : {time}",
   "settings.engineRedetect": "Redétecter",
+  "settings.engineNone": "Aucun moteur PDF trouvé : Formwork cherche Microsoft Word et LibreOffice. Installez LibreOffice depuis https://www.libreoffice.org/download/ ou avec cette commande, puis cliquez sur Redétecter :",
   "settings.profilesHeading": "Profils",
   "settings.profilesFolder": "Dossier des profils",
   "settings.profilesFolderHint": "Un dossier partagé permet à toute l’équipe d’utiliser les mêmes profils.",

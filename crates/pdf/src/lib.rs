@@ -1,5 +1,5 @@
-//! PDF export through the engine chain: Microsoft Word, then LibreOffice. Typst comes in
-//! V3. Also draws the pages of a PDF as images, for profile previews. See SPEC.md §11 and
+//! PDF export through the engine chain: Microsoft Word, then LibreOffice. Typst output
+//! comes later, with themes. Also draws the pages of a PDF as images, for profile previews. See SPEC.md §11 and
 //! the `PDF` pitfalls in docs/PITFALLS.md.
 
 use std::fmt;
@@ -102,7 +102,7 @@ fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
             return available
                 .first()
                 .copied()
-                .ok_or_else(|| Error::Pdf(message::pdf_no_engine()));
+                .ok_or_else(|| Error::Pdf(message::pdf_no_engine(libreoffice::install_command())));
         }
         PdfEngine::Typst => return Err(Error::Unsupported(message::unsupported_typst())),
         PdfEngine::Word => Engine::Word,
@@ -140,11 +140,27 @@ mod tests {
     }
 
     #[test]
-    fn auto_without_any_engine_names_the_engines_and_libreoffice() {
-        let error = choose(PdfEngine::Auto, &[]).unwrap_err();
-        let text = error.to_string();
-        assert!(text.contains("Microsoft Word and LibreOffice"), "{text}");
-        assert!(text.contains("install LibreOffice"), "{text}");
+    fn auto_without_any_engine_says_how_to_install_libreoffice_on_this_os() {
+        let Error::Pdf(text) = choose(PdfEngine::Auto, &[]).unwrap_err() else {
+            panic!("not a PDF error");
+        };
+        let command = libreoffice::install_command();
+        for message in [text.render(Language::En), text.render(Language::Fr)] {
+            assert!(message.contains("Microsoft Word"), "{message}");
+            assert!(
+                message.contains("https://www.libreoffice.org/download/"),
+                "{message}"
+            );
+            assert!(message.contains(command), "{message}");
+        }
+        let expected = if cfg!(target_os = "macos") {
+            "brew install --cask libreoffice"
+        } else if cfg!(windows) {
+            "winget install TheDocumentFoundation.LibreOffice"
+        } else {
+            "sudo apt install libreoffice-writer"
+        };
+        assert_eq!(command, expected);
     }
 
     #[test]
