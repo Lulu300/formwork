@@ -38,8 +38,9 @@ pub struct EmbeddedMetadata {
     /// One entry per filled field, to read values edited in Word back (V2, WRD-11).
     /// Empty in files written by 1.0.0.
     pub fields: Vec<FieldRecord>,
-    /// Source of each Mermaid diagram, in document order (V3, MER-01).
-    pub mermaid: Vec<String>,
+    /// Each Mermaid diagram drawn as a picture, in document order (MER-01). Empty in files
+    /// written by 3.x, which drew no diagram.
+    pub mermaid: Vec<MermaidEntry>,
     /// Each formula of the body, in document order, refused ones included (MTH-02).
     /// Empty in files written by 3.x.
     pub equations: Vec<Equation>,
@@ -63,6 +64,18 @@ pub struct Equation {
     /// before 4.0, whose refused formulas are found again by their text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+}
+
+/// A Mermaid diagram as MD → DOCX drew it: what DOCX → MD needs to give its source back
+/// while the picture is unchanged (MER-01).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MermaidEntry {
+    /// The diagram source, as written between the fences.
+    pub source: String,
+    /// Hash of the SVG part written for the diagram. Word and LibreOffice saves keep that
+    /// part byte for byte, so a picture whose SVG still has this hash is unchanged.
+    pub hash: String,
 }
 
 /// Identifies the profile a document was generated with.
@@ -142,4 +155,34 @@ pub struct TextOccurrence {
     pub index: usize,
     /// How many paragraphs of the part have that surrounding text.
     pub count: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mer_01_entries_round_trip_and_3x_files_still_read() {
+        let entry = MermaidEntry {
+            source: "flowchart LR\n  A --> B".into(),
+            hash: "ab12".into(),
+        };
+        let meta = EmbeddedMetadata {
+            mermaid: vec![entry],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&meta).unwrap();
+        assert_eq!(
+            serde_json::from_str::<EmbeddedMetadata>(&json).unwrap(),
+            meta
+        );
+        // 3.x wrote an empty list of strings, or nothing at all.
+        for old in [
+            r#"{"schema_version":1,"mermaid":[]}"#,
+            r#"{"schema_version":1}"#,
+        ] {
+            let read: EmbeddedMetadata = serde_json::from_str(old).unwrap();
+            assert!(read.mermaid.is_empty());
+        }
+    }
 }
