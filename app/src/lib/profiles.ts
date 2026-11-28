@@ -343,7 +343,10 @@ export function fromLdml(ldml: string): string {
  * The variant options the editor switches on or off: `math` writes formulas as Word
  * equations (MTH-01), `mermaid` draws diagrams as pictures (MER-01). Both are on by default.
  */
-export type Switchable = "math" | "mermaid";
+export const SWITCHES = ["math", "mermaid"] as const;
+
+/** One of `SWITCHES`. */
+export type Switchable = (typeof SWITCHES)[number];
 
 /** Whether `option` is on for a variant: the default when the option is absent. */
 export const isOn = (options: api.VariantOptions, option: Switchable) => options[option] !== false;
@@ -417,7 +420,7 @@ export function changes(saved: api.ProfileFamily, edited: api.ProfileFamily): Ch
       if (!(key in after.fields)) out.push({ kind: "fieldRemoved", name: name(key, field), lang: variant });
     }
     if (!same(before.typography ?? {}, after.typography ?? {})) out.push({ kind: "typography", lang });
-    for (const option of ["math", "mermaid"] as const) {
+    for (const option of SWITCHES) {
       if (isOn(before.options, option) !== isOn(after.options, option)) out.push({ kind: option, lang });
     }
   }
