@@ -181,6 +181,13 @@ fn english_texts_are_unchanged() {
             "Word could not open the document to export the PDF; if Word asked for access to /u/Formwork/word-export, grant it, then try again",
         ),
         (
+            pdf_word_refused(
+                "/u/Formwork/word-export",
+                "Error: Message incompréhensible. (-1708)",
+            ),
+            "Word was not allowed to use /u/Formwork/word-export to export the PDF; try again and grant Word access to that folder when it asks: Error: Message incompréhensible. (-1708)",
+        ),
+        (
             pdf_unreadable("Word"),
             "Word wrote a PDF that cannot be read",
         ),
@@ -797,6 +804,10 @@ fn engine_and_io_texts_are_in_french() {
         (
             pdf_word_not_opened("/u/Formwork/word-export"),
             "Word n’a pas pu ouvrir le document pour exporter le PDF ; si Word a demandé l’accès à /u/Formwork/word-export, accordez-le, puis réessayez",
+        ),
+        (
+            pdf_word_refused("/u/Formwork/word-export", "(-1708)"),
+            "Word n’a pas eu le droit d’utiliser /u/Formwork/word-export pour exporter le PDF ; réessayez et accordez à Word l’accès à ce dossier quand il le demande : (-1708)",
         ),
         (pdf_unreadable("Word"), "Word a écrit un PDF illisible"),
         (

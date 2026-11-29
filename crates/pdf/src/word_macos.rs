@@ -85,7 +85,12 @@ fn osascript(script: &str) -> std::process::Command {
 }
 
 /// The start of every script: Word, the export folder, `list` (Word gives null rather than
-/// an empty list for an empty collection), `docs` (Word's open documents), and `cleanUp`.
+/// an empty list for an empty collection), `docs` (Word's open documents), `plain`, and
+/// `cleanUp`.
+///
+/// `plain` drops the `/private` that starts a resolved path such as `/private/var/…`: Word
+/// reports the path of a document without it (`/var/…`), so Formwork compares paths
+/// through `plain` (PDF-08).
 ///
 /// `cleanUp` closes the documents of the folder without saving, then quits Word when
 /// `quit` is set and no other document is open. Word keeps the path of a document whose
@@ -99,6 +104,7 @@ const folder = {folder};
 const quit = {quit};
 const list = (items) => items || [];
 const docs = () => list(word.documents());
+const plain = (path) => path.replace(/^\/private(?=\/)/, "");
 function cleanUp() {{
     let ok = true;
     try {{
@@ -106,7 +112,7 @@ function cleanUp() {{
         // Last first: Word may name documents by their place, which a close shifts.
         for (const doc of docs().reverse()) {{
             try {{
-                if (doc.posixFullName().startsWith(folder + "/")) doc.close({{ saving: "no" }});
+                if (plain(doc.posixFullName()).startsWith(plain(folder) + "/")) doc.close({{ saving: "no" }});
             }} catch (e) {{
                 ok = false;
             }}
@@ -144,7 +150,7 @@ try {{
     alerts = word.displayAlerts();
     word.displayAlerts = "alerts none";
     word.open(Path({input}));
-    const doc = docs().find((d) => d.posixFullName() === {input});
+    const doc = docs().find((d) => plain(d.posixFullName()) === plain({input}));
     if (!doc) throw new Error({not_opened});
     word.repaginate(doc);
     for (const field of list(doc.fields())) word.updateField(field);
@@ -182,10 +188,15 @@ fn js_string(text: impl AsRef<OsStr>) -> String {
 
 /// The error of a failed script: error -1743 means the user did not let the calling app
 /// control Word (PDF-02). Word may not open a document in `folder` before the user grants
-/// it access (PDF-01).
+/// it access, and gives error -1708 when the user refuses the access (PDF-01): the help
+/// comes first, then Word's own error.
 fn script_error(output: &str, folder: &Path) -> Error {
     if output.contains("-1743") {
         return Error::Pdf(message::pdf_automation());
+    }
+    if output.contains("(-1708)") {
+        let detail = output.trim().trim_start_matches("execution error: ");
+        return Error::Pdf(message::pdf_word_refused(folder.display(), detail));
     }
     if output.contains(NOT_OPENED) {
         return Error::Pdf(message::pdf_word_not_opened(folder.display()));
@@ -384,6 +395,64 @@ const fakeWord = {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn an_export_through_a_symlink_finds_and_closes_its_document() {
+        use std::fs;
+
+        use crate::workspace::Workspace;
+
+        // A Formwork folder reached through a link, in the temp folder: macOS resolves
+        // `/var/…` to `/private/var/…`, but Word reports `/var/…` (PDF-08).
+        let parent = tempfile::tempdir().unwrap();
+        let real = parent.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let link = parent.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let workspace = Workspace::fixed(&link.join("word-export")).unwrap();
+        let folder = workspace.path();
+        assert_eq!(folder, real.canonicalize().unwrap().join("word-export"));
+
+        let input = workspace.input();
+        let input = input.to_str().unwrap();
+        let bare = input.strip_prefix("/private").unwrap_or(input);
+        let script = format!(
+            "{}events.join(',');",
+            export_script(folder, &workspace.input(), &workspace.output(), true)
+        );
+        // Word may give the path with or without `/private`.
+        for reported in [bare.to_string(), format!("/private{bare}")] {
+            let fake = format!(
+                r#"let events = [];
+let open = [];
+const input = {{
+    posixFullName: () => {reported},
+    fields: () => null,
+    tablesOfContents: () => null,
+    close: () => {{
+        open = open.filter((d) => d !== input);
+        events.push("closed input");
+    }},
+}};
+const fakeWord = {{
+    running: () => true,
+    displayAlerts: () => "alerts all",
+    open: () => open.push(input),
+    documents: () => (open.length ? open : null),
+    repaginate: () => {{}},
+    saveAs: () => events.push("saved"),
+    quit: () => events.push("quit"),
+}};"#,
+                reported = js_string(&reported),
+            );
+            assert_eq!(
+                run_with_fake_word(&fake, &script),
+                (true, "saved,closed input,quit".into()),
+                "{reported}"
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn a_failed_export_leaves_word_and_its_own_documents_open() {
         let fake = r#"let events = [];
 const report = {
@@ -520,6 +589,24 @@ const fakeWord = {{
         assert_eq!(
             text.render(formwork_core::message::Language::Fr),
             "Word n’a pas pu ouvrir le document pour exporter le PDF ; si Word a demandé l’accès à /u/Formwork/word-export, accordez-le, puis réessayez"
+        );
+    }
+
+    #[test]
+    fn a_refused_access_says_to_grant_it_then_gives_words_error() {
+        // What osascript printed when the user refused Word's "Grant File Access" dialog.
+        let output = "execution error: Error: Error: Message incompréhensible. (-1708)\n";
+        let error = script_error(output, Path::new("/u/Formwork/word-export"));
+        let Error::Pdf(text) = &error else {
+            panic!("not a PDF error: {error:?}");
+        };
+        assert_eq!(text.key(), "pdf.word-refused");
+        assert_eq!(
+            text.render_apart(formwork_core::message::Language::Fr),
+            (
+                "Word n’a pas eu le droit d’utiliser /u/Formwork/word-export pour exporter le PDF ; réessayez et accordez à Word l’accès à ce dossier quand il le demande".into(),
+                Some("Error: Error: Message incompréhensible. (-1708)".into())
+            )
         );
     }
 

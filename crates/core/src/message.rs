@@ -289,6 +289,10 @@ catalog! {
         en: "Word could not open the document to export the PDF; if Word asked for access to {folder}, grant it, then try again",
         fr: "Word n’a pas pu ouvrir le document pour exporter le PDF ; si Word a demandé l’accès à {folder}, accordez-le, puis réessayez",
     }
+    pdf_word_refused(folder, detail) "pdf.word-refused" {
+        en: "Word was not allowed to use {folder} to export the PDF; try again and grant Word access to that folder when it asks: {detail}",
+        fr: "Word n’a pas eu le droit d’utiliser {folder} pour exporter le PDF ; réessayez et accordez à Word l’accès à ce dossier quand il le demande : {detail}",
+    }
     pdf_unreadable(engine) "pdf.unreadable" {
         en: "{engine} wrote a PDF that cannot be read",
         fr: "{engine} a écrit un PDF illisible",

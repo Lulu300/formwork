@@ -32,6 +32,8 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The built-in template has the `TOC 4` to `TOC 9` styles, so a table of contents deeper than three levels no longer warns TPL-15.
 - "No PDF engine found" names the LibreOffice download page and the install command of your system, in the CLI, the MCP server and the app's PDF settings.
 - Word on macOS closes Formwork's copy of the document after a failed export, also when another open document cannot be read.
+- Word on macOS exports the PDF when the Formwork folder is in the temp folder or behind a symlink, and closes its document and quits after a failure there (PDF-08).
+- Refusing Word's "Grant File Access" dialog gives an error that says to grant the access, followed by Word's own message (PDF-01).
 - Security: quick-xml 0.42 ends a quadratic duplicate-attribute check that a crafted DOCX could trigger (RUSTSEC-2026-0194); cookie, url and rmcp move to their fixed releases.
 
 ### Upgrading from 3.0
