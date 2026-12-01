@@ -4,6 +4,12 @@ import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
 import {
   coverReached,
+  formatSample,
+  pageNoEffect,
+  pageNumberChips,
+  pageShared,
+  toPageNumbers,
+  toPageRows,
   type LayoutRows,
   layoutChanges,
   noEffect,
@@ -40,6 +46,7 @@ function report(changes: Partial<api.LayoutReport> = {}): api.LayoutReport {
     toc_levels: null,
     page_break_after_toc: unset,
     outside_body: [],
+    page_numbers: null,
     ...changes,
   };
 }
@@ -127,6 +134,12 @@ describe("unsaved layout changes", () => {
     name: "Acme",
     default_lang: "fr",
     variants,
+  });
+
+  it("name a variant whose page numbers changed", () => {
+    const saved = family({ fr: variant() });
+    const edited = family({ fr: { ...variant(), page_numbers: { enabled: true } } });
+    expect(layoutChanges(saved, edited)).toEqual([{ kind: "layout", lang: "fr" }]);
   });
 
   it("name each variant whose layout or page break after the TOC changed", () => {
@@ -264,5 +277,56 @@ describe("cover warnings", () => {
     expect(coverReached(rows({ pageBreaks: "off" }), { ...report(), outside_body: [cover] })).toEqual([]);
     expect(coverReached(rows({ pageBreaks: "template" }), template)).toEqual([]);
     expect(coverReached(rows({ pageBreaks: "on", levels: [1] }), null)).toEqual([]);
+  });
+});
+
+describe("page numbers", () => {
+  const custom: api.TemplatePageNumber = {
+    part: "footer",
+    format: "custom",
+    position: "right",
+    text: "Pg. 3 – Acme",
+    alone: true,
+  };
+
+  it("read and write each setting, unset as the template", () => {
+    expect(toPageRows(undefined)).toEqual({ enabled: "template", format: null, position: null });
+    expect(toPageNumbers(toPageRows(undefined))).toBeUndefined();
+    const full: api.PageNumbers = { enabled: true, format: "of_total", position: "center" };
+    expect(toPageNumbers(toPageRows(full))).toEqual(full);
+    expect(toPageNumbers({ enabled: "off", format: null, position: null })).toEqual({ enabled: false });
+  });
+
+  it("show page of total in the variant language", () => {
+    expect(formatSample("page_of_total", "fr")).toBe("Page 3 sur 12");
+    expect(formatSample("page_of_total", "fr-CA")).toBe("Page 3 sur 12");
+    expect(formatSample("page_of_total", "en")).toBe("Page 3 of 12");
+    expect(formatSample("of_total", "fr")).toBe("3 / 12");
+  });
+
+  it("say what the template shows, its own text included", () => {
+    expect(pageNumberChips(report(), fr).enabled).toEqual({ text: "Le modèle n’a pas de numéro de page", on: false });
+    const chips = pageNumberChips(report({ page_numbers: custom }), fr);
+    expect(chips.enabled.text).toBe("Modèle : dans le pied de page");
+    expect(chips.format.text).toBe("Modèle : un texte à lui, « Pg. 3 – Acme »");
+    expect(pageNumberChips(report({ page_numbers: custom }), en).position.text).toBe("Template: Right");
+  });
+
+  it("mark the choices the template already follows, unless the rules are off", () => {
+    const rowsOf = (numbers: api.PageNumbers) => toPageRows(numbers);
+    const numbered = report({ page_numbers: { ...custom, format: "number" } });
+    expect(pageNoEffect("enabled", rowsOf({ enabled: true }), true, numbered)).toBe(true);
+    expect(pageNoEffect("enabled", rowsOf({ enabled: false }), true, numbered)).toBe(false);
+    expect(pageNoEffect("enabled", rowsOf({ enabled: false }), true, report())).toBe(true);
+    expect(pageNoEffect("format", rowsOf({ format: "number" }), true, numbered)).toBe(true);
+    expect(pageNoEffect("position", rowsOf({ position: "left" }), true, numbered)).toBe(false);
+    expect(pageNoEffect("enabled", rowsOf({ enabled: true }), false, numbered)).toBe(false);
+    expect(pageNoEffect("format", rowsOf({ format: "number" }), true, null)).toBe(false);
+  });
+
+  it("tell a number that shares its line", () => {
+    expect(pageShared(report({ page_numbers: { ...custom, alone: false } }))).toBe(true);
+    expect(pageShared(report({ page_numbers: custom }))).toBe(false);
+    expect(pageShared(report())).toBe(false);
   });
 });

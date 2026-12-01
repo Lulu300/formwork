@@ -2,7 +2,8 @@
      switch that turns them all off (`enabled: false`, the 3.0 layout). Each row
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
-     (LAY-02). -->
+     (LAY-02). The page numbers group sets the variant's `page_numbers` record, which the
+     same switch turns off. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
@@ -20,7 +21,15 @@
     HEADING_LEVELS,
     type LayoutRows,
     noEffect,
+    PAGE_FORMATS,
+    PAGE_POSITIONS,
     pageBreakChip,
+    pageNoEffect,
+    pageNumberChips,
+    type PageNumberRows,
+    pageShared,
+    positionText,
+    formatSample,
     prefilledLevels,
     ruleChip,
     styleName,
@@ -30,6 +39,8 @@
     tocBreakNoEffect,
     tocChip,
     toLayout,
+    toPageNumbers,
+    toPageRows,
     toRows,
   } from "./layout";
   import type { ProfileEditor } from "./profile-editor.svelte";
@@ -49,6 +60,7 @@
 
   const variant = $derived(editor.variant);
   const rows = $derived(toRows(variant?.layout));
+  const pageRows = $derived(toPageRows(variant?.page_numbers));
   const language = $derived(uiLanguage());
   const tocBreak = $derived(variant ? breaksAfterToc(variant.options) : true);
 
@@ -82,6 +94,7 @@
     },
   );
   const cover = $derived(coverReached(rows, report));
+  const pageChips = $derived(report && pageNumberChips(report, t));
 
   /** Sets some rows of the variant's layout; a layout that sets nothing is removed. */
   function update(change: Partial<LayoutRows>) {
@@ -89,6 +102,14 @@
     const layout = toLayout({ ...rows, ...change });
     if (layout) variant.layout = layout;
     else delete variant.layout;
+  }
+
+  /** Sets some settings of the variant's page numbers; a record that sets nothing is removed. */
+  function updatePages(change: Partial<PageNumberRows>) {
+    if (!variant) return;
+    const numbers = toPageNumbers({ ...pageRows, ...change });
+    if (numbers) variant.page_numbers = numbers;
+    else delete variant.page_numbers;
   }
 
   /** "Yes" starts from the levels the template already breaks before. */
@@ -117,6 +138,14 @@
   const WIDTHS = $derived<{ value: api.TableWidth; label: string }[]>([
     { value: "content", label: t("layout.widthContent") },
     { value: "page", label: t("layout.widthPage") },
+  ]);
+  const FORMATS = $derived<SelectOption[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    ...PAGE_FORMATS.map((format) => ({ value: format, label: formatSample(format, editor.lang) })),
+  ]);
+  const POSITIONS = $derived<SelectOption[]>([
+    { value: "template", label: t("layout.asTemplate") },
+    ...PAGE_POSITIONS.map((position) => ({ value: position, label: positionText(position, t) })),
   ]);
   const TOC = $derived<SelectOption[]>([
     { value: "template", label: t("layout.asTemplate") },
@@ -252,6 +281,55 @@
       </div>
     </div>
 
+    <div class="rule">
+      {@render about(t("layout.pageNumbers"), t("layout.pageNumbersHint"), pageChips?.enabled, pageNoEffect("enabled", pageRows, rows.enabled, report))}
+      <div class="control">
+        <SegmentedControl
+          options={CHOICES}
+          value={pageRows.enabled}
+          label={t("layout.pageNumbers")}
+          onchange={(choice) => updatePages({ enabled: choice })}
+        />
+      </div>
+      {#if pageRows.enabled !== "off"}
+        <div class="extra sub">
+          {@render about(t("layout.pageFormat"), "", pageChips?.format, pageNoEffect("format", pageRows, rows.enabled, report))}
+          <div class="control select">
+            <Select
+              options={FORMATS}
+              value={pageRows.format ?? "template"}
+              labelledby="layout-page-format"
+              onchange={(next) => updatePages({ format: next === "template" ? null : (next as api.PageNumberFormat) })}
+            />
+            <span class="sr-only" id="layout-page-format">{t("layout.pageFormat")}</span>
+          </div>
+        </div>
+        <div class="extra sub">
+          {@render about(t("layout.pagePosition"), "", pageChips?.position, pageNoEffect("position", pageRows, rows.enabled, report))}
+          <div class="control select">
+            <Select
+              options={POSITIONS}
+              value={pageRows.position ?? "template"}
+              labelledby="layout-page-position"
+              onchange={(next) => updatePages({ position: next === "template" ? null : (next as api.PageNumberPosition) })}
+            />
+            <span class="sr-only" id="layout-page-position">{t("layout.pagePosition")}</span>
+          </div>
+        </div>
+      {/if}
+      {#if report?.page_numbers && pageShared(report)}
+        <p class="extra warning">
+          <Icon name="warn" size={14} />
+          <span>{t("layout.pageShared", { text: clipped(report.page_numbers.text) })}</span>
+        </p>
+      {:else if report?.page_numbers?.format === "custom"}
+        <p class="extra note">{t("layout.pageCustom", { text: clipped(report.page_numbers.text) })}</p>
+      {:else if report && !report.page_numbers && pageRows.enabled === "on"}
+        <p class="extra note">
+          {t("layout.pageAdded", { text: formatSample(pageRows.format ?? "page_of_total", editor.lang) })}
+        </p>
+      {/if}
+    </div>
   </fieldset>
 
   <!-- An option, not a layout rule: it applies whether the rules are on or off. -->
@@ -388,6 +466,22 @@
 
   .extra {
     flex-basis: 100%;
+  }
+
+  /* A setting of a group: its text and control on a line of their own, indented. */
+  .sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding-left: 16px;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
   }
 
   .levels {
