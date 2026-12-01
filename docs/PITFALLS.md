@@ -167,7 +167,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | FMT-07 | → | Dates in ISO format. | Displayed with the field format, else the profile `date_format`, with `d`, `dd`, `MM`, `MMM`, `MMMM`, `yy`, `yyyy` and `EEEE`. Month and day names in English, French, German, Spanish, Italian, Dutch and Portuguese follow the document `lang`, else the variant language. A document language without names gives English + warning; a date that does not exist is kept as written + warning. |
 | FMT-08 | → | TOML front matter (`+++`). | Not supported + warning. |
 | FMT-09 | → | Write-back or `version bump` rewrites the whole front matter: keys move, `history` style and comments are lost. | Patch only the changed keys' lines. A layout that cannot be patched safely (e.g. `history: [ … ]`) is rewritten whole + warning. |
-| FMT-10 | → | `formwork: pdf_engine: theme` (or `typst`) in the front matter. Formwork 4.0 cannot read `theme` there, so a DOCX that embeds it would be unreadable in 4.0. | Ignored + warning; the document asks for the theme PDF with `formwork: pdf: theme` (`word` for the Word template), which 4.0 drops with FMT-05. The front matter is never rewritten. |
+| FMT-10 | → | `formwork: pdf_engine: theme` (or `typst`) in the front matter. Formwork 4.0 cannot read `theme` there, so a DOCX that embeds it would be unreadable in 4.0. | Ignored + warning; the document asks for the theme PDF with `formwork: pdf: theme` (`word` for the Word template), which 4.0 drops with FMT-05. The Markdown file is never rewritten; the DOCX and the Markdown made from it leave the key out. |
 
 ## WRD · Content created in Word
 
