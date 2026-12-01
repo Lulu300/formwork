@@ -292,38 +292,45 @@ fn convert_arguments_are_checked() {
 }
 
 #[test]
-fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_docx() {
+fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();
-    // The default profile gets a theme, whose PDF comes with the theme engine.
+    // The default profile gets a theme; the document asks for its PDF, which comes with
+    // the theme engine: until then the conversion stops before anything is written.
     let run = formwork(&home, &["profile", "theme", "set", "default", "paper"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    home.write("doc.md", "---\nformwork:\n  pdf_engine: theme\n---\nBody\n");
+    home.write("doc.md", "---\nformwork:\n  pdf: theme\n---\nBody\n");
     let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
     assert_eq!(run.code, 1);
-    assert_eq!(Path::new(run.stdout.trim_end()), Path::new("./doc.docx"));
+    assert!(run.stderr.contains("theme engine"), "{}", run.stderr);
+    assert!(!home.work().join("doc.docx").exists());
+    assert_eq!(formwork(&home, &["convert", "doc.md"]).code, 0);
+
+    // A DOCX whose front matter asks for the theme PDF: the Markdown is written, the PDF
+    // fails, and the command exits with 1.
+    let args = ["convert", "doc.docx", "--to", "md,pdf", "-o", "back.md"];
+    let run = formwork(&home, &args);
+    assert_eq!(run.code, 1);
+    assert_eq!(Path::new(run.stdout.trim_end()), Path::new("back.md"));
     assert!(
-        run.stderr.contains("error: ") && run.stderr.contains("theme engine"),
+        run.stderr.contains("error: ") && run.stderr.contains("Markdown first"),
         "{}",
         run.stderr
     );
-    assert!(home.work().join("doc.docx").is_file());
+    assert!(home.work().join("back.md").is_file());
 
     // With --json, both: the written document and the PDF error.
-    let run = formwork(
-        &home,
-        &["convert", "doc.md", "--to", "docx,pdf", "--force", "--json"],
-    );
+    let run = formwork(&home, &[&args[..], &["--force", "--json"][..]].concat());
     assert_eq!(run.code, 1);
     let value = &run.json()["value"];
     assert_eq!(
         Path::new(value["output"].as_str().unwrap()),
-        Path::new("./doc.docx")
+        Path::new("back.md")
     );
-    assert_eq!(value["pdf_error"]["key"], "unsupported.theme-engine");
+    assert_eq!(value["pdf_error"]["key"], "usage.theme-from-docx");
     assert!(value["pdf"].is_null());
 
     // A PDF alone writes nothing.
-    let run = formwork(&home, &["convert", "doc.md", "--to", "pdf"]);
+    let run = formwork(&home, &["convert", "doc.docx", "--to", "pdf"]);
     assert_eq!(run.code, 1);
     assert!(!home.work().join("doc.pdf").exists());
 }
@@ -1554,7 +1561,7 @@ fn theme_commands_edit_list_and_refuse_to_render() {
     let refused = formwork(&home, &["profile", "theme", "remove", "corp"]);
     assert_eq!(refused.code, 1);
     assert!(
-        refused.stderr.contains("es has no Word template"),
+        refused.stderr.contains("a Word template first: es"),
         "{}",
         refused.stderr
     );

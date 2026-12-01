@@ -606,7 +606,15 @@ fn english_texts_are_unchanged() {
         ),
         (
             usage_theme_needs_templates("acme", "es"),
-            "profile acme keeps its theme while es has no Word template; remove that language or give it a Word template first",
+            "profile acme keeps its theme while it has languages without a Word template; remove them or give them a Word template first: es",
+        ),
+        (
+            prf_09_theme_engine("acme", "fr"),
+            "profile acme: options.pdf_engine of its fr variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
+        ),
+        (
+            fmt_10_theme_engine("typst"),
+            "`pdf_engine: typst` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         ),
         (
             prf_07_unsafe_entry("acme", "../logo.svg"),

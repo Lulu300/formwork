@@ -4,6 +4,7 @@ use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrIn
 
 use crate::message;
 use crate::profile::{DefaultDates, Field, FieldDefault, Options, Profile, Target};
+use crate::theme::Part;
 use crate::warning::Location;
 use crate::{Error, Output, Warning};
 
@@ -39,6 +40,10 @@ pub struct FrontMatter {
     /// as written: an id Formwork does not ship fails at conversion. A document option
     /// only, so it is not one of the profile [`Options`].
     pub theme: Option<String>,
+    /// The part that makes the PDF, `formwork: pdf: word | theme` (V4-D12): `theme` asks
+    /// for the PDF of the theme, `word` for the one of the Word template. A document option
+    /// only; Formwork 4.0 drops the key with FMT-05, where `pdf_engine: theme` would fail.
+    pub pdf: Option<Part>,
     /// Every other key, in source order. Kept through the round trip (FMT-05).
     pub custom: Vec<(String, Value)>,
 }
@@ -370,7 +375,10 @@ fn from_yaml(yaml: &str, warnings: &mut Vec<Warning>) -> Result<FrontMatter, Err
             "profile" => fm.profile = Some(scalar(&key, value)?),
             "toc" => fm.toc = Some(boolean(&key, value)?),
             "history" => fm.history = history(value, warnings)?,
-            "formwork" => (fm.formwork, fm.theme) = options(value, warnings)?,
+            "formwork" => {
+                let block = formwork_block(value, warnings)?;
+                (fm.formwork, fm.theme, fm.pdf) = (block.options, block.theme, block.pdf);
+            }
             _ => fm.custom.push((key, value)),
         }
     }
@@ -515,17 +523,48 @@ const OPTION_KEYS: [&str; 12] = [
 
 /// The `formwork:` key that names a built-in theme, beside the [`Options`].
 const THEME_KEY: &str = "theme";
+/// The `formwork:` key that names the part making the PDF, beside the [`Options`].
+const PDF_KEY: &str = "pdf";
 
-/// Reads `formwork:`: the typed [`Options`], through YAML written back, and the theme.
-/// Unknown keys are dropped with a warning (FMT-05).
-fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<(Options, Option<String>), Error> {
+/// The `formwork:` block of a front matter.
+struct FormworkBlock {
+    options: Options,
+    theme: Option<String>,
+    pdf: Option<Part>,
+}
+
+/// Reads `formwork:`: the typed [`Options`], through YAML written back, the theme and the
+/// PDF part. Unknown keys are dropped with a warning (FMT-05). A `pdf_engine` that asks for
+/// the theme (`theme`, or `typst` as 4.0 spelled it) is dropped with a warning (FMT-10):
+/// Formwork 4.0 cannot read `theme` there, and the document asks with `pdf: theme`.
+fn formwork_block(value: Value, warnings: &mut Vec<Warning>) -> Result<FormworkBlock, Error> {
     let Value::Map(mut entries) = value else {
         return Err(bad("`formwork` must be a mapping"));
     };
-    let theme = match entries.iter().position(|(key, _)| key == THEME_KEY) {
-        Some(index) => Some(scalar(THEME_KEY, entries.remove(index).1)?),
-        None => None,
+    let mut take = |key: &str| match entries.iter().position(|(name, _)| name == key) {
+        Some(index) => scalar(key, entries.remove(index).1).map(Some),
+        None => Ok(None),
     };
+    let theme = take(THEME_KEY)?;
+    let pdf = match take(PDF_KEY)?.as_deref() {
+        None => None,
+        Some("word") => Some(Part::Word),
+        Some("theme") => Some(Part::Theme),
+        Some(other) => {
+            return Err(bad(format!(
+                "`formwork: pdf` is word or theme, not {other:?}"
+            )));
+        }
+    };
+    entries.retain(|(key, value)| match value {
+        Value::Scalar(engine)
+            if key == "pdf_engine" && ["theme", "typst"].contains(&engine.as_str()) =>
+        {
+            warnings.push(Warning::new(message::fmt_10_theme_engine(engine)));
+            false
+        }
+        _ => true,
+    });
     for (key, _) in entries
         .iter()
         .filter(|(key, _)| !OPTION_KEYS.contains(&key.as_str()))
@@ -534,7 +573,11 @@ fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<(Options, Option
     }
     let mut yaml = String::new();
     write_map(&entries, 0, &mut yaml);
-    Ok((serde_saphyr::from_str(&yaml).map_err(bad)?, theme))
+    Ok(FormworkBlock {
+        options: serde_saphyr::from_str(&yaml).map_err(bad)?,
+        theme,
+        pdf,
+    })
 }
 
 impl FrontMatter {
@@ -577,9 +620,17 @@ impl FrontMatter {
             .theme
             .as_deref()
             .map(|theme| format!("{THEME_KEY}: {}\n", quote_if_needed(theme)));
-        let formwork = (options.is_some() || theme.is_some()).then(|| {
+        let pdf = self.pdf.map(|part| {
+            let part = match part {
+                Part::Word => "word",
+                Part::Theme => "theme",
+            };
+            format!("{PDF_KEY}: {part}\n")
+        });
+        let extra: Vec<String> = theme.into_iter().chain(pdf).collect();
+        let formwork = (options.is_some() || !extra.is_empty()).then(|| {
             let mut yaml = "formwork:\n".to_string();
-            for option in options.iter().chain(&theme).flat_map(|text| text.lines()) {
+            for option in options.iter().chain(&extra).flat_map(|text| text.lines()) {
                 yaml.push_str(&format!("  {option}\n"));
             }
             ("formwork".to_string(), yaml)
@@ -669,6 +720,7 @@ impl FrontMatter {
             "formwork" => {
                 self.formwork = Options::default();
                 self.theme = None;
+                self.pdf = None;
             }
             _ => self.custom.retain(|(name, _)| name != key),
         }
@@ -1627,26 +1679,44 @@ mod tests {
 
     /// `formwork: theme` names a built-in theme beside the options; it is no option.
     #[test]
-    fn the_formwork_theme_is_read_apart_from_the_options() {
-        let out = parsed("---\nformwork:\n  theme: paper\n  pdf_engine: theme\n---\n");
+    fn the_formwork_theme_and_pdf_are_read_apart_from_the_options() {
+        let out = parsed("---\nformwork:\n  theme: paper\n  pdf: theme\n  math: false\n---\n");
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
         let fm = &out.value.0;
         assert_eq!(fm.theme.as_deref(), Some("paper"));
-        assert_eq!(
-            fm.formwork.pdf_engine,
-            Some(crate::profile::PdfEngine::Theme)
-        );
+        assert_eq!(fm.pdf, Some(Part::Theme));
+        assert_eq!(fm.formwork.math, Some(false));
         assert!(
             fm.render()
-                .contains("formwork:\n  pdf_engine: theme\n  theme: paper\n")
+                .contains("formwork:\n  math: false\n  theme: paper\n  pdf: theme\n"),
+            "{}",
+            fm.render()
         );
         let alone = parsed("---\nformwork:\n  theme: memo\n---\n").value.0;
         assert_eq!(alone.formwork, Options::default());
         assert_eq!(alone.render(), "---\nformwork:\n  theme: memo\n---\n");
-        assert!(matches!(
-            parse("---\nformwork:\n  theme: [a]\n---\n"),
-            Err(Error::FrontMatter(_))
-        ));
+        let word = parsed("---\nformwork:\n  pdf: word\n---\n").value.0;
+        assert_eq!(word.pdf, Some(Part::Word));
+        for bad in ["  theme: [a]\n", "  pdf: typst\n"] {
+            assert!(matches!(
+                parse(&format!("---\nformwork:\n{bad}---\n")),
+                Err(Error::FrontMatter(_))
+            ));
+        }
+    }
+
+    /// Formwork 4.0 cannot read `pdf_engine: theme`: a document asks with `pdf: theme`.
+    #[test]
+    fn fmt_10_a_theme_pdf_engine_is_dropped_with_a_warning() {
+        for engine in ["theme", "typst"] {
+            let markdown = format!("---\nformwork:\n  pdf_engine: {engine}\n  math: false\n---\n");
+            let out = parsed(&markdown);
+            assert_eq!(out.warnings.len(), 1, "{engine}");
+            assert_eq!(out.warnings[0].text, message::fmt_10_theme_engine(engine));
+            let fm = &out.value.0;
+            assert_eq!((fm.formwork.pdf_engine, fm.pdf), (None, None));
+            assert_eq!(fm.formwork.math, Some(false));
+        }
     }
 
     #[test]
@@ -1699,6 +1769,7 @@ mod tests {
                 ..Options::default()
             },
             theme: Some("report".to_string()),
+            pdf: Some(Part::Theme),
             custom: vec![
                 ("client".to_string(), text("ACME")),
                 (

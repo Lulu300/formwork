@@ -26,7 +26,7 @@ fn acme(store: &ProfileStore) {
         lang: None,
     };
     let langs = ["fr-FR".to_owned(), "en".to_owned()];
-    let report = "report".parse().unwrap();
+    let report = Theme::from_base("report".parse().unwrap());
     new_theme_profile(store, "acme", "Rapport Acme", report, &info, &langs, false).unwrap();
 }
 
@@ -61,7 +61,7 @@ fn a_theme_profile_has_no_word_template_and_lists_by_part() {
             &store,
             "acme",
             "Acme",
-            "paper".parse().unwrap(),
+            Theme::default(),
             &FamilyInfo::default(),
             &[],
             false
@@ -79,6 +79,15 @@ fn a_theme_profile_has_no_word_template_and_lists_by_part() {
     };
     assert_eq!(ids(Part::Theme), ["acme"]);
     assert_eq!(ids(Part::Word), [CORP, "default"]);
+    // A whole family saved with a theme setting this Formwork does not know: SMP-04.
+    let family = "format_version: 3\nid: acme\nname: Rapport Acme\ndefault_lang: fr\n\
+                  theme: { base: report, sidebar: left }\nvariants:\n  fr: { fields: {} }\n";
+    let mapping = formwork_ops::Mapping::from_yaml(family).unwrap();
+    let saved = formwork_ops::save_mapping(&store, "acme", mapping, None).unwrap();
+    let warnings: Vec<_> = saved.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(warnings, ["SMP-04"]);
+    assert!(saved.value.theme.unwrap().unknown.contains_key("sidebar"));
+
     let out = home.work().join("acme.formwork-profiles");
     formwork_ops::export_profiles(&store, None, &out, false).unwrap();
     let entries = read_bundle(&store, &out).unwrap();

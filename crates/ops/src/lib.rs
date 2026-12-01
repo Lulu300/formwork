@@ -51,7 +51,7 @@ pub use previews::{
     PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, preview_files, render_preview,
 };
 pub use profiles::{
-    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
+    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,
     export_template, inspect_template, list_profiles, new_profile, profile_name, read_mapping,
     remove_all_profiles, remove_profile, save_blank_profile, save_mapping, save_profile,
     set_profiles_dir, template_language,
@@ -65,8 +65,8 @@ pub use templates::{
     template_places,
 };
 pub use themes::{
-    ProfileSummary, add_theme_variant, export_theme, new_theme_profile, profile_summaries,
-    read_theme, remove_theme, set_theme,
+    ProfileSummary, ThemeEdit, add_theme_variant, export_theme, new_theme_profile,
+    profile_summaries, read_theme, remove_theme, set_theme,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{add_variant, remove_variant, set_default_lang};

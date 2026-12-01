@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 
 use formwork_ops::{
     BumpRequest, ConvertRequest, Error, FamilyInfo, Format, ImportChoice, Mapping, OnExisting,
-    Output, Part, PdfEngine, Profile, ProfileFamily, ProfileFilter, ProfileStore, ThemeId,
-    profile_store,
+    Output, Part, PdfEngine, Profile, ProfileFilter, ProfileStore, ThemeEdit, profile_store,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -88,11 +87,14 @@ struct ConvertMarkdownArgs {
     /// Files to write, any of `docx`, `pdf` and `html` (a web page, from a theme). Default:
     /// `["docx"]`, or `["pdf"]` for a language without a Word template. One PDF at most.
     formats: Option<Vec<MarkdownFormat>>,
-    /// PDF engine: `theme` makes the PDF from the profile's theme. Default: the
-    /// `formwork: pdf_engine` front matter option, else the variant's theme default, else
-    /// the profile's, else `auto`, which never picks the theme unless the language has no
-    /// Word template.
+    /// PDF engine of a PDF made from the Word template. Default: the `formwork:
+    /// pdf_engine` front matter option, else the profile's, else `auto`.
     pdf_engine: Option<EngineName>,
+    /// The part that makes the PDF: `word` (the Word template, exported with `pdf_engine`)
+    /// or `theme` (not with `pdf_engine`). Default: the `formwork: pdf` front matter option,
+    /// else the language's theme default, else `word`; a language without a Word template
+    /// always makes it from the theme.
+    pdf: Option<PartName>,
     /// Apply the typography rules of the profile variant (default `true`); `false` skips
     /// them all for this conversion.
     typography: Option<bool>,
@@ -119,15 +121,13 @@ enum DocxFormat {
     Html,
 }
 
-/// A PDF engine: `auto` takes the first one found among Word and LibreOffice; `theme`
-/// makes the PDF from a theme, from Markdown only.
+/// A PDF engine: `auto` takes the first one found among Word and LibreOffice.
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum EngineName {
     Auto,
     Word,
     Libreoffice,
-    Theme,
 }
 
 /// A part of a profile: its Word templates, or its theme.
@@ -193,7 +193,6 @@ impl From<EngineName> for PdfEngine {
             EngineName::Auto => PdfEngine::Auto,
             EngineName::Word => PdfEngine::Word,
             EngineName::Libreoffice => PdfEngine::Libreoffice,
-            EngineName::Theme => PdfEngine::Theme,
         }
     }
 }
@@ -220,7 +219,8 @@ struct ConvertDocxArgs {
     /// error: convert to Markdown first.
     formats: Option<Vec<DocxFormat>>,
     /// PDF engine. Default: the `formwork: pdf_engine` option embedded in the DOCX, else the
-    /// profile's, else `auto`. `theme` is an error: convert to Markdown first.
+    /// profile's, else `auto`. A DOCX whose front matter asks for the theme PDF fails it:
+    /// convert to Markdown first.
     pdf_engine: Option<EngineName>,
 }
 
@@ -449,7 +449,7 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme. Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists. Theme outputs come with the theme engine: until then they are a tool error."
+        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists. Theme outputs come with the theme engine: until then they are a tool error, and nothing is written."
     )]
     fn convert_markdown(
         &self,
@@ -469,7 +469,7 @@ impl Formwork {
                     .transpose()
                     .map_err(message)?,
                 lang: args.lang,
-                pdf_engine: args.pdf_engine.map(PdfEngine::from),
+                pdf_engine: pdf_choice(args.pdf, args.pdf_engine)?,
                 values: args.values.unwrap_or_default().into_iter().collect(),
                 allow_missing: args.allow_missing.unwrap_or(false),
                 on_existing: on_existing(args.force, args.on_existing)?,
@@ -733,7 +733,7 @@ impl Formwork {
         Parameters(args): Parameters<SaveProfileArgs>,
     ) -> Result<CallToolResult, String> {
         let store = profile_store();
-        let theme = args.theme.map(ThemeArg::read).transpose()?;
+        let theme = args.theme.map(theme_edit).transpose()?;
         let Some(template) = args.template else {
             let saved = match (args.mapping, theme) {
                 (None, None) => {
@@ -750,15 +750,34 @@ impl Formwork {
                         lang: args.lang,
                     };
                     let name = formwork_ops::profile_name(&args.id, args.name, &args.id);
-                    new_theme_profile(&store, &args.id, &name, &info, theme)?
+                    let theme = match theme {
+                        ThemeEdit::Set { base, look } => {
+                            let mut theme = look.map(|look| *look).unwrap_or_default();
+                            theme.base = base.or(theme.base);
+                            theme
+                        }
+                        ThemeEdit::Remove => {
+                            return Err(message(Error::ProfileNotFound(args.id)));
+                        }
+                    };
+                    let created = formwork_ops::new_theme_profile(
+                        &store,
+                        &args.id,
+                        &name,
+                        theme,
+                        &info,
+                        &[],
+                        false,
+                    );
+                    plain(created.map_err(message)?)
                 }
-                (None, Some(theme)) => theme.apply(&store, &args.id)?,
-                (Some(mapping), theme) => {
-                    let mapping = edited_mapping(&store, mapping, &args.id, args.name)?;
-                    let saved =
-                        formwork_ops::save_mapping(&store, &args.id, mapping, args.lang.as_deref())
-                            .map_err(message)?;
-                    with_theme(&store, &args.id, saved, theme)?
+                (mapping, theme) => {
+                    let mapping = mapping
+                        .map(|mapping| edited_mapping(&store, mapping, &args.id, args.name))
+                        .transpose()?;
+                    let lang = args.lang.as_deref();
+                    formwork_ops::edit_profile(&store, &args.id, mapping, lang, theme)
+                        .map_err(message)?
                 }
             };
             return Ok(reply(Some("profile"), saved));
@@ -783,7 +802,18 @@ impl Formwork {
             )
             .map_err(message)?,
         };
-        let saved = with_theme(&store, &args.id, saved, theme)?;
+        // A new Word profile takes any theme: this second save cannot fail on it.
+        let saved = match theme {
+            Some(theme) => {
+                let themed = formwork_ops::edit_profile(&store, &args.id, None, None, Some(theme))
+                    .map_err(message)?;
+                Output {
+                    value: themed.value,
+                    warnings: [saved.warnings, themed.warnings].concat(),
+                }
+            }
+            None => saved,
+        };
         Ok(reply(Some("profile"), saved))
     }
 
@@ -918,73 +948,40 @@ fn formats<F: Into<Format>>(formats: Option<Vec<F>>) -> Vec<Format> {
         .collect()
 }
 
-/// The `theme` argument of `save_profile`.
-enum ThemeArg {
-    /// A built-in theme id: the theme part starts from it.
-    Base(ThemeId),
-    /// A whole theme record.
-    Look(Box<formwork_ops::Theme>),
-    /// `null`: remove the theme part.
-    Remove,
-}
-
-impl ThemeArg {
-    /// Reads the argument: a string is a built-in theme id, an object a theme record.
-    fn read(value: Value) -> Result<Self, String> {
-        match value {
-            Value::Null => Ok(Self::Remove),
-            Value::String(id) => Ok(Self::Base(id.parse().map_err(message)?)),
-            Value::Object(_) => formwork_ops::theme_from_yaml(&value.to_string())
-                .map(|look| Self::Look(Box::new(look)))
-                .map_err(|e| format!("invalid theme: {}", message(e))),
-            _ => Err("`theme` must be a built-in theme id, a theme record or null".into()),
+/// The PDF engine of `convert_markdown`: `pdf: theme` asks for the theme, `pdf: word`
+/// for the Word template with `pdf_engine`, else `auto`.
+fn pdf_choice(
+    pdf: Option<PartName>,
+    engine: Option<EngineName>,
+) -> Result<Option<PdfEngine>, String> {
+    let engine = engine.map(PdfEngine::from);
+    match (pdf, engine) {
+        (Some(PartName::Theme), Some(_)) => {
+            Err("give `pdf_engine` or `pdf: theme`, not both".into())
         }
-    }
-
-    /// Adds, changes or removes the theme part of the installed profile `id`.
-    fn apply(self, store: &ProfileStore, id: &str) -> Result<Output<ProfileFamily>, String> {
-        match self {
-            Self::Base(base) => formwork_ops::set_theme(store, id, Some(base), None),
-            Self::Look(look) => formwork_ops::set_theme(store, id, None, Some(*look)),
-            Self::Remove => formwork_ops::remove_theme(store, id),
-        }
-        .map_err(message)
+        (Some(PartName::Theme), None) => Ok(Some(PdfEngine::Theme)),
+        (Some(PartName::Word), engine) => Ok(Some(engine.unwrap_or(PdfEngine::Auto))),
+        (None, engine) => Ok(engine),
     }
 }
 
-/// Creates the profile `id` with the theme `theme` and no Word template.
-fn new_theme_profile(
-    store: &ProfileStore,
-    id: &str,
-    name: &str,
-    info: &FamilyInfo,
-    theme: ThemeArg,
-) -> Result<Output<ProfileFamily>, String> {
-    let base = match &theme {
-        ThemeArg::Base(base) => base.clone(),
-        ThemeArg::Look(look) => look.base_theme().id.parse().map_err(message)?,
-        ThemeArg::Remove => return Err(format!("profile {id} is not installed")),
-    };
-    formwork_ops::new_theme_profile(store, id, name, base, info, &[], false).map_err(message)?;
-    theme.apply(store, id)
-}
-
-/// `saved`, the profile `id` as just saved, with `theme` then applied to it, if any: the
-/// family as saved last, and the warnings of both saves.
-fn with_theme(
-    store: &ProfileStore,
-    id: &str,
-    saved: Output<ProfileFamily>,
-    theme: Option<ThemeArg>,
-) -> Result<Output<ProfileFamily>, String> {
-    let Some(theme) = theme else {
-        return Ok(saved);
-    };
-    let themed = theme.apply(store, id)?;
-    Ok(Output {
-        value: themed.value,
-        warnings: [saved.warnings, themed.warnings].concat(),
-    })
+/// Reads the `theme` argument of `save_profile`: a string is a built-in theme id, an
+/// object a theme record, `null` removes the theme part.
+fn theme_edit(value: Value) -> Result<ThemeEdit, String> {
+    match value {
+        Value::Null => Ok(ThemeEdit::Remove),
+        Value::String(id) => Ok(ThemeEdit::Set {
+            base: Some(id.parse().map_err(message)?),
+            look: None,
+        }),
+        Value::Object(_) => formwork_ops::theme_from_yaml(&value.to_string())
+            .map(|look| ThemeEdit::Set {
+                base: None,
+                look: Some(Box::new(look)),
+            })
+            .map_err(|e| format!("invalid theme: {}", message(e))),
+        _ => Err("`theme` must be a built-in theme id, a theme record or null".into()),
+    }
 }
 
 /// Runs a conversion of a file of the tool's `format` (the other convert tool takes the

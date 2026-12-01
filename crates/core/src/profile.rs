@@ -607,9 +607,10 @@ impl ProfileStore {
     /// A package that cannot be read or parsed, or whose file name differs from its id
     /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the
     /// other profiles stay available. A package of a later format than this Formwork reads
-    /// is skipped with a `PRF-06` warning; an unknown theme setting adds its `SMP-04`. Previews that cannot be read add their `PRF-05`
-    /// warning, unsafe entries their `PRF-07`. A missing folder lists as empty; only an existing
-    /// folder that cannot be read is an error.
+    /// is skipped with a `PRF-06` warning. An unknown theme setting adds its `SMP-04`, an
+    /// option that asks for the theme PDF its `PRF-09`, previews that cannot be read their
+    /// `PRF-05` and unsafe entries their `PRF-07`. A missing folder lists as empty; only an
+    /// existing folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<ProfileFamily>>, Error> {
         let mut profiles = Vec::new();
         let mut warnings = Vec::new();

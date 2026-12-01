@@ -157,6 +157,25 @@ pub struct Variant {
     pub unknown: UnknownKeys,
 }
 
+impl Variant {
+    /// A language without a Word template, which only the theme serves: these fields and
+    /// every other setting unset.
+    pub fn theme_only(fields: IndexMap<String, Field>) -> Self {
+        Self {
+            template: None,
+            body: None,
+            fields,
+            version_table: None,
+            styles: BTreeMap::new(),
+            options: Options::default(),
+            typography: Typography::default(),
+            layout: Layout::default(),
+            theme: None,
+            unknown: UnknownKeys::new(),
+        }
+    }
+}
+
 /// The keys of a `profile.yaml` record that this Formwork does not read, with their values,
 /// in file order: what a later Formwork added (V4 F0). Loading, editing and saving keep
 /// them, and they count in the profile hash. Only the family and the variants keep them;
@@ -604,7 +623,8 @@ impl ProfileFamily {
                     "has a theme override, but the profile has no theme"
                 }
                 _ if variant.options.pdf_engine == Some(PdfEngine::Theme) => {
-                    "sets options.pdf_engine to theme; set `theme: { pdf: default }` on the variant instead"
+                    "asks for the theme in options.pdf_engine; set `theme: { pdf: default }` \
+                     on the variant instead"
                 }
                 _ => continue,
             };
@@ -643,25 +663,60 @@ impl Mapping {
         let shape: Shape = serde_saphyr::from_str(yaml).map_err(parse_error)?;
         match shape.format_version {
             Some(version) if version > THEME_FORMAT_VERSION => Err(newer_format(version)),
-            Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => Ok(Self::Family(
-                read_family(yaml.as_bytes()).map_err(parse_error)?,
-            )),
-            _ if shape.variants.is_some() => Ok(Self::Family(
-                read_family(yaml.as_bytes()).map_err(parse_error)?,
-            )),
+            Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => Self::family(yaml),
+            _ if shape.variants.is_some() => Self::family(yaml),
             _ => {
-                let settings: VariantSettings =
+                /// The unknown keys of the theme override.
+                #[derive(Deserialize)]
+                struct Override {
+                    #[serde(default)]
+                    theme: Option<Unknown<VariantTheme>>,
+                }
+                let mut settings: VariantSettings =
                     serde_saphyr::from_str(yaml).map_err(parse_error)?;
                 if settings.is_empty() {
                     return Err(Error::Profile(format!(
-                        "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, or \
-                         variant settings (body, fields, version_table, styles, options, typography, layout, theme)"
+                        "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, \
+                         or variant settings (body, fields, version_table, styles, options, \
+                         typography, layout, theme)"
                     )));
+                }
+                let unknown = serde_saphyr::from_str::<Override>(yaml).map_err(parse_error)?;
+                if let (Some(Some(theme)), Some(unknown)) = (&mut settings.theme, unknown.theme) {
+                    theme.unknown = unknown.keys;
+                }
+                if let Some(options) = &settings.options {
+                    refuse_theme_engine(options, None)?;
                 }
                 Ok(Self::Variant(settings))
             }
         }
     }
+
+    /// A whole family read from an edited `profile.yaml`; an option that asks for the theme
+    /// PDF is refused, as new input.
+    fn family(yaml: &str) -> Result<Self, Error> {
+        let family = read_family(yaml.as_bytes())
+            .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
+        for (lang, variant) in &family.variants {
+            refuse_theme_engine(&variant.options, Some(lang))?;
+        }
+        Ok(Self::Family(family))
+    }
+}
+
+/// Fails when `options` ask for the theme PDF (`pdf_engine: theme`, or `typst` as 3.x and
+/// 4.0 spelled it): Formwork 4.0 refuses it in a profile, and the theme PDF default of a
+/// language is `theme: { pdf: default }`. `lang` names the variant.
+fn refuse_theme_engine(options: &Options, lang: Option<&str>) -> Result<(), Error> {
+    if options.pdf_engine != Some(PdfEngine::Theme) {
+        return Ok(());
+    }
+    let whose = lang.map_or_else(String::new, |lang| format!(" of the {lang} variant"));
+    Err(Error::Profile(format!(
+        "options.pdf_engine{whose} cannot ask for the theme (typst or theme); set \
+         `theme: {{ pdf: default }}` on the variant instead"
+    )))
 }
 
 /// Reads a family `theme` record on its own, as `formwork profile show` prints the value
@@ -818,18 +873,7 @@ impl FamilyPackage {
     /// only.
     pub fn of_built_in_theme(theme: ThemeId, lang: &str) -> Self {
         let built_in = theme.theme();
-        let variant = Variant {
-            template: None,
-            body: None,
-            fields: IndexMap::new(),
-            version_table: None,
-            styles: BTreeMap::new(),
-            options: Options::default(),
-            typography: Typography::default(),
-            layout: Layout::default(),
-            theme: None,
-            unknown: UnknownKeys::new(),
-        };
+        let variant = Variant::theme_only(IndexMap::new());
         Self {
             family: ProfileFamily {
                 id: built_in.id.to_owned(),
@@ -867,10 +911,13 @@ impl FamilyPackage {
                 })?;
                 let data = checked_template(&path, template(&path)?)?;
                 let lang = template_lang(&data);
-                Ok(Self::single(profile, lang, data))
+                let mut package = Self::single(profile, lang, data);
+                package.warnings = drop_theme_engine_options(&mut package.family);
+                Ok(package)
             }
             Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => {
-                let family = read_family(yaml).map_err(parse_error)?;
+                let mut family = read_family(yaml).map_err(parse_error)?;
+                let warnings = drop_theme_engine_options(&mut family);
                 family.check()?;
                 let mut templates = BTreeMap::new();
                 for path in family.variants.values().filter_map(|v| v.template.as_ref()) {
@@ -884,7 +931,7 @@ impl FamilyPackage {
                     templates,
                     previews: BTreeMap::new(),
                     unknown_files: BTreeMap::new(),
-                    warnings: Vec::new(),
+                    warnings,
                 })
             }
             Some(other) => Err(newer_format(other)),
@@ -1017,6 +1064,21 @@ impl FamilyPackage {
             .map(Vec::as_slice)
             .ok_or_else(|| Error::Profile(format!("package has no {path}")))
     }
+}
+
+/// Leaves unset each variant option `pdf_engine` that asks for the theme, which Formwork
+/// 3.x and 4.0 saved as `typst` from an edited mapping, with a PRF-09 warning each: a
+/// profile option cannot choose the theme PDF, and 4.0 refuses `theme` there. The next save
+/// drops it.
+fn drop_theme_engine_options(family: &mut ProfileFamily) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    for (lang, variant) in &mut family.variants {
+        if variant.options.pdf_engine == Some(PdfEngine::Theme) {
+            variant.options.pdf_engine = None;
+            warnings.push(Warning::new(message::prf_09_theme_engine(&family.id, lang)));
+        }
+    }
+    warnings
 }
 
 /// Reads a format 2 or 3 `profile.yaml`, with the keys this Formwork does not know on the

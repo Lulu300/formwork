@@ -7,16 +7,14 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::{
     FamilyPackage, UNDETERMINED, UnknownKeys, Variant, primary_subtag, theme_from_yaml,
 };
-use formwork_core::layout::Layout;
-use formwork_core::profile::{Field, Options, ProfileStore};
+use formwork_core::profile::{Field, ProfileStore};
 use formwork_core::theme::{Parts, Theme, ThemeId};
-use formwork_core::typography::Typography;
-use formwork_core::{Error, Output, ProfileFamily, Warning, message};
+use formwork_core::{Error, Output, ProfileFamily, message};
 use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::files::{ensure_absent, read_text};
-use crate::profiles::{FamilyInfo, ensure_new, non_blank, variant_key};
+use crate::profiles::{FamilyInfo, edit_profile, ensure_new, non_blank, variant_key};
 
 /// The front matter keys a new theme profile has as fields, without a place: the theme
 /// shows those with a value on its cover.
@@ -47,8 +45,8 @@ pub fn profile_summaries(families: Vec<ProfileFamily>) -> Vec<ProfileSummary> {
         .collect()
 }
 
-/// Creates a profile with a theme and no Word template (`profile new --theme`), so format
-/// 3: the theme part starts from the built-in theme `base`, with one language per `langs`
+/// Creates a profile with the theme part `theme` and no Word template (`profile new
+/// --theme`, MCP `save_profile` with `theme`), so format 3, with one language per `langs`
 /// (primary subtags), else `info.lang`, else `en`. Each language has the fields title,
 /// subtitle, author, date, version and status. An installed profile with the same id
 /// fails with [`Error::ProfileExists`] unless `force` is set; a tag that is not a language
@@ -57,7 +55,7 @@ pub fn new_theme_profile(
     store: &ProfileStore,
     id: &str,
     name: &str,
-    base: ThemeId,
+    theme: Theme,
     info: &FamilyInfo,
     langs: &[String],
     force: bool,
@@ -83,7 +81,7 @@ pub fn new_theme_profile(
         .collect();
     let variants = keys
         .iter()
-        .map(|key| (key.clone(), theme_only_variant(fields.clone())))
+        .map(|key| (key.clone(), Variant::theme_only(fields.clone())))
         .collect();
     let package = FamilyPackage {
         family: ProfileFamily {
@@ -94,7 +92,7 @@ pub fn new_theme_profile(
             output_name: None,
             default_lang: keys[0].clone(),
             modified: None,
-            theme: Some(Theme::from_base(base)),
+            theme: Some(theme),
             unknown: UnknownKeys::new(),
             variants,
         },
@@ -112,26 +110,34 @@ pub fn read_theme(path: &Path) -> Result<Theme, Error> {
     theme_from_yaml(&read_text(path)?)
 }
 
+/// A change to the theme part of a profile.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThemeEdit {
+    /// Add the theme part or change it: `look` replaces the whole record, else the
+    /// installed one stays, else the part starts empty; `base` then sets the built-in theme
+    /// it starts from.
+    Set {
+        /// The built-in theme the part starts from.
+        base: Option<ThemeId>,
+        /// A whole theme record.
+        look: Option<Box<Theme>>,
+    },
+    /// Remove the theme part and every language's override.
+    Remove,
+}
+
 /// Adds the theme part to the installed profile `id`, or changes it (`profile theme set`,
-/// MCP `save_profile` with `theme`): `look` replaces the whole record, else the installed
-/// one stays, else the part starts empty; `base` then sets the built-in theme it starts
-/// from. Returns the saved family, with SMP-04 for the theme settings this Formwork does
-/// not know and PRF-05 for previews that cannot be read.
+/// MCP `save_profile` with `theme`), as [`ThemeEdit::Set`] says. Returns the saved family,
+/// with SMP-04 for the theme settings this Formwork does not know and PRF-05 for previews
+/// that cannot be read.
 pub fn set_theme(
     store: &ProfileStore,
     id: &str,
     base: Option<ThemeId>,
     look: Option<Theme>,
 ) -> Result<Output<ProfileFamily>, Error> {
-    let mut package = store.load(id)?;
-    let mut theme = look
-        .or_else(|| package.family.theme.clone())
-        .unwrap_or_default();
-    if base.is_some() {
-        theme.base = base;
-    }
-    package.family.theme = Some(theme);
-    saved_with_theme_warnings(store, package)
+    let look = look.map(Box::new);
+    edit_profile(store, id, None, None, Some(ThemeEdit::Set { base, look }))
 }
 
 /// Removes the theme part of the installed profile `id`, with the theme override of each
@@ -139,25 +145,43 @@ pub fn set_theme(
 /// without a Word template needs the theme: [`Error::Usage`] names them. Returns the saved
 /// family, with PRF-05 for previews that cannot be read.
 pub fn remove_theme(store: &ProfileStore, id: &str) -> Result<Output<ProfileFamily>, Error> {
-    let mut package = store.load(id)?;
+    edit_profile(store, id, None, None, Some(ThemeEdit::Remove))
+}
+
+/// Applies `edit` to `package` in memory, as [`ThemeEdit`] says.
+pub(crate) fn apply_theme(package: &mut FamilyPackage, edit: ThemeEdit) -> Result<(), Error> {
     let family = &mut package.family;
-    let theme_only: Vec<&str> = family
-        .variants
-        .iter()
-        .filter(|(_, variant)| variant.template.is_none())
-        .map(|(lang, _)| lang.as_str())
-        .collect();
-    if !theme_only.is_empty() {
-        return Err(Error::Usage(message::usage_theme_needs_templates(
-            id,
-            theme_only.join(", "),
-        )));
+    match edit {
+        ThemeEdit::Set { base, look } => {
+            let mut theme = look
+                .map(|look| *look)
+                .or_else(|| family.theme.clone())
+                .unwrap_or_default();
+            if base.is_some() {
+                theme.base = base;
+            }
+            family.theme = Some(theme);
+        }
+        ThemeEdit::Remove => {
+            let theme_only: Vec<&str> = family
+                .variants
+                .iter()
+                .filter(|(_, variant)| variant.template.is_none())
+                .map(|(lang, _)| lang.as_str())
+                .collect();
+            if !theme_only.is_empty() {
+                return Err(Error::Usage(message::usage_theme_needs_templates(
+                    &family.id,
+                    theme_only.join(", "),
+                )));
+            }
+            family.theme = None;
+            for variant in family.variants.values_mut() {
+                variant.theme = None;
+            }
+        }
     }
-    family.theme = None;
-    for variant in family.variants.values_mut() {
-        variant.theme = None;
-    }
-    saved_with_theme_warnings(store, package)
+    Ok(())
 }
 
 /// The starter files [`export_theme`] writes, theme API 1.
@@ -217,46 +241,11 @@ pub fn add_theme_variant(
         typography: source.typography,
         theme: source.theme,
         unknown: source.unknown,
-        ..theme_only_variant(source.fields)
+        ..Variant::theme_only(source.fields)
     };
     package.family.variants.insert(key, variant);
     Ok(Output {
         value: store.save(&package)?,
         warnings: package.warnings,
-    })
-}
-
-/// A language without a Word template, with these fields and every setting unset.
-fn theme_only_variant(fields: IndexMap<String, Field>) -> Variant {
-    Variant {
-        template: None,
-        body: None,
-        fields,
-        version_table: None,
-        styles: Default::default(),
-        options: Options::default(),
-        typography: Typography::default(),
-        layout: Layout::default(),
-        theme: None,
-        unknown: UnknownKeys::new(),
-    }
-}
-
-/// Saves `package` and returns the family with the warnings of its load, the SMP-04 ones
-/// replaced by those of the theme as saved.
-fn saved_with_theme_warnings(
-    store: &ProfileStore,
-    package: FamilyPackage,
-) -> Result<Output<ProfileFamily>, Error> {
-    let mut warnings: Vec<Warning> = package
-        .warnings
-        .iter()
-        .filter(|warning| warning.id != "SMP-04")
-        .cloned()
-        .collect();
-    warnings.extend(package.family.theme_warnings());
-    Ok(Output {
-        value: store.save(&package)?,
-        warnings,
     })
 }

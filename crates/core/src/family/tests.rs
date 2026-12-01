@@ -863,13 +863,6 @@ fn a_family_that_cannot_produce_a_language_is_refused() {
             THEME_YAML.replace("    body: { start: marker }\n", ""),
             "variant en of profile acme-rapport has a Word template but no body location",
         ),
-        (
-            THEME_YAML.replace(
-                "    typography: { em_dash: parentheses }\n",
-                "    options: { pdf_engine: theme }\n",
-            ),
-            "variant fr of profile acme-rapport sets options.pdf_engine to theme",
-        ),
     ];
     for (yaml, expected) in cases {
         let error = FamilyPackage::from_bytes(&theme_zip(&yaml))
@@ -898,6 +891,82 @@ fn a_family_that_cannot_produce_a_language_is_refused() {
             .to_string();
         assert!(error.contains(expected), "{to}: {error}");
     }
+}
+
+/// Formwork 3.x and 4.0 saved `options.pdf_engine: typst` from an edited mapping: such a
+/// profile loads, without the option, and the next save drops it. A new mapping that sets
+/// it is refused.
+#[test]
+fn prf_09_a_theme_engine_option_is_dropped_on_load_and_refused_in_a_mapping() {
+    let yaml = FAMILY_YAML.replace(
+        "    body: { start: after-toc }\n",
+        "    body: { start: after-toc }\n    options: { pdf_engine: typst, math: false }\n",
+    );
+    let zip = zip_of(&[
+        ("profile.yaml", yaml.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let package = FamilyPackage::from_bytes(&zip).unwrap();
+    let warnings: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
+    assert_eq!(warnings, [message::prf_09_theme_engine("corp", "fr")]);
+    let options = &package.family.variants["fr"].options;
+    assert_eq!((options.pdf_engine, options.math), (None, Some(false)));
+    let saved = package.yaml().unwrap();
+    assert!(
+        !saved.contains("pdf_engine") && saved.contains("math: false"),
+        "{saved}"
+    );
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert!(again.warnings.is_empty());
+    // Format 1, as 2.0.0 wrote it, too.
+    let format_1 = SPEC_YAML.replace("pdf_engine: auto", "pdf_engine: typst");
+    let zip = zip_of(&[
+        ("profile.yaml", format_1.as_bytes()),
+        ("template.docx", &docx_in("fr-FR")),
+    ]);
+    let format_1 = FamilyPackage::from_bytes(&zip).unwrap();
+    assert_eq!(format_1.warnings[0].id, "PRF-09");
+
+    // New input: a variant mapping or a whole family that sets it is an error.
+    for mapping in [
+        "options: { pdf_engine: typst }\n",
+        "options: { pdf_engine: theme }\n",
+        &yaml,
+    ] {
+        let error = Mapping::from_yaml(mapping).unwrap_err().to_string();
+        assert!(error.contains("cannot ask for the theme"), "{error}");
+    }
+}
+
+/// A variant mapping keeps the unknown keys of its theme override, which then warn.
+#[test]
+fn smp_04_a_variant_mapping_keeps_the_unknown_keys_of_its_theme() {
+    let Mapping::Variant(settings) =
+        Mapping::from_yaml("theme: { footer: Internal, glow: on }\n").unwrap()
+    else {
+        panic!("one variant");
+    };
+    let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
+    let mut family = package.family.clone();
+    let en = family.variants.get_mut("en").unwrap();
+    *en = settings.apply(en);
+    let theme = en.theme.as_ref().unwrap();
+    assert_eq!(theme.unknown["glow"], YamlValue::Bool(true));
+    let warnings: Vec<_> = family
+        .theme_warnings()
+        .iter()
+        .map(|w| w.text.clone())
+        .collect();
+    assert_eq!(
+        warnings,
+        [message::smp_04_unknown_key("acme-rapport", "glow")]
+    );
+    assert!(
+        yaml_of(&family)
+            .unwrap()
+            .contains("      footer: Internal\n      glow: true\n")
+    );
 }
 
 #[test]

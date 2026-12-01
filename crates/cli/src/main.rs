@@ -34,7 +34,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Convert Markdown to DOCX, or DOCX to Markdown.
+    /// Convert Markdown to DOCX, PDF or a web page, or DOCX to Markdown or PDF.
     Convert(ConvertArgs),
     /// Lint a Markdown file against the known pitfalls, without writing anything.
     Check {
@@ -89,8 +89,9 @@ struct ConvertArgs {
     /// template.
     #[arg(long, value_enum, value_delimiter = ',')]
     to: Vec<To>,
-    /// PDF engine; theme makes the PDF from the theme. Default: the document's
-    /// `pdf_engine`, else the language's theme default, else the profile's, else auto.
+    /// PDF engine; theme makes the PDF from the theme. Default: the document's choice
+    /// (`formwork: pdf: theme`, else its `pdf_engine`), else the language's theme default,
+    /// else the profile's, else auto.
     #[arg(long, value_enum)]
     pdf_engine: Option<Engine>,
     /// Profile id. Default: the document's profile, else `default`.
@@ -689,6 +690,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                             .flat_map(|langs| langs.split(','))
                             .map(|lang| lang.trim().to_owned())
                             .collect();
+                        let theme = formwork_ops::Theme::from_base(theme);
                         plain(formwork_ops::new_theme_profile(
                             &store, &id, &name, theme, &info, &langs, force,
                         )?)

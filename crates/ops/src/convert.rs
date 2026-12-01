@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::primary_subtag;
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
-use formwork_core::profile::{Options, PdfEngine, Profile, ProfileStore};
-use formwork_core::theme::ThemeId;
+use formwork_core::profile::{PdfEngine, Profile, ProfileStore};
+use formwork_core::theme::{Part, ThemeId};
 use formwork_core::typography::Typography;
 use formwork_core::{EmbeddedMetadata, Error, FamilyPackage, Output, ProfilePackage, Warning};
 use indexmap::IndexMap;
@@ -189,11 +189,12 @@ impl From<&Error> for PdfError {
 ///   or rendered from the theme. When the PDF fails, the document stays and the result
 ///   reports the failure in `pdf_error` (D18). When only a PDF is asked for, a Markdown
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
-///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one is a PDF
-///   failure.
+///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
+///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure.
 /// - **Web page.** Rendered in memory before anything is written, so a failure writes
-///   nothing; a DOCX input refuses it ([`Error::Usage`]). Until the theme engine comes,
-///   the web page and the theme PDF fail with [`Error::Unsupported`].
+///   nothing; a DOCX input refuses it ([`Error::Usage`]).
+/// - **Until the theme engine comes**, a web page or a theme PDF stops the conversion
+///   with [`Error::Unsupported`] before anything is written.
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
 ///   changes no review file is made and an older one is left alone.
@@ -492,16 +493,27 @@ fn ensure_extension(path: &Path, accepted: &[&str]) -> Result<(), Error> {
 /// else the variant's theme default, else the profile's, else auto.
 fn engine_choice(
     request: &ConvertRequest,
-    document: &Options,
+    document: &FrontMatter,
     package: &ProfilePackage,
 ) -> PdfEngine {
-    let theme_default = package.pdf_from_theme.then_some(PdfEngine::Theme);
+    // `formwork: pdf: word` sets the variant's theme default aside.
+    let theme_default =
+        (package.pdf_from_theme && document.pdf != Some(Part::Word)).then_some(PdfEngine::Theme);
     request
         .pdf_engine
-        .or(document.pdf_engine)
+        .or(document_engine(document))
         .or(theme_default)
         .or(package.profile.options.pdf_engine)
         .unwrap_or(PdfEngine::Auto)
+}
+
+/// The PDF engine a document asks for: the theme with `formwork: pdf: theme`, else its
+/// `formwork: pdf_engine`.
+fn document_engine(document: &FrontMatter) -> Option<PdfEngine> {
+    match document.pdf {
+        Some(Part::Theme) => Some(PdfEngine::Theme),
+        _ => document.formwork.pdf_engine,
+    }
 }
 
 /// Where the PDF of a Markdown conversion comes from.
@@ -567,12 +579,6 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
         value: engine.value.id(),
         warnings: engine.warnings,
     })
-}
-
-/// Renders the PDF of the theme. The theme engine comes in a later package: for now it
-/// fails.
-fn theme_pdf() -> Result<Output<&'static str>, Error> {
-    Err(Error::Unsupported(message::unsupported_theme_engine()))
 }
 
 /// Records the outcome of the PDF export in `converted`. A failure next to a written
@@ -658,7 +664,7 @@ fn markdown_job(
         None => Format::Pdf,
     };
     let plan = Plan::of(request, default)?;
-    let engine = engine_choice(request, &front_matter.formwork, &package);
+    let engine = engine_choice(request, &front_matter, &package);
     let pdf = pdf_source(&plan, engine, &package, theme.as_ref(), &mut warnings)?;
     let output = match &request.output {
         Some(output) => output.clone(),
@@ -750,9 +756,10 @@ fn from_markdown(
     let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
 
-    // The theme engine renders the web page here, in memory, before anything is written;
-    // it comes in a later package.
-    if paths.html.is_some() {
+    // The theme engine renders the web page here, in memory, before anything is written,
+    // and the theme PDF after the document (D18); until it comes, both stop before
+    // anything is written.
+    if paths.html.is_some() || job.pdf == Some(PdfSource::Theme) {
         return Err(Error::Unsupported(message::unsupported_theme_engine()));
     }
     let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
@@ -779,11 +786,10 @@ fn from_markdown(
     if let (Some(path), Some(docx)) = (&paths.document, &docx) {
         write(path, docx)?;
     }
-    if let (Some(pdf), Some(source)) = (&paths.pdf, job.pdf) {
-        let export = match (source, &paths.document, &docx) {
-            (PdfSource::Theme, _, _) => theme_pdf(),
-            (PdfSource::Word(choice), Some(document), _) => export_to(document, pdf, choice),
-            (PdfSource::Word(choice), None, docx) => {
+    if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
+        let export = match (&paths.document, &docx) {
+            (Some(document), _) => export_to(document, pdf, choice),
+            (None, docx) => {
                 let work = temp_folder()?;
                 let source = work.path().join("document.docx");
                 write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
@@ -849,7 +855,7 @@ fn docx_to_markdown(
     if let Some(pdf) = &paths.pdf {
         let choice = request
             .pdf_engine
-            .or(embedded_options(&docx).pdf_engine)
+            .or(embedded_engine(&docx))
             .or(package.profile.options.pdf_engine)
             .unwrap_or(PdfEngine::Auto);
         // A DOCX is never made into a theme PDF, nor silently exported with another engine
@@ -918,14 +924,14 @@ fn write_markdown(
     Ok(())
 }
 
-/// The `formwork:` options embedded in a DOCX; none when it has no readable front matter.
-fn embedded_options(docx: &[u8]) -> Options {
+/// The PDF engine the front matter embedded in a DOCX asks for ([`document_engine`]);
+/// none when it has no readable front matter.
+fn embedded_engine(docx: &[u8]) -> Option<PdfEngine> {
     formwork_docx::read_metadata(docx)
         .ok()
         .flatten()
         .and_then(|metadata| embedded_front_matter(&metadata))
-        .map(|front_matter| front_matter.formwork)
-        .unwrap_or_default()
+        .and_then(|front_matter| document_engine(&front_matter))
 }
 
 /// The local time to the second, without offset, as the review file and the preview
@@ -1109,18 +1115,30 @@ mod tests {
         themed.pdf_from_theme = true;
         themed.profile.options.pdf_engine = Some(PdfEngine::Libreoffice);
         let request = ConvertRequest::default();
-        let none = Options::default();
+        let none = FrontMatter::default();
         assert_eq!(engine_choice(&request, &none, &themed), PdfEngine::Theme);
-        let document = Options {
-            pdf_engine: Some(PdfEngine::Word),
-            ..Options::default()
-        };
+        let mut document = FrontMatter::default();
+        document.formwork.pdf_engine = Some(PdfEngine::Word);
         assert_eq!(engine_choice(&request, &document, &themed), PdfEngine::Word);
+        // `formwork: pdf: word` sets the theme default aside; `pdf: theme` asks for it.
+        let word = FrontMatter {
+            pdf: Some(Part::Word),
+            ..FrontMatter::default()
+        };
+        assert_eq!(
+            engine_choice(&request, &word, &themed),
+            PdfEngine::Libreoffice
+        );
         themed.pdf_from_theme = false;
         assert_eq!(
             engine_choice(&request, &none, &themed),
             PdfEngine::Libreoffice
         );
+        let theme = FrontMatter {
+            pdf: Some(Part::Theme),
+            ..FrontMatter::default()
+        };
+        assert_eq!(engine_choice(&request, &theme, &themed), PdfEngine::Theme);
         // `-o` names the first output and must have its extension.
         let request = ConvertRequest {
             input: "/w/doc.md".into(),

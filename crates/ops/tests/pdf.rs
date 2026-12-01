@@ -70,7 +70,7 @@ fn install_themed_profile(home: &Home, id: &str, pdf_default: bool) {
 const THEME_DOCUMENT: &str = "---
 profile: themed
 formwork:
-  pdf_engine: theme
+  pdf: theme
 ---
 Body
 ";
@@ -226,29 +226,35 @@ fn d18_a_failed_pdf_keeps_the_document_and_reports_the_error() {
     install_themed_profile(&home, "themed", false);
     let store = home.store();
     let input = home.write("doc.md", THEME_DOCUMENT);
+    // Until the theme engine comes, a theme PDF stops the conversion before anything is
+    // written.
     let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
     asked.pdf_engine = None;
-    let out = convert(&store, &asked).unwrap();
-    let error = refused(&out, "unsupported.theme-engine");
-    assert!(error.message.contains("theme engine"), "{}", error.message);
-    assert_eq!(out.value.output, home.work().join("doc.docx"));
-    assert_eq!(files(&home), ["doc.docx", "doc.md"]);
-    let json = serde_json::to_value(&out.value).unwrap();
-    let error = &json["pdf_error"];
-    assert_eq!(error["key"], "unsupported.theme-engine");
-    for field in ["args", "message", "detail"] {
-        assert!(!error[field].is_null(), "{field}: {json}");
-    }
+    unsupported(convert(&store, &asked));
+    assert_eq!(files(&home), ["doc.md"]);
+    asked.to = vec![Format::Docx];
+    convert(&store, &asked).unwrap();
 
-    // From Word: the Markdown is written; the DOCX records the theme engine, and a DOCX
-    // never gives a theme PDF, nor silently one from another engine.
+    // From Word: the Markdown is written; the DOCX's front matter asks for the theme PDF,
+    // which a DOCX never gives, nor silently one from another engine.
     let mut back = request(&home.work().join("doc.docx"), &[Format::Md, Format::Pdf]);
     back.pdf_engine = None;
     back.output = Some(home.work().join("back.md"));
     let out = convert(&store, &back).unwrap();
-    refused(&out, "usage.theme-from-docx");
+    let error = refused(&out, "usage.theme-from-docx");
+    assert!(
+        error.message.contains("Markdown first"),
+        "{}",
+        error.message
+    );
     assert_eq!(out.value.output, home.work().join("back.md"));
     assert_eq!(files(&home), ["back.md", "doc.docx", "doc.md"]);
+    let json = serde_json::to_value(&out.value).unwrap();
+    let error = &json["pdf_error"];
+    assert_eq!(error["key"], "usage.theme-from-docx");
+    for field in ["args", "message", "detail"] {
+        assert!(!error[field].is_null(), "{field}: {json}");
+    }
 }
 
 #[test]

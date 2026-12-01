@@ -306,3 +306,70 @@ fn prf_06_an_installed_later_format_does_not_block_an_import() {
     assert_eq!(imported.value[0].outcome, ImportOutcome::Replaced);
     assert!(store.load("globex").unwrap().family.theme.is_some());
 }
+
+/// Formwork 3.x and 4.0 saved `options.pdf_engine: typst` from an edited mapping. Such a
+/// profile loads, lists and converts with a PRF-09 warning, and its next save drops the
+/// option, so that 4.0 still reads the file.
+#[test]
+fn prf_09_a_profile_with_the_typst_engine_of_4_0_loads_converts_and_saves() {
+    let home = Home::new();
+    let store = home.store();
+    let mut orbis = corp_profile();
+    orbis.id = "orbis".into();
+    let saved = package(orbis).to_bytes().unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(saved)).unwrap();
+    let mut entries = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        entries.push((name, data));
+    }
+    let yaml = String::from_utf8(entries[0].1.clone()).unwrap();
+    assert!(yaml.contains("    options: {}\n"), "{yaml}");
+    let yaml = yaml.replace(
+        "    options: {}\n",
+        "    options:\n      pdf_engine: typst\n",
+    );
+    entries[0].1 = yaml.into_bytes();
+    let borrowed: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.as_slice()))
+        .collect();
+    let installed = store.dir().unwrap().join("orbis.formwork-profile");
+    fs::write(&installed, zip_of(&borrowed)).unwrap();
+
+    let listed = list_profiles(&store, &Default::default()).unwrap();
+    assert!(listed.value.iter().any(|family| family.id == "orbis"));
+    let ids: Vec<_> = listed.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["PRF-09"]);
+    let input = home.write(
+        "doc.md",
+        "---\nprofile: orbis\ntitle: T\nversion: \"1.0\"\n---\nBody\n",
+    );
+    let request = formwork_ops::ConvertRequest {
+        input,
+        ..Default::default()
+    };
+    let converted = formwork_ops::convert(&store, &request).unwrap();
+    assert!(converted.value.output.is_file());
+
+    let mapping = Mapping::from_yaml("options: { math: false }\n").unwrap();
+    let edited = save_mapping(&store, "orbis", mapping, None).unwrap();
+    assert_eq!(
+        edited
+            .value
+            .variants
+            .values()
+            .next()
+            .unwrap()
+            .options
+            .pdf_engine,
+        None
+    );
+    let reloaded = store.load("orbis").unwrap();
+    assert!(reloaded.warnings.is_empty(), "{:?}", reloaded.warnings);
+    // A new mapping that asks for it is refused.
+    assert!(Mapping::from_yaml("options: { pdf_engine: typst }\n").is_err());
+}

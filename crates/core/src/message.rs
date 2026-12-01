@@ -388,8 +388,8 @@ catalog! {
         fr: "Le thème intégré {theme} fait un PDF ou une page web ; convertissez avec un profil pour faire un document Word",
     }
     usage_theme_needs_templates(id, langs) "usage.theme-needs-templates" {
-        en: "profile {id} keeps its theme while {langs} has no Word template; remove that language or give it a Word template first",
-        fr: "Le profil {id} garde son thème tant que {langs} n’a pas de modèle Word ; retirez cette langue ou donnez-lui d’abord un modèle Word",
+        en: "profile {id} keeps its theme while it has languages without a Word template; remove them or give them a Word template first: {langs}",
+        fr: "Le profil {id} garde son thème tant qu’il a des langues sans modèle Word ; retirez-les ou donnez-leur d’abord un modèle Word : {langs}",
     }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
@@ -424,6 +424,10 @@ catalog! {
     fmt_05_formwork_key(key) "FMT-05.formwork-key" {
         en: "unknown key `{key}` under `formwork` was dropped",
         fr: "La clé inconnue `{key}` sous `formwork` a été supprimée",
+    }
+    fmt_10_theme_engine(value) "FMT-10.theme-engine" {
+        en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
+        fr: "`pdf_engine: {value}` sous `formwork` est ignoré : un document demande le PDF de son thème avec `pdf: theme`",
     }
     fmt_07_no_months(lang) "FMT-07.no-months" {
         en: "no month names for language {lang}; English used",
@@ -724,6 +728,10 @@ catalog! {
     prf_08_theme_pdf(id, lang, engine) "PRF-08.theme-pdf" {
         en: "profile {id} has no Word template for {lang}: the PDF is made from its theme, not with {engine}",
         fr: "Le profil {id} n’a pas de modèle Word pour {lang} : le PDF est fait d’après son thème, et non avec {engine}",
+    }
+    prf_09_theme_engine(id, lang) "PRF-09.theme-engine" {
+        en: "profile {id}: options.pdf_engine of its {lang} variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
+        fr: "Profil {id} : options.pdf_engine de sa variante {lang} demande le thème, ce qu’une option de profil ne peut pas faire ; elle est ignorée et disparaîtra au prochain enregistrement ; indiquez plutôt `theme: { pdf: default }` dans la variante",
     }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
