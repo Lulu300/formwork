@@ -13,7 +13,6 @@ use formwork_core::{Error, Profile, Warning, message};
 use super::layout::set_inner;
 use super::learn::{PPR_ORDER, children, merge};
 use super::props::text_part;
-use super::toc;
 use super::toc_break::sections;
 use super::xml::{Edit, Element, field_kind, parse, splice, text_element};
 use crate::package::{Package, REL_BASE, Relationship};
@@ -71,7 +70,8 @@ pub(crate) fn detect(
 
 /// Applies the `page_numbers` settings of `profile` to the output in `package`, whose main
 /// document `main` gets the generated body in `body`. `lang` is the variant language, for
-/// the words of `page_of_total`. Nothing changes while the layout rules are turned off.
+/// the words of `page_of_total`. `body_break`: the generated body starts on a new page.
+/// Nothing changes while the layout rules are turned off.
 ///
 /// - A template without a page number gets one when `enabled` is true: one paragraph at
 ///   the end of the body section's footer, never on the cover (LAY-07).
@@ -86,6 +86,7 @@ pub(crate) fn apply(
     body: &Range<usize>,
     profile: &Profile,
     lang: &str,
+    body_break: bool,
 ) -> Result<Vec<Warning>, Error> {
     let settings = &profile.page_numbers;
     if !profile.layout.enabled || settings.is_unset() {
@@ -94,6 +95,10 @@ pub(crate) fn apply(
     let xml = text_part(package, main)?;
     let root = parse(&xml)?;
     let Some(sections) = Sections::read(package, main, &root, &xml, body)? else {
+        // Without sections there is no footer: "off" already holds.
+        if settings.enabled == Some(false) {
+            return Ok(Vec::new());
+        }
         return Ok(vec![Warning::new(message::lay_07_no_section())]);
     };
     let styles = Styles::read(package, profile)?;
@@ -106,8 +111,7 @@ pub(crate) fn apply(
                 settings.position.unwrap_or(PageNumberPosition::Right),
                 lang,
             );
-            let toc_break = profile.options.page_break_after_toc != Some(false);
-            let cover = sections.cover_on_first_page(&root, toc_break);
+            let cover = sections.cover_on_first_page(body_break);
             add(package, main, &sections, &paragraph, cover)?;
         }
         return Ok(Vec::new());
@@ -299,6 +303,14 @@ impl<'a> Sections<'a> {
         }
     }
 
+    /// Whether the section after the body's has a different first page (`w:titlePg`).
+    fn next_title_page(&self) -> bool {
+        self.list.get(self.body + 1).is_some_and(|next| {
+            next.child("w:titlePg")
+                .is_some_and(|title| on_off(title.attr(self.xml, "w:val").as_deref()))
+        })
+    }
+
     /// The section after the body's when it has no `kind` reference of `page` type of its
     /// own, so that it shows the body's.
     fn inheriting(&self, kind: Kind, page: &str) -> Option<&'a Element> {
@@ -325,9 +337,10 @@ impl<'a> Sections<'a> {
     /// Whether the body's section is the first one and starts with a cover, while its first
     /// page shows the same footer as the others. A cover is content before the body, then
     /// a page break before the body: one in the template (a page break, or a paragraph that
-    /// starts a page by its own properties), or the one a conversion adds after the
-    /// template's TOC when `toc_break` (TPL-18). A title on the body's first page is none.
-    fn cover_on_first_page(&self, root: &Element, toc_break: bool) -> bool {
+    /// starts a page by its own properties), or `body_break`, the generated body starting
+    /// on a new page (a page break after the template's TOC, TPL-18, or a first heading
+    /// whose style starts a page). A title on the body's first page is none.
+    fn cover_on_first_page(&self, body_break: bool) -> bool {
         let before = &self.xml[..self.body_start];
         let Some(content) = ["<w:t>", "<w:t ", "<w:drawing", "<w:pict", "<w:tbl"]
             .iter()
@@ -338,14 +351,12 @@ impl<'a> Sections<'a> {
         };
         let after = &before[content..];
         let template_break = after.contains(r#"w:type="page""#) || starts_page(after);
-        let toc_before = toc_break
-            && toc::find(root, self.xml).is_some_and(|toc| toc.begin.span.start < self.body_start);
         self.body == 0
             && self
                 .section()
                 .child("w:titlePg")
                 .is_none_or(|title| !on_off(title.attr(self.xml, "w:val").as_deref()))
-            && (template_break || toc_before)
+            && (template_break || body_break)
     }
 }
 
@@ -934,6 +945,14 @@ fn add(
             if let Some(shown) = sections.shown(kind, "default") {
                 let (_, id) = copy(package, main, &shown.part, kind)?;
                 references.push((kind, "first", id));
+                // A next section with its own first page would show the copy instead.
+                if sections.next_title_page() && sections.inheriting(kind, "first").is_some() {
+                    let before = match sections.shown(kind, "first") {
+                        Some(shown) => shown.id,
+                        None => new_part(package, main, kind, "<w:p/>")?.1,
+                    };
+                    next_references.push((kind, "first", before));
+                }
             }
         }
     }
@@ -943,7 +962,7 @@ fn add(
         if sections.inheriting(kind, page).is_some() {
             let id = match &shown {
                 Some(shown) => shown.id.clone(),
-                None => new_footer(package, main, "<w:p/>")?.1,
+                None => new_part(package, main, kind, "<w:p/>")?.1,
             };
             next_references.push((kind, page, id));
         }
@@ -955,7 +974,7 @@ fn add(
                 copy
             }
             None => {
-                let (name, id) = new_footer(package, main, "")?;
+                let (name, id) = new_part(package, main, kind, "")?;
                 references.push((kind, page, id));
                 name
             }
@@ -983,13 +1002,21 @@ fn add(
     Ok(())
 }
 
-/// Adds a footer part holding `content`, linked from the main document `main`. Returns
+/// Adds a `kind` part holding `content`, linked from the main document `main`. Returns
 /// its name and relationship id.
-fn new_footer(package: &mut Package, main: &str, content: &str) -> Result<(String, String), Error> {
-    let kind = Kind::Footer;
+fn new_part(
+    package: &mut Package,
+    main: &str,
+    kind: Kind,
+    content: &str,
+) -> Result<(String, String), Error> {
     let name = new_part_name(package, main, kind);
+    let root = match kind {
+        Kind::Header => "w:hdr",
+        Kind::Footer => "w:ftr",
+    };
     let xml = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{content}</w:ftr>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><{root} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{content}</{root}>"#
     );
     let id = package.add_part(
         &name,

@@ -179,10 +179,21 @@ fn convert_with(
 ) -> (Package, Vec<Warning>) {
     let mut profile = profile();
     profile.page_numbers = serde_json::from_value(settings).unwrap();
+    convert_markdown(template, profile, lang, MARKDOWN)
+}
+
+/// The output of `template` for `markdown` with `profile`, in the language `lang`, and
+/// its warnings.
+fn convert_markdown(
+    template: Vec<u8>,
+    profile: Profile,
+    lang: &str,
+    markdown: &str,
+) -> (Package, Vec<Warning>) {
     let mut package = ProfilePackage::new(profile, template).unwrap();
     package.lang = lang.into();
     let output = markdown_to_docx(
-        MARKDOWN,
+        markdown,
         Path::new("."),
         &package,
         &[],
@@ -828,6 +839,87 @@ fn lay_07_a_template_without_section_properties_warns() {
         "en",
     );
     assert_eq!(warnings, [Warning::new(message::lay_07_no_section())]);
+    // Without a footer, "off" already holds.
+    let (_, warnings) = convert_with(
+        build(&document, &styles(), None),
+        serde_json::json!({ "enabled": false }),
+        "en",
+    );
+    assert_eq!(warnings, []);
+}
+
+/// A cover title, then the body with no page break in the template, and a default footer.
+fn title_then_body(styles: &str) -> Vec<u8> {
+    let template = template(
+        &format!("{}{MARKER}", p("Cover title")),
+        &reference("footer", "default", "footer1"),
+        &[("footer1", footer(&p("Acme")))],
+        "",
+    );
+    let mut package = Package::open(&template).unwrap();
+    package.set_part("word/styles.xml", styles.as_bytes().to_vec());
+    package.save().unwrap()
+}
+
+#[test]
+fn lay_07_a_body_whose_first_heading_starts_a_page_follows_a_cover() {
+    const MARKDOWN: &str = "# Report\n\n# Part one\n\nText.\n";
+    let numbers = serde_json::json!({ "enabled": true });
+    // The template's heading 1 style starts a page (t9b).
+    let breaking = styles().replace(
+        "</w:styles>",
+        r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style></w:styles>"#,
+    );
+    let mut with_numbers = profile();
+    with_numbers.page_numbers = serde_json::from_value(numbers).unwrap();
+    let (output, _) = convert_markdown(
+        title_then_body(&breaking),
+        with_numbers.clone(),
+        "en",
+        MARKDOWN,
+    );
+    assert!(part(&output, MAIN).contains("<w:titlePg/>"));
+    // The profile's own layout rule breaks before level 1 (t9r).
+    let mut ruled = with_numbers.clone();
+    ruled.layout =
+        serde_json::from_value(serde_json::json!({ "headings": { "page_break_before": [1] } }))
+            .unwrap();
+    let (output, _) = convert_markdown(title_then_body(&styles()), ruled, "en", MARKDOWN);
+    assert!(part(&output, MAIN).contains("<w:titlePg/>"));
+    // Without either, the title shares the body's first page, which is numbered.
+    let (output, _) = convert_markdown(title_then_body(&styles()), with_numbers, "en", MARKDOWN);
+    assert!(!part(&output, MAIN).contains("titlePg"));
+}
+
+#[test]
+fn lay_07_a_next_section_with_its_own_first_page_keeps_what_it_showed() {
+    // The cover in the body's section, then a back section with a different first page
+    // and no first-page header or footer: before, it showed none.
+    let body = format!(
+        "{}{PAGE_BREAK}{MARKER}<w:p><w:pPr><w:sectPr>{}{}{PAGE_SIZE}</w:sectPr></w:pPr></w:p>{}",
+        p("Cover title"),
+        reference("header", "default", "header2"),
+        reference("footer", "default", "footer1"),
+        p("Back cover")
+    );
+    let back = template(
+        &body,
+        "<w:titlePg/>",
+        &[
+            ("header2", part_xml("w:hdr", &p("Acme header"))),
+            ("footer1", footer(&p("Acme"))),
+        ],
+        "",
+    );
+    let output = convert(back, serde_json::json!({ "enabled": true }));
+    for kind in ["header", "footer"] {
+        let first = referenced(&output, kind, "first").unwrap();
+        let xml = part(&output, &first);
+        assert!(
+            !xml.contains("Acme") && !xml.contains("PAGE"),
+            "{kind}: {xml}"
+        );
+    }
 }
 
 /// A template whose body is the whole document, with a default footer.

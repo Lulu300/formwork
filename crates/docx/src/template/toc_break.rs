@@ -150,6 +150,20 @@ pub(crate) fn remove_breaks(
     Ok(())
 }
 
+/// Whether the generated body starts on a new page: its first block is a page break,
+/// or its style starts a page, as the layout rules left it (LAY-07).
+pub(crate) fn body_starts_page(
+    blocks: &[Block],
+    package: &Package,
+    profile: &Profile,
+) -> Result<bool, Error> {
+    match blocks.first() {
+        Some(Block::PageBreak) => Ok(true),
+        Some(first) => starts_page(first, package, profile, &Styles::read(package, profile)?),
+        None => Ok(false),
+    }
+}
+
 /// Indexes of the blocks that follow a TOC, in order: the first block when
 /// `template_toc`, and the block after each body TOC.
 fn after_toc(blocks: &[Block], template_toc: bool) -> Vec<usize> {

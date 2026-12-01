@@ -106,19 +106,22 @@ pub(crate) fn markdown_to_docx(
         strip_heading_numbers(&mut blocks);
     }
     warnings.extend(super::layout::apply(&mut docx, profile, &blocks)?);
-    // Before filling, so the fields of a footer are found where the output has them.
+    place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
+    if options.page_break_after_toc != Some(false) {
+        let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
+        toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
+    }
+    // Once the body's first page break is known, and before filling, so the fields of a
+    // footer are found where the output has them.
+    let body_break = toc_break::body_starts_page(&blocks, &docx, profile)?;
     warnings.extend(super::page_numbers::apply(
         &mut docx,
         &main,
         &range,
         profile,
         &package.lang,
+        body_break,
     )?);
-    place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
-    if options.page_break_after_toc != Some(false) {
-        let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
-        toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
-    }
 
     let written = write_body(
         &blocks,
