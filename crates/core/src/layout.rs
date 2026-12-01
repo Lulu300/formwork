@@ -1,7 +1,8 @@
 //! Layout rules of a profile variant (SPEC §6.1, V4-D3): table width, rows split across
-//! pages, heading page breaks, keep with next, widow control and TOC depth. This module
-//! holds the record, its resolved view and the report of what a template already does;
-//! the output format's crate applies the rules and fills the report.
+//! pages, heading page breaks, keep with next, widow control and TOC depth, and the page
+//! numbers in the footer (`page_numbers:`, next to `layout:`). This module holds the
+//! records, the resolved view and the report of what a template already does; the output
+//! format's crate applies the rules and fills the report.
 
 use serde::{Deserialize, Serialize};
 
@@ -81,6 +82,55 @@ pub struct HeadingLevels(Vec<u8>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub struct TocLevels(u8);
+
+/// The `page_numbers` record of a variant, next to `layout:` in `profile.yaml`: page numbers
+/// in the footer of the body section. Each setting left unset follows the template. It is
+/// a variant key of its own, not a key of `layout:`, so that Formwork 4.0, which keeps the
+/// variant keys it does not know, keeps it too. `layout.enabled: false` skips it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageNumbers {
+    /// Whether the pages show a number.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// What the number says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<PageNumberFormat>,
+    /// Where the number goes on its line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<PageNumberPosition>,
+}
+
+/// What a page number says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageNumberFormat {
+    /// `3`.
+    Number,
+    /// `3 / 12`.
+    OfTotal,
+    /// `Page 3 of 12`, or `Page 3 sur 12` in a French variant.
+    PageOfTotal,
+}
+
+/// Where a page number goes on its line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PageNumberPosition {
+    /// At the left margin.
+    Left,
+    /// Centred.
+    Center,
+    /// At the right margin.
+    Right,
+}
+
+impl PageNumbers {
+    /// Whether the record sets nothing, so a variant without one stays without one.
+    pub fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
 
 /// What a conversion does about one rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,6 +318,65 @@ pub struct LayoutReport {
     /// The template paragraphs outside the body in a heading style, which a heading rule
     /// reaches too (LAY-02).
     pub outside_body: Vec<OutsideBody>,
+    /// The page number of the body section's pages, from its footer or else its header;
+    /// `None` when the template shows none.
+    #[serde(default)]
+    pub page_numbers: Option<TemplatePageNumber>,
+}
+
+/// The page number a template shows on the pages of its body section: a `PAGE` field in
+/// the footer or the header those pages use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplatePageNumber {
+    /// Whether it is in the footer or the header.
+    pub part: PageNumberPart,
+    /// What it says.
+    pub format: TemplatePageFormat,
+    /// Where it is on its line: from a tab stop the number follows, else the paragraph's
+    /// alignment.
+    pub position: PageNumberPosition,
+    /// Its text, with 3 for the page and 12 for the total, e.g. `Pg. 3 – Acme`.
+    pub text: String,
+    /// Whether its paragraph holds only the number and its label. Otherwise it shares its
+    /// line with other content, and Formwork never changes it (LAY-06).
+    pub alone: bool,
+}
+
+/// The part of a page that shows a template's page number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PageNumberPart {
+    /// The footer.
+    Footer,
+    /// The header.
+    Header,
+}
+
+/// What a template's page number says: one of the formats of [`PageNumberFormat`], in
+/// English or French, or another text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplatePageFormat {
+    /// `3`.
+    Number,
+    /// `3 / 12`.
+    OfTotal,
+    /// `Page 3 of 12` or `Page 3 sur 12`.
+    PageOfTotal,
+    /// Any other text, shown in [`TemplatePageNumber::text`].
+    Custom,
+}
+
+impl TemplatePageFormat {
+    /// The format of a profile this one is, `None` for a custom text.
+    pub fn known(self) -> Option<PageNumberFormat> {
+        match self {
+            Self::Number => Some(PageNumberFormat::Number),
+            Self::OfTotal => Some(PageNumberFormat::OfTotal),
+            Self::PageOfTotal => Some(PageNumberFormat::PageOfTotal),
+            Self::Custom => None,
+        }
+    }
 }
 
 /// What the template does for one rule, and where it says so.
@@ -452,6 +561,33 @@ mod tests {
     }
 
     #[test]
+    fn page_numbers_read_and_write_each_setting() {
+        let yaml = "enabled: true\nformat: page_of_total\nposition: center\n";
+        let record: PageNumbers = serde_saphyr::from_str(yaml).unwrap();
+        assert_eq!(
+            record,
+            PageNumbers {
+                enabled: Some(true),
+                format: Some(PageNumberFormat::PageOfTotal),
+                position: Some(PageNumberPosition::Center),
+            }
+        );
+        assert_eq!(serde_saphyr::to_string(&record).unwrap(), yaml);
+        let of_total: PageNumbers = serde_saphyr::from_str("format: of_total\n").unwrap();
+        assert_eq!(of_total.format, Some(PageNumberFormat::OfTotal));
+        assert!(PageNumbers::default().is_unset() && !of_total.is_unset());
+        let message = serde_saphyr::from_str::<PageNumbers>("position: middle\n")
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("middle"), "{message}");
+        assert_eq!(TemplatePageFormat::Custom.known(), None);
+        assert_eq!(
+            TemplatePageFormat::OfTotal.known(),
+            Some(PageNumberFormat::OfTotal)
+        );
+    }
+
+    #[test]
     fn the_report_reads_as_json() {
         let mut report = LayoutReport::default();
         report.page_break_before[0] = RuleReport {
@@ -465,7 +601,18 @@ mod tests {
             style: "heading 1".into(),
             text: "Cover title".into(),
         });
+        report.page_numbers = Some(TemplatePageNumber {
+            part: PageNumberPart::Footer,
+            format: TemplatePageFormat::Custom,
+            position: PageNumberPosition::Right,
+            text: "Pg. 3 – Acme".into(),
+            alone: true,
+        });
         let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            json["page_numbers"],
+            serde_json::json!({ "part": "footer", "format": "custom", "position": "right", "text": "Pg. 3 – Acme", "alone": true })
+        );
         assert_eq!(
             json["page_break_before"][0],
             serde_json::json!({ "state": "on", "sources": [{ "kind": "style", "name": "heading 1" }] })
@@ -473,7 +620,12 @@ mod tests {
         assert_eq!(json["table_width"]["state"], "unset");
         assert_eq!(json["toc_levels"], serde_json::Value::Null);
         assert_eq!(json["outside_body"][0]["text"], "Cover title");
-        let again: LayoutReport = serde_json::from_value(json).unwrap();
+        let again: LayoutReport = serde_json::from_value(json.clone()).unwrap();
         assert_eq!(again, report);
+        // A report of Formwork 4.0 has no page numbers.
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("page_numbers");
+        let older: LayoutReport = serde_json::from_value(older).unwrap();
+        assert_eq!(older.page_numbers, None);
     }
 }

@@ -99,6 +99,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         options: Default::default(),
         typography: Default::default(),
         layout: Default::default(),
+        page_numbers: Default::default(),
     }
 }
 
@@ -133,11 +134,18 @@ pub fn minimal_docx(body_xml: &str) -> Vec<u8> {
             ),
         ),
     ];
+    zip_parts(&parts)
+}
+
+/// A zip package of these parts, by name, in order.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn zip_parts<N: AsRef<str>, S: AsRef<str>>(parts: &[(N, S)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, content) in parts {
-        zip.start_file(name, zip::write::SimpleFileOptions::default())
+        zip.start_file(name.as_ref(), zip::write::SimpleFileOptions::default())
             .expect("zip entry");
-        zip.write_all(content.as_bytes()).expect("zip write");
+        zip.write_all(content.as_ref().as_bytes())
+            .expect("zip write");
     }
     zip.finish().expect("zip finish").into_inner()
 }

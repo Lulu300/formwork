@@ -98,6 +98,34 @@ export interface Layout {
   toc_levels?: number;
 }
 
+/** What a page number says (`formwork_core::layout::PageNumberFormat`): 3, 3 / 12, Page 3 of 12. */
+export type PageNumberFormat = "number" | "of_total" | "page_of_total";
+
+/** Where a page number goes on its line (`formwork_core::layout::PageNumberPosition`). */
+export type PageNumberPosition = "left" | "center" | "right";
+
+/**
+ * The page numbers of a variant (`formwork_core::layout::PageNumbers`), a key next to
+ * `layout`. A setting left out follows the template.
+ */
+export interface PageNumbers {
+  enabled?: boolean;
+  format?: PageNumberFormat;
+  position?: PageNumberPosition;
+}
+
+/** The page number a template shows on its body pages (`formwork_core::layout::TemplatePageNumber`). */
+export interface TemplatePageNumber {
+  part: "footer" | "header";
+  /** `custom`: another text, shown in `text`. */
+  format: PageNumberFormat | "custom";
+  position: PageNumberPosition;
+  /** Its text with 3 for the page and 12 for the total, e.g. `Pg. 3 – Acme`. */
+  text: string;
+  /** `false`: it shares its line with other content, and Formwork never changes it. */
+  alone: boolean;
+}
+
 /** What a template does for one layout rule (`formwork_core::layout::TemplateState`). */
 export type TemplateState = "unset" | "on" | "off" | "mixed";
 
@@ -141,11 +169,13 @@ export interface LayoutReport {
   page_break_after_toc: RuleReport;
   /** The paragraphs outside the body that a heading rule reaches too, e.g. a cover title. */
   outside_body: OutsideBody[];
+  /** The page number of the body pages; `null` when the template shows none. */
+  page_numbers: TemplatePageNumber | null;
 }
 
 /**
  * One language variant of a profile (`formwork_core::family::Variant`). The window edits
- * the fields, the options, the typography and the layout; the template path, body start,
+ * the fields, the options, the typography, the layout and the page numbers; the template path, body start,
  * version table and styles travel back unchanged.
  */
 export interface Variant {
@@ -159,6 +189,7 @@ export interface Variant {
   options: VariantOptions;
   typography?: Typography;
   layout?: Layout;
+  page_numbers?: PageNumbers;
 }
 
 /** A profile: a family of language variants (`formwork_core::family::ProfileFamily`, D5). */

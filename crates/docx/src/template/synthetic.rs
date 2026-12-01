@@ -13,6 +13,7 @@ mod layout_rules;
 mod look;
 mod math;
 mod no_styles;
+mod page_numbers;
 mod places;
 mod read_back;
 mod toc_break;

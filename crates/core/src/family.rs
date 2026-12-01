@@ -23,7 +23,7 @@ use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
 use crate::Error;
-use crate::layout::Layout;
+use crate::layout::{Layout, PageNumbers};
 use crate::message;
 use crate::profile::{
     Body, BodyStart, Field, Options, PdfEngine, Profile, ProfilePackage, StyleRole, VersionTable,
@@ -148,6 +148,10 @@ pub struct Variant {
     /// Layout rules set for this variant; unset rules leave the template as it is (V4).
     #[serde(default, skip_serializing_if = "Layout::is_unset")]
     pub layout: Layout,
+    /// Page numbers in the footer; unset settings leave the template as it is (4.1). A key
+    /// of its own, which Formwork 4.0 keeps as an unknown key.
+    #[serde(default, skip_serializing_if = "PageNumbers::is_unset")]
+    pub page_numbers: PageNumbers,
     /// What this language changes in the family's theme: its header and footer, and
     /// whether its PDF comes from the theme. Only in a family with a theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +174,7 @@ impl Variant {
             options: Options::default(),
             typography: Typography::default(),
             layout: Layout::default(),
+            page_numbers: PageNumbers::default(),
             theme: None,
             unknown: UnknownKeys::new(),
         }
@@ -380,6 +385,8 @@ pub struct VariantSettings {
     pub typography: Option<Typography>,
     /// Layout rules.
     pub layout: Option<Layout>,
+    /// Page numbers in the footer.
+    pub page_numbers: Option<PageNumbers>,
     /// The theme override; `Some(None)` (`theme: null`) removes it.
     #[serde(default, deserialize_with = "present")]
     pub theme: Option<Option<VariantTheme>>,
@@ -413,6 +420,7 @@ impl VariantSettings {
             options: self.options.unwrap_or(installed.options),
             typography: self.typography.unwrap_or(installed.typography),
             layout: self.layout.unwrap_or(installed.layout),
+            page_numbers: self.page_numbers.unwrap_or(installed.page_numbers),
             theme: self.theme.unwrap_or(installed.theme),
         }
     }
@@ -435,6 +443,7 @@ impl From<Variant> for VariantSettings {
             options: Some(variant.options),
             typography: Some(variant.typography),
             layout: Some(variant.layout),
+            page_numbers: Some(variant.page_numbers),
             theme: variant.theme.map(Some),
             unknown: variant.unknown,
         }
@@ -503,6 +512,7 @@ impl ProfileFamily {
             options: variant.options,
             typography: variant.typography,
             layout: variant.layout,
+            page_numbers: variant.page_numbers,
         })
     }
 
@@ -527,6 +537,7 @@ impl ProfileFamily {
             options,
             typography,
             layout,
+            page_numbers,
             ..
         } = profile;
         self.name = name;
@@ -548,6 +559,7 @@ impl ProfileFamily {
                 options,
                 typography,
                 layout,
+                page_numbers,
                 theme,
                 unknown,
             },
@@ -678,7 +690,7 @@ impl Mapping {
                     return Err(Error::Profile(format!(
                         "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, \
                          or variant settings (body, fields, version_table, styles, options, \
-                         typography, layout, theme)"
+                         typography, layout, page_numbers, theme)"
                     )));
                 }
                 let unknown = serde_saphyr::from_str::<Override>(yaml).map_err(parse_error)?;

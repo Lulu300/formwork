@@ -1937,6 +1937,7 @@ mod tests {
             options: Options::default(),
             typography: Default::default(),
             layout: Default::default(),
+            page_numbers: Default::default(),
         }
     }
 
