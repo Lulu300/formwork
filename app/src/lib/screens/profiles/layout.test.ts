@@ -300,16 +300,24 @@ describe("page numbers", () => {
   it("show page of total in the variant language", () => {
     expect(formatSample("page_of_total", "fr")).toBe("Page 3 sur 12");
     expect(formatSample("page_of_total", "fr-CA")).toBe("Page 3 sur 12");
+    expect(formatSample("page_of_total", "fr_FR")).toBe("Page 3 sur 12");
+    expect(formatSample("page_of_total", "fry")).toBe("Page 3 of 12");
     expect(formatSample("page_of_total", "en")).toBe("Page 3 of 12");
     expect(formatSample("of_total", "fr")).toBe("3 / 12");
   });
 
   it("say what the template shows, its own text included", () => {
-    expect(pageNumberChips(report(), fr).enabled).toEqual({ text: "Le modèle n’a pas de numéro de page", on: false });
-    const chips = pageNumberChips(report({ page_numbers: custom }), fr);
+    // Said once, on the first row.
+    expect(pageNumberChips(report(), "fr", fr)).toEqual({
+      enabled: { text: "Le modèle n’a pas de numéro de page", on: false },
+      format: null,
+      position: null,
+    });
+    const chips = pageNumberChips(report({ page_numbers: custom }), "fr", fr);
     expect(chips.enabled.text).toBe("Modèle : dans le pied de page");
-    expect(chips.format.text).toBe("Modèle : un texte à lui, « Pg. 3 – Acme »");
-    expect(pageNumberChips(report({ page_numbers: custom }), en).position.text).toBe("Template: Right");
+    expect(chips.format?.text).toBe("Modèle : un texte à lui, « Pg. 3 – Acme »");
+    expect(chips.position?.text).toBe("Modèle : à droite");
+    expect(pageNumberChips(report({ page_numbers: custom }), "en", en).position?.text).toBe("Template: right");
   });
 
   it("mark the choices the template already follows, unless the rules are off", () => {
@@ -322,6 +330,10 @@ describe("page numbers", () => {
     expect(pageNoEffect("position", rowsOf({ position: "left" }), true, numbered)).toBe(false);
     expect(pageNoEffect("enabled", rowsOf({ enabled: true }), false, numbered)).toBe(false);
     expect(pageNoEffect("format", rowsOf({ format: "number" }), true, null)).toBe(false);
+    // As the template, a template without a number keeps none: format and position do nothing.
+    expect(pageNoEffect("format", rowsOf({ format: "number" }), true, report())).toBe(true);
+    expect(pageNoEffect("position", rowsOf({ position: "left" }), true, report())).toBe(true);
+    expect(pageNoEffect("position", rowsOf({ enabled: true, position: "left" }), true, report())).toBe(false);
   });
 
   it("tell a number that shares its line", () => {

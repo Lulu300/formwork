@@ -20,6 +20,8 @@ const MAIN: &str = "word/document.xml";
 const MARKDOWN: &str = "Some text.\n";
 /// The marker the generated body replaces.
 const MARKER: &str = "<w:p><w:r><w:t>{{body}}</w:t></w:r></w:p>";
+/// A paragraph with a page break.
+const PAGE_BREAK: &str = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
 /// A page size, the end of every section's properties.
 const PAGE_SIZE: &str = r#"<w:pgSz w:w="11906" w:h="16838"/>"#;
 
@@ -660,7 +662,7 @@ fn lay_07_a_cover_never_gets_a_number() {
     // A cover in the body's only section: its first page gets copies of the header and
     // the footer, without the number.
     let one_section = template(
-        &format!("{}{MARKER}", p("Cover title")),
+        &format!("{}{PAGE_BREAK}{MARKER}", p("Cover title")),
         &format!(
             "{}{}",
             reference("header", "default", "header2"),
@@ -688,6 +690,144 @@ fn lay_07_a_cover_never_gets_a_number() {
         serde_json::json!({ "enabled": true }),
     );
     assert!(!part(&output, MAIN).contains("titlePg"));
+    // Nor has a title on the body's first page, with no page break before the body.
+    let output = convert(
+        with_footer(&p("Acme")),
+        serde_json::json!({ "enabled": true }),
+    );
+    assert!(!part(&output, MAIN).contains("titlePg"));
+    // A paragraph that starts a page by its own properties makes a cover.
+    let breaking = template(
+        &format!(
+            r#"{}<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>{MARKER}"#,
+            p("Cover title")
+        ),
+        &reference("footer", "default", "footer1"),
+        &[("footer1", footer(&p("Acme")))],
+        "",
+    );
+    let output = convert(breaking, serde_json::json!({ "enabled": true }));
+    assert!(part(&output, MAIN).contains("<w:titlePg/>"));
+}
+
+#[test]
+fn lay_07_a_section_after_the_body_keeps_its_footer_without_the_number() {
+    // Cover, then the body section with its own footer, then a back section without one,
+    // which shows the body's footer by inheritance.
+    let body_section = |references: &str| {
+        format!(
+            "{}<w:p><w:pPr><w:sectPr>{}{PAGE_SIZE}</w:sectPr></w:pPr></w:p>{MARKER}<w:p><w:pPr><w:sectPr>{references}{PAGE_SIZE}</w:sectPr></w:pPr></w:p>{}",
+            p("Cover title"),
+            reference("footer", "default", "footer2"),
+            p("Back cover")
+        )
+    };
+    let back = template(
+        &body_section(&reference("footer", "default", "footer1")),
+        "",
+        &[
+            ("footer1", footer(&p("Acme internal"))),
+            ("footer2", footer(&p("Cover footer"))),
+        ],
+        "",
+    );
+    let output = convert(back, serde_json::json!({ "enabled": true }));
+    // The back section now names the footer it showed, which has no number.
+    assert_eq!(
+        referenced(&output, "footer", "default").as_deref(),
+        Some("word/footer1.xml")
+    );
+    assert!(!part(&output, "word/footer1.xml").contains("PAGE"));
+    // The body's section shows a numbered copy.
+    let xml = part(&output, MAIN);
+    let body = &xml[..xml.rfind("<w:sectPr").unwrap()];
+    let body = &body[body.rfind("<w:sectPr").unwrap()..];
+    let id = body
+        .split(r#"r:id=""#)
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let copy = output
+        .relationships(MAIN)
+        .unwrap()
+        .into_iter()
+        .find(|rel| rel.id == id)
+        .unwrap()
+        .target;
+    assert_ne!(copy, "word/footer1.xml");
+    assert!(part(&output, &copy).contains("PAGE"));
+
+    // Without any footer, the back section gets an empty one.
+    let bare = template(
+        &body_section(""),
+        "",
+        &[("footer2", footer(&p("Cover footer")))],
+        "",
+    );
+    let output = convert(bare, serde_json::json!({ "enabled": true }));
+    let blank = referenced(&output, "footer", "default").unwrap();
+    assert!(!part(&output, &blank).contains("PAGE"));
+}
+
+#[test]
+fn lay_06_a_number_in_a_content_control_or_a_text_box_is_never_changed() {
+    let control = line(
+        "",
+        &format!(
+            "{}<w:sdt><w:sdtPr><w:tag w:val=\"page\"/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>",
+            run("Page "),
+            page()
+        ),
+    );
+    let template = with_footer(&control);
+    let found = detected(&template).unwrap();
+    assert!(!found.alone, "{found:?}");
+    // Found: no second number is added.
+    let output = convert(template.clone(), serde_json::json!({ "enabled": true }));
+    assert_eq!(part(&output, "word/footer1.xml").matches("PAGE").count(), 1);
+    let (output, warnings) = convert_with(
+        template.clone(),
+        serde_json::json!({ "enabled": false }),
+        "en",
+    );
+    assert_eq!(
+        warnings,
+        [Warning::new(message::lay_06_shared_line("Page 3"))]
+    );
+    let before = Package::open(&template).unwrap();
+    assert_eq!(
+        part(&output, "word/footer1.xml"),
+        part(&before, "word/footer1.xml")
+    );
+
+    let text_box = format!(
+        "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>{}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
+        centred_page_of_total()
+    );
+    let (_, warnings) = convert_with(
+        with_footer(&text_box),
+        serde_json::json!({ "format": "number" }),
+        "en",
+    );
+    assert_eq!(
+        warnings,
+        [Warning::new(message::lay_06_text_box("Page 3 sur 12"))]
+    );
+}
+
+#[test]
+fn lay_07_a_template_without_section_properties_warns() {
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body>{MARKER}</w:body></w:document>"#
+    );
+    let (_, warnings) = convert_with(
+        build(&document, &styles(), None),
+        serde_json::json!({ "enabled": true }),
+        "en",
+    );
+    assert_eq!(warnings, [Warning::new(message::lay_07_no_section())]);
 }
 
 /// A template whose body is the whole document, with a default footer.

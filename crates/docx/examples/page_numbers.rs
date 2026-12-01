@@ -9,13 +9,16 @@
 //! section, with a header and a footer) and `page-numbers-rewrite.docx` (a custom
 //! "Pg. X – Acme" on the right, rewritten as a centred "Page X of Y").
 
-use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use formwork_core::diagram::NoRenderer;
 use formwork_core::{Profile, ProfilePackage};
 use formwork_docx::markdown_to_docx;
+
+#[allow(dead_code, reason = "the example uses a few of the test helpers")]
+#[path = "../tests/common/mod.rs"]
+mod common;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -191,11 +194,5 @@ fn docx(body: &str, section: &str, parts: &[(&str, String)]) -> Vec<u8> {
             ),
         ),
     ]);
-    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    for (name, content) in files {
-        zip.start_file(name, zip::write::SimpleFileOptions::default())
-            .expect("a zip entry");
-        zip.write_all(content.as_bytes()).expect("write the entry");
-    }
-    zip.finish().expect("finish the zip").into_inner()
+    common::zip_parts(&files)
 }

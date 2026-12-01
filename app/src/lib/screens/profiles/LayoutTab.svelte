@@ -94,7 +94,7 @@
     },
   );
   const cover = $derived(coverReached(rows, report));
-  const pageChips = $derived(report && pageNumberChips(report, t));
+  const pageChips = $derived(report && pageNumberChips(report, language, t));
 
   /** Sets some rows of the variant's layout; a layout that sets nothing is removed. */
   function update(change: Partial<LayoutRows>) {

@@ -802,6 +802,14 @@ fn english_texts_are_unchanged() {
             "the template's page number shares its line with other content (Acme 3); the page_numbers settings are not applied, so that line stays as it is",
         ),
         (
+            lay_06_text_box("Page 3"),
+            "the template's page number (Page 3) is in a text box, which Formwork never edits; the page_numbers settings are not applied",
+        ),
+        (
+            lay_07_no_section(),
+            "the template has no section properties, so Formwork cannot tell which footer the body pages show; the page_numbers settings are not applied",
+        ),
+        (
             lay_08_custom_replaced("Pg. 3 – Acme", "Page 3 of 12"),
             "the template's page number `Pg. 3 – Acme` is replaced by `Page 3 of 12`, as page_numbers.format asks; its other text is dropped",
         ),

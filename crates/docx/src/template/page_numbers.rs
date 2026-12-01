@@ -13,10 +13,12 @@ use formwork_core::{Error, Profile, Warning, message};
 use super::layout::set_inner;
 use super::learn::{PPR_ORDER, children, merge};
 use super::props::text_part;
+use super::toc;
 use super::toc_break::sections;
 use super::xml::{Edit, Element, field_kind, parse, splice, text_element};
 use crate::package::{Package, REL_BASE, Relationship};
 use crate::read::{Styles, on_off};
+use crate::write::field_runs;
 
 /// Children of `w:sectPr`, in schema order.
 const SECTION_ORDER: &[&str] = &[
@@ -92,7 +94,7 @@ pub(crate) fn apply(
     let xml = text_part(package, main)?;
     let root = parse(&xml)?;
     let Some(sections) = Sections::read(package, main, &root, &xml, body)? else {
-        return Ok(Vec::new());
+        return Ok(vec![Warning::new(message::lay_07_no_section())]);
     };
     let styles = Styles::read(package, profile)?;
     let found = find(package, &sections, &styles)?;
@@ -104,7 +106,9 @@ pub(crate) fn apply(
                 settings.position.unwrap_or(PageNumberPosition::Right),
                 lang,
             );
-            add(package, main, &sections, &paragraph)?;
+            let toc_break = profile.options.page_break_after_toc != Some(false);
+            let cover = sections.cover_on_first_page(&root, toc_break);
+            add(package, main, &sections, &paragraph, cover)?;
         }
         return Ok(Vec::new());
     };
@@ -120,9 +124,12 @@ pub(crate) fn apply(
         return Ok(Vec::new());
     }
     if let Some(shared) = found.iter().find(|found| !found.line.alone) {
-        return Ok(vec![Warning::new(message::lay_06_shared_line(
-            &shared.line.text,
-        ))]);
+        let text = &shared.line.text;
+        return Ok(vec![Warning::new(if shared.line.text_box {
+            message::lay_06_text_box(text)
+        } else {
+            message::lay_06_shared_line(text)
+        })]);
     }
 
     let mut warnings = Vec::new();
@@ -201,6 +208,8 @@ struct Sections<'a> {
 /// A header or footer part a section shows.
 struct Shown {
     part: String,
+    /// The relationship id of the reference.
+    id: String,
     /// Whether the body's section references it itself, rather than through a section
     /// before it.
     own: bool,
@@ -270,6 +279,7 @@ impl<'a> Sections<'a> {
             .and_then(|reference| {
                 Some(Shown {
                     part: self.target(reference)?,
+                    id: reference.attr(self.xml, "r:id")?,
                     own: self
                         .section()
                         .children
@@ -289,33 +299,64 @@ impl<'a> Sections<'a> {
         }
     }
 
-    /// Whether a reference other than the body section's own `kind` reference of `page`
-    /// type points to `part`, so a change to it would reach other pages.
-    fn shared(&self, part: &str, kind: Kind, page: &str) -> bool {
-        let own = self.reference(self.section(), kind, page);
-        self.list.iter().any(|section| {
-            [Kind::Header, Kind::Footer].iter().any(|other| {
-                section
-                    .children_named(&other.reference())
-                    .filter(|reference| own.is_none_or(|own| !std::ptr::eq(*reference, own)))
-                    .any(|reference| self.target(reference).as_deref() == Some(part))
-            })
-        })
+    /// The section after the body's when it has no `kind` reference of `page` type of its
+    /// own, so that it shows the body's.
+    fn inheriting(&self, kind: Kind, page: &str) -> Option<&'a Element> {
+        let next = *self.list.get(self.body + 1)?;
+        self.reference(next, kind, page).is_none().then_some(next)
     }
 
-    /// Whether the body's section is the first one and has content before the body, a
-    /// cover, while its first page shows the same footer as the others.
-    fn cover_on_first_page(&self) -> bool {
+    /// Whether a change to `part`, the body section's own `kind` part of `page` type,
+    /// would reach other pages: another reference points to it, or the next section
+    /// shows it by inheritance.
+    fn shared(&self, part: &str, kind: Kind, page: &str) -> bool {
+        let own = self.reference(self.section(), kind, page);
+        self.inheriting(kind, page).is_some()
+            || self.list.iter().any(|section| {
+                [Kind::Header, Kind::Footer].iter().any(|other| {
+                    section
+                        .children_named(&other.reference())
+                        .filter(|reference| own.is_none_or(|own| !std::ptr::eq(*reference, own)))
+                        .any(|reference| self.target(reference).as_deref() == Some(part))
+                })
+            })
+    }
+
+    /// Whether the body's section is the first one and starts with a cover, while its first
+    /// page shows the same footer as the others. A cover is content before the body, then
+    /// a page break before the body: one in the template (a page break, or a paragraph that
+    /// starts a page by its own properties), or the one a conversion adds after the
+    /// template's TOC when `toc_break` (TPL-18). A title on the body's first page is none.
+    fn cover_on_first_page(&self, root: &Element, toc_break: bool) -> bool {
         let before = &self.xml[..self.body_start];
+        let Some(content) = ["<w:t>", "<w:t ", "<w:drawing", "<w:pict", "<w:tbl"]
+            .iter()
+            .filter_map(|tag| before.find(tag))
+            .min()
+        else {
+            return false;
+        };
+        let after = &before[content..];
+        let template_break = after.contains(r#"w:type="page""#) || starts_page(after);
+        let toc_before = toc_break
+            && toc::find(root, self.xml).is_some_and(|toc| toc.begin.span.start < self.body_start);
         self.body == 0
             && self
                 .section()
                 .child("w:titlePg")
                 .is_none_or(|title| !on_off(title.attr(self.xml, "w:val").as_deref()))
-            && ["<w:t>", "<w:t ", "<w:drawing", "<w:pict", "<w:tbl"]
-                .iter()
-                .any(|tag| before.contains(tag))
+            && (template_break || toc_before)
     }
+}
+
+/// Whether a paragraph in `xml` starts a page by its own `w:pageBreakBefore`.
+fn starts_page(xml: &str) -> bool {
+    xml.match_indices("<w:pageBreakBefore").any(|(at, _)| {
+        let tag = &xml[at..at + xml[at..].find('>').unwrap_or(0)];
+        !["\"0\"", "\"false\"", "\"off\""]
+            .iter()
+            .any(|off| tag.contains(off))
+    })
 }
 
 /// Whether the settings part turns on separate headers and footers for even pages.
@@ -368,6 +409,7 @@ fn find(package: &Package, sections: &Sections, styles: &Styles) -> Result<Vec<F
             // A text box is never edited.
             if root.enclosing("w:txbxContent", at).is_some() {
                 line.alone = false;
+                line.text_box = true;
             }
             found.push(Found {
                 part: part.clone(),
@@ -404,6 +446,8 @@ struct Line {
     text: String,
     /// Whether it holds only the number and its label.
     alone: bool,
+    /// Whether it is in a text box, which is never edited.
+    text_box: bool,
     /// The tab characters before the number, which place it.
     tabs: Vec<Range<usize>>,
     /// Raw run properties of the number.
@@ -435,6 +479,8 @@ struct Walk {
     rpr: Option<String>,
     /// Raw run properties of the run that starts the open outermost field.
     begin_rpr: String,
+    /// Whether the paragraph holds a content control.
+    control: bool,
 }
 
 impl Walk {
@@ -463,6 +509,13 @@ impl Walk {
                 }
                 "w:hyperlink" | "w:smartTag" | "w:customXml" | "w:ins" | "w:moveTo" => {
                     self.element(child, xml);
+                }
+                // A content control is a place a field may fill: its line is never edited.
+                "w:sdt" => {
+                    self.control = true;
+                    if let Some(content) = child.child("w:sdtContent") {
+                        self.element(content, xml);
+                    }
                 }
                 _ => {
                     if self.open.is_empty() && child.find("w:t").is_some() {
@@ -563,6 +616,7 @@ impl Line {
             })
         };
         let alone = !walk.nested_page
+            && !walk.control
             && !tokens.iter().any(|t| matches!(t, Token::Other))
             && segments.iter().filter(|segment| shows(segment)).count() == 1;
         let tabs: Vec<(Range<usize>, Option<PageNumberPosition>)> = tokens
@@ -596,6 +650,7 @@ impl Line {
             position,
             text: line_text(tokens),
             alone,
+            text_box: false,
             tabs: tabs.into_iter().map(|(span, _)| span).collect(),
             rpr: walk.rpr.unwrap_or_default(),
         })
@@ -664,7 +719,7 @@ fn format_of(segment: &[Token]) -> TemplatePageFormat {
     let words = pattern.split_whitespace().collect::<Vec<_>>().join(" ");
     match words.as_str() {
         "#" => TemplatePageFormat::Number,
-        "# / *" | "# /*" | "#/ *" => TemplatePageFormat::OfTotal,
+        "# / *" => TemplatePageFormat::OfTotal,
         "page # of *" | "page # sur *" => TemplatePageFormat::PageOfTotal,
         _ => TemplatePageFormat::Custom,
     }
@@ -785,26 +840,17 @@ fn jc_value(position: PageNumberPosition) -> &'static str {
 }
 
 /// A complex field with its code and a cached result, which Word and LibreOffice update
-/// as they lay out the pages.
-fn field_runs(rpr: &str, code: &str, cached: &str) -> String {
-    let run = |content: &str| format!("<w:r>{rpr}{content}</w:r>");
-    [
-        run(r#"<w:fldChar w:fldCharType="begin"/>"#),
-        run(&format!(
-            r#"<w:instrText xml:space="preserve"> {code} </w:instrText>"#
-        )),
-        run(r#"<w:fldChar w:fldCharType="separate"/>"#),
-        run(&text_element(cached)),
-        run(r#"<w:fldChar w:fldCharType="end"/>"#),
-    ]
-    .concat()
+/// as they lay out the pages, each run with the properties `rpr`.
+fn cached_field(rpr: &str, code: &str, cached: &str) -> String {
+    let (begin, end) = field_runs(code, rpr);
+    format!("{begin}<w:r>{rpr}{}</w:r>{end}", text_element(cached))
 }
 
 /// The runs of a page number in `format`, in the variant language `lang`.
 fn runs(format: PageNumberFormat, lang: &str, rpr: &str) -> String {
     let text = |text: &str| format!("<w:r>{rpr}{}</w:r>", text_element(text));
-    let page = field_runs(rpr, "PAGE", "1");
-    let total = field_runs(rpr, "NUMPAGES", "1");
+    let page = cached_field(rpr, "PAGE", "1");
+    let total = cached_field(rpr, "NUMPAGES", "1");
     match format {
         PageNumberFormat::Number => page,
         PageNumberFormat::OfTotal => [page, text(" / "), total].concat(),
@@ -863,18 +909,21 @@ fn new_paragraph(
 
 /// Adds `paragraph` at the end of the footer of each page type the body's numbered pages
 /// show (LAY-07). A footer that other pages show too is copied first, so that only the
-/// body's section gets the number, and a section without a footer gets one. When the
-/// cover shares the body's section, its first page gets a header and a footer of its
-/// own, copies of the template's, with no number.
+/// body's section gets the number, and a section without a footer gets one. The section
+/// after the body's, when it would show the body's footer by inheritance, gets a
+/// reference to the footer it showed before. When `cover` shares the body's section, its
+/// first page gets a header and a footer of its own, copies of the template's, with no
+/// number.
 fn add(
     package: &mut Package,
     main: &str,
     sections: &Sections,
     paragraph: &str,
+    cover: bool,
 ) -> Result<(), Error> {
     let mut references: Vec<(Kind, &str, String)> = Vec::new();
-    let title_page = sections.cover_on_first_page();
-    if title_page {
+    let mut next_references: Vec<(Kind, &str, String)> = Vec::new();
+    if cover {
         for kind in [Kind::Header, Kind::Footer] {
             if sections
                 .reference(sections.section(), kind, "first")
@@ -890,7 +939,15 @@ fn add(
     }
     for page in sections.page_types() {
         let kind = Kind::Footer;
-        let part = match sections.shown(kind, page) {
+        let shown = sections.shown(kind, page);
+        if sections.inheriting(kind, page).is_some() {
+            let id = match &shown {
+                Some(shown) => shown.id.clone(),
+                None => new_footer(package, main, "<w:p/>")?.1,
+            };
+            next_references.push((kind, page, id));
+        }
+        let part = match shown {
             Some(shown) if shown.own && !sections.shared(&shown.part, kind, page) => shown.part,
             Some(shown) => {
                 let (copy, id) = copy(package, main, &shown.part, kind)?;
@@ -898,33 +955,51 @@ fn add(
                 copy
             }
             None => {
-                let name = new_part_name(package, main, kind);
-                let id = package.add_part(
-                    &name,
-                    &kind.content_type(),
-                    main,
-                    &kind.rel_type(),
-                    EMPTY_FOOTER.as_bytes().to_vec(),
-                )?;
+                let (name, id) = new_footer(package, main, "")?;
                 references.push((kind, page, id));
                 name
             }
         };
         package.append_to_part(&part, paragraph)?;
     }
-    if !references.is_empty() || title_page {
-        let edits = section_edits(sections, &references, title_page);
+    let mut edits = Vec::new();
+    if !references.is_empty() || cover {
+        edits.push(section_edit(
+            sections,
+            sections.section(),
+            &references,
+            cover,
+        ));
+    }
+    if let Some(next) = sections.list.get(sections.body + 1)
+        && !next_references.is_empty()
+    {
+        edits.push(section_edit(sections, next, &next_references, false));
+    }
+    if !edits.is_empty() {
+        edits.extend(namespace_edit(sections.xml));
         package.set_part(main, splice(sections.xml, edits).into_bytes());
     }
     Ok(())
 }
 
-/// A footer part with no content yet.
-const EMPTY_FOOTER: &str = concat!(
-    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-    r#"<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" "#,
-    r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"></w:ftr>"#,
-);
+/// Adds a footer part holding `content`, linked from the main document `main`. Returns
+/// its name and relationship id.
+fn new_footer(package: &mut Package, main: &str, content: &str) -> Result<(String, String), Error> {
+    let kind = Kind::Footer;
+    let name = new_part_name(package, main, kind);
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{content}</w:ftr>"#
+    );
+    let id = package.add_part(
+        &name,
+        &kind.content_type(),
+        main,
+        &kind.rel_type(),
+        xml.into_bytes(),
+    )?;
+    Ok((name, id))
+}
 
 /// Adds a copy of the `kind` part `part`, linked from the main document `main`. Returns
 /// its name and relationship id.
@@ -954,16 +1029,16 @@ fn new_part_name(package: &Package, main: &str, kind: Kind) -> String {
         .expect("a free part name")
 }
 
-/// The edits of the main document that give the body's section `references` (kind, page
-/// type, relationship id), each replacing its own of the same kind and type, and a
-/// different first page when `title_page`.
-fn section_edits(
-    sections: &Sections,
+/// The edit of the main document that gives `section` the `references` (kind, page type,
+/// relationship id), each replacing its own of the same kind and type, and a different
+/// first page when `title_page`.
+fn section_edit<'a>(
+    sections: &Sections<'a>,
+    section: &'a Element,
     references: &[(Kind, &str, String)],
     title_page: bool,
-) -> Vec<Edit> {
+) -> Edit {
     let xml = sections.xml;
-    let section = sections.section();
     let mut kids = children(section, xml);
     for (kind, page, id) in references {
         let raw = format!(r#"<{} w:type="{page}" r:id="{id}"/>"#, kind.reference());
@@ -984,10 +1059,7 @@ fn section_edits(
     } else {
         &[]
     };
-    let inner = merge(kids, title, SECTION_ORDER);
-    let mut edits = vec![set_inner(section, xml, inner)];
-    edits.extend(namespace_edit(xml));
-    edits
+    set_inner(section, xml, merge(kids, title, SECTION_ORDER))
 }
 
 /// The edit that declares the relationships namespace on the document element of the

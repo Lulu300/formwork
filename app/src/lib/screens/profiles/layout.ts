@@ -135,7 +135,7 @@ export function formatSample(format: api.PageNumberFormat, lang: string): string
     case "of_total":
       return "3 / 12";
     case "page_of_total":
-      return /^fr\b/i.test(lang) ? "Page 3 sur 12" : "Page 3 of 12";
+      return /^fr(?:[-_]|$)/i.test(lang) ? "Page 3 sur 12" : "Page 3 of 12";
   }
 }
 
@@ -148,21 +148,24 @@ const POSITION_TEXTS: Record<api.PageNumberPosition, MessageKey> = {
 /** The label of a position. */
 export const positionText = (position: api.PageNumberPosition, t: Translate) => t(POSITION_TEXTS[position]);
 
-/** The chips of the page numbers group: what the template shows, its format and its position. */
+/**
+ * The chips of the page numbers group: what the template shows, its format and its
+ * position. A template without a number says so once, on the first row.
+ */
 export function pageNumberChips(
   report: api.LayoutReport,
+  lang: Language,
   t: Translate,
-): { enabled: Chip; format: Chip; position: Chip } {
+): { enabled: Chip; format: Chip | null; position: Chip | null } {
   const number = report.page_numbers;
-  if (!number) {
-    const none = { text: t("layout.pageNone"), on: false };
-    return { enabled: none, format: none, position: none };
-  }
+  if (!number) return { enabled: { text: t("layout.pageNone"), on: false }, format: null, position: null };
   const value = (text: string) => ({ text: t("layout.templateValue", { value: text }), on: true });
+  const position = positionText(number.position, t);
   return {
     enabled: value(t(number.part === "footer" ? "layout.pageInFooter" : "layout.pageInHeader")),
     format: value(number.format === "custom" ? t("layout.pageCustomText", { text: number.text }) : number.text),
-    position: value(positionText(number.position, t)),
+    // Mid-sentence, the position reads in lower case: "Modèle : à droite".
+    position: value(position.charAt(0).toLocaleLowerCase(lang) + position.slice(1)),
   };
 }
 
@@ -171,8 +174,9 @@ export type PageRow = "enabled" | "format" | "position";
 
 /**
  * Whether a page numbers setting changes nothing: "Yes" while the template shows a number,
- * "No" while it shows none, a format or a position it already has. Never while the rules
- * are turned off, nor for a number that shares its line, which the conversion leaves
+ * "No" while it shows none, a format or a position it already has, and a format or a
+ * position while "As the template" keeps a template without a number. Never while the
+ * rules are turned off, nor for a number that shares its line, which the conversion leaves
  * alone anyway (its own warning says so).
  */
 export function pageNoEffect(row: PageRow, rows: PageNumberRows, enabled: boolean, report: api.LayoutReport | null) {
@@ -182,9 +186,11 @@ export function pageNoEffect(row: PageRow, rows: PageNumberRows, enabled: boolea
     case "enabled":
       return (rows.enabled === "on" && number !== null) || (rows.enabled === "off" && number === null);
     case "format":
-      return number !== null && rows.format === number.format;
+      if (number === null) return rows.enabled === "template" && rows.format !== null;
+      return rows.format === number.format;
     case "position":
-      return number !== null && rows.position === number.position;
+      if (number === null) return rows.enabled === "template" && rows.position !== null;
+      return rows.position === number.position;
   }
 }
 

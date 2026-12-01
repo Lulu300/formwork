@@ -577,6 +577,14 @@ catalog! {
         en: "the template's page number shares its line with other content ({text}); the page_numbers settings are not applied, so that line stays as it is",
         fr: "Le numéro de page du modèle partage sa ligne avec d’autres contenus ({text}) ; les réglages page_numbers ne sont pas appliqués, pour que cette ligne reste telle quelle",
     }
+    lay_06_text_box(text) "LAY-06.text-box" {
+        en: "the template's page number ({text}) is in a text box, which Formwork never edits; the page_numbers settings are not applied",
+        fr: "Le numéro de page du modèle ({text}) est dans une zone de texte, que Formwork ne modifie jamais ; les réglages page_numbers ne sont pas appliqués",
+    }
+    lay_07_no_section() "LAY-07.no-section" {
+        en: "the template has no section properties, so Formwork cannot tell which footer the body pages show; the page_numbers settings are not applied",
+        fr: "Le modèle n’a pas de propriétés de section : Formwork ne peut pas savoir quel pied de page les pages du corps affichent ; les réglages page_numbers ne sont pas appliqués",
+    }
     lay_08_custom_replaced(old, new) "LAY-08.custom-replaced" {
         en: "the template's page number `{old}` is replaced by `{new}`, as page_numbers.format asks; its other text is dropped",
         fr: "Le numéro de page du modèle `{old}` est remplacé par `{new}`, comme le demande page_numbers.format ; son autre texte est supprimé",
