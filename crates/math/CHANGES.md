@@ -56,6 +56,33 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   - `\limits` or `\nolimits` right after an n-ary operator sets its `m:limLoc`
     (`undOvr`, `subSup`) instead of being skipped.
 
+- WP-61: the parser is `parse`, which every LaTeX writer reads, so all of them accept
+  and refuse the same formulas; its tree tells operator names (`\sin`,
+  `\operatorname`) and `\text` from other upright text, and keeps the `&` cells of an
+  equation array, which the OMML writer still leaves out. A space before an argument is
+  skipped, as LaTeX does (`\hat x`, `\frac{a} {b}`), where it was taken as the
+  argument. The OMML of the corpus is unchanged.
+
+## LaTeX → Typst and MathML (`src/latex_to_typst.rs`, `src/latex_to_mathml.rs`, `src/notation.rs`, added)
+
+Formwork's own code (WP-61), not derived from easydoc-math, under the crate's
+Apache-2.0 licence.
+
+- `latex_to_typst` writes Typst math, `$x$` inline and `$ x $` as a display block, for
+  the theme PDF. Each character of the formula becomes a letter or digit, a digit group,
+  an escaped symbol or a string literal, so none can become Typst code, end the equation
+  or name a variable; the only calls are the writer's own. Operator names are `op`,
+  limits `limits` and `scripts`, an equation array a matrix of display-style rows with
+  its `&` marks as alignment points, `\boxed` a `box`.
+- `latex_to_mathml` writes a MathML Core `<math>` element, `display="block"` for a
+  display block, with all text escaped. Besides MathML Core attributes, it writes
+  `style` (a Core global attribute) for the box of `\boxed` and the column alignment of
+  `aligned` and `cases`. Accents are their spacing forms (`ˆ`), braces are stretchy,
+  ordinary symbols (`\infty`, `\%`, `\cdots`) are `mi`, and a thin space follows an
+  operator name.
+- Both show `-` as a minus, `*` as an asterisk operator and `'` as a prime, and `\not`
+  on a relation as its negated symbol (`≠`).
+
 ## OMML → LaTeX (`src/omml_to_latex.rs`, `src/latex_dict.rs`)
 
 - F1: a first pass without recursion refuses elements nested deeper than 256, an
@@ -146,6 +173,13 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   of `scripts/schema-check.sh` are in `target/ecma-376`.
 - `tests/property.rs`: random LaTeX, random OMML and random bytes: no panic, well-formed
   output, bounded time.
+- WP-61: `tests/corpus.rs` compares the Typst and MathML of the corpus with
+  `golden-typst.txt` and `golden-mathml.txt`, checks that all three outputs refuse the
+  same formulas, and, with `FORMWORK_TYPST` or `FORMWORK_RENDER_DIR`, compiles the corpus
+  and the injection attempts with the Typst CLI and writes an HTML page of their MathML.
+  `tests/theme_outputs.rs` covers the other constructs and the injection attempts;
+  `tests/property.rs` checks random LaTeX in all three outputs, with the safety checks
+  of `tests/common`.
 - WP-49c: `tests/corpus.rs` also checks that the whole corpus, as Word saved it, reads
   back with no stored LaTeX into LaTeX that gives the same equation again, and reports
   how much of it gives the source byte for byte. The expectations of

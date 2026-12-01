@@ -402,3 +402,14 @@ fn limits_and_nolimits_set_the_limit_location() {
     ok_contains(r"\int\limits_0^1 x", "<m:limLoc m:val=\"undOvr\"/>");
     ok_contains(r"\int_0^1 x", "<m:limLoc m:val=\"subSup\"/>");
 }
+
+/// LaTeX skips spaces before an argument: the space is not the argument (WP-61).
+#[test]
+fn space_before_an_argument_is_skipped() {
+    assert_eq!(convert(r"\hat x").unwrap(), convert(r"\hat{x}").unwrap());
+    assert_eq!(
+        convert(r"\frac{a} {b}").unwrap(),
+        convert(r"\frac{a}{b}").unwrap()
+    );
+    assert_eq!(convert(r"\not =").unwrap(), convert(r"\not=").unwrap());
+}

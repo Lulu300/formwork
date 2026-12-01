@@ -1,9 +1,13 @@
 //! Property tests on random LaTeX and random OMML, from a fixed seed: no panic, output
-//! well-formed, time bounded. Replaces upstream's proptest suite without a dependency.
+//! well-formed, time bounded; the Typst and MathML of random LaTeX refused as OMML is,
+//! safe and within MathML Core. Replaces upstream's proptest suite without a dependency.
+
+mod common;
 
 use std::time::{Duration, Instant};
 
-use formwork_math::{Display, latex_to_omml, omml_to_latex};
+use common::{TYPST_ATTACKS, assert_mathml_core, assert_safe_typst};
+use formwork_math::{Display, latex_to_mathml, latex_to_omml, latex_to_typst, omml_to_latex};
 
 /// Cases per direction.
 const CASES: usize = 5000;
@@ -353,6 +357,47 @@ fn random_latex_gives_well_formed_omml_that_reads_back() {
     assert!(accepted > CASES / 20, "only {accepted} accepted");
 }
 
+/// Converts `latex` to all three outputs: each accepts or refuses alike (MTH-02), the
+/// Typst is safe and the MathML is MathML Core. Returns whether it was accepted.
+fn check_theme_outputs(latex: &str) -> bool {
+    let display = if latex.len().is_multiple_of(2) {
+        Display::Inline
+    } else {
+        Display::Block
+    };
+    let omml = timed(latex, || latex_to_omml(latex, display)).is_ok();
+    let typst = timed(latex, || latex_to_typst(latex, display));
+    let mathml = timed(latex, || latex_to_mathml(latex, display));
+    assert_eq!(typst.is_ok(), omml, "{latex:?}: Typst and OMML disagree");
+    assert_eq!(mathml.is_ok(), omml, "{latex:?}: MathML and OMML disagree");
+    if let (Ok(typst), Ok(mathml)) = (typst, mathml) {
+        assert_safe_typst(&typst, latex);
+        assert_mathml_core(&mathml, latex);
+    }
+    omml
+}
+
+#[test]
+fn random_latex_gives_the_same_refusals_and_safe_theme_outputs() {
+    let mut rng = Rng(0x7E5E_F00D);
+    let mut accepted = 0;
+    for _ in 0..CASES {
+        accepted += usize::from(check_theme_outputs(&random_latex(&mut rng)));
+    }
+    assert!(accepted > CASES / 20, "only {accepted} accepted");
+    // The injection attempts, with random LaTeX around them.
+    for attack in TYPST_ATTACKS {
+        for _ in 0..200 {
+            let latex = format!(
+                "{}{attack}{}",
+                random_latex(&mut rng),
+                random_latex(&mut rng)
+            );
+            check_theme_outputs(&latex);
+        }
+    }
+}
+
 #[test]
 fn random_omml_gives_safe_latex() {
     let mut rng = Rng(0x0DD5_EED5);
@@ -381,7 +426,7 @@ fn garbage_never_panics() {
     for _ in 0..CASES {
         let bytes: Vec<u8> = (0..rng.below(64)).map(|_| rng.next() as u8).collect();
         let text = String::from_utf8_lossy(&bytes);
-        let _ = timed(&text, || latex_to_omml(&text, Display::Inline));
+        check_theme_outputs(&text);
         let _ = timed(&text, || omml_to_latex(&text));
     }
 }

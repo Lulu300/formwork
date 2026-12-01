@@ -2,7 +2,7 @@
 # without easydoc-core, on the workspace quick-xml. See CHANGES.md.
 [package]
 name = "formwork-math"
-description = "LaTeX <-> OMML (Word equations) conversion for Formwork, vendored from easydoc-math 0.1.2"
+description = "LaTeX <-> OMML (Word equations), and LaTeX -> Typst math and MathML, for Formwork; vendored from easydoc-math 0.1.2"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

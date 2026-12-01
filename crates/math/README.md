@@ -2,7 +2,8 @@
 
 # formwork-math
 
-LaTeX ↔ OMML (Office Math Markup Language, the format of Word equations) for Formwork.
+LaTeX ↔ OMML (Office Math Markup Language, the format of Word equations) for Formwork,
+and LaTeX → Typst math and MathML for the theme outputs.
 
 A modified copy of [easydoc-math](https://crates.io/crates/easydoc-math) 0.1.2, from the
 [easydoc-rust](https://github.com/easy-4-rust/easydoc-rust) project, commit `9d09c8f`.
@@ -25,6 +26,10 @@ let latex = omml_to_latex(&omml)?; // "\frac{a}{b}"
   The reason is for logs and tests only.
 - `fingerprint` gives the canonical form of an equation's OMML, which a Word save keeps
   (empty for malformed OMML).
+- `latex_to_typst` gives a Typst equation (`$x$`, or `$ x $` for `Display::Block`) that
+  is safe in a Typst document, and `latex_to_mathml` a MathML Core `<math>` element
+  (`display="block"` for `Display::Block`). Both accept and refuse what
+  `latex_to_omml` does. This code is Formwork's own (Apache-2.0, as the crate).
 
 ## Supported LaTeX
 
