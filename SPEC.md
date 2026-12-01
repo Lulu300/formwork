@@ -107,7 +107,7 @@ samples/             private real-world files (git-ignored)
 
 ### 6.1 Profile
 
-A profile is a family of language variants (V3). The family holds the id, name, organization, kind, output name pattern and default language. Each variant holds its own Word template and settings: fields, body start, version table, styles and options. Shared as a single file:
+A profile is a family of language variants (V3). The family holds the id, name, organization, kind, output name pattern and default language. Each variant holds its own Word template and settings: fields, body start, version table, styles and options. Since 4.1 (V4-D12, model B) a profile holds **Word templates** ("Modèles Word", one per language), a **theme** ("Thème", one look for every language), or both: what it holds decides what it can produce (§12, "Outputs"). Shared as a single file:
 
 ```
 corp.formwork-profile          (zip)
@@ -120,7 +120,7 @@ corp.formwork-profile          (zip)
 │       ├── previews.yaml      (pages, engine, date, profile hash)
 │       ├── 1.png
 │       └── 2.png
-└── theme/                     (Formwork 4.1: kept as they are by 4.0, see below)
+└── theme/                     (4.1, optional: the files the theme names, e.g. logo.svg)
 ```
 
 ```yaml
@@ -132,6 +132,9 @@ kind: Report                 # optional kind of document
 output_name: "{title}-V{version}"        # output file name pattern, shared by the variants
 default_lang: fr             # the variant used when no language is asked for
 modified: 2026-11-15T10:03:00Z  # last save, UTC; set by Formwork, absent in older files
+theme:                       # 4.1, optional: the theme part, for every language (below)
+  base: report
+  accent: "#5E3A8C"
 
 variants:                    # keyed by language code
   en:
@@ -173,7 +176,7 @@ variants:                    # keyed by language code
       date_format: "dd/MM/yyyy"
       code_theme: "InspiredGitHub"
       thematic_break: rule   # rule | hidden   (see PITFALLS BRK-01)
-      pdf_engine: auto       # auto | word | libreoffice (typst in V4)
+      pdf_engine: auto       # auto | word | libreoffice (never theme: see the theme part)
       styles_from_samples: true  # styles take the look of the template samples (TPL-16)
       page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
       clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
@@ -192,6 +195,9 @@ variants:                    # keyed by language code
         keep_with_next: true
       widow_control: true
       toc_levels: 3          # 1-9
+
+    theme:                   # 4.1, optional: what this language changes in the theme (below)
+      footer: "{organization} · Diffusion interne"
 ```
 
 **Format 1** (Formwork 2.0.0) is still read: a `profile.yaml` without `format_version` is one variant's keys at the top level (`id`, `name`, `template`, `output_name`, then `body`, `fields`… as in a variant). It loads as a family with that one variant. Its language is the template's default proofing language, reduced to its primary subtag (`fr-FR` → `fr`): the `w:lang` of its `Normal` style (the paragraph style with `w:default="1"`) in `styles.xml`, else the one of the default run properties (`w:docDefaults`), else `und`. Word users set the proofing language on `Normal` and often leave English in the defaults. The same rule gives the language of `profile new` without `--lang` and the proofing language that `info` reports for a plain Word file. Loading never rewrites a stored file; saving, importing or editing writes format 2. Formwork 2.0.0 cannot read format 2.
@@ -215,16 +221,50 @@ variants:                    # keyed by language code
 - **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. The record counts in the profile hash, so previews rendered before a layout change count as stale.
 - **Bypass.** `enabled: false` in the record skips every rule, the table width included: the output is laid out as in Formwork 3.0. A conversion request can set it for that conversion only, without changing the profile.
 
-**Forward compatibility (V4 F0, PRF-06).** Formwork 4.0 keeps what a later Formwork adds to a profile, such as the theme part of 4.1 (`theme:` on the family and on a variant, files under `theme/`).
+**Theme part (4.1, V4-D12).** The family `theme` record is the look of the PDF made through Typst and of the web page (§11, §12), for every language. Its presence, even empty (`theme: {}`), gives the profile a theme part. Every key is optional; an unset one takes the value of `base`.
+
+```yaml
+theme:
+  base: report               # built-in theme it starts from: paper (default), article, report, memo, spec, docs, handout
+  accent: "#5E3A8C"          # #RRGGBB
+  fonts: { text: Source Serif 4, headings: Inter, code: IBM Plex Mono }
+  logo: theme/logo.svg       # a file of the package under theme/
+  cover: true
+  toc: { show: auto, depth: 2 }     # show: auto (the document's `toc`) | always | never; depth 1-6
+  numbering: true
+  header: "{title}"          # field tokens, as in output_name
+  footer: "{organization} · Diffusion interne"
+  page: a4                   # a4 | letter
+  html: { color_scheme: auto, fonts: embed }   # auto | light | dark; embed | system
+  custom: { typst: theme/custom.typ, css: theme/custom.css }   # advanced, theme API 1
+variants:
+  en:
+    template: templates/en.docx
+    body: { start: marker }
+    theme:                   # this language's override: header, footer and pdf only
+      footer: "{organization} · Internal"
+      pdf: default           # this language's PDF comes from the theme by default
+  es:                        # no Word template: the theme alone serves it (format 3)
+    fields: { title: { label: Título, required: true } }
+```
+
+- **One look per profile.** Only the header and the footer differ per language, in the variant `theme` override, which needs a family theme. Built-in themes are not profiles (V4-D11); `default` has no theme.
+- **The theme PDF default** of a language is `pdf: default` in its `theme` override. It is never `options.pdf_engine: theme`, which Formwork 4.0 refuses: a profile that sets it is an error naming the key and the right one.
+- **A language without a Word template** has no `template` and no `body`; its fields need no `target` (the theme shows their values on its cover and in its header and footer, by label). A variant with a template needs its `body`. A variant without a template, or with a theme override, in a profile without a theme is an error. Such a language makes a DOCX an error and its PDF comes from the theme (PRF-08).
+- **What each setting does in the theme outputs.** `fields` (without their targets), `typography`, `output_name` and the options `first_h1`, `date_format`, `math`, `mermaid` and `clean_file_names` apply as for Word. `layout`, `body`, `styles`, `version_table`, `code_theme`, `styles_from_samples`, `page_break_after_toc`, `strip_heading_numbers` and `thematic_break` are Word settings, ignored by the theme.
+- **Checks.** An unknown `base`, an accent that is not `#RRGGBB`, a TOC depth out of 1–6, a file outside `theme/`, or an unknown value (`page: a5`) is an error naming the key. An unknown key of a `theme` record is kept, with no effect + warning (SMP-04).
+- **Parts.** What a family or a language produces is its parts: `word`, `theme` or `word+theme` (`parts` in the JSON of `profile list`, MCP `list_profiles` and `get_profile`, and bundle dry runs). The theme counts in the profile hash; the `theme/` files are kept as they are and do not count, until the theme engine reads them.
+
+**Forward compatibility (V4 F0, PRF-06).** Formwork keeps what a later Formwork adds to a profile, as 4.0 keeps the theme part of 4.1 (`theme:` on the family and on a variant, files under `theme/`).
 - **Unknown keys.** A key of the family or of a variant that this version does not know is kept with its value through load, edit, save, import, export and template replace. It is written back in its record, after the known keys of a variant and before `variants:` for the family; the writer chooses quotes and flow or block style, and a number such as `1.10` comes back as `1.1`. Its value must be plain YAML: mappings with plain scalar keys (a number or boolean key comes back as a string), sequences and scalars, without tags. An edit that leaves such a key out (the app, a variant mapping) keeps it; a whole family mapping that gives one replaces that key. The kept keys count in the profile hash.
-- **Strict and open records.** Only the family and the variants keep unknown keys. Inside the records this version reads (`body`, each field, `version_table`, `styles`, `options`, `typography`, `layout`), an unknown key is ignored and dropped on save, as before; a known key keeps its checks, and a field `default` mapping still allows only `date`. An unknown value of a known key (`pdf_engine: theme`, a new style role) makes the whole profile unreadable.
+- **Strict and open records.** Only the family, the variants and, since 4.1, the `theme` records (SMP-04) keep unknown keys. Inside the other records this version reads (`body`, each field, `version_table`, `styles`, `options`, `typography`, `layout`), an unknown key is ignored and dropped on save, as before; a known key keeps its checks, and a field `default` mapping still allows only `date`. An unknown value of a known key (`pdf_engine: theme`, a new style role) makes the whole profile unreadable.
 - **The rule for later versions.** So, in a format 2 file, a later Formwork adds new settings only under new top-level or variant keys, such as `theme:`; never as new keys or values inside the existing records, nor as new values of their enums. A theme-PDF default, for example, goes under the variant `theme:` record rather than in `options.pdf_engine`. Anything else needs a new format.
 - **Unknown files.** A package entry outside `profile.yaml`, the templates the variants use and the `templates/` and `previews/` folders is kept as it is and written back after the previews. It does not count in the profile hash. An entry with an unsafe path (absolute, with a colon, `..`, `.`, an empty part or a backslash) is left out + warning (PRF-07), and so is one that would take the kept entries past 64 MB in all; its size is checked before it is read.
 - **Size limits.** Every package entry that Formwork reads (`profile.yaml`, a template, a preview image) is at most 100 MB, checked before and while reading: a larger template is an error, a larger preview image leaves the previews out (PRF-05).
-- **Format 3** is reserved for one case: a `profile.yaml` that holds a theme for a language without a Word template, which only Formwork 4.1 or later reads. Another reason for a new format takes format 4. Loading a format 3 profile fails with "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template"; `profile list` skips it + warning, and a bundle import skips that package + warning and imports the others. A later format keeps the message "this Formwork reads up to 2".
+- **Format 3** (4.1) is reserved for one case: a `profile.yaml` with a language without a Word template, which Formwork 3.x and 4.0 cannot use. A profile stays format 2 while every language has a Word template, theme or not: 3.x and 4.0 read it and convert with its Word part, and 4.0 keeps its theme. Formwork writes the format of the file it saves, so removing the last language without a template brings it back to 2. Formwork 4.0 refuses format 3 with "needs Formwork 4.1 or later", 3.x with "reads up to 2". Another reason for a new format takes format 4. Loading a later format than 3 fails with "this profile needs a later Formwork"; `profile list` skips it + warning, and a bundle import skips that package + warning and imports the others.
 - A profile without unknown keys or files is written byte for byte as before, with the same hash and previews.
 
-**Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options, typography, layout and template, under `templates/<lang>.docx`; it can get its own template at once. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
+**Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options, typography, layout, theme override and template, under `templates/<lang>.docx`; it can get its own template at once. A copy of a language without a Word template has none either; with a template file, it takes the body location `inspect` finds. In a profile with a theme, a language can be added without a Word template (4.1): it copies the fields, options, typography and theme override, and none of the Word settings. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
 
 **Modification date (V3).** `modified` records when the family was last saved, in UTC. Every save sets it; an import keeps the one of the file, and rendering previews leaves it, since the profile itself does not change. It is not content: the profile hash leaves it out. Files saved before 3.0.0 have none and load fine.
 
@@ -542,13 +582,14 @@ Engine chain with `pdf_engine: auto`. The first available engine is used:
 |---|---|---|
 | Microsoft Word | Windows (COM), macOS (JXA) | Identical to "Save as PDF" in Word |
 | LibreOffice (if installed, not bundled) | All | Very close |
-| Typst, built in (V4) | All | Clean, not identical |
+| Theme, through Typst, built in (4.1) | All | The look of a theme, not of the Word template |
 
-The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports, then closes without saving. The output always states which engine was used.
+`auto` tries Word, then LibreOffice: it never picks the theme (V4-D10), except for a language without a Word template, which only the theme serves. The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports, then closes without saving. The output always states which engine was used (`word`, `libreoffice` or `theme`).
 
-- **Inputs.** A Markdown file goes through DOCX first. The DOCX is kept only when it is also asked for (`--to docx,pdf`); otherwise it is a temporary file. A DOCX input converts directly.
+- **Inputs.** A Markdown file goes through DOCX first, for a Word or LibreOffice PDF. The DOCX is kept only when it is also asked for (`--to docx,pdf`); otherwise it is a temporary file. A DOCX input converts directly. A theme PDF is made from the Markdown, with no DOCX; a DOCX never gives one: asking for it, or a DOCX whose front matter asks for it, is a PDF failure that says to convert the Markdown, never an export with another engine.
 - **Partial result (V3 D18).** The document (DOCX, or Markdown from a DOCX) is written first, then the PDF is exported. When the export fails, the document stays and the result carries `pdf_error`: the catalog `key` and `args`, the English `message` and the technical `detail` (the engine's output when it gave one). When only a PDF was asked for, the failure is an error and nothing stays: the temporary DOCX goes with its folder. `export_pdf` in `formwork-ops` exports the PDF of an existing DOCX again (the app's "Retry the PDF"), with the same engine choice and existing-file rule.
-- **Engine choice.** `--pdf-engine` (in the app: the Settings value; in MCP: `pdf_engine`), else the document's `formwork: pdf_engine`, else the profile option, else `auto`. A named engine that is not available is an error. With `auto` and no engine, the error names the engines Formwork looks for and how to install LibreOffice.
+- **Engine choice.** `--pdf-engine` (in the app: the Settings value; in MCP: `pdf_engine`), else the document's `formwork: pdf_engine`, else the variant's theme default (`theme: { pdf: default }`, §6.1), else the profile option, else `auto`. One PDF per conversion: from the Word template, or from the theme with `theme` or for a language without a Word template (with a Word engine asked for it, PRF-08). `theme` needs a profile with a theme, or a built-in theme (`--theme`). A named engine that is not available is an error. With `auto` and no engine, the error names the engines Formwork looks for and how to install LibreOffice.
+- **Theme outputs (4.1).** The theme PDF follows the rules above, its failure next to a written document included (D18). The web page (`.html`, §12) is one self-contained file, rendered in memory before anything is written, so its failure writes nothing. Until the theme engine is in (4.1 S2, S3), both fail with "the theme output is not available yet".
 - **Finding the engines.** Word: the Word app on macOS (scripted with JXA through `osascript`), Word through COM on Windows. LibreOffice: `soffice` on `PATH`, the default install folder of each OS, or `$SOFFICE`.
 - **macOS.** Word is sandboxed, and other apps cannot write in its container. Formwork copies the DOCX into `word-export` in the Formwork folder, the same folder every time and empty between exports; Word opens it there and saves the PDF next to it, and Formwork moves the PDF to its output. The first export shows two prompts: macOS asks whether the calling app (Terminal, Formwork…) may control Word, and Word asks for access to `word-export` ("Grant File Access"), once. A refusal is an error that says where to allow it; a timeout says Word may be waiting for that access.
 - **Limits.** One conversion at a time per engine. Each run has a timeout (120 s), after which the engine is stopped and the conversion fails. Word engine runs never leave a document open or a Word dialog waiting. A Word that Formwork started is quit after the export, whether it worked or failed, unless it has other documents open; Formwork never closes a document it did not open.
@@ -559,7 +600,8 @@ The Word engine opens the DOCX, updates all fields (TOC, page numbers), exports,
 ## 12. CLI
 
 ```
-formwork convert <file> [-o <out>] [--to docx|md|pdf[,…]] [--pdf-engine <engine>] [--profile <id>]
+formwork convert <file> [-o <out>] [--to docx|md|pdf|html[,…]] [--pdf-engine auto|word|libreoffice|theme]
+                       [--profile <id> | --theme <id>]
                        [--lang <lang>] [--set key=value]... [--allow-missing] [--write-back]
                        [--typography on|off] [--layout on|off]
                        [--force | --on-existing fail|replace|keep-both] [--json]
@@ -568,25 +610,37 @@ formwork check <file.md>                      # lint against PITFALLS, no output
 formwork inspect <template.docx>              # detected fields, as proposed profile.yaml,
                                               # and the layout report as comments
 formwork version bump <file.md> -m "<changes>" [--major] [--author <name>]
-formwork profile list [--organization <org>] [--kind <kind>] [--lang <lang>]
+formwork profile list [--organization <org>] [--kind <kind>] [--lang <lang>] [--part word|theme]
 formwork profile show <id> [--suggestions] [--layout-report] | places <id> [--lang <lang>]
-formwork profile new --from <template> [--id <id>] [--name <name>] [--organization <org>]
-                     [--kind <kind>] [--lang <lang>] [--force]
+formwork profile new --from <template> | --theme <id> [--id <id>] [--name <name>]
+                     [--organization <org>] [--kind <kind>] [--lang <lang>[,…]] [--force]
+formwork profile theme set <id> [<base>] [--look <theme.yaml>] | remove <id>
+formwork profile theme export <id> [-o <folder>] [--force]
 formwork profile save <id> --mapping <profile.yaml> [--lang <lang>]
-formwork profile variant add <id> --lang <lang> [--copy <lang>] [--template <file>]
+formwork profile variant add <id> --lang <lang> [--copy <lang>] [--template <file> | --no-template]
 formwork profile variant remove <id> --lang <lang> | default <id> --lang <lang>
 formwork profile template replace <id> <file> [--lang <lang>] [--dry-run]
 formwork profile export <id>... | --all [-o <file>] [--force]
 formwork profile import <file> [--force | --keep-both | --skip-existing]
 formwork profile remove <id> | --all --yes
-formwork profile preview <id> [--lang <lang>] [--pdf-engine <engine>] [-o <folder>] [--force]
+formwork profile preview <id> [--lang <lang>] [--pdf-engine <engine>] [--part word|theme]
+                         [-o <folder>] [--force]
 formwork profile dir [--set <path> | --reset]
+formwork theme list                           # the built-in themes: id, name, purpose
 formwork mcp                                  # start MCP server on stdio
 ```
 
-- `--to` defaults from the input type: `.md` → docx, `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). `-o` names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, the extension of `-o` must match the file it names (`.docx`, `.md` or `.pdf`), else the command fails before writing anything.
+- `--to` defaults from the input type: `.md` → docx (pdf for a language without a Word template, 4.1), `.docx` → md. A `--to` equal to the input type fails. V2: `pdf` is accepted from both input types, and `--to docx,pdf` writes both from a Markdown file (§11). `-o` names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise, else the web page (4.1); the PDF next to a document takes its name with `.pdf`, the web page with `.html`. With a PDF or a web page, the extension of `-o` must match the file it names (`.docx`, `.md`, `.pdf` or `.html`), else the command fails before writing anything.
+- **Outputs (4.1, V4-D12).** What a Markdown conversion may write depends on the parts of the variant used (§6.1), checked before anything is written:
+  - the default `--to` is `docx` when the variant has a Word template, else `pdf`;
+  - `docx` needs a Word template in that variant, else an error naming the profile and the language (PRF-08);
+  - `pdf`: one PDF per conversion, from the Word template, or from the theme (§11, "Engine choice");
+  - `html`, a web page, needs a theme: the profile's, or a built-in one with `--theme`; a Word-only profile is an error that suggests both;
+  - `--theme <id>` converts with a built-in theme (`theme list`) instead of a profile: no Word template, the fields come from the front matter only. `--theme` and `--profile` cannot be given together. Without either, the front matter `formwork: theme` acts as `--theme`; a front matter `profile` that a theme overrides gives a warning (SMP-05);
+  - a DOCX input refuses `html` and `--theme`: convert it to Markdown first.
+- **Themes (4.1).** `theme list` prints one line per built-in theme: id, name and purpose. `profile new --theme <id>` makes a profile without a Word template, whose theme starts from that built-in theme, with one language per `--lang` (comma separated, default `en`) and the fields title, subtitle, author, date, version and status; it is format 3 (§6.1). `profile theme set` adds the theme part or changes it: `<base>` sets the built-in theme it starts from, `--look` replaces the whole record with a file that holds it, as `profile show` prints the value of `theme:`. `profile theme remove` removes the theme part and the language overrides; it is refused while a language has no Word template. `profile theme export` writes starter `custom.typ` and `custom.css` files (theme API 1). `profile variant add --no-template` adds a language that the theme alone serves. `profile save` takes the variant `theme` override (header, footer, pdf) among the settings of one variant; `theme: null` removes it. A whole family that leaves out the family `theme`, or a variant's override, keeps the installed ones. `profile preview --part theme` previews the theme. Until the theme engine is in, `profile theme export`, `profile preview --part theme` and the theme outputs of `convert` stop with "the theme output is not available yet".
 - **Profile names.** `profile new` takes the name from `--name`, else from the template file name. Replacing the built-in `default` without `--name` keeps the name `Default` (V2).
-- **Profile families (V3).** `profile list` prints one line per profile: id, name, organization, kind (`-` when unset) and the languages of its variants, tab separated. `--organization`, `--kind` (both ignoring case) and `--lang` (a variant in that language) narrow the list; `--json` gives each family with its variants. `profile show` prints the family and its variants as YAML. `profile new` makes a family of one variant: `--organization` and `--kind` set the family fields, `--lang` the variant language, else the template's (§6.1).
+- **Profile families (V3).** `profile list` prints one line per profile: id, name, organization, kind (`-` when unset), the languages of its variants and, since 4.1, its parts (`word`, `theme` or `word+theme`), tab separated. `--organization`, `--kind` (both ignoring case), `--lang` (a variant in that language) and `--part` (holds Word templates, or a theme) narrow the list; `--json` gives each family with its variants and `parts`. `profile show` prints the family and its variants as YAML. `profile new` makes a family of one variant: `--organization` and `--kind` set the family fields, `--lang` the variant language, else the template's (§6.1).
 - **Templates without styles** (no `styles.xml` part) get a styles part made of the Formwork defaults, with a warning (V2): at `profile new`, when a profile is saved with a mapping (MCP `save_profile`, a new profile or "Replace template" in the app) and at conversion. In V1 the conversion failed.
 - **Profile previews (V3).** `profile preview` renders the preview images of a variant (`--lang`, else the default one) and stores them in the profile (§6.1). It prints the image files, one per line: the app's cached copies, or with `-o` copies in that folder named `<id>-<lang>-<n>.png`. With `-o`, every name up to the fourth image is checked before the render: an existing file needs `--force`, else nothing is rendered or stored. `--json` gives `lang`, `pages`, `engine`, `date`, `hash` (of the profile rendered) and `files`.
 - `profile remove <id>` deletes an installed profile. Removing `default` brings back the built-in one; the built-in itself cannot be removed (V2). `--all --yes` deletes every installed profile; the built-in `default` stays (V3).
@@ -601,7 +655,7 @@ formwork mcp                                  # start MCP server on stdio
 - **Layout (V4).** `--layout off` skips the layout rules of the variant (§6.1) for one conversion, the table width included, as `enabled: false` does; the default `on` applies them, so tables fit their content from 4.0. The detection report (§10) is printed by `inspect`, for the template with the proposed profile, and by `profile show --layout-report`, for each variant. As text it follows the YAML as comments, so the output stays a `profile.yaml` that `profile save` and `profile new` take: one line per rule, named by its `layout` key (and `options.page_break_after_toc`), with its state (`on`, `off`, `mixed`, `unset`; `content` or `page` for the table width; the table rules marked as hints), its sources, the TOC depth, then each paragraph outside the body that a heading rule reaches (LAY-02). With `--json` it is `layout_report`: the report of §10 for `inspect`, a map by language in the variant order for `profile show`. A variant whose template cannot be prepared has no report: its line reads `# Layout of the <lang> variant: <error>`, in JSON its report is `null` and `layout_errors` gives its error by language, and the command still succeeds.
 - `--write-back` writes the `--set` values into the Markdown front matter (§6.2). The body is kept byte for byte.
 - DOCX → MD also writes `<name>.review.md` when the DOCX has comments or tracked changes (§6.4).
-- **PDF result (V2).** The plain output lists each path, and the PDF line ends with its engine, e.g. `report.pdf (libreoffice)`. In JSON, the `convert` value keeps `output` (the DOCX or Markdown file; the PDF when only a PDF is asked for) and gains `pdf` (its path) and `pdf_engine` (`word` or `libreoffice`) only when a PDF is written, so results without PDF are unchanged. The existing-file check applies to every output and runs before anything is written. A failed PDF export next to a written document is a partial result (§11): the command prints the written path, then the PDF error on stderr, and exits with `1`; with `--json`, the value has both `output` and `pdf_error`.
+- **PDF result (V2).** The plain output lists each path, and the PDF line ends with its engine, e.g. `report.pdf (libreoffice)`. In JSON, the `convert` value keeps `output` (the DOCX or Markdown file; the PDF when only a PDF is asked for, else the web page) and gains `pdf` (its path) and `pdf_engine` (`word`, `libreoffice` or, 4.1, `theme`) only when a PDF is written, `html` (4.1) only when a web page is written, and `theme` (4.1) with an empty `profile` when a built-in theme is used, so results without them are unchanged. The existing-file check applies to every output and runs before anything is written. A failed PDF export next to a written document is a partial result (§11): the command prints the written path, then the PDF error on stderr, and exits with `1`; with `--json`, the value has both `output` and `pdf_error`.
 - `--json` prints the result and warnings as JSON (`{"value": …, "warnings": […]}`, or `{"error": …}`). Otherwise warnings go to stderr as `ID: message`.
 - Exit codes: `0` ok · `1` error · `2` ok with warnings.
 - **Formwork folder.** `$FORMWORK_HOME` when set, else the OS config folder for Formwork (macOS `~/Library/Application Support/Formwork`, Linux `~/.config/formwork`, Windows `%APPDATA%\Formwork\config`). It holds `config.json`, the settings shared by the CLI, the MCP server and the app (V3), and `cache/`, files Formwork can make again, such as the preview images the app shows (§6.1).
@@ -615,23 +669,23 @@ The CLI, the MCP server and the app share one library of file operations (`formw
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `convert_markdown` | `path`, `profile?`, `lang?`, `values?`, `output?`, `allow_missing?`, `force?`, `on_existing?`, `formats?`, `pdf_engine?`, `typography?`, `layout?` | MD → DOCX of a `.md` file; returns `output`, `profile`, `lang` (the variant used, V3) + warnings (V2: also `pdf` and `pdf_engine`; V3: `pdf_error`). `values` are embedded in the DOCX, not written to the Markdown |
+| `convert_markdown` | `path`, `profile?`, `theme?`, `lang?`, `values?`, `output?`, `allow_missing?`, `force?`, `on_existing?`, `formats?`, `pdf_engine?`, `typography?`, `layout?` | MD → DOCX of a `.md` file; returns `output`, `profile`, `lang` (the variant used, V3) + warnings (V2: also `pdf` and `pdf_engine`; V3: `pdf_error`). `values` are embedded in the DOCX, not written to the Markdown |
 | `convert_docx` | `path`, `profile?`, `lang?`, `output?`, `force?`, `on_existing?`, `formats?`, `pdf_engine?` | DOCX → MD of a `.docx` file; returns `output`, `images`, `profile`, `lang` + warnings |
 | `document_info` (V3) | `path` | Same as CLI `info`: the summary and language of a `.md` or `.docx` file, without converting it |
 | `check_markdown` | `path` or `markdown` | Lint a file or string, returns warnings. Formulas are read as the conversion reads them: off when the front matter `formwork: math` or, when it does not say, the variant of the document's profile sets `math: false` (V4, MTH-01), as CLI `check` does. Mermaid diagrams are drawn, following `mermaid` the same way, and each one that would stay code is reported (V4, MER-02) |
-| `list_profiles` | `organization?`, `kind?`, `lang?` | The profile families with their variants and fields (label, target, required, disabled, format…), narrowed like `profile list`, and `dir`, the profile folder in use (V3) |
+| `list_profiles` | `organization?`, `kind?`, `lang?`, `part?` | The profile families with their variants and fields (label, target, required, disabled, format…), narrowed like `profile list`, and `dir`, the profile folder in use (V3) |
 | `get_profile` | `id` | One profile family: id, name, organization, kind, output name, default language, `modified`, and its variants; and `suggestions`, the suggested fields of each variant (V3), and `layout_report`, the layout report of each variant (V4, §10) |
 | `inspect_template` | `path` | Detected fields of a template: the proposed `profile`, and `layout_report`, the layout report of the template with that profile (V4, §10) |
-| `save_profile` | `template?`, `id`, `name?`, `mapping?`, `organization?`, `kind?`, `lang?`, `force?` | With `template`: install a profile from a template + mapping (a format 1 profile in JSON, without `id`, `name` or `template`) as a family of one variant, in `lang`, else the template's language; without `mapping`, the inspect proposal; `name` defaults to the id. An installed profile with the same id is replaced only with `force`. Without `template` (V3): save `mapping` over the installed profile `id`, by the rule of CLI `profile save`: the settings of one variant (to `lang`, else the default one; they change only that variant, and `name` is then an error) or a whole family with `variants` (named `name`, else its own name). Returns the family |
+| `save_profile` | `template?`, `id`, `name?`, `mapping?`, `organization?`, `kind?`, `lang?`, `force?`, `theme?` | With `template`: install a profile from a template + mapping (a format 1 profile in JSON, without `id`, `name` or `template`) as a family of one variant, in `lang`, else the template's language; without `mapping`, the inspect proposal; `name` defaults to the id. An installed profile with the same id is replaced only with `force`. Without `template` (V3): save `mapping` over the installed profile `id`, by the rule of CLI `profile save`: the settings of one variant (to `lang`, else the default one; they change only that variant, and `name` is then an error) or a whole family with `variants` (named `name`, else its own name). Returns the family |
 | `bump_version` | `path`, `changes`, `major?`, `author?` | Same as CLI `version bump`; returns the new `version` + warnings |
 | `remove_profile` (V2) | `id` | Same as CLI `profile remove` |
-| `add_variant` (V3) | `id`, `lang`, `copy_from?`, `template?` | Same as CLI `profile variant add`; returns the `profile` + warnings |
+| `add_variant` (V3) | `id`, `lang`, `copy_from?`, `template?`, `no_template?` | Same as CLI `profile variant add`; returns the `profile` + warnings |
 | `remove_variant` (V3) | `id`, `lang` | Same as CLI `profile variant remove`; returns the `profile` + warnings (PRF-04) |
 | `template_places` (V3) | `id?`, `lang?`, `path?` | The `places` of an installed variant's template, each with `used_by`, or of the template file `path` (§10) |
 | `replace_template` (V3) | `id`, `template`, `lang?`, `dry_run?` | Same as CLI `profile template replace`; returns `found`, `lost`, `new` + warnings |
 | `export_profiles` (V3) | `ids?`, `output`, `force?` | Same as CLI `profile export`; without `ids`, every installed profile. Returns the `ids` written |
 | `import_profiles` (V3) | `path`, `choices?`, `dry_run?` | Installs a package or bundle; `choices` gives `replace`, `keep_both` or `skip` per installed id, and a conflict without one is not imported. Returns `profiles`, each with `id`, `installed_as` and `outcome` (`added`, `replaced`, `kept_both`, `skipped`, `conflict`). With `dry_run`, lists the profiles of the file instead: id, name, organization, kind, languages, `modified`, `status` (`new` or `installed`) and `installed_modified`. A package that needs a newer Formwork is left out of that list; the real import warns about it (PRF-06) |
-| `render_profile_preview` (V3) | `id`, `lang?`, `pdf_engine?` | Same as CLI `profile preview` without `-o`; returns `lang`, `pages`, `engine`, `date`, `hash`, `files` (the image paths) + warnings |
+| `render_profile_preview` (V3) | `id`, `lang?`, `pdf_engine?`, `part?` | Same as CLI `profile preview` without `-o`; returns `lang`, `pages`, `engine`, `date`, `hash`, `files` (the image paths) + warnings |
 
 V2 changes to the V1 tools:
 - `convert_markdown` takes `formats?` (`["docx"]` by default, or `["pdf"]`, or `["docx", "pdf"]`) and `pdf_engine?` (`auto`, `word`, `libreoffice`), and returns every output written: `output` (the DOCX, or the PDF when only a PDF is asked for) and, with a PDF, `pdf` and `pdf_engine`.
@@ -641,6 +695,15 @@ V3 changes: profiles are families of language variants (§6.1). `list_profiles` 
 
 V4 changes: `convert_markdown` takes `layout?` (`false` skips the layout rules of §6.1 for one conversion, the table width included, as CLI `--layout off`). `get_profile` and `inspect_template` return `layout_report` (§10, as JSON: per rule a `state` and its `sources`, `toc_levels`, `page_break_after_toc`, `outside_body`; `table_width` and `split_rows` are hints from the sample tables). A variant whose template cannot be prepared has a `null` report and its error in `layout_errors`, so `get_profile` still returns the profile. The `mapping` of `save_profile` takes a `layout` part, saved whole, by the rule of `profile save`. No tool is added. The guide has a "Layout" section; its test checks it against the keys of the `layout` record.
 
+4.1 changes (V4-D12, model B): still 17 tools, with new arguments only, and the theme outputs stop with a tool error ("the theme output is not available yet") until the theme engine is in.
+- `convert_markdown`: `formats` accepts `html` (a web page), and without `formats` the default is `["docx"]`, or `["pdf"]` for a language without a Word template; `pdf_engine` accepts `theme`; `theme?` names a built-in theme to convert with instead of a profile (not with `profile`). The rules of CLI `convert` apply (§12, "Outputs"). The result has `html` when a web page is written, `pdf_engine` may be `theme`, and `theme` (with an empty `profile`) names a built-in theme used.
+- `convert_docx`: `formats` with `html`, or a `theme` engine, is a tool error or a PDF failure that says to convert to Markdown first.
+- `list_profiles`: `part?` (`word` or `theme`) keeps the profiles that hold that part; each profile has `parts` (`word`, `theme` or `word+theme`) and its `theme`. `get_profile` returns the same, with each variant's `theme` override.
+- `save_profile`: `theme?` is a built-in theme id, from which the theme part starts, or a whole theme record (§6.1), which adds or changes the theme of `id`; `null` removes it, refused while a language has no Word template. Without `template` and `mapping`, and with no profile `id` installed, it creates a profile with that theme and no Word template, in `lang` (default `en`), named `name`, with `organization` and `kind`. The settings of one variant in `mapping` may hold its `theme` override.
+- `add_variant`: `no_template?` adds a language that the theme alone serves (not with `template`).
+- `render_profile_preview`: `part?`, `word` by default; `theme` previews the theme.
+- `import_profiles` with `dry_run`: each profile has `parts`. A package of a later format than 3 is left out, as format 3 was by 4.0.
+
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 
 All paths are local and must be absolute: a relative path is a tool error asking for an absolute one. Tools read and write only the paths they are given, and the files those reference (images next to the Markdown).
@@ -649,8 +712,8 @@ All paths are local and must be absolute: a relative path is a tool error asking
 
 | Screen | Content |
 |---|---|
-| **Convert** | Home page (drop zone, recent conversions, pinned folders) · drop or choose a `.md` or `.docx` → profile picker → work screen: file, profile and language, fields (prefilled, missing required fields highlighted), outputs (DOCX, PDF, MD) with their exact names → convert → result with warnings |
-| **Profiles** | List grouped by organization or kind · preview · editor (General, Fields, Typography, Layout) · new from a company template or the blank one · languages and their templates · import / export |
+| **Convert** | Home page (drop zone, recent conversions, pinned folders) · drop or choose a `.md` or `.docx` → profile picker → work screen: file, profile and language, fields (prefilled, missing required fields highlighted), outputs (Word, PDF, Page web, MD) with their exact names → convert → result with warnings |
+| **Profiles** | List grouped by organization or kind, filtered by outputs · preview · editor (General, Fields, Typography, Layout, Appearance) · new from a company template, the blank one or a theme · languages with their Word templates · import / export |
 | **Settings** | Appearance (theme, interface size, UI language) · Home (start view, folder column, recent files, history, pinned folders) · Conversion (default profile, formats, output folder, existing file, after the conversion) · Advanced (PDF engine, profile folder, all profiles, version, settings file) |
 
 The look is described under "V3 look" below. The UI is in English and French and follows the OS language, else English.
@@ -736,6 +799,12 @@ The look is described under "V3 look" below. The UI is in English and French and
 - **Most used.** `most_used_profiles` counts the conversions per profile, most used first: the picker's "Most used" group (`pickerHooks.mostUsed`), hidden before the first conversion.
 
 **V4 diagrams** (V4-D9). The app does not link the Mermaid renderer: every conversion it runs (the work screen, "Convert again", a pinned folder's files) sends its diagrams to the hidden `render-diagrams` helper of the `formwork` CLI installed with it, so the output is the CLI's. The app looks for that CLI next to its own executable, never on `PATH`: `Contents/MacOS/formwork` in the macOS bundle (`/usr/local/bin/formwork` links to it), `/usr/bin/formwork` beside `/usr/bin/formwork-app` in the `.deb`, `bin\formwork.exe` in the Windows install folder, `target/<profile>/formwork` in development. A CLI that is missing, fails or is another Formwork version (an old copy) leaves the diagrams as code, each with its MER-02 warning; the MER-01, MER-02 and MER-03 warnings show in the result in the UI language, like the others. Previews draw no diagram.
+
+**4.1 themes** (V4-D12, `docs/work/WP-56-proposal.md` §2–§3; built in S7a and S7b, until then the app behaves as in 4.0):
+- **Names.** A profile holds "Modèles Word" (one per language) and a "Thème" (EN: "Word templates", "Theme"); chips `Word`, `Thème`, `Word + Thème`. The outputs are "Word" (`.docx`), "PDF" and "Page web" (`.html`, EN "Web page"); lists (recent files, history, results) say "PDF (Word)" or "PDF (thème)". The theme settings are the editor section "Apparence" (EN "Appearance"), the Word layout stays "Mise en page" ("Pages" in the rail); with both parts, the rail groups them under "WORD" and "THÈME". Built-in themes: Papier, Article, Rapport, Note, Spécification, Documentation, Polycopié (EN Paper, Article, Report, Memo, Spec, Docs, Handout; ids stay English).
+- **Filter.** "Sorties" (`Toutes · Word · Thème`; EN "Outputs": `All · Word · Theme`) next to "Grouper par" in the Profiles list, the picker and the pin window, kept for the session like the search; the built-in `default` and a profile the file names stay listed. Built-in themes show under "Thèmes intégrés", folded, at the end of the picker.
+- **Work screen.** The formats checked at first are Settings `default_formats` (which gains `html`) among what the variant allows, else PDF. With both parts, the PDF row switches between "d'après Word" (the default) and "Thème"; one PDF per conversion. Changing the language reads the allowed formats again (a language without a Word template has no Word output). Settings › Advanced PDF engine stays Automatic, Word or LibreOffice: the theme PDF is a choice per conversion.
+- **Editor.** General shows what the profile produces: a Word card and a theme card, or "Pas de thème · Ajouter un thème…". The Langues table shows each language's Word template and theme; a language added without a Word template says "Pas de modèle Word · Ajouter un modèle Word…". "Retirer le thème" is allowed only while every language has a Word template. Theme previews are rendered on demand and cached under `cache/previews/<id>/theme/<hash>/`, never stored in the profile.
 
 ## 15. Quality
 
