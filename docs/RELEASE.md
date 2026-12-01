@@ -49,13 +49,15 @@ SPEC §15 asks for a manual check in Word before each release. Convert a few fix
 
 ## 4. Build the package
 
+The three package scripts build without the build machine's folder paths: they pass `--remap-path-prefix` to rustc for the home folder, the checkout, `$CARGO_HOME` and `$RUSTUP_HOME`, so that panic messages show `~`, `/formwork`, `/cargo` or `/rustup` and the path inside (macOS and Linux: `scripts/package-paths.sh`). Each script then fails if the CLI or the app still holds a path under the home folder, the checkout, Cargo's or rustup's folder, `/Users/`, `/home/` or `C:\Users\`. These folders must not hold a space, since Cargo splits its flags there. Local `cargo build` runs keep the full paths.
+
 ### macOS
 
 ```sh
 scripts/package-macos.sh
 ```
 
-It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, adds a postinstall script that links `/usr/local/bin/formwork` to it, signs both ad hoc with the hardened runtime, checks the package (one copy of the CLI, the postinstall script, the hardened runtime, the renderer in the CLI only, the CLI's diagram helper answering this version) and prints its path and SHA-256:
+It needs the Xcode command line tools, Node and the two Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`). It builds the universal CLI and app, puts the CLI inside the app at `Contents/MacOS/formwork`, where the app finds it to draw diagrams, adds a postinstall script that links `/usr/local/bin/formwork` to it, signs both ad hoc with the hardened runtime, checks the package (one copy of the CLI, the postinstall script, the hardened runtime, the renderer in the CLI only, no build-machine path in the CLI and the app, the CLI's diagram helper answering this version) and prints its path and SHA-256:
 
 ```
 target/package/Formwork-<version>-macos-universal.pkg
@@ -72,7 +74,7 @@ On Windows, in PowerShell 7:
 scripts/package-windows.ps1
 ```
 
-It needs Node, the Visual Studio C++ build tools and the `x86_64-pc-windows-msvc` Rust target; 7-Zip is optional. It builds the CLI and the app with the C runtime linked statically, makes the NSIS setup file (Tauri downloads NSIS on its first build), checks the version in the file properties, the DLLs both programs load, `formwork --version`, the renderer in the CLI only and the CLI's diagram helper, lists the files of the setup file when 7-Zip is there, and prints its path and SHA-256:
+It needs Node, the Visual Studio C++ build tools and the `x86_64-pc-windows-msvc` Rust target; 7-Zip is optional. It builds the CLI and the app with the C runtime linked statically, makes the NSIS setup file (Tauri downloads NSIS on its first build), checks the version in the file properties, the DLLs both programs load, `formwork --version`, the renderer in the CLI only, no build-machine path in both programs and the CLI's diagram helper, lists the files of the setup file when 7-Zip is there, and prints its path and SHA-256:
 
 ```
 target/package/Formwork-<version>-windows-x64-setup.exe
@@ -87,7 +89,7 @@ The `package` job of `.forgejo/workflows/windows.yml` runs the same script on th
 scripts/package-linux.sh
 ```
 
-Run it on Ubuntu 22.04, the oldest supported release (the binaries need its glibc or newer; Debian 12 is covered). It needs Rust, Node, the Tauri build dependencies (`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf build-essential pkg-config`) and `dpkg-deb`. It builds the CLI and the app, checks both files and prints their paths and SHA-256:
+Run it on Ubuntu 22.04, the oldest supported release (the binaries need its glibc or newer; Debian 12 is covered). It needs Rust, Node, the Tauri build dependencies (`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf build-essential pkg-config`) and `dpkg-deb`. It builds the CLI and the app, checks both files, with no build-machine path in the two programs, and prints their paths and SHA-256:
 
 ```
 target/package/formwork_<version>_amd64.deb

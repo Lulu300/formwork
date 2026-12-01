@@ -14,6 +14,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- The installed programs no longer hold the folder paths of the machine that built them, which named its user account: panic messages show `/cargo/…`, `/rustup/…` or `/formwork/…` instead, and each package script fails if a home folder path remains.
 - Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
 
 ## [4.0.0] - 2026-11-29
