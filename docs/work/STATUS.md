@@ -106,7 +106,7 @@ Current phase: **4.1 started on 2026-12-01** (WP-60 theme contract); 4.0.0 relea
 | WP-63 | done | merged | Verifier PASS round 2. `formwork-html-writer` (semantic HTML from the shared `theme` seam, slugs, rebuilt tables, endnotes, MathML from `latex_to_mathml`, inline Mermaid and self-contained SVG, no script, strict CSP with a `<style>` hash) linked by ops; `formwork-html-fonts` (subset fonts, only the faces used) linked by the CLI only through the `render-page` helper, so the app gains 132 KB; `crates/fonts` holds the OFL fonts once for Typst and HTML; shared words and defaults in `theme::look` (page and PDF agree). Security: 50+ hostile cases, no network request. Page about 160 KB with fonts, 67 KB with `fonts: system`. CI 635, 652, 653 |
 | WP-64 | in progress | — | 4.1 S4: the seven built-in themes in PDF and HTML |
 | FIX-24 | in progress | — | No build-machine paths in release binaries (remap + package check) |
-| FIX-25 | in progress | — | Font database memory (about 460 MB for one diagram, already in 4.0.0) |
+| FIX-25 | done | merged | Reviewed by the coordinator (small diff). Cause: fontdb without `memmap` read every system font file whole when indexing. Fix: resvg `memmap-fonts` and fontdb `memmap`. Peak RSS for a DOCX with one diagram 461 → 19 MB (CLI and app path), 7 SVG pictures 459 → 17 MB; outputs byte-identical (123 fixtures); app idle 95.8 MB. CI 660 |
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
