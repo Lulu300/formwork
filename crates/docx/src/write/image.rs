@@ -33,8 +33,10 @@ const SVG_FALLBACK_MAX: f32 = 4096.0;
 #[cfg(target_os = "macos")]
 const WORD_FONTS: &str = "/Applications/Microsoft Word.app/Contents/Resources/DFonts";
 
-/// System fonts for text inside SVG images and Mermaid diagrams, loaded once: those of the
-/// OS and, on macOS, those of Word (MER-03).
+/// System fonts for text inside SVG images and Mermaid diagrams, indexed once: those of the
+/// OS and, on macOS, those of Word (MER-03). The index keeps each face's names and style;
+/// a font file is memory-mapped while it is read, never copied whole, so that the
+/// converting process stays small (FIX-25).
 pub(crate) static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut fonts = usvg::fontdb::Database::new();
     fonts.load_system_fonts();

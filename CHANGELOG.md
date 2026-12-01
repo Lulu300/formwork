@@ -15,6 +15,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Fixed
 
 - Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
+- Memory: a document with a Mermaid diagram or an SVG picture no longer reads every installed font into memory while it converts (about 460 MB, in the app too); the font files are mapped instead.
 
 ## [4.0.0] - 2026-11-29
 

@@ -28,7 +28,8 @@ clap = { version = "4", features = ["derive"] }
 comrak = { version = "0.59", default-features = false }
 directories = "6"
 # System fonts for the theme PDF, only when a theme names a font Formwork does not ship.
-fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"] }
+# `memmap`: the font files are mapped, not read whole, as for `resvg` below (FIX-25).
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig", "memmap"] }
 # Pinned: renders PDF pages to PNG for profile previews (WP-36); 0.x releases break the API.
 hayro = "=0.9.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
@@ -46,7 +47,10 @@ regex = "1"
 rmcp = { version = "3.12", features = ["macros", "server", "transport-io"] }
 same-file = "1"
 schemars = "1"
-resvg = { version = "0.49", default-features = false, features = ["system-fonts", "text"] }
+# `memmap-fonts`: indexing the system fonts and drawing SVG text map the font files
+# instead of reading each one whole, which took about 460 MB in the converting process
+# (FIX-25).
+resvg = { version = "0.49", default-features = false, features = ["system-fonts", "text", "memmap-fonts"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = "2"
 serde_json = "1"
