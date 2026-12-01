@@ -1714,7 +1714,7 @@ fn comment_run(props: &RunProps, text: &str) -> String {
 }
 
 /// Text content of HTML: tags removed, entities decoded when they are XML ones (HTM-01).
-fn html_text(html: &str) -> String {
+pub(crate) fn html_text(html: &str) -> String {
     let mut text = String::new();
     let mut in_tag = false;
     for c in html.chars() {

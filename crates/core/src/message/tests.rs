@@ -581,6 +581,22 @@ fn english_texts_are_unchanged() {
             "the document names profile acme, but the conversion uses the built-in theme paper",
         ),
         (
+            smp_08_script("Han, ✅, U+10FFFD"),
+            "Some characters have no font on this computer (Han, ✅, U+10FFFD): they show as empty boxes in the PDF made from the theme",
+        ),
+        (
+            smp_09_typst("unknown variable"),
+            "Typst, making the PDF from the theme: unknown variable",
+        ),
+        (
+            mth_02_refused_theme(r"\foo{x}"),
+            r"Formula `\foo{x}` cannot be typeset in the theme output; its LaTeX is kept as code",
+        ),
+        (
+            img_04_svg_link("logo.svg"),
+            "Image `logo.svg` links to a picture that cannot be read; the PDF made from the theme shows the SVG without it",
+        ),
+        (
             usage_unknown_theme("glossy", "paper, article"),
             "glossy is not a built-in theme; the themes are paper, article",
         ),

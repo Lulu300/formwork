@@ -170,13 +170,15 @@ fn a_conversion_follows_the_output_rules_and_writes_nothing_without_the_engine()
         "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n",
     );
 
-    // No Word template: a PDF by default, from the theme; no DOCX.
+    // No Word template: a PDF by default, from the theme; no DOCX. Without the CLI that
+    // compiles it, the theme PDF fails and nothing is written.
     let paths = output_paths(&store, &request(input.clone(), &[])).unwrap();
     assert_eq!(paths, [home.work().join("rapport.pdf")]);
     assert_eq!(
         key(convert(&store, &request(input.clone(), &[]))),
-        "unsupported.theme-engine"
+        "pdf.failed"
     );
+    assert!(!home.work().join("rapport.pdf").exists());
     assert_eq!(
         key(convert(&store, &request(input.clone(), &[Format::Docx]))),
         "usage.no-word-template"

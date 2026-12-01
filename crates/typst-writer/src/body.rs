@@ -1,0 +1,390 @@
+//! The body: every block and inline of the model as Typst markup that calls the `fw-*`
+//! functions of the look.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use formwork_core::diagram::DiagramRenderer;
+use formwork_core::message;
+use formwork_core::{Error, Output, ProfilePackage, Warning};
+use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
+use formwork_docx::theme::{
+    Diagram, Picture, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture, table_grid,
+    typst_formula,
+};
+
+use crate::markup::{points, string, text};
+
+/// Points per pixel at 96 DPI: the size the DOCX path gives a picture (IMG-02).
+const POINTS_PER_PIXEL: f64 = 0.75;
+
+/// The language of a Mermaid fence (MER-01).
+const MERMAID: &str = "mermaid";
+
+/// The body as markup, with the files it reads.
+pub(crate) struct Body {
+    /// The markup.
+    pub markup: String,
+    /// The pictures and diagrams, by path.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// The markup of the body of `input` for the variant `package`, its pictures read from
+/// `base_dir` and its diagrams drawn by `diagrams`, unless diagrams are off.
+pub(crate) fn write(
+    input: &ThemeInput,
+    base_dir: &Path,
+    package: &ProfilePackage,
+    diagrams: &dyn DiagramRenderer,
+) -> Result<Output<Body>, Error> {
+    let drawn = if input.mermaid {
+        draw_diagrams(&input.blocks, diagrams, package)?
+    } else {
+        Output {
+            value: HashMap::new(),
+            warnings: Vec::new(),
+        }
+    };
+    let mut writer = Writer {
+        input,
+        base_dir,
+        diagrams: drawn.value,
+        warnings: drawn.warnings,
+        files: Vec::new(),
+        pictures: HashMap::new(),
+        figures: HashMap::new(),
+        headings: 0,
+        comment_warned: false,
+    };
+    let mut markup = String::new();
+    writer.blocks(&mut markup, &input.blocks);
+    Ok(Output {
+        value: Body {
+            markup,
+            files: writer.files,
+        },
+        warnings: writer.warnings,
+    })
+}
+
+/// The state of one body being written.
+struct Writer<'a> {
+    input: &'a ThemeInput,
+    base_dir: &'a Path,
+    /// The drawn diagrams, by source.
+    diagrams: HashMap<String, Diagram>,
+    warnings: Vec<Warning>,
+    files: Vec<(String, Vec<u8>)>,
+    /// Each picture read, by its source in the Markdown: its file and size, or `None`
+    /// when it could not be read. Each is read and warned about once.
+    pictures: HashMap<String, Option<Placed>>,
+    /// Each drawn diagram placed, by source.
+    figures: HashMap<String, Placed>,
+    /// The headings written so far, to label each one.
+    headings: usize,
+    /// The SMP-01 warning was given.
+    comment_warned: bool,
+}
+
+/// A file of the job and the size it is shown at.
+#[derive(Clone)]
+struct Placed {
+    path: String,
+    width: f64,
+    height: f64,
+}
+
+impl Placed {
+    /// The arguments of `fw-image` and `fw-diagram` for this file and `alt`.
+    fn arguments(&self, alt: &str) -> String {
+        format!(
+            "{}, width: {}, height: {}, alt: {}",
+            string(&self.path),
+            points(self.width),
+            points(self.height),
+            string(alt)
+        )
+    }
+}
+
+impl Writer<'_> {
+    fn warn(&mut self, text: message::Text) {
+        self.warnings.push(Warning::new(text));
+    }
+
+    /// Writes `blocks`, a blank line after each.
+    fn blocks(&mut self, out: &mut String, blocks: &[Block]) {
+        for block in blocks {
+            self.block(out, block);
+        }
+    }
+
+    fn block(&mut self, out: &mut String, block: &Block) {
+        let start = out.len();
+        match block {
+            Block::Heading { level, content } => {
+                self.headings += 1;
+                *out += &format!("#heading(level: {})[", level.clamp(&1, &6));
+                self.inlines(out, content);
+                *out += &format!("]<fw-h{}>", self.headings);
+            }
+            Block::Paragraph(content) => self.inlines(out, content),
+            Block::CodeBlock { language, code } => self.code_block(out, language.as_deref(), code),
+            Block::List(list) => self.list(out, list),
+            Block::Quote(content) => {
+                *out += "#fw-quote[\n";
+                self.blocks(out, content);
+                *out += "]";
+            }
+            Block::Alert { kind, content } => {
+                *out += &format!("#fw-alert({})[\n", string(alert_kind(*kind)));
+                self.blocks(out, content);
+                *out += "]";
+            }
+            Block::Table(_) => self.table(out, block),
+            Block::Html(html) => {
+                if table_grid(block).is_some() {
+                    self.table(out, block);
+                } else {
+                    // Raw HTML that is no table shows its text, as in the DOCX (HTM-01).
+                    self.warn(message::htm_01_block());
+                    let lines: Vec<String> = html_lines(html).iter().map(|l| text(l)).collect();
+                    *out += &lines.join("\n\n");
+                }
+            }
+            Block::ThematicBreak => *out += "#fw-rule()",
+            Block::PageBreak => *out += "#pagebreak(weak: true)",
+            Block::Toc => *out += "#fw-toc()",
+            Block::Comment(_) => self.comment(),
+            Block::Math(latex) => match typst_formula(latex, true) {
+                Some(math) => *out += &math,
+                None => *out += &format!("#fw-code(\"latex\", {})", string(latex)),
+            },
+        }
+        if out.len() > start {
+            *out += "\n\n";
+        }
+    }
+
+    /// A code block, or the picture of a Mermaid diagram (MER-01, MER-02).
+    fn code_block(&mut self, out: &mut String, language: Option<&str>, code: &str) {
+        let drawn = match (language, self.diagrams.get(code)) {
+            (
+                Some(MERMAID),
+                Some(Diagram::Drawn {
+                    svg,
+                    width,
+                    height,
+                    alt,
+                    ..
+                }),
+            ) => Some((svg.clone(), *width, *height, alt.clone())),
+            _ => None,
+        };
+        if let Some((svg, width, height, alt)) = drawn {
+            let placed = match self.figures.get(code) {
+                Some(placed) => placed.clone(),
+                None => {
+                    let placed = Placed {
+                        path: format!("diagrams/{}.svg", self.figures.len() + 1),
+                        width: width * POINTS_PER_PIXEL,
+                        height: height * POINTS_PER_PIXEL,
+                    };
+                    self.files.push((placed.path.clone(), svg));
+                    self.figures.insert(code.to_owned(), placed.clone());
+                    placed
+                }
+            };
+            *out += &format!("#fw-diagram({})", placed.arguments(&alt));
+            return;
+        }
+        let language = language.map_or_else(|| "none".to_owned(), string);
+        *out += &format!("#fw-code({language}, {})", string(code));
+    }
+
+    /// A bullet or ordered list; a list whose items are all tasks shows their boxes
+    /// instead of bullets (LST-06).
+    fn list(&mut self, out: &mut String, list: &List) {
+        let all_tasks = list.items.iter().all(|item| item.task.is_some());
+        let tight = list.items.iter().all(|item| item.content.len() <= 1);
+        *out += &match list.kind {
+            ListKind::Ordered { start } => format!("#enum(start: {start}, tight: {tight},\n"),
+            ListKind::Bullet if all_tasks => format!("#fw-tasks(tight: {tight},\n"),
+            ListKind::Bullet => format!("#list(tight: {tight},\n"),
+        };
+        for item in &list.items {
+            *out += "  [";
+            if let Some(done) = item.task {
+                *out += &format!("#fw-task({done}) ");
+            }
+            let mut content = String::new();
+            self.blocks(&mut content, &item.content);
+            *out += content.trim_end();
+            *out += "],\n";
+        }
+        *out += ")";
+    }
+
+    /// A table, with its merged cells (TBL-09) and its header rows.
+    fn table(&mut self, out: &mut String, block: &Block) {
+        let Some(grid) = table_grid(block) else {
+            return;
+        };
+        self.warnings.extend(grid.warnings);
+        let grid = grid.value;
+        let mut header = String::new();
+        let mut body = String::new();
+        for (index, row) in grid.rows.iter().enumerate() {
+            let target = if index < grid.header_rows {
+                &mut header
+            } else {
+                &mut body
+            };
+            for cell in row {
+                let mut content = String::new();
+                self.inlines(&mut content, &cell.content);
+                let mut arguments = Vec::new();
+                if cell.rows > 1 {
+                    arguments.push(format!("rowspan: {}", cell.rows));
+                }
+                if cell.columns > 1 {
+                    arguments.push(format!("colspan: {}", cell.columns));
+                }
+                if let Some(align) = alignment(cell.align) {
+                    arguments.push(format!("align: {align}"));
+                }
+                if arguments.is_empty() {
+                    *target += &format!("  [{content}],\n");
+                } else {
+                    *target += &format!("  table.cell({})[{content}],\n", arguments.join(", "));
+                }
+            }
+        }
+        *out += &format!(
+            "#fw-table({}, {}, (\n{header}),\n{body})",
+            grid.columns, grid.header_rows
+        );
+    }
+
+    /// One SMP-01 warning per document: the PDF has no place for comments.
+    fn comment(&mut self) {
+        if !self.comment_warned {
+            self.comment_warned = true;
+            self.warn(message::smp_01_comment());
+        }
+    }
+
+    fn inlines(&mut self, out: &mut String, inlines: &[Inline]) {
+        for inline in inlines {
+            self.inline(out, inline);
+        }
+    }
+
+    fn inline(&mut self, out: &mut String, inline: &Inline) {
+        let wrap = |writer: &mut Self, out: &mut String, function: &str, content| {
+            *out += &format!("#{function}[");
+            writer.inlines(out, content);
+            *out += "]";
+        };
+        match inline {
+            Inline::Text(value) => *out += &text(value),
+            Inline::Emphasis(content) => wrap(self, out, "emph", content),
+            Inline::Strong(content) => wrap(self, out, "strong", content),
+            Inline::Strikethrough(content) => wrap(self, out, "strike", content),
+            Inline::Underline(content) => wrap(self, out, "underline", content),
+            Inline::Subscript(content) => wrap(self, out, "sub", content),
+            Inline::Superscript(content) => wrap(self, out, "super", content),
+            Inline::Code(code) => *out += &format!("#raw({})", string(code)),
+            Inline::Link { url, content, .. } => self.link(out, url, content),
+            Inline::Image { src, alt, .. } => self.image(out, src, alt),
+            Inline::Footnote(content) => {
+                let mut note = String::new();
+                self.blocks(&mut note, content);
+                *out += &format!("#footnote[{}]", note.trim_end());
+            }
+            Inline::LineBreak => *out += "#linebreak()",
+            Inline::Comment(_) => self.comment(),
+            Inline::Math(latex) => match typst_formula(latex, false) {
+                Some(math) => *out += &math,
+                None => *out += &format!("#raw({})", string(latex)),
+            },
+        }
+    }
+
+    /// A link: `#slug` to its heading (LNK-01), anything else to its address.
+    fn link(&mut self, out: &mut String, url: &str, content: &[Inline]) {
+        let target = match url.strip_prefix('#') {
+            Some(slug) => match self.input.heading_of(slug) {
+                Some(index) => format!("<fw-h{}>", index + 1),
+                None => {
+                    // The text stays, without a link to nowhere.
+                    self.warn(message::lnk_01_no_heading(url));
+                    self.inlines(out, content);
+                    return;
+                }
+            },
+            None => string(url),
+        };
+        *out += &format!("#link({target})[");
+        self.inlines(out, content);
+        *out += "]";
+    }
+
+    /// A picture at its native size at 96 DPI, scaled down to fit (IMG-02). A remote
+    /// picture is not fetched: its alt text links to it (SMP-02). A picture that cannot
+    /// be read leaves its alt text, as in the DOCX.
+    fn image(&mut self, out: &mut String, src: &str, alt: &str) {
+        if is_remote(src) {
+            self.warn(message::smp_02_remote_image(src));
+            let shown = if alt.trim().is_empty() { src } else { alt };
+            *out += &format!("#link({})[{}]", string(src), text(shown));
+            return;
+        }
+        let placed = match self.pictures.get(src) {
+            Some(placed) => placed.clone(),
+            None => {
+                let loaded = load_picture(src, self.base_dir);
+                self.warnings.extend(loaded.warnings);
+                let placed = loaded.value.map(|picture| self.add_picture(picture));
+                self.pictures.insert(src.to_owned(), placed.clone());
+                placed
+            }
+        };
+        match placed {
+            Some(placed) => *out += &format!("#fw-image({})", placed.arguments(alt)),
+            None => *out += &text(alt),
+        }
+    }
+
+    /// Adds a picture to the files of the job.
+    fn add_picture(&mut self, picture: Picture) -> Placed {
+        let placed = Placed {
+            path: format!("images/{}.{}", self.pictures.len() + 1, picture.ext),
+            width: picture.width * POINTS_PER_PIXEL,
+            height: picture.height * POINTS_PER_PIXEL,
+        };
+        self.files.push((placed.path.clone(), picture.data));
+        placed
+    }
+}
+
+/// The `fw-alert` kind of a GitHub alert.
+fn alert_kind(kind: AlertKind) -> &'static str {
+    match kind {
+        AlertKind::Note => "note",
+        AlertKind::Tip => "tip",
+        AlertKind::Important => "important",
+        AlertKind::Warning => "warning",
+        AlertKind::Caution => "caution",
+    }
+}
+
+/// The Typst alignment of a table cell, `None` for the default.
+fn alignment(align: Alignment) -> Option<&'static str> {
+    match align {
+        Alignment::None => None,
+        Alignment::Left => Some("left"),
+        Alignment::Center => Some("center"),
+        Alignment::Right => Some("right"),
+    }
+}

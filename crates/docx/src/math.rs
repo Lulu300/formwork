@@ -26,6 +26,13 @@ pub(crate) fn to_omml(latex: &str, display: Display) -> Result<String, Refused> 
     formwork_math::latex_to_omml(latex, display)
 }
 
+/// The Typst equation of a LaTeX formula, `$` signs included, for the theme PDF, with
+/// the same preparation and refusals as [`to_omml`]; `None` when it is refused (MTH-02).
+/// No character of the formula can become Typst code.
+pub(crate) fn to_typst(latex: &str, display: Display) -> Option<String> {
+    formwork_math::latex_to_typst(latex, display).ok()
+}
+
 /// The fingerprint of an equation written by [`to_omml`], or read from Word, which a
 /// Word save keeps.
 pub(crate) fn fingerprint(omml: &str) -> String {

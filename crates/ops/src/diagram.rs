@@ -9,17 +9,19 @@
 //! or another version, and when the helper is too slow it keeps the results already
 //! received and refuses only the rest.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::cell::RefCell;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 pub use formwork_core::diagram::{
     DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::helper;
 
 /// The hidden CLI subcommand that draws diagrams for another process.
 pub const HELPER_COMMAND: &str = "render-diagrams";
@@ -212,6 +214,54 @@ pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
     }
 }
 
+/// A renderer that draws each request once per conversion: the DOCX and the theme PDF of
+/// one document ask for the same diagrams in the same font, so the second asks no
+/// process.
+pub(crate) struct Shared<'r> {
+    renderer: &'r dyn DiagramRenderer,
+    drawn: RefCell<Vec<(DiagramRequest, DiagramResult)>>,
+}
+
+impl<'r> Shared<'r> {
+    /// A renderer that draws through `renderer` what it has not drawn yet.
+    pub(crate) fn new(renderer: &'r dyn DiagramRenderer) -> Self {
+        Self {
+            renderer,
+            drawn: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn known(&self, request: &DiagramRequest) -> Option<DiagramResult> {
+        self.drawn
+            .borrow()
+            .iter()
+            .find(|(drawn, _)| drawn == request)
+            .map(|(_, result)| result.clone())
+    }
+}
+
+impl DiagramRenderer for Shared<'_> {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        let new: Vec<DiagramRequest> = requests
+            .iter()
+            .filter(|request| self.known(request).is_none())
+            .cloned()
+            .collect();
+        if !new.is_empty() {
+            let results = self.renderer.render(&new);
+            self.drawn.borrow_mut().extend(new.into_iter().zip(results));
+        }
+        requests
+            .iter()
+            .map(|request| {
+                self.known(request).unwrap_or_else(|| {
+                    DiagramResult::Refused("no result from the renderer".to_owned())
+                })
+            })
+            .collect()
+    }
+}
+
 /// Draws diagrams by running a `formwork` CLI with [`HELPER_COMMAND`]. When the helper
 /// fails (missing, another version, a crash, too slow), each diagram it did not draw is
 /// refused with the reason, so that the caller keeps their sources.
@@ -237,32 +287,10 @@ impl CliRenderer {
         self
     }
 
-    /// Starts the helper. On Linux, a just-written executable can fail to start with
-    /// "Text file busy" while another thread's fork still holds it open, so that error is
-    /// retried a few times.
-    fn spawn(&self) -> io::Result<Child> {
-        let mut attempt = 0;
-        loop {
-            let started = Command::new(&self.cli)
-                .arg(HELPER_COMMAND)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn();
-            match started {
-                Err(e) if e.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
-                    attempt += 1;
-                    thread::sleep(Duration::from_millis(20 * attempt));
-                }
-                started => return started,
-            }
-        }
-    }
-
     /// Runs the helper on `requests`: its results, and why the rest are missing when
     /// fewer came back.
     fn ask(&self, requests: &[DiagramRequest]) -> (Vec<DiagramResult>, String) {
-        let mut child = match self.spawn() {
+        let mut child = match helper::spawn(&self.cli, HELPER_COMMAND) {
             Ok(child) => child,
             Err(e) => {
                 let reason = format!("cannot run the diagram helper {}: {e}", self.cli.display());
@@ -270,7 +298,7 @@ impl CliRenderer {
             }
         };
         send(&mut child, requests);
-        let lines = read_lines(&mut child);
+        let lines = helper::read_lines(&mut child);
         let count = u32::try_from(requests.len()).unwrap_or(u32::MAX);
         let deadline = Instant::now() + TIME_TO_START + self.time_per_diagram.saturating_mul(count);
         let outcome = receive(&lines, deadline, requests.len());
@@ -298,25 +326,7 @@ fn send(child: &mut Child, requests: &[DiagramRequest]) {
             .collect(),
     };
     let input = serde_json::to_vec(&request).expect("a request serializes");
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    thread::spawn(move || {
-        let _ = stdin.write_all(&input);
-    });
-}
-
-/// The lines of the helper's stdout, as they come.
-fn read_lines(child: &mut Child) -> mpsc::Receiver<String> {
-    let stdout = child.stdout.take().expect("stdout is piped");
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if sender.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    receiver
+    helper::send(child, input);
 }
 
 /// Reads the header, then up to `expected` results, until `deadline`: the results, and
@@ -483,6 +493,26 @@ mod tests {
         std::fs::create_dir(folder.path().join("bin")).unwrap();
         std::fs::write(&in_bin, "").unwrap();
         assert_eq!(cli_beside(&exe).as_ref(), Some(installed));
+    }
+
+    /// Counts its calls, drawing as [`Echo`] does.
+    struct Counting(std::cell::Cell<usize>);
+
+    impl DiagramRenderer for Counting {
+        fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+            self.0.set(self.0.get() + 1);
+            Echo.render(requests)
+        }
+    }
+
+    #[test]
+    fn a_shared_renderer_draws_each_request_once() {
+        let counting = Counting(std::cell::Cell::new(0));
+        let shared = Shared::new(&counting);
+        let first = shared.render(&requests());
+        assert_eq!(shared.render(&requests()), first);
+        assert_eq!(counting.0.get(), 1);
+        assert!(matches!(first[1], DiagramResult::Refused(_)));
     }
 
     #[test]

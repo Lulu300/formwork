@@ -1,0 +1,19 @@
+[package]
+name = "formwork-typst-writer"
+description = "Formwork's document model to Typst markup, for the theme PDF; no Typst dependency"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+formwork-core.workspace = true
+formwork-docx.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"

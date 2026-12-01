@@ -1,6 +1,6 @@
 //! `convert` to PDF on real files (SPEC §11, §12). Tests that export name LibreOffice and
-//! skip without it; the others stop before any engine runs, with a failure that needs none
-//! (the theme engine is not available yet) or an output that already exists.
+//! skip without it; the others fail without any engine: a theme PDF without the `formwork`
+//! CLI that compiles it, or an output that already exists.
 
 mod common;
 
@@ -43,10 +43,11 @@ fn is_pdf(path: &Path) -> bool {
     fs::read(path).is_ok_and(|bytes| bytes.starts_with(b"%PDF"))
 }
 
-fn unsupported(result: Result<Output<Converted>, Error>) {
+/// Fails unless `result` is the failure of a theme PDF without the CLI that compiles it.
+fn no_theme_helper(result: Result<Output<Converted>, Error>) {
     assert!(
-        matches!(&result, Err(Error::Unsupported(text)) if text.key() == "unsupported.theme-engine"),
-        "expected the theme engine to be refused, got {result:?}"
+        matches!(&result, Err(Error::Pdf(text)) if text.key() == "pdf.failed"),
+        "expected the theme PDF to fail without its helper, got {result:?}"
     );
 }
 
@@ -226,14 +227,14 @@ fn d18_a_failed_pdf_keeps_the_document_and_reports_the_error() {
     install_themed_profile(&home, "themed", false);
     let store = home.store();
     let input = home.write("doc.md", THEME_DOCUMENT);
-    // Until the theme engine comes, a theme PDF stops the conversion before anything is
-    // written.
+    // The theme PDF fails without the CLI that compiles it: the DOCX stays.
     let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
     asked.pdf_engine = None;
-    unsupported(convert(&store, &asked));
-    assert_eq!(files(&home), ["doc.md"]);
-    asked.to = vec![Format::Docx];
-    convert(&store, &asked).unwrap();
+    let out = convert(&store, &asked).unwrap();
+    let error = refused(&out, "pdf.failed");
+    assert!(error.message.contains("Typst"), "{}", error.message);
+    assert_eq!(out.value.pdf, None);
+    assert_eq!(files(&home), ["doc.docx", "doc.md"]);
 
     // From Word: the Markdown is written; the DOCX's front matter asks for the theme PDF,
     // which a DOCX never gives, nor silently one from another engine.
@@ -265,7 +266,7 @@ fn d18_a_failed_pdf_only_conversion_leaves_nothing() {
     let input = home.write("doc.md", THEME_DOCUMENT);
     let mut asked = request(&input, &[Format::Pdf]);
     asked.pdf_engine = None;
-    unsupported(convert(&store, &asked));
+    no_theme_helper(convert(&store, &asked));
     assert_eq!(files(&home), ["doc.md"]);
 }
 
@@ -335,9 +336,9 @@ fn the_engine_comes_from_the_request_then_the_document_then_the_profile() {
 
     // The document's option, then the variant's theme default.
     let input = home.write("document.md", THEME_DOCUMENT);
-    unsupported(convert(&store, &no_request(&input)));
+    no_theme_helper(convert(&store, &no_request(&input)));
     let input = home.write("profile.md", theme_profile);
-    unsupported(convert(&store, &no_request(&input)));
+    no_theme_helper(convert(&store, &no_request(&input)));
 
     // The request beats the document; the document beats the profile.
     let input = home.write("document.md", THEME_DOCUMENT);

@@ -8,6 +8,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 - Page numbers per language variant (`page_numbers:` in `profile.yaml`, "Numéros de page" in the app's Layout tab): turn them on or off, choose `number` (3), `of_total` (3 / 12) or `page_of_total` (Page 3 of 12, Page 3 sur 12 in French) and the position; each setting left out follows the template, which `inspect`, `profile show --layout-report` and MCP `get_profile` now report. The cover never gets a number, and a number that shares its line is left as it is with a LAY-06 warning.
 - Profiles may hold a theme besides their Word templates, or instead of them (`theme:` in `profile.yaml`, `formwork profile new --theme`, `formwork profile theme set|remove`, `formwork profile variant add --no-template`, `formwork theme list`, `--part` filters, MCP `theme`, `part` and `no_template`); the theme PDF (`--pdf-engine theme`, front matter `formwork: pdf: theme`) and the web page (`--to html`) come with the theme engine and are refused until then.
+- The theme PDF: a profile with a theme, or a built-in theme (`--theme`), gives a PDF made with Typst, with no Word or LibreOffice (`--to pdf`, `--pdf-engine theme`, MCP and the app); its fonts (SIL OFL) ship with Formwork.
 - Formulas for the theme outputs: the LaTeX that becomes a Word equation also becomes Typst math for the theme PDF and MathML for the web page, and the same formulas are refused (MTH-02).
 
 ### Fixed

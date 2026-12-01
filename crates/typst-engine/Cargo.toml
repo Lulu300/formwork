@@ -1,0 +1,27 @@
+[package]
+name = "formwork-typst-engine"
+description = "Compiles the theme PDF of Formwork with Typst, in memory; linked by the CLI only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+formwork-typst-writer.workspace = true
+typst.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+typst-render.workspace = true
+fontdb.workspace = true
+unicode-script.workspace = true
+
+[dev-dependencies]
+formwork-core.workspace = true
+formwork-mermaid.workspace = true
+lopdf.workspace = true
+tempfile.workspace = true
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"

@@ -158,20 +158,16 @@ async fn d17_d18_on_existing_and_a_partial_result_are_no_tool_errors() {
     .await;
     let themed = home.write("themed.md", "---\nformwork:\n  pdf: theme\n---\nBody\n");
     let docx = home.work().join("themed.docx");
-    let stopped = error(
+    // The DOCX and the theme PDF, which the server's own executable compiles.
+    let both = ok(
         &client,
         "convert_markdown",
         json!({ "path": path(&themed), "formats": ["docx", "pdf"] }),
     )
     .await;
-    assert!(stopped.contains("theme engine"), "{stopped}");
-    assert!(!docx.exists(), "nothing is written before the theme engine");
-    ok(
-        &client,
-        "convert_markdown",
-        json!({ "path": path(&themed) }),
-    )
-    .await;
+    assert_eq!(both["pdf_engine"], "theme");
+    assert!(docx.is_file());
+    assert!(home.work().join("themed.pdf").is_file());
     let back = home.work().join("back.md");
     let partial = ok(
         &client,
@@ -1385,7 +1381,8 @@ async fn the_guide_covers_every_layout_key() {
 
 /// The theme arguments (V4-D12): still 17 tools, with `html`, the `theme` engine, a
 /// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
-/// edited; its outputs stop until the theme engine comes. Acme is made up.
+/// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
+/// Acme is made up.
 #[tokio::test]
 async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
@@ -1486,12 +1483,12 @@ async fn the_theme_arguments_shape_the_tools() {
     .await;
     assert!(removed["profile"].get("theme").is_none());
 
-    // Conversions stop before writing until the theme engine comes.
+    // The PDF of a theme profile; the other outputs stop before writing.
     let note = home.write("note.md", "---\nprofile: acme\n---\nTexte.\n");
     for (tool, arguments, needle) in [
         (
             "convert_markdown",
-            json!({ "path": path(&note) }),
+            json!({ "path": path(&note), "formats": ["html"] }),
             "theme engine",
         ),
         (
@@ -1518,5 +1515,8 @@ async fn the_theme_arguments_shape_the_tools() {
         let message = error(&client, tool, arguments).await;
         assert!(message.contains(needle), "{tool}: {message}");
     }
-    assert!(!home.work().join("note.pdf").exists());
+    assert!(!home.work().join("note.html").exists());
+    let pdf = ok(&client, "convert_markdown", json!({ "path": path(&note) })).await;
+    assert_eq!(pdf["pdf_engine"], "theme");
+    assert!(home.work().join("note.pdf").is_file());
 }

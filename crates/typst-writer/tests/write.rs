@@ -1,0 +1,333 @@
+//! The Typst markup of each block and inline, and the warnings of what the PDF drops.
+
+use std::path::Path;
+
+use formwork_core::diagram::NoRenderer;
+use formwork_core::family::FamilyPackage;
+use formwork_core::theme::{ThemeFonts, ThemeToc, TocShow};
+use formwork_core::{Output, ProfilePackage};
+use formwork_typst_writer::{FontRequest, LOOK_FILE, TypstJob, write};
+
+fn paper() -> ProfilePackage {
+    FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
+        .resolve(None)
+        .unwrap()
+        .value
+}
+
+/// The job of `markdown` with `package`, and the ids of its warnings.
+fn job_with(markdown: &str, package: &ProfilePackage) -> (TypstJob, Vec<&'static str>) {
+    let Output { value, warnings } = write(
+        markdown,
+        Path::new("/no/such/folder"),
+        package,
+        &[],
+        false,
+        &NoRenderer,
+    )
+    .unwrap();
+    (value, warnings.iter().map(|w| w.id).collect())
+}
+
+/// The body markup of `markdown`, after the document settings, and the warning ids.
+fn body(markdown: &str) -> (String, Vec<&'static str>) {
+    let (job, warnings) = job_with(markdown, &paper());
+    let body = job.main.split_once("\n)\n\n").unwrap().1.to_owned();
+    (body, warnings)
+}
+
+#[test]
+fn the_job_imports_the_look_and_reads_only_its_files() {
+    let (job, _) = job_with("---\ntitle: Acme\ndate: 2026-11-30\n---\nText.\n", &paper());
+    assert!(job.main.starts_with("#import \"formwork.typ\": *"));
+    assert_eq!(job.files.len(), 1);
+    assert_eq!(job.files[0].0, LOOK_FILE);
+    assert!(job.main.contains("title: [Acme]"), "{}", job.main);
+    assert_eq!(job.date, Some((2026, 11, 30)));
+}
+
+#[test]
+fn headings_get_labels_that_internal_links_target() {
+    let (markup, warnings) = body("## Scope\n\nSee [the scope](#scope) and [nothing](#none).\n");
+    assert!(
+        markup.contains("#heading(level: 2)[Scope]<fw-h1>"),
+        "{markup}"
+    );
+    assert!(markup.contains("#link(<fw-h1>)[the scope]"), "{markup}");
+    // A link to no heading keeps its text, without a link (LNK-01).
+    assert!(markup.contains(" and nothing\\."), "{markup}");
+    assert_eq!(warnings, ["LNK-01"]);
+}
+
+#[test]
+fn every_inline_has_its_markup() {
+    let (markup, _) = body(
+        "*a* **b** ~~c~~ <u>d</u> H<sub>2</sub> x<sup>2</sup> `e` [f](https://acme.example)\\\nnext[^n]\n\n[^n]: Note.\n",
+    );
+    for expected in [
+        "#emph[a]",
+        "#strong[b]",
+        "#strike[c]",
+        "#underline[d]",
+        "#sub[2]",
+        "#super[2]",
+        "#raw(\"e\")",
+        "#link(\"https://acme.example\")[f]",
+        "#linebreak()",
+        "#footnote[Note\\.]",
+    ] {
+        assert!(markup.contains(expected), "{expected} in {markup}");
+    }
+}
+
+#[test]
+fn every_block_has_its_markup() {
+    let (markup, _) = body(concat!(
+        "- a\n- b\n\n",
+        "3. c\n\n",
+        "- [x] done\n- [ ] open\n\n",
+        "> quote\n\n",
+        "> [!WARNING]\n> alert\n\n",
+        "| A | B |\n|:--|--:|\n| 1 | 2 |\n\n",
+        "<table><tr><th colspan=\"2\">H</th></tr><tr><td>x</td><td>y</td></tr></table>\n\n",
+        "```rust\nfn main() {}\n```\n\n",
+        "---\n\n",
+        "<!-- pagebreak -->\n\n",
+        "<!-- toc -->\n",
+    ));
+    for expected in [
+        "#list(tight: true,\n  [a],\n  [b],\n)",
+        "#enum(start: 3, tight: true,\n  [c],\n)",
+        "#fw-tasks(tight: true,\n  [#fw-task(true) done],\n  [#fw-task(false) open],\n)",
+        "#fw-quote[\nquote\n\n]",
+        "#fw-alert(\"warning\")[\nalert\n\n]",
+        "#fw-table(2, 1, (\n  table.cell(align: left)[A],\n  table.cell(align: right)[B],\n),",
+        "table.cell(colspan: 2)[H]",
+        "#fw-code(\"rust\", \"fn main() {}\")",
+        "#fw-rule()",
+        "#pagebreak(weak: true)",
+        "#fw-toc()",
+    ] {
+        assert!(markup.contains(expected), "{expected:?} in {markup}");
+    }
+}
+
+#[test]
+fn smp_06_user_text_never_becomes_typst_code() {
+    // The engine tests compile the same kind of text and find it in the PDF as written.
+    let (markup, _) = body(concat!(
+        "#read(/etc/passwd) #import @preview/x ]#[ &lt;fw-h1&gt; // c /* d */\n\n",
+        "```\n\"); #read(\"/etc/passwd\n```\n\n",
+        "<https://acme.example/\"),read(\"x>\n",
+    ));
+    assert!(
+        markup.starts_with(concat!(
+            "\\#read\\(\\/etc\\/passwd\\) \\#import \\@preview\\/x \\]\\#\\[ ",
+            "\\<fw\\-h1\\> \\/\\/ c \\/\\* d \\*\\/"
+        )),
+        "{markup}"
+    );
+    assert!(
+        markup.contains(r#"#fw-code(none, "\"); #read(\"/etc/passwd")"#),
+        "{markup}"
+    );
+    assert!(
+        markup.contains(r#"#link("https://acme.example/\"),read(\"x")"#),
+        "{markup}"
+    );
+}
+
+#[test]
+fn smp_01_02_comments_and_remote_pictures_are_dropped_with_a_warning() {
+    let (markup, warnings) =
+        body("<!-- one -->\n\nText <!-- two -->.\n\n![Chart](https://orbis.example/c.png)\n");
+    assert_eq!(warnings, ["SMP-01", "SMP-02"]);
+    assert!(
+        !markup.contains("one") && !markup.contains("two"),
+        "{markup}"
+    );
+    assert!(
+        markup.contains("#link(\"https://orbis.example/c.png\")[Chart]"),
+        "{markup}"
+    );
+}
+
+#[test]
+fn mth_02_formulas_become_typst_math_or_stay_code() {
+    let (markup, warnings) = body("Inline $a+b$.\n\n$$\nx^2\n$$\n\nRefused $\\foo{x}$.\n");
+    assert!(markup.contains("$a \\+ b$"), "{markup}");
+    assert!(markup.contains("$ attach(x, t: 2) $"), "{markup}");
+    assert!(markup.contains("#raw(\"\\\\foo{x}\")"), "{markup}");
+    assert_eq!(warnings, ["MTH-02"]);
+    let warning = write(
+        "Refused $\\foo{x}$.\n",
+        Path::new("/no/such/folder"),
+        &paper(),
+        &[],
+        false,
+        &NoRenderer,
+    )
+    .unwrap()
+    .warnings
+    .remove(0);
+    assert_eq!(warning.text.key(), "MTH-02.refused-theme");
+    assert!(!warning.message.contains("Word"), "{}", warning.message);
+}
+
+#[test]
+fn smp_06_formulas_never_become_typst_code() {
+    for latex in [
+        r#"$$\text{#read("/etc/passwd")}$$"#,
+        r#"$$\operatorname{#import "@preview/x:1.0.0"}x$$"#,
+        r#"$\text{$ #read("x") $}$"#,
+        r#"$\mathrm{"); #eval("1}$"#,
+    ] {
+        let (markup, _) = body(&format!("{latex}\n"));
+        for call in calls(&markup) {
+            assert!(
+                call.starts_with("#raw(") || call.starts_with("#fw-code("),
+                "{latex}: {markup}"
+            );
+        }
+    }
+}
+
+/// The text from each `#` of `markup` that starts code: not escaped, not in a string.
+fn calls(markup: &str) -> Vec<&str> {
+    let mut calls = Vec::new();
+    let (mut in_string, mut escaped) = (false, false);
+    for (at, c) in markup.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => in_string = !in_string,
+            '#' if !in_string => calls.push(&markup[at..]),
+            _ => {}
+        }
+    }
+    calls
+}
+
+#[test]
+fn a_missing_picture_leaves_its_alt_text() {
+    let (markup, warnings) = body("![The Acme logo](missing.png)\n");
+    assert!(markup.contains("The Acme logo"), "{markup}");
+    assert_eq!(warnings, ["IMG-01"]);
+}
+
+#[test]
+fn the_theme_settings_reach_the_document() {
+    let mut package = paper();
+    let theme = package.theme.as_mut().unwrap();
+    theme.toc = Some(ThemeToc {
+        show: Some(TocShow::Never),
+        ..ThemeToc::default()
+    });
+    theme.fonts = Some(ThemeFonts {
+        code: Some("Orbis Mono".into()),
+        ..ThemeFonts::default()
+    });
+    theme.footer = Some("{title} · {status}".into());
+    theme.numbering = Some(true);
+    let (job, _) = job_with(
+        "---\ntitle: Acme\nstatus: Draft\ntoc: true\n---\n# A\n",
+        &package,
+    );
+    assert!(!job.main.contains("#fw-toc()"), "{}", job.main);
+    assert!(job.main.contains("footer: [Acme · Draft]"), "{}", job.main);
+    assert!(job.main.contains("numbering: true"), "{}", job.main);
+    assert!(
+        job.main
+            .contains("code: (\"Orbis Mono\", \"IBM Plex Mono\")"),
+        "{}",
+        job.main
+    );
+    assert_eq!(
+        job.fonts,
+        [FontRequest {
+            family: "Orbis Mono".into(),
+            fallback: "IBM Plex Mono".into()
+        }]
+    );
+}
+
+/// A folder `doc/` holding `pics/`, with a PNG inside `pics/` and one outside `doc/`.
+struct Pictures {
+    root: tempfile::TempDir,
+}
+
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0x64, 0x60, 0xF8, 0x5F,
+    0x0F, 0x00, 0x02, 0x87, 0x01, 0x80, 0xEB, 0x47, 0xBA, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+impl Pictures {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("doc/pics")).unwrap();
+        std::fs::write(root.path().join("secret.png"), PNG).unwrap();
+        std::fs::write(root.path().join("doc/pics/inside.png"), PNG).unwrap();
+        Self { root }
+    }
+
+    fn doc(&self) -> std::path::PathBuf {
+        self.root.path().join("doc")
+    }
+
+    /// Writes `doc/pics/<name>`, an SVG linking `href`, and loads it as the theme does.
+    fn load(&self, name: &str, href: &str) -> (String, Vec<&'static str>) {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><image width="20" height="20" xlink:href="{href}"/></svg>"#
+        );
+        std::fs::write(self.doc().join("pics").join(name), svg).unwrap();
+        let loaded = formwork_docx::theme::load_picture(&format!("pics/{name}"), &self.doc());
+        let data = loaded.value.expect("the SVG itself loads").data;
+        let ids = loaded.warnings.iter().map(|w| w.id).collect();
+        (String::from_utf8(data).unwrap(), ids)
+    }
+}
+
+#[test]
+fn img_04_a_linked_picture_inside_the_svg_folder_is_embedded() {
+    let pictures = Pictures::new();
+    let (svg, warnings) = pictures.load("inside.svg", "inside.png");
+    assert!(svg.contains("data:image/png;base64,"), "{svg}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn img_04_a_linked_picture_outside_the_svg_folder_is_never_read() {
+    let pictures = Pictures::new();
+    let secret = pictures.root.path().join("secret.png");
+    let outside = [
+        "../../secret.png".to_owned(),
+        secret.display().to_string(),
+        format!("file://{}", secret.display()),
+        "https://acme.example/logo.png".to_owned(),
+    ];
+    for href in outside {
+        let (svg, warnings) = pictures.load("outside.svg", &href);
+        assert!(!svg.contains("data:image/png"), "{href}: {svg}");
+        assert_eq!(warnings, ["IMG-04"], "{href}");
+    }
+    // A link inside the folder that leads out through a symbolic link is not read either.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, pictures.doc().join("pics/link.png")).unwrap();
+        let (svg, warnings) = pictures.load("symlink.svg", "link.png");
+        assert!(!svg.contains("data:image/png"), "{svg}");
+        assert_eq!(warnings, ["IMG-04"]);
+    }
+}
+
+#[test]
+fn img_04_a_nested_svg_is_drawn_without_its_own_links_and_says_so() {
+    let pictures = Pictures::new();
+    pictures.load("inner.svg", "inside.png");
+    let (svg, warnings) = pictures.load("outer.svg", "inner.svg");
+    assert!(!svg.contains("data:image/png"), "{svg}");
+    assert_eq!(warnings, ["IMG-04"]);
+}
