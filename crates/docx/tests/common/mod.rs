@@ -99,6 +99,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         options: Default::default(),
         typography: Default::default(),
         layout: Default::default(),
+        page_numbers: Default::default(),
     }
 }
 

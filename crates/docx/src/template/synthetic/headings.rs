@@ -97,6 +97,7 @@ fn profile_package(template: Vec<u8>) -> ProfilePackage {
         options: Default::default(),
         typography: Default::default(),
         layout: Default::default(),
+        page_numbers: Default::default(),
     };
     ProfilePackage::new(profile, template).unwrap()
 }

@@ -1133,8 +1133,8 @@ fn shown_text<S: Serialize>(shown: &Shown<S>) -> String {
 }
 
 /// A layout report as YAML comments, one line per rule of the `layout` record, named by
-/// its key: what the template already does, and where it says so. The paragraphs outside
-/// the body that a heading rule reaches too come last (LAY-02).
+/// its key, and one for `page_numbers`: what the template already does, and where it says
+/// so. The paragraphs outside the body that a heading rule reaches too come last (LAY-02).
 fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
     let whose = lang.map_or_else(String::new, |lang| format!(" of the {lang} variant"));
     let mut lines = vec![
@@ -1179,6 +1179,25 @@ fn layout_text(report: &LayoutReport, lang: Option<&str>) -> String {
         "options.page_break_after_toc",
         rule_text(&report.page_break_after_toc, "on", "off"),
     );
+    let numbers = report.page_numbers.as_ref().map_or_else(
+        || "none on the body's pages".to_owned(),
+        |number| {
+            let word = |value: serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+            let text = format!(
+                "{} in the {}, {}: {:?}",
+                word(serde_json::json!(number.format)),
+                word(serde_json::json!(number.part)),
+                word(serde_json::json!(number.position)),
+                number.text
+            );
+            if number.alone {
+                text
+            } else {
+                format!("{text}; it shares its line, so Formwork never changes it")
+            }
+        },
+    );
+    line("page_numbers", numbers);
     for outside in &report.outside_body {
         lines.push(format!(
             "#   outside the body, a level {} heading rule also reaches {:?} (style {:?})",
@@ -1293,6 +1312,7 @@ mod tests {
             "\n#   widow_control: mixed (document defaults)\n",
             "\n#   toc_levels: 2\n",
             "\n#   options.page_break_after_toc: on (page break)\n",
+            "\n#   page_numbers: none on the body's pages\n",
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
@@ -1300,6 +1320,27 @@ mod tests {
             text.lines()
                 .skip(1)
                 .all(|line| line.starts_with('#') || line.is_empty())
+        );
+    }
+
+    #[test]
+    fn the_layout_text_names_the_page_numbers_and_a_shared_line() {
+        let mut report = LayoutReport {
+            page_numbers: Some(formwork_core::layout::TemplatePageNumber {
+                part: formwork_core::layout::PageNumberPart::Footer,
+                format: formwork_core::layout::TemplatePageFormat::OfTotal,
+                position: formwork_core::layout::PageNumberPosition::Right,
+                text: "3 / 12".into(),
+                alone: true,
+            }),
+            ..LayoutReport::default()
+        };
+        let line = "\n#   page_numbers: of_total in the footer, right: \"3 / 12\"\n";
+        assert!(layout_text(&report, None).contains(line));
+        report.page_numbers.as_mut().unwrap().alone = false;
+        assert!(
+            layout_text(&report, None)
+                .contains("; it shares its line, so Formwork never changes it\n")
         );
     }
 }

@@ -240,7 +240,7 @@ fn defaults_edit(styles: &Element, xml: &str, property: Property) -> Edit {
 }
 
 /// The edit that gives `element` the content `inner`, an empty element `<x/>` included.
-fn set_inner(element: &Element, xml: &str, inner: String) -> Edit {
+pub(super) fn set_inner(element: &Element, xml: &str, inner: String) -> Edit {
     let raw = element.raw(xml);
     match raw.strip_suffix("/>") {
         Some(open) if element.inner.start == element.span.end => (

@@ -573,6 +573,14 @@ catalog! {
         en: "font sizes were dropped",
         fr: "Les tailles de police ont été supprimées",
     }
+    lay_06_shared_line(text) "LAY-06.shared-line" {
+        en: "the template's page number shares its line with other content ({text}); the page_numbers settings are not applied, so that line stays as it is",
+        fr: "Le numéro de page du modèle partage sa ligne avec d’autres contenus ({text}) ; les réglages page_numbers ne sont pas appliqués, pour que cette ligne reste telle quelle",
+    }
+    lay_08_custom_replaced(old, new) "LAY-08.custom-replaced" {
+        en: "the template's page number `{old}` is replaced by `{new}`, as page_numbers.format asks; its other text is dropped",
+        fr: "Le numéro de page du modèle `{old}` est remplacé par `{new}`, comme le demande page_numbers.format ; son autre texte est supprimé",
+    }
     lnk_01_no_heading(url) "LNK-01.no-heading" {
         en: "Link `{url}` matches no heading; the link is kept but leads nowhere",
         fr: "Le lien `{url}` ne correspond à aucun titre ; il est gardé mais ne mène nulle part",

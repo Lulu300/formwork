@@ -147,6 +147,27 @@ impl Package {
         self.add_relationship(source, rel_type, &relative_target(source, name))
     }
 
+    /// Adds a copy of the part `from` as `name`, in the same folder, with its
+    /// relationships, and links it from `source` as [`Package::add_part`] does. Returns the
+    /// new relationship id.
+    pub fn copy_part(
+        &mut self,
+        from: &str,
+        name: &str,
+        content_type: &str,
+        source: &str,
+        rel_type: &str,
+    ) -> Result<String, Error> {
+        let data = self
+            .part(from)
+            .ok_or_else(|| Error::Docx(format!("{from} is missing")))?
+            .to_vec();
+        if let Some(rels) = self.part(&rels_name(from)).map(<[u8]>::to_vec) {
+            self.set_part(&rels_name(name), rels);
+        }
+        self.add_part(name, content_type, source, rel_type, data)
+    }
+
     /// Lists the relationships of `source` (a part name, or `""` for the package).
     /// A part without a `.rels` part has none.
     pub fn relationships(&self, source: &str) -> Result<Vec<Relationship>, Error> {

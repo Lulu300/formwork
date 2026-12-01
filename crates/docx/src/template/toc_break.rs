@@ -78,7 +78,7 @@ pub(crate) fn follows_toc(document_xml: &str, body_range: &Range<usize>) -> Resu
 
 /// The section properties (`w:sectPr`) below `element`, in document order, without the
 /// previous properties a tracked change keeps in `w:sectPrChange`.
-fn sections(element: &Element) -> Vec<&Element> {
+pub(super) fn sections(element: &Element) -> Vec<&Element> {
     let descendants = element.descendants();
     let tracked: Vec<usize> = descendants
         .iter()

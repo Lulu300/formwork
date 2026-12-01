@@ -18,7 +18,7 @@ use crate::family::{
     FamilyPackage, ProfileFamily, built_in_default, needs_later_formwork, template_lang,
 };
 use crate::home;
-use crate::layout::Layout;
+use crate::layout::{Layout, PageNumbers};
 use crate::message;
 use crate::theme::{Parts, Theme};
 use crate::typography::Typography;
@@ -59,6 +59,9 @@ pub struct Profile {
     /// Layout rules set for this variant; unset rules leave the template as it is (V4).
     #[serde(default, skip_serializing_if = "Layout::is_unset")]
     pub layout: Layout,
+    /// Page numbers in the footer; unset settings leave the template as it is (4.1).
+    #[serde(default, skip_serializing_if = "PageNumbers::is_unset")]
+    pub page_numbers: PageNumbers,
 }
 
 /// Body location settings (`body:` in `profile.yaml`).
