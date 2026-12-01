@@ -1715,7 +1715,11 @@ fn convert_to_html_writes_one_page() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let json = run.json();
     let page = home.work().join("note.html");
-    assert_eq!(json["value"]["html"], "./note.html");
+    // Compared as paths: Windows writes `.\note.html`.
+    assert_eq!(
+        Path::new(json["value"]["html"].as_str().unwrap()),
+        Path::new("./note.html")
+    );
     assert_eq!(json["value"]["profile"], "acme");
     let html = std::fs::read_to_string(&page).unwrap();
     assert!(
