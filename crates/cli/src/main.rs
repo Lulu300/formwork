@@ -5,6 +5,7 @@
 
 mod diagrams;
 mod mcp;
+mod theme_pdf;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -73,6 +74,9 @@ enum Command {
     /// Draw diagrams for another Formwork process: JSON on stdin and stdout.
     #[command(name = formwork_ops::diagram::HELPER_COMMAND, hide = true)]
     RenderDiagrams,
+    /// Compile a theme PDF for another Formwork process: JSON on stdin and stdout.
+    #[command(name = formwork_ops::theme_pdf::HELPER_COMMAND, hide = true)]
+    RenderTheme,
 }
 
 #[derive(Args)]
@@ -514,6 +518,10 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
         }
         Command::RenderDiagrams => {
             diagrams::serve()?;
+            ExitCode::SUCCESS
+        }
+        Command::RenderTheme => {
+            theme_pdf::serve()?;
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {

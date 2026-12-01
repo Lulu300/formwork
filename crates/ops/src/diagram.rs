@@ -9,17 +9,18 @@
 //! or another version, and when the helper is too slow it keeps the results already
 //! received and refuses only the rest.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 pub use formwork_core::diagram::{
     DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::helper;
 
 /// The hidden CLI subcommand that draws diagrams for another process.
 pub const HELPER_COMMAND: &str = "render-diagrams";
@@ -237,32 +238,10 @@ impl CliRenderer {
         self
     }
 
-    /// Starts the helper. On Linux, a just-written executable can fail to start with
-    /// "Text file busy" while another thread's fork still holds it open, so that error is
-    /// retried a few times.
-    fn spawn(&self) -> io::Result<Child> {
-        let mut attempt = 0;
-        loop {
-            let started = Command::new(&self.cli)
-                .arg(HELPER_COMMAND)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn();
-            match started {
-                Err(e) if e.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
-                    attempt += 1;
-                    thread::sleep(Duration::from_millis(20 * attempt));
-                }
-                started => return started,
-            }
-        }
-    }
-
     /// Runs the helper on `requests`: its results, and why the rest are missing when
     /// fewer came back.
     fn ask(&self, requests: &[DiagramRequest]) -> (Vec<DiagramResult>, String) {
-        let mut child = match self.spawn() {
+        let mut child = match helper::spawn(&self.cli, HELPER_COMMAND) {
             Ok(child) => child,
             Err(e) => {
                 let reason = format!("cannot run the diagram helper {}: {e}", self.cli.display());
@@ -270,7 +249,7 @@ impl CliRenderer {
             }
         };
         send(&mut child, requests);
-        let lines = read_lines(&mut child);
+        let lines = helper::read_lines(&mut child);
         let count = u32::try_from(requests.len()).unwrap_or(u32::MAX);
         let deadline = Instant::now() + TIME_TO_START + self.time_per_diagram.saturating_mul(count);
         let outcome = receive(&lines, deadline, requests.len());
@@ -298,25 +277,7 @@ fn send(child: &mut Child, requests: &[DiagramRequest]) {
             .collect(),
     };
     let input = serde_json::to_vec(&request).expect("a request serializes");
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    thread::spawn(move || {
-        let _ = stdin.write_all(&input);
-    });
-}
-
-/// The lines of the helper's stdout, as they come.
-fn read_lines(child: &mut Child) -> mpsc::Receiver<String> {
-    let stdout = child.stdout.take().expect("stdout is piped");
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if sender.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    receiver
+    helper::send(child, input);
 }
 
 /// Reads the header, then up to `expected` results, until `deadline`: the results, and

@@ -18,15 +18,31 @@ pub(crate) fn enabled(options: &Options) -> bool {
 }
 
 /// The Word equation of a LaTeX formula: an `m:oMath`, or for a display block an
-/// `m:oMathPara`, without namespace declaration. `\displaystyle` and `\textstyle` are
-/// dropped first, and a display block with a top-level `\\` is wrapped in `gathered`,
-/// as agents often write them. `Refused` when it cannot be converted without loss.
+/// `m:oMathPara`, without namespace declaration, from the formula [`prepared`].
+/// `Refused` when it cannot be converted without loss.
 pub(crate) fn to_omml(latex: &str, display: Display) -> Result<String, Refused> {
-    let mut latex = without_style_commands(latex);
+    formwork_math::latex_to_omml(&prepared(latex, display), display)
+}
+
+/// The Typst math markup of a LaTeX formula, for the theme PDF, prepared as for
+/// [`to_omml`]; `None` when it cannot be converted without loss (MTH-02).
+///
+/// Until `formwork_math::latex_to_typst` comes (WP-61), every formula is refused and
+/// stays code: this is the one function to switch over to it.
+pub(crate) fn to_typst(latex: &str, display: Display) -> Option<String> {
+    // With WP-61: `formwork_math::latex_to_typst(&prepared(latex, display), display).ok()`.
+    let _ = (latex, display);
+    None
+}
+
+/// The formula as the converters take it: without `\displaystyle` and `\textstyle`, and a
+/// display block with a top-level `\\` wrapped in `gathered`, as agents often write them.
+fn prepared(latex: &str, display: Display) -> String {
+    let latex = without_style_commands(latex);
     if display == Display::Block && has_top_level_row_break(&latex) {
-        latex = format!(r"\begin{{gathered}}{latex}\end{{gathered}}");
+        return format!(r"\begin{{gathered}}{latex}\end{{gathered}}");
     }
-    formwork_math::latex_to_omml(&latex, display)
+    latex
 }
 
 /// The fingerprint of an equation written by [`to_omml`], or read from Word, which a

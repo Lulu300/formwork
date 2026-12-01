@@ -114,7 +114,7 @@ pub(crate) fn check<'b>(
 }
 
 /// The font that asks the renderer to outline the text with its own font.
-fn outlined() -> DiagramFont {
+pub(crate) fn outlined() -> DiagramFont {
     DiagramFont {
         family: OUTLINE_FAMILY.to_owned(),
         file: None,

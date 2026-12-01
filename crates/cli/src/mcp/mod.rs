@@ -449,7 +449,7 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists. Theme outputs come with the theme engine: until then they are a tool error, and nothing is written."
+        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists. A theme PDF is compiled by the server itself, with no Word or LibreOffice. The web page comes with the HTML writer: until then it is a tool error, and nothing is written."
     )]
     fn convert_markdown(
         &self,

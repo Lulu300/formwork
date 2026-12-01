@@ -7,10 +7,11 @@ use std::path::PathBuf;
 
 use formwork_mermaid::MermaidRenderer;
 
-/// The CLI that draws the diagrams of this process's conversions and checks: this very
-/// executable, through its helper, so that a renderer panic, which aborts in release
-/// builds, never takes the conversion with it (V4-D9). `None` when the OS cannot say
-/// where it is: the diagrams then stay code, with a warning.
+/// The CLI that draws the diagrams of this process's conversions and checks, and compiles
+/// their theme PDF: this very executable, through its helpers, so that a renderer panic,
+/// which aborts in release builds, never takes the conversion with it (V4-D9, V4-D10).
+/// `None` when the OS cannot say where it is: the diagrams then stay code, with a warning,
+/// and a theme PDF fails.
 pub(crate) fn helper() -> Option<PathBuf> {
     std::env::current_exe().ok()
 }

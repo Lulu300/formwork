@@ -286,7 +286,7 @@ pub(crate) fn prepare(
 /// Applies the typography to the field values that show as text (TYP-04). A choice only
 /// picks an option. A date shaped by its field format and a version keep their form: the
 /// dates and numbers rules skip them.
-fn typeset_fields(
+pub(crate) fn typeset_fields(
     typographer: &Typographer,
     profile: &Profile,
     fm: &FrontMatter,
@@ -317,7 +317,11 @@ fn typeset_fields(
 ///
 /// A formula in the heading stays LaTeX in the title, between `$` signs (MTH-04). Returns
 /// the formulas of a title taken from the heading.
-fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) -> Vec<String> {
+pub(crate) fn first_h1(
+    blocks: &mut Vec<Block>,
+    fm: &mut FrontMatter,
+    option: Option<FirstH1>,
+) -> Vec<String> {
     let Some(Block::Heading { level: 1, content }) = blocks.first() else {
         return Vec::new();
     };
@@ -350,7 +354,7 @@ fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH
 /// A warning for a title taken from the first heading with `title_formulas` in it, and
 /// for each other field whose value shows a formula as LaTeX text, since a field cannot
 /// hold a Word equation (MTH-04).
-fn formula_fields(
+pub(crate) fn formula_fields(
     profile: &Profile,
     fields: &[ResolvedField],
     title_formulas: &[String],

@@ -44,7 +44,7 @@ pub(crate) static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|
 
 /// An image ready to embed.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Picture {
+pub(crate) struct Picture {
     /// Raster bytes Word displays: the original PNG, JPEG, GIF or BMP, or a PNG.
     pub raster: Vec<u8>,
     /// File extension of `raster`.
@@ -70,7 +70,7 @@ pub(super) fn content_type(ext: &str) -> &'static str {
 
 /// Loads the image `src` as written in Markdown. Remote, missing and
 /// unsupported images give `None` and a warning (IMG-08, IMG-01, IMG-04).
-pub(super) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
+pub(crate) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
     let (bytes, svg_hint) = read_source(src, base_dir, warnings)?;
     match convert(&short(src), bytes, svg_hint) {
         Ok(picture) => Some(picture),
@@ -245,7 +245,7 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 
 /// An SVG with its PNG fallback, rendered at its native size. A failure is the IMG-04
 /// warning naming the image `src`.
-pub(super) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
+pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
     let options = usvg::Options {
         fontdb: FONTS.clone(),
         ..usvg::Options::default()
