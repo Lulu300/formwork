@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes the documents the DOCX validity checks open (SPEC §15): every fixture in
 # tests/fixtures/, converted with the built-in default profile (release CLI, throwaway
-# FORMWORK_HOME), plus the synthetic test templates and the documents made from them.
+# FORMWORK_HOME), plus the synthetic test templates and the documents made from them, and
+# the documents with page numbers in the footer (crates/docx/examples/page_numbers.rs).
 #
 # Usage: scripts/convert-fixtures.sh <folder>
 # Writes `<name>.docx` files into <folder>. A conversion that fails is named on stderr
@@ -19,6 +20,7 @@ echo "Building the release CLI and the templates example..."
 cargo build --quiet --release -p formwork --manifest-path "$root/Cargo.toml"
 formwork="$root/target/release/formwork"
 cargo run --quiet -p formwork-ops --example templates --manifest-path "$root/Cargo.toml" -- "$folder"
+cargo run --quiet -p formwork-docx --example page_numbers --manifest-path "$root/Cargo.toml" -- "$folder"
 
 failures=0
 for input in "$root"/tests/fixtures/*/*/input.md; do

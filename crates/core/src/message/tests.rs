@@ -798,6 +798,14 @@ fn english_texts_are_unchanged() {
             "field version is not read back: the text around text:x.yz was not found",
         ),
         (
+            lay_06_shared_line("Acme 3"),
+            "the template's page number shares its line with other content (Acme 3); the page_numbers settings are not applied, so that line stays as it is",
+        ),
+        (
+            lay_08_custom_replaced("Pg. 3 – Acme", "Page 3 of 12"),
+            "the template's page number `Pg. 3 – Acme` is replaced by `Page 3 of 12`, as page_numbers.format asks; its other text is dropped",
+        ),
+        (
             wrd_11_ambiguous("date", "text:JJ/MM/AAAA"),
             "field date is not read back: the text around text:JJ/MM/AAAA fits several places",
         ),

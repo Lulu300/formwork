@@ -697,8 +697,7 @@ fn removal(xml: &str, line: &Line) -> Result<Edit, Error> {
     let parent = root
         .descendants()
         .into_iter()
-        .filter(|e| e.children.iter().any(|c| std::ptr::eq(c, paragraph)))
-        .next_back();
+        .find(|e| e.children.iter().any(|c| std::ptr::eq(c, paragraph)));
     let blocks = parent.map_or(0, |parent| {
         parent
             .children
