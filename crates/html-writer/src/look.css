@@ -1,7 +1,7 @@
-/* Formwork's built-in web look. The fw-* tokens are the theme's settings (V4-D11). */
+/* Formwork's built-in web look. The fw-* tokens are the theme's settings (V4-D11);
+   the accent, the alert colours and the fonts come before this file, from Rust. */
 :root {
   --fw-ink: #131B24; --fw-muted: #59636e; --fw-rule: #C9DDDC; --fw-canvas: #F8F3E3; --fw-bg: #ffffff;
-  --fw-note: #115DF2; --fw-tip: #1a7f37; --fw-important: #8250df; --fw-warning: #9a6700; --fw-caution: #d1242f;
   --fw-size: 16px; --fw-leading: 1.6; --fw-measure: 50rem;
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -39,6 +39,7 @@ pre code { font-size: 1em; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid var(--fw-rule); padding: 6px 12px; vertical-align: top; }
 th { font-weight: 600; background: var(--fw-canvas); }
+strong, b { font-weight: 700; }
 blockquote { padding: 0 1em; color: var(--fw-muted); border-left: 0.25em solid var(--fw-rule); }
 .alert { margin: 0 0 1em; padding: 0.5em 1em; border-left: 0.25em solid var(--fw-alert); }
 .alert > :last-child { margin-bottom: 0; }

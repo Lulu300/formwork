@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/docx", "crates/fonts", "crates/html", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli", "app/src-tauri"]
+members = ["crates/core", "crates/docx", "crates/fonts", "crates/html-writer", "crates/html-fonts", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli", "app/src-tauri"]
 # Plain `cargo build` / `cargo test` skip the desktop app; build it with `npm run tauri` in app/.
-default-members = ["crates/core", "crates/docx", "crates/fonts", "crates/html", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli"]
+default-members = ["crates/core", "crates/docx", "crates/fonts", "crates/html-writer", "crates/html-fonts", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli"]
 
 [workspace.package]
 version = "4.0.0"
@@ -14,7 +14,8 @@ license = "MIT OR Apache-2.0"
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
 formwork-fonts = { path = "crates/fonts" }
-formwork-html = { path = "crates/html" }
+formwork-html-fonts = { path = "crates/html-fonts" }
+formwork-html-writer = { path = "crates/html-writer" }
 formwork-math = { path = "crates/math" }
 formwork-mermaid = { path = "crates/mermaid" }
 formwork-pdf = { path = "crates/pdf" }

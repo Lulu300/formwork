@@ -6,6 +6,7 @@
 mod diagrams;
 mod mcp;
 mod theme_pdf;
+mod web_page;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -77,6 +78,9 @@ enum Command {
     /// Compile a theme PDF for another Formwork process: JSON on stdin and stdout.
     #[command(name = formwork_ops::theme_pdf::HELPER_COMMAND, hide = true)]
     RenderTheme,
+    /// Embed the fonts of a web page for another Formwork process: JSON on stdin and stdout.
+    #[command(name = formwork_ops::web_page::HELPER_COMMAND, hide = true)]
+    RenderPage,
 }
 
 #[derive(Args)]
@@ -522,6 +526,10 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
         }
         Command::RenderTheme => {
             theme_pdf::serve()?;
+            ExitCode::SUCCESS
+        }
+        Command::RenderPage => {
+            web_page::serve()?;
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {

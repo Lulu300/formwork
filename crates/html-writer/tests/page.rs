@@ -6,7 +6,8 @@ use std::path::Path;
 use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer};
 use formwork_core::theme::{HtmlFonts, HtmlSettings, Theme, ThemeFonts};
 use formwork_core::{FamilyPackage, ProfilePackage};
-use formwork_html::markdown_to_html;
+use formwork_html_fonts::ShippedFonts;
+use formwork_html_writer::{FontEmbedder, write};
 
 /// A one-pixel PNG.
 const PNG: &[u8] = &[
@@ -43,15 +44,15 @@ fn paper(lang: &str) -> ProfilePackage {
         .value
 }
 
-/// The page of `markdown` with `package`, and its warning ids.
+/// The page of `markdown` with `package`, its fonts embedded as the CLI's helper does,
+/// and its warning ids.
 fn page_with(markdown: &str, package: &ProfilePackage, dir: &Path) -> (String, Vec<String>) {
-    let page = markdown_to_html(markdown, dir, package, &[], false, &Drawer).unwrap();
-    let ids = page
-        .warnings
-        .iter()
-        .map(|w| w.text.key().to_owned())
-        .collect();
-    (page.value, ids)
+    let job = write(markdown, dir, package, &[], false, &Drawer).unwrap();
+    let fonts = ShippedFonts.embed(&job.value.faces).unwrap();
+    let mut warnings = job.warnings;
+    warnings.extend(job.value.font_warnings(&fonts.missing));
+    let ids = warnings.iter().map(|w| w.text.key().to_owned()).collect();
+    (job.value.page(&fonts.css), ids)
 }
 
 fn page(markdown: &str) -> (String, Vec<String>) {
@@ -267,6 +268,17 @@ fn the_page_holds_everything_it_shows() {
         html.contains("<a class=\"remote-image\" href=\"https://acme.example/far.png\">far</a>")
     );
     assert!(html.contains("Content-Security-Policy\" content=\"default-src 'none'"));
+    // Only the page's own style element, by its hash; no base or form target.
+    for directive in [
+        "style-src-elem 'sha256-",
+        "style-src-attr 'unsafe-inline'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ] {
+        assert!(html.contains(directive), "{directive}");
+    }
+    assert!(!html.contains("style-src 'unsafe-inline'"));
+    assert_eq!(html.matches("<style>").count(), 1);
     assert!(html.contains("@media (prefers-color-scheme: dark)"));
     assert_eq!(warnings, ["SMP-02.remote-image"], "{warnings:?}");
 }
@@ -276,11 +288,24 @@ fn smp_03_fonts_are_embedded_subset_or_left_to_the_system() {
     let markdown = "# Title\n\nPlain text and `code`.\n";
     let dir = tempfile::tempdir().unwrap();
     // The shipped fonts: Inter for the text, IBM Plex Mono for the code, reduced to the
-    // page's characters.
+    // page's characters; only the faces it shows: regular and semibold, no italic or bold.
     let (html, warnings) = page_with(markdown, &paper("fr"), dir.path());
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(html.contains("font-family: \"Inter\"; src: url(data:font/ttf;base64,"));
     assert!(html.contains("font-family: \"IBM Plex Mono\"; src: url(data:font/otf;base64,"));
+    assert_eq!(
+        html.matches("@font-face").count(),
+        3,
+        "Inter 400 and 600, Plex Mono"
+    );
+    let (italic, bold) = (
+        "font-style: italic; font-display",
+        "font-weight: 700; font-style",
+    );
+    assert!(!html.contains(italic) && !html.contains(bold));
+    let (styled, _) = page_with("Some *em* and **strong**.\n", &paper("en"), dir.path());
+    assert!(styled.contains(italic) && styled.contains(bold));
+    assert!(!styled.contains(".hl-"), "no code, no code colours");
     assert!(
         !html.contains("Libertinus Math\"; src"),
         "no formula, no math font"
@@ -330,7 +355,35 @@ fn mer_02_a_refused_diagram_stays_code() {
     );
     // Without a renderer: the same, never a lost diagram.
     let dir = tempfile::tempdir().unwrap();
-    let page =
-        markdown_to_html(markdown, dir.path(), &paper("en"), &[], false, &NoRenderer).unwrap();
-    assert!(page.value.contains("data-lang=\"mermaid\""));
+    let job = write(markdown, dir.path(), &paper("en"), &[], false, &NoRenderer).unwrap();
+    assert!(job.value.body.contains("data-lang=\"mermaid\""));
+}
+
+#[test]
+fn lnk_01_a_heading_in_a_footnote_has_its_id_and_its_place_in_the_toc() {
+    let markdown = "<!-- toc -->\n\n# Intro\n\nText[^a] and [inside](#inside-note).\n\n# Last\n\n[^a]: Note.\n\n    # Inside note\n";
+    let (html, _) = page(markdown);
+    assert!(
+        html.contains("<h1 id=\"inside-note\">Inside note</h1>"),
+        "{html}"
+    );
+    assert!(html.contains("<a href=\"#inside-note\">inside</a>"));
+    // The TOC lists it where it shows: after the body's headings.
+    let toc = &html[html.find("<nav").unwrap()..html.find("</nav>").unwrap()];
+    let order: Vec<usize> = ["#intro", "#last", "#inside-note"]
+        .iter()
+        .map(|slug| toc.find(slug).unwrap_or_else(|| panic!("{slug} in {toc}")))
+        .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{toc}");
+}
+
+#[test]
+fn lst_06_a_task_item_of_several_blocks_keeps_its_box_on_its_first_line() {
+    let (html, _) = page("- [ ] Ship it\n  1. nested step\n");
+    assert!(
+        html.contains(
+            "<li class=\"task\">\n<p><input type=\"checkbox\" disabled> Ship it</p>\n<ol>"
+        ),
+        "{html}"
+    );
 }

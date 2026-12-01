@@ -192,8 +192,9 @@ impl From<&Error> for PdfError {
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
 ///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
 ///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure.
-/// - **Web page.** One self-contained file from the theme (`formwork_html`), with the
-///   shipped fonts it uses inside. It is rendered in memory before anything is written,
+/// - **Web page.** One self-contained file from the theme (`formwork_html_writer`), with
+///   the shipped fonts it uses inside, embedded by the `formwork` CLI at `diagram_cli`
+///   ([`crate::web_page`]); without one, the page names its fonts (SMP-07). It is rendered in memory before anything is written,
 ///   so a failure writes nothing, and it is written before the PDF: a PDF that fails
 ///   beside it is `pdf_error`, and `output` then names the page (D18). A DOCX input
 ///   refuses it ([`Error::Usage`]).
@@ -803,16 +804,23 @@ fn from_markdown(
     } else {
         None
     };
-    // The web page is rendered in memory, before anything is written.
+    // The web page is made in memory, before anything is written: written here, its fonts
+    // embedded by the CLI's helper.
     let html = match paths.html {
-        Some(_) => Some(formwork_html::markdown_to_html(
-            &markdown,
-            folder_of(&request.input),
-            &job.package,
-            &explicit_values(request),
-            request.allow_missing,
-            &renderer,
-        )?),
+        Some(_) => {
+            let page = formwork_html_writer::write(
+                &markdown,
+                folder_of(&request.input),
+                &job.package,
+                &explicit_values(request),
+                request.allow_missing,
+                &renderer,
+            )?;
+            let mut finished =
+                crate::web_page::render_page(request.diagram_cli.as_deref(), &page.value);
+            finished.warnings.splice(0..0, page.warnings);
+            Some(finished)
+        }
         None => None,
     };
     let mut warnings = Vec::new();

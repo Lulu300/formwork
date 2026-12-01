@@ -12,7 +12,9 @@ path = "src/main.rs"
 
 [dependencies]
 formwork-ops.workspace = true
-# The only crate that links the Mermaid renderer (V4-D9) and Typst (V4-D10).
+# The only crate that links the Mermaid renderer (V4-D9), Typst (V4-D10) and the fonts of
+# the web page (V4-D11).
+formwork-html-fonts.workspace = true
 formwork-mermaid.workspace = true
 formwork-typst-engine.workspace = true
 clap.workspace = true

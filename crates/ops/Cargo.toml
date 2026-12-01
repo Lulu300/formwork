@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 formwork-core.workspace = true
 formwork-docx.workspace = true
-formwork-html.workspace = true
+formwork-html-writer.workspace = true
 formwork-pdf.workspace = true
 formwork-typst-writer.workspace = true
 base64.workspace = true

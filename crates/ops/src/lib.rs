@@ -20,6 +20,7 @@ pub mod theme_pdf;
 mod themes;
 mod typography;
 mod variants;
+pub mod web_page;
 
 use serde::{Deserialize, Serialize};
 

@@ -50,8 +50,6 @@ pub struct ThemeInput {
 /// One heading of a [`ThemeInput`], as [`ThemeInput::headings`] lists them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemeHeading<'a> {
-    /// The heading block, to know it again while writing.
-    pub block: &'a Block,
     /// Its level, 1 to 6 as written.
     pub level: u8,
     /// Its unique GitHub slug.
@@ -103,23 +101,20 @@ impl ThemeInput {
     }
 
     /// Each heading of [`ThemeInput::blocks`], nested ones and those of footnotes
-    /// included, in document order, with its slug (LNK-01) and its text.
+    /// included, with its slug (LNK-01) and its text. They come in document order, a
+    /// footnote's content at its reference, so that a writer that walks the blocks that
+    /// way meets its n-th heading at index n; a table's cells come row by row.
     pub fn headings(&self) -> Vec<ThemeHeading<'_>> {
-        let mut blocks = Vec::new();
+        let mut headings = Vec::new();
         visit_blocks(&self.blocks, &mut |block| {
             if let Block::Heading { level, content } = block {
-                blocks.push((block, *level, plain_text(content)));
+                headings.push((*level, plain_text(content)));
             }
         });
-        blocks
+        headings
             .into_iter()
             .zip(&self.slugs)
-            .map(|((block, level, text), slug)| ThemeHeading {
-                block,
-                level,
-                slug,
-                text,
-            })
+            .map(|((level, text), slug)| ThemeHeading { level, slug, text })
             .collect()
     }
 
@@ -233,6 +228,96 @@ fn slugs(blocks: &[Block]) -> Vec<String> {
         }
     });
     slugs
+}
+
+/// The look every theme output starts from when its theme does not say otherwise, and
+/// the words it shows, so that the PDF and the web page always agree (V4-D11).
+pub mod look {
+    use crate::model::AlertKind;
+
+    /// The accent colour.
+    pub const ACCENT: &str = "#115DF2";
+
+    /// The text and headings font, shipped with Formwork.
+    pub const TEXT_FONT: &str = "Inter";
+
+    /// The code font, shipped with Formwork.
+    pub const CODE_FONT: &str = "IBM Plex Mono";
+
+    /// The math font, shipped with Formwork.
+    pub const MATH_FONT: &str = "Libertinus Math";
+
+    /// How many heading levels a table of contents lists.
+    pub const TOC_DEPTH: u8 = 3;
+
+    /// The kinds of GitHub alert, in the order of the [`Word`] titles.
+    pub const ALERTS: [AlertKind; 5] = [
+        AlertKind::Note,
+        AlertKind::Tip,
+        AlertKind::Important,
+        AlertKind::Warning,
+        AlertKind::Caution,
+    ];
+
+    /// The name of an alert kind, as the themes name it: `note`, `tip`…
+    pub fn alert_name(kind: AlertKind) -> &'static str {
+        match kind {
+            AlertKind::Note => "note",
+            AlertKind::Tip => "tip",
+            AlertKind::Important => "important",
+            AlertKind::Warning => "warning",
+            AlertKind::Caution => "caution",
+        }
+    }
+
+    /// The colour of an alert kind on a light page.
+    pub fn alert_colour(kind: AlertKind) -> &'static str {
+        match kind {
+            AlertKind::Note => "#115DF2",
+            AlertKind::Tip => "#1a7f37",
+            AlertKind::Important => "#8250df",
+            AlertKind::Warning => "#9a6700",
+            AlertKind::Caution => "#cf222e",
+        }
+    }
+
+    /// The words a theme output shows on its own.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Word {
+        /// The title of an alert.
+        Alert(AlertKind),
+        /// The title of the table of contents.
+        Contents,
+        /// The label of the footnotes of a web page.
+        Footnotes,
+        /// The label of a link from a footnote back to its reference.
+        BackToText,
+    }
+
+    impl Word {
+        /// The word in the document's language `lang`, a primary subtag such as `fr`:
+        /// French for `fr`, else English.
+        pub fn text(self, lang: &str) -> &'static str {
+            let french = lang == "fr";
+            match (self, french) {
+                (Word::Alert(AlertKind::Note), false) => "Note",
+                (Word::Alert(AlertKind::Note), true) => "Remarque",
+                (Word::Alert(AlertKind::Tip), false) => "Tip",
+                (Word::Alert(AlertKind::Tip), true) => "Astuce",
+                (Word::Alert(AlertKind::Important), _) => "Important",
+                (Word::Alert(AlertKind::Warning), false) => "Warning",
+                (Word::Alert(AlertKind::Warning), true) => "Avertissement",
+                (Word::Alert(AlertKind::Caution), false) => "Caution",
+                (Word::Alert(AlertKind::Caution), true) => "Attention",
+                (Word::Contents, false) => "Contents",
+                (Word::Contents, true) => "Table des matières",
+                (Word::Footnotes, false) => "Footnotes",
+                (Word::Footnotes, true) => "Notes",
+                (Word::BackToText, false) => "Back to the text",
+                (Word::BackToText, true) => "Retour au texte",
+            }
+        }
+    }
 }
 
 /// A table laid out on its grid: a pipe table, or an HTML table with merged cells (TBL-09).

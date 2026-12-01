@@ -1843,6 +1843,7 @@ dependencies = [
  "clap",
  "formwork-core",
  "formwork-docx",
+ "formwork-html-fonts",
  "formwork-mermaid",
  "formwork-ops",
  "formwork-pdf",
@@ -1926,19 +1927,29 @@ name = "formwork-fonts"
 version = "4.0.0"
 
 [[package]]
-name = "formwork-html"
+name = "formwork-html-fonts"
+version = "4.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "formwork-fonts",
+ "formwork-html-writer",
+ "read-fonts 0.47.0",
+ "skera",
+]
+
+[[package]]
+name = "formwork-html-writer"
 version = "4.0.0"
 dependencies = [
  "base64 0.23.1",
  "formwork-core",
  "formwork-docx",
- "formwork-fonts",
- "read-fonts 0.47.0",
+ "formwork-html-fonts",
  "regex",
- "skera",
+ "serde",
+ "sha2 0.10.9",
  "syntect",
  "tempfile",
- "ttf-parser",
 ]
 
 [[package]]
@@ -1969,7 +1980,7 @@ dependencies = [
  "chrono",
  "formwork-core",
  "formwork-docx",
- "formwork-html",
+ "formwork-html-writer",
  "formwork-pdf",
  "formwork-typst-writer",
  "indexmap 2.14.2",

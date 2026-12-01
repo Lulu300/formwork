@@ -17,6 +17,7 @@ use formwork_core::message;
 use formwork_core::theme::{PageSize, Theme, TocShow};
 use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
 use formwork_docx::model::Block;
+use formwork_docx::theme::look::{self, Word};
 use formwork_docx::theme::{ThemeInput, theme_input};
 
 /// The built-in look: the `fw-*` functions the markup calls (theme API 1, draft).
@@ -25,18 +26,13 @@ pub const LOOK: &str = include_str!("formwork.typ");
 /// The path of [`LOOK`] among the files of a job.
 pub const LOOK_FILE: &str = "formwork.typ";
 
-/// The default look's fonts, all shipped with Formwork: the text, the headings, the code.
-const DEFAULT_FONTS: [(&str, &str); 3] = [
-    ("text", "Inter"),
-    ("headings", "Inter"),
-    ("code", "IBM Plex Mono"),
+/// The default look's fonts, all shipped with Formwork, by role ([`look`]).
+const DEFAULT_FONTS: [(&str, &str); 4] = [
+    ("text", look::TEXT_FONT),
+    ("headings", look::TEXT_FONT),
+    ("code", look::CODE_FONT),
+    ("math", look::MATH_FONT),
 ];
-
-/// The default accent colour.
-const DEFAULT_ACCENT: &str = "#115DF2";
-
-/// The TOC depth when the theme gives none.
-const DEFAULT_TOC_DEPTH: u8 = 3;
 
 /// What Typst compiles: the main source and the files it may read, nothing else.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -201,7 +197,7 @@ fn document_settings(input: &ThemeInput, profile: &Profile, theme: &Theme, lang:
     let accent = theme
         .accent
         .as_ref()
-        .map_or(DEFAULT_ACCENT, |accent| accent.as_str());
+        .map_or(look::ACCENT, |accent| accent.as_str());
     let paper = match theme.page {
         Some(PageSize::Letter) => "us-letter",
         _ => "a4",
@@ -210,7 +206,7 @@ fn document_settings(input: &ThemeInput, profile: &Profile, theme: &Theme, lang:
         .toc
         .as_ref()
         .and_then(|toc| toc.depth)
-        .map_or(DEFAULT_TOC_DEPTH, |depth| depth.get());
+        .map_or(look::TOC_DEPTH, |depth| depth.get());
     let mut settings = String::new();
     settings += &format!("  title: {},\n", optional(title));
     settings += &format!("  subtitle: {},\n", optional(subtitle));
@@ -220,6 +216,8 @@ fn document_settings(input: &ThemeInput, profile: &Profile, theme: &Theme, lang:
     settings += &format!("  paper: {},\n", markup::string(paper));
     settings += &format!("  numbering: {},\n", theme.numbering == Some(true));
     settings += &format!("  toc-depth: {depth},\n");
+    settings += &format!("  strings: {},\n", strings(lang));
+    settings += &format!("  alert-colors: {},\n", alert_colours());
     settings += &format!(
         "  header: {},\n",
         optional(filled(&theme.header).as_deref())
@@ -232,6 +230,36 @@ fn document_settings(input: &ThemeInput, profile: &Profile, theme: &Theme, lang:
         settings += "  cover: true,\n";
     }
     settings
+}
+
+/// The words the look shows, in the document's language `lang`, as a Typst dictionary
+/// keyed as `fw-string` asks: the alert kinds and `contents`.
+fn strings(lang: &str) -> String {
+    let mut words: Vec<(&str, Word)> = look::ALERTS
+        .iter()
+        .map(|kind| (look::alert_name(*kind), Word::Alert(*kind)))
+        .collect();
+    words.push(("contents", Word::Contents));
+    let entries: String = words
+        .into_iter()
+        .map(|(key, word)| format!("{key}: {}, ", markup::string(word.text(lang))))
+        .collect();
+    format!("({entries})")
+}
+
+/// The colour of each alert kind, as a Typst dictionary.
+fn alert_colours() -> String {
+    let entries: String = look::ALERTS
+        .iter()
+        .map(|kind| {
+            format!(
+                "{}: rgb({}), ",
+                look::alert_name(*kind),
+                markup::string(look::alert_colour(*kind))
+            )
+        })
+        .collect();
+    format!("({entries})")
 }
 
 /// `pattern` with each `{key}` replaced by the document's value, empty when it has none,
@@ -261,7 +289,8 @@ fn fonts(theme: &Theme) -> (String, Vec<FontRequest>) {
         let asked = match role {
             "text" => named.text.as_deref(),
             "headings" => named.headings.as_deref(),
-            _ => named.code.as_deref(),
+            "code" => named.code.as_deref(),
+            _ => None,
         };
         let families = match asked.filter(|family| *family != default) {
             Some(family) => {

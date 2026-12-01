@@ -527,8 +527,8 @@ catalog! {
         fr: "L’image `{src}` n’est pas intégrée, car son SVG n’est pas valide ; son texte de remplacement est gardé : {error}",
     }
     img_04_svg_link(src) "IMG-04.svg-link" {
-        en: "Image `{src}` links to a picture that cannot be read; the PDF made from the theme shows the SVG without it",
-        fr: "L’image `{src}` renvoie à une image illisible ; le PDF fait d’après le thème montre le SVG sans elle",
+        en: "Image `{src}` links to a picture that cannot be read; the theme output shows the SVG without it",
+        fr: "L’image `{src}` renvoie à une image illisible ; la sortie par thème montre le SVG sans elle",
     }
     img_04_svg_size(src) "IMG-04.svg-size" {
         en: "Image `{src}` is not embedded: SVG has no drawable size; its alt text is kept",
@@ -801,6 +801,10 @@ catalog! {
     smp_05_profile_ignored(profile, theme) "SMP-05.profile-ignored" {
         en: "the document names profile {profile}, but the conversion uses the built-in theme {theme}",
         fr: "Le document désigne le profil {profile}, mais la conversion utilise le thème intégré {theme}",
+    }
+    smp_07_page_fonts(detail) "SMP-07.page-fonts" {
+        en: "The fonts of the web page could not be embedded, so it names them and shows the reader's own: {detail}",
+        fr: "Les polices de la page web n’ont pas pu y être intégrées : elle les nomme et s’affiche avec celles du lecteur : {detail}",
     }
     smp_08_script(characters) "SMP-08.script" {
         en: "Some characters have no font on this computer ({characters}): they show as empty boxes in the PDF made from the theme",

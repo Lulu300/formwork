@@ -594,7 +594,11 @@ fn english_texts_are_unchanged() {
         ),
         (
             img_04_svg_link("logo.svg"),
-            "Image `logo.svg` links to a picture that cannot be read; the PDF made from the theme shows the SVG without it",
+            "Image `logo.svg` links to a picture that cannot be read; the theme output shows the SVG without it",
+        ),
+        (
+            smp_07_page_fonts("no formwork CLI"),
+            "The fonts of the web page could not be embedded, so it names them and shows the reader's own: no formwork CLI",
         ),
         (
             smp_11_unsafe_link("javascript"),

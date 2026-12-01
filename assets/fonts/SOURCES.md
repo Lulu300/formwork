@@ -1,8 +1,8 @@
 # Shipped fonts
 
-The font files the theme outputs use, built into the programs by `crates/fonts`: the
-Typst PDF engine (`crates/typst-engine`) loads them, and the web page (`crates/html`)
-embeds subsets of them. Each file is an unmodified copy from its upstream
+The font files the theme outputs use, built into the `formwork` CLI by `crates/fonts`:
+the Typst PDF engine (`crates/typst-engine`) loads them, and the web page's font helper
+(`crates/html-fonts`) embeds subsets of them. Each file is an unmodified copy from its upstream
 release archive, downloaded on 2026-12-01; the SHA-256 of each archive and of each
 file is listed below, so that a later download can be compared. Every family is under the SIL Open Font License 1.1, whose
 text, with the family's copyright line, is the `OFL.txt` beside its files. No GPL font

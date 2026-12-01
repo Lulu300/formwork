@@ -1,6 +1,7 @@
 //! The theme part of installed profiles (V4-D12): theme profiles, adding, changing and
 //! removing a theme, languages without a Word template, and what a conversion with them
-//! does until the theme PDF engine comes, and the web page. Acme and Orbis are made up.
+//! does: the theme PDF without the CLI that compiles it, and the web page. Acme and Orbis
+//! are made up.
 
 mod common;
 

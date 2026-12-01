@@ -1,27 +1,34 @@
 //! The document model → the HTML of a page's body: semantic elements, ids from the heading
-//! slugs, endnotes, and every text and attribute escaped (SPEC §12).
+//! slugs, endnotes, and every text and attribute escaped (SPEC §12). It also records the
+//! characters each font face shows, so that only those faces travel, reduced to them.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
 use base64::Engine;
 use formwork_core::diagram::DiagramRenderer;
-use formwork_core::message::{self, Language, Text};
+use formwork_core::message::{self, Text};
 use formwork_core::theme::TocShow;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
+use formwork_docx::theme::look::{self, Word};
 use formwork_docx::theme::{
     Diagram, TableGrid, ThemeField, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
     mathml_formula, table_grid,
 };
 use regex::Regex;
 
+use crate::code;
 use crate::look::Look;
-use crate::{code, labels};
 
 /// The language of a Mermaid fence (MER-01).
 const MERMAID: &str = "mermaid";
+
+/// Where the table of contents goes in the body until it is known: a comment that no
+/// text of the document can make, as their `<` is escaped and their comments cannot open
+/// another one.
+const TOC_MARK: &str = "<!--fw-toc-->";
 
 /// Link schemes a page keeps; any other could run code (SMP-11).
 const SAFE_SCHEMES: [&str; 6] = ["http", "https", "mailto", "tel", "ftp", "file"];
@@ -34,20 +41,43 @@ const PAGE_CHARS: &str = " 0123456789.·↩";
 static SVG_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\bid="([^"]+)""#).expect("valid regex"));
 
-/// The characters a page shows in each font role, to subset the fonts it embeds.
-#[derive(Debug, Default)]
-pub(crate) struct Chars {
-    /// The text and headings.
-    pub text: BTreeSet<char>,
+/// Which family a text is set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Role {
+    /// The body text.
+    Text,
+    /// Headings and the title.
+    Headings,
     /// Code spans and blocks.
-    pub code: BTreeSet<char>,
+    Code,
     /// Formulas.
-    pub math: BTreeSet<char>,
+    Math,
 }
 
-/// One heading of the table of contents.
+/// One face of a family: its role, weight and style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Face {
+    pub role: Role,
+    pub weight: u16,
+    pub italic: bool,
+}
+
+/// The weight of body text, of headings and table headers, and of strong text.
+const REGULAR: u16 = 400;
+const SEMIBOLD: u16 = 600;
+const BOLD: u16 = 700;
+
+/// One heading as the table of contents lists it, in the order it shows on the page.
 struct TocEntry {
+    /// The footnote it sits in, 0 in the body: footnotes show after the body.
+    note: usize,
     level: u8,
+    slug: String,
+    text: String,
+}
+
+/// One heading of the document, met in the order the writer meets them.
+struct Heading {
     slug: String,
     text: String,
 }
@@ -55,29 +85,39 @@ struct TocEntry {
 /// Writes the body of one page.
 pub(crate) struct Writer<'a> {
     base_dir: &'a Path,
-    /// The language of the words the page writes itself.
-    language: Language,
-    /// The slug of each heading block, by address (LNK-01).
-    slugs: HashMap<*const Block, String>,
+    /// The document's language, a primary subtag such as `fr`, for the words the page
+    /// writes itself.
+    lang: String,
+    /// The headings of the document, in the order the writer meets them (LNK-01).
+    headings: Vec<Heading>,
+    /// Headings written so far.
+    headings_seen: usize,
     toc: Vec<TocEntry>,
     /// The diagram of each Mermaid source, drawn up front (MER-01); empty when diagrams
     /// are off, and the fences stay code.
     diagrams: HashMap<String, Diagram>,
     /// Diagrams written so far, to give each one its own ids.
     diagrams_seen: usize,
-    /// The content of each footnote met so far, numbered from 1.
-    footnotes: Vec<Vec<Block>>,
+    /// The HTML of each footnote, numbered from 1, written at its reference.
+    footnotes: Vec<String>,
+    /// The footnote being written, 0 in the body.
+    note: usize,
+    /// The face of the text being written.
+    face: Face,
+    /// Whether a code block was highlighted, so that the page needs the code colours.
+    pub highlighted: bool,
     /// What the conversion dropped or changed.
     pub warnings: Vec<Warning>,
-    /// The characters written, by font role.
-    pub chars: Chars,
+    /// The characters written in each face.
+    pub chars: BTreeMap<Face, BTreeSet<char>>,
     /// The text of the first heading, the page title when the document has none.
     pub first_heading: Option<String>,
 }
 
 impl<'a> Writer<'a> {
     /// A writer for `input`, read with the variant `package`, whose diagrams `renderer`
-    /// draws in one call (MER-01, MER-02); `lang` is the document's language.
+    /// draws in one call (MER-01, MER-02); `lang` is the document's primary language
+    /// subtag.
     pub(crate) fn new(
         input: &ThemeInput,
         package: &ProfilePackage,
@@ -85,16 +125,14 @@ impl<'a> Writer<'a> {
         lang: &str,
         renderer: &dyn DiagramRenderer,
     ) -> Result<Self, Error> {
-        let mut slugs = HashMap::new();
-        let mut toc = Vec::new();
-        for heading in input.headings() {
-            slugs.insert(std::ptr::from_ref(heading.block), heading.slug.to_owned());
-            toc.push(TocEntry {
-                level: heading.level.clamp(1, 6),
+        let headings: Vec<Heading> = input
+            .headings()
+            .into_iter()
+            .map(|heading| Heading {
                 slug: heading.slug.to_owned(),
                 text: heading.text,
-            });
-        }
+            })
+            .collect();
         let drawn = match input.mermaid {
             true => draw_diagrams(&input.blocks, renderer, package)?,
             false => Output {
@@ -102,40 +140,49 @@ impl<'a> Writer<'a> {
                 warnings: Vec::new(),
             },
         };
-        let mut chars = Chars::default();
-        chars.text.extend(PAGE_CHARS.chars());
+        let face = Face {
+            role: Role::Text,
+            weight: REGULAR,
+            italic: false,
+        };
         Ok(Self {
             base_dir,
-            language: labels::language(lang),
-            first_heading: toc.first().map(|entry| entry.text.clone()),
-            slugs,
-            toc,
+            lang: lang.to_owned(),
+            first_heading: headings.first().map(|heading| heading.text.clone()),
+            headings,
+            headings_seen: 0,
+            toc: Vec::new(),
             diagrams: drawn.value,
             diagrams_seen: 0,
             footnotes: Vec::new(),
+            note: 0,
+            face,
+            highlighted: false,
             warnings: drawn.warnings,
-            chars,
+            chars: BTreeMap::from([(face, PAGE_CHARS.chars().collect())]),
         })
     }
 
     /// The page body: the title block, the table of contents, the document and its
     /// endnotes. Reading the document put a TOC first for `toc: true` ([`ThemeInput`]);
-    /// the theme's `toc: { show }` adds one or leaves them all out.
+    /// the theme's `toc: { show }` adds one or leaves them all out. The TOC lists each
+    /// heading where it shows: a footnote's after the body.
     pub(crate) fn page_body(&mut self, input: &ThemeInput, look: &Look) -> String {
         let mut out = String::from("<div class=\"fw-page\">\n");
         self.title_block(&mut out, input);
-        let toc = (look.toc_show != TocShow::Never).then(|| self.toc_html(look.toc_depth));
         if look.toc_show == TocShow::Always && !input.blocks.contains(&Block::Toc) {
-            out.push_str(toc.as_deref().unwrap_or_default());
+            out.push_str(TOC_MARK);
         }
         let numbered = if look.numbering { " fw-numbered" } else { "" };
         out.push_str(&format!("<main class=\"fw-body{numbered}\">\n"));
-        let mut body = String::new();
-        self.blocks(&mut body, &input.blocks, toc.as_deref());
-        out.push_str(&body);
+        self.blocks(&mut out, &input.blocks);
         self.endnotes(&mut out);
         out.push_str("</main>\n</div>\n");
-        out
+        let toc = match look.toc_show {
+            TocShow::Never => String::new(),
+            _ => self.toc_html(look.toc_depth),
+        };
+        out.replace(TOC_MARK, &toc)
     }
 
     /// The title block: the title and subtitle, then the other fields' values, each
@@ -146,7 +193,8 @@ impl<'a> Writer<'a> {
         }
         out.push_str("<header class=\"fw-title\">");
         if let Some(title) = input.field("title") {
-            out.push_str(&format!("<h1 class=\"title\">{}</h1>", self.text(title)));
+            let title = self.in_face(Role::Headings, SEMIBOLD, false, |w| w.text(title));
+            out.push_str(&format!("<h1 class=\"title\">{title}</h1>"));
         }
         if let Some(subtitle) = input.field("subtitle") {
             out.push_str(&format!(
@@ -160,10 +208,9 @@ impl<'a> Writer<'a> {
             .filter(|field| field.key != "title" && field.key != "subtitle")
             .collect();
         if !meta.is_empty() {
-            let lang = labels::code(self.language);
             out.push_str("<p class=\"fw-meta\">");
             for field in meta {
-                let label = escape(&field.shown_label(lang));
+                let label = escape(&field.shown_label(&self.lang));
                 let text = self.text(&field.text);
                 out.push_str(&format!(
                     "<span class=\"fw-field-{}\" title=\"{label}\">{text}</span>",
@@ -175,22 +222,33 @@ impl<'a> Writer<'a> {
         out.push_str("</header>\n");
     }
 
-    /// The table of contents: a `nav` listing the headings down to `depth`.
+    /// The table of contents: a `nav` listing the headings down to `depth`, in the
+    /// order they show.
     fn toc_html(&mut self, depth: u8) -> String {
-        let title = labels::contents(self.language);
+        let title = Word::Contents.text(&self.lang);
+        let shown = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(title));
         let mut html = format!(
-            "<nav class=\"fw-toc\" aria-label=\"{title}\"><p class=\"fw-toc-title\">{}</p>",
-            self.text(title)
+            "<nav class=\"fw-toc\" aria-label=\"{}\"><p class=\"fw-toc-title\">{shown}</p>",
+            escape(title)
         );
-        let entries: Vec<(u8, String, String)> = self
+        let mut entries: Vec<(usize, u8, String, String)> = self
             .toc
             .iter()
             .filter(|entry| entry.level <= depth)
-            .map(|entry| (entry.level, entry.slug.clone(), entry.text.clone()))
+            .map(|entry| {
+                (
+                    entry.note,
+                    entry.level,
+                    entry.slug.clone(),
+                    entry.text.clone(),
+                )
+            })
             .collect();
+        // Stable: the body's headings, then each footnote's, each in written order.
+        entries.sort_by_key(|entry| entry.0);
         // The levels still open, innermost last.
         let mut open: Vec<u8> = Vec::new();
-        for (level, slug, text) in entries {
+        for (_, level, slug, text) in entries {
             while open.last().is_some_and(|&top| top > level) {
                 html.push_str("</li></ol>");
                 open.pop();
@@ -211,24 +269,15 @@ impl<'a> Writer<'a> {
         html
     }
 
-    fn blocks(&mut self, out: &mut String, blocks: &[Block], toc: Option<&str>) {
+    fn blocks(&mut self, out: &mut String, blocks: &[Block]) {
         for block in blocks {
-            self.block(out, block, toc);
+            self.block(out, block);
         }
     }
 
-    fn block(&mut self, out: &mut String, block: &Block, toc: Option<&str>) {
+    fn block(&mut self, out: &mut String, block: &Block) {
         match block {
-            Block::Heading { level, content } => {
-                let level = (*level).clamp(1, 6);
-                let id = self
-                    .slugs
-                    .get(&std::ptr::from_ref(block))
-                    .map(|slug| format!(" id=\"{}\"", escape(slug)))
-                    .unwrap_or_default();
-                let content = self.inlines(content);
-                out.push_str(&format!("<h{level}{id}>{content}</h{level}>\n"));
-            }
+            Block::Heading { level, content } => self.heading(out, *level, content),
             Block::Paragraph(content) => self.paragraph(out, content),
             Block::CodeBlock { language, code } => match self.diagrams.get(code) {
                 Some(Diagram::Drawn {
@@ -243,16 +292,16 @@ impl<'a> Writer<'a> {
             Block::List(list) => self.list(out, list),
             Block::Quote(content) => {
                 out.push_str("<blockquote>\n");
-                self.blocks(out, content, toc);
+                self.blocks(out, content);
                 out.push_str("</blockquote>\n");
             }
-            Block::Alert { kind, content } => self.alert(out, *kind, content, toc),
+            Block::Alert { kind, content } => self.alert(out, *kind, content),
             Block::Table(_) => {
                 self.grid(out, block);
             }
             Block::ThematicBreak => out.push_str("<hr>\n"),
             Block::PageBreak => out.push_str("<div class=\"page-break\"></div>\n"),
-            Block::Toc => out.push_str(toc.unwrap_or_default()),
+            Block::Toc => out.push_str(TOC_MARK),
             Block::Comment(text) => {
                 let comment = self.comment(text);
                 out.push_str(&comment);
@@ -278,6 +327,29 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// A heading with its slug as `id`, listed in the table of contents (LNK-01). Its
+    /// number is taken before its content, which may hold footnotes with headings, as
+    /// [`ThemeInput::headings`] counts them.
+    fn heading(&mut self, out: &mut String, level: u8, content: &[Inline]) {
+        let level = level.clamp(1, 6);
+        let heading = self.headings.get(self.headings_seen);
+        self.headings_seen += 1;
+        let id = match heading {
+            Some(heading) => {
+                self.toc.push(TocEntry {
+                    note: self.note,
+                    level,
+                    slug: heading.slug.clone(),
+                    text: heading.text.clone(),
+                });
+                format!(" id=\"{}\"", escape(&heading.slug))
+            }
+            None => String::new(),
+        };
+        let content = self.in_face(Role::Headings, SEMIBOLD, false, |w| w.inlines(content));
+        out.push_str(&format!("<h{level}{id}>{content}</h{level}>\n"));
+    }
+
     /// A paragraph, or a figure when it holds one picture alone.
     fn paragraph(&mut self, out: &mut String, content: &[Inline]) {
         let html = self.inlines(content);
@@ -290,13 +362,14 @@ impl<'a> Writer<'a> {
 
     /// A code block highlighted with classes; its language as `data-lang` (COD-04).
     fn code_block(&mut self, out: &mut String, language: Option<&str>, code: &str) {
-        self.chars.code.extend(code.chars());
+        self.record(Role::Code, REGULAR, false, code);
+        let html = code::highlight(code, language);
+        self.highlighted |= html.contains("class=\"hl-");
         let lang = language
             .map(|language| format!(" data-lang=\"{}\"", escape(language)))
             .unwrap_or_default();
         out.push_str(&format!(
-            "<pre class=\"code\"{lang}><code>{}</code></pre>\n",
-            code::highlight(code, language)
+            "<pre class=\"code\"{lang}><code>{html}</code></pre>\n"
         ));
     }
 
@@ -332,13 +405,22 @@ impl<'a> Writer<'a> {
                 Some(false) => (" class=\"task\"", "<input type=\"checkbox\" disabled> "),
                 None => ("", ""),
             };
-            out.push_str(&format!("<li{class}>{checkbox}"));
-            // An item of one paragraph is written without it, as a tight list.
+            out.push_str(&format!("<li{class}>"));
             match item.content.as_slice() {
-                [Block::Paragraph(content)] => out.push_str(&self.inlines(content)),
+                // An item of one paragraph is written without it, as a tight list.
+                [Block::Paragraph(content)] => {
+                    out.push_str(checkbox);
+                    out.push_str(&self.inlines(content));
+                }
+                // The box stays on the line of the item's first paragraph.
+                [Block::Paragraph(content), rest @ ..] => {
+                    out.push_str(&format!("\n<p>{checkbox}{}</p>\n", self.inlines(content)));
+                    self.blocks(out, rest);
+                }
                 content => {
+                    out.push_str(checkbox);
                     out.push('\n');
-                    self.blocks(out, content, None);
+                    self.blocks(out, content);
                 }
             }
             out.push_str("</li>\n");
@@ -348,19 +430,14 @@ impl<'a> Writer<'a> {
     }
 
     /// A GitHub alert: a `div` with its kind as a class and a title (QUO-03).
-    fn alert(&mut self, out: &mut String, kind: AlertKind, content: &[Block], toc: Option<&str>) {
-        let name = match kind {
-            AlertKind::Note => "note",
-            AlertKind::Tip => "tip",
-            AlertKind::Important => "important",
-            AlertKind::Warning => "warning",
-            AlertKind::Caution => "caution",
-        };
-        let title = self.text(labels::alert(kind, self.language));
+    fn alert(&mut self, out: &mut String, kind: AlertKind, content: &[Block]) {
+        let title = Word::Alert(kind).text(&self.lang);
+        let title = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(title));
         out.push_str(&format!(
-            "<div class=\"alert alert-{name}\" role=\"note\"><p class=\"alert-title\">{title}</p>\n"
+            "<div class=\"alert alert-{}\" role=\"note\"><p class=\"alert-title\">{title}</p>\n",
+            look::alert_name(kind)
         ));
-        self.blocks(out, content, toc);
+        self.blocks(out, content);
         out.push_str("</div>\n");
     }
 
@@ -404,7 +481,10 @@ impl<'a> Writer<'a> {
                 if let Some(align) = align {
                     attributes.push_str(&format!(" style=\"text-align:{align}\""));
                 }
-                let content = self.inlines(&cell.content);
+                let content = match header {
+                    true => self.in_face(Role::Text, SEMIBOLD, false, |w| w.inlines(&cell.content)),
+                    false => self.inlines(&cell.content),
+                };
                 out.push_str(&format!("<{tag}{attributes}>{content}</{tag}>"));
             }
             out.push_str("</tr>\n");
@@ -431,19 +511,26 @@ impl<'a> Writer<'a> {
             let content = writer.inlines(content);
             out.push_str(&format!("<{tag}>{content}</{tag}>"));
         };
+        let face = self.face;
         match inline {
             Inline::Text(text) => {
                 let text = self.text(text);
                 out.push_str(&text);
             }
-            Inline::Emphasis(content) => wrap(self, "em", content),
-            Inline::Strong(content) => wrap(self, "strong", content),
+            Inline::Emphasis(content) => {
+                let html = self.in_face(face.role, face.weight, true, |w| w.inlines(content));
+                out.push_str(&format!("<em>{html}</em>"));
+            }
+            Inline::Strong(content) => {
+                let html = self.in_face(face.role, BOLD, face.italic, |w| w.inlines(content));
+                out.push_str(&format!("<strong>{html}</strong>"));
+            }
             Inline::Strikethrough(content) => wrap(self, "del", content),
             Inline::Underline(content) => wrap(self, "u", content),
             Inline::Subscript(content) => wrap(self, "sub", content),
             Inline::Superscript(content) => wrap(self, "sup", content),
             Inline::Code(code) => {
-                self.chars.code.extend(code.chars());
+                self.record(Role::Code, REGULAR, false, code);
                 out.push_str(&format!("<code>{}</code>", escape(code)));
             }
             Inline::Link {
@@ -465,8 +552,7 @@ impl<'a> Writer<'a> {
             }
             Inline::Image { src, alt, title } => self.image(out, src, alt, title.as_deref()),
             Inline::Footnote(content) => {
-                self.footnotes.push(content.clone());
-                let n = self.footnotes.len();
+                let n = self.footnote(content);
                 out.push_str(&format!(
                     "<sup class=\"fn-ref\"><a href=\"#fn:{n}\" id=\"fnref:{n}\" role=\"doc-noteref\">{n}</a></sup>"
                 ));
@@ -482,11 +568,30 @@ impl<'a> Writer<'a> {
                     out.push_str(&mathml);
                 }
                 None => {
-                    self.chars.code.extend(latex.chars());
+                    self.record(Role::Code, REGULAR, false, latex);
                     out.push_str(&format!("<code class=\"math\">{}</code>", escape(latex)));
                 }
             },
         }
+    }
+
+    /// Writes a footnote's content at its reference, in the body text's face, and gives
+    /// its number. A footnote inside it gets the next number.
+    fn footnote(&mut self, content: &[Block]) -> usize {
+        self.footnotes.push(String::new());
+        let n = self.footnotes.len();
+        let outer = (self.note, self.face);
+        self.note = n;
+        self.face = Face {
+            role: Role::Text,
+            weight: REGULAR,
+            italic: false,
+        };
+        let mut note = String::new();
+        self.blocks(&mut note, content);
+        (self.note, self.face) = outer;
+        self.footnotes[n - 1] = note;
+        n
     }
 
     /// A picture as a `data:` URI. A remote one is not fetched: its alt text links to it
@@ -549,46 +654,72 @@ impl<'a> Writer<'a> {
         format!("<!--{safe}-->")
     }
 
-    /// The endnotes: each footnote with a link back to its reference. A footnote inside a
-    /// footnote gets the next number.
+    /// The endnotes: each footnote, written at its reference, with a link back to it.
     fn endnotes(&mut self, out: &mut String) {
         if self.footnotes.is_empty() {
             return;
         }
-        let label = labels::footnotes(self.language);
-        let back = labels::back_to_text(self.language);
+        let label = Word::Footnotes.text(&self.lang);
+        let back = Word::BackToText.text(&self.lang);
         out.push_str(&format!(
             "<section class=\"footnotes\" role=\"doc-endnotes\" aria-label=\"{label}\"><ol>\n"
         ));
-        let mut n = 0;
-        while n < self.footnotes.len() {
-            let content = self.footnotes[n].clone();
-            n += 1;
-            let mut note = String::new();
-            self.blocks(&mut note, &content, None);
+        for (index, note) in self.footnotes.iter().enumerate() {
+            let n = index + 1;
             let backlink = format!(
                 " <a href=\"#fnref:{n}\" role=\"doc-backlink\" aria-label=\"{back}\">↩</a>"
             );
-            match note.trim_end().strip_suffix("</p>") {
-                Some(before) => note = format!("{before}{backlink}</p>\n"),
-                None => note.push_str(&backlink),
-            }
+            let note = match note.trim_end().strip_suffix("</p>") {
+                Some(before) => format!("{before}{backlink}</p>\n"),
+                None => format!("{note}{backlink}"),
+            };
             out.push_str(&format!("<li id=\"fn:{n}\">{note}</li>\n"));
         }
         out.push_str("</ol></section>\n");
     }
 
-    /// Escapes text shown in the text font, and records its characters.
+    /// Runs `write` with the text set in a face, then comes back to the current one.
+    fn in_face<T>(
+        &mut self,
+        role: Role,
+        weight: u16,
+        italic: bool,
+        write: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let outer = self.face;
+        self.face = Face {
+            role,
+            weight,
+            italic,
+        };
+        let written = write(self);
+        self.face = outer;
+        written
+    }
+
+    /// Escapes text shown in the current face, and records its characters.
     fn text(&mut self, text: &str) -> String {
-        self.chars.text.extend(text.chars());
+        let face = self.face;
+        self.record(face.role, face.weight, face.italic, text);
         escape(text)
+    }
+
+    /// Records the characters `text` shows in a face.
+    fn record(&mut self, role: Role, weight: u16, italic: bool, text: &str) {
+        let face = Face {
+            role,
+            weight,
+            italic,
+        };
+        self.chars.entry(face).or_default().extend(text.chars());
     }
 
     /// Records the characters a formula's MathML shows: its text, its references decoded,
     /// and the radical sign a root draws from the font.
     fn record_math(&mut self, mathml: &str) {
+        let mut shown = String::new();
         if mathml.contains("<msqrt") || mathml.contains("<mroot") {
-            self.chars.math.insert('√');
+            shown.push('√');
         }
         let mut in_tag = false;
         let mut reference: Option<String> = None;
@@ -599,15 +730,14 @@ impl<'a> Writer<'a> {
                 (_, None) if in_tag => {}
                 ('&', None) => reference = Some(String::new()),
                 (';', Some(name)) => {
-                    self.chars.math.extend(decode_reference(name));
+                    shown.extend(decode_reference(name));
                     reference = None;
                 }
                 (c, Some(name)) => name.push(c),
-                (c, None) => {
-                    self.chars.math.insert(c);
-                }
+                (c, None) => shown.push(c),
             }
         }
+        self.record(Role::Math, REGULAR, false, &shown);
     }
 
     fn warn(&mut self, text: Text) {
