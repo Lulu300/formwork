@@ -18,7 +18,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use formwork_core::{Error, Output, message};
 use formwork_typst_writer::{
-    FontRequest, Render, Rendered, TypstCompiler, TypstJob, font_warnings,
+    FontRequest, Render, Rendered, TypstCompiler, TypstJob, compile_warnings,
 };
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +96,10 @@ enum WireResult {
         files: Vec<String>,
         pages: usize,
         missing_fonts: Vec<String>,
+        #[serde(default)]
+        uncovered_scripts: Vec<String>,
+        #[serde(default)]
+        warnings: Vec<String>,
     },
     Failed(String),
 }
@@ -132,6 +136,8 @@ pub fn serve(
             files: rendered.files.iter().map(|f| STANDARD.encode(f)).collect(),
             pages: rendered.pages,
             missing_fonts: rendered.missing_fonts,
+            uncovered_scripts: rendered.uncovered_scripts,
+            warnings: rendered.warnings,
         },
         Err(reason) => WireResult::Failed(reason),
     };
@@ -311,6 +317,8 @@ fn receive(
             files,
             pages,
             missing_fonts,
+            uncovered_scripts,
+            warnings,
         } => {
             let files = files
                 .iter()
@@ -320,14 +328,16 @@ fn receive(
                 files,
                 pages,
                 missing_fonts,
+                uncovered_scripts,
+                warnings,
             })
         }
         WireResult::Failed(reason) => Err(HelperError::Failed(reason)),
     }
 }
 
-/// The theme PDF of `job`, compiled by the `formwork` CLI at `cli`, with the SMP-03
-/// warnings of the fonts it did not find. Without a CLI, a helper failure or a timeout,
+/// The theme PDF of `job`, compiled by the `formwork` CLI at `cli`, with the warnings of
+/// the compilation ([`compile_warnings`]). Without a CLI, a helper failure or a timeout,
 /// an [`Error::Pdf`] says why.
 pub(crate) fn render_pdf(cli: Option<&Path>, job: &TypstJob) -> Result<Output<Vec<u8>>, Error> {
     let Some(cli) = cli else {
@@ -338,7 +348,7 @@ pub(crate) fn render_pdf(cli: Option<&Path>, job: &TypstJob) -> Result<Output<Ve
     };
     match CliCompiler::new(cli).run(job, Render::Pdf) {
         Ok(mut rendered) => Ok(Output {
-            warnings: font_warnings(job, &rendered),
+            warnings: compile_warnings(job, &rendered),
             value: rendered.files.pop().unwrap_or_default(),
         }),
         Err(HelperError::TimedOut(limit)) => {
@@ -364,6 +374,7 @@ mod tests {
                 files: vec![job.main.clone().into_bytes()],
                 pages: 1,
                 missing_fonts: job.fonts.iter().map(|f| f.family.clone()).collect(),
+                ..Rendered::default()
             })
         }
     }

@@ -775,7 +775,9 @@ fn from_markdown(
     if paths.html.is_some() {
         return Err(Error::Unsupported(message::unsupported_theme_engine()));
     }
-    let renderer = crate::diagram::renderer(request.diagram_cli.as_deref());
+    let helper = crate::diagram::renderer(request.diagram_cli.as_deref());
+    // The DOCX and the theme PDF share the diagrams: each is drawn once (MER-01).
+    let renderer = crate::diagram::Shared::new(helper.as_ref());
     // The theme job is written before anything, so that a document error writes nothing;
     // it is compiled after the document (D18).
     let theme_job = match job.pdf {
@@ -785,7 +787,7 @@ fn from_markdown(
             &job.package,
             &explicit_values(request),
             request.allow_missing,
-            renderer.as_ref(),
+            &renderer,
         )?),
         _ => None,
     };
@@ -798,7 +800,7 @@ fn from_markdown(
             &explicit_values(request),
             request.allow_missing,
             request.lang.as_deref(),
-            renderer.as_ref(),
+            &renderer,
         )?)
     } else {
         None

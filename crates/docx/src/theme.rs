@@ -7,21 +7,20 @@ use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::Path;
 
-use formwork_core::diagram::{DiagramRenderer, DiagramResult};
-use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramResult};
+use formwork_core::front_matter::FrontMatter;
 use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{Field, Target};
 use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
 use percent_encoding::percent_decode_str;
 
 use crate::html_table::{HtmlTable, Parsed};
-use crate::markdown::{parse_with_math, to_file_lines};
 use crate::math::Display;
 use crate::model::{Alignment, Block, Inline};
-use crate::template::convert::{first_h1, formula_fields, typeset_fields};
-use crate::typography::Typographer;
+use crate::package::Package;
+use crate::template::convert::{Document, read_document};
 use crate::write::slug::Slugger;
-use crate::write::{html_only_table, image, plain_text, visit_blocks};
+use crate::write::{ensure_styles_part, html_only_table, image, plain_text, visit_blocks};
 use crate::{diagram, math};
 
 /// The front matter keys a theme shows when its profile has no fields, as a built-in
@@ -90,38 +89,30 @@ pub fn theme_input(
     allow_missing: bool,
 ) -> Result<Output<ThemeInput>, Error> {
     let Output {
-        value: (mut fm, source),
+        value: document,
         mut warnings,
-    } = front_matter::parse(markdown)?;
-    let profile = &theme_profile(&package.profile, &fm);
-    fm.apply_values(profile, values)?;
-    let math = math::enabled(&profile.options);
-    let Output {
-        value: mut blocks,
-        warnings: mut parse_warnings,
-    } = parse_with_math(source, math);
-    to_file_lines(&mut parse_warnings, markdown, source);
-    warnings.extend(parse_warnings);
-    let title_formulas = first_h1(&mut blocks, &mut fm, profile.options.first_h1);
-    let mut resolved =
-        front_matter::resolve_fields(profile, &fm, values, allow_missing, &package.lang)?;
-    warnings.extend(resolved.warnings);
-    if math {
-        warnings.extend(formula_fields(profile, &resolved.value, &title_formulas));
+    } = read_document(markdown, package, values, allow_missing, |fm| {
+        theme_profile(&package.profile, fm)
+    })?;
+    for warning in &mut warnings {
+        theme_wording(warning);
     }
+    let Document {
+        front_matter: fm,
+        profile,
+        mut blocks,
+        fields: resolved,
+        typographer,
+        ..
+    } = document;
     if fm.toc == Some(true) && !blocks.contains(&Block::Toc) {
         blocks.insert(0, Block::Toc);
     }
     let slugs = slugs(&blocks);
-    if let Some(rules) = profile.typography.rules(&package.lang) {
-        let made = Typographer::new(rules, &package.lang);
-        warnings.extend(made.warnings);
-        let typographer = made.value.keep_code_tags(source);
-        typeset_fields(&typographer, profile, &fm, &mut resolved.value);
+    if let Some(typographer) = &typographer {
         blocks = typographer.blocks(&blocks);
     }
     let fields = resolved
-        .value
         .into_iter()
         .filter(|field| !field.text.trim().is_empty())
         .map(|field| ThemeField {
@@ -140,6 +131,18 @@ pub fn theme_input(
         },
         warnings,
     })
+}
+
+/// A refused formula's warning in the words of a theme output, which has no Word
+/// equation (MTH-02); any other warning stays as it is.
+fn theme_wording(warning: &mut Warning) {
+    if warning.text.key() != "MTH-02.refused" {
+        return;
+    }
+    let formula = warning.text.arg("formula").unwrap_or_default().to_owned();
+    let location = warning.location.take();
+    *warning = Warning::new(message::mth_02_refused_theme(formula));
+    warning.location = location;
 }
 
 /// The profile a theme output reads the document with: the document's options win, and
@@ -272,14 +275,26 @@ pub struct Picture {
 }
 
 /// Loads the local or `data:` image `src` of a Markdown file in `base_dir`, as the DOCX
-/// path does: WebP, TIFF and BMP become PNG, an SVG stays SVG. A missing, unreadable or
-/// unsupported image gives `None` and its warning (IMG-01, IMG-04, IMG-10). The caller
-/// handles remote images first ([`is_remote`], SMP-02).
+/// path does: WebP, TIFF and BMP become PNG. An SVG is redrawn self-contained, its linked
+/// pictures read from its folder and embedded and its text as outlines, so that a reader
+/// that opens no file shows it whole; a linked picture that cannot be read is left out,
+/// with a warning (IMG-04). A missing, unreadable or unsupported image gives `None` and
+/// its warning (IMG-01, IMG-04, IMG-10). The caller handles remote images first
+/// ([`is_remote`], SMP-02).
 pub fn load_picture(src: &str, base_dir: &Path) -> Output<Option<Picture>> {
     let mut warnings = Vec::new();
     let picture = image::load(src, base_dir, &mut warnings).and_then(|picture| {
         let (data, ext) = match (picture.svg, picture.ext) {
-            (Some(svg), _) => (svg, "svg"),
+            (Some(svg), _) => {
+                let folder = match image::find_file(src, base_dir) {
+                    Some((file, _)) => file.parent().map(Path::to_path_buf),
+                    None => Some(base_dir.to_path_buf()),
+                };
+                (
+                    self_contained(src, &svg, folder.as_deref(), &mut warnings)?,
+                    "svg",
+                )
+            }
             (None, "bmp") => (to_png(&picture.raster)?, "png"),
             (None, ext) => (picture.raster, ext),
         };
@@ -293,6 +308,28 @@ pub fn load_picture(src: &str, base_dir: &Path) -> Output<Option<Picture>> {
     Output {
         value: picture,
         warnings,
+    }
+}
+
+/// The SVG of the image `src` redrawn self-contained, with the IMG-04 warning of a linked
+/// picture left out, or of an SVG that cannot be redrawn (then `None`).
+fn self_contained(
+    src: &str,
+    svg: &[u8],
+    resources: Option<&Path>,
+    warnings: &mut Vec<Warning>,
+) -> Option<Vec<u8>> {
+    match image::self_contained_svg(src, svg, resources) {
+        Ok((svg, dropped)) => {
+            if dropped {
+                warnings.push(Warning::new(message::img_04_svg_link(src)));
+            }
+            Some(svg)
+        }
+        Err(text) => {
+            warnings.push(Warning::new(text));
+            None
+        }
     }
 }
 
@@ -326,25 +363,45 @@ pub enum Diagram {
     Refused,
 }
 
-/// Draws the Mermaid fences of `blocks` with one call to `renderer`, their text outlined
-/// with the bundled font, since a theme output has no Word template font (MER-03). Each
-/// source maps to its diagram; each refusal, and each note of the renderer, gives its
-/// warning, numbered in document order (MER-02). `lang` is the variant's language, for
-/// the alt text.
+/// The font the diagrams of a theme output use: the Word template's body font when the
+/// variant has a template, as in its DOCX, so that a caller drawing both outputs draws
+/// each diagram once (MER-03); else the bundled font, as outlines.
+fn diagram_font(package: &ProfilePackage) -> Result<Output<DiagramFont>, Error> {
+    let Some(template) = &package.template else {
+        return Ok(Output {
+            value: diagram::outlined(),
+            warnings: Vec::new(),
+        });
+    };
+    let mut docx = Package::open(template)?;
+    ensure_styles_part(&mut docx, &package.profile)?;
+    diagram::font(&docx, &package.profile)
+}
+
+/// Draws the Mermaid fences of `blocks` with one call to `renderer`, their text in the
+/// font of the variant `package`'s diagrams: its Word template's body font, as in its
+/// DOCX, so that a caller drawing both outputs draws each diagram once, else the bundled
+/// font (MER-03). Each source maps to its diagram, its SVG redrawn self-contained with
+/// its text as outlines; each refusal, and each note of the renderer, gives its warning,
+/// numbered in document order (MER-02). The alt text is in the variant's language.
 pub fn draw_diagrams(
     blocks: &[Block],
     renderer: &dyn DiagramRenderer,
-    lang: &str,
-) -> Output<HashMap<String, Diagram>> {
+    package: &ProfilePackage,
+) -> Result<Output<HashMap<String, Diagram>>, Error> {
     let sources = diagram::sources(blocks);
-    let mut warnings = Vec::new();
     if sources.is_empty() {
-        return Output {
+        return Ok(Output {
             value: HashMap::new(),
-            warnings,
-        };
+            warnings: Vec::new(),
+        });
     }
-    let drawn = diagram::draw(&sources, renderer, &diagram::outlined());
+    let Output {
+        value: font,
+        mut warnings,
+    } = diagram_font(package)?;
+    let lang = &package.lang;
+    let drawn = diagram::draw(&sources, renderer, &font);
     let mut diagrams = HashMap::new();
     let mut warned = HashSet::new();
     for (index, source) in sources.iter().enumerate() {
@@ -362,11 +419,13 @@ pub fn draw_diagrams(
                         warn(diagram::note(number, source, note), &mut warnings);
                     }
                 }
-                match image::render_svg(source, svg.clone()) {
-                    Ok(picture) => {
+                let redrawn = image::self_contained_svg(source, svg, None)
+                    .and_then(|(svg, _)| Ok((image::render_svg(source, svg.clone())?, svg)));
+                match redrawn {
+                    Ok((picture, svg)) => {
                         let (alt, title) = diagram::alt_and_title(source, lang);
                         Diagram::Drawn {
-                            svg: svg.clone(),
+                            svg,
                             width: picture.width,
                             height: picture.height,
                             alt,
@@ -385,29 +444,21 @@ pub fn draw_diagrams(
         };
         diagrams.insert((*source).to_owned(), diagram);
     }
-    Output {
+    Ok(Output {
         value: diagrams,
         warnings,
-    }
+    })
 }
 
-/// A formula as Typst math markup, for the theme PDF; `display` for a block (MTH-02).
-/// `None` when it is refused: the writer keeps its LaTeX as code, with the MTH-02 warning
-/// unless reading the Markdown already gave it, as for a formula Word refuses.
-pub fn typst_formula(latex: &str, display: bool) -> Output<Option<String>> {
+/// A formula as a Typst equation, `$` signs included, for the theme PDF; `display` for
+/// a block. `None` when it is refused: the writer keeps its LaTeX as code. Reading the
+/// document already warned about it ([`theme_input`], MTH-02); no character of the
+/// formula can become Typst code.
+pub fn typst_formula(latex: &str, display: bool) -> Option<String> {
     let display = if display {
         Display::Block
     } else {
         Display::Inline
     };
-    let typst = math::to_typst(latex, display);
-    let warned = math::to_omml(latex, display).is_err();
-    let warnings = match (&typst, warned) {
-        (None, false) => vec![Warning::new(message::mth_02_refused(math::shown(latex)))],
-        _ => Vec::new(),
-    };
-    Output {
-        value: typst,
-        warnings,
-    }
+    math::to_typst(latex, display)
 }

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
-use formwork_core::{Output, Warning};
+use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
 use formwork_docx::theme::{
     Diagram, Picture, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture, table_grid,
@@ -29,16 +29,16 @@ pub(crate) struct Body {
     pub files: Vec<(String, Vec<u8>)>,
 }
 
-/// The markup of the body of `input`, its pictures read from `base_dir` and its diagrams
-/// drawn by `diagrams`; `lang` is the language of the alt text of diagrams.
+/// The markup of the body of `input` for the variant `package`, its pictures read from
+/// `base_dir` and its diagrams drawn by `diagrams`, unless diagrams are off.
 pub(crate) fn write(
     input: &ThemeInput,
     base_dir: &Path,
+    package: &ProfilePackage,
     diagrams: &dyn DiagramRenderer,
-    lang: &str,
-) -> Output<Body> {
+) -> Result<Output<Body>, Error> {
     let drawn = if input.mermaid {
-        draw_diagrams(&input.blocks, diagrams, lang)
+        draw_diagrams(&input.blocks, diagrams, package)?
     } else {
         Output {
             value: HashMap::new(),
@@ -58,13 +58,13 @@ pub(crate) fn write(
     };
     let mut markup = String::new();
     writer.blocks(&mut markup, &input.blocks);
-    Output {
+    Ok(Output {
         value: Body {
             markup,
             files: writer.files,
         },
         warnings: writer.warnings,
-    }
+    })
 }
 
 /// The state of one body being written.
@@ -156,14 +156,10 @@ impl Writer<'_> {
             Block::PageBreak => *out += "#pagebreak(weak: true)",
             Block::Toc => *out += "#fw-toc()",
             Block::Comment(_) => self.comment(),
-            Block::Math(latex) => {
-                let formula = typst_formula(latex, true);
-                self.warnings.extend(formula.warnings);
-                match formula.value {
-                    Some(math) => *out += &math,
-                    None => *out += &format!("#fw-code(\"latex\", {})", string(latex)),
-                }
-            }
+            Block::Math(latex) => match typst_formula(latex, true) {
+                Some(math) => *out += &math,
+                None => *out += &format!("#fw-code(\"latex\", {})", string(latex)),
+            },
         }
         if out.len() > start {
             *out += "\n\n";
@@ -308,14 +304,10 @@ impl Writer<'_> {
             }
             Inline::LineBreak => *out += "#linebreak()",
             Inline::Comment(_) => self.comment(),
-            Inline::Math(latex) => {
-                let formula = typst_formula(latex, false);
-                self.warnings.extend(formula.warnings);
-                match formula.value {
-                    Some(math) => *out += &math,
-                    None => *out += &format!("#raw({})", string(latex)),
-                }
-            }
+            Inline::Math(latex) => match typst_formula(latex, false) {
+                Some(math) => *out += &math,
+                None => *out += &format!("#raw({})", string(latex)),
+            },
         }
     }
 

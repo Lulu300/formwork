@@ -3,13 +3,12 @@
 //!
 //! The [`TypstEngine`] compiles a [`TypstJob`] in an in-memory world: the job's files and
 //! nothing else, no package import (`@preview/…` is refused, so nothing downloads), and
-//! only the fonts shipped with Formwork, plus the system fonts when the theme names a font
-//! Formwork does not ship. Typst's own embedded fonts are never used.
+//! the fonts shipped with Formwork, built into the CLI. Installed fonts are read only
+//! for a family the theme names that Formwork does not ship (SMP-03), or for characters
+//! the shipped fonts do not cover (SMP-08). Typst's own embedded fonts are never used.
 
 mod fonts;
 mod world;
-
-use std::path::{Path, PathBuf};
 
 use formwork_typst_writer::{Render, Rendered, TypstCompiler, TypstJob};
 use typst::diag::{SourceDiagnostic, Warned};
@@ -20,54 +19,47 @@ use typst_pdf::{PdfOptions, Timestamp};
 use crate::fonts::Fonts;
 use crate::world::FormworkWorld;
 
-/// The folder of the shipped fonts beside an installed CLI: `fonts/` next to the program.
-const FONTS_BESIDE: &str = "fonts";
-
-/// The fonts folder of this source tree, which development builds and tests use.
-const SOURCE_FONTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts");
-
 /// The PDF creator Formwork records.
 const CREATOR: &str = concat!("Formwork ", env!("CARGO_PKG_VERSION"), " (Typst)");
 
-/// Compiles Typst jobs with the fonts of one folder.
-#[derive(Debug, Clone)]
-pub struct TypstEngine {
-    fonts: PathBuf,
-}
+/// Compiles Typst jobs with the shipped fonts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TypstEngine;
 
 impl TypstEngine {
-    /// An engine that loads the shipped fonts from `fonts` and its subfolders.
-    pub fn new(fonts: impl Into<PathBuf>) -> Self {
-        Self {
-            fonts: fonts.into(),
-        }
-    }
-
-    /// An engine with the fonts shipped with the program `exe`: the `fonts` folder beside
-    /// it, else, in a development build, the fonts of the source tree.
-    pub fn beside(exe: &Path) -> Self {
-        let beside = exe.parent().map(|dir| dir.join(FONTS_BESIDE));
-        let fonts = beside
-            .filter(|dir| dir.is_dir())
-            .unwrap_or_else(|| PathBuf::from(SOURCE_FONTS));
-        Self::new(fonts)
-    }
-
-    /// The compiled document of `job`, with the families of `job.fonts` it did not find.
-    fn document(&self, job: &TypstJob) -> Result<(PagedDocument, Vec<String>), String> {
+    /// The compiled document of `job`, with the families of `job.fonts` it did not find,
+    /// the scripts no font covers and Typst's own warnings.
+    fn document(&self, job: &TypstJob) -> Result<(PagedDocument, Notes), String> {
         let wanted: Vec<&str> = job.fonts.iter().map(|f| f.family.as_str()).collect();
-        let fonts = Fonts::load(&self.fonts, &wanted)?;
-        let missing = fonts.missing(&wanted);
+        let fonts = Fonts::load(&wanted, &job.main);
+        let notes = Notes {
+            missing_fonts: fonts.missing(&wanted),
+            uncovered_scripts: crate::fonts::scripts(&fonts.uncovered(&job.main)),
+            warnings: Vec::new(),
+        };
         let world = FormworkWorld::new(job, fonts)?;
-        let Warned { output, .. } = typst::compile::<PagedDocument>(&world);
+        let Warned { output, warnings } = typst::compile::<PagedDocument>(&world);
         let document = output.map_err(|errors| explain(&errors))?;
-        Ok((document, missing))
+        let warnings = warnings
+            .iter()
+            .map(|warning| warning.message.to_string())
+            // A missing named family is SMP-03, told once by the caller.
+            .filter(|message| !message.starts_with("unknown font family"))
+            .collect();
+        Ok((document, Notes { warnings, ..notes }))
     }
+}
+
+/// What a compilation reports besides its output.
+struct Notes {
+    missing_fonts: Vec<String>,
+    uncovered_scripts: Vec<String>,
+    warnings: Vec<String>,
 }
 
 impl TypstCompiler for TypstEngine {
     fn compile(&self, job: &TypstJob, render: Render) -> Result<Rendered, String> {
-        let (document, missing_fonts) = self.document(job)?;
+        let (document, notes) = self.document(job)?;
         let pages = document.pages().len();
         let files = match render {
             Render::Pdf => vec![pdf(&document, job)?],
@@ -79,7 +71,9 @@ impl TypstCompiler for TypstEngine {
         Ok(Rendered {
             files,
             pages,
-            missing_fonts,
+            missing_fonts: notes.missing_fonts,
+            uncovered_scripts: notes.uncovered_scripts,
+            warnings: notes.warnings,
         })
     }
 }

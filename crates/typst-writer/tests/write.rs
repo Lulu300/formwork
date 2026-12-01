@@ -153,11 +153,59 @@ fn smp_01_02_comments_and_remote_pictures_are_dropped_with_a_warning() {
 }
 
 #[test]
-fn math_stays_code_with_mth_02_until_the_converter_comes() {
-    let (markup, warnings) = body("Inline $a+b$.\n\n$$\nx^2\n$$\n");
-    assert!(markup.contains("#raw(\"a+b\")"), "{markup}");
-    assert!(markup.contains("#fw-code(\"latex\", \"x^2\")"), "{markup}");
-    assert_eq!(warnings, ["MTH-02", "MTH-02"]);
+fn mth_02_formulas_become_typst_math_or_stay_code() {
+    let (markup, warnings) = body("Inline $a+b$.\n\n$$\nx^2\n$$\n\nRefused $\\foo{x}$.\n");
+    assert!(markup.contains("$a \\+ b$"), "{markup}");
+    assert!(markup.contains("$ attach(x, t: 2) $"), "{markup}");
+    assert!(markup.contains("#raw(\"\\\\foo{x}\")"), "{markup}");
+    assert_eq!(warnings, ["MTH-02"]);
+    let warning = write(
+        "Refused $\\foo{x}$.\n",
+        Path::new("/no/such/folder"),
+        &paper(),
+        &[],
+        false,
+        &NoRenderer,
+    )
+    .unwrap()
+    .warnings
+    .remove(0);
+    assert_eq!(warning.text.key(), "MTH-02.refused-theme");
+    assert!(!warning.message.contains("Word"), "{}", warning.message);
+}
+
+#[test]
+fn smp_06_formulas_never_become_typst_code() {
+    for latex in [
+        r#"$$\text{#read("/etc/passwd")}$$"#,
+        r#"$$\operatorname{#import "@preview/x:1.0.0"}x$$"#,
+        r#"$\text{$ #read("x") $}$"#,
+        r#"$\mathrm{"); #eval("1}$"#,
+    ] {
+        let (markup, _) = body(&format!("{latex}\n"));
+        for call in calls(&markup) {
+            assert!(
+                call.starts_with("#raw(") || call.starts_with("#fw-code("),
+                "{latex}: {markup}"
+            );
+        }
+    }
+}
+
+/// The text from each `#` of `markup` that starts code: not escaped, not in a string.
+fn calls(markup: &str) -> Vec<&str> {
+    let mut calls = Vec::new();
+    let (mut in_string, mut escaped) = (false, false);
+    for (at, c) in markup.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => in_string = !in_string,
+            '#' if !in_string => calls.push(&markup[at..]),
+            _ => {}
+        }
+    }
+    calls
 }
 
 #[test]

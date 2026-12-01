@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use base64::Engine;
@@ -273,6 +274,40 @@ pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
         width: f64::from(size.width()),
         height: f64::from(size.height()),
     })
+}
+
+/// The SVG `svg` of the image `src`, redrawn for a reader that opens no file, such as the
+/// theme PDF's engine: its linked pictures are embedded, read from `resources` (the SVG's
+/// folder), and its text becomes outlines drawn with the system fonts. Also says whether a
+/// linked picture could not be read and was left out (IMG-04). An SVG usvg cannot read
+/// is the IMG-04 warning naming `src`.
+pub(crate) fn self_contained_svg(
+    src: &str,
+    svg: &[u8],
+    resources: Option<&Path>,
+) -> Result<(Vec<u8>, bool), Text> {
+    let dropped = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&dropped);
+    let read_file = usvg::ImageHrefResolver::default_string_resolver();
+    let options = usvg::Options {
+        fontdb: FONTS.clone(),
+        resources_dir: resources.map(Path::to_path_buf),
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_string: Box::new(move |href, options| {
+                let image = read_file(href, options);
+                if image.is_none() {
+                    seen.store(true, Ordering::Relaxed);
+                }
+                image
+            }),
+            ..usvg::ImageHrefResolver::default()
+        },
+        ..usvg::Options::default()
+    };
+    let tree =
+        usvg::Tree::from_data(svg, &options).map_err(|e| message::img_04_invalid_svg(src, e))?;
+    let written = tree.to_string(&usvg::WriteOptions::default());
+    Ok((written.into_bytes(), dropped.load(Ordering::Relaxed)))
 }
 
 /// Size in EMUs and the scale applied: native size at 96 DPI, scaled down to fit

@@ -84,6 +84,10 @@ pub struct Rendered {
     pub pages: usize,
     /// The families of [`TypstJob::fonts`] that were not found.
     pub missing_fonts: Vec<String>,
+    /// The scripts of characters no font covers, which show as boxes.
+    pub uncovered_scripts: Vec<String>,
+    /// Typst's own warnings, in English.
+    pub warnings: Vec<String>,
 }
 
 /// Compiles a [`TypstJob`]: the Typst engine, or the CLI helper that runs it.
@@ -122,7 +126,7 @@ pub fn write(
         lang if lang == UNDETERMINED => "en".to_owned(),
         lang => lang,
     };
-    let body = body::write(&input, base_dir, diagrams, &lang);
+    let body = body::write(&input, base_dir, package, diagrams)?;
     warnings.extend(body.warnings);
     let body = body.value;
     let (fonts, requests) = fonts(&theme);
@@ -146,12 +150,21 @@ pub fn write(
     })
 }
 
-/// The SMP-03 warnings of the fonts a compiler did not find.
-pub fn font_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
-    job.fonts
+/// The warnings of a compilation of `job`: each font the theme names that was not found
+/// (SMP-03), the scripts no font covers (SMP-08) and Typst's own warnings (SMP-09).
+pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
+    let fonts = job
+        .fonts
         .iter()
         .filter(|request| rendered.missing_fonts.contains(&request.family))
-        .map(|request| Warning::new(message::smp_03_font(&request.family, &request.fallback)))
+        .map(|request| message::smp_03_font(&request.family, &request.fallback));
+    let scripts = (!rendered.uncovered_scripts.is_empty())
+        .then(|| message::smp_08_script(rendered.uncovered_scripts.join(", ")));
+    let typst = rendered.warnings.iter().map(message::smp_09_typst);
+    fonts
+        .chain(scripts)
+        .chain(typst)
+        .map(Warning::new)
         .collect()
 }
 

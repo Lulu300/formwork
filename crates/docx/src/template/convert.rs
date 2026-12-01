@@ -50,40 +50,23 @@ pub(crate) fn markdown_to_docx(
     now: SystemTime,
 ) -> Result<Output<Vec<u8>>, Error> {
     let Output {
-        value: (parsed, source),
+        value: document,
         mut warnings,
-    } = front_matter::parse(markdown)?;
-    // Options set in the front matter win over the profile, for every step.
-    let profile = &Profile {
-        options: package.profile.options.with_overrides(&parsed.formwork),
+    } = read_document(markdown, package, values, allow_missing, |fm| Profile {
+        options: package.profile.options.with_overrides(&fm.formwork),
         ..package.profile.clone()
-    };
+    })?;
+    let Document {
+        front_matter: fm,
+        source,
+        profile,
+        mut blocks,
+        fields: resolved,
+        typographer,
+    } = document;
+    // Options set in the front matter win over the profile, for every step.
+    let profile = &profile;
     let options = &profile.options;
-    let mut fm = parsed;
-    fm.apply_values(profile, values)?;
-
-    let math = math::enabled(options);
-    let Output {
-        value: mut blocks,
-        warnings: mut parse_warnings,
-    } = parse_with_math(source, math);
-    to_file_lines(&mut parse_warnings, markdown, source);
-    warnings.extend(parse_warnings);
-    let title_formulas = first_h1(&mut blocks, &mut fm, options.first_h1);
-    let mut resolved =
-        front_matter::resolve_fields(profile, &fm, values, allow_missing, &package.lang)?;
-    warnings.extend(resolved.warnings);
-    if math {
-        warnings.extend(formula_fields(profile, &resolved.value, &title_formulas));
-    }
-    let typographer = profile.typography.rules(&package.lang).map(|rules| {
-        let made = Typographer::new(rules, &package.lang);
-        warnings.extend(made.warnings);
-        made.value.keep_code_tags(source)
-    });
-    if let Some(typographer) = &typographer {
-        typeset_fields(typographer, profile, &fm, &mut resolved.value);
-    }
 
     let mut levels = Vec::new();
     visit_blocks(&blocks, &mut |block| {
@@ -143,7 +126,7 @@ pub(crate) fn markdown_to_docx(
             profile,
             front_matter: &fm,
             authors: &authors,
-            fields: &resolved.value,
+            fields: &resolved,
             date_lang: front_matter::date_lang(fm.lang.as_deref(), &package.lang),
             lang: &package.lang,
             explicit_lang: lang,
@@ -169,7 +152,7 @@ pub(crate) fn markdown_to_docx(
         &docx,
         profile,
         &fm,
-        &resolved.value,
+        &resolved,
         filled.value,
         separator,
         range,
@@ -208,6 +191,77 @@ pub(crate) fn markdown_to_docx(
     crate::reuse::add_block_hashes(&mut docx, profile, base_dir, typographer.as_ref())?;
     Ok(Output {
         value: docx.save()?,
+        warnings,
+    })
+}
+
+/// A Markdown document read for an output: what the DOCX and the theme outputs share, so
+/// that both read a document the same way.
+pub(crate) struct Document<'m> {
+    /// The front matter, the explicit values applied and the title taken from a leading
+    /// `# H1` (HDG-05).
+    pub front_matter: FrontMatter,
+    /// The body, after the front matter.
+    pub source: &'m str,
+    /// The profile the document was read with: the document's options win.
+    pub profile: Profile,
+    /// The body; the typography is not applied yet (TYP-01).
+    pub blocks: Vec<Block>,
+    /// The resolved fields, typeset (TYP-04).
+    pub fields: Vec<ResolvedField>,
+    /// The typography rules of the variant, for the body.
+    pub typographer: Option<Typographer>,
+}
+
+/// Reads `markdown` for the variant `package`: the front matter, the profile `profile_for`
+/// makes from it, the explicit `values` (which win over the front matter), the body with
+/// its formulas (MTH-01), `first_h1` (HDG-05), the fields, which must have a value unless
+/// `allow_missing`, with their formula warnings (MTH-04), and the typography, applied to
+/// the fields. Warnings name their line in `markdown`.
+pub(crate) fn read_document<'m>(
+    markdown: &'m str,
+    package: &ProfilePackage,
+    values: &[(String, String)],
+    allow_missing: bool,
+    profile_for: impl FnOnce(&FrontMatter) -> Profile,
+) -> Result<Output<Document<'m>>, Error> {
+    let Output {
+        value: (mut fm, source),
+        mut warnings,
+    } = front_matter::parse(markdown)?;
+    let profile = profile_for(&fm);
+    fm.apply_values(&profile, values)?;
+    let math = math::enabled(&profile.options);
+    let Output {
+        value: mut blocks,
+        warnings: mut parse_warnings,
+    } = parse_with_math(source, math);
+    to_file_lines(&mut parse_warnings, markdown, source);
+    warnings.extend(parse_warnings);
+    let title_formulas = first_h1(&mut blocks, &mut fm, profile.options.first_h1);
+    let mut resolved =
+        front_matter::resolve_fields(&profile, &fm, values, allow_missing, &package.lang)?;
+    warnings.extend(resolved.warnings);
+    if math {
+        warnings.extend(formula_fields(&profile, &resolved.value, &title_formulas));
+    }
+    let typographer = profile.typography.rules(&package.lang).map(|rules| {
+        let made = Typographer::new(rules, &package.lang);
+        warnings.extend(made.warnings);
+        made.value.keep_code_tags(source)
+    });
+    if let Some(typographer) = &typographer {
+        typeset_fields(typographer, &profile, &fm, &mut resolved.value);
+    }
+    Ok(Output {
+        value: Document {
+            front_matter: fm,
+            source,
+            profile,
+            blocks,
+            fields: resolved.value,
+            typographer,
+        },
         warnings,
     })
 }
@@ -286,7 +340,7 @@ pub(crate) fn prepare(
 /// Applies the typography to the field values that show as text (TYP-04). A choice only
 /// picks an option. A date shaped by its field format and a version keep their form: the
 /// dates and numbers rules skip them.
-pub(crate) fn typeset_fields(
+fn typeset_fields(
     typographer: &Typographer,
     profile: &Profile,
     fm: &FrontMatter,
@@ -317,11 +371,7 @@ pub(crate) fn typeset_fields(
 ///
 /// A formula in the heading stays LaTeX in the title, between `$` signs (MTH-04). Returns
 /// the formulas of a title taken from the heading.
-pub(crate) fn first_h1(
-    blocks: &mut Vec<Block>,
-    fm: &mut FrontMatter,
-    option: Option<FirstH1>,
-) -> Vec<String> {
+fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) -> Vec<String> {
     let Some(Block::Heading { level: 1, content }) = blocks.first() else {
         return Vec::new();
     };
@@ -354,7 +404,7 @@ pub(crate) fn first_h1(
 /// A warning for a title taken from the first heading with `title_formulas` in it, and
 /// for each other field whose value shows a formula as LaTeX text, since a field cannot
 /// hold a Word equation (MTH-04).
-pub(crate) fn formula_fields(
+fn formula_fields(
     profile: &Profile,
     fields: &[ResolvedField],
     title_formulas: &[String],

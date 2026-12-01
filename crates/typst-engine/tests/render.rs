@@ -14,7 +14,7 @@ fn fixtures() -> PathBuf {
 }
 
 fn engine() -> TypstEngine {
-    TypstEngine::beside(Path::new("/no/such/formwork"))
+    TypstEngine
 }
 
 /// The variant of the built-in theme `paper`.
@@ -165,18 +165,45 @@ fn smp_03_a_missing_named_font_falls_back_with_a_warning() {
     .unwrap();
     let rendered = pdf(&job);
     assert_eq!(rendered.missing_fonts, ["Acme Nonexistent Sans"]);
-    let warnings = formwork_typst_writer::font_warnings(&job, &rendered);
+    let warnings = formwork_typst_writer::compile_warnings(&job, &rendered);
     assert_eq!(warnings[0].id, "SMP-03");
 }
 
 #[test]
-fn an_engine_without_fonts_says_so() {
-    let (job, _) = job("Acme.\n");
-    let folder = tempfile::tempdir().unwrap();
-    let error = TypstEngine::new(folder.path())
-        .compile(&job, Render::Pdf)
-        .unwrap_err();
-    assert!(error.contains("no font"), "{error}");
+fn smp_08_characters_no_font_covers_are_reported() {
+    // A private-use character of the last plane is in no font, shipped or installed.
+    let (unknown, _) = job("Acme \u{10FFFD}.\n");
+    let rendered = pdf(&unknown);
+    assert_eq!(rendered.uncovered_scripts, ["other characters"]);
+    let warnings = formwork_typst_writer::compile_warnings(&unknown, &rendered);
+    assert_eq!(warnings[0].id, "SMP-08");
+    // Latin, Greek and Cyrillic are shipped.
+    let (shipped, _) = job("Acme Ωμέγα Кириллица.\n");
+    assert!(pdf(&shipped).uncovered_scripts.is_empty());
+}
+
+#[test]
+fn smp_09_typst_warnings_are_passed_on() {
+    let (mut job, _) = job("Acme.\n");
+    job.main += "\n**\n";
+    let rendered = pdf(&job);
+    assert!(!rendered.warnings.is_empty());
+    let warnings = formwork_typst_writer::compile_warnings(&job, &rendered);
+    assert_eq!(warnings[0].id, "SMP-09");
+}
+
+#[test]
+fn smp_10_very_deep_nesting_fails_with_typst_message() {
+    let nested = |depth: usize| -> String {
+        (0..depth)
+            .map(|level| format!("{}- item\n", "  ".repeat(level)))
+            .collect()
+    };
+    let (job30, _) = job(&nested(30));
+    assert!(engine().compile(&job30, Render::Pdf).is_ok());
+    let (job60, _) = job(&nested(60));
+    let error = engine().compile(&job60, Render::Pdf).unwrap_err();
+    assert!(error.contains("depth"), "{error}");
 }
 
 #[test]
@@ -184,7 +211,8 @@ fn smp_06_hostile_text_compiles_as_text() {
     let markdown = concat!(
         "#read(/etc/hosts) #import @preview/x ]#[ &lt;fw-h1&gt; $ ` ` *\n\n",
         "```\n\"); #read(\"/etc/hosts\") //\n```\n\n",
-        "| #eval(1) | ]) |\n|---|---|\n| `#x` | [y] |\n",
+        "| #eval(1) | ]) |\n|---|---|\n| `#x` | [y] |\n\n",
+        "$$\\text{#read(\"/etc/hosts\") $ \\#}$$\n",
     );
     let (job, _) = job(markdown);
     let text = pdf_text(&pdf(&job).files[0]);
@@ -201,4 +229,21 @@ fn smp_06_hostile_text_compiles_as_text() {
         );
     }
     assert!(text.contains("#read(\"/etc/hosts\")"), "{text}");
+    assert_eq!(text.matches("#read(").count(), 3, "{text}");
+}
+
+#[test]
+fn img_04_an_svg_with_linked_pictures_is_drawn_whole_or_without_them() {
+    let (job, warnings) = job("![Linked](linked.svg)\n\n![Broken](broken-link.svg)\n");
+    assert_eq!(warnings, ["IMG-04"]);
+    let linked = &job
+        .files
+        .iter()
+        .find(|(path, _)| path == "images/1.svg")
+        .unwrap()
+        .1;
+    let linked = String::from_utf8_lossy(linked);
+    assert!(linked.contains("data:image/png;base64,"), "{linked}");
+    assert!(!linked.contains("pixel.png"), "{linked}");
+    assert_eq!(pdf(&job).pages, 1);
 }

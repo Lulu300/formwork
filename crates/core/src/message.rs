@@ -68,6 +68,11 @@ impl Text {
         self.key
     }
 
+    /// The value of the argument `name`, e.g. the formula of an MTH-02 warning.
+    pub fn arg(&self, name: &str) -> Option<&str> {
+        self.args.get(name).map(String::as_str)
+    }
+
     /// The pitfall ID a warning key starts with, e.g. `IMG-01` for `IMG-01.not-found`.
     pub fn id(&self) -> &'static str {
         self.key.split_once('.').map_or(self.key, |(id, _)| id)
@@ -521,6 +526,10 @@ catalog! {
         en: "Image `{src}` is not embedded because its SVG is invalid; its alt text is kept: {error}",
         fr: "L’image `{src}` n’est pas intégrée, car son SVG n’est pas valide ; son texte de remplacement est gardé : {error}",
     }
+    img_04_svg_link(src) "IMG-04.svg-link" {
+        en: "Image `{src}` links to a picture that cannot be read; the PDF made from the theme shows the SVG without it",
+        fr: "L’image `{src}` renvoie à une image illisible ; le PDF fait d’après le thème montre le SVG sans elle",
+    }
     img_04_svg_size(src) "IMG-04.svg-size" {
         en: "Image `{src}` is not embedded: SVG has no drawable size; its alt text is kept",
         fr: "L’image `{src}` n’est pas intégrée : le SVG n’a pas de taille affichable ; son texte de remplacement est gardé",
@@ -600,6 +609,10 @@ catalog! {
     mth_02_refused(formula) "MTH-02.refused" {
         en: "Formula `{formula}` cannot become a Word equation; its LaTeX is kept as code",
         fr: "La formule `{formula}` ne peut pas devenir une équation Word ; son LaTeX est gardé en code",
+    }
+    mth_02_refused_theme(formula) "MTH-02.refused-theme" {
+        en: "Formula `{formula}` cannot be typeset in the theme output; its LaTeX is kept as code",
+        fr: "La formule `{formula}` ne peut pas être composée dans la sortie par thème ; son LaTeX est gardé en code",
     }
     mth_03_as_text(count, first) "MTH-03.as-text" {
         en: "Word equations that cannot be read as LaTeX are kept as text: {count}, the first one `{first}`",
@@ -772,6 +785,14 @@ catalog! {
     smp_05_profile_ignored(profile, theme) "SMP-05.profile-ignored" {
         en: "the document names profile {profile}, but the conversion uses the built-in theme {theme}",
         fr: "Le document désigne le profil {profile}, mais la conversion utilise le thème intégré {theme}",
+    }
+    smp_08_script(scripts) "SMP-08.script" {
+        en: "No font on this computer has the characters of {scripts}: they show as empty boxes in the PDF made from the theme",
+        fr: "Aucune police de cet ordinateur n’a les caractères de {scripts} : ils apparaissent comme des cases vides dans le PDF fait d’après le thème",
+    }
+    smp_09_typst(detail) "SMP-09.typst" {
+        en: "Typst, making the PDF from the theme: {detail}",
+        fr: "Typst, en faisant le PDF d’après le thème : {detail}",
     }
     tbl_01_footnote() "TBL-01.footnote" {
         en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",

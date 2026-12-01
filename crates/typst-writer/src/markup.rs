@@ -9,7 +9,8 @@ pub(crate) fn text(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 4);
     for c in text.chars() {
         match c {
-            '\n' | '\r' | '\t' => out.push(' '),
+            // Typst also ends a line at U+2028 and a paragraph at U+2029.
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => out.push(' '),
             c if c.is_ascii_punctuation() => {
                 out.push('\\');
                 out.push(c);
@@ -55,6 +56,7 @@ mod tests {
         assert_eq!(text("$x$ `y` <z> @w"), "\\$x\\$ \\`y\\` \\<z\\> \\@w");
         assert_eq!(text("// not a comment"), "\\/\\/ not a comment");
         assert_eq!(text("Acme\nOrbis"), "Acme Orbis");
+        assert_eq!(text("Acme\u{2028}\u{2029}Orbis"), "Acme  Orbis");
         assert_eq!(text("€ é — …"), "€ é — …");
     }
 

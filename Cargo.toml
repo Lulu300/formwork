@@ -59,6 +59,8 @@ typst-pdf = "=0.15.1"
 typst-render = "=0.15.1"
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 unicode-normalization = "0.1"
+# Names the scripts the theme PDF has no font for (SMP-08); already in Typst's tree.
+unicode-script = "0.5"
 usvg = { version = "0.49", default-features = false, features = ["text", "writer"] }
 # Offline language guess for documents without a `lang` (V3 D19); pinned, MIT.
 whatlang = { version = "=0.18.0", default-features = false }

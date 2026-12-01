@@ -9,6 +9,7 @@
 //! or another version, and when the helper is too slow it keeps the results already
 //! received and refuses only the rest.
 
+use std::cell::RefCell;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -210,6 +211,54 @@ pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
     match cli {
         Some(cli) => Box::new(CliRenderer::new(cli)),
         None => Box::new(NoRenderer),
+    }
+}
+
+/// A renderer that draws each request once per conversion: the DOCX and the theme PDF of
+/// one document ask for the same diagrams in the same font, so the second asks no
+/// process.
+pub(crate) struct Shared<'r> {
+    renderer: &'r dyn DiagramRenderer,
+    drawn: RefCell<Vec<(DiagramRequest, DiagramResult)>>,
+}
+
+impl<'r> Shared<'r> {
+    /// A renderer that draws through `renderer` what it has not drawn yet.
+    pub(crate) fn new(renderer: &'r dyn DiagramRenderer) -> Self {
+        Self {
+            renderer,
+            drawn: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn known(&self, request: &DiagramRequest) -> Option<DiagramResult> {
+        self.drawn
+            .borrow()
+            .iter()
+            .find(|(drawn, _)| drawn == request)
+            .map(|(_, result)| result.clone())
+    }
+}
+
+impl DiagramRenderer for Shared<'_> {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        let new: Vec<DiagramRequest> = requests
+            .iter()
+            .filter(|request| self.known(request).is_none())
+            .cloned()
+            .collect();
+        if !new.is_empty() {
+            let results = self.renderer.render(&new);
+            self.drawn.borrow_mut().extend(new.into_iter().zip(results));
+        }
+        requests
+            .iter()
+            .map(|request| {
+                self.known(request).unwrap_or_else(|| {
+                    DiagramResult::Refused("no result from the renderer".to_owned())
+                })
+            })
+            .collect()
     }
 }
 
@@ -444,6 +493,26 @@ mod tests {
         std::fs::create_dir(folder.path().join("bin")).unwrap();
         std::fs::write(&in_bin, "").unwrap();
         assert_eq!(cli_beside(&exe).as_ref(), Some(installed));
+    }
+
+    /// Counts its calls, drawing as [`Echo`] does.
+    struct Counting(std::cell::Cell<usize>);
+
+    impl DiagramRenderer for Counting {
+        fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+            self.0.set(self.0.get() + 1);
+            Echo.render(requests)
+        }
+    }
+
+    #[test]
+    fn a_shared_renderer_draws_each_request_once() {
+        let counting = Counting(std::cell::Cell::new(0));
+        let shared = Shared::new(&counting);
+        let first = shared.render(&requests());
+        assert_eq!(shared.render(&requests()), first);
+        assert_eq!(counting.0.get(), 1);
+        assert!(matches!(first[1], DiagramResult::Refused(_)));
     }
 
     #[test]
