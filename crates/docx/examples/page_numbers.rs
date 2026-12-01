@@ -136,6 +136,13 @@ fn reference(kind: &str, page: &str, id: usize) -> String {
 /// A template of main document body `body`, then the last section's properties `section`.
 /// The parts, `(kind, content)`, are linked as `rId3`, `rId4`… in order.
 fn docx(body: &str, section: &str, parts: &[(&str, String)]) -> Vec<u8> {
+    // `w:titlePg` comes after the page size in the section properties.
+    let title = if section.contains("<w:titlePg/>") {
+        "<w:titlePg/>"
+    } else {
+        ""
+    };
+    let references = section.replace("<w:titlePg/>", "");
     let mut overrides = String::new();
     let mut rels = String::new();
     let mut files: Vec<(String, String)> = Vec::new();
@@ -180,7 +187,7 @@ fn docx(body: &str, section: &str, parts: &[(&str, String)]) -> Vec<u8> {
         (
             "word/document.xml".to_owned(),
             format!(
-                r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{body}<w:sectPr>{section}{PAGE_SIZE}</w:sectPr></w:body></w:document>"#
+                r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{body}<w:sectPr>{references}{PAGE_SIZE}{title}</w:sectPr></w:body></w:document>"#
             ),
         ),
     ]);

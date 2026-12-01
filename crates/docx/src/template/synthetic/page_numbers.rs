@@ -82,8 +82,15 @@ fn footer(content: &str) -> String {
 /// footer linked from the main document; `@name` in `body` and `section` stands for the
 /// relationship id of the part `word/name.xml`. `settings` is the settings part content.
 fn template(body: &str, section: &str, parts: &[(&str, String)], settings: &str) -> Vec<u8> {
+    // `w:titlePg` comes after the page size in the section properties.
+    let title = if section.contains("<w:titlePg/>") {
+        "<w:titlePg/>"
+    } else {
+        ""
+    };
+    let references = section.replace("<w:titlePg/>", "");
     let document = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body>{body}<w:sectPr>{section}{PAGE_SIZE}</w:sectPr></w:body></w:document>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {NAMESPACES}><w:body>{body}<w:sectPr>{references}{PAGE_SIZE}{title}</w:sectPr></w:body></w:document>"#
     );
     let mut package = Package::open(&build(&document, &styles(), None)).unwrap();
     let mut document = document;
