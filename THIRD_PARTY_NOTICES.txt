@@ -1604,6 +1604,7 @@ Apache License 2.0 (Apache-2.0), used by:
   windows 0.61.3
   windows-collections 0.2.0
   windows-core 0.61.2
+  windows-core 0.62.2
   windows-future 0.2.1
   windows-implement 0.60.2
   windows-interface 0.59.3
@@ -1611,7 +1612,9 @@ Apache License 2.0 (Apache-2.0), used by:
   windows-link 0.2.1
   windows-numerics 0.2.0
   windows-result 0.3.4
+  windows-result 0.4.1
   windows-strings 0.4.2
+  windows-strings 0.5.1
   windows-sys 0.59.0
   windows-sys 0.60.2
   windows-sys 0.61.2
@@ -5579,8 +5582,12 @@ Apache License 2.0 (Apache-2.0), used by:
   font-types 0.12.7
   read-fonts 0.41.0
   read-fonts 0.46.0
+  read-fonts 0.47.0
+  skera 0.10.0
   skrifa 0.44.0
   skrifa 0.49.0
+  skrifa 0.50.0
+  write-fonts 0.56.0
 
 Apache License
 

@@ -1639,3 +1639,60 @@ fn theme_commands_edit_list_and_refuse_to_render() {
     assert!(!home.work().join("note.pdf").exists());
     assert!(!home.work().join("note.html").exists());
 }
+
+/// `--to html` writes one self-contained page, from a theme profile or a built-in theme
+/// (`--theme`), with its Mermaid diagram drawn by the CLI's own helper. Acme is made up.
+#[test]
+fn convert_to_html_writes_one_page() {
+    let home = Home::new();
+    let created = formwork(
+        &home,
+        &[
+            "profile", "new", "--theme", "report", "--id", "acme", "--lang", "en",
+        ],
+    );
+    assert_eq!(created.code, 0, "{}", created.stderr);
+    home.write(
+        "note.md",
+        "---\nprofile: acme\ntitle: Orbis <plan>\n---\n# Scope\n\nSee [scope](#scope).\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+    );
+    let run = formwork(&home, &["convert", "note.md", "--to", "html", "--json"]);
+    // Exit 2: the fonts are not shipped beside a test build (SMP-03).
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let json = run.json();
+    let page = home.work().join("note.html");
+    assert_eq!(json["value"]["html"], "./note.html");
+    assert_eq!(json["value"]["profile"], "acme");
+    let html = std::fs::read_to_string(&page).unwrap();
+    assert!(
+        html.contains("<h1 class=\"title\">Orbis &lt;plan&gt;</h1>"),
+        "{html}"
+    );
+    assert!(html.contains("<h1 id=\"scope\">Scope</h1>"));
+    assert!(
+        html.contains("<figure class=\"diagram\""),
+        "the helper draws it"
+    );
+    assert!(!html.contains("<script"));
+
+    // A built-in theme instead of the profile, with a warning that names both (SMP-05).
+    let run = formwork(
+        &home,
+        &[
+            "convert",
+            "note.md",
+            "--to",
+            "html",
+            "--theme",
+            "paper",
+            "-o",
+            "paper.html",
+        ],
+    );
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert!(run.stderr.contains("SMP-05"), "{}", run.stderr);
+    assert!(home.work().join("paper.html").is_file());
+    // The existing page is never replaced silently.
+    let again = formwork(&home, &["convert", "note.md", "--to", "html"]);
+    assert_eq!(again.code, 1);
+}

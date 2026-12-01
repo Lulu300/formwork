@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Profiles may hold a theme besides their Word templates, or instead of them (`theme:` in `profile.yaml`, `formwork profile new --theme`, `formwork profile theme set|remove`, `formwork profile variant add --no-template`, `formwork theme list`, `--part` filters, MCP `theme`, `part` and `no_template`); the theme PDF (`--pdf-engine theme`, front matter `formwork: pdf: theme`) and the web page (`--to html`) come with the theme engine and are refused until then.
+- Web page: `formwork convert --to html` (MCP `formats: ["html"]`, the app's "Page web") writes one self-contained, offline `.html` file from a theme profile or a built-in theme (`--theme`): semantic HTML with heading anchors, tables, highlighted code, endnotes, task lists, alerts, a table of contents, inline Mermaid diagrams and pictures, light and dark colours, and the shipped fonts reduced to the characters used (`html: { fonts: system }` leaves them out); no script.
 
 ## [4.0.0] - 2026-11-29
 

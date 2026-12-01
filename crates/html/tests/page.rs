@@ -1,0 +1,339 @@
+//! The web page of synthetic documents: every block and inline, escaping, links and ids,
+//! one self-contained file and the fonts setting (SPEC §12, SMP rows).
+
+use std::path::{Path, PathBuf};
+
+use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer};
+use formwork_core::theme::{HtmlFonts, HtmlSettings, Theme, ThemeFonts};
+use formwork_core::{FamilyPackage, ProfilePackage};
+use formwork_html::markdown_to_html;
+
+/// A one-pixel PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
+    0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// Draws every diagram as the same small SVG, with an id of its own.
+struct Drawer;
+
+impl DiagramRenderer for Drawer {
+    fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
+        requests
+            .iter()
+            .map(|request| match request.source.contains("broken") {
+                true => DiagramResult::Refused("parse error: broken".into()),
+                false => DiagramResult::Svg {
+                    svg: br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><marker id="arrow"/><path marker-end="url(#arrow)"/></svg>"##.to_vec(),
+                    notes: Vec::new(),
+                },
+            })
+            .collect()
+    }
+}
+
+/// The variant of the built-in theme `paper`, in `lang`.
+fn paper(lang: &str) -> ProfilePackage {
+    FamilyPackage::of_built_in_theme("paper".parse().unwrap(), lang)
+        .resolve(None)
+        .unwrap()
+        .value
+}
+
+/// The Liberation fonts the Mermaid renderer ships, as a stand-in for the shipped set.
+fn fonts() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../mermaid/fonts")
+}
+
+/// The page of `markdown` with `package`, and its warning ids.
+fn page_with(markdown: &str, package: &ProfilePackage, dir: &Path) -> (String, Vec<String>) {
+    let page =
+        markdown_to_html(markdown, dir, package, &[], false, &Drawer, Some(&fonts())).unwrap();
+    let ids = page
+        .warnings
+        .iter()
+        .map(|w| w.text.key().to_owned())
+        .collect();
+    (page.value, ids)
+}
+
+fn page(markdown: &str) -> (String, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    page_with(markdown, &paper("en"), dir.path())
+}
+
+#[test]
+fn every_block_and_inline_has_its_element() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("dot.png"), PNG).unwrap();
+    let markdown = r#"---
+title: Orbis plan
+subtitle: Rollout
+author: [Ann, Bob]
+date: 2026-11-20
+version: "1.2"
+status: Draft
+---
+<!-- toc -->
+
+# Intro
+
+Text *em* **strong** ~~del~~ <u>u</u> H<sub>2</sub>O x<sup>2</sup> `code`
+line\
+break and a note[^1] and [a link](https://acme.example "Acme") to [Goals](#goals).
+
+## Goals
+
+- one
+- [ ] todo
+- [x] done
+
+3. three
+4. four
+
+> quoted
+
+> [!WARNING]
+> Careful.
+
+| Left | Right |
+|:-----|------:|
+| a    | b     |
+
+<table><tr><th colspan="2">Merged</th></tr><tr><td>1</td><td>2</td></tr></table>
+
+---
+
+<!-- pagebreak -->
+
+```rust
+fn main() {}
+```
+
+```mermaid
+flowchart LR
+  A --> B
+```
+
+![A dot](dot.png "Dot")
+
+Inline $x^2$ math.
+
+$$
+a + b
+$$
+
+<!-- a note to editors -->
+
+[^1]: The note.
+"#;
+    let (html, warnings) = page_with(markdown, &paper("en"), dir.path());
+    for expected in [
+        "<h1 class=\"title\">Orbis plan</h1>",
+        "<p class=\"subtitle\">Rollout</p>",
+        "<span>Ann, Bob</span><span>20 November 2026</span><span>Version 1.2</span><span>Draft</span>",
+        "<nav class=\"fw-toc\"",
+        "<a href=\"#goals\">Goals</a>",
+        "<h1 id=\"intro\">Intro</h1>",
+        "<h2 id=\"goals\">Goals</h2>",
+        "<em>em</em>",
+        "<strong>strong</strong>",
+        "<del>del</del>",
+        "<u>u</u>",
+        "<sub>2</sub>",
+        "<sup>2</sup>",
+        "<code>code</code>",
+        "line<br>",
+        "<a href=\"https://acme.example\" title=\"Acme\">a link</a>",
+        "<sup class=\"fn-ref\"><a href=\"#fn:1\" id=\"fnref:1\" role=\"doc-noteref\">1</a></sup>",
+        "<ul class=\"task-list\">",
+        "<li class=\"task\"><input type=\"checkbox\" disabled> todo</li>",
+        "<li class=\"task\"><input type=\"checkbox\" checked disabled> done</li>",
+        "<ol start=\"3\">",
+        "<blockquote>",
+        "<div class=\"alert alert-warning\" role=\"note\"><p class=\"alert-title\">Warning</p>",
+        "<th style=\"text-align:left\">Left</th>",
+        "<td style=\"text-align:right\">b</td>",
+        "<th colspan=\"2\">Merged</th>",
+        "<hr>",
+        "<div class=\"page-break\"></div>",
+        "<pre class=\"code\" data-lang=\"rust\"><code><span class=\"hl-",
+        "<figure class=\"diagram\" role=\"img\" aria-label=\"Mermaid diagram (flowchart)\"><svg",
+        "url(#fw-d1-arrow)",
+        "<figure class=\"picture\"><img src=\"data:image/png;base64,",
+        "alt=\"A dot\" title=\"Dot\" width=\"1\" height=\"1\">",
+        "<code class=\"math\">x^2</code>",
+        "<pre class=\"code\" data-lang=\"latex\"><code>",
+        "<!--a note to editors-->",
+        "<section class=\"footnotes\" role=\"doc-endnotes\"",
+        "<li id=\"fn:1\"><p>The note. <a href=\"#fnref:1\" role=\"doc-backlink\"",
+    ] {
+        assert!(html.contains(expected), "missing {expected}\n{html}");
+    }
+    // The TOC replaces its marker; the comment is no warning (SMP-01).
+    assert_eq!(html.matches("<nav").count(), 1);
+    // Both formulas stay code until MathML comes (MTH-02).
+    assert_eq!(
+        warnings.iter().filter(|w| *w == "MTH-02.web").count(),
+        2,
+        "{warnings:?}"
+    );
+    assert!(!warnings.iter().any(|w| w.starts_with("SMP-01")));
+}
+
+#[test]
+fn hostile_markdown_stays_text() {
+    let markdown = r#"---
+title: "<script>alert(1)</script>"
+lang: 'en"><script>x</script>'
+---
+# Head <img src=x onerror=alert(1)>
+
+<script>alert(2)</script>
+
+<div onclick="alert(3)">click</div>
+
+[bad](javascript:alert(4)) [bad2](JaVa&#x09;script:alert(5)) [ok](<a"b.md>)
+
+![x" onerror="alert(6)](https://evil.example/a.png)
+
+`<script>` and <!-- --><script>alert(7)</script><!-- -->
+
+```html
+<script>alert(8)</script>
+```
+
+| <b onmouseover=alert(9)>x</b> |
+|---|
+| y |
+
+<table><tr><td onclick="alert(10)"><script>alert(11)</script>z</td></tr></table>
+"#;
+    let (html, warnings) = page(markdown);
+    let lower = html.to_lowercase();
+    assert!(!lower.contains("<script"), "{html}");
+    assert!(!lower.contains("javascript:"), "{html}");
+    // No tag carries an event handler: hostile attributes are only escaped text.
+    let handler = regex::Regex::new(r"<[a-z][^>]*\son[a-z]+=").unwrap();
+    assert!(!handler.is_match(&lower), "{html}");
+    assert!(
+        html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+        "{html}"
+    );
+    assert!(html.contains("<a href=\"a&quot;b.md\">ok</a>"), "{html}");
+    assert!(
+        warnings.iter().any(|w| w == "SMP-06.unsafe-link"),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(|w| w == "SMP-02.remote-image"),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(|w| w.starts_with("HTM-01")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn links_reach_their_heading_ids() {
+    let markdown = "Intro.\n\n# Sécurité\n\n# Sécurité\n\n## Plan & coûts\n\nSee [one](#sécurité), [two](#sécurité-1) and [three](#plan--coûts).\n";
+    let (html, _) = page(markdown);
+    for id in ["sécurité", "sécurité-1", "plan--coûts"] {
+        assert!(html.contains(&format!(" id=\"{id}\"")), "{id}\n{html}");
+        assert!(html.contains(&format!("href=\"#{id}\"")), "{id}");
+    }
+}
+
+#[test]
+fn the_page_holds_everything_it_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("dot.png"), PNG).unwrap();
+    let markdown = "# T\n\n![dot](dot.png) ![far](https://acme.example/far.png)\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
+    let (html, warnings) = page_with(markdown, &paper("en"), dir.path());
+    // No resource comes from outside the page; a remote picture is only a link (SMP-02).
+    for resource in [
+        "src=\"http",
+        "src=\"//",
+        "url(http",
+        "url(//",
+        "@import",
+        "<link",
+        "<script",
+    ] {
+        assert!(!html.contains(resource), "{resource}");
+    }
+    assert!(
+        html.contains("<a class=\"remote-image\" href=\"https://acme.example/far.png\">far</a>")
+    );
+    assert!(html.contains("Content-Security-Policy\" content=\"default-src 'none'"));
+    assert!(html.contains("@media (prefers-color-scheme: dark)"));
+    // Only the text font is missing: the page shows no code.
+    assert_eq!(
+        warnings,
+        ["SMP-02.remote-image", "SMP-03.font"],
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn smp_03_fonts_are_embedded_subset_or_left_to_the_system() {
+    let markdown = "# Title\n\nPlain text.\n";
+    let mut package = paper("fr");
+    package.theme = Some(Theme {
+        fonts: Some(ThemeFonts {
+            text: Some("Liberation Sans".into()),
+            ..ThemeFonts::default()
+        }),
+        ..Theme::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let (html, warnings) = page_with(markdown, &package, dir.path());
+    assert_eq!(html.matches("@font-face").count(), 2, "regular and bold");
+    assert!(html.contains("font-family: \"Liberation Sans\"; src: url(data:font/ttf;base64,"));
+    assert!(
+        warnings.is_empty(),
+        "no code, so no code font: {warnings:?}"
+    );
+    // A small page stays small: the fonts are reduced to its characters.
+    assert!(html.len() < 120_000, "{}", html.len());
+    assert!(html.contains("<html lang=\"fr\">"));
+
+    package.theme.as_mut().unwrap().html = Some(HtmlSettings {
+        fonts: Some(HtmlFonts::System),
+        ..HtmlSettings::default()
+    });
+    let (html, warnings) = page_with(markdown, &package, dir.path());
+    assert!(
+        !html.contains("@font-face") && warnings.is_empty(),
+        "{warnings:?}"
+    );
+    assert!(html.contains("--fw-font-text: \"Liberation Sans\", system-ui"));
+}
+
+#[test]
+fn mer_02_a_refused_diagram_stays_code() {
+    let markdown = "```mermaid\nbroken\n```\n";
+    let (html, warnings) = page(markdown);
+    assert!(html.contains("<pre class=\"code\" data-lang=\"mermaid\"><code>broken</code></pre>"));
+    assert!(
+        warnings.iter().any(|w| w.starts_with("MER-02")),
+        "{warnings:?}"
+    );
+    // Without a renderer: the same, never a lost diagram.
+    let dir = tempfile::tempdir().unwrap();
+    let page = markdown_to_html(
+        markdown,
+        dir.path(),
+        &paper("en"),
+        &[],
+        false,
+        &NoRenderer,
+        None,
+    )
+    .unwrap();
+    assert!(page.value.contains("data-lang=\"mermaid\""));
+}

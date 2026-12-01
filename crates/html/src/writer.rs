@@ -666,7 +666,7 @@ fn comment_text(text: &str) -> String {
 /// an id, nor a diagram and a heading.
 fn inline_svg(svg: &str, number: usize) -> String {
     let start = svg.find("<svg").unwrap_or(0);
-    let mut svg = svg[start..].trim_end().to_owned();
+    let mut svg = with_view_box(svg[start..].trim_end());
     let ids: BTreeSet<String> = SVG_ID
         .captures_iter(&svg)
         .map(|captures| captures[1].to_owned())
@@ -685,6 +685,29 @@ fn inline_svg(svg: &str, number: usize) -> String {
             .into_owned();
     }
     svg
+}
+
+/// An SVG whose root gives a size but no `viewBox`, given one, so that the page can scale
+/// it to the column instead of cropping it.
+fn with_view_box(svg: &str) -> String {
+    let root_end = svg.find('>').unwrap_or(svg.len());
+    let root = &svg[..root_end];
+    if root.contains("viewBox") {
+        return svg.to_owned();
+    }
+    let size = |name: &str| {
+        let pattern = Regex::new(&format!(r#"\s{name}="([0-9.]+)(px)?""#)).expect("valid regex");
+        pattern
+            .captures(root)
+            .map(|captures| captures[1].to_owned())
+    };
+    match (size("width"), size("height")) {
+        (Some(width), Some(height)) => format!(
+            "<svg viewBox=\"0 0 {width} {height}\"{}",
+            &svg["<svg".len().min(svg.len())..]
+        ),
+        _ => svg.to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -737,5 +760,15 @@ mod tests {
         assert!(inlined.contains("#fw-d2-m .a"), "{inlined}");
         assert!(inlined.contains("href=\"#fw-d2-arrow-head\""), "{inlined}");
         assert!(inlined.contains("id=\"fw-d2-arrow-head\""), "{inlined}");
+        assert!(
+            inlined.starts_with("<svg id="),
+            "a size-less root is left as is"
+        );
+        assert_eq!(
+            with_view_box("<svg width=\"766\" height=\"98.5\"><g/></svg>"),
+            "<svg viewBox=\"0 0 766 98.5\" width=\"766\" height=\"98.5\"><g/></svg>"
+        );
+        let boxed = "<svg viewBox=\"0 0 1 1\" width=\"5\" height=\"5\"/>";
+        assert_eq!(with_view_box(boxed), boxed);
     }
 }
