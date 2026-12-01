@@ -698,7 +698,7 @@ variants:
     template: templates/en.docx
     body: { start: marker }
     fields: { title: { label: Title, target: "text:TITLE", required: true } }
-    theme: { footer: "{organization} · Internal" }
+    theme: { header: "{title} · {status}", footer: "{organization} · Internal", pdf: default }
 "##;
 
 /// [`THEME_YAML`] as Formwork 4.0 writes it back.
@@ -751,10 +751,17 @@ fn prf_06_a_later_profile_keeps_its_theme_through_load_and_save() {
     assert!(package.family.variants["fr"].unknown.is_empty());
     assert_eq!(
         package.family.variants["en"].unknown["theme"],
-        YamlValue::Map(IndexMap::from([(
-            "footer".into(),
-            YamlValue::Text("{organization} · Internal".into())
-        )]))
+        YamlValue::Map(IndexMap::from([
+            (
+                "header".into(),
+                YamlValue::Text("{title} · {status}".into())
+            ),
+            (
+                "footer".into(),
+                YamlValue::Text("{organization} · Internal".into())
+            ),
+            ("pdf".into(), YamlValue::Text("default".into())),
+        ]))
     );
     assert_eq!(package.unknown_files["theme/logo.svg"], LOGO);
     assert_eq!(
