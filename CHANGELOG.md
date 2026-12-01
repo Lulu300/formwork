@@ -7,6 +7,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 ### Added
 
 - Profiles may hold a theme besides their Word templates, or instead of them (`theme:` in `profile.yaml`, `formwork profile new --theme`, `formwork profile theme set|remove`, `formwork profile variant add --no-template`, `formwork theme list`, `--part` filters, MCP `theme`, `part` and `no_template`); the theme PDF (`--pdf-engine theme`, front matter `formwork: pdf: theme`) and the web page (`--to html`) come with the theme engine and are refused until then.
+- The theme PDF: a profile with a theme, or a built-in theme (`--theme`), gives a PDF made with Typst, with no Word or LibreOffice (`--to pdf`, `--pdf-engine theme`, MCP and the app); its fonts (SIL OFL) ship with Formwork.
 
 ## [4.0.0] - 2026-11-29
 

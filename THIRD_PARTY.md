@@ -114,6 +114,26 @@ and outline the text of Mermaid diagrams.
 - Licence: SIL Open Font License 1.1, in `crates/mermaid/fonts/LICENSE`, shipped beside
   the fonts.
 
+## assets/fonts: the theme fonts (OFL-1.1)
+
+`assets/fonts/` holds unmodified copies of the fonts the theme outputs use: the Typst PDF
+engine loads them, and installers ship them beside the `formwork` CLI. Each file's
+upstream archive, version and SHA-256 are in `assets/fonts/SOURCES.md`.
+
+- Inter 4.1, Copyright (c) 2016 The Inter Project Authors (`assets/fonts/inter/`).
+- Source Serif 4 4.005, Copyright 2014–2023 Adobe, with Reserved Font Name 'Source'
+  (`assets/fonts/source-serif-4/`).
+- IBM Plex Sans 1.3.6, IBM Plex Serif 2.0.0 and IBM Plex Mono 2.5.0, Copyright © 2017
+  IBM Corp., with Reserved Font Name "Plex" (`assets/fonts/ibm-plex-*/`).
+- Libertinus Serif, Math and Mono 7.051, Copyright © 2012–2024 The Libertinus Project
+  Authors, with Reserved Font Names "Linux Libertine", "Biolinum", "STIX Fonts"
+  (`assets/fonts/libertinus/`).
+- Licence: SIL Open Font License 1.1, in the `OFL.txt` of each family's folder, shipped
+  beside the fonts.
+
+Typst's own embedded fonts (`typst-assets`, feature `fonts`) are not built: one of them,
+NewCM10, is under the GPL.
+
 ## Dependencies
 
 ### merman (MIT OR Apache-2.0)
@@ -123,6 +143,19 @@ and outline the text of Mermaid diagrams.
 https://github.com/Latias94/merman, https://crates.io/crates/merman. Copyright (c) 2026
 merman contributors. Formwork uses it under the MIT licence, the text of `LICENSE-MIT`.
 Its `layout-elk` feature (EPL-2.0) is not built.
+
+### Typst (Apache-2.0)
+
+`crates/typst-engine`, linked by the `formwork` CLI only, compiles the theme PDF with
+Typst 0.15.1 (crates `typst`, `typst-library`, `typst-layout`, `typst-pdf`,
+`typst-render` and their siblings). https://github.com/typst/typst,
+https://crates.io/crates/typst. By the Typst contributors (Typst GmbH). Licensed under the
+Apache License 2.0, the text of `LICENSE-APACHE`.
+`typst-assets` 0.15.1 (Apache-2.0) also carries data under its own terms: ICC colour
+profiles (CC0), hyphenation patterns and syntax definitions; its fonts are not built.
+Typst's bibliography crates are linked but never called: `hayagriva`, `citationberg`
+and `biblatex` (MIT OR Apache-2.0). `roman-numerals-rs` (0BSD OR CC0-1.0) is used under
+0BSD.
 
 ### MPL-2.0 crates
 
