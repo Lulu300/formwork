@@ -1,5 +1,6 @@
-//! The seam between Formwork and its LaTeX → OMML converter (MTH-02): the only module
-//! that calls `formwork_math`, so that the converter can be replaced behind it.
+//! The seam between Formwork and its LaTeX converters (MTH-02): Word equations, and Typst
+//! math and MathML for the theme outputs. The only module that calls `formwork_math`, so
+//! that the converter can be replaced behind it.
 
 use formwork_core::profile::Options;
 pub(crate) use formwork_math::Display;
@@ -31,6 +32,13 @@ pub(crate) fn to_omml(latex: &str, display: Display) -> Result<String, Refused> 
 /// No character of the formula can become Typst code.
 pub(crate) fn to_typst(latex: &str, display: Display) -> Option<String> {
     formwork_math::latex_to_typst(latex, display).ok()
+}
+
+/// The MathML Core of a LaTeX formula, a `<math>` element, for the web page, with the
+/// same preparation and refusals as [`to_omml`]; `None` when it is refused (MTH-02). All
+/// text is escaped.
+pub(crate) fn to_mathml(latex: &str, display: Display) -> Option<String> {
+    formwork_math::latex_to_mathml(latex, display).ok()
 }
 
 /// The fingerprint of an equation written by [`to_omml`], or read from Word, which a

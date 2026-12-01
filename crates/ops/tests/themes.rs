@@ -1,6 +1,7 @@
 //! The theme part of installed profiles (V4-D12): theme profiles, adding, changing and
 //! removing a theme, languages without a Word template, and what a conversion with them
-//! does until the theme engine comes. Acme and Orbis are made up.
+//! does: the theme PDF without the CLI that compiles it, and the web page. Acme and Orbis
+//! are made up.
 
 mod common;
 
@@ -191,14 +192,17 @@ fn a_conversion_follows_the_output_rules_and_writes_nothing_without_the_engine()
             home.work().join("rapport.html")
         ]
     );
-    assert_eq!(key(convert(&store, &page)), "unsupported.theme-engine");
+    // The web page is written; the theme PDF fails beside it (D18).
+    let partial = convert(&store, &page).unwrap().value;
+    assert_eq!(partial.pdf_error.unwrap().text.key(), "pdf.failed");
+    assert!(home.work().join("rapport.html").is_file());
+    std::fs::remove_file(home.work().join("rapport.html")).unwrap();
 
     // A built-in theme, without a profile.
     let built_in = ConvertRequest {
         theme: Some("paper".parse().unwrap()),
         ..request(home.write("note.md", "Texte.\n"), &[Format::Html])
     };
-    assert_eq!(key(convert(&store, &built_in)), "unsupported.theme-engine");
     let with_profile = ConvertRequest {
         profile: Some("acme".into()),
         ..built_in.clone()
@@ -228,4 +232,73 @@ fn a_conversion_follows_the_output_rules_and_writes_nothing_without_the_engine()
         .collect();
     written.sort();
     assert_eq!(written, ["note.md", "plain.docx", "rapport.md", "word.md"]);
+}
+
+#[test]
+fn a_web_page_follows_the_output_rules() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let input = home.write(
+        "rapport.md",
+        "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n",
+    );
+    let page = request(input.clone(), &[Format::Html]);
+    let converted = convert(&store, &page).unwrap().value;
+    let html = home.work().join("rapport.html");
+    assert_eq!(converted.output, html);
+    assert_eq!(converted.html.as_ref(), Some(&html));
+    assert_eq!(
+        (converted.profile.as_str(), converted.lang.as_str()),
+        ("acme", "fr")
+    );
+    let text = std::fs::read_to_string(&html).unwrap();
+    assert!(text.contains("<h1 class=\"title\">Bilan</h1>"), "{text}");
+    assert!(text.contains("<html lang=\"fr\">"));
+
+    // An existing page: refused before anything is written, replaced, or kept beside.
+    assert!(matches!(
+        convert(&store, &page),
+        Err(Error::OutputExists(_))
+    ));
+    let keep_both = ConvertRequest {
+        on_existing: formwork_ops::OnExisting::KeepBoth,
+        ..page.clone()
+    };
+    let second = convert(&store, &keep_both).unwrap().value;
+    assert_eq!(second.html, Some(home.work().join("rapport_2.html")));
+    let force = ConvertRequest {
+        force: true,
+        output: Some(home.work().join("page.htm")),
+        ..page.clone()
+    };
+    assert_eq!(
+        convert(&store, &force).unwrap().value.output,
+        home.work().join("page.htm")
+    );
+
+    // A built-in theme names the page after the input; the result names the theme.
+    let built_in = ConvertRequest {
+        theme: Some("paper".parse().unwrap()),
+        ..request(home.write("note.md", "# Note\n\nTexte.\n"), &[Format::Html])
+    };
+    let converted = convert(&store, &built_in).unwrap().value;
+    assert_eq!(converted.html, Some(home.work().join("note.html")));
+    assert_eq!(
+        (converted.profile.as_str(), converted.theme.as_deref()),
+        ("", Some("paper"))
+    );
+    // Without the CLI that compiles it, the theme PDF fails beside the written page (D18).
+    let both = request(
+        home.write("both.md", "Texte.\n"),
+        &[Format::Pdf, Format::Html],
+    );
+    let both = ConvertRequest {
+        profile: Some("acme".into()),
+        ..both
+    };
+    let partial = convert(&store, &both).unwrap().value;
+    assert_eq!(partial.pdf_error.unwrap().text.key(), "pdf.failed");
+    assert_eq!(partial.output, home.work().join("both.html"));
+    assert!(home.work().join("both.html").is_file());
 }

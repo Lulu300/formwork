@@ -47,6 +47,17 @@ pub struct ThemeInput {
     pub mermaid: bool,
 }
 
+/// One heading of a [`ThemeInput`], as [`ThemeInput::headings`] lists them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeHeading<'a> {
+    /// Its level, 1 to 6 as written.
+    pub level: u8,
+    /// Its unique GitHub slug.
+    pub slug: &'a str,
+    /// Its text, without formatting, footnotes or comments; a formula as its LaTeX.
+    pub text: String,
+}
+
 /// One field of a [`ThemeInput`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThemeField {
@@ -58,6 +69,27 @@ pub struct ThemeField {
     pub text: String,
 }
 
+impl ThemeField {
+    /// The label a theme output shows: the profile label, else the name of a front matter
+    /// key in the document's language `lang` (a primary subtag such as `fr`), else the key.
+    pub fn shown_label(&self, lang: &str) -> String {
+        if let Some(label) = &self.label {
+            return label.clone();
+        }
+        let french = lang == "fr";
+        let known = match self.key.as_str() {
+            "author" if french => "Auteur",
+            "author" => "Author",
+            "date" => "Date",
+            "version" => "Version",
+            "status" if french => "Statut",
+            "status" => "Status",
+            key => key,
+        };
+        known.to_owned()
+    }
+}
+
 impl ThemeInput {
     /// The index in [`ThemeInput::slugs`] of the heading a `#slug` link names, as written
     /// or percent-encoded (LNK-01).
@@ -66,6 +98,24 @@ impl ThemeInput {
         self.slugs
             .iter()
             .position(|known| known == slug || *known == decoded)
+    }
+
+    /// Each heading of [`ThemeInput::blocks`], nested ones and those of footnotes
+    /// included, with its slug (LNK-01) and its text. They come in document order, a
+    /// footnote's content at its reference, so that a writer that walks the blocks that
+    /// way meets its n-th heading at index n; a table's cells come row by row.
+    pub fn headings(&self) -> Vec<ThemeHeading<'_>> {
+        let mut headings = Vec::new();
+        visit_blocks(&self.blocks, &mut |block| {
+            if let Block::Heading { level, content } = block {
+                headings.push((*level, plain_text(content)));
+            }
+        });
+        headings
+            .into_iter()
+            .zip(&self.slugs)
+            .map(|((level, text), slug)| ThemeHeading { level, slug, text })
+            .collect()
     }
 
     /// The value of the field `key`, if it has one.
@@ -178,6 +228,96 @@ fn slugs(blocks: &[Block]) -> Vec<String> {
         }
     });
     slugs
+}
+
+/// The look every theme output starts from when its theme does not say otherwise, and
+/// the words it shows, so that the PDF and the web page always agree (V4-D11).
+pub mod look {
+    use crate::model::AlertKind;
+
+    /// The accent colour.
+    pub const ACCENT: &str = "#115DF2";
+
+    /// The text and headings font, shipped with Formwork.
+    pub const TEXT_FONT: &str = "Inter";
+
+    /// The code font, shipped with Formwork.
+    pub const CODE_FONT: &str = "IBM Plex Mono";
+
+    /// The math font, shipped with Formwork.
+    pub const MATH_FONT: &str = "Libertinus Math";
+
+    /// How many heading levels a table of contents lists.
+    pub const TOC_DEPTH: u8 = 3;
+
+    /// The kinds of GitHub alert, in the order of the [`Word`] titles.
+    pub const ALERTS: [AlertKind; 5] = [
+        AlertKind::Note,
+        AlertKind::Tip,
+        AlertKind::Important,
+        AlertKind::Warning,
+        AlertKind::Caution,
+    ];
+
+    /// The name of an alert kind, as the themes name it: `note`, `tip`…
+    pub fn alert_name(kind: AlertKind) -> &'static str {
+        match kind {
+            AlertKind::Note => "note",
+            AlertKind::Tip => "tip",
+            AlertKind::Important => "important",
+            AlertKind::Warning => "warning",
+            AlertKind::Caution => "caution",
+        }
+    }
+
+    /// The colour of an alert kind on a light page.
+    pub fn alert_colour(kind: AlertKind) -> &'static str {
+        match kind {
+            AlertKind::Note => "#115DF2",
+            AlertKind::Tip => "#1a7f37",
+            AlertKind::Important => "#8250df",
+            AlertKind::Warning => "#9a6700",
+            AlertKind::Caution => "#cf222e",
+        }
+    }
+
+    /// The words a theme output shows on its own.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Word {
+        /// The title of an alert.
+        Alert(AlertKind),
+        /// The title of the table of contents.
+        Contents,
+        /// The label of the footnotes of a web page.
+        Footnotes,
+        /// The label of a link from a footnote back to its reference.
+        BackToText,
+    }
+
+    impl Word {
+        /// The word in the document's language `lang`, a primary subtag such as `fr`:
+        /// French for `fr`, else English.
+        pub fn text(self, lang: &str) -> &'static str {
+            let french = lang == "fr";
+            match (self, french) {
+                (Word::Alert(AlertKind::Note), false) => "Note",
+                (Word::Alert(AlertKind::Note), true) => "Remarque",
+                (Word::Alert(AlertKind::Tip), false) => "Tip",
+                (Word::Alert(AlertKind::Tip), true) => "Astuce",
+                (Word::Alert(AlertKind::Important), _) => "Important",
+                (Word::Alert(AlertKind::Warning), false) => "Warning",
+                (Word::Alert(AlertKind::Warning), true) => "Avertissement",
+                (Word::Alert(AlertKind::Caution), false) => "Caution",
+                (Word::Alert(AlertKind::Caution), true) => "Attention",
+                (Word::Contents, false) => "Contents",
+                (Word::Contents, true) => "Table des matières",
+                (Word::Footnotes, false) => "Footnotes",
+                (Word::Footnotes, true) => "Notes",
+                (Word::BackToText, false) => "Back to the text",
+                (Word::BackToText, true) => "Retour au texte",
+            }
+        }
+    }
 }
 
 /// A table laid out on its grid: a pipe table, or an HTML table with merged cells (TBL-09).
@@ -455,10 +595,21 @@ pub fn draw_diagrams(
 /// document already warned about it ([`theme_input`], MTH-02); no character of the
 /// formula can become Typst code.
 pub fn typst_formula(latex: &str, display: bool) -> Option<String> {
-    let display = if display {
+    math::to_typst(latex, display_of(display))
+}
+
+/// A formula as a MathML Core `<math>` element, for the web page; `display` for a block.
+/// `None` when it is refused: the writer keeps its LaTeX as code. Reading the document
+/// already warned about it ([`theme_input`], MTH-02); all its text is escaped.
+pub fn mathml_formula(latex: &str, display: bool) -> Option<String> {
+    math::to_mathml(latex, display_of(display))
+}
+
+/// Where a formula sits: a display block when `display`, else inline.
+fn display_of(display: bool) -> Display {
+    if display {
         Display::Block
     } else {
         Display::Inline
-    };
-    math::to_typst(latex, display)
+    }
 }

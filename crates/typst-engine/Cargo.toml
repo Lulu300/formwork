@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+formwork-fonts.workspace = true
 formwork-typst-writer.workspace = true
 typst.workspace = true
 typst-layout.workspace = true

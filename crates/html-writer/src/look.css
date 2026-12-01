@@ -1,0 +1,67 @@
+/* Formwork's built-in web look. The fw-* tokens are the theme's settings (V4-D11);
+   the accent, the alert colours and the fonts come before this file, from Rust. */
+:root {
+  --fw-ink: #131B24; --fw-muted: #59636e; --fw-rule: #C9DDDC; --fw-canvas: #F8F3E3; --fw-bg: #ffffff;
+  --fw-size: 16px; --fw-leading: 1.6; --fw-measure: 50rem;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--fw-bg); color: var(--fw-ink); font: var(--fw-size)/var(--fw-leading) var(--fw-font-text); overflow-wrap: break-word; }
+.fw-page { max-width: var(--fw-measure); margin: 0 auto; padding: 32px 16px 64px; }
+@media (min-width: 768px) { .fw-page { padding: 56px 32px 96px; } }
+a { color: var(--fw-accent); text-underline-offset: 0.15em; }
+h1, h2, h3, h4, h5, h6 { font-family: var(--fw-font-headings); font-weight: 600; line-height: 1.25; margin: 1.6em 0 0.6em; }
+.fw-body h1 { font-size: 1.9em; border-bottom: 1px solid var(--fw-rule); padding-bottom: 0.25em; }
+.fw-body h2 { font-size: 1.45em; border-bottom: 1px solid var(--fw-rule); padding-bottom: 0.25em; }
+.fw-body h3 { font-size: 1.2em; } .fw-body h4 { font-size: 1em; } .fw-body h5, .fw-body h6 { font-size: 0.9em; color: var(--fw-muted); }
+p, ul, ol, dl, blockquote, pre, .table-wrap { margin: 0 0 1em; }
+li + li { margin-top: 0.25em; }
+img, svg { max-width: 100%; height: auto; }
+figure { margin: 1.5em 0; }
+figure.diagram { overflow-x: auto; text-align: center; }
+figure.diagram svg { max-width: max(100%, 30rem); }
+hr { border: 0; border-top: 1px solid var(--fw-rule); margin: 2em 0; }
+.fw-title { margin: 0 0 2em; }
+.fw-title h1.title { font-size: 2.3em; margin: 0; line-height: 1.15; }
+.fw-title .subtitle { font-size: 1.3em; color: var(--fw-muted); margin: 0.2em 0 0; }
+.fw-meta { color: var(--fw-muted); font-size: 0.9em; margin: 0.8em 0 0; }
+.fw-meta span + span::before { content: "·"; margin: 0 0.6em; opacity: 0.6; }
+.fw-toc { border: 1px solid var(--fw-rule); border-radius: 6px; padding: 12px 18px; margin: 0 0 2em; }
+.fw-toc-title { font-weight: 600; margin: 0 0 0.3em; }
+.fw-toc ol { list-style: none; padding-left: 0; margin: 0; }
+.fw-toc ol ol { padding-left: 1.1em; }
+.fw-toc a { text-decoration: none; }
+code, kbd, pre { font-family: var(--fw-font-code); font-size: 0.875em; }
+:not(pre) > code { background: color-mix(in srgb, var(--fw-muted) 14%, transparent); padding: 0.15em 0.35em; border-radius: 4px; }
+pre.code { background: var(--fw-canvas); padding: 14px 16px; border-radius: 6px; overflow-x: auto; line-height: 1.45; }
+pre code { font-size: 1em; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid var(--fw-rule); padding: 6px 12px; vertical-align: top; }
+th { font-weight: 600; background: var(--fw-canvas); }
+strong, b { font-weight: 700; }
+blockquote { padding: 0 1em; color: var(--fw-muted); border-left: 0.25em solid var(--fw-rule); }
+.alert { margin: 0 0 1em; padding: 0.5em 1em; border-left: 0.25em solid var(--fw-alert); }
+.alert > :last-child { margin-bottom: 0; }
+.alert-title { font-weight: 600; color: var(--fw-alert); margin: 0 0 0.3em; }
+.alert-note { --fw-alert: var(--fw-note); } .alert-tip { --fw-alert: var(--fw-tip); }
+.alert-important { --fw-alert: var(--fw-important); } .alert-warning { --fw-alert: var(--fw-warning); }
+.alert-caution { --fw-alert: var(--fw-caution); }
+li.task { list-style: none; }
+li.task > input { margin: 0 0.45em 0 -1.4em; vertical-align: -0.1em; }
+math { font-family: var(--fw-font-math); }
+math[display="block"] { margin: 1em 0; overflow-x: auto; }
+.fn-ref a { text-decoration: none; }
+.footnotes { font-size: 0.875em; margin-top: 3em; border-top: 1px solid var(--fw-rule); padding-top: 0.5em; }
+.footnotes a[role="doc-backlink"] { text-decoration: none; }
+.fw-numbered { counter-reset: fw-h1; }
+.fw-numbered h1 { counter-reset: fw-h2; } .fw-numbered h2 { counter-reset: fw-h3; } .fw-numbered h3 { counter-reset: fw-h4; }
+.fw-numbered h1::before { counter-increment: fw-h1; content: counter(fw-h1) "  "; }
+.fw-numbered h2::before { counter-increment: fw-h2; content: counter(fw-h1) "." counter(fw-h2) "  "; }
+.fw-numbered h3::before { counter-increment: fw-h3; content: counter(fw-h1) "." counter(fw-h2) "." counter(fw-h3) "  "; }
+.fw-numbered h4::before { counter-increment: fw-h4; content: counter(fw-h1) "." counter(fw-h2) "." counter(fw-h3) "." counter(fw-h4) "  "; }
+@media print {
+  .page-break { break-after: page; }
+  a { color: inherit; }
+  pre, figure, table, .alert { break-inside: avoid; }
+}

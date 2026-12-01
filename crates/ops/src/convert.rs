@@ -192,13 +192,15 @@ impl From<&Error> for PdfError {
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
 ///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
 ///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure.
-/// - **Web page.** Rendered in memory before anything is written, so a failure writes
-///   nothing; a DOCX input refuses it ([`Error::Usage`]).
+/// - **Web page.** One self-contained file from the theme (`formwork_html_writer`), with
+///   the shipped fonts it uses inside, embedded by the `formwork` CLI at `diagram_cli`
+///   ([`crate::web_page`]); without one, the page names its fonts (SMP-07). It is rendered in memory before anything is written,
+///   so a failure writes nothing, and it is written before the PDF: a PDF that fails
+///   beside it is `pdf_error`, and `output` then names the page (D18). A DOCX input
+///   refuses it ([`Error::Usage`]).
 /// - **Theme PDF.** Rendered by the `formwork` CLI at `diagram_cli` ([`crate::theme_pdf`]),
 ///   after the document is written: its failure next to a written document is
 ///   `pdf_error` (D18). Without a CLI, it fails with [`Error::Pdf`].
-/// - **Until the HTML writer comes**, a web page stops the conversion with
-///   [`Error::Unsupported`] before anything is written.
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
 ///   changes no review file is made and an older one is left alone.
@@ -593,7 +595,8 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
 }
 
 /// Records the outcome of the PDF export in `converted`. A failure next to a written
-/// document becomes `pdf_error` (D18); without a document it is the conversion's error.
+/// document or web page becomes `pdf_error` (D18); without one it is the conversion's
+/// error.
 fn record_pdf(
     export: Result<Output<&'static str>, Error>,
     pdf: &Path,
@@ -770,13 +773,9 @@ fn from_markdown(
     let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
 
-    // The web page comes with the HTML writer; until then it stops before anything is
-    // written.
-    if paths.html.is_some() {
-        return Err(Error::Unsupported(message::unsupported_theme_engine()));
-    }
     let helper = crate::diagram::renderer(request.diagram_cli.as_deref());
-    // The DOCX and the theme PDF share the diagrams: each is drawn once (MER-01).
+    // The DOCX, the theme PDF and the web page share the diagrams: each is drawn once
+    // (MER-01).
     let renderer = crate::diagram::Shared::new(helper.as_ref());
     // The theme job is written before anything, so that a document error writes nothing;
     // it is compiled after the document (D18).
@@ -805,6 +804,25 @@ fn from_markdown(
     } else {
         None
     };
+    // The web page is made in memory, before anything is written: written here, its fonts
+    // embedded by the CLI's helper.
+    let html = match paths.html {
+        Some(_) => {
+            let page = formwork_html_writer::write(
+                &markdown,
+                folder_of(&request.input),
+                &job.package,
+                &explicit_values(request),
+                request.allow_missing,
+                &renderer,
+            )?;
+            let mut finished =
+                crate::web_page::render_page(request.diagram_cli.as_deref(), &page.value);
+            finished.warnings.splice(0..0, page.warnings);
+            Some(finished)
+        }
+        None => None,
+    };
     let mut warnings = Vec::new();
     let docx = docx.map(|docx| {
         warnings.extend(docx.warnings);
@@ -815,7 +833,18 @@ fn from_markdown(
     if let (Some(path), Some(docx)) = (&paths.document, &docx) {
         write(path, docx)?;
     }
-    let document_written = paths.document.is_some();
+    if let (Some(path), Some(html)) = (&paths.html, html) {
+        // The document's own warnings were given by the DOCX, if any, once.
+        for warning in html.warnings {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        write(path, html.value.as_bytes())?;
+        converted.html = Some(path.clone());
+    }
+    // A written document or web page stays when the PDF fails (D18).
+    let document_written = paths.document.is_some() || converted.html.is_some();
     if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
         let export = match (&paths.document, &docx) {
             (Some(document), _) => export_to(document, pdf, choice),
@@ -851,6 +880,11 @@ fn from_markdown(
             &mut converted,
             &mut warnings,
         )?;
+    }
+
+    // Beside a failed PDF, the written page is the conversion's output.
+    if let (None, Some(_), Some(html)) = (&paths.document, &converted.pdf_error, &converted.html) {
+        converted.output = html.clone();
     }
 
     converted.input_updated = request.write_back && job.changed;

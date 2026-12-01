@@ -1843,6 +1843,7 @@ dependencies = [
  "clap",
  "formwork-core",
  "formwork-docx",
+ "formwork-html-fonts",
  "formwork-mermaid",
  "formwork-ops",
  "formwork-pdf",
@@ -1922,6 +1923,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "formwork-fonts"
+version = "4.0.0"
+
+[[package]]
+name = "formwork-html-fonts"
+version = "4.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "formwork-fonts",
+ "formwork-html-writer",
+ "read-fonts 0.47.0",
+ "skera",
+]
+
+[[package]]
+name = "formwork-html-writer"
+version = "4.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "formwork-core",
+ "formwork-docx",
+ "formwork-html-fonts",
+ "regex",
+ "serde",
+ "sha2 0.10.9",
+ "syntect",
+ "tempfile",
+]
+
+[[package]]
 name = "formwork-math"
 version = "4.0.0"
 dependencies = [
@@ -1949,6 +1980,7 @@ dependencies = [
  "chrono",
  "formwork-core",
  "formwork-docx",
+ "formwork-html-writer",
  "formwork-pdf",
  "formwork-typst-writer",
  "indexmap 2.14.2",
@@ -1987,6 +2019,7 @@ version = "4.0.0"
 dependencies = [
  "fontdb 0.24.0",
  "formwork-core",
+ "formwork-fonts",
  "formwork-mermaid",
  "formwork-typst-writer",
  "lopdf",
@@ -5029,6 +5062,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "font-types 0.12.7",
+ "once_cell",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5750,6 +5797,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
+name = "skera"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02fa4a4dc04b2d2326e4cfdcf890234a58419d00953e512fbf2823d33965d26b"
+dependencies = [
+ "foldhash 0.2.0",
+ "hashbrown 0.17.1",
+ "read-fonts 0.47.0",
+ "skrifa 0.50.0",
+ "thiserror 2.0.21",
+ "write-fonts 0.56.0",
+]
+
+[[package]]
 name = "skrifa"
 version = "0.42.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5778,6 +5839,19 @@ dependencies = [
  "bytemuck",
  "once_cell",
  "read-fonts 0.46.0",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
+name = "skrifa"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
+dependencies = [
+ "bytemuck",
+ "once_cell",
+ "read-fonts 0.47.0",
  "smallvec",
  "yoke",
 ]
@@ -5990,7 +6064,7 @@ dependencies = [
  "kurbo",
  "rustc-hash",
  "skrifa 0.42.1",
- "write-fonts",
+ "write-fonts 0.48.1",
 ]
 
 [[package]]
@@ -8508,6 +8582,17 @@ dependencies = [
  "kurbo",
  "log",
  "read-fonts 0.39.2",
+]
+
+[[package]]
+name = "write-fonts"
+version = "0.56.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "944049531d52f9002812ea9de23ec8aa4e9577a7bee6869a1d0f297c679817ea"
+dependencies = [
+ "font-types 0.12.7",
+ "log",
+ "read-fonts 0.47.0",
 ]
 
 [[package]]

@@ -2,40 +2,13 @@
 // (theme API 1, draft). The themes redefine these functions and the show rules of
 // `fw-document`; the writer's markup stays the same for every theme.
 
-// The strings the look shows, in the document's language.
-#let fw-strings = (
-  en: (
-    note: "Note",
-    tip: "Tip",
-    important: "Important",
-    warning: "Warning",
-    caution: "Caution",
-    contents: "Contents",
-  ),
-  fr: (
-    note: "Remarque",
-    tip: "Astuce",
-    important: "Important",
-    warning: "Avertissement",
-    caution: "Attention",
-    contents: "Table des matières",
-  ),
-)
+// The settings `fw-document` received, for the functions that need them: the accent,
+// the TOC depth, the words the look shows (`strings`, in the document's language) and
+// the colour of each alert kind. The writer gives them all, from Formwork's defaults.
+#let fw-settings = state("fw-settings", (:))
 
-// The string `key` in the language of the text.
-#let fw-string(key) = context fw-strings.at(text.lang, default: fw-strings.en).at(key)
-
-// The settings `fw-document` received, for the functions that need them.
-#let fw-settings = state("fw-settings", (accent: rgb("#115DF2"), toc-depth: 3))
-
-// The colour of each kind of GitHub alert.
-#let fw-alert-colors = (
-  note: rgb("#115DF2"),
-  tip: rgb("#1a7f37"),
-  important: rgb("#8250df"),
-  warning: rgb("#9a6700"),
-  caution: rgb("#cf222e"),
-)
+// The word `key` the look shows: an alert kind or `contents`.
+#let fw-string(key) = context fw-settings.get().strings.at(key)
 
 // The whole document: page, fonts, show rules and the title block, alone on its page
 // with `cover`.
@@ -45,22 +18,18 @@
   subtitle: none,
   info: (),
   author: (),
-  accent: rgb("#115DF2"),
+  accent: none,
   paper: "a4",
   numbering: false,
-  toc-depth: 3,
+  toc-depth: none,
+  strings: (:),
+  alert-colors: (:),
   header: none,
   footer: none,
   cover: false,
   fonts: (:),
   body,
 ) = {
-  let fonts = (
-    text: ("Inter",),
-    headings: ("Inter",),
-    code: ("IBM Plex Mono",),
-    math: ("Libertinus Math",),
-  ) + fonts
   let muted = luma(90)
   set document(title: title, author: author)
   set page(
@@ -116,7 +85,12 @@
   )
   set list(indent: 0.4em)
   set enum(indent: 0.4em)
-  fw-settings.update((accent: accent, toc-depth: toc-depth))
+  fw-settings.update((
+    accent: accent,
+    toc-depth: toc-depth,
+    strings: strings,
+    alert-colors: alert-colors,
+  ))
 
   if title != none or info.len() > 0 {
     block(width: 100%, below: 1.8em, {
@@ -152,15 +126,18 @@
 })
 
 // A GitHub alert: `note`, `tip`, `important`, `warning` or `caution`.
-#let fw-alert(kind, body) = block(
-  width: 100%,
-  inset: (left: 10pt, right: 6pt, y: 6pt),
-  stroke: (left: 2.5pt + fw-alert-colors.at(kind)),
-  {
-    block(below: 0.6em, text(weight: "semibold", fill: fw-alert-colors.at(kind), fw-string(kind)))
-    body
-  },
-)
+#let fw-alert(kind, body) = context {
+  let color = fw-settings.get().alert-colors.at(kind)
+  block(
+    width: 100%,
+    inset: (left: 10pt, right: 6pt, y: 6pt),
+    stroke: (left: 2.5pt + color),
+    {
+      block(below: 0.6em, text(weight: "semibold", fill: color, fw-string(kind)))
+      body
+    },
+  )
+}
 
 // A block quote.
 #let fw-quote(body) = quote(block: true, body)

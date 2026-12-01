@@ -1483,14 +1483,9 @@ async fn the_theme_arguments_shape_the_tools() {
     .await;
     assert!(removed["profile"].get("theme").is_none());
 
-    // The PDF of a theme profile; the other outputs stop before writing.
+    // The PDF and the web page of a theme profile; the other outputs stop before writing.
     let note = home.write("note.md", "---\nprofile: acme\n---\nTexte.\n");
     for (tool, arguments, needle) in [
-        (
-            "convert_markdown",
-            json!({ "path": path(&note), "formats": ["html"] }),
-            "theme engine",
-        ),
         (
             "convert_markdown",
             json!({ "path": path(&note), "formats": ["docx"] }),
@@ -1515,7 +1510,13 @@ async fn the_theme_arguments_shape_the_tools() {
         let message = error(&client, tool, arguments).await;
         assert!(message.contains(needle), "{tool}: {message}");
     }
-    assert!(!home.work().join("note.html").exists());
+    let page = ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&note), "formats": ["html"] }),
+    )
+    .await;
+    assert_eq!(page["html"], path(&home.work().join("note.html")));
     let pdf = ok(&client, "convert_markdown", json!({ "path": path(&note) })).await;
     assert_eq!(pdf["pdf_engine"], "theme");
     assert!(home.work().join("note.pdf").is_file());
