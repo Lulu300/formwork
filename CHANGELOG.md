@@ -14,6 +14,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- The installed programs no longer hold the folder paths of the machine that built them, which named its user account: panic messages show `/cargo/…`, `/rustup/…` or `/formwork/…` instead, and each package script fails if a home folder path remains.
 - Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
 - Memory: a document with a Mermaid diagram or an SVG picture no longer reads every installed font into memory while it converts (about 460 MB, in the app too); the font files are mapped instead.
 

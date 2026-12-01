@@ -5,7 +5,8 @@
 # A postinstall script links /usr/local/bin/formwork to that CLI: one copy of each
 # program. Both are signed ad hoc with the hardened runtime, since Apple Silicon refuses
 # to run unsigned code. The app's resources hold THIRD_PARTY_NOTICES.txt, the licences of
-# the third-party code inside. The script then checks the package it wrote.
+# the third-party code inside. The binaries name no folder of the build machine
+# (package-paths.sh). The script then checks the package it wrote.
 #
 # Usage: scripts/package-macos.sh
 # Needs: the Xcode command line tools, rustup with the aarch64-apple-darwin and
@@ -13,7 +14,7 @@
 # Writes: target/package/Formwork-<version>-macos-universal.pkg and its .sha256 file.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
 
 identifier=io.github.lulu300.formwork
@@ -49,6 +50,9 @@ notices="$root/THIRD_PARTY_NOTICES.txt"
 [[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
 work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
+
+source "$root/scripts/package-paths.sh"
+remap_build_paths "${targets[@]}"
 
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
@@ -149,6 +153,8 @@ grep -qxF "$link_command" "$postinstall" || fail "the postinstall script does no
 # Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
 grep -q merman "$payload_cli" || fail "the CLI does not contain the diagram renderer"
 ! grep -q merman "$app_binary" || fail "the app binary contains the diagram renderer"
+check_build_paths "$payload_cli"
+check_build_paths "$app_binary"
 
 # Prints the value of a key of the app's Info.plist.
 info() { plutil -extract "$1" raw "$plist"; }

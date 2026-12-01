@@ -3,8 +3,9 @@
 # user PATH (app/src-tauri/installer/hooks.nsh). The app runs that CLI, in the `bin` folder
 # of its install folder, to draw diagrams (V4-D9). Both programs link the C runtime
 # statically (.cargo/config.toml). The install folder also gets THIRD_PARTY_NOTICES.txt, the
-# licences of the third-party code inside. The script then checks the setup file it wrote,
-# without installing it.
+# licences of the third-party code inside. The programs name no folder of the build machine:
+# panic locations show /cargo\…, /rustup\… or /formwork\… instead. The script then checks
+# the setup file it wrote, without installing it.
 #
 # Usage: scripts/package-windows.ps1 (PowerShell 7)
 # Needs: rustup with the x86_64-pc-windows-msvc target, the Visual Studio C++ build tools,
@@ -43,9 +44,28 @@ function Assert-StaticRuntime($program) {
     }
 }
 
+# A program's bytes as text, each byte one character, to search its strings.
+function Get-BinaryText($program) {
+    [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($program))
+}
+
 # Whether a program's bytes name merman, the diagram renderer, as its strings do.
 function Test-Renderer($program) {
-    [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($program)).Contains('merman')
+    (Get-BinaryText $program).Contains('merman')
+}
+
+# Fails when a program names a build folder or any user's home folder, in any case, as
+# Windows paths ignore it, and with either separator.
+function Assert-NoBuildPaths($program) {
+    $folders = @($remaps.Keys | ForEach-Object { "$_\"; "$($_.Replace('\', '/'))/" })
+    $pattern = (@($folders) + '/Users/', '/home/', 'C:\Users\' |
+        ForEach-Object { [regex]::Escape($_) }) -join '|'
+    # The printable runs of the program, as `strings` lists them.
+    $found = @((Get-BinaryText $program) -split '[^\x20-\x7e]+' | Where-Object { $_ -match $pattern })
+    "$(Split-Path -Leaf $program): $($found.Count) build-machine paths"
+    if ($found) {
+        throw "$program names build-machine folders:`n$(($found | Select-Object -First 5) -join "`n")"
+    }
 }
 
 if (-not $IsWindows) {
@@ -88,6 +108,27 @@ $notices = Join-Path $root 'THIRD_PARTY_NOTICES.txt'
 if (-not (Test-Path $notices)) {
     throw "$notices is missing; write it with: node scripts/notices.mjs"
 }
+
+# The release programs must not name the build machine's folders (FIX-24): the home folder,
+# the checkout, and Cargo's and rustup's folders, which hold the sources of the dependencies
+# and of the standard library. Panic locations and `file!()` show a short prefix instead,
+# then the path inside, e.g. /cargo\registry\src\index.crates.io-…\serde-1.0.228\src\lib.rs.
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+$rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }
+# rustc applies the last prefix that matches: the home folder, which holds the others, first.
+$remaps = [ordered]@{}
+foreach ($pair in ($HOME, '~'), ($root, '/formwork'), ($cargoHome, '/cargo'), ($rustupHome, '/rustup')) {
+    $remaps[[IO.Path]::GetFullPath($pair[0]).TrimEnd('\')] = $pair[1]
+}
+$rustflags = foreach ($folder in $remaps.Keys) {
+    # Cargo splits these flags at spaces.
+    if ($folder -match '\s') {
+        throw "the build folder '$folder' holds a space"
+    }
+    "--remap-path-prefix=$folder=$($remaps[$folder])"
+}
+# Cargo adds them to the rustflags of .cargo/config.toml, which link the C runtime statically.
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $rustflags -join ' '
 
 Write-Host "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
@@ -133,6 +174,8 @@ if (-not (Test-Renderer $cli)) {
 if (Test-Renderer $app) {
     throw "$app contains the diagram renderer"
 }
+Assert-NoBuildPaths $cli
+Assert-NoBuildPaths $app
 # The diagram helper answers this version: its header only, for a request with no diagram.
 $header = "{""protocol"":1,""version"":""$version"",""diagrams"":[]}" | & $cli render-diagrams |
     Select-Object -First 1

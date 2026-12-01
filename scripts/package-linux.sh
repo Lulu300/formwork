@@ -2,8 +2,8 @@
 # Builds the Linux installers, both unsigned, x86_64: a .deb with the app and the CLI at
 # /usr/bin/formwork, beside the app, which runs it to draw diagrams (V4-D9), and a .tar.gz
 # with the CLI alone. Both ship THIRD_PARTY_NOTICES.txt, the licences of the third-party
-# code inside: in /usr/share/doc/formwork/, and beside the CLI. The script then checks
-# what it wrote.
+# code inside: in /usr/share/doc/formwork/, and beside the CLI. The binaries name no folder
+# of the build machine (package-paths.sh). The script then checks what it wrote.
 # Build on the oldest release to support (CI uses Ubuntu 22.04): the binaries need its glibc
 # or newer.
 #
@@ -14,7 +14,7 @@
 # and their .sha256 files.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
 
 fail() {
@@ -38,6 +38,9 @@ installed_notices=usr/share/doc/formwork/THIRD_PARTY_NOTICES.txt
 [[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
 work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
+source "$root/scripts/package-paths.sh"
+# The host target: neither build names another.
+remap_build_paths x86_64-unknown-linux-gnu
 
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares. The deb
@@ -106,6 +109,8 @@ cli_version=$("$extracted/usr/bin/formwork" --version)
 # Only the CLI links the diagram renderer (V4-D9), whose strings name merman.
 grep -q merman "$extracted/usr/bin/formwork" || fail "the CLI does not contain the diagram renderer"
 ! grep -q merman "$extracted/usr/bin/formwork-app" || fail "the app binary contains the diagram renderer"
+check_build_paths "$extracted/usr/bin/formwork"
+check_build_paths "$extracted/usr/bin/formwork-app"
 # The CLI beside the app, where the app looks for it, answers as the diagram helper of
 # this version: its header only, for a request with no diagram.
 header=$(printf '{"protocol":1,"version":"%s","diagrams":[]}' "$version" |
