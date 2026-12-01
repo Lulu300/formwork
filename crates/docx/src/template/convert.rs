@@ -94,6 +94,17 @@ pub(crate) fn markdown_to_docx(
         let template_toc = toc_break::follows_toc(&template, &range)? == TocGap::Empty;
         toc_break::add_breaks(&mut blocks, template_toc, &docx, profile)?;
     }
+    // Once the body's first page break is known, and before filling, so the fields of a
+    // footer are found where the output has them.
+    let body_break = toc_break::body_starts_page(&blocks, &docx, profile)?;
+    warnings.extend(super::page_numbers::apply(
+        &mut docx,
+        &main,
+        &range,
+        profile,
+        &package.lang,
+        body_break,
+    )?);
 
     let written = write_body(
         &blocks,

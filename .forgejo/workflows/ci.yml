@@ -38,7 +38,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     # The LibreOffice check alone can take minutes; stop a hung run.
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       # The Docker-based runner image has no Rust toolchain.

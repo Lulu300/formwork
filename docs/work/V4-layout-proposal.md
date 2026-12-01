@@ -186,7 +186,7 @@ New section **LAY** in PITFALLS:
 - LAY-03 → `basedOn` inheritance spreads a rule to derived styles, and HDG-08 copies it to deeper levels. Rule: apply after `extend`; write `w:val="0"` on derived heading styles not chosen.
 - LAY-04 → LibreOffice ignores autofit (shot 02). Rule: `width: content` writes `tcW auto` for Word and an estimated grid for LibreOffice.
 - LAY-05 → A rule the template already has. Rule: no-op, no duplicate element.
-- LAY-06 (with bake) → Table rules cannot be baked. Rule: they stay in the profile, and the report names them.
+- LAY-09 (with bake) → Table rules cannot be baked. Rule: they stay in the profile, and the report names them.
 
 Fixtures, added to `template/synthetic.rs`: H1 with `pageBreakBefore`; H2 based on H1; a cover paragraph in Heading 1; sample tables with `tblW auto`; `widowControl w:val="0"` in `docDefaults`. Round-trip tests: `layout` on, MD → DOCX → MD gives the same Markdown (no `<!-- pagebreak -->`). Schema check (CI) on the patched parts. Add a LibreOffice check of a content-width table to `scripts/libreoffice-check.sh`.
 

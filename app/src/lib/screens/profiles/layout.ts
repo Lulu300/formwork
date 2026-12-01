@@ -1,6 +1,7 @@
 // The logic of the Layout tab of the editor, apart from the UI: the rows it shows for a
-// variant's `layout` record and the record they give back, the chips that say what the
-// template already does, the choices that change nothing, and the cover warnings.
+// variant's `layout` and `page_numbers` records and the records they give back, the chips
+// that say what the template already does, the choices that change nothing, and the cover
+// warnings.
 
 import type * as api from "$lib/api";
 import type { Language, MessageKey } from "$lib/i18n";
@@ -90,12 +91,119 @@ export function prefilledLevels(report: api.LayoutReport | null): number[] {
   return levels.length > 0 ? levels : [1];
 }
 
+/** The rows of the page numbers group, as the user sets them; `null`: as the template. */
+export interface PageNumberRows {
+  enabled: Choice;
+  format: api.PageNumberFormat | null;
+  position: api.PageNumberPosition | null;
+}
+
+/** The rows of a `page_numbers` record; unset settings show "as the template". */
+export function toPageRows(numbers: api.PageNumbers | undefined): PageNumberRows {
+  return {
+    enabled: choiceOf(numbers?.enabled),
+    format: numbers?.format ?? null,
+    position: numbers?.position ?? null,
+  };
+}
+
+/** The `page_numbers` record of the rows, `undefined` when it sets nothing. */
+export function toPageNumbers(rows: PageNumberRows): api.PageNumbers | undefined {
+  const numbers: api.PageNumbers = {};
+  const enabled = valueOf(rows.enabled);
+  if (enabled !== undefined) numbers.enabled = enabled;
+  if (rows.format !== null) numbers.format = rows.format;
+  if (rows.position !== null) numbers.position = rows.position;
+  return Object.keys(numbers).length > 0 ? numbers : undefined;
+}
+
+/** The formats of a page number, in order. */
+export const PAGE_FORMATS: api.PageNumberFormat[] = ["number", "of_total", "page_of_total"];
+
+/** The positions of a page number, in order. */
+export const PAGE_POSITIONS: api.PageNumberPosition[] = ["left", "center", "right"];
+
+/**
+ * A page number of `format` as it reads, page 3 of 12, in the variant language `lang`:
+ * `page_of_total` is French in a French variant, English otherwise, as the conversion
+ * writes it.
+ */
+export function formatSample(format: api.PageNumberFormat, lang: string): string {
+  switch (format) {
+    case "number":
+      return "3";
+    case "of_total":
+      return "3 / 12";
+    case "page_of_total":
+      return /^fr(?:[-_]|$)/i.test(lang) ? "Page 3 sur 12" : "Page 3 of 12";
+  }
+}
+
+const POSITION_TEXTS: Record<api.PageNumberPosition, MessageKey> = {
+  left: "layout.positionLeft",
+  center: "layout.positionCenter",
+  right: "layout.positionRight",
+};
+
+/** The label of a position. */
+export const positionText = (position: api.PageNumberPosition, t: Translate) => t(POSITION_TEXTS[position]);
+
+/**
+ * The chips of the page numbers group: what the template shows, its format and its
+ * position. A template without a number says so once, on the first row.
+ */
+export function pageNumberChips(
+  report: api.LayoutReport,
+  lang: Language,
+  t: Translate,
+): { enabled: Chip; format: Chip | null; position: Chip | null } {
+  const number = report.page_numbers;
+  if (!number) return { enabled: { text: t("layout.pageNone"), on: false }, format: null, position: null };
+  const value = (text: string) => ({ text: t("layout.templateValue", { value: text }), on: true });
+  const position = positionText(number.position, t);
+  return {
+    enabled: value(t(number.part === "footer" ? "layout.pageInFooter" : "layout.pageInHeader")),
+    format: value(number.format === "custom" ? t("layout.pageCustomText", { text: number.text }) : number.text),
+    // Mid-sentence, the position reads in lower case: "Modèle : à droite".
+    position: value(position.charAt(0).toLocaleLowerCase(lang) + position.slice(1)),
+  };
+}
+
+/** A setting of the page numbers group whose choice may equal what the template does. */
+export type PageRow = "enabled" | "format" | "position";
+
+/**
+ * Whether a page numbers setting changes nothing: "Yes" while the template shows a number,
+ * "No" while it shows none, a format or a position it already has, and a format or a
+ * position while "As the template" keeps a template without a number. Never while the
+ * rules are turned off, nor for a number that shares its line, which the conversion leaves
+ * alone anyway (its own warning says so).
+ */
+export function pageNoEffect(row: PageRow, rows: PageNumberRows, enabled: boolean, report: api.LayoutReport | null) {
+  if (!report || !enabled) return false;
+  const number = report.page_numbers;
+  switch (row) {
+    case "enabled":
+      return (rows.enabled === "on" && number !== null) || (rows.enabled === "off" && number === null);
+    case "format":
+      if (number === null) return rows.enabled === "template" && rows.format !== null;
+      return rows.format === number.format;
+    case "position":
+      if (number === null) return rows.enabled === "template" && rows.position !== null;
+      return rows.position === number.position;
+  }
+}
+
+/** Whether the page numbers group says that its settings cannot change the template's number. */
+export const pageShared = (report: api.LayoutReport | null) => report?.page_numbers?.alone === false;
+
 /** Whether the page break after the TOC is on: the default when the option is absent. */
 export const breaksAfterToc = (options: api.VariantOptions) => options.page_break_after_toc !== false;
 
-/** Whether the layout rows or the page break after the TOC differ between two variants. */
+/** Whether the layout rows, the page numbers or the page break after the TOC differ between two variants. */
 function layoutChanged(before: api.Variant, after: api.Variant): boolean {
-  const record = (variant: api.Variant) => JSON.stringify(toLayout(toRows(variant.layout)) ?? {});
+  const record = (variant: api.Variant) =>
+    JSON.stringify([toLayout(toRows(variant.layout)) ?? {}, toPageNumbers(toPageRows(variant.page_numbers)) ?? {}]);
   return record(before) !== record(after) || breaksAfterToc(before.options) !== breaksAfterToc(after.options);
 }
 

@@ -191,7 +191,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 |---|---|---|---|
 | FLD-01 | → | A new TOC field stays empty until Word updates it. `w:updateFields` triggers a Word prompt. | Pre-fill TOC entries from the headings. Page numbers are refreshed by the PDF engine or the user (F9). |
 | FLD-02 | → | Agents write their own TOC (a list of links) and the template also has one. | `check` warns. Profile option to drop a leading link list titled "Table of contents" / "Sommaire". |
-| FLD-03 | → | Page numbers and dates in headers and footers. | Template fields, never touched. |
+| FLD-03 | → | Page numbers and dates in headers and footers. | Template fields, never touched, except the page number paragraph that `page_numbers` adds, rewrites or removes (LAY-06 to LAY-08). |
 
 ## FTN · Footnotes
 
@@ -243,7 +243,7 @@ Found in a real company template (`samples/`).
 
 ## LAY · Layout rules (V4)
 
-Rules of a variant's `layout:` record, applied to the output at conversion (SPEC §6.1, §7).
+Rules of a variant's `layout:` record and its `page_numbers:` settings, applied to the output at conversion (SPEC §6.1, §7).
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
@@ -251,7 +251,10 @@ Rules of a variant's `layout:` record, applied to the output at conversion (SPEC
 | LAY-02 | → | A style rule reaches template content in that style (a cover title in `Heading 1`), and the styles based on it. | Allowed (V4-D3): detection and `inspect` report those paragraphs; no warning at conversion. |
 | LAY-03 | → | `w:basedOn` spreads a rule to derived styles (`Heading 2` based on `Heading 1`), and HDG-08 copies `Heading k` to the deeper levels. | Applied after style learning and the deep headings, base styles first: a heading style whose inherited value differs from the one its own rule asks for gets it explicitly (`w:val="0"` for off). A heading style the body uses but the template lacks is added first (TPL-15), so the rules reach it. |
 | LAY-04 | → | LibreOffice ignores autofit on DOCX import and draws `w:gridCol` as written, so `w:tcW auto` alone leaves it equal columns. | `width: content`: `w:tblW` and every `w:tcW` are `auto` with `w:tblLayout autofit`, which Word fits itself, and the grid is estimated from the text for LibreOffice, at 150 twips a character plus 300, a picture at its own width. Each column has four widths: its longest body word, then with its longest header word, then with its whole header lines, then its longest line. The table takes the widest level that fits the text width and shares the rest towards the next one, the widest columns giving up room first. When even the body words do not fit (a URL, a long word, many columns), each column first keeps its words up to an equal share of the width, which 3.0 gave it, and the over-wide ones share what is left: no column is narrower than in 3.0 for words 3.0 kept whole. A span spreads what its columns lack evenly. Approximate without font metrics. An indented table keeps its `w:tblInd`. `page` writes the 3.0 table. |
-| LAY-05 | → | A rule the template already follows. | No-op: when a style or the document defaults already give the value, itself or through `w:basedOn`, no element is written. Widow control is written unless the document defaults state it, since Word and the specification disagree on a missing value. Table rules always apply: the template's sample tables never reach the body. |
+| LAY-05 | → | A rule the template already follows. | No-op: when a style or the document defaults already give the value, itself or through `w:basedOn`, no element is written. Widow control is written unless the document defaults state it, since Word and the specification disagree on a missing value. Table rules always apply: the template's sample tables never reach the body. Page numbers: a setting equal to what the template's number already shows (on, format, position), or `enabled: false` without a number, writes nothing. |
+| LAY-06 | → | The template's page number shares its paragraph with other content (`Acme ⇥ Page 3`, another field, a picture, a content control), or sits in a text box: rewriting or removing the paragraph would change or lose that content. | Never edited. A `page_numbers` setting that differs from it is not applied + warning naming the line's text (its own wording for a text box). Detection reports it as not `alone`, and the app explains it before conversion. |
+| LAY-07 | → | A page number added to the footer also shows on the cover: the cover shares the body's section, or the body's section inherits or shares the cover section's footer. | Only the body section's numbered pages get it. Its different first page (`w:titlePg`) is respected. A footer another section also shows is copied, with its relationships, for the body section alone. The section after the body's, which would show the body's footer by inheritance, gets a reference to the footer it showed before. A cover in the body's first section (content, then a page break in the template or at the start of the body, such as a first heading that starts a page) gets `w:titlePg` and first-page copies of the default header and footer, without the number; a next section with its own first page keeps the first-page header and footer it showed. With even and odd footers, both get it. Numbering is not restarted: the first numbered page after a one-page cover shows 2. A template without section properties gets no change + warning, unless `enabled: false`. |
+| LAY-08 | → | A template number with its own text (`Pg. 3 – Acme`) matches no format: a new format drops that text. | Replaced as asked + warning naming the old and the new text. A position change alone keeps the text. Detection reports it as `custom`, with its text. |
 
 ## HTM · Raw HTML
 
