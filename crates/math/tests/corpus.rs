@@ -1,11 +1,18 @@
 //! The formula corpus (`tests/corpus/formulas.txt`): the OMML of each formula against
 //! `golden.txt`, well-formed and readable back, valid against the ECMA-376 schemas, and
-//! with a fingerprint that a Word save keeps.
+//! with a fingerprint that a Word save keeps; its Typst and MathML against
+//! `golden-typst.txt` and `golden-mathml.txt`, with the same refusals.
+
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use formwork_math::{Display, fingerprint, latex_to_omml, omml_to_latex};
+use common::{TYPST_ATTACKS, assert_mathml_core, assert_safe_typst};
+
+use formwork_math::{
+    Display, Refused, fingerprint, latex_to_mathml, latex_to_omml, latex_to_typst, omml_to_latex,
+};
 
 const NAMESPACES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
      xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
@@ -32,33 +39,133 @@ fn accepted() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Each formula, then its OMML or "refused", then a blank line.
-fn golden_text() -> String {
-    formulas()
+/// A converter from LaTeX: `latex_to_omml`, `latex_to_typst` or `latex_to_mathml`.
+type Convert = fn(&str, Display) -> Result<String, Refused>;
+
+/// Checks the inline output of each formula against a golden file: the formula, then its
+/// output or "refused", then a blank line. `FORMWORK_REGENERATE=1` rewrites the file.
+fn check_golden(file: &str, convert: Convert) {
+    let path = corpus_dir().join(file);
+    let actual: String = formulas()
         .iter()
         .map(|f| {
-            let omml = latex_to_omml(f, Display::Inline).unwrap_or_else(|_| "refused".into());
-            format!("{f}\n→ {omml}\n\n")
+            let output = convert(f, Display::Inline).unwrap_or_else(|_| "refused".into());
+            format!("{f}\n→ {output}\n\n")
         })
-        .collect()
-}
-
-#[test]
-fn corpus_matches_golden_omml() {
-    let path = corpus_dir().join("golden.txt");
-    let actual = golden_text();
+        .collect();
     if std::env::var_os("FORMWORK_REGENERATE").is_some() {
         std::fs::write(&path, &actual).unwrap();
         return;
     }
     let expected = std::fs::read_to_string(&path).unwrap();
     for (a, e) in actual.lines().zip(expected.lines()) {
-        assert_eq!(
-            a, e,
-            "golden.txt differs; FORMWORK_REGENERATE=1 rewrites it"
-        );
+        assert_eq!(a, e, "{file} differs; FORMWORK_REGENERATE=1 rewrites it");
     }
     assert_eq!(actual.lines().count(), expected.lines().count());
+}
+
+#[test]
+fn corpus_matches_golden_omml() {
+    check_golden("golden.txt", latex_to_omml);
+}
+
+#[test]
+fn corpus_matches_golden_typst() {
+    check_golden("golden-typst.txt", latex_to_typst);
+}
+
+#[test]
+fn corpus_matches_golden_mathml() {
+    check_golden("golden-mathml.txt", latex_to_mathml);
+}
+
+/// MTH-02: one document behaves the same in every output, so Typst and MathML refuse
+/// exactly the corpus formulas OMML refuses, inline and as a display block.
+#[test]
+fn corpus_refusals_are_the_same_in_every_output() {
+    for formula in formulas() {
+        for display in [Display::Inline, Display::Block] {
+            let omml = latex_to_omml(&formula, display).is_ok();
+            assert_eq!(latex_to_typst(&formula, display).is_ok(), omml, "{formula}");
+            assert_eq!(
+                latex_to_mathml(&formula, display).is_ok(),
+                omml,
+                "{formula}"
+            );
+        }
+    }
+}
+
+/// The Typst of every accepted formula, inline and as a display block, is safe, and its
+/// MathML is well-formed MathML Core.
+#[test]
+fn corpus_theme_outputs_are_safe() {
+    for (formula, _) in accepted() {
+        for display in [Display::Inline, Display::Block] {
+            assert_safe_typst(&latex_to_typst(&formula, display).unwrap(), &formula);
+            assert_mathml_core(&latex_to_mathml(&formula, display).unwrap(), &formula);
+        }
+    }
+}
+
+/// The render check (WP-61). With `FORMWORK_TYPST` set to a Typst CLI, the corpus and
+/// the injection attempts as a Typst document must compile without error or warning. With `FORMWORK_RENDER_DIR` set,
+/// the document, its PNG pages and an HTML page of the corpus MathML are written there,
+/// to look at (the HTML in a browser).
+#[test]
+fn corpus_renders() {
+    let typst = std::env::var_os("FORMWORK_TYPST");
+    let render_dir = std::env::var_os("FORMWORK_RENDER_DIR").map(PathBuf::from);
+    if typst.is_none() && render_dir.is_none() {
+        eprintln!("skipped: set FORMWORK_TYPST and/or FORMWORK_RENDER_DIR");
+        return;
+    }
+    let mut document =
+        String::from("#set page(width: 16cm, height: 20cm, margin: 8mm)\n#set text(size: 11pt)\n");
+    let mut html = String::from(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><style>\
+         body{font:16px serif;width:60em;margin:1em}p{margin:.3em 0}\
+         math[display=block]{margin:.2em 0}</style></head><body>",
+    );
+    let attacks = TYPST_ATTACKS.iter().map(|attack| attack.to_string());
+    let formulas = accepted()
+        .into_iter()
+        .map(|(formula, _)| formula)
+        .chain(attacks);
+    for (n, formula) in formulas.enumerate() {
+        let inline = latex_to_typst(&formula, Display::Inline).unwrap();
+        let block = latex_to_typst(&formula, Display::Block).unwrap();
+        document.push_str(&format!(
+            "{}. Inline {inline} and display:\n{block}\n\n",
+            n + 1
+        ));
+        let inline = latex_to_mathml(&formula, Display::Inline).unwrap();
+        let block = latex_to_mathml(&formula, Display::Block).unwrap();
+        html.push_str(&format!(
+            "<p>{}. Inline {inline} and display:</p>{block}",
+            n + 1
+        ));
+    }
+    html.push_str("</body></html>");
+    let work = tempfile::tempdir().unwrap();
+    let dir = render_dir.unwrap_or_else(|| work.path().to_owned());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("corpus.typ"), &document).unwrap();
+    std::fs::write(dir.join("corpus.html"), &html).unwrap();
+    if let Some(typst) = typst {
+        let output = Command::new(typst)
+            .arg("compile")
+            .arg(dir.join("corpus.typ"))
+            .arg(dir.join("corpus-{p}.png"))
+            .args(["--ppi", "110"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stderr.trim().is_empty(),
+            "{stderr}"
+        );
+    }
 }
 
 #[test]
@@ -77,7 +184,7 @@ fn corpus_refuses_only_what_it_must() {
             r"\begin{pmatrix}\end{pmatrix}",
             r"\left\foo x \right)",
             r"\begin{equation} x \end{equation}",
-            r"\displaystyle \frac{a}{b}",
+            r"\scriptstyle \frac{a}{b}",
             r"a \\ b",
         ]
     );
