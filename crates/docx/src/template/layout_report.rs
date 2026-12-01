@@ -1,6 +1,7 @@
-//! What a template already does for each layout rule, as a conversion sees it (SPEC §10,
-//! V4-D3): shown next to the rules, so that a rule the template already follows reads as
-//! redundant and a heading rule that reaches the cover reads as a warning.
+//! What a template already does for each layout rule and for its page numbers, as a
+//! conversion sees it (SPEC §10, V4-D3): shown next to the rules, so that a rule the
+//! template already follows reads as redundant and a heading rule that reaches the cover
+//! reads as a warning.
 
 use formwork_core::layout::{
     HEADING_LEVELS, LayoutReport, OutsideBody, RuleReport, RuleSource, TemplateState,
@@ -9,6 +10,7 @@ use formwork_core::{Error, Profile};
 
 use super::convert::{Prepared, prepare};
 use super::headings::heading_name;
+use super::page_numbers;
 use super::toc;
 use super::toc_break::{TocGap, follows_toc};
 use super::xml::{Element, collapse, paragraphs, parse};
@@ -54,6 +56,12 @@ pub(crate) fn template_layout(template: &[u8], profile: &Profile) -> Result<Layo
         toc_levels,
         page_break_after_toc: page_break_after_toc(&prepared)?,
         outside_body: outside_body(&document, &prepared, &styles, &headings),
+        page_numbers: page_numbers::detect(
+            &prepared.docx,
+            &prepared.main,
+            &prepared.body,
+            profile,
+        )?,
     })
 }
 

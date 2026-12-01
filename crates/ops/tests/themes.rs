@@ -170,13 +170,15 @@ fn a_conversion_follows_the_output_rules_and_writes_nothing_without_the_engine()
         "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n",
     );
 
-    // No Word template: a PDF by default, from the theme; no DOCX.
+    // No Word template: a PDF by default, from the theme; no DOCX. Without the CLI that
+    // compiles it, the theme PDF fails and nothing is written.
     let paths = output_paths(&store, &request(input.clone(), &[])).unwrap();
     assert_eq!(paths, [home.work().join("rapport.pdf")]);
     assert_eq!(
         key(convert(&store, &request(input.clone(), &[]))),
-        "unsupported.theme-engine"
+        "pdf.failed"
     );
+    assert!(!home.work().join("rapport.pdf").exists());
     assert_eq!(
         key(convert(&store, &request(input.clone(), &[Format::Docx]))),
         "usage.no-word-template"
@@ -189,7 +191,11 @@ fn a_conversion_follows_the_output_rules_and_writes_nothing_without_the_engine()
             home.work().join("rapport.html")
         ]
     );
-    assert_eq!(key(convert(&store, &page)), "unsupported.theme-engine");
+    // The web page is written; the theme PDF fails beside it (D18).
+    let partial = convert(&store, &page).unwrap().value;
+    assert_eq!(partial.pdf_error.unwrap().text.key(), "pdf.failed");
+    assert!(home.work().join("rapport.html").is_file());
+    std::fs::remove_file(home.work().join("rapport.html")).unwrap();
 
     // A built-in theme, without a profile.
     let built_in = ConvertRequest {
@@ -281,7 +287,7 @@ fn a_web_page_follows_the_output_rules() {
         (converted.profile.as_str(), converted.theme.as_deref()),
         ("", Some("paper"))
     );
-    // The theme PDF still stops before anything is written, the page included.
+    // Without the CLI that compiles it, the theme PDF fails beside the written page (D18).
     let both = request(
         home.write("both.md", "Texte.\n"),
         &[Format::Pdf, Format::Html],
@@ -290,6 +296,8 @@ fn a_web_page_follows_the_output_rules() {
         profile: Some("acme".into()),
         ..both
     };
-    assert_eq!(key(convert(&store, &both)), "unsupported.theme-engine");
-    assert!(!home.work().join("both.html").exists());
+    let partial = convert(&store, &both).unwrap().value;
+    assert_eq!(partial.pdf_error.unwrap().text.key(), "pdf.failed");
+    assert_eq!(partial.output, home.work().join("both.html"));
+    assert!(home.work().join("both.html").is_file());
 }

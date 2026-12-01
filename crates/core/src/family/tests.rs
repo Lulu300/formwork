@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::TableWidth;
+use crate::layout::{PageNumberFormat, PageNumbers, TableWidth};
 use crate::profile::BodyStart;
 use crate::profile::tests::{SPEC_YAML, fake_docx, spec_profile, zip_of};
 use crate::theme::PageSize;
@@ -609,6 +609,83 @@ fn a_profile_with_a_layout_reads_in_formwork_3_0() {
             &new.typography
         )
     );
+}
+
+/// `page_numbers` is a variant key of its own, not a key of `layout:`, so Formwork 4.0,
+/// which keeps the variant keys it does not know (PRF-06), keeps it through a save.
+#[test]
+fn page_numbers_stay_through_a_formwork_4_0_save() {
+    /// The keys of a variant Formwork 4.0 reads; it keeps the others as they are.
+    #[derive(Deserialize)]
+    struct Variant40 {
+        #[serde(rename = "template")]
+        _template: Option<IgnoredAny>,
+        #[serde(rename = "body")]
+        _body: Option<IgnoredAny>,
+        #[serde(rename = "fields")]
+        _fields: Option<IgnoredAny>,
+        #[serde(rename = "version_table")]
+        _version_table: Option<IgnoredAny>,
+        #[serde(rename = "styles")]
+        _styles: Option<IgnoredAny>,
+        #[serde(rename = "options")]
+        _options: Option<IgnoredAny>,
+        #[serde(rename = "typography")]
+        _typography: Option<IgnoredAny>,
+        #[serde(rename = "layout")]
+        _layout: Option<IgnoredAny>,
+    }
+    /// The variants of a family, as Formwork 4.0 reads their unknown keys.
+    #[derive(Deserialize)]
+    struct Family40 {
+        variants: IndexMap<String, Unknown<Variant40>>,
+    }
+    let yaml = LAYOUT_YAML.replace(
+        "      toc_levels: 4\n",
+        "      toc_levels: 4\n    page_numbers:\n      enabled: true\n      format: of_total\n",
+    );
+    let bytes = |yaml: &str| {
+        zip_of(&[
+            ("profile.yaml", yaml.as_bytes()),
+            ("templates/fr.docx", &docx_in("fr-FR")),
+            ("templates/en.docx", &docx_in("en-GB")),
+        ])
+    };
+    let package = FamilyPackage::from_bytes(&bytes(&yaml)).unwrap();
+    let numbers = package.family.variants["fr"].page_numbers.clone();
+    assert_eq!(numbers.format, Some(PageNumberFormat::OfTotal));
+    assert_eq!(package.yaml().unwrap(), yaml);
+    // The layout rules of the variant are not where 4.0 drops unknown keys.
+    assert_eq!(
+        package.family.variants["fr"]
+            .layout
+            .toc_levels
+            .map(u8::from),
+        Some(4)
+    );
+
+    // Formwork 4.0 holds it as an unknown key of the variant, and writes it back last.
+    let mut kept = serde_saphyr::from_str::<Family40>(&yaml).unwrap().variants;
+    let unknown = kept.swap_remove("fr").unwrap().keys;
+    assert_eq!(unknown.keys().collect::<Vec<_>>(), ["page_numbers"]);
+    let mut as_40 = package.clone();
+    let fr = as_40.family.variants.get_mut("fr").unwrap();
+    fr.page_numbers = PageNumbers::default();
+    fr.unknown = unknown;
+    let saved_by_40 = as_40.yaml().unwrap();
+    let again = FamilyPackage::from_bytes(&bytes(&saved_by_40)).unwrap();
+    assert_eq!(again.family.variants["fr"].page_numbers, numbers);
+    assert!(again.family.variants["fr"].unknown.is_empty());
+
+    // A variant mapping takes the key too, and leaves the rest as installed.
+    let Mapping::Variant(settings) =
+        Mapping::from_yaml("page_numbers: { enabled: false }\n").unwrap()
+    else {
+        panic!("a variant mapping");
+    };
+    let edited = settings.apply(&package.family.variants["fr"]);
+    assert_eq!(edited.page_numbers.enabled, Some(false));
+    assert_eq!(edited.layout, package.family.variants["fr"].layout);
 }
 
 #[test]

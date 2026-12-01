@@ -76,13 +76,14 @@ impl Look {
         }
     }
 
-    /// The font families of each role, with the faces the page uses.
+    /// The font families of each role, with the shipped family that stands in for each
+    /// and the faces the page uses.
     pub(crate) fn families(&self) -> Vec<Family> {
         vec![
-            Family::new(&self.text_font, Role::Text, TEXT_FACES),
-            Family::new(&self.headings_font, Role::Text, HEADING_FACES),
-            Family::new(&self.code_font, Role::Code, CODE_FACES),
-            Family::new(MATH_FONT, Role::Math, MATH_FACES),
+            Family::new(&self.text_font, TEXT_FONT, Role::Text, TEXT_FACES),
+            Family::new(&self.headings_font, TEXT_FONT, Role::Text, HEADING_FACES),
+            Family::new(&self.code_font, CODE_FONT, Role::Code, CODE_FACES),
+            Family::new(MATH_FONT, MATH_FONT, Role::Math, MATH_FACES),
         ]
     }
 
@@ -97,7 +98,7 @@ impl Look {
         format!(
             "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'\">\n\
+             <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; style-src-attr 'unsafe-inline'\">\n\
              <meta name=\"color-scheme\" content=\"{schemes}\">\n\
              <meta name=\"generator\" content=\"Formwork {version}\">\n\
              <title>{title}</title>\n<style>\n{fonts}{css}</style>\n</head>\n<body>\n{body}</body>\n</html>\n",
@@ -115,19 +116,10 @@ impl Look {
         let mut css = format!(
             ":root {{ --fw-accent: {accent}; --fw-font-text: {}; --fw-font-headings: {}; \
              --fw-font-code: {}; --fw-font-math: {}; }}\n{LOOK_CSS}",
-            stack(
-                &self.text_font,
-                "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif"
-            ),
-            stack(
-                &self.headings_font,
-                "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif"
-            ),
-            stack(
-                &self.code_font,
-                "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
-            ),
-            stack(MATH_FONT, "math"),
+            stack(&self.text_font, TEXT_FONT, SANS),
+            stack(&self.headings_font, TEXT_FONT, SANS),
+            stack(&self.code_font, CODE_FONT, MONO),
+            stack(MATH_FONT, MATH_FONT, "math"),
         );
         let mut dark = DARK_TOKENS.to_owned();
         if let Some(accent) = &self.accent {
@@ -150,13 +142,27 @@ impl Look {
     }
 }
 
-/// A CSS font stack: `family` quoted, then the `fallback` families.
-fn stack(family: &str, fallback: &str) -> String {
-    let quoted: String = family
-        .chars()
-        .filter(|c| !matches!(c, '"' | '\\' | '<' | '>' | ';' | '{' | '}'))
-        .collect();
-    format!("\"{quoted}\", {fallback}")
+/// The reader's fonts after the sans-serif families.
+const SANS: &str = "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif";
+
+/// The reader's fonts after the code families.
+const MONO: &str = "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace";
+
+/// A CSS font stack: `family` quoted, then the shipped family `shipped` that stands in
+/// for it when Formwork does not ship it (SMP-03), then the reader's `generic` fonts.
+fn stack(family: &str, shipped: &str, generic: &str) -> String {
+    let quote = |name: &str| -> String {
+        let name: String = name
+            .chars()
+            .filter(|c| !matches!(c, '"' | '\\' | '<' | '>' | ';' | '{' | '}'))
+            .collect();
+        format!("\"{name}\"")
+    };
+    if family.eq_ignore_ascii_case(shipped) {
+        format!("{}, {generic}", quote(family))
+    } else {
+        format!("{}, {}, {generic}", quote(family), quote(shipped))
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +200,10 @@ mod tests {
 
     #[test]
     fn a_font_name_cannot_leave_its_css_string() {
-        assert_eq!(stack("A\"; } body{x", "serif"), "\"A  bodyx\", serif");
+        assert_eq!(
+            stack("A\"; } body{x", "Inter", "serif"),
+            "\"A  bodyx\", \"Inter\", serif"
+        );
+        assert_eq!(stack("Inter", "Inter", "serif"), "\"Inter\", serif");
     }
 }

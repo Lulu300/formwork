@@ -1,6 +1,7 @@
 # cargo about: the licences of the crates linked into the `formwork` CLI and the app, on
 # every target Formwork ships, for THIRD_PARTY_NOTICES.txt (scripts/notices.mjs).
 accepted = [
+    "0BSD",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",

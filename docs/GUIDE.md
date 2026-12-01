@@ -777,12 +777,26 @@ The rules on and off are both real choices: `keep_with_next: false` removes what
 #   widow_control: off (document defaults)
 #   toc_levels: 3
 #   options.page_break_after_toc: on (page break)
+#   page_numbers: page_of_total in the footer, center: "Page 3 sur 12"
 #   outside the body, a level 1 heading rule also reaches "Annual report" (style "heading 1")
 ```
 
 The table lines only hint at what the template's sample tables do: Formwork writes its own tables. The page break after the table of contents is the `page_break_after_toc` [option](#options). MCP agents get the same report as `layout_report` from `get_profile` and `inspect_template`.
 
 **Turning it off.** `formwork convert --layout off` (MCP `layout: false`) skips every rule for one conversion, the table width included. `enabled: false` in a variant's `layout` turns it off for that variant.
+
+**Page numbers** (4.1). A variant can also set the page number in the footer, under a key of its own next to `layout:`. Each setting left out follows the template:
+
+```yaml
+page_numbers:              # in a variant, next to layout
+  enabled: true            # false removes the template's number
+  format: page_of_total    # number (3), of_total (3 / 12) or page_of_total (Page 3 of 12)
+  position: right          # left, center or right
+```
+
+`page_of_total` reads "Page 3 sur 12" in a French variant. A template without a number gets one at the end of the footer of the body pages, as "Page 3 of 12" on the right unless you choose otherwise. A number alone on its line is rewritten in the format and position you choose, or removed. The cover never gets a number: Formwork keeps the template's different first page, numbers only the body's section when the cover has its own, and gives a cover in the body's section a first page without the number. The pages after the cover still count it, so the first numbered page shows 2.
+
+The report says what the template shows (`page_numbers` line). When its number has its own text, such as "Pg. 3 – Acme", a format you choose replaces that text, with a LAY-08 warning. When the number shares its line with other content, such as "Acme confidential ⇥ Page 3", Formwork leaves the line as it is and warns (LAY-06). `--layout off` and `enabled: false` in `layout` skip the page numbers too. Formwork 4.0 keeps `page_numbers:` when it saves the profile, and converts without it.
 
 ## Warnings
 

@@ -1,13 +1,13 @@
-//! The fonts a page carries: the faces of the shipped fonts its roles use, reduced to the
-//! characters it shows, as `@font-face` rules with `data:` URIs (V4-D11, SMP-03).
+//! The fonts a page carries: the faces of the fonts Formwork ships that its roles use,
+//! reduced to the characters it shows, as `@font-face` rules with `data:` URIs (V4-D11,
+//! SMP-03).
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use formwork_core::message;
 use formwork_core::{Output, Warning};
+use formwork_fonts::SHIPPED;
 use read_fonts::collections::IntSet;
 use read_fonts::types::{GlyphId, NameId, Tag};
 use read_fonts::{FontRef, TableProvider};
@@ -30,15 +30,6 @@ pub(crate) enum Role {
 }
 
 impl Role {
-    /// The generic CSS family the page falls back to in this role.
-    fn fallback(self) -> &'static str {
-        match self {
-            Role::Text => "sans-serif",
-            Role::Code => "monospace",
-            Role::Math => "math",
-        }
-    }
-
     fn chars(self, chars: &Chars) -> &BTreeSet<char> {
         match self {
             Role::Text => &chars.text,
@@ -48,28 +39,36 @@ impl Role {
     }
 }
 
-/// A font family a page asks for, with the faces it uses: (weight, italic).
+/// A font family a page asks for, the shipped family that stands in when Formwork does
+/// not ship it, and the faces it uses: (weight, italic).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Family {
     name: String,
+    fallback: &'static str,
     role: Role,
     faces: &'static [(u16, bool)],
 }
 
 impl Family {
-    pub(crate) fn new(name: &str, role: Role, faces: &'static [(u16, bool)]) -> Self {
+    pub(crate) fn new(
+        name: &str,
+        fallback: &'static str,
+        role: Role,
+        faces: &'static [(u16, bool)],
+    ) -> Self {
         Self {
             name: name.to_owned(),
+            fallback,
             role,
             faces,
         }
     }
 }
 
-/// One face of a font file in the folder.
+/// One shipped face.
 #[derive(Debug, Clone)]
 struct Face {
-    path: PathBuf,
+    data: &'static [u8],
     family: String,
     /// The weights it covers: one, or the range of a variable font.
     weights: (u16, u16),
@@ -89,92 +88,66 @@ impl Face {
     }
 }
 
-/// The `@font-face` rules of the faces `families` use from the fonts in `folder`, each
-/// reduced to the characters its role shows in `chars`. A family the page uses that the
-/// folder lacks, or that cannot be read, falls back to the reader's fonts with an SMP-03
-/// warning, once per family.
-pub(crate) fn embed(folder: Option<&Path>, families: &[Family], chars: &Chars) -> Output<String> {
-    let faces = folder.map(scan).unwrap_or_default();
+/// The `@font-face` rules of the shipped faces `families` use, each reduced to the
+/// characters its role shows in `chars`. A family Formwork does not ship is replaced by
+/// its fallback, with an SMP-03 warning once per family; a role the page does not show
+/// embeds nothing.
+pub(crate) fn embed(families: &[Family], chars: &Chars) -> Output<String> {
+    let faces: Vec<Face> = SHIPPED.iter().filter_map(|data| read_face(data)).collect();
+    let shipped = |name: &str| -> Vec<&Face> {
+        faces
+            .iter()
+            .filter(|face| face.family.eq_ignore_ascii_case(name))
+            .collect()
+    };
     let mut warnings = Vec::new();
-    let mut missing: Vec<&str> = Vec::new();
-    // Each face to embed, once, with the characters it shows.
-    let mut chosen: Vec<(&Face, &str, BTreeSet<char>)> = Vec::new();
+    let mut warned: Vec<&str> = Vec::new();
+    // Each face to embed, once, under the family name it serves, with its characters.
+    let mut chosen: Vec<(&Face, String, BTreeSet<char>)> = Vec::new();
     for family in families {
         let shown = family.role.chars(chars);
-        if shown.is_empty() || missing.contains(&family.name.as_str()) {
+        if shown.is_empty() {
             continue;
         }
-        let candidates: Vec<&Face> = faces
-            .iter()
-            .filter(|face| face.family.eq_ignore_ascii_case(&family.name))
-            .collect();
+        let mut candidates = shipped(&family.name);
+        let mut name = family.name.as_str();
         if candidates.is_empty() {
-            missing.push(&family.name);
-            warnings.push(Warning::new(message::smp_03_font(
-                &family.name,
-                family.role.fallback(),
-            )));
-            continue;
+            if !warned.contains(&name) {
+                warned.push(name);
+                warnings.push(Warning::new(message::smp_03_font(name, family.fallback)));
+            }
+            name = family.fallback;
+            candidates = shipped(name);
         }
         for &(weight, italic) in family.faces {
-            let best = candidates
+            let Some(best) = candidates
                 .iter()
                 .min_by_key(|face| face.distance(weight, italic))
-                .expect("a family has a face");
-            match chosen.iter_mut().find(|(face, ..)| face.path == best.path) {
+            else {
+                continue;
+            };
+            match chosen
+                .iter_mut()
+                .find(|(face, ..)| std::ptr::eq(face.data, best.data))
+            {
                 Some((.., set)) => set.extend(shown),
-                None => chosen.push((best, &family.name, shown.clone())),
+                None => chosen.push((best, name.to_owned(), shown.clone())),
             }
         }
     }
-    let mut css = String::new();
-    for (face, family, shown) in chosen {
-        match face_rule(face, family, &shown) {
-            Some(rule) => css.push_str(&rule),
-            None if !missing.contains(&family) => {
-                missing.push(family);
-                warnings.push(Warning::new(message::smp_03_font(family, "sans-serif")));
-            }
-            None => {}
-        }
-    }
+    let css = chosen
+        .iter()
+        .filter_map(|(face, family, shown)| face_rule(face, family, shown))
+        .collect();
     Output {
         value: css,
         warnings,
     }
 }
 
-/// The faces of the `.ttf` and `.otf` files under `folder`, at any depth. Unreadable files
-/// are skipped.
-fn scan(folder: &Path) -> Vec<Face> {
-    let mut faces = Vec::new();
-    let mut folders = vec![folder.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        let Ok(entries) = fs::read_dir(&folder) else {
-            continue;
-        };
-        let mut paths: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).collect();
-        paths.sort();
-        for path in paths {
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-            if matches!(extension.as_deref(), Some("ttf" | "otf"))
-                && let Some(face) = read_face(&path)
-            {
-                faces.push(face);
-            }
-        }
-    }
-    faces
-}
-
-/// The family, weights and style of the font file at `path`.
-fn read_face(path: &Path) -> Option<Face> {
-    let data = fs::read(path).ok()?;
-    let face = ttf_parser::Face::parse(&data, 0).ok()?;
+/// The family, weights and style of a font file.
+fn read_face(data: &'static [u8]) -> Option<Face> {
+    let face = ttf_parser::Face::parse(data, 0).ok()?;
     let name = |id: u16| {
         face.names()
             .into_iter()
@@ -185,7 +158,7 @@ fn read_face(path: &Path) -> Option<Face> {
         .or_else(|| name(ttf_parser::name_id::FAMILY))?;
     let weight = face.weight().to_number();
     // A variable font covers the range of its weight axis.
-    let fvar = FontRef::new(&data).ok().and_then(|font| font.fvar().ok());
+    let fvar = FontRef::new(data).ok().and_then(|font| font.fvar().ok());
     let axes = fvar.as_ref().and_then(|fvar| fvar.axes().ok());
     let weights = axes
         .and_then(|axes| {
@@ -199,18 +172,17 @@ fn read_face(path: &Path) -> Option<Face> {
             )
         });
     Some(Face {
-        path: path.to_path_buf(),
+        data,
         family,
         weights,
         italic: face.is_italic() || face.is_oblique(),
     })
 }
 
-/// The `@font-face` rule of `face` as `family`, reduced to `shown`; `None` when the file
-/// cannot be read or reduced.
+/// The `@font-face` rule of `face` as `family`, reduced to `shown`; `None` when it cannot
+/// be reduced.
 fn face_rule(face: &Face, family: &str, shown: &BTreeSet<char>) -> Option<String> {
-    let data = fs::read(&face.path).ok()?;
-    let subset = subset(&data, shown)?;
+    let subset = subset(face.data, shown)?;
     let (media_type, format) = if subset.starts_with(b"OTTO") {
         ("font/otf", "opentype")
     } else {
@@ -224,7 +196,7 @@ fn face_rule(face: &Face, family: &str, shown: &BTreeSet<char>) -> Option<String
     let data = base64::engine::general_purpose::STANDARD.encode(subset);
     let family: String = family
         .chars()
-        .filter(|c| !matches!(c, '"' | '\\'))
+        .filter(|c| !matches!(c, '"' | '\\' | '<' | '>' | ';' | '{' | '}'))
         .collect();
     Some(format!(
         "@font-face {{ font-family: \"{family}\"; src: url(data:{media_type};base64,{data}) format(\"{format}\"); font-weight: {weight}; font-style: {style}; font-display: block; }}\n"
@@ -281,52 +253,42 @@ fn subset(data: &[u8], shown: &BTreeSet<char>) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    /// The Liberation fonts the Mermaid renderer ships, as a stand-in for the shipped set.
-    fn liberation() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../mermaid/fonts")
-    }
-
-    fn chars(text: &str, code: &str) -> Chars {
+    fn chars(text: &str, code: &str, math: &str) -> Chars {
         Chars {
             text: text.chars().collect(),
             code: code.chars().collect(),
-            math: BTreeSet::new(),
+            math: math.chars().collect(),
         }
     }
 
     #[test]
-    fn faces_are_found_by_family_and_weight() {
-        let faces = scan(&liberation());
-        let sans: Vec<_> = faces
-            .iter()
-            .filter(|face| face.family == "Liberation Sans")
-            .collect();
-        assert_eq!(sans.len(), 2, "{faces:?}");
-        let bold = sans
-            .iter()
-            .min_by_key(|face| face.distance(700, false))
-            .unwrap();
-        assert!(bold.path.ends_with("LiberationSans-Bold.ttf"));
+    fn every_shipped_file_is_one_named_face() {
+        let faces: Vec<Face> = SHIPPED.iter().filter_map(|data| read_face(data)).collect();
+        assert_eq!(faces.len(), SHIPPED.len());
+        let families: BTreeSet<&str> = faces.iter().map(|face| face.family.as_str()).collect();
+        for family in ["Inter", "IBM Plex Mono", "Libertinus Math"] {
+            assert!(families.contains(family), "{families:?}");
+        }
     }
 
     #[test]
     fn a_used_family_is_embedded_subset_once_per_face() {
         let families = [
-            Family::new("Liberation Sans", Role::Text, &[(400, false), (400, true)]),
-            Family::new("liberation sans", Role::Text, &[(600, false)]),
+            Family::new("Inter", "Inter", Role::Text, &[(400, false), (700, false)]),
+            Family::new("inter", "Inter", Role::Text, &[(600, false), (400, false)]),
         ];
-        let made = embed(Some(&liberation()), &families, &chars("Hello", ""));
+        let made = embed(&families, &chars("Hello", "", ""));
         assert!(made.warnings.is_empty(), "{:?}", made.warnings);
-        // Regular serves the italic too; Bold serves 600.
+        // Regular, Bold and SemiBold, the regular face once.
         assert_eq!(
             made.value.matches("@font-face").count(),
-            2,
+            3,
             "{}",
             made.value
         );
-        assert!(made.value.contains("font-weight: 700"));
-        // A subset of a few letters is far below the 400 KB file.
-        assert!(made.value.len() < 60_000, "{}", made.value.len());
+        assert!(made.value.contains("font-weight: 600"));
+        // A few letters out of a font of several hundred kilobytes.
+        assert!(made.value.len() < 120_000, "{}", made.value.len());
         let font = &made.value[made.value.find("base64,").unwrap() + 7..];
         let font = &font[..font.find(')').unwrap()];
         let bytes = base64::engine::general_purpose::STANDARD
@@ -338,16 +300,23 @@ mod tests {
     }
 
     #[test]
-    fn smp_03_a_missing_family_warns_once_and_an_unused_one_not_at_all() {
+    fn smp_03_a_family_formwork_does_not_ship_falls_back_once() {
         let families = [
-            Family::new("Inter", Role::Text, &[(400, false)]),
-            Family::new("Inter", Role::Text, &[(600, false)]),
-            Family::new("IBM Plex Mono", Role::Code, &[(400, false)]),
+            Family::new("Glossy Sans", "Inter", Role::Text, &[(400, false)]),
+            Family::new("Glossy Sans", "Inter", Role::Text, &[(600, false)]),
+            Family::new("Glossy Mono", "IBM Plex Mono", Role::Code, &[(400, false)]),
         ];
-        let made = embed(Some(&liberation()), &families, &chars("a", ""));
-        let ids: Vec<_> = made.warnings.iter().map(|w| w.text.key()).collect();
-        assert_eq!(ids, ["SMP-03.font"]);
-        assert!(made.value.is_empty());
-        assert_eq!(embed(None, &families, &chars("a", "b")).warnings.len(), 2);
+        let made = embed(&families, &chars("a", "", ""));
+        let keys: Vec<_> = made.warnings.iter().map(|w| w.text.key()).collect();
+        assert_eq!(keys, ["SMP-03.font"], "no code, so no code font");
+        assert!(made.value.contains("font-family: \"Inter\""));
+        let math = [Family::new(
+            "Libertinus Math",
+            "Libertinus Math",
+            Role::Math,
+            &[(400, false)],
+        )];
+        assert!(embed(&math, &chars("", "", "")).value.is_empty());
+        assert!(!embed(&math, &chars("", "", "∑")).value.is_empty());
     }
 }

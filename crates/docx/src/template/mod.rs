@@ -16,6 +16,7 @@ pub(crate) mod inspect;
 mod layout;
 pub(crate) mod layout_report;
 mod learn;
+mod page_numbers;
 pub(crate) mod places;
 mod props;
 pub(crate) mod read_back;

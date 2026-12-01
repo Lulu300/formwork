@@ -6,7 +6,6 @@ mod code;
 mod fonts;
 mod labels;
 mod look;
-mod math;
 mod writer;
 
 use std::path::Path;
@@ -14,19 +13,20 @@ use std::path::Path;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::theme::{HtmlFonts, Theme};
 use formwork_core::{Error, Output, ProfilePackage};
-use formwork_docx::theme_input;
+use formwork_docx::theme::theme_input;
 
 use crate::look::Look;
 use crate::writer::Writer;
 
 /// Converts Markdown to a web page with the theme of the variant `package` (SPEC §12).
 ///
-/// `base_dir` resolves relative image paths (SPEC §9). `values` are explicit field values
-/// that win over the front matter, and `allow_missing` lets required fields stay empty,
-/// as for a DOCX. `diagrams` draws the Mermaid diagrams, in one call; a diagram it refuses
-/// stays code, with a warning (MER-02). `fonts` is the folder of the fonts Formwork ships:
-/// the page embeds the faces it uses, reduced to its characters, unless the theme sets
-/// `html: { fonts: system }`; a font it lacks gives an SMP-03 warning. Returns the page.
+/// The document reads as for the theme PDF ([`theme_input`]): `values` are explicit field
+/// values that win over the front matter, and `allow_missing` lets required fields stay
+/// empty. `base_dir` resolves relative image paths (SPEC §9). `diagrams` draws the Mermaid
+/// diagrams, in one call; a diagram it refuses stays code, with a warning (MER-02). The
+/// page embeds the faces of the fonts Formwork ships that it uses, reduced to its
+/// characters, unless the theme sets `html: { fonts: system }`; a font Formwork does not
+/// ship gives an SMP-03 warning. Returns the page.
 pub fn markdown_to_html(
     markdown: &str,
     base_dir: &Path,
@@ -34,35 +34,36 @@ pub fn markdown_to_html(
     values: &[(String, String)],
     allow_missing: bool,
     diagrams: &dyn DiagramRenderer,
-    fonts: Option<&Path>,
 ) -> Result<Output<String>, Error> {
-    let prepared = theme_input::prepare(markdown, package, values, allow_missing)?;
-    let mut warnings = prepared.warnings;
-    let document = prepared.value;
+    let read = theme_input(markdown, package, values, allow_missing)?;
+    let mut warnings = read.warnings;
+    let input = read.value;
     let theme = package.theme.clone().unwrap_or_default();
-    let look = Look::of(&theme, document.options.code_theme.as_deref());
-    let lang = document
+    let options = package
+        .profile
+        .options
+        .with_overrides(&input.front_matter.formwork);
+    let look = Look::of(&theme, options.code_theme.as_deref());
+    let lang = input
         .front_matter
         .lang
         .clone()
         .unwrap_or_else(|| package.lang.clone());
 
-    let mut writer = Writer::new(&document, base_dir, &lang, diagrams);
-    let body = writer.page_body(&document, &look);
+    let mut writer = Writer::new(&input, package, base_dir, &lang, diagrams)?;
+    let body = writer.page_body(&input, &look);
     warnings.extend(writer.warnings);
-    let embedded = match (embeds_fonts(&theme), fonts) {
-        (false, _) => String::new(),
-        (true, folder) => {
-            let faces = fonts::embed(folder, &look.families(), &writer.chars);
-            warnings.extend(faces.warnings);
-            faces.value
-        }
+    let embedded = if embeds_fonts(&theme) {
+        let faces = fonts::embed(&look.families(), &writer.chars);
+        warnings.extend(faces.warnings);
+        faces.value
+    } else {
+        String::new()
     };
-    let title = document
-        .title_block
-        .title
-        .clone()
-        .or_else(|| writer.first_heading.clone())
+    let title = input
+        .field("title")
+        .map(str::to_owned)
+        .or(writer.first_heading)
         .unwrap_or_default();
     Ok(Output {
         value: look.page(&lang, &title, &embedded, &body),

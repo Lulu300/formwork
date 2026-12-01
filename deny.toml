@@ -20,11 +20,17 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained, no fix: zbus in tauri-plugin-opener on Linux, talking to the desktop's own D-Bus" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained, no fix: zbus in tauri-plugin-opener on Linux, talking to the desktop's own D-Bus" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained, no fix: zbus in tauri-plugin-opener on Linux, talking to the desktop's own D-Bus" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, no fix: a build-time macro of biblatex, in Typst's bibliography support (theme PDF, CLI only)" },
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 in citationberg, which Typst 0.15.1 pins for CSL bibliography styles; Formwork's own quick-xml is fixed; the theme PDF never loads a bibliography, and user text cannot call one (escaped markup)" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 NsReader in citationberg, as for RUSTSEC-2026-0194: no bibliography is ever read by the theme PDF" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml is unmaintained, no fix: serde_yaml in hayagriva, Typst's bibliography reader, which the theme PDF never calls" },
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust is unmaintained, no fix: syntect's YAML syntax loader, which Typst's syntax set (two-face) turns on; it reads only the built-in syntaxes" },
 ]
 
 [licenses]
 # The licences Formwork may ship (THIRD_PARTY.md); a new one needs a review first.
 allow = [
+    "0BSD",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",

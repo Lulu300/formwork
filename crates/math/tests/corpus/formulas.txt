@@ -63,5 +63,5 @@ x^a^b
 \begin{pmatrix}\end{pmatrix}
 \left\foo x \right)
 \begin{equation} x \end{equation}
-\displaystyle \frac{a}{b}
+\scriptstyle \frac{a}{b}
 a \\ b

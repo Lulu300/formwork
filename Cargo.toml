@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/docx", "crates/html", "crates/math", "crates/mermaid", "crates/pdf", "crates/ops", "crates/cli", "app/src-tauri"]
+members = ["crates/core", "crates/docx", "crates/fonts", "crates/html", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli", "app/src-tauri"]
 # Plain `cargo build` / `cargo test` skip the desktop app; build it with `npm run tauri` in app/.
-default-members = ["crates/core", "crates/docx", "crates/html", "crates/math", "crates/mermaid", "crates/pdf", "crates/ops", "crates/cli"]
+default-members = ["crates/core", "crates/docx", "crates/fonts", "crates/html", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli"]
 
 [workspace.package]
 version = "4.0.0"
@@ -13,16 +13,21 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 formwork-core = { path = "crates/core" }
 formwork-docx = { path = "crates/docx" }
+formwork-fonts = { path = "crates/fonts" }
 formwork-html = { path = "crates/html" }
 formwork-math = { path = "crates/math" }
 formwork-mermaid = { path = "crates/mermaid" }
 formwork-pdf = { path = "crates/pdf" }
 formwork-ops = { path = "crates/ops" }
+formwork-typst-engine = { path = "crates/typst-engine" }
+formwork-typst-writer = { path = "crates/typst-writer" }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 comrak = { version = "0.59", default-features = false }
 directories = "6"
+# System fonts for the theme PDF, only when a theme names a font Formwork does not ship.
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"] }
 # Pinned: renders PDF pages to PNG for profile previews (WP-36); 0.x releases break the API.
 hayro = "=0.9.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
@@ -52,8 +57,17 @@ skera = { version = "0.10", default-features = false }
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "io-util"] }
+# Pinned: the theme PDF engine (V4-D10, WP-62), linked by the CLI only; 0.x releases
+# break the API. No `typst-kit`: Formwork serves its own files and fonts, and never
+# downloads a package. Typst's embedded fonts stay out (one is GPL).
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-render = "=0.15.1"
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 unicode-normalization = "0.1"
+# Names the scripts the theme PDF has no font for (SMP-08); already in Typst's tree.
+unicode-script = "0.5"
 usvg = { version = "0.49", default-features = false, features = ["text", "writer"] }
 # Offline language guess for documents without a `lang` (V3 D19); pinned, MIT.
 whatlang = { version = "=0.18.0", default-features = false }

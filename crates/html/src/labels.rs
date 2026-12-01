@@ -14,6 +14,14 @@ pub(crate) fn language(lang: &str) -> Language {
     }
 }
 
+/// The primary language subtag of `language`, as the profile fields' labels take it.
+pub(crate) fn code(language: Language) -> &'static str {
+    match language {
+        Language::En => "en",
+        Language::Fr => "fr",
+    }
+}
+
 /// The title of the table of contents.
 pub(crate) fn contents(language: Language) -> &'static str {
     match language {
@@ -35,14 +43,6 @@ pub(crate) fn back_to_text(language: Language) -> &'static str {
     match language {
         Language::En => "Back to the text",
         Language::Fr => "Retour au texte",
-    }
-}
-
-/// The word before a version number in the title block.
-pub(crate) fn version(language: Language) -> &'static str {
-    match language {
-        Language::En => "Version",
-        Language::Fr => "Version",
     }
 }
 

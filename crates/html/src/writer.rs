@@ -6,20 +6,24 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use base64::Engine;
-use formwork_core::Warning;
-use formwork_core::diagram::{DiagramRenderer, DiagramResult};
+use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message::{self, Language, Text};
+use formwork_core::theme::TocShow;
+use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
-use formwork_docx::theme_input::{self, HtmlTable, ThemeDocument, TitleBlock};
-use formwork_math::Display;
+use formwork_docx::theme::{
+    Diagram, TableGrid, ThemeField, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
+    mathml_formula, table_grid,
+};
 use regex::Regex;
 
-use formwork_core::theme::TocShow;
-
 use crate::look::Look;
-use crate::{code, labels, math};
+use crate::{code, labels};
 
-/// Link schemes a page keeps; any other could run code (SMP-06).
+/// The language of a Mermaid fence (MER-01).
+const MERMAID: &str = "mermaid";
+
+/// Link schemes a page keeps; any other could run code (SMP-11).
 const SAFE_SCHEMES: [&str; 6] = ["http", "https", "mailto", "tel", "ftp", "file"];
 
 /// Characters the page shows beside the document's text: list numbers, the title block
@@ -51,16 +55,15 @@ struct TocEntry {
 /// Writes the body of one page.
 pub(crate) struct Writer<'a> {
     base_dir: &'a Path,
-    /// The document language, for the default alt text of diagrams (MER-01).
-    lang: &'a str,
     /// The language of the words the page writes itself.
     language: Language,
     /// The slug of each heading block, by address (LNK-01).
     slugs: HashMap<*const Block, String>,
     toc: Vec<TocEntry>,
-    /// The result of each Mermaid source, drawn up front (MER-01).
-    diagrams: HashMap<String, DiagramResult>,
-    /// Mermaid fences written so far, to number them in warnings and ids (MER-02).
+    /// The diagram of each Mermaid source, drawn up front (MER-01); empty when diagrams
+    /// are off, and the fences stay code.
+    diagrams: HashMap<String, Diagram>,
+    /// Diagrams written so far, to give each one its own ids.
     diagrams_seen: usize,
     /// The content of each footnote met so far, numbered from 1.
     footnotes: Vec<Vec<Block>>,
@@ -73,99 +76,99 @@ pub(crate) struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    /// A writer for `document`, whose diagrams `renderer` draws in one call.
+    /// A writer for `input`, read with the variant `package`, whose diagrams `renderer`
+    /// draws in one call (MER-01, MER-02); `lang` is the document's language.
     pub(crate) fn new(
-        document: &ThemeDocument,
+        input: &ThemeInput,
+        package: &ProfilePackage,
         base_dir: &'a Path,
-        lang: &'a str,
+        lang: &str,
         renderer: &dyn DiagramRenderer,
-    ) -> Self {
-        let mut headings = Vec::new();
-        theme_input::visit_blocks(&document.blocks, &mut |block| {
-            if let Block::Heading { level, content } = block {
-                headings.push((block, *level, theme_input::plain_text(content)));
-            }
-        });
+    ) -> Result<Self, Error> {
         let mut slugs = HashMap::new();
         let mut toc = Vec::new();
-        for ((block, level, text), slug) in headings.into_iter().zip(&document.slugs) {
-            slugs.insert(std::ptr::from_ref(block), slug.clone());
+        for heading in input.headings() {
+            slugs.insert(std::ptr::from_ref(heading.block), heading.slug.to_owned());
             toc.push(TocEntry {
-                level: level.clamp(1, 6),
-                slug: slug.clone(),
-                text,
+                level: heading.level.clamp(1, 6),
+                slug: heading.slug.to_owned(),
+                text: heading.text,
             });
         }
+        let drawn = match input.mermaid {
+            true => draw_diagrams(&input.blocks, renderer, package)?,
+            false => Output {
+                value: HashMap::new(),
+                warnings: Vec::new(),
+            },
+        };
         let mut chars = Chars::default();
         chars.text.extend(PAGE_CHARS.chars());
-        Self {
+        Ok(Self {
             base_dir,
-            lang,
             language: labels::language(lang),
             first_heading: toc.first().map(|entry| entry.text.clone()),
             slugs,
             toc,
-            diagrams: theme_input::draw_diagrams(&document.blocks, &document.options, renderer),
+            diagrams: drawn.value,
             diagrams_seen: 0,
             footnotes: Vec::new(),
-            warnings: Vec::new(),
+            warnings: drawn.warnings,
             chars,
-        }
+        })
     }
 
     /// The page body: the title block, the table of contents, the document and its
-    /// endnotes.
-    pub(crate) fn page_body(&mut self, document: &ThemeDocument, look: &Look) -> String {
+    /// endnotes. Reading the document put a TOC first for `toc: true` ([`ThemeInput`]);
+    /// the theme's `toc: { show }` adds one or leaves them all out.
+    pub(crate) fn page_body(&mut self, input: &ThemeInput, look: &Look) -> String {
         let mut out = String::from("<div class=\"fw-page\">\n");
-        self.title_block(&mut out, &document.title_block);
-        let has_marker = document.blocks.contains(&Block::Toc);
-        let wanted = match look.toc_show {
-            TocShow::Always => true,
-            TocShow::Never => false,
-            TocShow::Auto => document.front_matter.toc == Some(true),
-        };
+        self.title_block(&mut out, input);
         let toc = (look.toc_show != TocShow::Never).then(|| self.toc_html(look.toc_depth));
-        if wanted && !has_marker {
+        if look.toc_show == TocShow::Always && !input.blocks.contains(&Block::Toc) {
             out.push_str(toc.as_deref().unwrap_or_default());
         }
         let numbered = if look.numbering { " fw-numbered" } else { "" };
         out.push_str(&format!("<main class=\"fw-body{numbered}\">\n"));
         let mut body = String::new();
-        self.blocks(&mut body, &document.blocks, toc.as_deref());
+        self.blocks(&mut body, &input.blocks, toc.as_deref());
         out.push_str(&body);
         self.endnotes(&mut out);
         out.push_str("</main>\n</div>\n");
         out
     }
 
-    /// The title block, when the document gives any of its texts.
-    fn title_block(&mut self, out: &mut String, block: &TitleBlock) {
-        if *block == TitleBlock::default() {
+    /// The title block: the title and subtitle, then the other fields' values, each
+    /// with its label for assistive technology; nothing without fields.
+    fn title_block(&mut self, out: &mut String, input: &ThemeInput) {
+        if input.fields.is_empty() {
             return;
         }
         out.push_str("<header class=\"fw-title\">");
-        if let Some(title) = &block.title {
+        if let Some(title) = input.field("title") {
             out.push_str(&format!("<h1 class=\"title\">{}</h1>", self.text(title)));
         }
-        if let Some(subtitle) = &block.subtitle {
+        if let Some(subtitle) = input.field("subtitle") {
             out.push_str(&format!(
                 "<p class=\"subtitle\">{}</p>",
                 self.text(subtitle)
             ));
         }
-        let version = block
-            .version
-            .as_ref()
-            .map(|version| format!("{} {version}", labels::version(self.language)));
-        let meta: Vec<&String> = [&block.authors, &block.date, &version, &block.status]
-            .into_iter()
-            .flatten()
+        let meta: Vec<&ThemeField> = input
+            .fields
+            .iter()
+            .filter(|field| field.key != "title" && field.key != "subtitle")
             .collect();
         if !meta.is_empty() {
+            let lang = labels::code(self.language);
             out.push_str("<p class=\"fw-meta\">");
-            for item in meta {
-                let item = self.text(item);
-                out.push_str(&format!("<span>{item}</span>"));
+            for field in meta {
+                let label = escape(&field.shown_label(lang));
+                let text = self.text(&field.text);
+                out.push_str(&format!(
+                    "<span class=\"fw-field-{}\" title=\"{label}\">{text}</span>",
+                    escape(&field.key)
+                ));
             }
             out.push_str("</p>");
         }
@@ -227,12 +230,16 @@ impl<'a> Writer<'a> {
                 out.push_str(&format!("<h{level}{id}>{content}</h{level}>\n"));
             }
             Block::Paragraph(content) => self.paragraph(out, content),
-            Block::CodeBlock { language, code } => {
-                match theme_input::diagram_source(block).filter(|_| !self.diagrams.is_empty()) {
-                    Some(source) => self.diagram(out, source),
-                    None => self.code_block(out, language.as_deref(), code),
+            Block::CodeBlock { language, code } => match self.diagrams.get(code) {
+                Some(Diagram::Drawn {
+                    svg, alt, title, ..
+                }) if language.as_deref() == Some(MERMAID) => {
+                    let (svg, alt, title) = (svg.clone(), alt.clone(), title.clone());
+                    self.diagram(out, &svg, &alt, title.as_deref());
                 }
-            }
+                // A refused diagram stays code; drawing it warned (MER-02).
+                _ => self.code_block(out, language.as_deref(), code),
+            },
             Block::List(list) => self.list(out, list),
             Block::Quote(content) => {
                 out.push_str("<blockquote>\n");
@@ -240,7 +247,9 @@ impl<'a> Writer<'a> {
                 out.push_str("</blockquote>\n");
             }
             Block::Alert { kind, content } => self.alert(out, *kind, content, toc),
-            Block::Table(table) => self.table(out, &HtmlTable::from(table)),
+            Block::Table(_) => {
+                self.grid(out, block);
+            }
             Block::ThematicBreak => out.push_str("<hr>\n"),
             Block::PageBreak => out.push_str("<div class=\"page-break\"></div>\n"),
             Block::Toc => out.push_str(toc.unwrap_or_default()),
@@ -249,30 +258,22 @@ impl<'a> Writer<'a> {
                 out.push_str(&comment);
                 out.push('\n');
             }
-            Block::Html(html) => match theme_input::html_table(html) {
-                Some(table) => {
-                    self.warnings.extend(table.warnings);
-                    self.table(out, &table.value);
-                }
-                None => {
+            Block::Html(html) => {
+                if !self.grid(out, block) {
                     self.warn(message::htm_01_block());
-                    for line in theme_input::html_text(html).lines() {
-                        if !line.trim().is_empty() {
-                            out.push_str(&format!("<p>{}</p>\n", self.text(line.trim())));
-                        }
+                    for line in html_lines(html) {
+                        out.push_str(&format!("<p>{}</p>\n", self.text(&line)));
                     }
                 }
-            },
-            Block::Math(latex) => match math::to_mathml(latex, Display::Block) {
+            }
+            // A refused formula stays code; reading the document warned (MTH-02).
+            Block::Math(latex) => match mathml_formula(latex, true) {
                 Some(mathml) => {
                     self.record_math(&mathml);
                     out.push_str(&mathml);
                     out.push('\n');
                 }
-                None => {
-                    self.refused_formula(latex);
-                    self.code_block(out, Some("latex"), latex);
-                }
+                None => self.code_block(out, Some("latex"), latex),
             },
         }
     }
@@ -299,35 +300,17 @@ impl<'a> Writer<'a> {
         ));
     }
 
-    /// A Mermaid fence: its diagram inline, or its code with a warning when it was not
-    /// drawn (MER-01, MER-02).
-    fn diagram(&mut self, out: &mut String, source: &str) {
+    /// A drawn Mermaid diagram, its SVG inline (MER-01).
+    fn diagram(&mut self, out: &mut String, svg: &[u8], alt: &str, title: Option<&str>) {
         self.diagrams_seen += 1;
-        let number = self.diagrams_seen;
-        match self.diagrams.get(source).cloned() {
-            Some(DiagramResult::Svg { svg, notes }) => {
-                for note in notes {
-                    self.warn(theme_input::diagram_note(number, source, &note));
-                }
-                let (alt, title) = theme_input::diagram_alt(source, self.lang);
-                let title = title
-                    .map(|title| format!(" title=\"{}\"", escape(&title)))
-                    .unwrap_or_default();
-                out.push_str(&format!(
-                    "<figure class=\"diagram\" role=\"img\" aria-label=\"{}\"{title}>{}</figure>\n",
-                    escape(&alt),
-                    inline_svg(&String::from_utf8_lossy(&svg), number)
-                ));
-            }
-            refused => {
-                let reason = match refused {
-                    Some(DiagramResult::Refused(reason)) => reason,
-                    _ => "no result from the renderer".to_owned(),
-                };
-                self.warn(theme_input::diagram_refusal(number, source, &reason));
-                self.code_block(out, Some("mermaid"), source);
-            }
-        }
+        let title = title
+            .map(|title| format!(" title=\"{}\"", escape(title)))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "<figure class=\"diagram\" role=\"img\" aria-label=\"{}\"{title}>{}</figure>\n",
+            escape(alt),
+            inline_svg(&String::from_utf8_lossy(svg), self.diagrams_seen)
+        ));
     }
 
     fn list(&mut self, out: &mut String, list: &List) {
@@ -381,9 +364,18 @@ impl<'a> Writer<'a> {
         out.push_str("</div>\n");
     }
 
-    /// A table rebuilt from the model, never from raw HTML: header rows in `thead`, spans
-    /// and alignment kept (TBL-05, TBL-09).
-    fn table(&mut self, out: &mut String, table: &HtmlTable) {
+    /// The table `block` holds, rebuilt from the model, never from raw HTML: header rows in
+    /// `thead`, spans and alignment kept (TBL-05, TBL-09). False when it holds none.
+    fn grid(&mut self, out: &mut String, block: &Block) -> bool {
+        let Some(grid) = table_grid(block) else {
+            return false;
+        };
+        self.warnings.extend(grid.warnings);
+        self.table(out, &grid.value);
+        true
+    }
+
+    fn table(&mut self, out: &mut String, table: &TableGrid) {
         out.push_str("<div class=\"table-wrap\"><table>\n");
         for (index, row) in table.rows.iter().enumerate() {
             let header = index < table.header_rows;
@@ -484,13 +476,12 @@ impl<'a> Writer<'a> {
                 let comment = self.comment(text);
                 out.push_str(&comment);
             }
-            Inline::Math(latex) => match math::to_mathml(latex, Display::Inline) {
+            Inline::Math(latex) => match mathml_formula(latex, false) {
                 Some(mathml) => {
                     self.record_math(&mathml);
                     out.push_str(&mathml);
                 }
                 None => {
-                    self.refused_formula(latex);
                     self.chars.code.extend(latex.chars());
                     out.push_str(&format!("<code class=\"math\">{}</code>", escape(latex)));
                 }
@@ -501,7 +492,7 @@ impl<'a> Writer<'a> {
     /// A picture as a `data:` URI. A remote one is not fetched: its alt text links to it
     /// (SMP-02). One that cannot be loaded leaves its alt text, with the loader's warning.
     fn image(&mut self, out: &mut String, src: &str, alt: &str, title: Option<&str>) {
-        if theme_input::is_remote(src) {
+        if is_remote(src) {
             self.warn(message::smp_02_remote_image(src));
             let text = self.text(if alt.is_empty() { src } else { alt });
             match self.href(src) {
@@ -512,29 +503,36 @@ impl<'a> Writer<'a> {
             }
             return;
         }
-        let Some(picture) = theme_input::load_image(src, self.base_dir, &mut self.warnings) else {
+        let loaded = load_picture(src, self.base_dir);
+        self.warnings.extend(loaded.warnings);
+        let Some(picture) = loaded.value else {
             let text = self.text(alt);
             out.push_str(&text);
             return;
+        };
+        let media_type = match picture.ext {
+            "svg" => "image/svg+xml",
+            "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            _ => "image/png",
         };
         let data = base64::engine::general_purpose::STANDARD.encode(&picture.data);
         let title = title
             .map(|title| format!(" title=\"{}\"", escape(title)))
             .unwrap_or_default();
         out.push_str(&format!(
-            "<img src=\"data:{};base64,{data}\" alt=\"{}\"{title} width=\"{}\" height=\"{}\">",
-            picture.media_type,
+            "<img src=\"data:{media_type};base64,{data}\" alt=\"{}\"{title} width=\"{}\" height=\"{}\">",
             escape(alt),
             picture.width.round(),
             picture.height.round()
         ));
     }
 
-    /// The escaped `href` of a link, `None` for a scheme that could run code (SMP-06).
+    /// The escaped `href` of a link, `None` for a scheme that could run code (SMP-11).
     fn href(&mut self, url: &str) -> Option<String> {
         match unsafe_scheme(url) {
             Some(scheme) => {
-                self.warn(message::smp_06_unsafe_link(scheme));
+                self.warn(message::smp_11_unsafe_link(scheme));
                 None
             }
             None => Some(escape(url)),
@@ -586,24 +584,30 @@ impl<'a> Writer<'a> {
         escape(text)
     }
 
-    /// Records the characters of a formula's MathML.
+    /// Records the characters a formula's MathML shows: its text, its references decoded,
+    /// and the radical sign a root draws from the font.
     fn record_math(&mut self, mathml: &str) {
+        if mathml.contains("<msqrt") || mathml.contains("<mroot") {
+            self.chars.math.insert('√');
+        }
         let mut in_tag = false;
+        let mut reference: Option<String> = None;
         for c in mathml.chars() {
-            match c {
-                '<' => in_tag = true,
-                '>' => in_tag = false,
-                c if !in_tag => {
+            match (c, &mut reference) {
+                ('<', None) => in_tag = true,
+                ('>', None) => in_tag = false,
+                (_, None) if in_tag => {}
+                ('&', None) => reference = Some(String::new()),
+                (';', Some(name)) => {
+                    self.chars.math.extend(decode_reference(name));
+                    reference = None;
+                }
+                (c, Some(name)) => name.push(c),
+                (c, None) => {
                     self.chars.math.insert(c);
                 }
-                _ => {}
             }
         }
-    }
-
-    /// The MTH-02 warning of a formula kept as code.
-    fn refused_formula(&mut self, latex: &str) {
-        self.warn(message::mth_02_web(theme_input::formula_shown(latex)));
     }
 
     fn warn(&mut self, text: Text) {
@@ -627,7 +631,7 @@ pub(crate) fn escape(text: &str) -> String {
     out
 }
 
-/// The scheme of `url` when a page must not link to it (SMP-06): any scheme but the safe
+/// The scheme of `url` when a page must not link to it (SMP-11): any scheme but the safe
 /// ones, read as a browser reads it, without the tabs, line breaks and leading spaces it
 /// ignores.
 fn unsafe_scheme(url: &str) -> Option<String> {
@@ -643,6 +647,28 @@ fn unsafe_scheme(url: &str) -> Option<String> {
             .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
     let scheme = scheme.to_ascii_lowercase();
     (is_scheme && !SAFE_SCHEMES.contains(&scheme.as_str())).then_some(scheme)
+}
+
+/// The character of an XML character reference such as `#x2212` or `lt`, without `&`
+/// and `;`.
+fn decode_reference(name: &str) -> Option<char> {
+    let number = match name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => name
+            .strip_prefix('#')
+            .and_then(|decimal| decimal.parse().ok()),
+    };
+    if let Some(number) = number {
+        return char::from_u32(number);
+    }
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
+    }
 }
 
 /// Comment text that cannot end its comment early or open another: `-->`, `--!>` and
@@ -723,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn smp_06_only_safe_schemes_are_links() {
+    fn smp_11_only_safe_schemes_are_links() {
         for url in [
             "https://acme.example",
             "mailto:a@acme.example",

@@ -289,7 +289,7 @@ pub(crate) fn is_relative_md_link(url: &str) -> bool {
 }
 
 /// Whether a URL points to the network: any `scheme://`, or `//` (IMG-08).
-pub fn is_remote(url: &str) -> bool {
+pub(crate) fn is_remote(url: &str) -> bool {
     url.starts_with("//")
         || url.split_once("://").is_some_and(|(scheme, _)| {
             scheme.starts_with(|c: char| c.is_ascii_alphabetic())

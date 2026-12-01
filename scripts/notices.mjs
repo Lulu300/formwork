@@ -53,7 +53,18 @@ function clean(text) {
 
 /** The licences of the code copied into the repository, in its own files. */
 function copiedCode() {
-  const files = ["THIRD_PARTY.md", "crates/math/NOTICE", "crates/math/LICENSE", "crates/mermaid/fonts/LICENSE"];
+  const fonts = fs
+    .readdirSync(path.join(root, "assets/fonts"))
+    .sort()
+    .map((family) => `assets/fonts/${family}/OFL.txt`)
+    .filter((file) => fs.existsSync(path.join(root, file)));
+  const files = [
+    "THIRD_PARTY.md",
+    "crates/math/NOTICE",
+    "crates/math/LICENSE",
+    "crates/mermaid/fonts/LICENSE",
+    ...fonts,
+  ];
   return files
     .map((file) => `${thinRule}\n${file}\n${thinRule}\n\n${clean(fs.readFileSync(path.join(root, file), "utf8"))}\n`)
     .join("\n");

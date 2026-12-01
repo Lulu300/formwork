@@ -199,7 +199,7 @@ fn toc_xml(
         .filter(|(e, _)| (1..=depth).contains(&e.level))
         .collect();
     let (begin, end) = match field {
-        Some(instruction) => field_runs(instruction),
+        Some(instruction) => field_runs(instruction, ""),
         None => Default::default(),
     };
     if shown.is_empty() {
@@ -231,7 +231,7 @@ fn toc_xml(
         let number = number.as_ref().map(|number| format!("{number}\t"));
         let text = toc_runs(number.unwrap_or_default(), &entry.content);
         let bookmark = esc(&entry.bookmark);
-        let (page_begin, page_end) = field_runs(&format!("PAGEREF {} \\h", entry.bookmark));
+        let (page_begin, page_end) = field_runs(&format!("PAGEREF {} \\h", entry.bookmark), "");
         x += &format!(
             r#"<w:p>{}{}<w:hyperlink w:anchor="{bookmark}" w:history="1">{}<w:r><w:tab/></w:r>{page_begin}{page_end}</w:hyperlink>{}</w:p>"#,
             props.xml(),
@@ -313,14 +313,15 @@ fn number_room(number: &str) -> u32 {
     (chars * PER_CHAR + GAP).max(440)
 }
 
-/// Runs that open a field with `instruction` up to its result, and the run that closes it.
-fn field_runs(instruction: &str) -> (String, String) {
+/// Runs that open a field with `instruction` up to its result, and the run that closes it,
+/// each with the raw run properties `rpr` (empty for none).
+pub(crate) fn field_runs(instruction: &str, rpr: &str) -> (String, String) {
     (
         format!(
-            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r>{rpr}<w:fldChar w:fldCharType="begin"/></w:r><w:r>{rpr}<w:instrText xml:space="preserve"> {} </w:instrText></w:r><w:r>{rpr}<w:fldChar w:fldCharType="separate"/></w:r>"#,
             esc(instruction)
         ),
-        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#.to_owned(),
+        format!(r#"<w:r>{rpr}<w:fldChar w:fldCharType="end"/></w:r>"#),
     )
 }
 
@@ -1607,7 +1608,7 @@ fn headings(blocks: &[Block]) -> Vec<&Block> {
 }
 
 /// Calls `f` on every block, nested ones and footnote content included, in document order.
-pub fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
+pub(crate) fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
     for block in blocks {
         f(block);
         match block {
@@ -1646,7 +1647,7 @@ fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block)) {
 
 /// Displayed text of inlines, as GitHub reads it for slugs: no footnotes,
 /// comments or image alt text; a formula is its LaTeX (LNK-01).
-pub fn plain_text(inlines: &[Inline]) -> String {
+pub(crate) fn plain_text(inlines: &[Inline]) -> String {
     text_with_math(inlines, &mut |latex| latex.to_owned())
 }
 
@@ -1713,7 +1714,7 @@ fn comment_run(props: &RunProps, text: &str) -> String {
 }
 
 /// Text content of HTML: tags removed, entities decoded when they are XML ones (HTM-01).
-pub fn html_text(html: &str) -> String {
+pub(crate) fn html_text(html: &str) -> String {
     let mut text = String::new();
     let mut in_tag = false;
     for c in html.chars() {

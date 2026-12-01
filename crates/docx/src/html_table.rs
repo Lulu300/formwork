@@ -32,7 +32,7 @@ const CELL_TAGS: [&str; 13] = [
 
 /// A table whose cells may span rows and columns.
 #[derive(Debug, Clone, PartialEq)]
-pub struct HtmlTable {
+pub(crate) struct HtmlTable {
     /// Rows, top to bottom; each holds the cells that start in it, left to right.
     pub rows: Vec<Vec<HtmlCell>>,
     /// Number of leading header rows, repeated on each page in Word (TBL-07).
@@ -41,7 +41,7 @@ pub struct HtmlTable {
 
 /// One cell of an [`HtmlTable`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct HtmlCell {
+pub(crate) struct HtmlCell {
     /// Cell content; line breaks separate its paragraphs (TBL-02).
     pub content: Vec<Inline>,
     /// Paragraph alignment (`align`, TBL-05).

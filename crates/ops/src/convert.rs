@@ -71,10 +71,11 @@ pub struct ConvertRequest {
     /// laid out as in Formwork 3.0 (SPEC §6.1). Markdown input only.
     pub skip_layout: bool,
     /// The `formwork` CLI that draws the Mermaid diagrams, through its hidden
-    /// [`HELPER_COMMAND`](crate::diagram::HELPER_COMMAND): the CLI and the MCP server set
-    /// their own executable. Without one, each diagram stays a code block with a warning
-    /// (MER-02). Never read from JSON, so that a front end cannot name a program to run.
-    /// Markdown input only.
+    /// [`HELPER_COMMAND`](crate::diagram::HELPER_COMMAND), and compiles the theme PDF,
+    /// through [`crate::theme_pdf::HELPER_COMMAND`]: the CLI and the MCP server set their
+    /// own executable, the app the CLI installed with it. Without one, each diagram stays
+    /// a code block with a warning (MER-02) and a theme PDF fails. Never read from JSON, so
+    /// that a front end cannot name a program to run. Markdown input only.
     #[serde(skip)]
     pub diagram_cli: Option<PathBuf>,
 }
@@ -191,11 +192,14 @@ impl From<&Error> for PdfError {
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
 ///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
 ///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure.
-/// - **Web page.** One self-contained file from the theme (`formwork_html`), rendered in
-///   memory before anything is written, so a failure writes nothing; it embeds the fonts
-///   shipped beside the CLI `diagram_cli`. A DOCX input refuses it ([`Error::Usage`]).
-/// - **Until the theme engine comes**, a theme PDF stops the conversion with
-///   [`Error::Unsupported`] before anything is written.
+/// - **Web page.** One self-contained file from the theme (`formwork_html`), with the
+///   shipped fonts it uses inside. It is rendered in memory before anything is written,
+///   so a failure writes nothing, and it is written before the PDF: a PDF that fails
+///   beside it is `pdf_error`, and `output` then names the page (D18). A DOCX input
+///   refuses it ([`Error::Usage`]).
+/// - **Theme PDF.** Rendered by the `formwork` CLI at `diagram_cli` ([`crate::theme_pdf`]),
+///   after the document is written: its failure next to a written document is
+///   `pdf_error` (D18). Without a CLI, it fails with [`Error::Pdf`].
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
 ///   changes no review file is made and an older one is left alone.
@@ -491,21 +495,28 @@ fn ensure_extension(path: &Path, accepted: &[&str]) -> Result<(), Error> {
 }
 
 /// The PDF engine of a Markdown conversion: the request, else the document's options,
-/// else the variant's theme default, else the profile's, else auto.
+/// else the variant's theme default, else the profile's, else auto. `formwork: pdf: word`
+/// on a language without a Word template counts as Word (PRF-08).
 fn engine_choice(
     request: &ConvertRequest,
     document: &FrontMatter,
     package: &ProfilePackage,
 ) -> PdfEngine {
     // `formwork: pdf: word` sets the variant's theme default aside.
-    let theme_default =
-        (package.pdf_from_theme && document.pdf != Some(Part::Word)).then_some(PdfEngine::Theme);
-    request
+    let asks_word = document.pdf == Some(Part::Word);
+    let theme_default = (package.pdf_from_theme && !asks_word).then_some(PdfEngine::Theme);
+    let engine = request
         .pdf_engine
         .or(document_engine(document))
         .or(theme_default)
         .or(package.profile.options.pdf_engine)
-        .unwrap_or(PdfEngine::Auto)
+        .unwrap_or(PdfEngine::Auto);
+    // A language without a Word template cannot honour `formwork: pdf: word`: asking for
+    // Word makes its theme PDF say so (PRF-08).
+    match engine {
+        PdfEngine::Auto if asks_word && package.template.is_none() => PdfEngine::Word,
+        engine => engine,
+    }
 }
 
 /// The PDF engine a document asks for: the theme with `formwork: pdf: theme`, else its
@@ -583,7 +594,8 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
 }
 
 /// Records the outcome of the PDF export in `converted`. A failure next to a written
-/// document becomes `pdf_error` (D18); without a document it is the conversion's error.
+/// document or web page becomes `pdf_error` (D18); without one it is the conversion's
+/// error.
 fn record_pdf(
     export: Result<Output<&'static str>, Error>,
     pdf: &Path,
@@ -602,6 +614,9 @@ fn record_pdf(
     }
     Ok(())
 }
+
+/// The engine id a theme PDF records (`pdf_engine: "theme"`).
+const THEME_ENGINE: &str = "theme";
 
 /// A temporary folder that is removed when dropped.
 fn temp_folder() -> Result<tempfile::TempDir, Error> {
@@ -757,12 +772,23 @@ fn from_markdown(
     let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
 
-    // The theme engine renders the theme PDF after the document (D18); until it comes, it
-    // stops before anything is written.
-    if job.pdf == Some(PdfSource::Theme) {
-        return Err(Error::Unsupported(message::unsupported_theme_engine()));
-    }
-    let renderer = crate::diagram::renderer(request.diagram_cli.as_deref());
+    let helper = crate::diagram::renderer(request.diagram_cli.as_deref());
+    // The DOCX, the theme PDF and the web page share the diagrams: each is drawn once
+    // (MER-01).
+    let renderer = crate::diagram::Shared::new(helper.as_ref());
+    // The theme job is written before anything, so that a document error writes nothing;
+    // it is compiled after the document (D18).
+    let theme_job = match job.pdf {
+        Some(PdfSource::Theme) => Some(formwork_typst_writer::write(
+            &markdown,
+            folder_of(&request.input),
+            &job.package,
+            &explicit_values(request),
+            request.allow_missing,
+            &renderer,
+        )?),
+        _ => None,
+    };
     let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
     let docx = if paths.document.is_some() || word_pdf {
         Some(formwork_docx::markdown_to_docx(
@@ -772,7 +798,7 @@ fn from_markdown(
             &explicit_values(request),
             request.allow_missing,
             request.lang.as_deref(),
-            renderer.as_ref(),
+            &renderer,
         )?)
     } else {
         None
@@ -785,8 +811,7 @@ fn from_markdown(
             &job.package,
             &explicit_values(request),
             request.allow_missing,
-            renderer.as_ref(),
-            shipped_fonts(request.diagram_cli.as_deref()).as_deref(),
+            &renderer,
         )?),
         None => None,
     };
@@ -795,19 +820,23 @@ fn from_markdown(
         warnings.extend(docx.warnings);
         docx.value
     });
-    let html = html.map(|html| {
-        warnings.extend(html.warnings);
-        html.value
-    });
     warnings.extend(job.warnings);
     let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
     if let (Some(path), Some(docx)) = (&paths.document, &docx) {
         write(path, docx)?;
     }
-    if let (Some(path), Some(html)) = (&paths.html, &html) {
-        write(path, html.as_bytes())?;
+    if let (Some(path), Some(html)) = (&paths.html, html) {
+        // The document's own warnings were given by the DOCX, if any, once.
+        for warning in html.warnings {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        write(path, html.value.as_bytes())?;
         converted.html = Some(path.clone());
     }
+    // A written document or web page stays when the PDF fails (D18).
+    let document_written = paths.document.is_some() || converted.html.is_some();
     if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
         let export = match (&paths.document, &docx) {
             (Some(document), _) => export_to(document, pdf, choice),
@@ -818,8 +847,36 @@ fn from_markdown(
                 export_to(&source, pdf, choice)
             }
         };
-        let document_written = paths.document.is_some();
         record_pdf(export, pdf, document_written, &mut converted, &mut warnings)?;
+    }
+    if let (Some(pdf), Some(theme_job)) = (&paths.pdf, theme_job) {
+        // The document's own warnings were given by the DOCX, if any, once.
+        for warning in theme_job.warnings {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        let rendered =
+            crate::theme_pdf::render_pdf(request.diagram_cli.as_deref(), &theme_job.value)
+                .and_then(|rendered| {
+                    write(pdf, &rendered.value)?;
+                    Ok(Output {
+                        value: THEME_ENGINE,
+                        warnings: rendered.warnings,
+                    })
+                });
+        record_pdf(
+            rendered,
+            pdf,
+            document_written,
+            &mut converted,
+            &mut warnings,
+        )?;
+    }
+
+    // Beside a failed PDF, the written page is the conversion's output.
+    if let (None, Some(_), Some(html)) = (&paths.document, &converted.pdf_error, &converted.html) {
+        converted.output = html.clone();
     }
 
     converted.input_updated = request.write_back && job.changed;
@@ -832,14 +889,6 @@ fn from_markdown(
         value: converted,
         warnings,
     })
-}
-
-/// The folder of the fonts shipped with Formwork, which a web page embeds: `fonts` beside
-/// the `formwork` CLI `cli`. `None` without a CLI, or when that folder is missing; the page
-/// then names its fonts without carrying them, with an SMP-03 warning for each.
-fn shipped_fonts(cli: Option<&Path>) -> Option<PathBuf> {
-    let folder = cli?.parent()?.join("fonts");
-    folder.is_dir().then_some(folder)
 }
 
 /// The Markdown files of a DOCX, ready to write.
@@ -1183,6 +1232,27 @@ mod tests {
         assert_eq!(
             key(html.paths(&request, Path::new("/w/x.docx"))),
             "usage.output-extension"
+        );
+    }
+
+    #[test]
+    fn prf_08_a_document_asking_for_word_without_a_word_template() {
+        let word = FrontMatter {
+            pdf: Some(Part::Word),
+            ..FrontMatter::default()
+        };
+        let request = ConvertRequest::default();
+        let theme_only = variant(false, true);
+        let engine = engine_choice(&request, &word, &theme_only);
+        assert_eq!(engine, PdfEngine::Word);
+        assert_eq!(
+            source(&[Format::Pdf], engine, &theme_only).unwrap(),
+            (Some(PdfSource::Theme), vec!["PRF-08"])
+        );
+        // With a Word template, `pdf: word` keeps the usual engine chain.
+        assert_eq!(
+            engine_choice(&request, &word, &variant(true, true)),
+            PdfEngine::Auto
         );
     }
 

@@ -1,7 +1,7 @@
 //! The web page of synthetic documents: every block and inline, escaping, links and ids,
 //! one self-contained file and the fonts setting (SPEC §12, SMP rows).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult, NoRenderer};
 use formwork_core::theme::{HtmlFonts, HtmlSettings, Theme, ThemeFonts};
@@ -27,7 +27,7 @@ impl DiagramRenderer for Drawer {
             .map(|request| match request.source.contains("broken") {
                 true => DiagramResult::Refused("parse error: broken".into()),
                 false => DiagramResult::Svg {
-                    svg: br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><marker id="arrow"/><path marker-end="url(#arrow)"/></svg>"##.to_vec(),
+                    svg: br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><defs><linearGradient id="g"><stop offset="0" stop-color="#abc"/><stop offset="1" stop-color="#123"/></linearGradient></defs><rect width="20" height="10" fill="url(#g)"/></svg>"##.to_vec(),
                     notes: Vec::new(),
                 },
             })
@@ -43,15 +43,9 @@ fn paper(lang: &str) -> ProfilePackage {
         .value
 }
 
-/// The Liberation fonts the Mermaid renderer ships, as a stand-in for the shipped set.
-fn fonts() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../mermaid/fonts")
-}
-
 /// The page of `markdown` with `package`, and its warning ids.
 fn page_with(markdown: &str, package: &ProfilePackage, dir: &Path) -> (String, Vec<String>) {
-    let page =
-        markdown_to_html(markdown, dir, package, &[], false, &Drawer, Some(&fonts())).unwrap();
+    let page = markdown_to_html(markdown, dir, package, &[], false, &Drawer).unwrap();
     let ids = page
         .warnings
         .iter()
@@ -120,7 +114,7 @@ flowchart LR
 
 ![A dot](dot.png "Dot")
 
-Inline $x^2$ math.
+Inline $x^2$ math and $\foo{y}$.
 
 $$
 a + b
@@ -134,7 +128,9 @@ $$
     for expected in [
         "<h1 class=\"title\">Orbis plan</h1>",
         "<p class=\"subtitle\">Rollout</p>",
-        "<span>Ann, Bob</span><span>20 November 2026</span><span>Version 1.2</span><span>Draft</span>",
+        "title=\"Author\">Ann, Bob</span>",
+        "title=\"Version\">1.2</span>",
+        "title=\"Status\">Draft</span>",
         "<nav class=\"fw-toc\"",
         "<a href=\"#goals\">Goals</a>",
         "<h1 id=\"intro\">Intro</h1>",
@@ -162,11 +158,12 @@ $$
         "<div class=\"page-break\"></div>",
         "<pre class=\"code\" data-lang=\"rust\"><code><span class=\"hl-",
         "<figure class=\"diagram\" role=\"img\" aria-label=\"Mermaid diagram (flowchart)\"><svg",
-        "url(#fw-d1-arrow)",
+        "url(#fw-d1-",
         "<figure class=\"picture\"><img src=\"data:image/png;base64,",
         "alt=\"A dot\" title=\"Dot\" width=\"1\" height=\"1\">",
-        "<code class=\"math\">x^2</code>",
-        "<pre class=\"code\" data-lang=\"latex\"><code>",
+        "<math><msup><mi>x</mi><mn>2</mn></msup></math>",
+        "<code class=\"math\">\\foo{y}</code>",
+        "<math display=\"block\">",
         "<!--a note to editors-->",
         "<section class=\"footnotes\" role=\"doc-endnotes\"",
         "<li id=\"fn:1\"><p>The note. <a href=\"#fnref:1\" role=\"doc-backlink\"",
@@ -175,12 +172,12 @@ $$
     }
     // The TOC replaces its marker; the comment is no warning (SMP-01).
     assert_eq!(html.matches("<nav").count(), 1);
-    // Both formulas stay code until MathML comes (MTH-02).
-    assert_eq!(
-        warnings.iter().filter(|w| *w == "MTH-02.web").count(),
-        2,
-        "{warnings:?}"
-    );
+    // The refused formula stays code, with the theme outputs' warning (MTH-02).
+    let refused: Vec<_> = warnings
+        .iter()
+        .filter(|w| w.starts_with("MTH-02"))
+        .collect();
+    assert_eq!(refused, ["MTH-02.refused-theme"], "{warnings:?}");
     assert!(!warnings.iter().any(|w| w.starts_with("SMP-01")));
 }
 
@@ -225,7 +222,7 @@ lang: 'en"><script>x</script>'
     );
     assert!(html.contains("<a href=\"a&quot;b.md\">ok</a>"), "{html}");
     assert!(
-        warnings.iter().any(|w| w == "SMP-06.unsafe-link"),
+        warnings.iter().any(|w| w == "SMP-11.unsafe-link"),
         "{warnings:?}"
     );
     assert!(
@@ -271,37 +268,46 @@ fn the_page_holds_everything_it_shows() {
     );
     assert!(html.contains("Content-Security-Policy\" content=\"default-src 'none'"));
     assert!(html.contains("@media (prefers-color-scheme: dark)"));
-    // Only the text font is missing: the page shows no code.
-    assert_eq!(
-        warnings,
-        ["SMP-02.remote-image", "SMP-03.font"],
-        "{warnings:?}"
-    );
+    assert_eq!(warnings, ["SMP-02.remote-image"], "{warnings:?}");
 }
 
 #[test]
 fn smp_03_fonts_are_embedded_subset_or_left_to_the_system() {
-    let markdown = "# Title\n\nPlain text.\n";
-    let mut package = paper("fr");
+    let markdown = "# Title\n\nPlain text and `code`.\n";
+    let dir = tempfile::tempdir().unwrap();
+    // The shipped fonts: Inter for the text, IBM Plex Mono for the code, reduced to the
+    // page's characters.
+    let (html, warnings) = page_with(markdown, &paper("fr"), dir.path());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(html.contains("font-family: \"Inter\"; src: url(data:font/ttf;base64,"));
+    assert!(html.contains("font-family: \"IBM Plex Mono\"; src: url(data:font/otf;base64,"));
+    assert!(
+        !html.contains("Libertinus Math\"; src"),
+        "no formula, no math font"
+    );
+    let (math, _) = page_with("$\\sqrt{2}$\n", &paper("en"), dir.path());
+    assert!(
+        math.contains("Libertinus Math\"; src"),
+        "a formula embeds the math font"
+    );
+    assert!(html.len() < 200_000, "{}", html.len());
+    assert!(html.contains("<html lang=\"fr\">"));
+
+    // A family Formwork does not ship: named first, the shipped one embedded instead.
+    let mut package = paper("en");
     package.theme = Some(Theme {
         fonts: Some(ThemeFonts {
-            text: Some("Liberation Sans".into()),
+            text: Some("Glossy Sans".into()),
             ..ThemeFonts::default()
         }),
         ..Theme::default()
     });
-    let dir = tempfile::tempdir().unwrap();
     let (html, warnings) = page_with(markdown, &package, dir.path());
-    assert_eq!(html.matches("@font-face").count(), 2, "regular and bold");
-    assert!(html.contains("font-family: \"Liberation Sans\"; src: url(data:font/ttf;base64,"));
-    assert!(
-        warnings.is_empty(),
-        "no code, so no code font: {warnings:?}"
-    );
-    // A small page stays small: the fonts are reduced to its characters.
-    assert!(html.len() < 120_000, "{}", html.len());
-    assert!(html.contains("<html lang=\"fr\">"));
+    assert_eq!(warnings, ["SMP-03.font"]);
+    assert!(html.contains("--fw-font-text: \"Glossy Sans\", \"Inter\", system-ui"));
+    assert!(html.contains("font-family: \"Inter\"; src"));
 
+    // `html: { fonts: system }`: none.
     package.theme.as_mut().unwrap().html = Some(HtmlSettings {
         fonts: Some(HtmlFonts::System),
         ..HtmlSettings::default()
@@ -311,7 +317,6 @@ fn smp_03_fonts_are_embedded_subset_or_left_to_the_system() {
         !html.contains("@font-face") && warnings.is_empty(),
         "{warnings:?}"
     );
-    assert!(html.contains("--fw-font-text: \"Liberation Sans\", system-ui"));
 }
 
 #[test]
@@ -325,15 +330,7 @@ fn mer_02_a_refused_diagram_stays_code() {
     );
     // Without a renderer: the same, never a lost diagram.
     let dir = tempfile::tempdir().unwrap();
-    let page = markdown_to_html(
-        markdown,
-        dir.path(),
-        &paper("en"),
-        &[],
-        false,
-        &NoRenderer,
-        None,
-    )
-    .unwrap();
+    let page =
+        markdown_to_html(markdown, dir.path(), &paper("en"), &[], false, &NoRenderer).unwrap();
     assert!(page.value.contains("data-lang=\"mermaid\""));
 }

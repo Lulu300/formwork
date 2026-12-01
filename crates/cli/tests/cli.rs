@@ -294,16 +294,16 @@ fn convert_arguments_are_checked() {
 #[test]
 fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();
-    // The default profile gets a theme; the document asks for its PDF, which comes with
-    // the theme engine: until then the conversion stops before anything is written.
+    // The default profile gets a theme; the document asks for its PDF, which the CLI
+    // compiles through its own helper, beside the DOCX.
     let run = formwork(&home, &["profile", "theme", "set", "default", "paper"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     home.write("doc.md", "---\nformwork:\n  pdf: theme\n---\nBody\n");
-    let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
-    assert_eq!(run.code, 1);
-    assert!(run.stderr.contains("theme engine"), "{}", run.stderr);
-    assert!(!home.work().join("doc.docx").exists());
-    assert_eq!(formwork(&home, &["convert", "doc.md"]).code, 0);
+    let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.json()["value"]["pdf_engine"], "theme");
+    assert!(home.work().join("doc.docx").is_file());
+    fs::remove_file(home.work().join("doc.pdf")).unwrap();
 
     // A DOCX whose front matter asks for the theme PDF: the Markdown is written, the PDF
     // fails, and the command exits with 1.
@@ -1592,15 +1592,13 @@ fn theme_commands_edit_list_and_refuse_to_render() {
     let export = formwork(&home, &["profile", "theme", "export", "acme"]);
     assert!(export.stderr.contains("theme engine"), "{}", export.stderr);
 
-    // Conversions: the outputs are checked first; a theme output stops until the engine.
+    // Conversions: the outputs are checked first.
     home.write("note.md", "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n");
     for (args, needle) in [
-        (&["convert", "note.md"][..], "theme engine"),
         (
-            &["convert", "note.md", "--to", "docx"],
+            &["convert", "note.md", "--to", "docx"][..],
             "no Word template for fr",
         ),
-        (&["convert", "note.md", "--theme", "paper"], "theme engine"),
         (
             &[
                 "convert",
@@ -1637,7 +1635,64 @@ fn theme_commands_edit_list_and_refuse_to_render() {
         );
     }
     assert!(!home.work().join("note.pdf").exists());
-    assert!(!home.work().join("note.html").exists());
+}
+
+#[test]
+fn convert_to_pdf_with_a_theme_profile_or_a_built_in_theme() {
+    let home = Home::new();
+    let created = formwork(
+        &home,
+        &[
+            "profile",
+            "new",
+            "--theme",
+            "report",
+            "--id",
+            "acme",
+            "--name",
+            "Rapport Acme",
+            "--lang",
+            "fr",
+        ],
+    );
+    assert_eq!(created.code, 0, "{}", created.stderr);
+    let markdown = "---\nprofile: acme\ntitle: Bilan Orbis\n---\n# Partie\n\nTexte <!-- note -->.\n\n<!-- pagebreak -->\n\nSuite.\n";
+    home.write("note.md", markdown);
+    let pages = |name: &str| {
+        let pdf = fs::read(home.work().join(name)).unwrap();
+        lopdf::Document::load_mem(&pdf).unwrap().get_pages().len()
+    };
+
+    // A theme-only profile: the PDF comes from its theme, through the CLI's own helper.
+    let run = formwork(&home, &["convert", "note.md", "--to", "pdf", "--json"]);
+    assert_eq!(run.code, 2, "SMP-01 for the comment: {}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["value"]["pdf_engine"], "theme");
+    assert_eq!(json["value"]["profile"], "acme");
+    assert_eq!(json["warnings"][0]["id"], "SMP-01");
+    assert_eq!(pages("note.pdf"), 2);
+    assert_eq!(
+        fs::read_dir(home.work()).unwrap().count(),
+        2,
+        "no DOCX is written"
+    );
+
+    // A built-in theme, without a profile.
+    home.write("plain.md", "# Acme\n\nText.\n");
+    let run = formwork(
+        &home,
+        &["convert", "plain.md", "--theme", "paper", "--json"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["value"]["theme"], "paper");
+    assert_eq!(json["value"]["pdf_engine"], "theme");
+    assert_eq!(pages("plain.pdf"), 1);
+    let help = formwork(&home, &["--help"]);
+    assert!(
+        !help.stdout.contains("render-theme"),
+        "the helper stays hidden"
+    );
 }
 
 /// `--to html` writes one self-contained page, from a theme profile or a built-in theme
@@ -1657,8 +1712,7 @@ fn convert_to_html_writes_one_page() {
         "---\nprofile: acme\ntitle: Orbis <plan>\n---\n# Scope\n\nSee [scope](#scope).\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
     );
     let run = formwork(&home, &["convert", "note.md", "--to", "html", "--json"]);
-    // Exit 2: the fonts are not shipped beside a test build (SMP-03).
-    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.code, 0, "{}", run.stderr);
     let json = run.json();
     let page = home.work().join("note.html");
     assert_eq!(json["value"]["html"], "./note.html");
