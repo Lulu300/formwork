@@ -139,7 +139,9 @@ impl Fonts {
         let face = system.face(id)?;
         let index = face.index;
         let data = match &face.source {
-            fontdb::Source::File(path) => fs::read(path).ok()?,
+            fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => {
+                fs::read(path).ok()?
+            }
             fontdb::Source::Binary(data) => data.as_ref().as_ref().to_vec(),
         };
         let font = Font::new(Bytes::new(data), index)?;
@@ -185,7 +187,7 @@ fn fallback_order(database: &fontdb::Database) -> Vec<fontdb::ID> {
                 && face.weight == fontdb::Weight::NORMAL
                 && face.stretch == fontdb::Stretch::Normal;
             let path = match &face.source {
-                fontdb::Source::File(path) => path.clone(),
+                fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => path.clone(),
                 fontdb::Source::Binary(_) => PathBuf::new(),
             };
             Some(((preferred, !regular, family, path, face.index), face.id))

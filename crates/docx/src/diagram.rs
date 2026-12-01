@@ -437,6 +437,15 @@ mod tests {
     }
 
     #[test]
+    fn font_files_are_mapped_not_read_whole() {
+        // FIX-25: `Source::SharedFile` exists only when fontdb maps font files
+        // (`resvg/memmap-fonts`). Without it, indexing the system fonts reads every file
+        // whole, about 460 MB on macOS, and this test no longer compiles.
+        let mapped = |source: &Source| matches!(source, Source::SharedFile(..));
+        assert!(!mapped(&Source::File(PathBuf::new())));
+    }
+
+    #[test]
     fn mer_02_small_text_is_reported_below_7_pt() {
         assert!(small_text(1, "flowchart LR", 0.6).is_none());
         let text = small_text(1, "flowchart LR", 0.5).expect("6 pt is small");
