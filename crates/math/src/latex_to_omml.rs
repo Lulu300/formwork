@@ -4,13 +4,14 @@
 //! environment, a missing `\end`, an empty matrix or equation array and characters XML
 //! forbids, a bare `%`, `#` or `&`, environment options (`array` included) and a `\\[…]`
 //! without a length; `\\*` is a row break; `\text{…}` is read as text, spaces included;
-//! the depth limit says what it counts; `\operatorname*` drops its star; prescripts, one
-//! script or two, are `m:sPre`; brace labels are limits; `is_one_operand` tells the
-//! reader when an n-ary base needs braces; `\genfrac` is read, a zero thickness giving a
-//! fraction without bar; `\limits` and `\nolimits` after an n-ary operator set its
-//! `m:limLoc`; a space before an argument is skipped; the parse tree is shared with the
-//! Typst and MathML writers, so it tells operator names and `\text` from other upright
-//! text and keeps the cells of an equation array.
+//! the depth limit says what it counts; `\operatorname*` drops its star (after a space
+//! too) and a line separator in its name is a space; prescripts, one script or two, are
+//! `m:sPre`; brace labels are limits; `is_one_operand` tells the reader when an n-ary base
+//! needs braces; `\genfrac` is read, a zero thickness giving a fraction without bar;
+//! `\limits` and `\nolimits` after an n-ary operator set its `m:limLoc`; a space before
+//! an argument is skipped; `parse` prepares the formula first (`prepare.rs`); the parse
+//! tree is shared with the Typst and MathML writers, so it tells operator names and
+//! `\text` from other upright text and keeps the cells of an equation array.
 //! See CHANGES.md.
 //!
 //! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
@@ -28,7 +29,8 @@
 
 use std::fmt::Write;
 
-use crate::{MAX_LATEX_BYTES, Refused, is_xml_char};
+use crate::prepare::prepare;
+use crate::{Display, MAX_LATEX_BYTES, Refused, is_xml_char};
 
 /// The deepest nesting parsed: atoms inside atoms, an atom being a braced group, a
 /// command argument or a script. Real formulas rarely go past 10; the limit keeps the
@@ -361,10 +363,20 @@ impl Parser {
             // Upright math: \mathrm; \mathsf and \mathtt fall back to it.
             "mathrm" | "mathsf" | "mathtt" => Ok(Node::Upright(flatten_text(&self.parse_atom()?)?)),
             "operatorname" => {
+                // `\operatorname *{…}` is starred too, as LaTeX reads it.
+                self.skip_space();
                 if self.peek() == Some('*') {
                     self.i += 1;
                 }
-                Ok(Node::Operator(flatten_text(&self.parse_atom()?)?))
+                // A line or paragraph separator is a space in a name, as in `\text`.
+                let name = flatten_text(&self.parse_atom()?)?
+                    .chars()
+                    .map(|c| match c {
+                        '\u{85}' | '\u{2028}' | '\u{2029}' => ' ',
+                        c => c,
+                    })
+                    .collect();
+                Ok(Node::Operator(name))
             }
             // Bold applies to flat text only; a structure (\mathbf{x+y}) is flattened to
             // its text, which keeps the content and loses the structure (as tex2word-math).
@@ -839,11 +851,14 @@ impl Parser {
     }
 }
 
-/// Parses LaTeX math into the tree every output is written from.
+/// Parses LaTeX math into the tree every output is written from, after the preparation
+/// for its display ([`prepare`]).
 ///
 /// Anything that cannot be written without loss is refused, so that the caller keeps
 /// the `$latex$` source and nothing is lost silently. Every output refuses the same.
-pub(crate) fn parse(latex: &str) -> Result<Node, Refused> {
+pub(crate) fn parse(latex: &str, display: Display) -> Result<Node, Refused> {
+    let latex = prepare(latex, display);
+    let latex = latex.as_str();
     if latex.len() > MAX_LATEX_BYTES {
         return refuse(format!("formula longer than {MAX_LATEX_BYTES} bytes"));
     }
@@ -865,8 +880,11 @@ pub(crate) fn parse(latex: &str) -> Result<Node, Refused> {
 }
 
 /// Converts LaTeX math to a whole `<m:oMath>…</m:oMath>` element.
-pub(crate) fn convert(latex: &str) -> Result<String, Refused> {
-    Ok(format!("<m:oMath>{}</m:oMath>", render(&parse(latex)?)))
+pub(crate) fn convert(latex: &str, display: Display) -> Result<String, Refused> {
+    Ok(format!(
+        "<m:oMath>{}</m:oMath>",
+        render(&parse(latex, display)?)
+    ))
 }
 
 /// Whether the whole of `latex` is one operand of an n-ary operator (one atom with its

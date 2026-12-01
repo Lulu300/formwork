@@ -37,6 +37,34 @@ fn display_sets_the_equation_kind() {
     );
 }
 
+/// MTH-02: every output prepares the formula as the Word one does: style commands are
+/// dropped, and a display block with rows is `gathered`; inline rows stay refused.
+#[test]
+fn every_output_prepares_the_formula() {
+    for display in [Display::Inline, Display::Block] {
+        assert_eq!(
+            latex_to_typst(r"\displaystyle\frac{a}{b}", display),
+            latex_to_typst(r"\frac{a}{b}", display)
+        );
+        assert_eq!(
+            latex_to_mathml(r"\textstyle\frac{a}{b}", display),
+            latex_to_mathml(r"\frac{a}{b}", display)
+        );
+    }
+    let rows = r"a = b \\ c = d";
+    let gathered = r"\begin{gathered}a = b \\ c = d\end{gathered}";
+    assert_eq!(
+        latex_to_typst(rows, Display::Block),
+        latex_to_typst(gathered, Display::Block)
+    );
+    assert_eq!(
+        latex_to_mathml(rows, Display::Block),
+        latex_to_mathml(gathered, Display::Block)
+    );
+    assert!(latex_to_typst(rows, Display::Inline).is_err());
+    assert!(latex_to_mathml(rows, Display::Inline).is_err());
+}
+
 #[test]
 fn spaces_are_latex_widths() {
     assert_eq!(
@@ -156,4 +184,11 @@ fn mathml_escapes_markup() {
     assert!(mathml(r"\&").contains("<mi>&amp;</mi>"));
     mathml(r"\operatorname{<img src=x onerror=alert(1)>}");
     mathml(r"\mathrm{'\&'}");
+}
+
+/// The MathML checker refuses a `style` the writer never writes.
+#[test]
+#[should_panic(expected = "style")]
+fn mathml_checker_pins_the_style_values() {
+    assert_mathml_core("<math><mrow style=\"color: red\"></mrow></math>", "check");
 }

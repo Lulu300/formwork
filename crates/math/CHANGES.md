@@ -62,6 +62,14 @@ The findings (F1–F12) are those of Formwork's review of the crate (WP-49r).
   equation array, which the OMML writer still leaves out. A space before an argument is
   skipped, as LaTeX does (`\hat x`, `\frac{a} {b}`), where it was taken as the
   argument. The OMML of the corpus is unchanged.
+- WP-61 round 2: the preparation that Formwork's DOCX writer applied before
+  `latex_to_omml` moved here (`src/prepare.rs`, Formwork's own code): `parse` drops
+  `\displaystyle` and `\textstyle` and wraps a display block with a top-level `\\` in
+  `gathered`, so every output does it; `MAX_LATEX_BYTES` applies to the prepared
+  formula, as before. `\operatorname *{…}` is starred, and a line separator (U+0085,
+  U+2028, U+2029) in an operator name is a space, as in `\text`. The corpus line that showed a
+  style command refused is now `\scriptstyle \frac{a}{b}`, still refused, so that every
+  golden output stays the same.
 
 ## LaTeX → Typst and MathML (`src/latex_to_typst.rs`, `src/latex_to_mathml.rs`, `src/notation.rs`, added)
 

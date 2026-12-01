@@ -184,7 +184,7 @@ fn corpus_refuses_only_what_it_must() {
             r"\begin{pmatrix}\end{pmatrix}",
             r"\left\foo x \right)",
             r"\begin{equation} x \end{equation}",
-            r"\displaystyle \frac{a}{b}",
+            r"\scriptstyle \frac{a}{b}",
             r"a \\ b",
         ]
     );

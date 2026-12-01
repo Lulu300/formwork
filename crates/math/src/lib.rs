@@ -1,6 +1,7 @@
 //! Modified for Formwork: a public API of functions and an error type of our own replace
 //! easydoc-core and the public modules; `fingerprint`, `latex_to_typst` and
-//! `latex_to_mathml` are added; the LaTeX read from OMML is trimmed. See CHANGES.md.
+//! `latex_to_mathml` are added; the LaTeX writers prepare the formula (`prepare.rs`); the
+//! LaTeX read from OMML is trimmed. See CHANGES.md.
 //!
 //! LaTeX ↔ OMML (Office Math Markup Language, the format of Word equations), and LaTeX →
 //! Typst math and MathML for the theme outputs.
@@ -23,6 +24,7 @@ mod latex_to_omml;
 mod latex_to_typst;
 mod notation;
 mod omml_to_latex;
+mod prepare;
 
 use std::fmt;
 
@@ -63,7 +65,8 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// The longest LaTeX formula converted, in bytes. Real formulas are under 1 KiB; the
+/// The longest LaTeX formula converted, in bytes, once prepared (style commands dropped,
+/// a display block with rows wrapped in `gathered`). Real formulas are under 1 KiB; the
 /// limit bounds the time and memory a crafted one can take.
 pub const MAX_LATEX_BYTES: usize = 16 * 1024;
 
@@ -73,10 +76,14 @@ pub const MAX_OMML_BYTES: usize = 1024 * 1024;
 
 /// Converts LaTeX math (the text between `$…$` or `$$…$$`) to OMML.
 ///
+/// Like the other LaTeX writers, it first drops `\displaystyle` and `\textstyle`, which
+/// only change the size, and wraps a display block with a top-level `\\` in `gathered`,
+/// as agents often write them; inline, a top-level `\\` is refused.
+///
 /// The result has no namespace declaration: the caller declares the `m` prefix
 /// (`http://schemas.openxmlformats.org/officeDocument/2006/math`) on its root.
 pub fn latex_to_omml(latex: &str, display: Display) -> Result<String, Refused> {
-    let omath = latex_to_omml::convert(latex)?;
+    let omath = latex_to_omml::convert(latex, display)?;
     Ok(match display {
         Display::Inline => omath,
         Display::Block => format!("<m:oMathPara>{omath}</m:oMathPara>"),
@@ -90,7 +97,7 @@ pub fn latex_to_omml(latex: &str, display: Display) -> Result<String, Refused> {
 /// Typst document: no character of the formula can become Typst code or end the
 /// equation.
 pub fn latex_to_typst(latex: &str, display: Display) -> Result<String, Refused> {
-    let markup = latex_to_typst::write(&latex_to_omml::parse(latex)?);
+    let markup = latex_to_typst::write(&latex_to_omml::parse(latex, display)?);
     Ok(match display {
         Display::Inline => format!("${markup}$"),
         Display::Block => format!("$ {markup} $"),
@@ -103,7 +110,7 @@ pub fn latex_to_typst(latex: &str, display: Display) -> Result<String, Refused> 
 /// It accepts and refuses what [`latex_to_omml`] does. All text is escaped, and no
 /// attribute outside MathML Core is written.
 pub fn latex_to_mathml(latex: &str, display: Display) -> Result<String, Refused> {
-    let elements = latex_to_mathml::write(&latex_to_omml::parse(latex)?);
+    let elements = latex_to_mathml::write(&latex_to_omml::parse(latex, display)?);
     Ok(match display {
         Display::Inline => format!("<math>{elements}</math>"),
         Display::Block => format!("<math display=\"block\">{elements}</math>"),

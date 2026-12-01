@@ -184,7 +184,7 @@ x^a^b
 \begin{equation} x \end{equation}
 → refused
 
-\displaystyle \frac{a}{b}
+\scriptstyle \frac{a}{b}
 → refused
 
 a \\ b

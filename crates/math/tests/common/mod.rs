@@ -192,9 +192,17 @@ const MATHML: &[(&str, &[&str])] = &[
     ("mtd", &["style"]),
 ];
 
+/// The only `style` values the MathML writer writes: constants, never the formula's text.
+const STYLES: &[&str] = &[
+    "border: 0.06em solid; padding: 0.2em",
+    "text-align: left",
+    "text-align: right; padding-right: 0",
+    "text-align: left; padding-left: 0",
+];
+
 /// Asserts that MathML from `latex_to_mathml` is well-formed XML with one `<math>` root,
-/// and holds only the MathML Core elements and attributes the writer uses, with text
-/// only in token elements.
+/// and holds only the MathML Core elements and attributes the writer uses, `style` only
+/// with one of its constant values, and text only in token elements.
 pub fn assert_mathml_core(mathml: &str, input: &str) {
     use quick_xml::events::Event;
     let fail = |why: String| panic!("{input:?} gave bad MathML ({why}): {mathml}");
@@ -243,6 +251,10 @@ pub fn assert_mathml_core(mathml: &str, input: &str) {
             let key = attribute.key.as_ref().to_owned();
             if !allowed.contains(&key.as_str()) {
                 fail(format!("attribute {key} on {name}"));
+            }
+            let value = &attribute.value;
+            if key == "style" && !STYLES.contains(&value.as_ref()) {
+                fail(format!("style {value:?}"));
             }
         }
         if !empty {

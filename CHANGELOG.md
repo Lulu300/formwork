@@ -9,6 +9,10 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Profiles may hold a theme besides their Word templates, or instead of them (`theme:` in `profile.yaml`, `formwork profile new --theme`, `formwork profile theme set|remove`, `formwork profile variant add --no-template`, `formwork theme list`, `--part` filters, MCP `theme`, `part` and `no_template`); the theme PDF (`--pdf-engine theme`, front matter `formwork: pdf: theme`) and the web page (`--to html`) come with the theme engine and are refused until then.
 - Formulas for the theme outputs: the LaTeX that becomes a Word equation also becomes Typst math for the theme PDF and MathML for the web page, and the same formulas are refused (MTH-02).
 
+### Fixed
+
+- Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
+
 ## [4.0.0] - 2026-11-29
 
 ### Added
