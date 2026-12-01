@@ -148,21 +148,41 @@ async fn d17_d18_on_existing_and_a_partial_result_are_no_tool_errors() {
     let forced = json!({ "path": path(&input), "force": true });
     ok(&client, "convert_markdown", forced).await;
 
-    // The PDF export fails, the DOCX is written: the agent gets both, not a tool error.
-    let typst = home.write(
-        "typst.md",
-        "---\nformwork:\n  pdf_engine: typst\n---\nBody\n",
-    );
-    let partial = ok(
+    // The PDF fails, the Markdown is written: the agent gets both, not a tool error. The
+    // DOCX's front matter asks for the theme PDF, which a DOCX never gives.
+    ok(
         &client,
-        "convert_markdown",
-        json!({ "path": path(&typst), "formats": ["docx", "pdf"] }),
+        "save_profile",
+        json!({ "id": "default", "theme": "paper" }),
     )
     .await;
-    assert_eq!(partial["output"], path(&home.work().join("typst.docx")));
-    assert_eq!(partial["pdf_error"]["key"], "unsupported.typst");
+    let themed = home.write("themed.md", "---\nformwork:\n  pdf: theme\n---\nBody\n");
+    let docx = home.work().join("themed.docx");
+    let stopped = error(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&themed), "formats": ["docx", "pdf"] }),
+    )
+    .await;
+    assert!(stopped.contains("theme engine"), "{stopped}");
+    assert!(!docx.exists(), "nothing is written before the theme engine");
+    ok(
+        &client,
+        "convert_markdown",
+        json!({ "path": path(&themed) }),
+    )
+    .await;
+    let back = home.work().join("back.md");
+    let partial = ok(
+        &client,
+        "convert_docx",
+        json!({ "path": path(&docx), "formats": ["md", "pdf"], "output": path(&back) }),
+    )
+    .await;
+    assert_eq!(partial["output"], path(&back));
+    assert_eq!(partial["pdf_error"]["key"], "usage.theme-from-docx");
     assert!(partial["pdf_error"]["detail"].is_string());
-    assert!(home.work().join("typst.docx").is_file());
+    assert!(back.is_file());
 }
 
 #[tokio::test]
@@ -651,6 +671,8 @@ async fn the_guide_covers_every_front_matter_key_and_option() {
             math: Some(false),
             mermaid: Some(false),
         },
+        theme: Some("paper".into()),
+        pdf: Some(formwork_ops::Part::Theme),
         custom: Vec::new(),
     };
     let rendered = every.render();
@@ -1095,7 +1117,7 @@ async fn convert_docx_writes_the_pdf_that_formats_asks_for() {
 async fn formats_and_engines_are_checked() {
     let home = Home::new();
     let client = connect(&home).await;
-    let markdown = home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let markdown = home.write("doc.md", "---\nformwork:\n  pdf: theme\n---\nBody\n");
     let docx = home.write("plain.docx", plain_docx());
 
     // A format of the other tool, or an engine that does not exist, is refused.
@@ -1121,14 +1143,14 @@ async fn formats_and_engines_are_checked() {
         }
     }
 
-    // An engine that fails alone stops the request: nothing is left behind.
+    // An engine the profile cannot use stops the request: nothing is left behind.
     let message = error(
         &client,
         "convert_markdown",
         json!({ "path": path(&markdown), "formats": ["pdf"] }),
     )
     .await;
-    assert!(message.contains("Typst"), "{message}");
+    assert!(message.contains("has no theme"), "{message}");
     assert!(!home.work().join("doc.docx").exists());
     assert!(!home.work().join("doc.pdf").exists());
 
@@ -1359,4 +1381,142 @@ async fn the_guide_covers_every_layout_key() {
             "the Layout section misses `{name}`"
         );
     }
+}
+
+/// The theme arguments (V4-D12): still 17 tools, with `html`, the `theme` engine, a
+/// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
+/// edited; its outputs stop until the theme engine comes. Acme is made up.
+#[tokio::test]
+async fn the_theme_arguments_shape_the_tools() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let tools = client.list_all_tools().await.expect("tools");
+    assert_eq!(tools.len(), 17);
+    let schema = |name: &str| {
+        let tool = tools.iter().find(|t| t.name == name).expect(name);
+        Value::Object(tool.input_schema.as_ref().clone()).to_string()
+    };
+    for (tool, words) in [
+        (
+            "convert_markdown",
+            &["\"theme\"", "\"html\"", "\"pdf\"", "\"libreoffice\""][..],
+        ),
+        ("convert_docx", &["\"html\""]),
+        ("list_profiles", &["\"part\"", "\"word\""]),
+        ("save_profile", &["\"theme\""]),
+        ("add_variant", &["\"no_template\""]),
+        ("render_profile_preview", &["\"part\""]),
+    ] {
+        let schema = schema(tool);
+        for word in words {
+            assert!(schema.contains(word), "{tool} misses {word}: {schema}");
+        }
+    }
+
+    // A theme profile: no template, no mapping, an id not installed.
+    let created = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "acme", "theme": "report", "lang": "fr", "organization": "Acme" }),
+    )
+    .await;
+    assert_eq!(created["profile"]["theme"]["base"], "report");
+    assert!(
+        created["profile"]["variants"]["fr"]
+            .get("template")
+            .is_none()
+    );
+    let listed = ok(&client, "list_profiles", json!({ "part": "theme" })).await;
+    let profiles = listed["profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0]["parts"], "theme");
+    let shown = ok(&client, "get_profile", json!({ "id": "acme" })).await;
+    assert_eq!(shown["profile"]["parts"], "theme");
+
+    // The theme record of a Word profile, a language without a Word template, and back.
+    let record = json!({ "id": "corp", "theme": { "base": "memo", "accent": "#5E3A8C" } });
+    let themed = ok(&client, "save_profile", record).await;
+    assert_eq!(themed["profile"]["theme"]["accent"], "#5E3A8C");
+    let added = ok(
+        &client,
+        "add_variant",
+        json!({ "id": "corp", "lang": "es", "no_template": true }),
+    )
+    .await;
+    assert!(added["profile"]["variants"]["es"].get("template").is_none());
+    // A mapping with a theme removal that fails saves nothing, the mapping included.
+    let before = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    let both = json!({
+        "id": "corp",
+        "lang": "en",
+        "mapping": { "options": { "first_h1": "keep" } },
+        "theme": null,
+    });
+    let message = error(&client, "save_profile", both).await;
+    assert!(message.contains("a Word template first: es"), "{message}");
+    let after = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert_eq!(after["profile"], before["profile"]);
+    // A mapping and a theme in one call: one save.
+    let both = json!({
+        "id": "corp",
+        "lang": "en",
+        "mapping": { "options": { "first_h1": "keep" }, "theme": { "footer": "Internal", "glow": 1 } },
+        "theme": "spec",
+    });
+    let saved = ok(&client, "save_profile", both).await;
+    assert_eq!(saved["profile"]["theme"]["base"], "spec");
+    let en = &saved["profile"]["variants"]["en"];
+    assert_eq!(en["options"]["first_h1"], "keep");
+    assert_eq!(
+        en["theme"]["glow"], 1,
+        "the unknown key of the override stays"
+    );
+    assert_eq!(saved["warnings"][0]["id"], "SMP-04");
+    ok(
+        &client,
+        "remove_variant",
+        json!({ "id": "corp", "lang": "es" }),
+    )
+    .await;
+    let removed = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "theme": null }),
+    )
+    .await;
+    assert!(removed["profile"].get("theme").is_none());
+
+    // Conversions stop before writing until the theme engine comes.
+    let note = home.write("note.md", "---\nprofile: acme\n---\nTexte.\n");
+    for (tool, arguments, needle) in [
+        (
+            "convert_markdown",
+            json!({ "path": path(&note) }),
+            "theme engine",
+        ),
+        (
+            "convert_markdown",
+            json!({ "path": path(&note), "formats": ["docx"] }),
+            "no Word template",
+        ),
+        (
+            "convert_markdown",
+            json!({ "path": path(&note), "theme": "paper", "formats": ["html"], "profile": "acme" }),
+            "cannot be given together",
+        ),
+        (
+            "convert_docx",
+            json!({ "path": path(&home.write("plain.docx", plain_docx())), "formats": ["html"] }),
+            "Markdown first",
+        ),
+        (
+            "render_profile_preview",
+            json!({ "id": "acme", "part": "theme" }),
+            "theme engine",
+        ),
+    ] {
+        let message = error(&client, tool, arguments).await;
+        assert!(message.contains(needle), "{tool}: {message}");
+    }
+    assert!(!home.work().join("note.pdf").exists());
 }

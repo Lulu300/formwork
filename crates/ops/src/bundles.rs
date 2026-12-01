@@ -7,6 +7,7 @@ use std::path::Path;
 
 use formwork_core::family::{PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
+use formwork_core::theme::Parts;
 use formwork_core::{Error, FamilyPackage, Output, Warning, message};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -33,6 +34,8 @@ pub struct BundleEntry {
     pub kind: Option<String>,
     /// The languages of its variants.
     pub languages: Vec<String>,
+    /// What it can produce: from Word templates, a theme, or both.
+    pub parts: Parts,
     /// When it was last saved, if known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
@@ -181,6 +184,7 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>
         };
         entries.push(BundleEntry {
             languages: family.variants.keys().cloned().collect(),
+            parts: family.parts(),
             status: if installed {
                 BundleStatus::Installed
             } else {
@@ -296,7 +300,7 @@ fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
             Ok(package) => package,
             Err(e) if needs_later_formwork(&e) => {
                 let path = format!("{}: {name}", file.display());
-                warnings.push(Warning::new(message::prf_06_theme_format(path)));
+                warnings.push(Warning::new(message::prf_06_newer_format(path)));
                 continue;
             }
             Err(e) => return Err(Error::Profile(format!("{}: {name}: {e}", file.display()))),

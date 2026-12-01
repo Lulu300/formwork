@@ -56,4 +56,6 @@ variants:
     styles: {}
     options: {}
     theme:
+      header: "{title} · {status}"
       footer: "{organization} · Internal"
+      pdf: default

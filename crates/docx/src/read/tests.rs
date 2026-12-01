@@ -142,7 +142,7 @@ fn profile() -> Profile {
     Profile {
         id: "test".into(),
         name: "Test".into(),
-        template: "t.docx".into(),
+        template: Some("t.docx".into()),
         output_name: None,
         body: Body {
             start: BodyStart::AfterToc,

@@ -10,13 +10,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
-    BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted, DocumentSummary, Error,
-    FamilyInfo, FolderMode, Format, ImportChoice, ImportedProfile, LanguageSource, LayoutReport,
-    Location, OnConflict, OnExisting, Output, PdfEngine, Profile, ProfileFamily, ProfileFilter,
-    ProfilePlace, ProfileStore, RuleReport, RuleSource, TemplateState, Warning, message,
-    profile_store,
+    BUILT_IN_THEMES, BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted,
+    DocumentSummary, Error, FamilyInfo, FolderMode, Format, ImportChoice, ImportedProfile,
+    Language, LanguageSource, LayoutReport, Location, OnConflict, OnExisting, Output, Part,
+    PdfEngine, Profile, ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore, ProfileSummary,
+    RuleReport, RuleSource, TemplateState, ThemeId, Warning, message, profile_store,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -34,7 +34,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Convert Markdown to DOCX, or DOCX to Markdown.
+    /// Convert Markdown to DOCX, PDF or a web page, or DOCX to Markdown or PDF.
     Convert(ConvertArgs),
     /// Lint a Markdown file against the known pitfalls, without writing anything.
     Check {
@@ -65,6 +65,11 @@ enum Command {
         #[command(subcommand)]
         command: ProfileCommand,
     },
+    /// The built-in themes, which make a PDF and a web page without a Word template.
+    Theme {
+        #[command(subcommand)]
+        command: ThemeCommand,
+    },
     /// Draw diagrams for another Formwork process: JSON on stdin and stdout.
     #[command(name = formwork_ops::diagram::HELPER_COMMAND, hide = true)]
     RenderDiagrams,
@@ -72,22 +77,30 @@ enum Command {
 
 #[derive(Args)]
 struct ConvertArgs {
-    /// Input file: .md gives DOCX, .docx gives Markdown.
+    /// Input file: .md gives DOCX, PDF or a web page, .docx gives Markdown or PDF.
     file: PathBuf,
-    /// Output file. It names the document when one is asked for, else the PDF; a PDF next to a
-    /// document takes its name. With a PDF the extension must match (.docx, .md or .pdf).
-    /// Default: next to the input, named by the profile.
+    /// Output file. It names the document when one is asked for, else the PDF, else the web
+    /// page; the other outputs take its name. With a PDF or a web page the extension must
+    /// match (.docx, .md, .pdf or .html). Default: next to the input, named by the profile.
     #[arg(short, long)]
     output: Option<PathBuf>,
-    /// Output formats, comma separated: docx, md, pdf. Default: from the input type.
+    /// Output formats, comma separated: docx, md, pdf, html (a web page, from a theme).
+    /// Default: md for a Word file; for Markdown, docx, or pdf for a language without a Word
+    /// template.
     #[arg(long, value_enum, value_delimiter = ',')]
     to: Vec<To>,
-    /// PDF engine. Default: the document's `pdf_engine`, else the profile's, else auto.
+    /// PDF engine; theme makes the PDF from the theme. Default: the document's choice
+    /// (`formwork: pdf: theme`, else its `pdf_engine`), else the language's theme default,
+    /// else the profile's, else auto.
     #[arg(long, value_enum)]
     pdf_engine: Option<Engine>,
     /// Profile id. Default: the document's profile, else `default`.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "theme")]
     profile: Option<String>,
+    /// Convert with this built-in theme instead of a profile, with the field values of the
+    /// front matter: paper, article, report, memo, spec, docs or handout.
+    #[arg(long, value_parser = theme_id)]
+    theme: Option<ThemeId>,
     /// Language of the profile variant, e.g. fr or fr-FR. Default: the document's
     /// language, else the profile's default language.
     #[arg(long)]
@@ -131,6 +144,7 @@ enum To {
     Docx,
     Md,
     Pdf,
+    Html,
 }
 
 /// `--typography` and `--layout` values.
@@ -146,6 +160,7 @@ enum Engine {
     Auto,
     Word,
     Libreoffice,
+    Theme,
 }
 
 impl From<Engine> for PdfEngine {
@@ -154,8 +169,30 @@ impl From<Engine> for PdfEngine {
             Engine::Auto => PdfEngine::Auto,
             Engine::Word => PdfEngine::Word,
             Engine::Libreoffice => PdfEngine::Libreoffice,
+            Engine::Theme => PdfEngine::Theme,
         }
     }
+}
+
+/// `--part` values.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum PartArg {
+    Word,
+    Theme,
+}
+
+impl From<PartArg> for Part {
+    fn from(part: PartArg) -> Part {
+        match part {
+            PartArg::Word => Part::Word,
+            PartArg::Theme => Part::Theme,
+        }
+    }
+}
+
+/// Parses a built-in theme id.
+fn theme_id(id: &str) -> Result<ThemeId, String> {
+    id.parse().map_err(|e: Error| e.to_string())
 }
 
 #[derive(Subcommand)]
@@ -189,6 +226,9 @@ enum ProfileCommand {
         /// Only the profiles with a variant in this language.
         #[arg(long)]
         lang: Option<String>,
+        /// Only the profiles that hold this part: word (Word templates) or theme.
+        #[arg(long, value_enum)]
+        part: Option<PartArg>,
     },
     /// Print a profile: the family and its variants, as in profile.yaml.
     Show {
@@ -235,15 +275,25 @@ enum ProfileCommand {
         #[command(subcommand)]
         command: TemplateCommand,
     },
-    /// Create a profile from a template, with the fields `inspect` detects.
+    /// Add, change, remove or export the theme part of a profile.
+    Theme {
+        #[command(subcommand)]
+        command: ProfileThemeCommand,
+    },
+    /// Create a profile from a Word template, with the fields `inspect` detects, or from a
+    /// built-in theme, without a Word template.
+    #[command(group(ArgGroup::new("source").required(true).args(["from", "theme"])))]
     New {
         /// Word template (.docx or .dotx).
         #[arg(long)]
-        from: PathBuf,
-        /// Profile id. Default: from the template file name.
+        from: Option<PathBuf>,
+        /// Built-in theme the profile's theme starts from: the profile has no Word template.
+        #[arg(long, value_parser = theme_id)]
+        theme: Option<ThemeId>,
+        /// Profile id. Default: from the template file name, else the theme id.
         #[arg(long)]
         id: Option<String>,
-        /// Display name. Default: the template file name.
+        /// Display name. Default: the template file name, else the id.
         #[arg(long)]
         name: Option<String>,
         /// Organization the profile belongs to.
@@ -253,6 +303,7 @@ enum ProfileCommand {
         #[arg(long)]
         kind: Option<String>,
         /// Language of the template, e.g. fr. Default: the template's proofing language.
+        /// With --theme, the languages, comma separated (default en).
         #[arg(long)]
         lang: Option<String>,
         /// Replace an installed profile with the same id.
@@ -306,6 +357,9 @@ enum ProfileCommand {
         /// PDF engine. Default: the profile's, else auto.
         #[arg(long, value_enum)]
         pdf_engine: Option<Engine>,
+        /// The part to preview: word (default), or theme, which comes with the theme engine.
+        #[arg(long, value_enum)]
+        part: Option<PartArg>,
         /// Also write the images to this folder, as `<id>-<lang>-<n>.png`.
         #[arg(short, long, value_name = "FOLDER")]
         output: Option<PathBuf>,
@@ -347,6 +401,9 @@ enum VariantCommand {
         /// Word template of the new variant. Default: a copy of the copied variant's.
         #[arg(long, value_name = "FILE")]
         template: Option<PathBuf>,
+        /// Add the language without a Word template: the profile's theme alone serves it.
+        #[arg(long, conflicts_with = "template")]
+        no_template: bool,
     },
     /// Remove a language variant; the last one cannot be removed.
     Remove {
@@ -382,6 +439,52 @@ enum TemplateCommand {
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum ProfileThemeCommand {
+    /// Add the theme part, or change it: start it from a built-in theme, or take a whole
+    /// theme record from a YAML file, as `profile show` prints the value of `theme:`.
+    Set {
+        /// Profile id.
+        id: String,
+        /// Built-in theme the theme part starts from.
+        #[arg(value_parser = theme_id)]
+        base: Option<ThemeId>,
+        /// The theme record, which replaces the installed one.
+        #[arg(long, value_name = "FILE")]
+        look: Option<PathBuf>,
+    },
+    /// Remove the theme part; refused while a language has no Word template.
+    Remove {
+        /// Profile id.
+        id: String,
+    },
+    /// Write starter custom.typ and custom.css files for the theme, to extend it.
+    Export {
+        /// Profile id.
+        id: String,
+        /// Folder of the files. Default: the current folder.
+        #[arg(short, long, value_name = "FOLDER")]
+        output: Option<PathBuf>,
+        /// Overwrite existing files.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ThemeCommand {
+    /// List the built-in themes: id, name and what each is for.
+    List,
+}
+
+/// A built-in theme as `theme list --json` prints it.
+#[derive(Serialize)]
+struct ListedTheme {
+    id: &'static str,
+    name: &'static str,
+    purpose: &'static str,
 }
 
 fn main() -> ExitCode {
@@ -475,19 +578,43 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             let version = formwork_ops::bump_version(&store, &file, &request)?;
             report(json, version, |v| format!("{v}\n"))
         }
+        Command::Theme {
+            command: ThemeCommand::List,
+        } => {
+            let themes: Vec<ListedTheme> = BUILT_IN_THEMES
+                .iter()
+                .map(|theme| ListedTheme {
+                    id: theme.id,
+                    name: theme.name(Language::En),
+                    purpose: theme.purpose(Language::En),
+                })
+                .collect();
+            report(json, plain(themes), |themes| {
+                themes
+                    .iter()
+                    .map(|theme| format!("{}\t{}\t{}\n", theme.id, theme.name, theme.purpose))
+                    .collect()
+            })
+        }
         Command::Profile { command } => match command {
             ProfileCommand::List {
                 organization,
                 kind,
                 lang,
+                part,
             } => {
                 let filter = ProfileFilter {
                     organization,
                     kind,
                     lang,
+                    part: part.map(Part::from),
                 };
-                let listed = formwork_ops::list_profiles(&store, &filter)?;
-                report(json, listed, |families| families.iter().map(row).collect())
+                let Output { value, warnings } = formwork_ops::list_profiles(&store, &filter)?;
+                let listed = Output {
+                    value: formwork_ops::profile_summaries(value),
+                    warnings,
+                };
+                report(json, listed, |profiles| profiles.iter().map(row).collect())
             }
             ProfileCommand::Show {
                 id,
@@ -533,6 +660,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             }
             ProfileCommand::New {
                 from,
+                theme,
                 id,
                 name,
                 organization,
@@ -540,7 +668,10 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 lang,
                 force,
             } => {
-                let stem = file_stem(&from);
+                let stem = match (&from, &theme) {
+                    (Some(from), _) => file_stem(from),
+                    (None, theme) => theme.as_ref().map(ToString::to_string).unwrap_or_default(),
+                };
                 let id = id.unwrap_or_else(|| formwork_ops::slug(&stem));
                 let name = formwork_ops::profile_name(&id, name, &stem);
                 let info = FamilyInfo {
@@ -548,9 +679,27 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     kind,
                     lang,
                 };
-                let created = formwork_ops::new_profile(&store, &from, &id, &name, &info, force)?;
+                let created = match (from, theme) {
+                    (Some(from), _) => {
+                        formwork_ops::new_profile(&store, &from, &id, &name, &info, force)?
+                    }
+                    (None, Some(theme)) => {
+                        let langs: Vec<String> = info
+                            .lang
+                            .iter()
+                            .flat_map(|langs| langs.split(','))
+                            .map(|lang| lang.trim().to_owned())
+                            .collect();
+                        let theme = formwork_ops::Theme::from_base(theme);
+                        plain(formwork_ops::new_theme_profile(
+                            &store, &id, &name, theme, &info, &langs, force,
+                        )?)
+                    }
+                    (None, None) => unreachable!("clap requires --from or --theme"),
+                };
                 report(json, created, |p| format!("{}\n", p.id))
             }
+            ProfileCommand::Theme { command } => run_profile_theme(&store, command, json)?,
             ProfileCommand::Dir { set, reset } => {
                 if set.is_some() || reset {
                     formwork_ops::set_profiles_dir(
@@ -595,9 +744,13 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 id,
                 lang,
                 pdf_engine,
+                part,
                 output,
                 force,
             } => {
+                if part == Some(PartArg::Theme) {
+                    return Err(Error::Unsupported(message::unsupported_theme_engine()));
+                }
                 // Nothing is rendered when the images cannot be written (SPEC §12).
                 if let Some(folder) = &output {
                     formwork_ops::check_preview_outputs(
@@ -661,12 +814,57 @@ fn run_variant(
             id,
             lang,
             copy,
+            no_template: true,
+            ..
+        } => formwork_ops::add_theme_variant(store, &id, &lang, copy.as_deref())?,
+        VariantCommand::Add {
+            id,
+            lang,
+            copy,
             template,
+            ..
         } => formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?,
         VariantCommand::Remove { id, lang } => formwork_ops::remove_variant(store, &id, &lang)?,
         VariantCommand::Default { id, lang } => formwork_ops::set_default_lang(store, &id, &lang)?,
     };
-    Ok(report(json, saved, row))
+    Ok(report(json, summary(saved), row))
+}
+
+/// Runs a `profile theme` command: `set` and `remove` print the saved profile as `profile
+/// list` does, `export` the files written.
+fn run_profile_theme(
+    store: &ProfileStore,
+    command: ProfileThemeCommand,
+    json: bool,
+) -> Result<ExitCode, Error> {
+    let saved = match command {
+        ProfileThemeCommand::Set { id, base, look } => {
+            let look = look.as_deref().map(formwork_ops::read_theme).transpose()?;
+            formwork_ops::set_theme(store, &id, base, look)?
+        }
+        ProfileThemeCommand::Remove { id } => formwork_ops::remove_theme(store, &id)?,
+        ProfileThemeCommand::Export { id, output, force } => {
+            let folder = output.unwrap_or_else(|| PathBuf::from("."));
+            let files = formwork_ops::export_theme(store, &id, &folder, force)?;
+            return Ok(report(json, plain(files), |files| {
+                files
+                    .iter()
+                    .map(|file| format!("{}\n", file.display()))
+                    .collect()
+            }));
+        }
+    };
+    Ok(report(json, summary(saved), row))
+}
+
+/// A saved family with what it can produce, as `profile list` prints it.
+fn summary(saved: Output<ProfileFamily>) -> Output<ProfileSummary> {
+    Output {
+        value: formwork_ops::profile_summaries(vec![saved.value])
+            .pop()
+            .expect("one family"),
+        warnings: saved.warnings,
+    }
 }
 
 /// `profile import`: an installed profile with the same id stops the import before
@@ -771,9 +969,11 @@ impl ConvertArgs {
                     To::Docx => Format::Docx,
                     To::Md => Format::Md,
                     To::Pdf => Format::Pdf,
+                    To::Html => Format::Html,
                 })
                 .collect(),
             profile: self.profile,
+            theme: self.theme,
             lang: self.lang,
             pdf_engine: self.pdf_engine.map(PdfEngine::from),
             values: self.values.into_iter().collect(),
@@ -857,8 +1057,13 @@ fn warning_line(warning: &Warning) -> String {
 /// The written paths, one per line. The PDF line names its engine.
 fn written(converted: &Converted) -> String {
     let pdf = converted.pdf.iter().filter(|pdf| **pdf != converted.output);
+    let html = converted
+        .html
+        .iter()
+        .filter(|html| **html != converted.output);
     std::iter::once(&converted.output)
         .chain(pdf)
+        .chain(html)
         .chain(&converted.review)
         .chain(&converted.images)
         .map(|path| {
@@ -1015,18 +1220,20 @@ fn yaml(profile: &impl Serialize) -> String {
     serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
 }
 
-/// One line of `profile list`: id, name, organization, kind and languages, tab separated,
-/// with `-` for a missing organization or kind.
-fn row(family: &ProfileFamily) -> String {
+/// One line of `profile list`: id, name, organization, kind, languages and parts (`word`,
+/// `theme` or `word+theme`), tab separated, with `-` for a missing organization or kind.
+fn row(profile: &ProfileSummary) -> String {
+    let family = &profile.family;
     let or_dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".into());
     let languages: Vec<&str> = family.variants.keys().map(String::as_str).collect();
     format!(
-        "{}\t{}\t{}\t{}\t{}\n",
+        "{}\t{}\t{}\t{}\t{}\t{}\n",
         family.id,
         family.name,
         or_dash(&family.organization),
         or_dash(&family.kind),
-        languages.join(",")
+        languages.join(","),
+        profile.parts
     )
 }
 

@@ -32,7 +32,7 @@ pub enum Error {
     Docx(String),
 
     /// The input format is not supported, e.g. a legacy `.doc` file (WRD-10), or a feature
-    /// comes in a later release, e.g. the Typst PDF engine. The message is an
+    /// comes in a later release, e.g. the theme output. The message is an
     /// `unsupported.*` catalog entry.
     Unsupported(Text),
 

@@ -10,11 +10,13 @@ use formwork_core::family::{
 };
 use formwork_core::home::{Config, default_profiles_dir, profiles_dir, write_atomic};
 use formwork_core::profile::{DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, ProfileStore, package_id};
-use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, message};
+use formwork_core::theme::Part;
+use formwork_core::{Error, FamilyPackage, Output, Profile, ProfileFamily, Warning, message};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, read_text, write};
+use crate::themes::{ThemeEdit, apply_theme};
 
 /// The family data of a new profile that its mapping does not hold (D4, D5).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +41,8 @@ pub struct ProfileFilter {
     pub kind: Option<String>,
     /// Has a variant for this language, compared by primary subtag.
     pub lang: Option<String>,
+    /// Holds this part: Word templates, or a theme (V4-D12).
+    pub part: Option<Part>,
 }
 
 /// What [`set_profiles_dir`] does with the profiles of the current folder (D12).
@@ -200,15 +204,68 @@ pub fn read_mapping(path: &Path) -> Result<Mapping, Error> {
 /// the variants it holds: its id stays `id`, and each of its variants must be installed,
 /// since it keeps that variant's template. A variant the file leaves out stays as
 /// installed; only [`crate::remove_variant`] removes one. Keys this Formwork does not know
-/// (PRF-06) stay as installed, unless the file gives a new value for one. Returns the saved
-/// family, with the PRF-05 warnings of previews that cannot be read.
+/// (PRF-06), the family's theme and each variant's theme override stay as installed,
+/// unless the file gives a new value for one. Returns the saved family, with the PRF-05
+/// warnings of previews that cannot be read and SMP-04 for the theme settings this
+/// Formwork does not know.
 pub fn save_mapping(
     store: &ProfileStore,
     id: &str,
     mapping: Mapping,
     lang: Option<&str>,
 ) -> Result<Output<ProfileFamily>, Error> {
+    edit_profile(store, id, Some(mapping), lang, None)
+}
+
+/// Edits the installed profile `id` in one save: `mapping` as [`save_mapping`] saves it,
+/// then `theme` as [`crate::set_theme`] or [`crate::remove_theme`] applies it (MCP
+/// `save_profile` with both). Everything is checked before the save, so a failure leaves
+/// the profile as it was. Returns the saved family, with the PRF-05 warnings of previews
+/// that cannot be read and SMP-04 for the theme settings this Formwork does not know.
+pub fn edit_profile(
+    store: &ProfileStore,
+    id: &str,
+    mapping: Option<Mapping>,
+    lang: Option<&str>,
+    theme: Option<ThemeEdit>,
+) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
+    if let Some(mapping) = mapping {
+        apply_mapping(&mut package, id, mapping, lang)?;
+    }
+    if let Some(theme) = theme {
+        apply_theme(&mut package, theme)?;
+    }
+    saved_with_theme_warnings(store, package)
+}
+
+/// Saves `package` and returns the family with the warnings of its load, the SMP-04 ones
+/// replaced by those of the theme as saved.
+fn saved_with_theme_warnings(
+    store: &ProfileStore,
+    package: FamilyPackage,
+) -> Result<Output<ProfileFamily>, Error> {
+    let mut warnings: Vec<Warning> = package
+        .warnings
+        .iter()
+        .filter(|warning| warning.id != "SMP-04")
+        .cloned()
+        .collect();
+    warnings.extend(package.family.theme_warnings());
+    Ok(Output {
+        value: store.save(&package)?,
+        warnings,
+    })
+}
+
+/// Applies an edited `profile.yaml` to `package`, the installed profile `id`, as
+/// [`save_mapping`] says.
+fn apply_mapping(
+    package: &mut FamilyPackage,
+    id: &str,
+    mapping: Mapping,
+    lang: Option<&str>,
+) -> Result<(), Error> {
     let (mut family, edited) = match mapping {
         Mapping::Variant(variant) => {
             let key = variant_key(&package.family, lang)?;
@@ -222,6 +279,9 @@ pub fn save_mapping(
                 .collect();
             let family = ProfileFamily {
                 id: id.to_owned(),
+                // A family that leaves its theme out keeps the installed one, as a front end
+                // that does not know themes sends it; `profile theme remove` removes it.
+                theme: family.theme.or_else(|| package.family.theme.clone()),
                 unknown: merge_unknown_keys(package.family.unknown.clone(), family.unknown),
                 variants: package.family.variants.clone(),
                 ..family
@@ -241,10 +301,7 @@ pub fn save_mapping(
         }
     }
     package.family = family;
-    Ok(Output {
-        value: store.save(&package)?,
-        warnings: package.warnings,
-    })
+    Ok(())
 }
 
 /// Writes an installed profile to a `.formwork-profile` file. An existing file fails with
@@ -279,7 +336,7 @@ pub fn export_template(
     let key = variant_key(&package.family, lang)?;
     let variant = package.resolve(Some(&key))?.value;
     ensure_absent(out, force)?;
-    write(out, &variant.template)
+    write(out, variant.word_template()?)
 }
 
 /// Deletes an installed profile (`formwork profile remove`). Removing `default` brings back
@@ -404,6 +461,7 @@ impl ProfileFilter {
                 .lang
                 .as_ref()
                 .is_none_or(|lang| family.variant_for(lang).is_some())
+            && self.part.is_none_or(|part| family.parts().has(part))
     }
 }
 
@@ -419,7 +477,8 @@ pub(crate) fn variant_key(family: &ProfileFamily, lang: Option<&str>) -> Result<
     }
 }
 
-/// The variant `key` of `package`, merged with the family data, and its template bytes.
+/// The variant `key` of `package`, merged with the family data, and its Word template
+/// bytes. A language without a Word template fails with [`Error::Usage`] (PRF-08).
 pub(crate) fn variant_template(
     package: &FamilyPackage,
     key: &str,
@@ -428,17 +487,21 @@ pub(crate) fn variant_template(
     let profile = family
         .profile(key)
         .ok_or_else(|| Error::Profile(format!("profile {} has no {key} variant", family.id)))?;
+    let path = profile
+        .template
+        .as_ref()
+        .ok_or_else(|| Error::Usage(message::usage_no_word_template(&family.id, key)))?;
     let template = package
         .templates
-        .get(&profile.template)
+        .get(path)
         .cloned()
-        .ok_or_else(|| Error::Profile(format!("package has no {}", profile.template)))?;
+        .ok_or_else(|| Error::Profile(format!("package has no {path}")))?;
     Ok((profile, template))
 }
 
 /// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is
 /// set. The built-in `default` is not installed, so it can always be overridden.
-fn ensure_new(store: &ProfileStore, id: &str, force: bool) -> Result<(), Error> {
+pub(crate) fn ensure_new(store: &ProfileStore, id: &str, force: bool) -> Result<(), Error> {
     if !force && store.is_installed(id)? {
         return Err(Error::ProfileExists(id.to_string()));
     }
@@ -446,13 +509,13 @@ fn ensure_new(store: &ProfileStore, id: &str, force: bool) -> Result<(), Error> 
 }
 
 /// Fails with [`Error::Profile`] on a field without a key, or without a target unless it is
-/// disabled (SPEC §6.1).
+/// disabled or the language has no Word template, whose fields have no place (SPEC §6.1).
 fn check_fields(profile: &Profile) -> Result<(), Error> {
     for (key, field) in &profile.fields {
         if key.trim().is_empty() {
             return Err(Error::Profile("a field has an empty key".into()));
         }
-        if field.target.is_none() && !field.disabled {
+        if field.target.is_none() && !field.disabled && profile.template.is_some() {
             return Err(Error::Profile(format!("field {key:?} has no target")));
         }
     }
@@ -478,7 +541,7 @@ fn install_new(
         warnings,
     } = formwork_docx::add_missing_styles(&template, &profile)?;
     let profile = Profile {
-        template: template_path(&lang, source),
+        template: Some(template_path(&lang, source)),
         ..profile
     };
     let mut package = FamilyPackage::single(profile, lang, template);
@@ -500,7 +563,7 @@ pub(crate) fn template_path(lang: &str, source: &Path) -> String {
 }
 
 /// The trimmed text, `None` when blank.
-fn non_blank(text: &Option<String>) -> Option<String> {
+pub(crate) fn non_blank(text: &Option<String>) -> Option<String> {
     text.as_deref()
         .map(str::trim)
         .filter(|text| !text.is_empty())

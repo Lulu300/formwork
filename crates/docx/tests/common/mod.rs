@@ -90,7 +90,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
     Profile {
         id: id.into(),
         name: name.into(),
-        template: "template.docx".into(),
+        template: Some("template.docx".into()),
         output_name: None,
         body: Body { start },
         fields: Default::default(),

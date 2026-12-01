@@ -292,35 +292,45 @@ fn convert_arguments_are_checked() {
 }
 
 #[test]
-fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_docx() {
+fn d18_a_failed_pdf_export_exits_with_1_and_keeps_the_document() {
     let home = Home::new();
-    home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    // The default profile gets a theme; the document asks for its PDF, which comes with
+    // the theme engine: until then the conversion stops before anything is written.
+    let run = formwork(&home, &["profile", "theme", "set", "default", "paper"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    home.write("doc.md", "---\nformwork:\n  pdf: theme\n---\nBody\n");
     let run = formwork(&home, &["convert", "doc.md", "--to", "docx,pdf"]);
     assert_eq!(run.code, 1);
-    assert_eq!(Path::new(run.stdout.trim_end()), Path::new("./doc.docx"));
+    assert!(run.stderr.contains("theme engine"), "{}", run.stderr);
+    assert!(!home.work().join("doc.docx").exists());
+    assert_eq!(formwork(&home, &["convert", "doc.md"]).code, 0);
+
+    // A DOCX whose front matter asks for the theme PDF: the Markdown is written, the PDF
+    // fails, and the command exits with 1.
+    let args = ["convert", "doc.docx", "--to", "md,pdf", "-o", "back.md"];
+    let run = formwork(&home, &args);
+    assert_eq!(run.code, 1);
+    assert_eq!(Path::new(run.stdout.trim_end()), Path::new("back.md"));
     assert!(
-        run.stderr.contains("error: ") && run.stderr.contains("Typst"),
+        run.stderr.contains("error: ") && run.stderr.contains("Markdown first"),
         "{}",
         run.stderr
     );
-    assert!(home.work().join("doc.docx").is_file());
+    assert!(home.work().join("back.md").is_file());
 
     // With --json, both: the written document and the PDF error.
-    let run = formwork(
-        &home,
-        &["convert", "doc.md", "--to", "docx,pdf", "--force", "--json"],
-    );
+    let run = formwork(&home, &[&args[..], &["--force", "--json"][..]].concat());
     assert_eq!(run.code, 1);
     let value = &run.json()["value"];
     assert_eq!(
         Path::new(value["output"].as_str().unwrap()),
-        Path::new("./doc.docx")
+        Path::new("back.md")
     );
-    assert_eq!(value["pdf_error"]["key"], "unsupported.typst");
+    assert_eq!(value["pdf_error"]["key"], "usage.theme-from-docx");
     assert!(value["pdf"].is_null());
 
     // A PDF alone writes nothing.
-    let run = formwork(&home, &["convert", "doc.md", "--to", "pdf"]);
+    let run = formwork(&home, &["convert", "doc.docx", "--to", "pdf"]);
     assert_eq!(run.code, 1);
     assert!(!home.work().join("doc.pdf").exists());
 }
@@ -569,7 +579,10 @@ fn profile_commands_manage_the_store() {
     let list = formwork(&home, &["profile", "list"]);
     assert_eq!(
         (list.code, list.stdout.as_str()),
-        (0, "corp\tCorporate\t-\t-\ten\ndefault\tDefault\t-\t-\ten\n")
+        (
+            0,
+            "corp\tCorporate\t-\t-\ten\tword\ndefault\tDefault\t-\t-\ten\tword\n"
+        )
     );
 
     let show = formwork(&home, &["profile", "show", "corp"]);
@@ -661,11 +674,11 @@ fn profile_list_filters_by_organization_kind_and_language() {
     };
     assert_eq!(
         list(&["--organization", "acme"]),
-        "note\tNote\tACME\tMemo\tfr\n"
+        "note\tNote\tACME\tMemo\tfr\tword\n"
     );
     assert_eq!(
         list(&["--kind", "Memo", "--lang", "fr"]),
-        "note\tNote\tACME\tMemo\tfr\n"
+        "note\tNote\tACME\tMemo\tfr\tword\n"
     );
     assert_eq!(list(&["--lang", "de"]), "");
     assert_eq!(list(&["--lang", "en-US"]).lines().count(), 2);
@@ -705,7 +718,7 @@ fn profile_dir_prints_sets_and_resets_the_profile_folder() {
     assert!(shared.is_dir());
     // The new folder is used as it is: only the built-in default is there.
     let list = formwork(&home, &["profile", "list"]);
-    assert_eq!(list.stdout, "default\tDefault\t-\t-\ten\n");
+    assert_eq!(list.stdout, "default\tDefault\t-\t-\ten\tword\n");
 
     std::fs::remove_dir(&shared).unwrap();
     let offline = formwork(&home, &["profile", "list"]);
@@ -938,7 +951,7 @@ fn profile_variant_adds_removes_and_sets_the_default() {
     );
     assert_eq!(
         (add.code, add.stdout.as_str()),
-        (0, "corp\tCorporate\t-\t-\ten,fr\n"),
+        (0, "corp\tCorporate\t-\t-\ten,fr\tword\n"),
         "{}",
         add.stderr
     );
@@ -980,7 +993,7 @@ fn profile_variant_adds_removes_and_sets_the_default() {
     );
     assert_eq!(removed.code, 2, "a removed default variant warns");
     assert!(removed.stderr.starts_with("PRF-04: "), "{}", removed.stderr);
-    assert_eq!(removed.stdout, "corp\tCorporate\t-\t-\ten,de\n");
+    assert_eq!(removed.stdout, "corp\tCorporate\t-\t-\ten,de\tword\n");
     formwork(
         &home,
         &["profile", "variant", "remove", "corp", "--lang", "de"],
@@ -1458,4 +1471,171 @@ fn a_variant_without_a_layout_report_still_shows_the_profile() {
     let error = json["value"]["layout_errors"]["en"].as_str().unwrap();
     assert!(error.contains("table of contents"), "{error}");
     assert!(json["value"]["layout_errors"].get("de").is_none());
+}
+
+/// The theme commands (V4-D12): a theme profile without a Word template, the theme part
+/// of a profile, languages without a Word template, the part filter and the built-in
+/// themes. Conversions with a theme stop until the theme engine comes. Acme is made up.
+#[test]
+fn theme_commands_edit_list_and_refuse_to_render() {
+    let home = Home::new();
+    let run = |args: &[&str]| {
+        let run = formwork(&home, args);
+        assert!(run.code == 0 || run.code == 2, "{args:?}: {}", run.stderr);
+        run
+    };
+
+    let listed = run(&["theme", "list"]);
+    assert!(
+        listed.stdout.starts_with("paper\tPaper\t"),
+        "{}",
+        listed.stdout
+    );
+    assert_eq!(listed.stdout.lines().count(), 7);
+    let json = run(&["theme", "list", "--json"]).json();
+    assert_eq!(json["value"][2]["id"], "report");
+
+    let created = run(&[
+        "profile",
+        "new",
+        "--theme",
+        "report",
+        "--id",
+        "acme",
+        "--name",
+        "Rapport Acme",
+        "--organization",
+        "Acme",
+        "--lang",
+        "fr,en",
+    ]);
+    assert_eq!(created.stdout, "acme\n");
+    let theme_only = run(&["profile", "list", "--part", "theme"]);
+    assert_eq!(
+        theme_only.stdout,
+        "acme\tRapport Acme\tAcme\t-\tfr,en\ttheme\n"
+    );
+    let listed = run(&["profile", "list", "--json"]).json();
+    assert_eq!(listed["value"][0]["parts"], "theme");
+    assert_eq!(listed["value"][0]["theme"]["base"], "report");
+    let shown = run(&["profile", "show", "acme"]);
+    assert!(
+        shown.stdout.contains("theme:\n  base: report\nvariants:\n"),
+        "{}",
+        shown.stdout
+    );
+
+    // The theme part of a Word profile.
+    let set = run(&["profile", "theme", "set", "corp", "memo"]);
+    assert!(set.stdout.ends_with("\tword+theme\n"), "{}", set.stdout);
+    home.write(
+        "look.yaml",
+        "base: spec\naccent: \"#5E3A8C\"\nribbon: true\n",
+    );
+    let changed = run(&[
+        "profile",
+        "theme",
+        "set",
+        "corp",
+        "--look",
+        "look.yaml",
+        "--json",
+    ]);
+    assert_eq!(changed.code, 2, "SMP-04 for the unknown setting");
+    assert_eq!(changed.json()["warnings"][0]["id"], "SMP-04");
+    assert_eq!(changed.json()["value"]["theme"]["accent"], "#5E3A8C");
+    let added = run(&[
+        "profile",
+        "variant",
+        "add",
+        "corp",
+        "--lang",
+        "es",
+        "--no-template",
+    ]);
+    assert!(
+        added.stdout.contains("en,es\tword+theme"),
+        "{}",
+        added.stdout
+    );
+    let refused = formwork(&home, &["profile", "theme", "remove", "corp"]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.contains("a Word template first: es"),
+        "{}",
+        refused.stderr
+    );
+    let both = formwork(
+        &home,
+        &[
+            "profile",
+            "variant",
+            "add",
+            "corp",
+            "--lang",
+            "pt",
+            "--no-template",
+            "--template",
+            "x.docx",
+        ],
+    );
+    assert_eq!(both.code, 1);
+    run(&["profile", "variant", "remove", "corp", "--lang", "es"]);
+    let removed = run(&["profile", "theme", "remove", "corp"]);
+    assert!(removed.stdout.ends_with("\tword\n"), "{}", removed.stdout);
+    let without = formwork(&home, &["profile", "theme", "export", "corp"]);
+    assert!(
+        without.stderr.contains("has no theme"),
+        "{}",
+        without.stderr
+    );
+    let export = formwork(&home, &["profile", "theme", "export", "acme"]);
+    assert!(export.stderr.contains("theme engine"), "{}", export.stderr);
+
+    // Conversions: the outputs are checked first; a theme output stops until the engine.
+    home.write("note.md", "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n");
+    for (args, needle) in [
+        (&["convert", "note.md"][..], "theme engine"),
+        (
+            &["convert", "note.md", "--to", "docx"],
+            "no Word template for fr",
+        ),
+        (&["convert", "note.md", "--theme", "paper"], "theme engine"),
+        (
+            &[
+                "convert",
+                "note.md",
+                "--theme",
+                "paper",
+                "--profile",
+                "acme",
+            ],
+            "cannot be used with",
+        ),
+        (
+            &["convert", "note.md", "--theme", "glossy"],
+            "not a built-in theme",
+        ),
+        (&["convert", "spec.md", "--to", "html"], "has no theme"),
+        (
+            &["convert", "doc.docx", "--to", "html"],
+            "convert it to Markdown first",
+        ),
+        (
+            &["profile", "preview", "corp", "--part", "theme"],
+            "theme engine",
+        ),
+    ] {
+        home.write("spec.md", SPEC);
+        home.write("doc.docx", template());
+        let stopped = formwork(&home, args);
+        assert_eq!(stopped.code, 1, "{args:?}");
+        assert!(
+            stopped.stderr.contains(needle),
+            "{args:?}: {}",
+            stopped.stderr
+        );
+    }
+    assert!(!home.work().join("note.pdf").exists());
+    assert!(!home.work().join("note.html").exists());
 }

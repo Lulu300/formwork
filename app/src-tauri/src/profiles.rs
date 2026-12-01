@@ -269,7 +269,8 @@ pub fn template_copy(
         .family
         .variants
         .get(&lang)
-        .and_then(|variant| Path::new(&variant.template).extension())
+        .and_then(|variant| variant.template.as_deref())
+        .and_then(|template| Path::new(template).extension())
         .map_or_else(|| "docx".into(), |ext| ext.to_string_lossy().into_owned());
     let out = home
         .0

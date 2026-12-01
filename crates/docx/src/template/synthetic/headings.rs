@@ -86,7 +86,7 @@ fn profile_package(template: Vec<u8>) -> ProfilePackage {
     let profile = Profile {
         id: "headings".into(),
         name: "Headings".into(),
-        template: "template.docx".into(),
+        template: Some("template.docx".into()),
         output_name: None,
         body: Body {
             start: BodyStart::ReplaceAll,
@@ -171,7 +171,7 @@ fn hdg_08_deep_headings_continue_the_numbered_chain() {
     assert_eq!(numbers[5].as_deref(), Some("1.1.1.1.1.1."));
 
     // The profile template is unchanged, and the headings come back at their level.
-    assert_eq!(package.template, template(Some(9)));
+    assert_eq!(package.template, Some(template(Some(9))));
     let docx = markdown_to_docx(
         MARKDOWN,
         Path::new("."),
@@ -266,7 +266,7 @@ fn hdg_08_templates_without_a_chain_are_unchanged() {
     let (output, warnings) = convert(&package, MARKDOWN);
     assert!(warnings.iter().all(|w| w.id != "HDG-08"), "{warnings:?}");
     let before = part(
-        &Package::open(&package.template).unwrap(),
+        &Package::open(package.word_template().unwrap()).unwrap(),
         "word/styles.xml",
     );
     let after = part(&output, "word/styles.xml");
@@ -330,7 +330,7 @@ fn hdg_08_the_chain_follows_the_heading_styles_a_profile_maps() {
     assert!(style_xml(&styles, "Heading5").contains(r#"<w:numId w:val="1"/>"#));
     assert!(styles.contains(r#"<w:name w:val="Société 6"/>"#));
     // Without the mapping the template has no heading styles: no chain.
-    let unmapped = profile_package(package.template.clone());
+    let unmapped = profile_package(package.word_template().unwrap().to_vec());
     assert!(
         convert(&unmapped, MARKDOWN)
             .1

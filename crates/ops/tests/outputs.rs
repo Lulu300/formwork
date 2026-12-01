@@ -214,12 +214,12 @@ fn d17_keep_both_gives_every_output_the_same_free_suffix() {
     );
 
     // DOCX → MD + PDF with a review file: only the PDF name is taken, yet the Markdown,
-    // the review file and the PDF share `_2`. The Typst engine refuses the PDF.
+    // the review file and the PDF share `_2`. A theme PDF cannot come from a DOCX.
     let docx = home.write("report.docx", reviewed_docx());
     home.write("report.pdf", "old");
     let both = ConvertRequest {
         to: vec![Format::Md, Format::Pdf],
-        pdf_engine: Some(PdfEngine::Typst),
+        pdf_engine: Some(PdfEngine::Theme),
         on_existing: OnExisting::KeepBoth,
         ..request(&docx)
     };

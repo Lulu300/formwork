@@ -564,7 +564,7 @@ fn template_with_font() -> Vec<u8> {
 #[test]
 fn mer_03_diagram_text_asks_for_the_template_body_font() {
     let mut package = package(Options::default());
-    package.template = template_with_font();
+    package.template = Some(template_with_font());
     let recording = Recording::default();
     let docx = markdown_to_docx(
         "```mermaid\npie\n```\n\n```mermaid\ngraph\n```\n",
@@ -585,7 +585,7 @@ fn mer_03_diagram_text_asks_for_the_template_body_font() {
     // Without a font in the styles, the theme minor font, as Word picks it.
     let theme = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Acme"><a:themeElements><a:fontScheme name="Acme"><a:majorFont><a:latin typeface="Orbis Display"/></a:majorFont><a:minorFont><a:latin typeface="Orbis Text"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#;
     let mut package = self::package(Options::default());
-    package.template = with_theme(&common::minimal_docx("<w:p/>"), theme);
+    package.template = Some(with_theme(&common::minimal_docx("<w:p/>"), theme));
     let recording = Recording::default();
     markdown_to_docx(
         "```mermaid\npie\n```\n",

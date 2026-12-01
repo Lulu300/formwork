@@ -1,6 +1,6 @@
 //! `convert` to PDF on real files (SPEC §11, §12). Tests that export name LibreOffice and
 //! skip without it; the others stop before any engine runs, with a failure that needs none
-//! (the Typst engine is not available yet) or an output that already exists.
+//! (the theme engine is not available yet) or an output that already exists.
 
 mod common;
 
@@ -10,9 +10,10 @@ use std::path::Path;
 use common::{
     CORP, Home, default_profile, libreoffice_available, plain_docx, reviewed_docx, template,
 };
+use formwork_core::theme::{ThemePdf, VariantTheme};
 use formwork_ops::{
-    ConvertRequest, Converted, Error, Format, OnExisting, Output, PdfEngine, PdfError, convert,
-    export_pdf, output_paths,
+    ConvertRequest, Converted, Error, Format, OnExisting, Output, PdfEngine, PdfError, Theme,
+    convert, export_pdf, output_paths,
 };
 
 const SPEC: &str = "---\ntitle: Spec\nversion: \"1.09\"\nprofile: corp\n---\n\nBody\n";
@@ -44,18 +45,35 @@ fn is_pdf(path: &Path) -> bool {
 
 fn unsupported(result: Result<Output<Converted>, Error>) {
     assert!(
-        matches!(result, Err(Error::Unsupported(_))),
-        "expected the Typst engine to be refused, got {result:?}"
+        matches!(&result, Err(Error::Unsupported(text)) if text.key() == "unsupported.theme-engine"),
+        "expected the theme engine to be refused, got {result:?}"
     );
 }
 
-/// An installed profile `typst-profile` whose PDF engine option is Typst.
-fn install_typst_profile(home: &Home) {
+/// An installed profile `id`: the default profile with a theme part. With `pdf_default`,
+/// its language makes its PDF from the theme by default.
+fn install_themed_profile(home: &Home, id: &str, pdf_default: bool) {
     let mut profile = default_profile();
-    profile.id = "typst-profile".into();
-    profile.options.pdf_engine = Some(PdfEngine::Typst);
-    home.store().save(&common::package(profile)).unwrap();
+    profile.id = id.into();
+    let mut package = common::package(profile);
+    package.family.theme = Some(Theme::default());
+    if pdf_default {
+        package.family.variants["en"].theme = Some(VariantTheme {
+            pdf: Some(ThemePdf::Default),
+            ..VariantTheme::default()
+        });
+    }
+    home.store().save(&package).unwrap();
 }
+
+/// A Markdown file of the profile `themed` that asks for a theme PDF.
+const THEME_DOCUMENT: &str = "---
+profile: themed
+formwork:
+  pdf: theme
+---
+Body
+";
 
 #[test]
 fn markdown_gives_only_the_pdf_when_only_a_pdf_is_asked_for() {
@@ -185,69 +203,85 @@ fn a_format_equal_to_the_input_type_fails_even_next_to_pdf() {
     }
 }
 
-/// The PDF error of a partial result whose export was refused because Typst comes later.
-fn typst_refused(out: &Output<Converted>) -> &PdfError {
+/// The PDF error of a partial result whose PDF was refused with the catalog key `key`.
+fn refused<'a>(out: &'a Output<Converted>, key: &str) -> &'a PdfError {
     let error = out.value.pdf_error.as_ref().expect("a PDF error");
-    assert_eq!(error.text.key(), "unsupported.typst");
-    assert!(error.message.contains("Typst"), "{}", error.message);
+    assert_eq!(error.text.key(), key);
     assert_eq!(out.value.pdf, None);
     assert_eq!(out.value.pdf_engine, None);
     error
 }
 
+/// A failure that a DOCX gives when asked for a theme PDF.
+fn theme_from_docx(result: Result<Output<Converted>, Error>) {
+    assert!(
+        matches!(&result, Err(Error::Usage(text)) if text.key() == "usage.theme-from-docx"),
+        "{result:?}"
+    );
+}
+
 #[test]
-fn d18_a_failed_export_keeps_the_document_and_reports_the_error() {
+fn d18_a_failed_pdf_keeps_the_document_and_reports_the_error() {
     let home = Home::new();
+    install_themed_profile(&home, "themed", false);
     let store = home.store();
-    let typst = "---\nformwork:\n  pdf_engine: typst\n---\nBody\n";
-    let input = home.write("doc.md", typst);
+    let input = home.write("doc.md", THEME_DOCUMENT);
+    // Until the theme engine comes, a theme PDF stops the conversion before anything is
+    // written.
     let mut asked = request(&input, &[Format::Docx, Format::Pdf]);
     asked.pdf_engine = None;
-    let out = convert(&store, &asked).unwrap();
-    typst_refused(&out);
-    assert_eq!(out.value.output, home.work().join("doc.docx"));
-    assert_eq!(files(&home), ["doc.docx", "doc.md"]);
-    let json = serde_json::to_value(&out.value).unwrap();
-    let error = &json["pdf_error"];
-    assert_eq!(error["key"], "unsupported.typst");
-    for field in ["args", "message", "detail"] {
-        assert!(!error[field].is_null(), "{field}: {json}");
-    }
+    unsupported(convert(&store, &asked));
+    assert_eq!(files(&home), ["doc.md"]);
+    asked.to = vec![Format::Docx];
+    convert(&store, &asked).unwrap();
 
-    // From Word: the Markdown is written, the PDF engine is the one the DOCX records.
+    // From Word: the Markdown is written; the DOCX's front matter asks for the theme PDF,
+    // which a DOCX never gives, nor silently one from another engine.
     let mut back = request(&home.work().join("doc.docx"), &[Format::Md, Format::Pdf]);
     back.pdf_engine = None;
     back.output = Some(home.work().join("back.md"));
     let out = convert(&store, &back).unwrap();
-    typst_refused(&out);
+    let error = refused(&out, "usage.theme-from-docx");
+    assert!(
+        error.message.contains("Markdown first"),
+        "{}",
+        error.message
+    );
     assert_eq!(out.value.output, home.work().join("back.md"));
     assert_eq!(files(&home), ["back.md", "doc.docx", "doc.md"]);
+    let json = serde_json::to_value(&out.value).unwrap();
+    let error = &json["pdf_error"];
+    assert_eq!(error["key"], "usage.theme-from-docx");
+    for field in ["args", "message", "detail"] {
+        assert!(!error[field].is_null(), "{field}: {json}");
+    }
 }
 
 #[test]
-fn d18_a_failed_pdf_only_export_leaves_nothing() {
+fn d18_a_failed_pdf_only_conversion_leaves_nothing() {
     let home = Home::new();
+    install_themed_profile(&home, "themed", false);
     let store = home.store();
-    let input = home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let input = home.write("doc.md", THEME_DOCUMENT);
     let mut asked = request(&input, &[Format::Pdf]);
     asked.pdf_engine = None;
     unsupported(convert(&store, &asked));
-    // The temporary DOCX went with its folder.
     assert_eq!(files(&home), ["doc.md"]);
 }
 
 #[test]
 fn d18_export_pdf_retries_the_pdf_of_an_existing_docx() {
     let home = Home::new();
+    install_themed_profile(&home, "themed", false);
     let store = home.store();
-    let input = home.write("doc.md", "---\nformwork:\n  pdf_engine: typst\n---\nBody\n");
+    let input = home.write("doc.md", THEME_DOCUMENT);
     let mut asked = request(&input, &[Format::Docx]);
     asked.pdf_engine = None;
     convert(&store, &asked).unwrap();
     let docx = home.work().join("doc.docx");
 
-    // The engine the DOCX records still refuses; nothing is written.
-    unsupported(export_pdf(&store, &docx, None, OnExisting::Fail));
+    // The engine the DOCX records is the theme: refused; nothing is written.
+    theme_from_docx(export_pdf(&store, &docx, None, OnExisting::Fail));
     assert_eq!(files(&home), ["doc.docx", "doc.md"]);
     // Only a DOCX can be exported this way.
     assert!(matches!(
@@ -272,8 +306,8 @@ fn d18_export_pdf_retries_the_pdf_of_an_existing_docx() {
     assert!(is_pdf(&home.work().join("doc_2.pdf")));
 }
 
-/// The result of a request that names LibreOffice over a Typst setting: it exports with
-/// LibreOffice, or fails because LibreOffice is missing, never with Typst.
+/// The result of a request that names LibreOffice over a theme setting: it exports with
+/// LibreOffice, or fails because LibreOffice is missing, never with the theme.
 fn libreoffice_or_missing(result: Result<Output<Converted>, Error>) {
     if formwork_pdf::available().contains(&formwork_pdf::Engine::LibreOffice) {
         assert_eq!(
@@ -288,25 +322,25 @@ fn libreoffice_or_missing(result: Result<Output<Converted>, Error>) {
 #[test]
 fn the_engine_comes_from_the_request_then_the_document_then_the_profile() {
     let home = Home::new();
-    install_typst_profile(&home);
+    install_themed_profile(&home, "themed", false);
+    install_themed_profile(&home, "theme-default", true);
     let store = home.store();
-    let typst_document = "---\nformwork:\n  pdf_engine: typst\n---\nBody\n";
-    let typst_profile = "---\nprofile: typst-profile\n---\nBody\n";
+    let theme_profile = "---\nprofile: theme-default\n---\nBody\n";
     let libreoffice_document =
-        "---\nprofile: typst-profile\nformwork:\n  pdf_engine: libreoffice\n---\nBody\n";
+        "---\nprofile: theme-default\nformwork:\n  pdf_engine: libreoffice\n---\nBody\n";
     let no_request = |input: &Path| ConvertRequest {
         pdf_engine: None,
         ..request(input, &[Format::Pdf])
     };
 
-    // The document's option, then the profile's.
-    let input = home.write("document.md", typst_document);
+    // The document's option, then the variant's theme default.
+    let input = home.write("document.md", THEME_DOCUMENT);
     unsupported(convert(&store, &no_request(&input)));
-    let input = home.write("profile.md", typst_profile);
+    let input = home.write("profile.md", theme_profile);
     unsupported(convert(&store, &no_request(&input)));
 
     // The request beats the document; the document beats the profile.
-    let input = home.write("document.md", typst_document);
+    let input = home.write("document.md", THEME_DOCUMENT);
     libreoffice_or_missing(convert(&store, &request(&input, &[Format::Pdf])));
     let input = home.write("both.md", libreoffice_document);
     libreoffice_or_missing(convert(&store, &no_request(&input)));
@@ -314,11 +348,11 @@ fn the_engine_comes_from_the_request_then_the_document_then_the_profile() {
     // The same order for a DOCX that embeds its front matter.
     let docx = ConvertRequest {
         pdf_engine: None,
-        ..request(&home.write("embedded.md", typst_document), &[Format::Docx])
+        ..request(&home.write("embedded.md", THEME_DOCUMENT), &[Format::Docx])
     };
     convert(&store, &docx).unwrap();
     let embedded = home.work().join("embedded.docx");
-    unsupported(convert(&store, &no_request(&embedded)));
+    theme_from_docx(convert(&store, &no_request(&embedded)));
     let named = ConvertRequest {
         force: true,
         ..request(&embedded, &[Format::Pdf])

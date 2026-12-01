@@ -521,7 +521,7 @@ fn blank_profile() -> Profile {
     Profile {
         id: "default".into(),
         name: "Default".into(),
-        template: "template.docx".into(),
+        template: Some("template.docx".into()),
         output_name: None,
         body: Body {
             start: BodyStart::Marker,
@@ -665,7 +665,7 @@ fn inspect_proposes_the_committed_mapping() {
         .resolve(None)
         .expect("default variant")
         .value;
-    let proposed = inspect(&committed.template).expect("inspect");
+    let proposed = inspect(committed.word_template().unwrap()).expect("inspect");
     assert!(proposed.warnings.is_empty(), "{:?}", proposed.warnings);
     let proposed = proposed.value;
     let profile = committed.profile;

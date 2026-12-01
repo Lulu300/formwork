@@ -53,7 +53,7 @@ fn package(lang: &str, typography: Typography) -> ProfilePackage {
         .value;
     let mut profile = built_in.profile;
     profile.typography = typography;
-    FamilyPackage::single(profile, lang.into(), built_in.template)
+    FamilyPackage::single(profile, lang.into(), built_in.template.unwrap())
         .resolve(None)
         .expect("variant")
         .value
@@ -247,7 +247,7 @@ fn other_languages_change_nothing_and_english_has_its_defaults() {
 
 #[test]
 fn typ_05_the_bypass_skips_every_rule_and_leaves_hyphenation_to_the_template() {
-    let template_settings = part(&french().template, "word/settings.xml");
+    let template_settings = part(french().word_template().unwrap(), "word/settings.xml");
     let docx = convert(MARKDOWN, &package("fr", Typography::off()));
     let document = part(&docx, "word/document.xml");
     assert!(document.contains("Il pleut — encore — ce matin."));

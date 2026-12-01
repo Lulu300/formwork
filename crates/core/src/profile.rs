@@ -20,6 +20,7 @@ use crate::family::{
 use crate::home;
 use crate::layout::Layout;
 use crate::message;
+use crate::theme::{Parts, Theme};
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
@@ -31,8 +32,10 @@ pub struct Profile {
     pub id: String,
     /// Display name.
     pub name: String,
-    /// File name of the template inside the package (`.docx` or `.dotx`).
-    pub template: String,
+    /// File name of the Word template inside the package (`.docx` or `.dotx`); `None` for
+    /// a language with a theme only (V4-D12). Format 1 always has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
     /// Output file name pattern, e.g. `{title}-FR-V{version}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_name: Option<String>,
@@ -402,24 +405,33 @@ pub enum ThematicBreak {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PdfEngine {
-    /// First available engine: Word, then LibreOffice.
+    /// First available engine: Word, then LibreOffice. Never the theme (V4-D10).
     Auto,
     /// Microsoft Word.
     Word,
     /// LibreOffice.
     Libreoffice,
-    /// Built-in Typst: refused for now; Typst output comes later, with themes.
-    Typst,
+    /// The theme of the profile, or a built-in theme, rendered through Typst (V4-D12): a
+    /// choice of the conversion or of the document, never a profile option, since
+    /// Formwork 4.0 refuses it there. `typst`, as 4.0 spelled it, reads as this.
+    #[serde(alias = "typst")]
+    Theme,
 }
 
-/// One variant of a profile family with its template, resolved by
-/// [`FamilyPackage::resolve`]: what the engine converts with.
+/// One variant of a profile family with its template and its theme, resolved by
+/// [`FamilyPackage::resolve`]: what the engines convert with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfilePackage {
     /// The variant merged with the family data.
     pub profile: Profile,
-    /// Bytes of the template file named by `profile.template`.
-    pub template: Vec<u8>,
+    /// Bytes of the Word template named by `profile.template`; `None` for a language with
+    /// a theme only. [`ProfilePackage::word_template`] says why it is missing.
+    pub template: Option<Vec<u8>>,
+    /// The family's theme with this language's header and footer; `None` without a theme
+    /// part.
+    pub theme: Option<Theme>,
+    /// The variant makes its PDF from the theme by default (`theme: { pdf: default }`).
+    pub pdf_from_theme: bool,
     /// Key of the variant in its family, e.g. `fr`.
     pub lang: String,
     /// Hash of the family package ([`FamilyPackage::hash`]), recorded in each DOCX.
@@ -545,6 +557,22 @@ impl ProfilePackage {
             .resolve(None)?
             .value)
     }
+
+    /// The bytes of the Word template, which a Word document and its PDF need. A language
+    /// with a theme only fails with [`Error::Usage`] naming the profile and the language.
+    pub fn word_template(&self) -> Result<&[u8], Error> {
+        self.template.as_deref().ok_or_else(|| {
+            Error::Usage(message::usage_no_word_template(
+                &self.profile.id,
+                &self.lang,
+            ))
+        })
+    }
+
+    /// What this language can produce: from its Word template, its theme, or both.
+    pub fn parts(&self) -> Parts {
+        Parts::of(self.template.is_some(), self.theme.is_some())
+    }
 }
 
 impl ProfileStore {
@@ -578,10 +606,11 @@ impl ProfileStore {
     ///
     /// A package that cannot be read or parsed, or whose file name differs from its id
     /// (`load` could not find it), is skipped with a `PRF-01` warning naming the file; the
-    /// other profiles stay available. A format 3 package, which needs Formwork 4.1, is
-    /// skipped with a `PRF-06` warning. Previews that cannot be read add their `PRF-05`
-    /// warning, unsafe entries their `PRF-07`. A missing folder lists as empty; only an existing
-    /// folder that cannot be read is an error.
+    /// other profiles stay available. A package of a later format than this Formwork reads
+    /// is skipped with a `PRF-06` warning. An unknown theme setting adds its `SMP-04`, an
+    /// option that asks for the theme PDF its `PRF-09`, previews that cannot be read their
+    /// `PRF-05` and unsafe entries their `PRF-07`. A missing folder lists as empty; only an
+    /// existing folder that cannot be read is an error.
     pub fn list(&self) -> Result<Output<Vec<ProfileFamily>>, Error> {
         let mut profiles = Vec::new();
         let mut warnings = Vec::new();
@@ -611,7 +640,7 @@ impl ProfileStore {
                             profiles.push(package.family);
                         }
                         Err(e) if needs_later_formwork(&e) => warnings
-                            .push(Warning::new(message::prf_06_theme_format(path.display()))),
+                            .push(Warning::new(message::prf_06_newer_format(path.display()))),
                         Err(e) => warnings
                             .push(Warning::new(message::prf_01_unreadable(path.display(), e))),
                     }
@@ -1153,13 +1182,13 @@ options:
     }
 
     #[test]
-    fn prf_06_store_skips_a_format_3_package_with_its_warning() {
+    fn prf_06_store_skips_a_package_of_a_later_format_with_its_warning() {
         let dir = tempfile::tempdir().unwrap();
         let store = ProfileStore::new(dir.path());
         store.save(&package("acme")).unwrap();
         let globex = package("globex");
         let yaml = format!(
-            "format_version: 3\n{}",
+            "format_version: 4\n{}",
             serde_saphyr::to_string(&globex.family).unwrap()
         );
         let path = dir.path().join("globex.formwork-profile");
@@ -1177,7 +1206,7 @@ options:
         assert_eq!(listed.warnings.len(), 1);
         assert_eq!(
             listed.warnings[0].text,
-            message::prf_06_theme_format(path.display())
+            message::prf_06_newer_format(path.display())
         );
         assert!(matches!(store.load("globex"), Err(Error::Unsupported(_))));
     }

@@ -239,13 +239,13 @@ catalog! {
         en: "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
         fr: "Fichier non pris en charge : ancien fichier .doc ou document chiffré ; enregistrez-le en .docx non chiffré",
     }
-    unsupported_typst() "unsupported.typst" {
-        en: "the Typst PDF engine is not available yet: Typst output comes later, with themes",
-        fr: "Le moteur PDF Typst n’est pas encore disponible : la sortie Typst viendra plus tard, avec les thèmes",
+    unsupported_theme_engine() "unsupported.theme-engine" {
+        en: "the theme output (a PDF from a theme, a web page) is not available yet: it comes with the theme engine",
+        fr: "La sortie par thème (PDF d’après un thème, page web) n’est pas encore disponible : elle viendra avec le moteur de thèmes",
     }
-    unsupported_theme_format() "unsupported.theme-format" {
-        en: "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template",
-        fr: "Ce profil demande Formwork 4.1 ou plus récent : il contient un thème pour une langue sans modèle Word",
+    unsupported_newer_format(version, max) "unsupported.newer-format" {
+        en: "this profile needs a later Formwork: its profile.yaml has format_version {version}, and this Formwork reads up to {max}",
+        fr: "Ce profil demande une version plus récente de Formwork : son profile.yaml a le format_version {version}, et cette version lit jusqu’au {max}",
     }
 
     // ---- `Error::Pdf`: PDF engines (SPEC §11) ----
@@ -363,6 +363,34 @@ catalog! {
         en: "cannot use {path} as the profile folder; choose another folder: {error}",
         fr: "Impossible d’utiliser {path} comme dossier des profils ; choisissez un autre dossier : {error}",
     }
+    usage_unknown_theme(id, ids) "usage.unknown-theme" {
+        en: "{id} is not a built-in theme; the themes are {ids}",
+        fr: "{id} n’est pas un thème intégré ; les thèmes sont {ids}",
+    }
+    usage_no_word_template(id, lang) "usage.no-word-template" {
+        en: "profile {id} has no Word template for {lang}: its theme makes a PDF or a web page instead; add a Word template to that language to make a Word document",
+        fr: "Le profil {id} n’a pas de modèle Word pour {lang} : son thème fait un PDF ou une page web à la place ; ajoutez un modèle Word à cette langue pour faire un document Word",
+    }
+    usage_no_theme(id) "usage.no-theme" {
+        en: "profile {id} has no theme: it makes Word documents and their PDF; add a theme to the profile, or convert with a built-in theme instead of a profile",
+        fr: "Le profil {id} n’a pas de thème : il fait des documents Word et leur PDF ; ajoutez un thème au profil, ou convertissez avec un thème intégré au lieu d’un profil",
+    }
+    usage_theme_and_profile() "usage.theme-and-profile" {
+        en: "a built-in theme and a profile cannot be given together: the theme converts without a profile",
+        fr: "Un thème intégré et un profil ne peuvent pas être donnés ensemble : le thème convertit sans profil",
+    }
+    usage_theme_from_docx(path) "usage.theme-from-docx" {
+        en: "{path} is a Word document: a web page or a PDF from a theme is made from Markdown; convert it to Markdown first",
+        fr: "{path} est un document Word : une page web ou un PDF d’après un thème se fait depuis du Markdown ; convertissez-le d’abord en Markdown",
+    }
+    usage_theme_no_docx(theme) "usage.theme-no-docx" {
+        en: "the built-in theme {theme} makes a PDF or a web page; convert with a profile to make a Word document",
+        fr: "Le thème intégré {theme} fait un PDF ou une page web ; convertissez avec un profil pour faire un document Word",
+    }
+    usage_theme_needs_templates(id, langs) "usage.theme-needs-templates" {
+        en: "profile {id} keeps its theme while it has languages without a Word template; remove them or give them a Word template first: {langs}",
+        fr: "Le profil {id} garde son thème tant qu’il a des langues sans modèle Word ; retirez-les ou donnez-leur d’abord un modèle Word : {langs}",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -396,6 +424,10 @@ catalog! {
     fmt_05_formwork_key(key) "FMT-05.formwork-key" {
         en: "unknown key `{key}` under `formwork` was dropped",
         fr: "La clé inconnue `{key}` sous `formwork` a été supprimée",
+    }
+    fmt_10_theme_engine(value) "FMT-10.theme-engine" {
+        en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
+        fr: "`pdf_engine: {value}` sous `formwork` est ignoré : un document demande le PDF de son thème avec `pdf: theme`",
     }
     fmt_07_no_months(lang) "FMT-07.no-months" {
         en: "no month names for language {lang}; English used",
@@ -681,9 +713,9 @@ catalog! {
         en: "profile {id}: the preview images of its {lang} variant cannot be read ({reason}) and are left out; render them again",
         fr: "Profil {id} : les aperçus de sa variante {lang} sont illisibles ({reason}) et sont ignorés ; générez-les de nouveau",
     }
-    prf_06_theme_format(path) "PRF-06.theme-format" {
-        en: "skipped profile {path}: it needs Formwork 4.1 or later, as it holds a theme for a language without a Word template",
-        fr: "Profil {path} ignoré : il demande Formwork 4.1 ou plus récent, car il contient un thème pour une langue sans modèle Word",
+    prf_06_newer_format(path) "PRF-06.newer-format" {
+        en: "skipped profile {path}: it needs a later Formwork",
+        fr: "Profil {path} ignoré : il demande une version plus récente de Formwork",
     }
     prf_07_unsafe_entry(id, name) "PRF-07.unsafe-entry" {
         en: "profile {id}: the file {name} in its package has an unsafe path and is left out",
@@ -692,6 +724,14 @@ catalog! {
     prf_07_too_large(id, name, limit) "PRF-07.too-large" {
         en: "profile {id}: the file {name} in its package is left out, as the files this Formwork does not know would take more than {limit} MB",
         fr: "Profil {id} : le fichier {name} de son paquet est ignoré, car les fichiers que cette version de Formwork ne connaît pas dépasseraient {limit} Mo",
+    }
+    prf_08_theme_pdf(id, lang, engine) "PRF-08.theme-pdf" {
+        en: "profile {id} has no Word template for {lang}: the PDF is made from its theme, not with {engine}",
+        fr: "Le profil {id} n’a pas de modèle Word pour {lang} : le PDF est fait d’après son thème, et non avec {engine}",
+    }
+    prf_09_theme_engine(id, lang) "PRF-09.theme-engine" {
+        en: "profile {id}: options.pdf_engine of its {lang} variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
+        fr: "Profil {id} : options.pdf_engine de sa variante {lang} demande le thème, ce qu’une option de profil ne peut pas faire ; elle est ignorée et disparaîtra au prochain enregistrement ; indiquez plutôt `theme: { pdf: default }` dans la variante",
     }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
@@ -712,6 +752,26 @@ catalog! {
     quo_05_read_apart() "QUO-05.read-apart" {
         en: "blocks that Word kept outside their alert or quote come back after it",
         fr: "Des blocs que Word a gardés hors de leur alerte ou citation reviennent après elle",
+    }
+    smp_01_comment() "SMP-01.comment" {
+        en: "HTML comments are left out of the PDF made from the theme",
+        fr: "Les commentaires HTML sont omis du PDF fait d’après le thème",
+    }
+    smp_02_remote_image(src) "SMP-02.remote-image" {
+        en: "Remote image `{src}` is not fetched: its alt text and a link to it stand in its place",
+        fr: "L’image distante `{src}` n’est pas téléchargée : son texte de remplacement et un lien vers elle la remplacent",
+    }
+    smp_03_font(font, fallback) "SMP-03.font" {
+        en: "Font {font} is not available: {fallback} is used instead",
+        fr: "La police {font} n’est pas disponible : {fallback} la remplace",
+    }
+    smp_04_unknown_key(id, key) "SMP-04.unknown-key" {
+        en: "profile {id}: the theme setting `{key}` is unknown to this Formwork; it is kept but has no effect",
+        fr: "Profil {id} : le réglage de thème `{key}` est inconnu de cette version de Formwork ; il est gardé mais sans effet",
+    }
+    smp_05_profile_ignored(profile, theme) "SMP-05.profile-ignored" {
+        en: "the document names profile {profile}, but the conversion uses the built-in theme {theme}",
+        fr: "Le document désigne le profil {profile}, mais la conversion utilise le thème intégré {theme}",
     }
     tbl_01_footnote() "TBL-01.footnote" {
         en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",

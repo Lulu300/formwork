@@ -15,6 +15,7 @@ mod previews;
 mod profiles;
 mod summary;
 mod templates;
+mod themes;
 mod typography;
 mod variants;
 
@@ -30,7 +31,7 @@ pub use convert::{
 };
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use files::format_of;
-pub use formwork_core::family::Mapping;
+pub use formwork_core::family::{Mapping, theme_from_yaml};
 pub use formwork_core::family::{PREVIEW_PAGES, PreviewRecord, Previews};
 pub use formwork_core::front_matter::format_date;
 pub use formwork_core::home::{HOME_VARIABLE, formwork_home};
@@ -38,6 +39,7 @@ pub use formwork_core::layout::{LayoutReport, OutsideBody, RuleReport, RuleSourc
 pub use formwork_core::message::{self, Language};
 pub use formwork_core::profile::{DEFAULT_PROFILE_ID, PdfEngine, ProfileStore};
 pub use formwork_core::slug::slug;
+pub use formwork_core::theme::{BUILT_IN_THEMES, BuiltInTheme, Part, Parts, Theme, ThemeId};
 pub use formwork_core::typography::Typography;
 pub use formwork_core::warning::Location;
 pub use formwork_core::{
@@ -49,7 +51,7 @@ pub use previews::{
     PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, preview_files, render_preview,
 };
 pub use profiles::{
-    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, export_profile,
+    FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,
     export_template, inspect_template, list_profiles, new_profile, profile_name, read_mapping,
     remove_all_profiles, remove_profile, save_blank_profile, save_mapping, save_profile,
     set_profiles_dir, template_language,
@@ -62,6 +64,10 @@ pub use templates::{
     profile_suggestions, replace_template, suggested_fields, template_file_layout, template_layout,
     template_places,
 };
+pub use themes::{
+    ProfileSummary, ThemeEdit, add_theme_variant, export_theme, new_theme_profile,
+    profile_summaries, read_theme, remove_theme, set_theme,
+};
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{add_variant, remove_variant, set_default_lang};
 
@@ -73,8 +79,12 @@ pub enum Format {
     Docx,
     /// Markdown (`.md`).
     Md,
-    /// PDF, exported from a Word document (SPEC §11). Only an output format.
+    /// PDF, exported from a Word document, or made from a theme (SPEC §11). Only an
+    /// output format.
     Pdf,
+    /// Web page (`.html`), made from a theme (V4-D12). Only an output format, from
+    /// Markdown.
+    Html,
 }
 
 /// The user's profile store: the profile folder of the Formwork folder
