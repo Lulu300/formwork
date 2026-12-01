@@ -1,5 +1,5 @@
-//! PDF export through the engine chain: Microsoft Word, then LibreOffice. Typst output
-//! comes later, with themes. Also draws the pages of a PDF as images, for profile previews.
+//! PDF export through the engine chain: Microsoft Word, then LibreOffice. The PDF of a
+//! theme is made from Markdown by the theme engine, not exported from a DOCX. Also draws the pages of a PDF as images, for profile previews.
 //! See SPEC.md §11 and the `PDF` pitfalls in docs/PITFALLS.md.
 
 use std::fmt;
@@ -110,7 +110,8 @@ fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
                 .copied()
                 .ok_or_else(|| Error::Pdf(no_engine_help()));
         }
-        PdfEngine::Typst => return Err(Error::Unsupported(message::unsupported_typst())),
+        // A theme PDF is rendered from Markdown, never exported from a DOCX.
+        PdfEngine::Theme => return Err(Error::Unsupported(message::unsupported_theme_engine())),
         PdfEngine::Word => Engine::Word,
         PdfEngine::Libreoffice => Engine::LibreOffice,
     };
@@ -200,10 +201,10 @@ mod tests {
     }
 
     #[test]
-    fn typst_comes_later() {
+    fn a_docx_is_never_exported_with_the_theme() {
         assert_eq!(
-            key(choose(PdfEngine::Typst, &[Engine::LibreOffice])),
-            "unsupported.typst"
+            key(choose(PdfEngine::Theme, &[Engine::LibreOffice])),
+            "unsupported.theme-engine"
         );
     }
 }

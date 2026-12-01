@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use formwork_core::family::{UNDETERMINED, Variant, primary_subtag};
+use formwork_core::family::{UNDETERMINED, primary_subtag};
 use formwork_core::profile::ProfileStore;
 use formwork_core::{Error, Output, ProfileFamily, Warning, message};
 
@@ -12,8 +12,10 @@ use crate::profiles::{template_path, variant_key, variant_template};
 
 /// Adds the variant `lang` to the installed profile `id`: a copy of the variant
 /// `copy_from`, else of the default one, with its fields, body start, version table,
-/// styles, options and template. With `template`, the new variant gets that file instead,
-/// with the styles it lacks (TPL-15 warning).
+/// styles, options, theme override and Word template; a copy of a language without a Word
+/// template has none either. With `template`, the new variant gets that file instead,
+/// with the styles it lacks (TPL-15 warning), and the body location `inspect` finds when
+/// the copied language had none.
 ///
 /// `lang` is reduced to its primary subtag (`de-AT` → `de`). A language the family has
 /// already, or that is not a language code, fails with [`Error::Usage`]. Returns the saved
@@ -34,23 +36,32 @@ pub fn add_variant(
         return Err(Error::Usage(message::usage_variant_exists(id, &key)));
     }
     let from = variant_key(&package.family, copy_from)?;
-    let (source, bytes) = variant_template(&package, &from)?;
-    let (path, bytes, warnings) = match template {
-        Some(file) => {
-            let styled = formwork_docx::add_missing_styles(&read(file)?, &source)?;
-            (template_path(&key, file), styled.value, styled.warnings)
+    let mut variant = package.family.variants[&from].clone();
+    let mut warnings = Vec::new();
+    match (template, &variant.template) {
+        (Some(file), _) => {
+            let source = package
+                .family
+                .profile(&from)
+                .expect("a variant of the family");
+            let bytes = read(file)?;
+            if variant.body.is_none() {
+                variant.body = Some(formwork_docx::inspect(&bytes)?.value.body);
+            }
+            let styled = formwork_docx::add_missing_styles(&bytes, &source)?;
+            warnings = styled.warnings;
+            let path = template_path(&key, file);
+            package.templates.insert(path.clone(), styled.value);
+            variant.template = Some(path);
         }
-        None => (
-            template_path(&key, Path::new(&source.template)),
-            bytes,
-            Vec::new(),
-        ),
-    };
-    package.templates.insert(path.clone(), bytes);
-    let variant = Variant {
-        template: path,
-        ..package.family.variants[&from].clone()
-    };
+        (None, Some(source)) => {
+            let (_, bytes) = variant_template(&package, &from)?;
+            let path = template_path(&key, Path::new(source));
+            package.templates.insert(path.clone(), bytes);
+            variant.template = Some(path);
+        }
+        (None, None) => {}
+    }
     package.family.variants.insert(key, variant);
     Ok(Output {
         value: store.save(&package)?,

@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use formwork_ops::{
     BumpRequest, ConvertRequest, Error, FamilyInfo, Format, ImportChoice, Mapping, OnExisting,
-    Output, PdfEngine, Profile, ProfileFilter, ProfileStore, profile_store,
+    Output, Part, PdfEngine, Profile, ProfileFamily, ProfileFilter, ProfileStore, ThemeId,
+    profile_store,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -61,16 +62,22 @@ pub(crate) struct Formwork;
 struct ConvertMarkdownArgs {
     /// Absolute path of the Markdown file.
     path: String,
-    /// Profile id. Default: the `profile` front matter key, else `default`.
+    /// Profile id. Default: the `profile` front matter key, else `default`. Not with
+    /// `theme`.
     profile: Option<String>,
+    /// A built-in theme to convert with instead of a profile (`paper`, `article`,
+    /// `report`, `memo`, `spec`, `docs`, `handout`): it makes a PDF and a web page, with the
+    /// field values of the front matter. Default: the `formwork: theme` front matter option
+    /// when no `profile` is given. Not with `profile`.
+    theme: Option<String>,
     /// Language of the profile variant, e.g. `fr` or `fr-FR`. Default: the `lang` front
     /// matter key, else the profile's default language.
     lang: Option<String>,
     /// Field values that win over the front matter, by profile field key.
     values: Option<BTreeMap<String, String>>,
-    /// Absolute path of the DOCX to write, or of the PDF when `formats` is `["pdf"]`. A PDF next to
-    /// the DOCX takes its name. With a PDF the extension must match (`.docx` or `.pdf`).
-    /// Default: next to the Markdown, named by the profile.
+    /// Absolute path of the first file to write: the DOCX, else the PDF, else the web page.
+    /// The other files take its name. With a PDF or a web page the extension must match
+    /// (`.docx`, `.pdf` or `.html`). Default: next to the Markdown, named by the profile.
     output: Option<String>,
     /// Convert even when required fields are empty.
     allow_missing: Option<bool>,
@@ -78,10 +85,13 @@ struct ConvertMarkdownArgs {
     force: Option<bool>,
     /// What to do when an output file exists. Default: `fail`.
     on_existing: Option<ExistingName>,
-    /// Files to write: `["docx"]` (default), `["pdf"]` or `["docx", "pdf"]`.
+    /// Files to write, any of `docx`, `pdf` and `html` (a web page, from a theme). Default:
+    /// `["docx"]`, or `["pdf"]` for a language without a Word template. One PDF at most.
     formats: Option<Vec<MarkdownFormat>>,
-    /// PDF engine. Default: the `formwork: pdf_engine` front matter option, else the
-    /// profile's, else `auto`.
+    /// PDF engine: `theme` makes the PDF from the profile's theme. Default: the
+    /// `formwork: pdf_engine` front matter option, else the variant's theme default, else
+    /// the profile's, else `auto`, which never picks the theme unless the language has no
+    /// Word template.
     pdf_engine: Option<EngineName>,
     /// Apply the typography rules of the profile variant (default `true`); `false` skips
     /// them all for this conversion.
@@ -97,23 +107,44 @@ struct ConvertMarkdownArgs {
 enum MarkdownFormat {
     Docx,
     Pdf,
+    Html,
 }
 
-/// A file `convert_docx` writes.
+/// A file `convert_docx` writes; `html` is refused: a web page is made from Markdown.
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum DocxFormat {
     Md,
     Pdf,
+    Html,
 }
 
-/// A PDF engine: `auto` takes the first one found.
+/// A PDF engine: `auto` takes the first one found among Word and LibreOffice; `theme`
+/// makes the PDF from a theme, from Markdown only.
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum EngineName {
     Auto,
     Word,
     Libreoffice,
+    Theme,
+}
+
+/// A part of a profile: its Word templates, or its theme.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum PartName {
+    Word,
+    Theme,
+}
+
+impl From<PartName> for Part {
+    fn from(part: PartName) -> Part {
+        match part {
+            PartName::Word => Part::Word,
+            PartName::Theme => Part::Theme,
+        }
+    }
 }
 
 /// What to do when an output file exists: `fail`, `replace`, or `keep_both`, which adds
@@ -141,6 +172,7 @@ impl From<MarkdownFormat> for Format {
         match format {
             MarkdownFormat::Docx => Format::Docx,
             MarkdownFormat::Pdf => Format::Pdf,
+            MarkdownFormat::Html => Format::Html,
         }
     }
 }
@@ -150,6 +182,7 @@ impl From<DocxFormat> for Format {
         match format {
             DocxFormat::Md => Format::Md,
             DocxFormat::Pdf => Format::Pdf,
+            DocxFormat::Html => Format::Html,
         }
     }
 }
@@ -160,6 +193,7 @@ impl From<EngineName> for PdfEngine {
             EngineName::Auto => PdfEngine::Auto,
             EngineName::Word => PdfEngine::Word,
             EngineName::Libreoffice => PdfEngine::Libreoffice,
+            EngineName::Theme => PdfEngine::Theme,
         }
     }
 }
@@ -182,10 +216,11 @@ struct ConvertDocxArgs {
     force: Option<bool>,
     /// What to do when an output file exists. Default: `fail`.
     on_existing: Option<ExistingName>,
-    /// Files to write: `["md"]` (default), `["pdf"]` or `["md", "pdf"]`.
+    /// Files to write: `["md"]` (default), `["pdf"]` or `["md", "pdf"]`. `html` is an
+    /// error: convert to Markdown first.
     formats: Option<Vec<DocxFormat>>,
     /// PDF engine. Default: the `formwork: pdf_engine` option embedded in the DOCX, else the
-    /// profile's, else `auto`.
+    /// profile's, else `auto`. `theme` is an error: convert to Markdown first.
     pdf_engine: Option<EngineName>,
 }
 
@@ -214,6 +249,8 @@ struct ListProfilesArgs {
     kind: Option<String>,
     /// Only the profiles with a variant in this language, e.g. `fr`.
     lang: Option<String>,
+    /// Only the profiles that hold this part: `word` (Word templates) or `theme`.
+    part: Option<PartName>,
 }
 
 /// Arguments of `get_profile`.
@@ -263,6 +300,22 @@ struct SaveProfileArgs {
     lang: Option<String>,
     /// Replace an installed profile with the same id by a new one.
     force: Option<bool>,
+    /// The theme part: a built-in theme id (`paper`, `report`…) to start from, or a whole
+    /// theme record as `get_profile` returns it (`base`, `accent`, `fonts`, `logo`, `cover`,
+    /// `toc`, `numbering`, `header`, `footer`, `page`, `html`, `custom`), which adds or
+    /// changes the theme of profile `id`; `null` removes it, which a language without a Word
+    /// template refuses. Without `template` and `mapping` and with no installed `id`, it
+    /// creates a profile with this theme and no Word template, in `lang` (default `en`),
+    /// named `name`, with `organization` and `kind`.
+    #[serde(default, deserialize_with = "present")]
+    #[schemars(with = "Option<Value>")]
+    theme: Option<Value>,
+}
+
+/// Reads an argument that is present, `null` included, as `Some`: a missing one stays
+/// `None`.
+fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 /// Arguments of `add_variant`.
@@ -277,6 +330,9 @@ struct AddVariantArgs {
     /// Absolute path of the Word template of the new variant. Default: a copy of the
     /// copied variant's template.
     template: Option<String>,
+    /// Add the language without a Word template: the profile's theme alone serves it
+    /// (not with `template`). The profile needs a theme.
+    no_template: Option<bool>,
 }
 
 /// Arguments of `remove_variant`.
@@ -372,6 +428,9 @@ struct RenderProfilePreviewArgs {
     lang: Option<String>,
     /// PDF engine. Default: the profile's `pdf_engine` option, else `auto`.
     pdf_engine: Option<EngineName>,
+    /// The part to preview: `word` (default), the pages of the Word template, or `theme`,
+    /// which comes with the theme engine.
+    part: Option<PartName>,
 }
 
 /// Arguments of `bump_version`.
@@ -390,26 +449,35 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX, PDF or both (formats) with a profile. Returns output (the DOCX, or the PDF when only a PDF is asked for), pdf and pdf_engine (the engine that exported it) when a PDF is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists."
+        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme. Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists. Theme outputs come with the theme engine: until then they are a tool error."
     )]
     fn convert_markdown(
         &self,
         Parameters(args): Parameters<ConvertMarkdownArgs>,
     ) -> Result<CallToolResult, String> {
-        convert(ConvertRequest {
-            input: absolute(&args.path)?,
-            output: args.output.as_deref().map(absolute).transpose()?,
-            to: formats(args.formats, Format::Docx),
-            profile: args.profile,
-            lang: args.lang,
-            pdf_engine: args.pdf_engine.map(PdfEngine::from),
-            values: args.values.unwrap_or_default().into_iter().collect(),
-            allow_missing: args.allow_missing.unwrap_or(false),
-            on_existing: on_existing(args.force, args.on_existing)?,
-            skip_typography: args.typography == Some(false),
-            skip_layout: args.layout == Some(false),
-            ..ConvertRequest::default()
-        })
+        convert(
+            Format::Md,
+            ConvertRequest {
+                input: absolute(&args.path)?,
+                output: args.output.as_deref().map(absolute).transpose()?,
+                to: formats(args.formats),
+                profile: args.profile,
+                theme: args
+                    .theme
+                    .as_deref()
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(message)?,
+                lang: args.lang,
+                pdf_engine: args.pdf_engine.map(PdfEngine::from),
+                values: args.values.unwrap_or_default().into_iter().collect(),
+                allow_missing: args.allow_missing.unwrap_or(false),
+                on_existing: on_existing(args.force, args.on_existing)?,
+                skip_typography: args.typography == Some(false),
+                skip_layout: args.layout == Some(false),
+                ..ConvertRequest::default()
+            },
+        )
     }
 
     #[tool(
@@ -419,16 +487,19 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<ConvertDocxArgs>,
     ) -> Result<CallToolResult, String> {
-        convert(ConvertRequest {
-            input: absolute(&args.path)?,
-            output: args.output.as_deref().map(absolute).transpose()?,
-            to: formats(args.formats, Format::Md),
-            profile: args.profile,
-            lang: args.lang,
-            pdf_engine: args.pdf_engine.map(PdfEngine::from),
-            on_existing: on_existing(args.force, args.on_existing)?,
-            ..ConvertRequest::default()
-        })
+        convert(
+            Format::Docx,
+            ConvertRequest {
+                input: absolute(&args.path)?,
+                output: args.output.as_deref().map(absolute).transpose()?,
+                to: formats(args.formats),
+                profile: args.profile,
+                lang: args.lang,
+                pdf_engine: args.pdf_engine.map(PdfEngine::from),
+                on_existing: on_existing(args.force, args.on_existing)?,
+                ..ConvertRequest::default()
+            },
+        )
     }
 
     #[tool(
@@ -470,7 +541,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "List the installed profiles, optionally of one organization, kind or language. Each profile has its id, name, organization, kind, output_name, default_lang and its variants by language, each with its template, fields, body, version table, styles and options. Also returns dir, the profile folder in use."
+        description = "List the installed profiles, optionally of one organization, kind, language or part (word or theme). Each profile has its id, name, organization, kind, output_name, default_lang, parts (word, theme or word+theme), its theme when it has one, and its variants by language, each with its template (none for a language the theme alone serves), fields, body, version table, styles, options and theme override. Also returns dir, the profile folder in use."
     )]
     fn list_profiles(
         &self,
@@ -481,16 +552,18 @@ impl Formwork {
             organization: args.organization,
             kind: args.kind,
             lang: args.lang,
+            part: args.part.map(Part::from),
         };
         let Output { value, warnings } =
             formwork_ops::list_profiles(&store, &filter).map_err(message)?;
         let dir = store.dir().map_err(message)?;
-        let value = serde_json::json!({ "profiles": value, "dir": dir });
+        let profiles = formwork_ops::profile_summaries(value);
+        let value = serde_json::json!({ "profiles": profiles, "dir": dir });
         Ok(reply(None, Output { value, warnings }))
     }
 
     #[tool(
-        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, and each language variant with its template, fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography and layout. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, parts (word, theme or word+theme), its theme record when it has one (base, accent, fonts, logo, cover, toc, numbering, header, footer, page, html, custom), and each language variant with its template (none when the theme alone serves it), its theme override (header, footer, pdf), fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography and layout. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
     )]
     fn get_profile(
         &self,
@@ -500,8 +573,9 @@ impl Formwork {
         let package = store.load(&args.id).map_err(message)?;
         let suggestions = formwork_ops::profile_suggestions(&store, &args.id).map_err(message)?;
         let layouts = crate::layout_reports(&store, &package.family);
+        let profile = formwork_ops::profile_summaries(vec![package.family.clone()]);
         let mut value = serde_json::json!({
-            "profile": package.family,
+            "profile": profile[0],
             "suggestions": suggestions,
         });
         if let (Value::Object(fields), Value::Object(reports)) = (
@@ -514,20 +588,30 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one. Returns the saved profile."
+        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one; with no_template, a language the profile's theme alone serves. Returns the saved profile."
     )]
     fn add_variant(
         &self,
         Parameters(args): Parameters<AddVariantArgs>,
     ) -> Result<CallToolResult, String> {
-        let template = args.template.as_deref().map(absolute).transpose()?;
-        let saved = formwork_ops::add_variant(
-            &profile_store(),
-            &args.id,
-            &args.lang,
-            args.copy_from.as_deref(),
-            template.as_deref(),
-        )
+        let store = profile_store();
+        let copy_from = args.copy_from.as_deref();
+        let saved = match (args.no_template.unwrap_or(false), args.template) {
+            (true, Some(_)) => return Err("give `template` or `no_template`, not both".into()),
+            (true, None) => {
+                formwork_ops::add_theme_variant(&store, &args.id, &args.lang, copy_from)
+            }
+            (false, template) => {
+                let template = template.as_deref().map(absolute).transpose()?;
+                formwork_ops::add_variant(
+                    &store,
+                    &args.id,
+                    &args.lang,
+                    copy_from,
+                    template.as_deref(),
+                )
+            }
+        }
         .map_err(message)?;
         Ok(reply(Some("profile"), saved))
     }
@@ -642,20 +726,41 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography or layout (the layout rules: tables, headings, widow_control, toc_levels, enabled), or a whole profile with variants. Returns the saved profile."
+        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography, layout (the layout rules: tables, headings, widow_control, toc_levels, enabled) or theme (its header, footer and pdf), or a whole profile with variants. theme adds, changes or (null) removes the theme part; with no template, mapping or installed id, it creates a profile with that theme and no Word template. Returns the saved profile."
     )]
     fn save_profile(
         &self,
         Parameters(args): Parameters<SaveProfileArgs>,
     ) -> Result<CallToolResult, String> {
         let store = profile_store();
+        let theme = args.theme.map(ThemeArg::read).transpose()?;
         let Some(template) = args.template else {
-            let mapping = args
-                .mapping
-                .ok_or("give `mapping` to save over an installed profile")?;
-            let mapping = edited_mapping(&store, mapping, &args.id, args.name)?;
-            let saved = formwork_ops::save_mapping(&store, &args.id, mapping, args.lang.as_deref())
-                .map_err(message)?;
+            let saved = match (args.mapping, theme) {
+                (None, None) => {
+                    return Err(
+                        "give `mapping` or `theme` to save over an installed profile".into(),
+                    );
+                }
+                (None, Some(theme))
+                    if matches!(store.load(&args.id), Err(Error::ProfileNotFound(_))) =>
+                {
+                    let info = FamilyInfo {
+                        organization: args.organization,
+                        kind: args.kind,
+                        lang: args.lang,
+                    };
+                    let name = formwork_ops::profile_name(&args.id, args.name, &args.id);
+                    new_theme_profile(&store, &args.id, &name, &info, theme)?
+                }
+                (None, Some(theme)) => theme.apply(&store, &args.id)?,
+                (Some(mapping), theme) => {
+                    let mapping = edited_mapping(&store, mapping, &args.id, args.name)?;
+                    let saved =
+                        formwork_ops::save_mapping(&store, &args.id, mapping, args.lang.as_deref())
+                            .map_err(message)?;
+                    with_theme(&store, &args.id, saved, theme)?
+                }
+            };
             return Ok(reply(Some("profile"), saved));
         };
         let template = absolute(&template)?;
@@ -672,12 +777,13 @@ impl Formwork {
             Some(mapping) => formwork_ops::save_profile(
                 &store,
                 &template,
-                mapped_profile(mapping, args.id, name)?,
+                mapped_profile(mapping, args.id.clone(), name)?,
                 &info,
                 force,
             )
             .map_err(message)?,
         };
+        let saved = with_theme(&store, &args.id, saved, theme)?;
         Ok(reply(Some("profile"), saved))
     }
 
@@ -693,12 +799,17 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings."
+        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings. part theme previews the theme instead, which comes with the theme engine."
     )]
     fn render_profile_preview(
         &self,
         Parameters(args): Parameters<RenderProfilePreviewArgs>,
     ) -> Result<CallToolResult, String> {
+        if let Some(PartName::Theme) = args.part {
+            return Err(message(Error::Unsupported(
+                formwork_ops::message::unsupported_theme_engine(),
+            )));
+        }
         let engine = args.pdf_engine.map(PdfEngine::from);
         let rendered = formwork_ops::render_preview(
             &profile_store(),
@@ -797,17 +908,101 @@ fn on_existing(
     }
 }
 
-/// The formats asked for; `default` when the argument is missing or empty.
-fn formats<F: Into<Format>>(formats: Option<Vec<F>>, default: Format) -> Vec<Format> {
-    match formats.unwrap_or_default() {
-        asked if asked.is_empty() => vec![default],
-        asked => asked.into_iter().map(Into::into).collect(),
+/// The formats asked for; none when the argument is missing, so that the conversion
+/// picks its default.
+fn formats<F: Into<Format>>(formats: Option<Vec<F>>) -> Vec<Format> {
+    formats
+        .unwrap_or_default()
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+/// The `theme` argument of `save_profile`.
+enum ThemeArg {
+    /// A built-in theme id: the theme part starts from it.
+    Base(ThemeId),
+    /// A whole theme record.
+    Look(Box<formwork_ops::Theme>),
+    /// `null`: remove the theme part.
+    Remove,
+}
+
+impl ThemeArg {
+    /// Reads the argument: a string is a built-in theme id, an object a theme record.
+    fn read(value: Value) -> Result<Self, String> {
+        match value {
+            Value::Null => Ok(Self::Remove),
+            Value::String(id) => Ok(Self::Base(id.parse().map_err(message)?)),
+            Value::Object(_) => formwork_ops::theme_from_yaml(&value.to_string())
+                .map(|look| Self::Look(Box::new(look)))
+                .map_err(|e| format!("invalid theme: {}", message(e))),
+            _ => Err("`theme` must be a built-in theme id, a theme record or null".into()),
+        }
+    }
+
+    /// Adds, changes or removes the theme part of the installed profile `id`.
+    fn apply(self, store: &ProfileStore, id: &str) -> Result<Output<ProfileFamily>, String> {
+        match self {
+            Self::Base(base) => formwork_ops::set_theme(store, id, Some(base), None),
+            Self::Look(look) => formwork_ops::set_theme(store, id, None, Some(*look)),
+            Self::Remove => formwork_ops::remove_theme(store, id),
+        }
+        .map_err(message)
     }
 }
 
-/// Runs a conversion, its diagrams drawn by this executable. The reply leaves out
+/// Creates the profile `id` with the theme `theme` and no Word template.
+fn new_theme_profile(
+    store: &ProfileStore,
+    id: &str,
+    name: &str,
+    info: &FamilyInfo,
+    theme: ThemeArg,
+) -> Result<Output<ProfileFamily>, String> {
+    let base = match &theme {
+        ThemeArg::Base(base) => base.clone(),
+        ThemeArg::Look(look) => look.base_theme().id.parse().map_err(message)?,
+        ThemeArg::Remove => return Err(format!("profile {id} is not installed")),
+    };
+    formwork_ops::new_theme_profile(store, id, name, base, info, &[], false).map_err(message)?;
+    theme.apply(store, id)
+}
+
+/// `saved`, the profile `id` as just saved, with `theme` then applied to it, if any: the
+/// family as saved last, and the warnings of both saves.
+fn with_theme(
+    store: &ProfileStore,
+    id: &str,
+    saved: Output<ProfileFamily>,
+    theme: Option<ThemeArg>,
+) -> Result<Output<ProfileFamily>, String> {
+    let Some(theme) = theme else {
+        return Ok(saved);
+    };
+    let themed = theme.apply(store, id)?;
+    Ok(Output {
+        value: themed.value,
+        warnings: [saved.warnings, themed.warnings].concat(),
+    })
+}
+
+/// Runs a conversion of a file of the tool's `format` (the other convert tool takes the
+/// other one), its diagrams drawn by this executable. The reply leaves out
 /// `input_updated`: the MCP has no write-back.
-fn convert(request: ConvertRequest) -> Result<CallToolResult, String> {
+fn convert(format: Format, request: ConvertRequest) -> Result<CallToolResult, String> {
+    let text = match formwork_ops::format_of(&request.input).map_err(message)? {
+        found if found == format => None,
+        Format::Md => Some(formwork_ops::message::usage_already_markdown(
+            request.input.display(),
+        )),
+        _ => Some(formwork_ops::message::usage_already_docx(
+            request.input.display(),
+        )),
+    };
+    if let Some(text) = text {
+        return Err(message(Error::Usage(text)));
+    }
     let request = ConvertRequest {
         diagram_cli: crate::diagrams::helper(),
         ..request

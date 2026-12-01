@@ -14,6 +14,7 @@ pub mod message;
 pub mod metadata;
 pub mod profile;
 pub mod slug;
+pub mod theme;
 pub mod typography;
 pub mod version;
 pub mod warning;

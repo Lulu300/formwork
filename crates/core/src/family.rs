@@ -1,8 +1,10 @@
 //! Profile format 2: a profile is a family of language variants (SPEC §6.1, V3 D4, D5).
 //!
-//! The family holds the id, name, organization, kind, output name pattern and default
-//! language; each variant holds its own template and settings. The engine never sees a
-//! family: it converts with one variant merged with the family data, a [`ProfilePackage`].
+//! The family holds the id, name, organization, kind, output name pattern, default
+//! language and theme; each variant holds its own Word template and settings. The engines
+//! never see a family: they convert with one variant merged with the family data, a
+//! [`ProfilePackage`]. A language without a Word template has the theme only (V4-D12),
+//! which makes the file format 3.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,16 +25,26 @@ use zip::write::SimpleFileOptions;
 use crate::Error;
 use crate::layout::Layout;
 use crate::message;
-use crate::profile::{Body, Field, Options, Profile, ProfilePackage, StyleRole, VersionTable};
+use crate::profile::{
+    Body, BodyStart, Field, Options, PdfEngine, Profile, ProfilePackage, StyleRole, VersionTable,
+};
+use crate::theme::{Parts, Theme, ThemeId, ThemePdf, VariantTheme};
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
-/// The `format_version` written in every `profile.yaml`. A file without it is format 1,
-/// as written by Formwork 2.0.0: one template, no variants.
+/// The `format_version` of a `profile.yaml` whose every language has a Word template, so
+/// that Formwork 3.x and 4.0 read it. A file without it is format 1, as written by
+/// Formwork 2.0.0: one template, no variants.
 pub const FORMAT_VERSION: u32 = 2;
-/// The format of a profile that only Formwork 4.1 or later reads: one with a theme for a
-/// language without a Word template (WP-56 §5).
+/// The format of a profile with a language without a Word template, which only the theme
+/// serves (V4-D12): only Formwork 4.1 or later reads it. The latest format this Formwork
+/// reads.
 pub const THEME_FORMAT_VERSION: u32 = 3;
+/// The body location of a language without a Word template: never used, as only a Word
+/// document has a body location.
+const THEME_ONLY_BODY: Body = Body {
+    start: BodyStart::ReplaceAll,
+};
 
 /// Language of a variant whose template states none (BCP 47 "undetermined").
 pub const UNDETERMINED: &str = "und";
@@ -95,21 +107,29 @@ pub struct ProfileFamily {
     /// [`crate::ProfileStore::save`]. Files saved before Formwork 3.0.0 have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
-    /// Family keys this Formwork does not know, such as the `theme` record of Formwork
-    /// 4.1, kept as read and written before the variants.
+    /// The theme part: one look for every language (V4-D12). `None` for a profile with
+    /// Word templates only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+    /// Family keys this Formwork does not know, kept as read and written before the
+    /// variants (PRF-06).
     #[serde(flatten, skip_deserializing)]
     pub unknown: UnknownKeys,
     /// The variants, keyed by language code (`fr`, `en`…), in `profile.yaml` order.
     pub variants: IndexMap<String, Variant>,
 }
 
-/// One language variant of a family: its template and how to fill it.
+/// One language variant of a family: its Word template and how to fill it, and what its
+/// theme output changes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Variant {
-    /// Path of the template inside the package, e.g. `templates/fr.docx`.
-    pub template: String,
-    /// Where the generated body goes in the template.
-    pub body: Body,
+    /// Path of the Word template inside the package, e.g. `templates/fr.docx`. `None` for
+    /// a language with the theme only, which makes the file format 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// Where the generated body goes in the template; set exactly when `template` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Body>,
     /// Front matter key → place in the template, in `profile.yaml` order.
     #[serde(default)]
     pub fields: IndexMap<String, Field>,
@@ -128,8 +148,11 @@ pub struct Variant {
     /// Layout rules set for this variant; unset rules leave the template as it is (V4).
     #[serde(default, skip_serializing_if = "Layout::is_unset")]
     pub layout: Layout,
-    /// Variant keys this Formwork does not know, such as the `theme` override of Formwork
-    /// 4.1, kept as read and written last.
+    /// What this language changes in the family's theme: its header and footer, and
+    /// whether its PDF comes from the theme. Only in a family with a theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<VariantTheme>,
+    /// Variant keys this Formwork does not know, kept as read and written last (PRF-06).
     #[serde(flatten, skip_deserializing)]
     pub unknown: UnknownKeys,
 }
@@ -338,6 +361,9 @@ pub struct VariantSettings {
     pub typography: Option<Typography>,
     /// Layout rules.
     pub layout: Option<Layout>,
+    /// The theme override; `Some(None)` (`theme: null`) removes it.
+    #[serde(default, deserialize_with = "present")]
+    pub theme: Option<Option<VariantTheme>>,
     /// Keys this Formwork does not know, from a whole family read by [`Mapping::from_yaml`]:
     /// each replaces the installed key of that name.
     #[serde(skip)]
@@ -361,13 +387,14 @@ impl VariantSettings {
         Variant {
             unknown: merge_unknown_keys(installed.unknown, self.unknown),
             template: installed.template,
-            body: self.body.unwrap_or(installed.body),
+            body: self.body.or(installed.body),
             fields: self.fields.unwrap_or(installed.fields),
             version_table: self.version_table.unwrap_or(installed.version_table),
             styles: self.styles.unwrap_or(installed.styles),
             options: self.options.unwrap_or(installed.options),
             typography: self.typography.unwrap_or(installed.typography),
             layout: self.layout.unwrap_or(installed.layout),
+            theme: self.theme.unwrap_or(installed.theme),
         }
     }
 
@@ -377,17 +404,19 @@ impl VariantSettings {
     }
 }
 
-/// Every part of `variant`, as when a whole family is saved.
+/// Every part of `variant`, as when a whole family is saved. A theme override it leaves
+/// out keeps the installed one, as its unknown keys do.
 impl From<Variant> for VariantSettings {
     fn from(variant: Variant) -> Self {
         Self {
-            body: Some(variant.body),
+            body: variant.body,
             fields: Some(variant.fields),
             version_table: Some(variant.version_table),
             styles: Some(variant.styles),
             options: Some(variant.options),
             typography: Some(variant.typography),
             layout: Some(variant.layout),
+            theme: variant.theme.map(Some),
             unknown: variant.unknown,
         }
     }
@@ -421,6 +450,7 @@ impl ProfileFamily {
             output_name: None,
             default_lang: lang.clone(),
             modified: None,
+            theme: None,
             unknown: UnknownKeys::new(),
             variants: IndexMap::new(),
         };
@@ -447,7 +477,7 @@ impl ProfileFamily {
             name: self.name.clone(),
             template: variant.template,
             output_name: self.output_name.clone(),
-            body: variant.body,
+            body: variant.body.unwrap_or(THEME_ONLY_BODY),
             fields: variant.fields,
             version_table: variant.version_table,
             styles: variant.styles,
@@ -464,7 +494,8 @@ impl ProfileFamily {
     }
 
     /// Stores an edited profile as the variant `lang`, adding it when missing. The family
-    /// takes its name and output name pattern; the id and the unknown keys stay.
+    /// takes its name and output name pattern; the id, the variant's theme override and
+    /// the unknown keys stay. A language without a Word template keeps no body location.
     pub fn set_profile(&mut self, lang: &str, profile: Profile) {
         let Profile {
             name,
@@ -481,11 +512,12 @@ impl ProfileFamily {
         } = profile;
         self.name = name;
         self.output_name = output_name;
-        let unknown = self
+        let (theme, unknown) = self
             .variants
             .get(lang)
-            .map(|variant| variant.unknown.clone())
+            .map(|variant| (variant.theme.clone(), variant.unknown.clone()))
             .unwrap_or_default();
+        let body = template.is_some().then_some(body);
         self.variants.insert(
             lang.to_owned(),
             Variant {
@@ -497,12 +529,56 @@ impl ProfileFamily {
                 options,
                 typography,
                 layout,
+                theme,
                 unknown,
             },
         );
     }
 
-    /// Fails unless the family has a variant and its default language names one.
+    /// What the family can produce: Word documents when a language has a Word template,
+    /// theme outputs when it has a theme.
+    pub fn parts(&self) -> Parts {
+        let word = self.variants.values().any(|v| v.template.is_some());
+        Parts::of(word, self.theme.is_some())
+    }
+
+    /// What the variant `lang` (a key of `variants`) can produce; `None` when the family
+    /// has no such variant.
+    pub fn variant_parts(&self, lang: &str) -> Option<Parts> {
+        let variant = self.variants.get(lang)?;
+        Some(Parts::of(variant.template.is_some(), self.theme.is_some()))
+    }
+
+    /// The format of this family's `profile.yaml` (SPEC §6.1): [`FORMAT_VERSION`] while
+    /// every language has a Word template, so that Formwork 3.x and 4.0 read it and use
+    /// the Word part, else [`THEME_FORMAT_VERSION`].
+    pub fn format_version(&self) -> u32 {
+        if self.variants.values().all(|v| v.template.is_some()) {
+            FORMAT_VERSION
+        } else {
+            THEME_FORMAT_VERSION
+        }
+    }
+
+    /// One SMP-04 warning per theme setting this Formwork does not know, in the family's
+    /// theme and in each variant's override: they are kept, but have no effect.
+    pub fn theme_warnings(&self) -> Vec<Warning> {
+        let family = self.theme.iter().flat_map(|theme| theme.unknown.keys());
+        let variants = self
+            .variants
+            .values()
+            .filter_map(|variant| variant.theme.as_ref())
+            .flat_map(|theme| theme.unknown.keys());
+        family
+            .chain(variants)
+            .map(|key| Warning::new(message::smp_04_unknown_key(&self.id, key)))
+            .collect()
+    }
+
+    /// Fails unless the family has a variant, its default language names one, and each
+    /// variant can produce something: a Word template with its body location, or the
+    /// family's theme. A theme override needs that theme, and the theme PDF default lives
+    /// under the variant's `theme`, never in `options.pdf_engine`, which 4.0 refuses.
     fn check(&self) -> Result<(), Error> {
         if self.variants.is_empty() {
             return Err(Error::Profile(format!(
@@ -512,6 +588,30 @@ impl ProfileFamily {
         }
         if !self.variants.contains_key(&self.default_lang) {
             return Err(self.no_default());
+        }
+        let has_theme = self.theme.is_some();
+        for (lang, variant) in &self.variants {
+            let problem = match variant {
+                Variant { template: None, .. } if !has_theme => {
+                    "has no Word template, and the profile has no theme"
+                }
+                Variant {
+                    template: Some(_),
+                    body: None,
+                    ..
+                } => "has a Word template but no body location (body.start)",
+                Variant { theme: Some(_), .. } if !has_theme => {
+                    "has a theme override, but the profile has no theme"
+                }
+                _ if variant.options.pdf_engine == Some(PdfEngine::Theme) => {
+                    "sets options.pdf_engine to theme; set `theme: { pdf: default }` on the variant instead"
+                }
+                _ => continue,
+            };
+            return Err(Error::Profile(format!(
+                "variant {lang} of profile {} {problem}",
+                self.id
+            )));
         }
         Ok(())
     }
@@ -525,11 +625,11 @@ impl ProfileFamily {
 }
 
 impl Mapping {
-    /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or
+    /// Reads an edited `profile.yaml`: a family when it has `format_version: 2` or `3`, or
     /// `variants`, as `formwork profile show` prints it, with the keys this Formwork does
     /// not know, else the settings of one variant ([`Mapping::Variant`]), of which there
-    /// must be at least one. JSON is YAML, so MCP mappings are read here too. Format 3
-    /// fails with [`Error::Unsupported`] (PRF-06).
+    /// must be at least one. JSON is YAML, so MCP mappings are read here too. A later
+    /// format fails with [`Error::Unsupported`] (PRF-06).
     pub fn from_yaml(yaml: &str) -> Result<Self, Error> {
         /// What tells the two forms apart.
         #[derive(Deserialize)]
@@ -542,8 +642,8 @@ impl Mapping {
         let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("{PROFILE_YAML}: {e}"));
         let shape: Shape = serde_saphyr::from_str(yaml).map_err(parse_error)?;
         match shape.format_version {
-            Some(version) if version > FORMAT_VERSION => Err(newer_format(version)),
-            Some(FORMAT_VERSION) => Ok(Self::Family(
+            Some(version) if version > THEME_FORMAT_VERSION => Err(newer_format(version)),
+            Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => Ok(Self::Family(
                 read_family(yaml.as_bytes()).map_err(parse_error)?,
             )),
             _ if shape.variants.is_some() => Ok(Self::Family(
@@ -555,7 +655,7 @@ impl Mapping {
                 if settings.is_empty() {
                     return Err(Error::Profile(format!(
                         "{PROFILE_YAML} sets nothing: give a whole profile with `variants`, or \
-                         variant settings (body, fields, version_table, styles, options, typography, layout)"
+                         variant settings (body, fields, version_table, styles, options, typography, layout, theme)"
                     )));
                 }
                 Ok(Self::Variant(settings))
@@ -564,10 +664,25 @@ impl Mapping {
     }
 }
 
+/// Reads a family `theme` record on its own, as `formwork profile show` prints the value
+/// of `theme:`, with the keys this Formwork does not know (SMP-04). JSON is YAML too.
+pub fn theme_from_yaml(yaml: &str) -> Result<Theme, Error> {
+    let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("theme: {e}"));
+    let mut theme: Theme = serde_saphyr::from_str(yaml).map_err(parse_error)?;
+    theme.unknown = serde_saphyr::from_str::<Unknown<Theme>>(yaml)
+        .map_err(parse_error)?
+        .keys;
+    Ok(theme)
+}
+
 impl FamilyPackage {
-    /// A package of one variant `lang`, e.g. a profile made from one template.
-    pub fn single(profile: Profile, lang: String, template: Vec<u8>) -> Self {
-        let path = profile.template.clone();
+    /// A package of one variant `lang`, e.g. a profile made from one template, stored
+    /// under `profile.template`, else `templates/<lang>.docx`.
+    pub fn single(mut profile: Profile, lang: String, template: Vec<u8>) -> Self {
+        let path = profile
+            .template
+            .get_or_insert_with(|| format!("{TEMPLATES}/{lang}.docx"))
+            .clone();
         Self {
             family: ProfileFamily::single(profile, lang),
             templates: BTreeMap::from([(path, template)]),
@@ -577,25 +692,29 @@ impl FamilyPackage {
         }
     }
 
-    /// Reads a `.formwork-profile` zip, format 1 or 2. A format 1 package becomes a family
-    /// with one variant, in the language of its template ([`template_lang`]). Previews that
-    /// cannot be read are left out, each with a PRF-05 warning in `warnings`. Entries this
-    /// Formwork does not know are kept in `unknown_files`, except those with an unsafe path
-    /// or past [`MAX_UNKNOWN_BYTES`] in all, left out with a PRF-07 warning. A known entry
-    /// over [`MAX_ENTRY_BYTES`] is an error. A format 3 package, which needs Formwork 4.1,
-    /// fails with [`Error::Unsupported`] ([`needs_later_formwork`], PRF-06).
+    /// Reads a `.formwork-profile` zip, format 1, 2 or 3. A format 1 package becomes a
+    /// family with one variant, in the language of its template ([`template_lang`]).
+    /// Previews that cannot be read are left out, each with a PRF-05 warning in
+    /// `warnings`, and each theme setting this Formwork does not know adds an SMP-04
+    /// warning. Entries this Formwork does not know are kept in `unknown_files`, among them
+    /// the `theme/` files, except those with an unsafe path or past [`MAX_UNKNOWN_BYTES`]
+    /// in all, left out with a PRF-07 warning. A known entry over [`MAX_ENTRY_BYTES`] is an
+    /// error. A later format fails with [`Error::Unsupported`] ([`needs_later_formwork`],
+    /// PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
         let yaml = read_entry(&mut archive, PROFILE_YAML)?;
         let mut package = Self::from_yaml(&yaml, |path| read_entry(&mut archive, path))?;
+        package.warnings.extend(package.family.theme_warnings());
         package.read_previews(&mut archive);
         package.read_unknown_files(&mut archive)?;
         Ok(package)
     }
 
-    /// Writes a `.formwork-profile` zip in format 2: `profile.yaml`, each template, the
-    /// previews of the family's variants, then the entries this Formwork does not know.
+    /// Writes a `.formwork-profile` zip in format 2, or 3 with a language without a Word
+    /// template: `profile.yaml`, each template, the previews of the family's variants, then
+    /// the entries this Formwork does not know.
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
         let yaml = self.yaml()?;
         let templates = self.used_templates()?;
@@ -653,9 +772,9 @@ impl FamilyPackage {
         Ok(format!("{:x}", hasher.finalize()))
     }
 
-    /// The variant for the language tag `lang`, else the default one, with its template:
-    /// what the engine converts with. A `lang` the family lacks falls back to the default
-    /// variant with a PRF-03 warning naming both languages.
+    /// The variant for the language tag `lang`, else the default one, with its Word
+    /// template and its theme: what the engines convert with. A `lang` the family lacks
+    /// falls back to the default variant with a PRF-03 warning naming both languages.
     pub fn resolve(&self, lang: Option<&str>) -> Result<Output<ProfilePackage>, Error> {
         let family = &self.family;
         let mut warnings = Vec::new();
@@ -672,16 +791,63 @@ impl FamilyPackage {
             None => &family.default_lang,
         };
         let profile = family.profile(key).ok_or_else(|| family.no_default())?;
-        let template = self.template_of(&profile.template)?.to_vec();
+        let template = match &profile.template {
+            Some(path) => Some(self.template_of(path)?.to_vec()),
+            None => None,
+        };
+        let variant = family.variants[key].theme.as_ref();
         Ok(Output {
             value: ProfilePackage {
                 profile,
                 template,
+                theme: family
+                    .theme
+                    .as_ref()
+                    .map(|theme| theme.for_variant(variant)),
+                pdf_from_theme: variant.and_then(|theme| theme.pdf) == Some(ThemePdf::Default),
                 lang: key.to_owned(),
                 hash: self.hash()?,
             },
             warnings,
         })
+    }
+
+    /// What a conversion with the built-in theme `theme` and no profile uses (`--theme`,
+    /// V4-D12): a family named after the theme, with that theme and one language `lang`
+    /// without a Word template or fields, so that the values come from the front matter
+    /// only.
+    pub fn of_built_in_theme(theme: ThemeId, lang: &str) -> Self {
+        let built_in = theme.theme();
+        let variant = Variant {
+            template: None,
+            body: None,
+            fields: IndexMap::new(),
+            version_table: None,
+            styles: BTreeMap::new(),
+            options: Options::default(),
+            typography: Typography::default(),
+            layout: Layout::default(),
+            theme: None,
+            unknown: UnknownKeys::new(),
+        };
+        Self {
+            family: ProfileFamily {
+                id: built_in.id.to_owned(),
+                name: built_in.name_en.to_owned(),
+                organization: None,
+                kind: None,
+                output_name: None,
+                default_lang: lang.to_owned(),
+                modified: None,
+                theme: Some(Theme::from_base(theme)),
+                unknown: UnknownKeys::new(),
+                variants: IndexMap::from([(lang.to_owned(), variant)]),
+            },
+            templates: BTreeMap::new(),
+            previews: BTreeMap::new(),
+            unknown_files: BTreeMap::new(),
+            warnings: Vec::new(),
+        }
     }
 
     /// Reads `profile.yaml` in either format; `template` gives a template's bytes by path.
@@ -696,19 +862,21 @@ impl FamilyPackage {
         match version {
             None | Some(1) => {
                 let profile: Profile = serde_saphyr::from_slice(yaml).map_err(parse_error)?;
-                let data = checked_template(&profile.template, template(&profile.template)?)?;
+                let path = profile.template.clone().ok_or_else(|| {
+                    Error::Profile(format!("{PROFILE_YAML} of format 1 has no template"))
+                })?;
+                let data = checked_template(&path, template(&path)?)?;
                 let lang = template_lang(&data);
                 Ok(Self::single(profile, lang, data))
             }
-            Some(FORMAT_VERSION) => {
+            Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => {
                 let family = read_family(yaml).map_err(parse_error)?;
                 family.check()?;
                 let mut templates = BTreeMap::new();
-                for variant in family.variants.values() {
-                    if !templates.contains_key(&variant.template) {
-                        let data =
-                            checked_template(&variant.template, template(&variant.template)?)?;
-                        templates.insert(variant.template.clone(), data);
+                for path in family.variants.values().filter_map(|v| v.template.as_ref()) {
+                    if !templates.contains_key(path) {
+                        let data = checked_template(path, template(path)?)?;
+                        templates.insert(path.clone(), data);
                     }
                 }
                 Ok(Self {
@@ -723,7 +891,7 @@ impl FamilyPackage {
         }
     }
 
-    /// `profile.yaml` in format 2.
+    /// `profile.yaml` in the family's format.
     fn yaml(&self) -> Result<String, Error> {
         yaml_of(&self.family)
     }
@@ -734,7 +902,7 @@ impl FamilyPackage {
             .family
             .variants
             .values()
-            .map(|variant| variant.template.as_str())
+            .filter_map(|variant| variant.template.as_deref())
             .collect();
         paths
             .into_iter()
@@ -851,19 +1019,45 @@ impl FamilyPackage {
     }
 }
 
-/// Reads a format 2 `profile.yaml`, with the keys this Formwork does not know on the
-/// family and on each variant.
+/// Reads a format 2 or 3 `profile.yaml`, with the keys this Formwork does not know on the
+/// family, on each variant and in their `theme` records.
 fn read_family(yaml: &[u8]) -> Result<ProfileFamily, serde_saphyr::Error> {
     /// The unknown keys of each variant.
     #[derive(Deserialize)]
     struct Variants {
         variants: IndexMap<String, Unknown<Variant>>,
     }
+    /// The unknown keys of the family's theme and of the variants' theme overrides.
+    #[derive(Deserialize)]
+    struct Themes {
+        #[serde(default)]
+        theme: Option<Unknown<Theme>>,
+        variants: IndexMap<String, VariantThemes>,
+    }
+    /// The unknown keys of a variant's theme override.
+    #[derive(Deserialize)]
+    struct VariantThemes {
+        #[serde(default)]
+        theme: Option<Unknown<VariantTheme>>,
+    }
     let mut family: ProfileFamily = serde_saphyr::from_slice(yaml)?;
     family.unknown = serde_saphyr::from_slice::<Unknown<ProfileFamily>>(yaml)?.keys;
     for (lang, unknown) in serde_saphyr::from_slice::<Variants>(yaml)?.variants {
         if let Some(variant) = family.variants.get_mut(&lang) {
             variant.unknown = unknown.keys;
+        }
+    }
+    let themes = serde_saphyr::from_slice::<Themes>(yaml)?;
+    if let (Some(theme), Some(unknown)) = (family.theme.as_mut(), themes.theme) {
+        theme.unknown = unknown.keys;
+    }
+    for (lang, records) in themes.variants {
+        let theme = family
+            .variants
+            .get_mut(&lang)
+            .and_then(|v| v.theme.as_mut());
+        if let (Some(theme), Some(unknown)) = (theme, records.theme) {
+            theme.unknown = unknown.keys;
         }
     }
     Ok(family)
@@ -942,18 +1136,17 @@ fn known_keys<T: DeserializeOwned>() -> &'static [&'static str] {
     names.get()
 }
 
-/// Whether `error` says that a profile needs Formwork 4.1 or later: format 3 (PRF-06).
+/// Whether `error` says that a profile needs a later Formwork: its format is newer than
+/// [`THEME_FORMAT_VERSION`] (PRF-06).
 pub fn needs_later_formwork(error: &Error) -> bool {
-    matches!(error, Error::Unsupported(text) if text.key() == message::unsupported_theme_format().key())
+    matches!(error, Error::Unsupported(text) if text.key() == message::unsupported_newer_format(0, 0).key())
 }
 
-/// The error for a `profile.yaml` of a later format: format 3 needs Formwork 4.1 (PRF-06).
+/// The error for a `profile.yaml` of a later format than this Formwork reads (PRF-06).
 fn newer_format(version: u32) -> Error {
-    if version == THEME_FORMAT_VERSION {
-        return Error::Unsupported(message::unsupported_theme_format());
-    }
-    Error::Profile(format!(
-        "{PROFILE_YAML} has format_version {version}; this Formwork reads up to {FORMAT_VERSION}"
+    Error::Unsupported(message::unsupported_newer_format(
+        version,
+        THEME_FORMAT_VERSION,
     ))
 }
 
@@ -966,12 +1159,15 @@ fn is_safe_entry(name: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
-/// `profile.yaml` in format 2 for `family`.
+/// `profile.yaml` for `family`, in its format ([`ProfileFamily::format_version`]).
 fn yaml_of(family: &ProfileFamily) -> Result<String, Error> {
     family.check()?;
     let body = serde_saphyr::to_string(family)
         .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
-    Ok(format!("format_version: {FORMAT_VERSION}\n{body}"))
+    Ok(format!(
+        "format_version: {}\n{body}",
+        family.format_version()
+    ))
 }
 
 /// The profile built into Formwork: a blank template with a content control per field,

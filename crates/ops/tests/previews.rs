@@ -237,9 +237,9 @@ fn a_failed_render_keeps_the_earlier_images() {
     store_previews(&store, CORP, previews(3, "old"));
     let before = store.load(CORP).unwrap();
 
-    // The Typst engine is not available yet: the render fails before any engine runs.
+    // The theme engine is not available yet: the render fails before any engine runs.
     let error =
-        render_preview(&store, home.root(), CORP, None, Some(PdfEngine::Typst)).unwrap_err();
+        render_preview(&store, home.root(), CORP, None, Some(PdfEngine::Theme)).unwrap_err();
     assert!(matches!(error, Error::Unsupported(_)), "{error:?}");
     assert_eq!(store.load(CORP).unwrap(), before);
 }

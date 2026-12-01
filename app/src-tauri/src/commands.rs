@@ -756,6 +756,8 @@ mod tests {
             pdf: Some("/work/a.pdf".into()),
             pdf_engine: Some("libreoffice".into()),
             pdf_error: None,
+            html: None,
+            theme: None,
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
         for path in [
@@ -812,6 +814,8 @@ mod tests {
             pdf: None,
             pdf_engine: None,
             pdf_error: None,
+            html: None,
+            theme: None,
         };
         // A Word input: the input is the DOCX.
         openable.remember("/work/a.DOCX".into(), &markdown);
@@ -847,6 +851,8 @@ mod tests {
             pdf: None,
             pdf_engine: None,
             pdf_error: None,
+            html: None,
+            theme: None,
         };
         openable.remember("/work/a.md".into(), &docx);
         let pdf = Converted {
@@ -880,6 +886,8 @@ mod tests {
             pdf: None,
             pdf_engine: None,
             pdf_error: None,
+            html: None,
+            theme: None,
         };
         openable.remember("/work/a.md".into(), &converted);
         assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());

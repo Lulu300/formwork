@@ -35,6 +35,10 @@ pub struct FrontMatter {
     pub history: Vec<HistoryEntry>,
     /// Per-document tool options; they override the profile options.
     pub formwork: Options,
+    /// The built-in theme `formwork: theme` names, to convert without a profile (V4-D12),
+    /// as written: an id Formwork does not ship fails at conversion. A document option
+    /// only, so it is not one of the profile [`Options`].
+    pub theme: Option<String>,
     /// Every other key, in source order. Kept through the round trip (FMT-05).
     pub custom: Vec<(String, Value)>,
 }
@@ -366,7 +370,7 @@ fn from_yaml(yaml: &str, warnings: &mut Vec<Warning>) -> Result<FrontMatter, Err
             "profile" => fm.profile = Some(scalar(&key, value)?),
             "toc" => fm.toc = Some(boolean(&key, value)?),
             "history" => fm.history = history(value, warnings)?,
-            "formwork" => fm.formwork = options(value, warnings)?,
+            "formwork" => (fm.formwork, fm.theme) = options(value, warnings)?,
             _ => fm.custom.push((key, value)),
         }
     }
@@ -509,11 +513,18 @@ const OPTION_KEYS: [&str; 12] = [
     "mermaid",
 ];
 
-/// Reads `formwork:` by writing it back as YAML for the typed [`Options`].
+/// The `formwork:` key that names a built-in theme, beside the [`Options`].
+const THEME_KEY: &str = "theme";
+
+/// Reads `formwork:`: the typed [`Options`], through YAML written back, and the theme.
 /// Unknown keys are dropped with a warning (FMT-05).
-fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<Options, Error> {
-    let Value::Map(entries) = value else {
+fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<(Options, Option<String>), Error> {
+    let Value::Map(mut entries) = value else {
         return Err(bad("`formwork` must be a mapping"));
+    };
+    let theme = match entries.iter().position(|(key, _)| key == THEME_KEY) {
+        Some(index) => Some(scalar(THEME_KEY, entries.remove(index).1)?),
+        None => None,
     };
     for (key, _) in entries
         .iter()
@@ -523,7 +534,7 @@ fn options(value: Value, warnings: &mut Vec<Warning>) -> Result<Options, Error> 
     }
     let mut yaml = String::new();
     write_map(&entries, 0, &mut yaml);
-    serde_saphyr::from_str(&yaml).map_err(bad)
+    Ok((serde_saphyr::from_str(&yaml).map_err(bad)?, theme))
 }
 
 impl FrontMatter {
@@ -558,11 +569,17 @@ impl FrontMatter {
                 Some(("author".to_string(), yaml))
             }
         };
-        let formwork = (self.formwork != Options::default()).then(|| {
-            let options = serde_saphyr::to_string(&self.formwork)
-                .expect("options hold only strings, bools and enums");
+        let options = (self.formwork != Options::default()).then(|| {
+            serde_saphyr::to_string(&self.formwork)
+                .expect("options hold only strings, bools and enums")
+        });
+        let theme = self
+            .theme
+            .as_deref()
+            .map(|theme| format!("{THEME_KEY}: {}\n", quote_if_needed(theme)));
+        let formwork = (options.is_some() || theme.is_some()).then(|| {
             let mut yaml = "formwork:\n".to_string();
-            for option in options.lines() {
+            for option in options.iter().chain(&theme).flat_map(|text| text.lines()) {
                 yaml.push_str(&format!("  {option}\n"));
             }
             ("formwork".to_string(), yaml)
@@ -649,7 +666,10 @@ impl FrontMatter {
             "profile" => self.profile = None,
             "toc" => self.toc = None,
             "history" => self.history.clear(),
-            "formwork" => self.formwork = Options::default(),
+            "formwork" => {
+                self.formwork = Options::default();
+                self.theme = None;
+            }
             _ => self.custom.retain(|(name, _)| name != key),
         }
     }
@@ -1605,6 +1625,30 @@ mod tests {
         assert_eq!(serialized, listed);
     }
 
+    /// `formwork: theme` names a built-in theme beside the options; it is no option.
+    #[test]
+    fn the_formwork_theme_is_read_apart_from_the_options() {
+        let out = parsed("---\nformwork:\n  theme: paper\n  pdf_engine: theme\n---\n");
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        let fm = &out.value.0;
+        assert_eq!(fm.theme.as_deref(), Some("paper"));
+        assert_eq!(
+            fm.formwork.pdf_engine,
+            Some(crate::profile::PdfEngine::Theme)
+        );
+        assert!(
+            fm.render()
+                .contains("formwork:\n  pdf_engine: theme\n  theme: paper\n")
+        );
+        let alone = parsed("---\nformwork:\n  theme: memo\n---\n").value.0;
+        assert_eq!(alone.formwork, Options::default());
+        assert_eq!(alone.render(), "---\nformwork:\n  theme: memo\n---\n");
+        assert!(matches!(
+            parse("---\nformwork:\n  theme: [a]\n---\n"),
+            Err(Error::FrontMatter(_))
+        ));
+    }
+
     #[test]
     fn unknown_formwork_key_warns() {
         let out = parsed("---\nformwork:\n  first_h1: keep\n  colour: red\n---\n");
@@ -1654,6 +1698,7 @@ mod tests {
                 author_separator: Some(" / ".to_string()),
                 ..Options::default()
             },
+            theme: Some("report".to_string()),
             custom: vec![
                 ("client".to_string(), text("ACME")),
                 (
@@ -1807,7 +1852,7 @@ mod tests {
         Profile {
             id: "test".to_string(),
             name: "Test".to_string(),
-            template: "t.docx".to_string(),
+            template: Some("t.docx".to_string()),
             output_name: None,
             body: Body {
                 start: BodyStart::Marker,

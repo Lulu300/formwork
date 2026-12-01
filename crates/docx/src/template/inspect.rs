@@ -89,7 +89,7 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
     let mut profile = Profile {
         id: String::new(),
         name: String::new(),
-        template: String::new(),
+        template: Some(String::new()),
         output_name: None,
         body: Body {
             start: BodyStart::ReplaceAll,

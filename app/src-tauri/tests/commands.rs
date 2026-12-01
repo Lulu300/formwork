@@ -65,6 +65,15 @@ impl TestApp {
         }
     }
 
+    /// Gives the installed profile `id` a theme, so that a conversion may ask for a theme
+    /// PDF, which fails until the theme engine comes: a PDF failure that needs no engine
+    /// on the computer.
+    fn give_a_theme(&self, id: &str) {
+        let store = ProfileStore::in_home(self.home.root());
+        let paper = "paper".parse().expect("a built-in theme");
+        formwork_ops::set_theme(&store, id, Some(paper), None).expect("theme");
+    }
+
     /// Invokes a command with JSON arguments; the error is what the window receives.
     fn invoke(&self, cmd: &str, args: Value) -> Result<Value, Value> {
         let request = InvokeRequest {
@@ -497,14 +506,15 @@ fn the_outputs_a_conversion_would_replace_are_listed_with_their_date() {
 #[test]
 fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
     let app = TestApp::new();
+    app.give_a_theme(CORP);
     let input = app.home.write("spec.md", SPEC);
-    let request = json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst" });
+    let request = json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "theme" });
     let english = app.convert(request.clone()).expect("partial result");
     let docx = app.home.work().join("Spec-V1.2.docx");
     assert_eq!(english["value"]["output"], json!(docx));
     assert!(docx.is_file());
     let failure = &english["value"]["pdf_error"];
-    assert_eq!(failure["key"], "unsupported.typst");
+    assert_eq!(failure["key"], "unsupported.theme-engine");
     assert!(failure["detail"].is_string());
 
     // The PDF message follows the UI language, like the warnings.
@@ -512,15 +522,15 @@ fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
         .expect("set language");
     let french = app
         .convert(
-            json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst", "force": true }),
+            json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "theme", "force": true }),
         )
         .expect("partial result");
     assert_ne!(french["value"]["pdf_error"]["message"], failure["message"]);
 
     // Retrying the PDF fails the same way and writes nothing.
     let retry = app
-        .invoke("export_pdf", json!({ "docx": docx, "engine": "typst" }))
-        .expect_err("still Typst");
+        .invoke("export_pdf", json!({ "docx": docx, "engine": "theme" }))
+        .expect_err("a DOCX gives no theme PDF");
     assert_eq!(retry["kind"], "other");
     assert!(!app.home.work().join("Spec-V1.2.pdf").exists());
 
@@ -1409,7 +1419,9 @@ fn profiles_are_exported_and_templates_copied_to_open_them() {
         assert_eq!(copy, app.home.root().join("cache/templates/corp-en.docx"));
         assert_eq!(
             fs::read(&copy).expect("copy"),
-            installed(&app.home.store(), CORP).template
+            installed(&app.home.store(), CORP)
+                .template
+                .expect("a Word template")
         );
     }
     let error = app
@@ -1831,9 +1843,10 @@ fn only_pinned_folders_are_listed_with_the_status_of_their_files() {
 #[test]
 fn a_pdf_that_failed_stays_in_the_history_and_can_be_retried_later() {
     let app = TestApp::new();
+    app.give_a_theme(CORP);
     let input = app.home.write("spec.md", SPEC);
     let partial = app
-        .convert(json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "typst" }))
+        .convert(json!({ "input": input, "to": ["docx", "pdf"], "pdf_engine": "theme" }))
         .expect("partial result");
     let failure = &partial["value"]["pdf_error"];
     let docx = partial["value"]["output"].clone();
@@ -1855,17 +1868,19 @@ fn a_pdf_that_failed_stays_in_the_history_and_can_be_retried_later() {
         .write("other.md", "---\ntitle: Other\n---\nText.\n");
     app.convert(json!({ "input": other })).expect("other");
     let again = app
-        .invoke("export_pdf", json!({ "docx": docx, "engine": "typst" }))
+        .invoke("export_pdf", json!({ "docx": docx, "engine": "theme" }))
         .expect_err("still no PDF");
     assert!(!message(&again).is_empty());
     let recent = &recents(&app)[1];
     assert_eq!(recent["input"], json!(input));
-    assert_eq!(recent["pdf_error"], failure["key"]);
+    // The failed retry records its own failure: a DOCX gives no theme PDF.
+    assert_ne!(failure["key"], "usage.theme-from-docx");
+    assert_eq!(recent["pdf_error"], "usage.theme-from-docx");
     // Any other DOCX, a copy of that one included, is not the window's to export.
     let bytes = fs::read(docx.as_str().expect("path")).expect("DOCX");
     let copy = app.home.write("copy.docx", bytes);
     let refused = app
-        .invoke("export_pdf", json!({ "docx": copy, "engine": "typst" }))
+        .invoke("export_pdf", json!({ "docx": copy, "engine": "theme" }))
         .expect_err("not a conversion");
     assert!(
         message(&refused).contains("is not a file of a conversion"),

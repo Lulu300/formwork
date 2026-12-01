@@ -484,6 +484,8 @@ mod tests {
             pdf: None,
             pdf_engine: None,
             pdf_error: None,
+            html: None,
+            theme: None,
         };
         record(home.path(), &input, &converted).expect("record");
         let with_pdf = Converted {
@@ -526,6 +528,8 @@ mod tests {
             pdf: None,
             pdf_engine: None,
             pdf_error: None,
+            html: None,
+            theme: None,
         };
         // A document alone records only its format.
         record(home.path(), &input, &converted).expect("record");
@@ -575,6 +579,8 @@ mod tests {
             pdf: None,
             pdf_engine: None,
             pdf_error: Some(formwork_ops::PdfError::from(&failure)),
+            html: None,
+            theme: None,
         };
         // The PDF was asked for and failed: the entry says so, with the error key, and
         // keeps it in the file, so a restart still knows.

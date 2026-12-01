@@ -804,7 +804,7 @@ fn tpl_13_foreign_custom_xml_is_untouched() {
 fn markdown_to_docx_gives_a_package_that_reopens_with_its_metadata() {
     let mut profile = profile();
     profile.id = "synthetic".into();
-    profile.template = "template.docx".into();
+    profile.template = Some("template.docx".into());
     let package = ProfilePackage::new(profile, template()).unwrap();
     let markdown =
         format!("{FRONT_MATTER}\n# Introduction\n\nGenerated *body*.\n\n## Scope\n\nMore text.\n");

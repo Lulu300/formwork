@@ -208,8 +208,9 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | PRF-03 | ⇄ | The language asked for (`--lang`, MCP `lang`, or the document's language for a family with several variants) has no variant in the profile family. | Use the family's `default_lang` variant + warning naming both languages. A family with one variant has no choice to make: the document's language alone does not warn. |
 | PRF-04 | — | The default variant of a family is removed. | The first remaining variant becomes the default + warning naming both languages. The last variant cannot be removed. |
 | PRF-05 | — | The preview images of a variant in a package cannot be read: a broken `previews.yaml`, a missing image, or a file that is not a PNG. | Leave that variant's previews out + warning; the profile stays usable, and a new render replaces them. At most 4 images per variant are read. |
-| PRF-06 | — | A profile written by a later Formwork. With `format_version: 3` it holds a theme for a language without a Word template, which only Formwork 4.1 or later reads. In format 2 it may hold keys (`theme:`) or package files (`theme/logo.svg`) this version does not know. | Format 3: `profile list` skips it + warning, a bundle import skips that package + warning and imports the others, and loading it fails with "needs Formwork 4.1 or later". Format 2: unknown family and variant keys and unknown package files are kept through load, edit, save, import, export and template replace (SPEC §6.1). |
+| PRF-06 | — | A profile written by a later Formwork. With a later `format_version` than 3 it needs that Formwork. In format 2 or 3 it may hold keys or package files this version does not know, as Formwork 4.0 met the `theme:` keys and `theme/` files of 4.1. | Later format: `profile list` skips it + warning, a bundle import skips that package + warning and imports the others, and loading it fails with "needs a later Formwork". Format 2 or 3: unknown family and variant keys and unknown package files are kept through load, edit, save, import, export and template replace (SPEC §6.1); unknown keys inside a `theme` record are SMP-04. |
 | PRF-07 | — | A package file this version does not know has an unsafe path (absolute, with a colon, `..`, `.`, an empty part or a backslash, or a name that cannot be decoded), or would take those files past 64 MB in all, e.g. a small entry that unpacks to gigabytes. | Leave it out + warning naming it; the size is checked before reading. The rest of the package loads. |
+| PRF-08 | → | A language of the profile has no Word template: only the theme serves it (format 3, V4-D12). | A Word document from it is an error naming the profile and the language. Its PDF comes from the theme: when the conversion, the document or the variant asks for Word or LibreOffice, the PDF is still made from the theme + warning naming the engine. `auto`, or no engine, uses the theme silently. |
 
 ## TPL · Templates
 
@@ -279,6 +280,18 @@ Rules of a variant's `layout:` record, applied to the output at conversion (SPEC
 | PDF-06 | → | No PDF renderer comes with all three OSes. LibreOffice's PNG export draws its own layout, not the PDF Word made, and only page 1 from the command line. | Profile previews draw the exported PDF with `hayro`, a PDF renderer in pure Rust: the same images on every OS, nothing to install. |
 | PDF-07 | → | Word for Mac writes some internal PDF links without a destination: a TOC entry or a link to a heading points to an object missing from the PDF, so clicking it does nothing and some readers (poppler) report a broken cross-reference. A document made in Word alone, exported the same way, shows it too. | Known Word defect: nothing to fix in Formwork. The PDF opens and prints normally. LibreOffice PDFs are not affected. |
 | PDF-08 | → | Word for Mac reports a document's path without the `/private` of a resolved path: `/var/…` for `/private/var/…`, where the temp folder lies. A Formwork folder there, or behind a symlink that leads there, did not match: the export failed and Word kept the document open. | Formwork resolves the `word-export` path, and its scripts drop a leading `/private` from both paths before they compare them. |
+
+## SMP · Theme output (V4)
+
+The PDF made from a theme (through Typst) and the web page (`.html`) of a profile's theme part or of a built-in theme (`--theme`). Both are made from Markdown only.
+
+| ID | Dir | Pitfall | Rule |
+|---|---|---|---|
+| SMP-01 | → | An HTML comment `<!-- … -->` in the Markdown (other than the markers `<!-- pagebreak -->` and `<!-- toc -->`). | PDF: dropped + one warning per document. Web page: kept as an HTML comment, no warning. |
+| SMP-02 | → | A remote image (`http://`, `https://`): the file must work offline, and Formwork makes no network call (principle 9). | Not fetched, in both outputs: its alt text and a link to its address stand in its place + warning naming it. |
+| SMP-03 | → | A font the theme names (`fonts`, or a base theme's) is neither shipped with Formwork nor, when allowed, installed. | The base theme's font of that role is used instead + warning naming both fonts, once per font and conversion. |
+| SMP-04 | — | A key of a `theme` record (the family's, or a variant's override) this version does not know: a later Formwork's setting, or a typo. | Kept as it is through load, edit and save, with no effect + warning naming it and the profile, each time the package is read. |
+| SMP-05 | → | The document names a profile (front matter `profile:`) and the conversion asks for a built-in theme (`--theme`, MCP `theme`). | The built-in theme wins: the conversion uses no profile, its fields come from the front matter only + warning naming both. |
 
 ## MTH · Math (V3)
 

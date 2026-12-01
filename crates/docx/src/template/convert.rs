@@ -91,7 +91,7 @@ pub(crate) fn markdown_to_docx(
             levels.push(*level);
         }
     });
-    let prepared = prepare(&package.template, profile, levels)?;
+    let prepared = prepare(package.word_template()?, profile, levels)?;
     warnings.extend(prepared.warnings);
     let kept = prepared.value.kept();
     let Prepared {

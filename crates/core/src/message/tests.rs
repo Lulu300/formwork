@@ -133,12 +133,12 @@ fn english_texts_are_unchanged() {
             "unsupported input: legacy .doc or encrypted document; save as an unencrypted .docx",
         ),
         (
-            unsupported_typst(),
-            "the Typst PDF engine is not available yet: Typst output comes later, with themes",
+            unsupported_theme_engine(),
+            "the theme output (a PDF from a theme, a web page) is not available yet: it comes with the theme engine",
         ),
         (
-            unsupported_theme_format(),
-            "this profile needs Formwork 4.1 or later: it holds a theme for a language without a Word template",
+            unsupported_newer_format(4, 3),
+            "this profile needs a later Formwork: its profile.yaml has format_version 4, and this Formwork reads up to 3",
         ),
         (
             Error::Pdf(pdf_not_found("Word")).text(),
@@ -553,8 +553,60 @@ fn english_texts_are_unchanged() {
             "profile corp: the preview images of its fr variant cannot be read (image 2 is not a PNG file) and are left out; render them again",
         ),
         (
-            prf_06_theme_format("/p/acme.formwork-profile"),
-            "skipped profile /p/acme.formwork-profile: it needs Formwork 4.1 or later, as it holds a theme for a language without a Word template",
+            prf_06_newer_format("/p/acme.formwork-profile"),
+            "skipped profile /p/acme.formwork-profile: it needs a later Formwork",
+        ),
+        (
+            prf_08_theme_pdf("acme", "es", "word"),
+            "profile acme has no Word template for es: the PDF is made from its theme, not with word",
+        ),
+        (
+            smp_01_comment(),
+            "HTML comments are left out of the PDF made from the theme",
+        ),
+        (
+            smp_02_remote_image("https://example.com/a.png"),
+            "Remote image `https://example.com/a.png` is not fetched: its alt text and a link to it stand in its place",
+        ),
+        (
+            smp_03_font("Inter", "Liberation Sans"),
+            "Font Inter is not available: Liberation Sans is used instead",
+        ),
+        (
+            smp_04_unknown_key("acme", "sidebar"),
+            "profile acme: the theme setting `sidebar` is unknown to this Formwork; it is kept but has no effect",
+        ),
+        (
+            smp_05_profile_ignored("acme", "paper"),
+            "the document names profile acme, but the conversion uses the built-in theme paper",
+        ),
+        (
+            usage_unknown_theme("glossy", "paper, article"),
+            "glossy is not a built-in theme; the themes are paper, article",
+        ),
+        (
+            usage_no_word_template("acme", "es"),
+            "profile acme has no Word template for es: its theme makes a PDF or a web page instead; add a Word template to that language to make a Word document",
+        ),
+        (
+            usage_no_theme("orbis"),
+            "profile orbis has no theme: it makes Word documents and their PDF; add a theme to the profile, or convert with a built-in theme instead of a profile",
+        ),
+        (
+            usage_theme_and_profile(),
+            "a built-in theme and a profile cannot be given together: the theme converts without a profile",
+        ),
+        (
+            usage_theme_from_docx("/w/a.docx"),
+            "/w/a.docx is a Word document: a web page or a PDF from a theme is made from Markdown; convert it to Markdown first",
+        ),
+        (
+            usage_theme_no_docx("paper"),
+            "the built-in theme paper makes a PDF or a web page; convert with a profile to make a Word document",
+        ),
+        (
+            usage_theme_needs_templates("acme", "es"),
+            "profile acme keeps its theme while es has no Word template; remove that language or give it a Word template first",
         ),
         (
             prf_07_unsafe_entry("acme", "../logo.svg"),

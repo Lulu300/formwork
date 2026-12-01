@@ -2,6 +2,7 @@ use super::*;
 use crate::layout::TableWidth;
 use crate::profile::BodyStart;
 use crate::profile::tests::{SPEC_YAML, fake_docx, spec_profile, zip_of};
+use crate::theme::PageSize;
 
 /// A format 2 family with a French and an English variant, labels included.
 const FAMILY_YAML: &str = r#"
@@ -95,7 +96,10 @@ fn format_2_parses_and_round_trips() {
         family.variants["fr"].fields["title"].label.as_deref(),
         Some("Titre")
     );
-    assert_eq!(family.variants["en"].body.start, BodyStart::Marker);
+    assert_eq!(
+        family.variants["en"].body.as_ref().unwrap().start,
+        BodyStart::Marker
+    );
 
     let bytes = package.to_bytes().unwrap();
     let again = FamilyPackage::from_bytes(&bytes).unwrap();
@@ -116,7 +120,6 @@ fn saving_format_1_writes_format_2() {
 #[test]
 fn package_errors() {
     let no_variant = FAMILY_YAML.replace("default_lang: fr", "default_lang: de");
-    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 4");
     let fr = docx_in("fr");
     let cases: Vec<Vec<u8>> = vec![
         zip_of(&[("template.docx", &fake_docx())]),
@@ -132,11 +135,6 @@ fn package_errors() {
         ]),
         zip_of(&[
             ("profile.yaml", no_variant.as_bytes()),
-            ("templates/fr.docx", &fr),
-            ("templates/en.docx", &fr),
-        ]),
-        zip_of(&[
-            ("profile.yaml", newer.as_bytes()),
             ("templates/fr.docx", &fr),
             ("templates/en.docx", &fr),
         ]),
@@ -157,12 +155,15 @@ fn resolve_picks_the_variant_by_primary_subtag_else_the_default() {
     assert!(english.warnings.is_empty());
     assert_eq!(english.value.lang, "en");
     assert_eq!(english.value.profile.id, "corp");
-    assert_eq!(english.value.profile.template, "templates/en.docx");
+    assert_eq!(
+        english.value.profile.template.as_deref(),
+        Some("templates/en.docx")
+    );
     assert_eq!(
         english.value.profile.output_name.as_deref(),
         Some("{title}-V{version}")
     );
-    assert_eq!(english.value.template, docx_in("en-GB"));
+    assert_eq!(english.value.template, Some(docx_in("en-GB")));
     assert_eq!(english.value.hash, package.hash().unwrap());
 
     let default = package.resolve(None).unwrap();
@@ -469,12 +470,15 @@ fn an_edited_mapping_is_a_family_or_the_settings_of_one_variant() {
         panic!("settings alone are one variant");
     };
     assert_eq!(settings.body.unwrap().start, BodyStart::Marker);
-    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 4");
-    assert!(matches!(Mapping::from_yaml(&newer), Err(Error::Profile(_))));
     let themed = FAMILY_YAML.replace("format_version: 2", "format_version: 3");
     assert!(matches!(
         Mapping::from_yaml(&themed),
-        Err(Error::Unsupported(text)) if text == message::unsupported_theme_format()
+        Ok(Mapping::Family(_))
+    ));
+    let newer = FAMILY_YAML.replace("format_version: 2", "format_version: 4");
+    assert!(matches!(
+        Mapping::from_yaml(&newer),
+        Err(Error::Unsupported(text)) if text == message::unsupported_newer_format(4, 3)
     ));
 }
 
@@ -592,8 +596,18 @@ fn a_profile_with_a_layout_reads_in_formwork_3_0() {
     let new = &layout_package().family.variants["fr"];
     let fr = &old.variants["fr"];
     assert_eq!(
-        (&fr.template, &fr.body, &fr.fields, &fr.typography),
-        (&new.template, &new.body, &new.fields, &new.typography)
+        (
+            Some(&fr.template),
+            Some(&fr.body),
+            &fr.fields,
+            &fr.typography
+        ),
+        (
+            new.template.as_ref(),
+            new.body.as_ref(),
+            &new.fields,
+            &new.typography
+        )
     );
 }
 
@@ -663,9 +677,8 @@ fn mth_01_the_math_switch_is_saved_only_when_set() {
     assert_eq!(read.family.variants["fr"].options.math, Some(false));
 }
 
-/// A profile as Formwork 4.1 may write it (WP-56 §1, model B): a `theme` record for the
-/// family, a `theme` override in the `en` variant, every language with a Word template, so
-/// format 2. Acme is made up.
+/// A profile of model B (WP-56 §1): a `theme` record for the family, a `theme` override
+/// in the `en` variant, every language with a Word template, so format 2. Acme is made up.
 const THEME_YAML: &str = r##"
 format_version: 2
 id: acme-rapport
@@ -701,8 +714,15 @@ variants:
     theme: { header: "{title} · {status}", footer: "{organization} · Internal", pdf: default }
 "##;
 
-/// [`THEME_YAML`] as Formwork 4.0 writes it back.
+/// [`THEME_YAML`] as Formwork 4.0 wrote it back, keeping the theme keys it did not know:
+/// 4.1 writes the same bytes.
 const THEME_SAVED_YAML: &str = include_str!("fixtures/theme-profile.yaml");
+
+/// [`THEME_YAML`] with a Spanish language that has the theme only, so format 3.
+fn theme_only_yaml() -> String {
+    THEME_YAML.replace("format_version: 2", "format_version: 3")
+        + "  es:\n    fields: { title: { label: Título, required: true } }\n"
+}
 
 /// The theme logo of [`theme_zip`].
 const LOGO: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
@@ -721,75 +741,202 @@ fn theme_zip(yaml: &str) -> Vec<u8> {
     ])
 }
 
-/// The theme part of a family: its `theme` record, the `theme` of each variant and the
-/// `theme/` files.
-fn theme_part(package: &FamilyPackage) -> (UnknownKeys, Vec<UnknownKeys>, Vec<String>) {
-    (
-        package.family.unknown.clone(),
-        package
-            .family
-            .variants
-            .values()
-            .map(|variant| variant.unknown.clone())
-            .collect(),
-        package.unknown_files.keys().cloned().collect(),
-    )
-}
-
 #[test]
-fn prf_06_a_later_profile_keeps_its_theme_through_load_and_save() {
+fn model_b_a_family_with_both_parts_round_trips_in_format_2() {
     let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
     assert!(package.warnings.is_empty(), "{:?}", package.warnings);
-    let theme = &package.family.unknown["theme"];
-    let YamlValue::Map(theme) = theme else {
-        panic!("{theme:?}");
-    };
-    assert_eq!(theme["accent"], YamlValue::Text("#5E3A8C".into()));
-    assert_eq!(theme["cover"], YamlValue::Bool(true));
-    let keys: Vec<_> = theme.keys().map(String::as_str).collect();
-    assert_eq!(keys[..3], ["base", "accent", "fonts"]);
-    assert!(package.family.variants["fr"].unknown.is_empty());
-    assert_eq!(
-        package.family.variants["en"].unknown["theme"],
-        YamlValue::Map(IndexMap::from([
-            (
-                "header".into(),
-                YamlValue::Text("{title} · {status}".into())
-            ),
-            (
-                "footer".into(),
-                YamlValue::Text("{organization} · Internal".into())
-            ),
-            ("pdf".into(), YamlValue::Text("default".into())),
-        ]))
-    );
+    let family = &package.family;
+    let theme = family.theme.as_ref().unwrap();
+    assert_eq!(theme.base_theme().id, "report");
+    assert_eq!(theme.accent.as_ref().unwrap().as_str(), "#5E3A8C");
+    assert_eq!(theme.toc.as_ref().unwrap().depth.unwrap().get(), 2);
+    assert_eq!(theme.page, Some(PageSize::A4));
+    assert_eq!(theme.logo.as_ref().unwrap().as_str(), "theme/logo.svg");
+    let custom = theme.custom.as_ref().unwrap();
+    assert_eq!(custom.css.as_ref().unwrap().as_str(), "theme/custom.css");
+    assert!(family.unknown.is_empty() && theme.unknown.is_empty());
+    let en = family.variants["en"].theme.as_ref().unwrap();
+    assert_eq!(en.pdf, Some(ThemePdf::Default));
+    assert_eq!(family.variants["fr"].theme, None);
+    assert_eq!(family.format_version(), FORMAT_VERSION);
+    // The theme files stay package entries this version keeps as they are.
     assert_eq!(package.unknown_files["theme/logo.svg"], LOGO);
-    assert_eq!(
-        package.unknown_files.keys().collect::<Vec<_>>(),
-        ["theme/custom.typ", "theme/logo.svg"]
-    );
-    // The known keys read as before.
-    assert_eq!(
-        package.family.variants["fr"].fields["title"]
-            .label
-            .as_deref(),
-        Some("Titre")
-    );
 
-    // Saved, the theme part comes back the same, and the theme record sits before the
-    // variants, as in the file.
-    let saved = package.to_bytes().unwrap();
-    let again = FamilyPackage::from_bytes(&saved).unwrap();
-    assert_eq!(again, package);
+    // Formwork 4.0 kept the theme as unknown keys; 4.1 writes the same bytes, so a profile
+    // goes back and forth between the two unchanged.
     assert_eq!(package.yaml().unwrap(), THEME_SAVED_YAML);
-    // What Formwork 4.0 writes, it writes again byte for byte.
-    let rewritten = FamilyPackage::from_bytes(&theme_zip(THEME_SAVED_YAML)).unwrap();
-    assert_eq!(rewritten.yaml().unwrap(), THEME_SAVED_YAML);
-    assert_eq!(theme_part(&rewritten), theme_part(&package));
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, package);
+    let Mapping::Family(mapped) = Mapping::from_yaml(THEME_YAML).unwrap() else {
+        panic!("a family");
+    };
+    assert_eq!(mapped, package.family);
 }
 
 #[test]
-fn prf_06_an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
+fn model_b_a_language_without_a_word_template_makes_format_3() {
+    let package = FamilyPackage::from_bytes(&theme_zip(&theme_only_yaml())).unwrap();
+    let family = &package.family;
+    let es = &family.variants["es"];
+    assert_eq!((&es.template, &es.body), (&None, &None));
+    assert_eq!(family.format_version(), THEME_FORMAT_VERSION);
+    let yaml = package.yaml().unwrap();
+    assert!(yaml.starts_with("format_version: 3\n"), "{yaml}");
+    assert!(
+        yaml.ends_with("  es:\n    fields:\n      title:\n        required: true\n        label: Título\n    styles: {}\n    options: {}\n"),
+        "{yaml}"
+    );
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again, package);
+
+    // Spanish has no Word template: its PDF and web page come from the theme.
+    let spanish = package.resolve(Some("es-ES")).unwrap().value;
+    assert_eq!(spanish.template, None);
+    assert_eq!(spanish.parts(), Parts::Theme);
+    assert!(!spanish.pdf_from_theme);
+    let error = spanish.word_template().unwrap_err();
+    assert_eq!(
+        error.text(),
+        message::usage_no_word_template("acme-rapport", "es")
+    );
+    let theme = spanish.theme.as_ref().unwrap();
+    assert_eq!(
+        theme.footer.as_deref(),
+        Some("{organization} · Diffusion interne")
+    );
+
+    // English has both, and makes its PDF from the theme by default, in its own footer.
+    let english = package.resolve(Some("en")).unwrap().value;
+    assert_eq!(english.parts(), Parts::Both);
+    assert!(english.pdf_from_theme);
+    assert_eq!(english.word_template().unwrap(), docx_in("en-GB"));
+    let theme = english.theme.as_ref().unwrap();
+    assert_eq!(theme.header.as_deref(), Some("{title} · {status}"));
+    assert_eq!(theme.footer.as_deref(), Some("{organization} · Internal"));
+
+    // Once every language has a Word template again, the file is format 2.
+    let mut word_again = package.clone();
+    word_again.family.variants.shift_remove("es");
+    assert!(
+        word_again
+            .yaml()
+            .unwrap()
+            .starts_with("format_version: 2\n")
+    );
+    // A file that says 2 with a theme-only language is read, and saved as 3.
+    let mislabelled = theme_only_yaml().replace("format_version: 3", "format_version: 2");
+    let read = FamilyPackage::from_bytes(&theme_zip(&mislabelled)).unwrap();
+    assert!(read.yaml().unwrap().starts_with("format_version: 3\n"));
+}
+
+#[test]
+fn parts_say_what_a_family_and_each_variant_produce() {
+    let word = family_package().family;
+    assert_eq!(word.parts(), Parts::Word);
+    assert_eq!(word.variant_parts("fr"), Some(Parts::Word));
+    let package = FamilyPackage::from_bytes(&theme_zip(&theme_only_yaml())).unwrap();
+    let both = &package.family;
+    assert_eq!(both.parts(), Parts::Both);
+    assert_eq!(both.variant_parts("fr"), Some(Parts::Both));
+    assert_eq!(both.variant_parts("es"), Some(Parts::Theme));
+    assert_eq!(both.variant_parts("de"), None);
+    let mut theme_only = both.clone();
+    theme_only.variants.retain(|lang, _| lang == "es");
+    theme_only.default_lang = "es".into();
+    assert_eq!(theme_only.parts(), Parts::Theme);
+}
+
+#[test]
+fn a_family_that_cannot_produce_a_language_is_refused() {
+    let cases = [
+        (
+            theme_only_yaml().replace("theme:\n  base: report\n", "later:\n  base: report\n"),
+            "variant en of profile acme-rapport has a theme override, but the profile has no theme",
+        ),
+        (
+            theme_only_yaml()
+                .replace("theme:\n  base: report\n", "later:\n  base: report\n")
+                .replace("    theme: { header", "    later: { header"),
+            "variant es of profile acme-rapport has no Word template, and the profile has no theme",
+        ),
+        (
+            THEME_YAML.replace("    body: { start: marker }\n", ""),
+            "variant en of profile acme-rapport has a Word template but no body location",
+        ),
+        (
+            THEME_YAML.replace(
+                "    typography: { em_dash: parentheses }\n",
+                "    options: { pdf_engine: theme }\n",
+            ),
+            "variant fr of profile acme-rapport sets options.pdf_engine to theme",
+        ),
+    ];
+    for (yaml, expected) in cases {
+        let error = FamilyPackage::from_bytes(&theme_zip(&yaml))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+    // The checked values name what is wrong.
+    for (from, to, expected) in [
+        ("accent: \"#5E3A8C\"", "accent: teal", "theme accent"),
+        ("depth: 2", "depth: 9", "theme toc depth 9"),
+        (
+            "base: report",
+            "base: glossy",
+            "glossy is not a built-in theme",
+        ),
+        (
+            "logo: theme/logo.svg",
+            "logo: ../logo.svg",
+            "must be a path under theme/",
+        ),
+        ("page: a4", "page: a5", "a5"),
+    ] {
+        let error = FamilyPackage::from_bytes(&theme_zip(&THEME_YAML.replace(from, to)))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{to}: {error}");
+    }
+}
+
+#[test]
+fn smp_04_an_unknown_theme_setting_is_kept_with_a_warning() {
+    let yaml = THEME_YAML
+        .replace("  page: a4\n", "  page: a4\n  sidebar: { side: left }\n")
+        .replace("pdf: default }", "pdf: default, ribbon: true }");
+    let package = FamilyPackage::from_bytes(&theme_zip(&yaml)).unwrap();
+    let warnings: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
+    assert_eq!(
+        warnings,
+        [
+            message::smp_04_unknown_key("acme-rapport", "sidebar"),
+            message::smp_04_unknown_key("acme-rapport", "ribbon"),
+        ]
+    );
+    let theme = package.family.theme.as_ref().unwrap();
+    assert_eq!(
+        theme.unknown["sidebar"],
+        YamlValue::Map(IndexMap::from([(
+            "side".into(),
+            YamlValue::Text("left".into())
+        )]))
+    );
+    let saved = package.yaml().unwrap();
+    assert!(
+        saved.contains("    css: theme/custom.css\n  sidebar:\n    side: left\nvariants:\n"),
+        "{saved}"
+    );
+    assert!(
+        saved.contains("      pdf: default\n      ribbon: true\n"),
+        "{saved}"
+    );
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again.family, package.family);
+}
+
+#[test]
+fn an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
     // A field label edited through a variant mapping, or through the variant itself.
     let Mapping::Variant(settings) =
@@ -801,30 +948,40 @@ fn prf_06_an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     let en = edited.family.variants.get_mut("en").unwrap();
     *en = settings.apply(en);
     assert_eq!(en.fields["title"].label.as_deref(), Some("Name"));
-    let mut profile = edited.family.profile("fr").unwrap();
+    let mut profile = edited.family.profile("en").unwrap();
     profile.fields["title"].label = Some("Intitulé".into());
-    edited.family.set_profile("fr", profile);
+    edited.family.set_profile("en", profile);
     let edited = FamilyPackage::from_bytes(&edited.to_bytes().unwrap()).unwrap();
-    assert_eq!(theme_part(&edited), theme_part(&package));
+    assert_eq!(edited.family.theme, package.family.theme);
+    assert_eq!(
+        edited.family.variants["en"].theme,
+        package.family.variants["en"].theme
+    );
     assert_ne!(edited.hash().unwrap(), package.hash().unwrap());
 
-    // A whole family read from YAML holds its unknown keys; a variant edit with its own
-    // `theme` replaces that key only.
-    let Mapping::Family(family) = Mapping::from_yaml(THEME_YAML).unwrap() else {
-        panic!("a family");
+    // A variant mapping changes the override, or removes it with null.
+    let settings = |yaml: &str| match Mapping::from_yaml(yaml).unwrap() {
+        Mapping::Variant(settings) => settings,
+        Mapping::Family(_) => panic!("{yaml} is one variant"),
     };
-    assert_eq!(family, package.family);
-    let changed = THEME_YAML.replace("· Internal", "· Confidential");
-    let Mapping::Family(changed) = Mapping::from_yaml(&changed).unwrap() else {
-        panic!("a family");
-    };
-    let en =
-        VariantSettings::from(changed.variants["en"].clone()).apply(&package.family.variants["en"]);
-    assert_eq!(en.unknown, changed.variants["en"].unknown);
+    let installed = &package.family.variants["en"];
+    let footer =
+        settings("theme: { footer: \"{organization} · Confidential\" }\n").apply(installed);
+    let theme = footer.theme.as_ref().unwrap();
+    assert_eq!(
+        theme.footer.as_deref(),
+        Some("{organization} · Confidential")
+    );
+    assert_eq!((theme.header.as_ref(), theme.pdf), (None, None));
+    assert_eq!(settings("theme: ~\n").apply(installed).theme, None);
+    assert_eq!(
+        settings("typography: {}\n").apply(installed).theme,
+        installed.theme
+    );
 
     // The theme counts in the hash: previews of another theme are stale.
     let mut retinted = package.clone();
-    retinted.family.unknown["theme"] = YamlValue::Text("paper".into());
+    retinted.family.theme.as_mut().unwrap().accent = Some("#000000".to_owned().try_into().unwrap());
     assert_ne!(retinted.hash().unwrap(), package.hash().unwrap());
     // The theme files do not, like the previews.
     let mut relogoed = package.clone();
@@ -832,6 +989,45 @@ fn prf_06_an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
         .unknown_files
         .insert("theme/logo.svg".into(), b"<svg/>".to_vec());
     assert_eq!(relogoed.hash().unwrap(), package.hash().unwrap());
+}
+
+/// A key a later Formwork may add to the family and to a variant, as `theme` was added in
+/// 4.1, stays through load, edit and save (PRF-06).
+#[test]
+fn prf_06_a_later_key_stays_through_load_edit_and_save() {
+    let yaml = THEME_YAML
+        .replace(
+            "default_lang: fr\n",
+            "default_lang: fr\nslides: { ratio: \"16:9\" }\n",
+        )
+        .replace(
+            "    layout: { tables",
+            "    slides: { notes: true }\n    layout: { tables",
+        );
+    let package = FamilyPackage::from_bytes(&theme_zip(&yaml)).unwrap();
+    assert!(package.warnings.is_empty(), "{:?}", package.warnings);
+    assert!(package.family.unknown.contains_key("slides"));
+    assert!(package.family.variants["fr"].unknown.contains_key("slides"));
+    let saved = package.yaml().unwrap();
+    // The family key goes before the variants, after the theme; the variant key last.
+    assert!(
+        saved.contains("    css: theme/custom.css\nslides:\n  ratio: \"16:9\"\nvariants:\n"),
+        "{saved}"
+    );
+    assert!(
+        saved.contains("        width: content\n    slides:\n      notes: true\n"),
+        "{saved}"
+    );
+    let mut edited = package.clone();
+    let mut profile = edited.family.profile("fr").unwrap();
+    profile.name = "Rapport".into();
+    edited.family.set_profile("fr", profile);
+    let edited = FamilyPackage::from_bytes(&edited.to_bytes().unwrap()).unwrap();
+    assert_eq!(edited.family.unknown, package.family.unknown);
+    assert_eq!(
+        edited.family.variants["fr"].unknown,
+        package.family.variants["fr"].unknown
+    );
 }
 
 #[test]
@@ -866,12 +1062,11 @@ fn unknown_values_of_every_kind_read_back_the_same() {
 }
 
 #[test]
-fn prf_06_format_3_needs_formwork_4_1() {
-    let yaml = THEME_YAML.replace("format_version: 2", "format_version: 3");
-    assert!(matches!(
-        FamilyPackage::from_bytes(&theme_zip(&yaml)),
-        Err(Error::Unsupported(text)) if text == message::unsupported_theme_format()
-    ));
+fn prf_06_a_later_format_needs_a_later_formwork() {
+    let yaml = THEME_YAML.replace("format_version: 2", "format_version: 4");
+    let error = FamilyPackage::from_bytes(&theme_zip(&yaml)).unwrap_err();
+    assert!(needs_later_formwork(&error));
+    assert_eq!(error.text(), message::unsupported_newer_format(4, 3));
 }
 
 #[test]

@@ -113,15 +113,20 @@ pub fn suggested_fields(
     variant_suggestions(&package, &variant_key(&package.family, lang)?)
 }
 
-/// [`suggested_fields`] of every variant of the installed profile `id`, by language.
+/// [`suggested_fields`] of every variant of the installed profile `id`, by language. A
+/// language without a Word template suggests none.
 pub fn profile_suggestions(
     store: &ProfileStore,
     id: &str,
 ) -> Result<IndexMap<String, IndexMap<String, Field>>, Error> {
     let package = store.load(id)?;
     let mut all = IndexMap::new();
-    for key in package.family.variants.keys() {
-        all.insert(key.clone(), variant_suggestions(&package, key)?);
+    for (key, variant) in &package.family.variants {
+        let suggested = match variant.template {
+            Some(_) => variant_suggestions(&package, key)?,
+            None => IndexMap::new(),
+        };
+        all.insert(key.clone(), suggested);
     }
     Ok(all)
 }
@@ -206,7 +211,7 @@ pub fn replace_template(
         package.family.set_profile(
             &key,
             Profile {
-                template: path,
+                template: Some(path),
                 ..profile
             },
         );

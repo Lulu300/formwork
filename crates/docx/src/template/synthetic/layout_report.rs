@@ -70,7 +70,7 @@ fn profile_for(start: BodyStart) -> Profile {
     Profile {
         id: "layout".into(),
         name: "Layout".into(),
-        template: "template.docx".into(),
+        template: Some("template.docx".into()),
         output_name: None,
         body: Body { start },
         fields: Default::default(),

@@ -1,12 +1,15 @@
-//! `convert`: Markdown → DOCX and DOCX → Markdown, from file to file (SPEC §7, §8, §12).
+//! `convert`: Markdown → DOCX, PDF and web page, and DOCX → Markdown and PDF, from file to
+//! file (SPEC §7, §8, §11, §12).
 
 use std::path::{Path, PathBuf};
 
+use formwork_core::family::primary_subtag;
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{Options, PdfEngine, Profile, ProfileStore};
+use formwork_core::theme::ThemeId;
 use formwork_core::typography::Typography;
-use formwork_core::{EmbeddedMetadata, Error, Output, ProfilePackage, Warning};
+use formwork_core::{EmbeddedMetadata, Error, FamilyPackage, Output, ProfilePackage, Warning};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -23,23 +26,30 @@ pub struct ConvertRequest {
     pub input: PathBuf,
     /// Output file. By default it sits in `output_dir`, else next to the input; see
     /// [`output_paths`] for its name. It names the document (DOCX or Markdown) when one is
-    /// asked for, else the PDF; a PDF next to a document takes its name. With a PDF its
-    /// extension must match ([`Error::Usage`]).
+    /// asked for, else the PDF, else the web page; the other outputs take its name. With a
+    /// PDF or a web page its extension must match ([`Error::Usage`]).
     pub output: Option<PathBuf>,
     /// Folder for the outputs when `output` is not set, instead of the input's folder. The
     /// names stay the default ones, with their warnings (PRF-02). The app's Settings folder;
     /// the CLI and the MCP server do not set it.
     pub output_dir: Option<PathBuf>,
-    /// Output formats. Empty: the other format than the input's. A format equal to the
-    /// input's is an error; [`Format::Pdf`] comes from both input types.
+    /// Output formats. Empty: for Markdown, DOCX when the variant has a Word template, else
+    /// PDF; for DOCX, Markdown. A format equal to the input's is an error; [`Format::Pdf`]
+    /// comes from both input types, [`Format::Html`] from Markdown only.
     pub to: Vec<Format>,
     /// Profile id. By default it comes from the document, else [`DEFAULT_PROFILE_ID`].
+    /// Cannot be given with `theme`.
     pub profile: Option<String>,
+    /// A built-in theme to convert with instead of a profile (V4-D12): it makes a PDF and
+    /// a web page, with the field values of the front matter only. By default the front
+    /// matter `formwork: theme`, unless `profile` is given. Markdown input only.
+    pub theme: Option<ThemeId>,
     /// Language of the profile variant, e.g. `fr` or `fr-FR`. By default the document's
     /// (front matter `lang`, or the variant recorded in a DOCX), else the profile's default.
     pub lang: Option<String>,
-    /// PDF engine. By default the document's `formwork: pdf_engine`, else the profile's,
-    /// else [`PdfEngine::Auto`].
+    /// PDF engine. By default the document's `formwork: pdf_engine`, else the variant's
+    /// theme default (`theme: { pdf: default }`), else the profile's, else
+    /// [`PdfEngine::Auto`]. [`PdfEngine::Theme`] makes the PDF from the theme.
     pub pdf_engine: Option<PdfEngine>,
     /// Explicit field values (`--set`, app form, MCP argument). They win over the
     /// front matter (SPEC §6.2). Markdown input only.
@@ -86,8 +96,7 @@ pub enum OnExisting {
 /// What a conversion wrote.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Converted {
-    /// The converted document: the DOCX or Markdown file, or the PDF when only a PDF was
-    /// asked for.
+    /// The converted document: the DOCX or Markdown file, else the PDF, else the web page.
     pub output: PathBuf,
     /// Images written next to the Markdown output (DOCX → MD), in document order.
     /// Images already on disk with the same content are not rewritten and not listed.
@@ -95,7 +104,7 @@ pub struct Converted {
     /// The review file with the comments and tracked changes of the DOCX (DOCX → MD, SPEC §6.4).
     /// `None` when the DOCX has neither.
     pub review: Option<PathBuf>,
-    /// Id of the profile used.
+    /// Id of the profile used; empty with a built-in theme (`theme`).
     pub profile: String,
     /// Language of the profile variant used, e.g. `fr`.
     pub lang: String,
@@ -104,13 +113,19 @@ pub struct Converted {
     /// The PDF, when one was written. Left out of the JSON otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf: Option<PathBuf>,
-    /// The engine that exported the PDF: `word` or `libreoffice`. Left out with `pdf`.
+    /// The engine that made the PDF: `word`, `libreoffice` or `theme`. Left out with `pdf`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_engine: Option<String>,
     /// Why the PDF asked for next to the document was not written; the document was (D18).
     /// Left out of the JSON when there is no such failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_error: Option<PdfError>,
+    /// The web page, when one was written (V4-D12). Left out of the JSON otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html: Option<PathBuf>,
+    /// The built-in theme used instead of a profile. Left out of the JSON otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
 /// A PDF export that failed after the document was written (D18).
@@ -143,39 +158,49 @@ impl From<&Error> for PdfError {
 
 /// Converts a file and writes the result.
 ///
-/// - **Direction.** `.md` gives DOCX and `.docx` gives Markdown, and either gives a PDF.
+/// - **Direction.** `.md` gives DOCX, PDF and a web page; `.docx` gives Markdown and PDF.
 ///   Any other input is [`Error::Unsupported`]; a `to` that holds the input format is
 ///   [`Error::Usage`].
 /// - **Profile.** `profile`, else the front matter `profile` or the profile id embedded
 ///   in the DOCX, else [`DEFAULT_PROFILE_ID`]. A DOCX whose profile is not installed is
-///   read with the default profile and a WRD-09 warning.
+///   read with the default profile and a WRD-09 warning. A Markdown file may use a
+///   built-in theme instead (`theme`, else `formwork: theme`): see [`ConvertRequest::theme`].
 /// - **Variant.** `lang`, else the front matter `lang` of a Markdown file, or for a DOCX
 ///   the variant language it records (else its embedded front matter `lang`), else the
 ///   profile's default language. The document's language counts only for a profile with
 ///   several variants; a language the profile lacks gives its default variant and a
 ///   PRF-03 warning.
+/// - **Outputs of a Markdown file** (SPEC §12), checked before anything is written. By
+///   default DOCX when the variant has a Word template, else PDF. DOCX needs a Word
+///   template; the web page needs a theme. One PDF: from the Word template (exported with
+///   the engine chain), or from the theme with [`PdfEngine::Theme`] or when the variant
+///   has no Word template (PRF-08 when a Word engine was asked for).
 /// - **Values.** A field without a value takes its profile default; a date default is
 ///   the day of the conversion or the day the input was last modified (D8).
 /// - **Output.** See [`output_paths`].
 /// - **Existing files.** `on_existing` (`force` means replace) applies to every output,
 ///   checked before anything is written: fail with [`Error::OutputExists`], replace, or
-///   keep both with one `_2`, `_3`… suffix for the document, the PDF and the review
-///   file. An output that is the input file fails with [`Error::Usage`], even when
+///   keep both with one `_2`, `_3`… suffix for the document, the PDF, the web page and the
+///   review file. An output that is the input file fails with [`Error::Usage`], even when
 ///   replacing. Images are never replaced (SPEC §9): an image whose name is taken by a
 ///   different file gets a new name.
 /// - **PDF.** The document is written first, then the PDF is exported from it with
-///   `pdf_engine`, else the document's engine, else the profile's, else auto (SPEC §11).
-///   When the export fails, the document stays and the result reports the failure in
-///   `pdf_error` (D18). When only a PDF is asked for, a Markdown input goes through a
-///   temporary DOCX and a failed export is an error that leaves nothing behind.
+///   `pdf_engine`, else the document's engine, else the profile's, else auto (SPEC §11),
+///   or rendered from the theme. When the PDF fails, the document stays and the result
+///   reports the failure in `pdf_error` (D18). When only a PDF is asked for, a Markdown
+///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
+///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one is a PDF
+///   failure.
+/// - **Web page.** Rendered in memory before anything is written, so a failure writes
+///   nothing; a DOCX input refuses it ([`Error::Usage`]). Until the theme engine comes,
+///   the web page and the theme PDF fail with [`Error::Unsupported`].
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
 ///   changes no review file is made and an older one is left alone.
 pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<Converted>, Error> {
-    let plan = Plan::of(request)?;
-    match plan.from {
-        Format::Md => markdown_to_docx(store, request, &plan),
-        _ => docx_to_markdown(store, request, &plan),
+    match format_of(&request.input)? {
+        Format::Md => from_markdown(store, request),
+        _ => docx_to_markdown(store, request),
     }
 }
 
@@ -206,26 +231,34 @@ pub fn export_pdf(
     )
 }
 
-/// The files [`convert`] writes for `request`, the document first, then the PDF, e.g. to
-/// show them before converting or to start a save dialog. With
+/// The files [`convert`] writes for `request`, the document first, then the PDF, then the
+/// web page, e.g. to show them before converting or to start a save dialog. With
 /// [`OnExisting::KeepBoth`] they carry the suffix the conversion will add. The review file
-/// and images of a DOCX input depend on its content and are not listed.
+/// and images of a DOCX input depend on its content and are not listed. A request that
+/// [`convert`] refuses before writing, such as a DOCX from a language without a Word
+/// template, fails the same way.
 ///
-/// `output` names the document when one is asked for, else the PDF. Otherwise the files sit
-/// in `output_dir`, else next to the input: a DOCX is named by the profile `output_name`
-/// pattern, filled from the front matter and the explicit values and cleaned (D16), else
-/// after the input; Markdown is named after the input. A PDF takes the name the document
-/// has, with `.pdf`.
+/// `output` names the document when one is asked for, else the PDF, else the web page.
+/// Otherwise the files sit in `output_dir`, else next to the input: a document made from
+/// Markdown is named by the profile `output_name` pattern, filled from the front matter
+/// and the explicit values and cleaned (D16), else after the input; Markdown is named
+/// after the input. A PDF and a web page take the name the document has, with `.pdf` and
+/// `.html`.
 pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Vec<PathBuf>, Error> {
-    let plan = Plan::of(request)?;
-    let document = match plan.from {
-        Format::Md => docx_job(store, request, &read_text(&request.input)?)?.output,
-        _ => markdown_output(request),
+    let paths = match format_of(&request.input)? {
+        Format::Md => {
+            let job = markdown_job(store, request, &read_text(&request.input)?)?;
+            job.plan.paths(request, &job.output)?
+        }
+        _ => docx_plan(request)?.paths(request, &markdown_output(request))?,
     };
-    let paths = plan
-        .paths(request, &document)?
-        .keeping_both(request.on_existing());
-    Ok(paths.document.into_iter().chain(paths.pdf).collect())
+    let paths = paths.keeping_both(request.on_existing());
+    Ok(paths
+        .document
+        .into_iter()
+        .chain(paths.pdf)
+        .chain(paths.html)
+        .collect())
 }
 
 /// The profile `input` names: the front matter `profile` of a Markdown file, or the profile
@@ -291,10 +324,13 @@ struct Plan {
     document: bool,
     /// A PDF is an output.
     pdf: bool,
+    /// A web page is an output.
+    html: bool,
 }
 
 impl Plan {
-    fn of(request: &ConvertRequest) -> Result<Plan, Error> {
+    /// What `request` asks for; `default` when its `to` is empty.
+    fn of(request: &ConvertRequest, default: Format) -> Result<Plan, Error> {
         let from = format_of(&request.input)?;
         if request.to.contains(&from) {
             return Err(Error::Usage(match from {
@@ -302,25 +338,32 @@ impl Plan {
                 _ => message::usage_already_docx(request.input.display()),
             }));
         }
+        let to = match request.to.as_slice() {
+            [] => std::slice::from_ref(&default),
+            to => to,
+        };
         Ok(Plan {
             from,
-            document: request.to.is_empty() || request.to.iter().any(|to| *to != Format::Pdf),
-            pdf: request.to.contains(&Format::Pdf),
+            document: to.iter().any(|to| matches!(to, Format::Docx | Format::Md)),
+            pdf: to.contains(&Format::Pdf),
+            html: to.contains(&Format::Html),
         })
     }
 
     /// The paths of the outputs, given the path the document has when `output` is not set.
     ///
-    /// `output` names the document when one is asked for, and the PDF otherwise; with a PDF,
-    /// its extension must match the format it names. The PDF next to a document takes the
-    /// document's name, and so does the review file of a Markdown document.
+    /// `output` names the document when one is asked for, else the PDF, else the web page;
+    /// with a PDF or a web page, its extension must match the format it names. The other
+    /// outputs take the name of the first, and so does the review file of a Markdown
+    /// document.
     fn paths(&self, request: &ConvertRequest, default_document: &Path) -> Result<Paths, Error> {
         let named = request.output.as_deref();
-        if let (true, Some(output)) = (self.pdf, named) {
-            let accepted: &[&str] = match (self.document, self.from) {
-                (false, _) => &["pdf"],
-                (true, Format::Md) => &["docx"],
-                (true, _) => &["md", "markdown"],
+        if let (true, Some(output)) = (self.pdf || self.html, named) {
+            let accepted: &[&str] = match (self.document, self.from, self.pdf) {
+                (true, Format::Md, _) => &["docx"],
+                (true, _, _) => &["md", "markdown"],
+                (false, _, true) => &["pdf"],
+                (false, _, false) => &["html", "htm"],
             };
             ensure_extension(output, accepted)?;
         }
@@ -330,6 +373,10 @@ impl Plan {
             pdf: self.pdf.then(|| match named {
                 Some(output) if !self.document => output.to_path_buf(),
                 _ => document.with_extension("pdf"),
+            }),
+            html: self.html.then(|| match named {
+                Some(output) if !self.document && !self.pdf => output.to_path_buf(),
+                _ => document.with_extension("html"),
             }),
             review: (self.document && self.from == Format::Docx)
                 .then(|| document.with_extension("review.md")),
@@ -341,23 +388,30 @@ impl Plan {
 struct Paths {
     document: Option<PathBuf>,
     pdf: Option<PathBuf>,
+    html: Option<PathBuf>,
     /// The review file a DOCX → MD conversion writes when the DOCX has comments or
     /// tracked changes.
     review: Option<PathBuf>,
 }
 
 impl Paths {
-    /// The first output: the document, else the PDF.
+    /// The first output: the document, else the PDF, else the web page.
     fn main(&self) -> &Path {
         self.document
             .as_ref()
             .or(self.pdf.as_ref())
+            .or(self.html.as_ref())
             .expect("a conversion has an output")
     }
 
     /// Every path, the review file included.
     fn all(&self) -> impl Iterator<Item = &PathBuf> {
-        self.document.iter().chain(&self.pdf).chain(&self.review)
+        self.outputs().chain(&self.review)
+    }
+
+    /// The document, the PDF and the web page.
+    fn outputs(&self) -> impl Iterator<Item = &PathBuf> {
+        self.document.iter().chain(&self.pdf).chain(&self.html)
     }
 
     /// With [`OnExisting::KeepBoth`], the paths with the first suffix `_2`, `_3`… under
@@ -367,10 +421,14 @@ impl Paths {
             return self;
         }
         let free = |paths: &Paths| paths.all().all(|path| !path.exists());
-        let suffixed = |n| Paths {
-            document: self.document.as_deref().map(|path| with_suffix(path, n)),
-            pdf: self.pdf.as_deref().map(|path| with_suffix(path, n)),
-            review: self.review.as_deref().map(|path| with_suffix(path, n)),
+        let suffixed = |n| {
+            let with = |path: &Option<PathBuf>| path.as_deref().map(|path| with_suffix(path, n));
+            Paths {
+                document: with(&self.document),
+                pdf: with(&self.pdf),
+                html: with(&self.html),
+                review: with(&self.review),
+            }
         };
         if free(&self) {
             return self;
@@ -378,27 +436,39 @@ impl Paths {
         (2..).map(suffixed).find(free).expect("some suffix is free")
     }
 
-    /// Checks the document and the PDF before anything is written (see [`ensure_output`]).
-    /// The review file is checked once the DOCX is read, as only then is it known.
+    /// Checks the document, the PDF and the web page before anything is written (see
+    /// [`ensure_output`]). The review file is checked once the DOCX is read, as only then
+    /// is it known.
     fn check(&self, input: &Path, policy: OnExisting) -> Result<(), Error> {
-        for path in self.document.iter().chain(&self.pdf) {
+        for path in self.outputs() {
             ensure_output(input, path, policy)?;
         }
         Ok(())
     }
 
-    /// The result before the writers fill it in.
-    fn converted(&self, package: &ProfilePackage, input_updated: bool) -> Converted {
+    /// The result before the writers fill it in; `theme` is the built-in theme used
+    /// instead of a profile.
+    fn converted(
+        &self,
+        package: &ProfilePackage,
+        theme: Option<&ThemeId>,
+        input_updated: bool,
+    ) -> Converted {
         Converted {
             output: self.main().to_path_buf(),
             images: Vec::new(),
             review: None,
-            profile: package.profile.id.clone(),
+            profile: match theme {
+                Some(_) => String::new(),
+                None => package.profile.id.clone(),
+            },
             lang: package.lang.clone(),
             input_updated,
             pdf: None,
             pdf_engine: None,
             pdf_error: None,
+            html: None,
+            theme: theme.map(ToString::to_string),
         }
     }
 }
@@ -418,14 +488,72 @@ fn ensure_extension(path: &Path, accepted: &[&str]) -> Result<(), Error> {
     )))
 }
 
-/// The engine to export with: the request, else the document's options, else the
-/// profile's, else auto.
-fn engine_choice(request: &ConvertRequest, document: &Options, profile: &Options) -> PdfEngine {
+/// The PDF engine of a Markdown conversion: the request, else the document's options,
+/// else the variant's theme default, else the profile's, else auto.
+fn engine_choice(
+    request: &ConvertRequest,
+    document: &Options,
+    package: &ProfilePackage,
+) -> PdfEngine {
+    let theme_default = package.pdf_from_theme.then_some(PdfEngine::Theme);
     request
         .pdf_engine
         .or(document.pdf_engine)
-        .or(profile.pdf_engine)
+        .or(theme_default)
+        .or(package.profile.options.pdf_engine)
         .unwrap_or(PdfEngine::Auto)
+}
+
+/// Where the PDF of a Markdown conversion comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PdfSource {
+    /// Exported from the DOCX with this engine choice.
+    Word(PdfEngine),
+    /// Rendered from the theme.
+    Theme,
+}
+
+/// Checks that the variant of `package` can produce what `plan` asks for, and says where
+/// its PDF comes from (SPEC §12, "Outputs"): a DOCX needs a Word template, a web page a
+/// theme, and the PDF comes from the theme with [`PdfEngine::Theme`] or without a Word
+/// template, else from the Word template. A Word engine asked for a language without a
+/// Word template gives PRF-08. `theme` is the built-in theme used instead of a profile.
+fn pdf_source(
+    plan: &Plan,
+    engine: PdfEngine,
+    package: &ProfilePackage,
+    theme: Option<&ThemeId>,
+    warnings: &mut Vec<Warning>,
+) -> Result<Option<PdfSource>, Error> {
+    let id = &package.profile.id;
+    if plan.document {
+        if let (None, Some(theme)) = (&package.template, theme) {
+            return Err(Error::Usage(message::usage_theme_no_docx(theme)));
+        }
+        package.word_template()?;
+    }
+    let needs_theme = plan.html || (plan.pdf && engine == PdfEngine::Theme);
+    if needs_theme && package.theme.is_none() {
+        return Err(Error::Usage(message::usage_no_theme(id)));
+    }
+    if !plan.pdf {
+        return Ok(None);
+    }
+    Ok(Some(match engine {
+        PdfEngine::Theme => PdfSource::Theme,
+        _ if package.template.is_some() => PdfSource::Word(engine),
+        PdfEngine::Auto => PdfSource::Theme,
+        PdfEngine::Word | PdfEngine::Libreoffice => {
+            let asked = serde_json::to_value(engine).expect("an engine serializes");
+            let asked = asked.as_str().unwrap_or_default().to_owned();
+            warnings.push(Warning::new(message::prf_08_theme_pdf(
+                id,
+                &package.lang,
+                asked,
+            )));
+            PdfSource::Theme
+        }
+    }))
 }
 
 /// Exports `docx` to the PDF `pdf`. The engine writes into a temporary folder, so `pdf` is
@@ -439,6 +567,12 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
         value: engine.value.id(),
         warnings: engine.warnings,
     })
+}
+
+/// Renders the PDF of the theme. The theme engine comes in a later package: for now it
+/// fails.
+fn theme_pdf() -> Result<Output<&'static str>, Error> {
+    Err(Error::Unsupported(message::unsupported_theme_engine()))
 }
 
 /// Records the outcome of the PDF export in `converted`. A failure next to a written
@@ -467,41 +601,65 @@ fn temp_folder() -> Result<tempfile::TempDir, Error> {
     Ok(tempfile::Builder::new().prefix("formwork-").tempdir()?)
 }
 
-/// An MD → DOCX conversion before it runs: what [`output_paths`] and [`convert`] share.
-struct DocxJob {
+/// A conversion of Markdown before it runs: what [`output_paths`] and [`convert`] share.
+struct MarkdownJob {
     /// The variant to convert with, its date defaults settled.
     package: ProfilePackage,
+    /// The built-in theme used instead of a profile.
+    theme: Option<ThemeId>,
     /// The front matter with the explicit values applied.
     front_matter: FrontMatter,
     /// The explicit values changed the front matter.
     changed: bool,
+    /// The outputs asked for.
+    plan: Plan,
+    /// Where the PDF comes from, when one is asked for.
+    pdf: Option<PdfSource>,
+    /// The path of the document, which the other outputs are named after.
     output: PathBuf,
     warnings: Vec<Warning>,
 }
 
-/// Picks the profile of `markdown`, settles its date defaults, applies the explicit values
-/// and names the output.
-fn docx_job(
+/// Picks the profile, or the built-in theme, of `markdown` and its variant, settles its
+/// date defaults, applies the explicit values, checks the outputs and names them.
+fn markdown_job(
     store: &ProfileStore,
     request: &ConvertRequest,
     markdown: &str,
-) -> Result<DocxJob, Error> {
+) -> Result<MarkdownJob, Error> {
     // Parse warnings are left out: the conversion parses again and reports them.
     let (mut front_matter, _) = front_matter::parse(markdown)?.value;
-    let family = store.load(chosen_profile(
-        request.profile.as_deref(),
-        front_matter.profile.as_deref(),
-    ))?;
-    let Output {
-        value: mut package,
-        mut warnings,
-    } = chosen_variant(
-        &family,
-        request.lang.as_deref(),
-        front_matter.lang.as_deref(),
-    )?;
+    let mut warnings = Vec::new();
+    let theme = chosen_theme(request, &front_matter, &mut warnings)?;
+    let chosen = match &theme {
+        Some(theme) => {
+            let lang = request.lang.as_deref().or(front_matter.lang.as_deref());
+            let lang = primary_subtag(lang.unwrap_or_default());
+            FamilyPackage::of_built_in_theme(theme.clone(), &lang).resolve(None)?
+        }
+        None => {
+            let family = store.load(chosen_profile(
+                request.profile.as_deref(),
+                front_matter.profile.as_deref(),
+            ))?;
+            chosen_variant(
+                &family,
+                request.lang.as_deref(),
+                front_matter.lang.as_deref(),
+            )?
+        }
+    };
+    let mut package = chosen.value;
+    warnings.extend(chosen.warnings);
     front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
     let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
+    let default = match package.template {
+        Some(_) => Format::Docx,
+        None => Format::Pdf,
+    };
+    let plan = Plan::of(request, default)?;
+    let engine = engine_choice(request, &front_matter.formwork, &package);
+    let pdf = pdf_source(&plan, engine, &package, theme.as_ref(), &mut warnings)?;
     let output = match &request.output {
         Some(output) => output.clone(),
         None => {
@@ -518,13 +676,39 @@ fn docx_job(
             folder.join(format!("{name}.docx"))
         }
     };
-    Ok(DocxJob {
+    Ok(MarkdownJob {
         package,
+        theme,
         front_matter,
         changed,
+        plan,
+        pdf,
         output,
         warnings,
     })
+}
+
+/// The built-in theme a Markdown conversion uses instead of a profile: the request's,
+/// else the front matter `formwork: theme` when the request names no profile. A request
+/// with both a theme and a profile is [`Error::Usage`]; a front matter `profile` that the
+/// theme overrides gives an SMP-05 warning.
+fn chosen_theme(
+    request: &ConvertRequest,
+    front_matter: &FrontMatter,
+    warnings: &mut Vec<Warning>,
+) -> Result<Option<ThemeId>, Error> {
+    let theme = match (&request.theme, &request.profile, &front_matter.theme) {
+        (Some(_), Some(_), _) => return Err(Error::Usage(message::usage_theme_and_profile())),
+        (Some(theme), None, _) => theme.clone(),
+        (None, None, Some(theme)) => theme.parse()?,
+        _ => return Ok(None),
+    };
+    if let Some(profile) = &front_matter.profile {
+        warnings.push(Warning::new(message::smp_05_profile_ignored(
+            profile, &theme,
+        )));
+    }
+    Ok(Some(theme))
 }
 
 /// The explicit values of `request`, in order.
@@ -555,45 +739,54 @@ fn skip_rules(request: &ConvertRequest, profile: &mut Profile) {
     }
 }
 
-fn markdown_to_docx(
+fn from_markdown(
     store: &ProfileStore,
     request: &ConvertRequest,
-    plan: &Plan,
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
-    let mut job = docx_job(store, request, &markdown)?;
+    let mut job = markdown_job(store, request, &markdown)?;
     skip_rules(request, &mut job.package.profile);
     let policy = request.on_existing();
-    let paths = plan.paths(request, &job.output)?.keeping_both(policy);
+    let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
 
-    let docx = formwork_docx::markdown_to_docx(
-        &markdown,
-        folder_of(&request.input),
-        &job.package,
-        &explicit_values(request),
-        request.allow_missing,
-        request.lang.as_deref(),
-        crate::diagram::renderer(request.diagram_cli.as_deref()).as_ref(),
-    )?;
-    let mut warnings = docx.warnings;
-    warnings.extend(job.warnings);
-    let mut converted = paths.converted(&job.package, false);
-    if let Some(path) = &paths.document {
-        write(path, &docx.value)?;
+    // The theme engine renders the web page here, in memory, before anything is written;
+    // it comes in a later package.
+    if paths.html.is_some() {
+        return Err(Error::Unsupported(message::unsupported_theme_engine()));
     }
-    if let Some(pdf) = &paths.pdf {
-        let choice = engine_choice(
-            request,
-            &job.front_matter.formwork,
-            &job.package.profile.options,
-        );
-        let export = match &paths.document {
-            Some(document) => export_to(document, pdf, choice),
-            None => {
+    let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
+    let docx = if paths.document.is_some() || word_pdf {
+        Some(formwork_docx::markdown_to_docx(
+            &markdown,
+            folder_of(&request.input),
+            &job.package,
+            &explicit_values(request),
+            request.allow_missing,
+            request.lang.as_deref(),
+            crate::diagram::renderer(request.diagram_cli.as_deref()).as_ref(),
+        )?)
+    } else {
+        None
+    };
+    let mut warnings = Vec::new();
+    let docx = docx.map(|docx| {
+        warnings.extend(docx.warnings);
+        docx.value
+    });
+    warnings.extend(job.warnings);
+    let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
+    if let (Some(path), Some(docx)) = (&paths.document, &docx) {
+        write(path, docx)?;
+    }
+    if let (Some(pdf), Some(source)) = (&paths.pdf, job.pdf) {
+        let export = match (source, &paths.document, &docx) {
+            (PdfSource::Theme, _, _) => theme_pdf(),
+            (PdfSource::Word(choice), Some(document), _) => export_to(document, pdf, choice),
+            (PdfSource::Word(choice), None, docx) => {
                 let work = temp_folder()?;
                 let source = work.path().join("document.docx");
-                write(&source, &docx.value)?;
+                write(&source, docx.as_deref().expect("a Word PDF has its DOCX"))?;
                 export_to(&source, pdf, choice)
             }
         };
@@ -620,11 +813,23 @@ struct MarkdownFiles {
     review: Option<(PathBuf, String)>,
 }
 
+/// What a DOCX conversion asks for: Markdown by default. A built-in theme or a web page is
+/// [`Error::Usage`]: the theme outputs are made from Markdown only.
+fn docx_plan(request: &ConvertRequest) -> Result<Plan, Error> {
+    let plan = Plan::of(request, Format::Md)?;
+    if plan.html || request.theme.is_some() {
+        return Err(Error::Usage(message::usage_theme_from_docx(
+            request.input.display(),
+        )));
+    }
+    Ok(plan)
+}
+
 fn docx_to_markdown(
     store: &ProfileStore,
     request: &ConvertRequest,
-    plan: &Plan,
 ) -> Result<Output<Converted>, Error> {
+    let plan = docx_plan(request)?;
     let docx = read(&request.input)?;
     let Output {
         value: package,
@@ -636,14 +841,25 @@ fn docx_to_markdown(
         .keeping_both(policy);
     paths.check(&request.input, policy)?;
 
-    let mut converted = paths.converted(&package, false);
+    let mut converted = paths.converted(&package, None, false);
     if let Some(path) = &paths.document {
         let markdown = markdown_files(request, &docx, &package, path, &paths, &mut warnings)?;
         write_markdown(&markdown, path, &mut converted)?;
     }
     if let Some(pdf) = &paths.pdf {
-        let choice = engine_choice(request, &embedded_options(&docx), &package.profile.options);
-        let export = export_to(&request.input, pdf, choice);
+        let choice = request
+            .pdf_engine
+            .or(embedded_options(&docx).pdf_engine)
+            .or(package.profile.options.pdf_engine)
+            .unwrap_or(PdfEngine::Auto);
+        // A DOCX is never made into a theme PDF, nor silently exported with another engine
+        // when the request or the document asks for the theme: the export fails (D18).
+        let export = match choice {
+            PdfEngine::Theme => Err(Error::Usage(message::usage_theme_from_docx(
+                request.input.display(),
+            ))),
+            _ => export_to(&request.input, pdf, choice),
+        };
         let document_written = paths.document.is_some();
         record_pdf(export, pdf, document_written, &mut converted, &mut warnings)?;
     }
@@ -767,8 +983,212 @@ fn docx_profile(
 mod tests {
     use formwork_core::family::built_in_default;
     use formwork_core::layout::{Layout, LayoutRules, TableWidth};
+    use formwork_core::theme::Theme;
 
     use super::*;
+
+    /// The built-in profile's variant, with a theme part when `theme`, and without its
+    /// Word template when `word` is false.
+    fn variant(word: bool, theme: bool) -> ProfilePackage {
+        let mut package = built_in_default().unwrap().resolve(None).unwrap().value;
+        if !word {
+            package.template = None;
+            package.profile.template = None;
+        }
+        package.theme = theme.then(Theme::default);
+        package
+    }
+
+    /// The plan of a Markdown conversion to `to`.
+    fn plan(to: &[Format]) -> Plan {
+        let request = ConvertRequest {
+            input: "doc.md".into(),
+            to: to.to_vec(),
+            ..ConvertRequest::default()
+        };
+        Plan::of(&request, Format::Docx).unwrap()
+    }
+
+    /// Where the PDF of `to` comes from, with the warnings, for `engine` and `package`.
+    fn source(
+        to: &[Format],
+        engine: PdfEngine,
+        package: &ProfilePackage,
+    ) -> Result<(Option<PdfSource>, Vec<&'static str>), Error> {
+        let mut warnings = Vec::new();
+        let source = pdf_source(&plan(to), engine, package, None, &mut warnings)?;
+        Ok((source, warnings.iter().map(|w| w.id).collect()))
+    }
+
+    /// The catalog key of an error.
+    fn key<T>(result: Result<T, Error>) -> &'static str {
+        result.err().expect("an error").text().key()
+    }
+
+    #[test]
+    fn a_docx_needs_a_word_template() {
+        let theme_only = variant(false, true);
+        assert_eq!(
+            key(source(&[Format::Docx], PdfEngine::Auto, &theme_only)),
+            "usage.no-word-template"
+        );
+        let mut warnings = Vec::new();
+        let paper: ThemeId = "paper".parse().unwrap();
+        let built_in = pdf_source(
+            &plan(&[Format::Docx]),
+            PdfEngine::Auto,
+            &theme_only,
+            Some(&paper),
+            &mut warnings,
+        );
+        assert_eq!(key(built_in), "usage.theme-no-docx");
+        assert!(source(&[Format::Docx], PdfEngine::Auto, &variant(true, false)).is_ok());
+    }
+
+    #[test]
+    fn a_web_page_and_a_theme_pdf_need_a_theme() {
+        let word_only = variant(true, false);
+        assert_eq!(
+            key(source(&[Format::Html], PdfEngine::Auto, &word_only)),
+            "usage.no-theme"
+        );
+        assert_eq!(
+            key(source(&[Format::Pdf], PdfEngine::Theme, &word_only)),
+            "usage.no-theme"
+        );
+        let both = variant(true, true);
+        assert_eq!(
+            source(&[Format::Html], PdfEngine::Auto, &both).unwrap(),
+            (None, vec![])
+        );
+    }
+
+    #[test]
+    fn the_pdf_comes_from_the_word_template_unless_the_theme_is_asked_or_alone() {
+        let both = variant(true, true);
+        for engine in [PdfEngine::Auto, PdfEngine::Word, PdfEngine::Libreoffice] {
+            assert_eq!(
+                source(&[Format::Pdf], engine, &both).unwrap(),
+                (Some(PdfSource::Word(engine)), vec![])
+            );
+        }
+        assert_eq!(
+            source(&[Format::Docx, Format::Pdf], PdfEngine::Theme, &both).unwrap(),
+            (Some(PdfSource::Theme), vec![])
+        );
+        // Without a Word template: the theme, with PRF-08 when a Word engine was asked.
+        let theme_only = variant(false, true);
+        assert_eq!(
+            source(&[Format::Pdf], PdfEngine::Auto, &theme_only).unwrap(),
+            (Some(PdfSource::Theme), vec![])
+        );
+        for engine in [PdfEngine::Word, PdfEngine::Libreoffice] {
+            assert_eq!(
+                source(&[Format::Pdf], engine, &theme_only).unwrap(),
+                (Some(PdfSource::Theme), vec!["PRF-08"])
+            );
+        }
+    }
+
+    #[test]
+    fn one_pdf_per_conversion() {
+        let twice = plan(&[Format::Pdf, Format::Docx, Format::Pdf]);
+        let request = ConvertRequest {
+            input: "/w/doc.md".into(),
+            ..ConvertRequest::default()
+        };
+        let paths = twice.paths(&request, Path::new("/w/doc.docx")).unwrap();
+        let all: Vec<_> = paths.outputs().collect();
+        assert_eq!(all, [Path::new("/w/doc.docx"), Path::new("/w/doc.pdf")]);
+    }
+
+    #[test]
+    fn the_default_output_and_the_theme_variant_engine() {
+        // The engine: the request, the document, the variant's theme default, the profile.
+        let mut themed = variant(true, true);
+        themed.pdf_from_theme = true;
+        themed.profile.options.pdf_engine = Some(PdfEngine::Libreoffice);
+        let request = ConvertRequest::default();
+        let none = Options::default();
+        assert_eq!(engine_choice(&request, &none, &themed), PdfEngine::Theme);
+        let document = Options {
+            pdf_engine: Some(PdfEngine::Word),
+            ..Options::default()
+        };
+        assert_eq!(engine_choice(&request, &document, &themed), PdfEngine::Word);
+        themed.pdf_from_theme = false;
+        assert_eq!(
+            engine_choice(&request, &none, &themed),
+            PdfEngine::Libreoffice
+        );
+        // `-o` names the first output and must have its extension.
+        let request = ConvertRequest {
+            input: "/w/doc.md".into(),
+            output: Some("/w/page.pdf".into()),
+            ..ConvertRequest::default()
+        };
+        let pages = plan(&[Format::Html, Format::Pdf]);
+        let paths = pages.paths(&request, Path::new("/w/x.docx")).unwrap();
+        assert_eq!(paths.main(), Path::new("/w/page.pdf"));
+        assert_eq!(paths.html.as_deref(), Some(Path::new("/w/page.html")));
+        let html = plan(&[Format::Html]);
+        assert_eq!(
+            key(html.paths(&request, Path::new("/w/x.docx"))),
+            "usage.output-extension"
+        );
+    }
+
+    #[test]
+    fn a_built_in_theme_replaces_the_profile_and_says_so() {
+        let paper: ThemeId = "paper".parse().unwrap();
+        let named = FrontMatter {
+            profile: Some("acme".into()),
+            ..FrontMatter::default()
+        };
+        let mut warnings = Vec::new();
+        let asked = ConvertRequest {
+            theme: Some(paper.clone()),
+            ..ConvertRequest::default()
+        };
+        assert_eq!(
+            chosen_theme(&asked, &named, &mut warnings).unwrap(),
+            Some(paper.clone())
+        );
+        assert_eq!(warnings[0].id, "SMP-05");
+        // With a profile too: refused.
+        let both = ConvertRequest {
+            profile: Some("acme".into()),
+            ..asked.clone()
+        };
+        assert_eq!(
+            key(chosen_theme(&both, &named, &mut warnings)),
+            "usage.theme-and-profile"
+        );
+        // The front matter's theme, unless the request names a profile.
+        let themed = FrontMatter {
+            theme: Some("memo".into()),
+            ..FrontMatter::default()
+        };
+        let none = ConvertRequest::default();
+        let memo = chosen_theme(&none, &themed, &mut warnings).unwrap();
+        assert_eq!(memo.map(|theme| theme.to_string()), Some("memo".into()));
+        let profile = ConvertRequest {
+            profile: Some("acme".into()),
+            ..ConvertRequest::default()
+        };
+        assert_eq!(
+            chosen_theme(&profile, &themed, &mut warnings).unwrap(),
+            None
+        );
+        let unknown = FrontMatter {
+            theme: Some("glossy".into()),
+            ..FrontMatter::default()
+        };
+        assert_eq!(
+            key(chosen_theme(&none, &unknown, &mut warnings)),
+            "usage.unknown-theme"
+        );
+    }
 
     #[test]
     fn skip_layout_turns_the_layout_off_for_one_conversion() {

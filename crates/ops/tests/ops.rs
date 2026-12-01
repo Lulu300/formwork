@@ -584,7 +584,10 @@ fn profiles_are_created_exported_and_imported() {
     assert_eq!(family.organization.as_deref(), Some("ACME"));
     assert_eq!(family.kind.as_deref(), Some("Report"));
     assert_eq!(family.default_lang, "fr");
-    assert_eq!(family.variants["fr"].template, "templates/fr.docx");
+    assert_eq!(
+        family.variants["fr"].template.as_deref(),
+        Some("templates/fr.docx")
+    );
     assert_eq!(&home.store().load("company").unwrap().family, family);
 
     let mut edited = family.default_profile().unwrap();
@@ -595,7 +598,10 @@ fn profiles_are_created_exported_and_imported() {
         .value;
     // Without a language, the template's: the synthetic template states none.
     assert_eq!(saved.default_lang, "und");
-    assert_eq!(saved.variants["und"].template, "templates/und.dotx");
+    assert_eq!(
+        saved.variants["und"].template.as_deref(),
+        Some("templates/und.dotx")
+    );
     assert_eq!(installed(&home.store(), "company").profile.name, "Edited");
 
     let out = home.work().join("shared/company.formwork-profile");
@@ -1067,7 +1073,7 @@ fn tpl_15_a_template_without_styles_is_installed_with_a_styles_part() {
     let none = FamilyInfo::default();
     let created = new_profile(&home.store(), &path, "bare", "Bare", &none, false).unwrap();
     assert!(created.warnings.iter().any(|w| w.id == "TPL-15"));
-    let stored = installed(&home.store(), "bare").template;
+    let stored = installed(&home.store(), "bare").template.unwrap();
     let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
     assert!(
         archive
@@ -1098,7 +1104,7 @@ fn tpl_15_save_profile_adds_the_styles_part_of_a_bare_template() {
     };
     let saved = save_profile(&home.store(), &path, profile, &none, false).unwrap();
     assert!(saved.warnings.iter().any(|w| w.id == "TPL-15"));
-    let stored = installed(&home.store(), "bare").template;
+    let stored = installed(&home.store(), "bare").template.unwrap();
     let archive = zip::ZipArchive::new(std::io::Cursor::new(stored)).unwrap();
     assert!(
         archive
@@ -1160,13 +1166,16 @@ fn save_mapping_keeps_the_template_and_what_the_edit_leaves_out() {
     let mut edited = store.load("company").unwrap().family;
     edited.name = "Edited".into();
     let variant = edited.variants.get_mut("und").unwrap();
-    variant.template = "ignored.docx".into();
+    variant.template = Some("ignored.docx".into());
     variant.fields.shift_remove("title");
     let saved = save_mapping(&store, "company", Mapping::Family(edited.clone()), None)
         .unwrap()
         .value;
 
-    assert_eq!(saved.variants["und"].template, "templates/und.dotx");
+    assert_eq!(
+        saved.variants["und"].template.as_deref(),
+        Some("templates/und.dotx")
+    );
     let after = installed(&store, "company");
     assert_eq!(after.template, before.template);
     assert_eq!(after.profile.name, "Edited");
@@ -1232,7 +1241,10 @@ fn a_template_is_exported_unless_the_file_exists() {
     let store = home.store();
     let out = home.work().join("shared/corp.docx");
     export_template(&store, CORP, None, &out, false).unwrap();
-    assert_eq!(fs::read(&out).unwrap(), installed(&store, CORP).template);
+    assert_eq!(
+        Some(fs::read(&out).unwrap()),
+        installed(&store, CORP).template
+    );
 
     already_exists(export_template(&store, CORP, None, &out, false), &out);
     fs::write(&out, "old").unwrap();
@@ -1265,7 +1277,7 @@ fn a_blank_profile_is_saved_in_the_chosen_language_or_not_at_all() {
     let installed = store.load("memo").unwrap();
     let built_in = formwork_core::family::built_in_default().unwrap();
     assert_eq!(installed.templates, built_in.templates);
-    let template = &installed.family.variants["fr"].template;
+    let template = installed.family.variants["fr"].template.as_ref().unwrap();
     assert!(installed.templates.contains_key(template));
 
     // An installed id is replaced only with `force`.

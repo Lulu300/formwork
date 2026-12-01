@@ -41,7 +41,10 @@ fn add_variant_copies_a_variant_or_takes_a_template() {
     assert!(copied.warnings.is_empty());
     let family = copied.value;
     assert_eq!(keys(&family), ["en", "fr"]);
-    assert_eq!(family.variants["fr"].template, "templates/fr.docx");
+    assert_eq!(
+        family.variants["fr"].template.as_deref(),
+        Some("templates/fr.docx")
+    );
     assert_eq!(family.variants["fr"].fields, family.variants["en"].fields);
     let package = store.load(CORP).unwrap();
     assert_eq!(package.templates["templates/fr.docx"], template());
@@ -50,7 +53,10 @@ fn add_variant_copies_a_variant_or_takes_a_template() {
     let bare = home.write("de.dotx", template_without_styles());
     let german = add_variant(&store, CORP, "de", Some("fr"), Some(&bare)).unwrap();
     assert_eq!(german.warnings[0].id, "TPL-15");
-    assert_eq!(german.value.variants["de"].template, "templates/de.dotx");
+    assert_eq!(
+        german.value.variants["de"].template.as_deref(),
+        Some("templates/de.dotx")
+    );
     assert_eq!(keys(&german.value), ["en", "fr", "de"]);
 
     let usage = |result: Result<_, Error>| assert!(matches!(result, Err(Error::Usage(_))));
@@ -283,8 +289,11 @@ fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
     assert_eq!(ids, ["TPL-20"]);
 
     let variant = installed(&store, "sig");
-    assert_eq!(variant.template, new_signatures());
-    assert_eq!(variant.profile.template, "templates/en.docx");
+    assert_eq!(variant.template, Some(new_signatures()));
+    assert_eq!(
+        variant.profile.template.as_deref(),
+        Some("templates/en.docx")
+    );
     let fields = &variant.profile.fields;
     assert_eq!(fields["owner"].target, Some(target("text:Prénom NOM#2")));
     assert!(fields["access"].disabled);
@@ -311,7 +320,10 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     assert_eq!(saved.id, CORP);
     assert_eq!(saved.name, before.family.name);
     assert_eq!(saved.output_name, before.family.output_name);
-    assert_eq!(saved.variants["fr"].template, "templates/fr.docx");
+    assert_eq!(
+        saved.variants["fr"].template.as_deref(),
+        Some("templates/fr.docx")
+    );
     assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.variants["en"], before.family.variants["en"]);
     // The settings alone, without `id`, `name` or `template`.
@@ -324,7 +336,10 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     )
     .unwrap()
     .value;
-    assert_eq!(saved.variants["fr"].body.start, BodyStart::AfterToc);
+    assert_eq!(
+        saved.variants["fr"].body.as_ref().unwrap().start,
+        BodyStart::AfterToc
+    );
     // The parts the settings leave out stay as installed.
     assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.name, before.family.name);
@@ -334,7 +349,10 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
         .unwrap()
         .value;
     assert_eq!(saved.variants["fr"].typography.ellipsis, Some(false));
-    assert_eq!(saved.variants["fr"].body.start, BodyStart::AfterToc);
+    assert_eq!(
+        saved.variants["fr"].body.as_ref().unwrap().start,
+        BodyStart::AfterToc
+    );
     assert_eq!(saved.variants["fr"].fields.len(), 1);
     assert_eq!(saved.variants["en"], before.family.variants["en"]);
 
@@ -343,7 +361,7 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     let mut family = saved.clone();
     family.variants.shift_remove("en");
     family.default_lang = "fr".into();
-    family.variants["fr"].template = "ignored.docx".into();
+    family.variants["fr"].template = Some("ignored.docx".into());
     family.variants["fr"].fields.clear();
     let saved = save_mapping(&store, CORP, Mapping::Family(family.clone()), None)
         .unwrap()
@@ -352,10 +370,17 @@ fn save_mapping_saves_a_variant_or_a_family_and_keeps_the_templates() {
     assert_eq!(saved.default_lang, "fr");
     assert_eq!(saved.variants["en"], english);
     assert!(saved.variants["fr"].fields.is_empty());
-    assert_eq!(saved.variants["fr"].template, "templates/fr.docx");
+    assert_eq!(
+        saved.variants["fr"].template.as_deref(),
+        Some("templates/fr.docx")
+    );
     let package = store.load(CORP).unwrap();
     assert_eq!(package.templates["templates/fr.docx"], template());
-    assert!(package.templates.contains_key(&english.template));
+    assert!(
+        package
+            .templates
+            .contains_key(english.template.as_ref().unwrap())
+    );
 
     let mut unknown = family;
     unknown
@@ -547,7 +572,10 @@ fn the_layout_report_of_a_template_file_matches_the_installed_one() {
     let built_in = built_in_default().unwrap();
     let profile = built_in.family.default_profile().unwrap();
     let home = Home::new();
-    let file = home.write("built-in.docx", &built_in.templates[&profile.template]);
+    let file = home.write(
+        "built-in.docx",
+        &built_in.templates[profile.template.as_ref().unwrap()],
+    );
     let empty = tempfile::tempdir().unwrap();
     let store = ProfileStore::in_home(empty.path().to_path_buf());
     assert_eq!(

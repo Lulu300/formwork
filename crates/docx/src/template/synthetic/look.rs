@@ -242,7 +242,7 @@ fn tpl_16_the_profile_template_is_unchanged() {
 fn tpl_16_disabled_learning_keeps_the_template_styles() {
     let package = profile_package(template("1"));
     let output = convert(&package, "formwork:\n  styles_from_samples: false\n");
-    let template = Package::open(&package.template).unwrap();
+    let template = Package::open(package.word_template().unwrap()).unwrap();
     assert_eq!(
         part(&output, "word/styles.xml"),
         part(&template, "word/styles.xml")
