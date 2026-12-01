@@ -117,7 +117,7 @@ and outline the text of Mermaid diagrams.
 ## assets/fonts: the theme fonts (OFL-1.1)
 
 `assets/fonts/` holds unmodified copies of the fonts the theme outputs use: the Typst PDF
-engine loads them, and installers ship them beside the `formwork` CLI. Each file's
+engine builds them into the `formwork` CLI. Each file's
 upstream archive, version and SHA-256 are in `assets/fonts/SOURCES.md`.
 
 - Inter 4.1, Copyright (c) 2016 The Inter Project Authors (`assets/fonts/inter/`).
