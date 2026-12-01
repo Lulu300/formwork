@@ -97,7 +97,7 @@ enum WireResult {
         pages: usize,
         missing_fonts: Vec<String>,
         #[serde(default)]
-        uncovered_scripts: Vec<String>,
+        uncovered: Vec<String>,
         #[serde(default)]
         warnings: Vec<String>,
     },
@@ -136,7 +136,7 @@ pub fn serve(
             files: rendered.files.iter().map(|f| STANDARD.encode(f)).collect(),
             pages: rendered.pages,
             missing_fonts: rendered.missing_fonts,
-            uncovered_scripts: rendered.uncovered_scripts,
+            uncovered: rendered.uncovered,
             warnings: rendered.warnings,
         },
         Err(reason) => WireResult::Failed(reason),
@@ -317,7 +317,7 @@ fn receive(
             files,
             pages,
             missing_fonts,
-            uncovered_scripts,
+            uncovered,
             warnings,
         } => {
             let files = files
@@ -328,7 +328,7 @@ fn receive(
                 files,
                 pages,
                 missing_fonts,
-                uncovered_scripts,
+                uncovered,
                 warnings,
             })
         }

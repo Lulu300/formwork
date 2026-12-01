@@ -581,8 +581,8 @@ fn english_texts_are_unchanged() {
             "the document names profile acme, but the conversion uses the built-in theme paper",
         ),
         (
-            smp_08_script("Han, Arabic"),
-            "No font on this computer has the characters of Han, Arabic: they show as empty boxes in the PDF made from the theme",
+            smp_08_script("Han, ✅, U+10FFFD"),
+            "Some characters have no font on this computer (Han, ✅, U+10FFFD): they show as empty boxes in the PDF made from the theme",
         ),
         (
             smp_09_typst("unknown variable"),

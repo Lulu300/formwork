@@ -802,9 +802,9 @@ catalog! {
         en: "the document names profile {profile}, but the conversion uses the built-in theme {theme}",
         fr: "Le document désigne le profil {profile}, mais la conversion utilise le thème intégré {theme}",
     }
-    smp_08_script(scripts) "SMP-08.script" {
-        en: "No font on this computer has the characters of {scripts}: they show as empty boxes in the PDF made from the theme",
-        fr: "Aucune police de cet ordinateur n’a les caractères de {scripts} : ils apparaissent comme des cases vides dans le PDF fait d’après le thème",
+    smp_08_script(characters) "SMP-08.script" {
+        en: "Some characters have no font on this computer ({characters}): they show as empty boxes in the PDF made from the theme",
+        fr: "Des caractères n’ont aucune police sur cet ordinateur ({characters}) : ils apparaissent comme des cases vides dans le PDF fait d’après le thème",
     }
     smp_09_typst(detail) "SMP-09.typst" {
         en: "Typst, making the PDF from the theme: {detail}",

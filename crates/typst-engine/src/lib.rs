@@ -34,7 +34,7 @@ impl TypstEngine {
         let fonts = Fonts::load(&wanted, &job.main);
         let notes = Notes {
             missing_fonts: fonts.missing(&wanted),
-            uncovered_scripts: crate::fonts::scripts(&fonts.uncovered(&job.main)),
+            uncovered: crate::fonts::scripts(&fonts.uncovered(&job.main)),
             warnings: Vec::new(),
         };
         let world = FormworkWorld::new(job, fonts)?;
@@ -53,7 +53,7 @@ impl TypstEngine {
 /// What a compilation reports besides its output.
 struct Notes {
     missing_fonts: Vec<String>,
-    uncovered_scripts: Vec<String>,
+    uncovered: Vec<String>,
     warnings: Vec<String>,
 }
 
@@ -72,7 +72,7 @@ impl TypstCompiler for TypstEngine {
             files,
             pages,
             missing_fonts: notes.missing_fonts,
-            uncovered_scripts: notes.uncovered_scripts,
+            uncovered: notes.uncovered,
             warnings: notes.warnings,
         })
     }

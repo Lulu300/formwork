@@ -174,12 +174,12 @@ fn smp_08_characters_no_font_covers_are_reported() {
     // A private-use character of the last plane is in no font, shipped or installed.
     let (unknown, _) = job("Acme \u{10FFFD}.\n");
     let rendered = pdf(&unknown);
-    assert_eq!(rendered.uncovered_scripts, ["other characters"]);
+    assert_eq!(rendered.uncovered, ["U+10FFFD"]);
     let warnings = formwork_typst_writer::compile_warnings(&unknown, &rendered);
     assert_eq!(warnings[0].id, "SMP-08");
     // Latin, Greek and Cyrillic are shipped.
     let (shipped, _) = job("Acme Ωμέγα Кириллица.\n");
-    assert!(pdf(&shipped).uncovered_scripts.is_empty());
+    assert!(pdf(&shipped).uncovered.is_empty());
 }
 
 #[test]

@@ -277,25 +277,24 @@ pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
 }
 
 /// The SVG `svg` of the image `src`, redrawn for a reader that opens no file, such as the
-/// theme PDF's engine: its linked pictures are embedded, read from `resources` (the SVG's
-/// folder), and its text becomes outlines drawn with the system fonts. Also says whether a
-/// linked picture could not be read and was left out (IMG-04). An SVG usvg cannot read
-/// is the IMG-04 warning naming `src`.
+/// theme PDF's engine: its linked pictures are embedded and its text becomes outlines
+/// drawn with the system fonts. A linked picture is read only inside `folder`, the SVG's
+/// own folder ([`linked_picture`]). Also says whether a linked picture was left out
+/// (IMG-04). An SVG usvg cannot read is the IMG-04 warning naming `src`.
 pub(crate) fn self_contained_svg(
     src: &str,
     svg: &[u8],
-    resources: Option<&Path>,
+    folder: Option<&Path>,
 ) -> Result<(Vec<u8>, bool), Text> {
     let dropped = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&dropped);
-    let read_file = usvg::ImageHrefResolver::default_string_resolver();
+    let folder = folder.and_then(|folder| folder.canonicalize().ok());
     let options = usvg::Options {
         fontdb: FONTS.clone(),
-        resources_dir: resources.map(Path::to_path_buf),
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_string: Box::new(move |href, options| {
-                let image = read_file(href, options);
-                if image.is_none() {
+                let (image, complete) = linked_picture(href, folder.as_deref(), options);
+                if image.is_none() || !complete {
                     seen.store(true, Ordering::Relaxed);
                 }
                 image
@@ -308,6 +307,45 @@ pub(crate) fn self_contained_svg(
         usvg::Tree::from_data(svg, &options).map_err(|e| message::img_04_invalid_svg(src, e))?;
     let written = tree.to_string(&usvg::WriteOptions::default());
     Ok((written.into_bytes(), dropped.load(Ordering::Relaxed)))
+}
+
+/// The picture an SVG links to with `href`, read only when it is a relative path to a
+/// file inside `folder` (canonical), so that an SVG cannot pull another file of the disk
+/// into the output: no absolute path, no URL scheme, no `..` leading out of the folder,
+/// no link leading out. A linked SVG is drawn without its own links, which usvg never
+/// reads; the second value is false when it had some.
+fn linked_picture(
+    href: &str,
+    folder: Option<&Path>,
+    options: &usvg::Options,
+) -> (Option<usvg::ImageKind>, bool) {
+    let has_scheme = href
+        .split_once(':')
+        .is_some_and(|(scheme, _)| !scheme.contains(['/', '\\']));
+    let relative = Path::new(href);
+    if has_scheme || href.starts_with(['/', '\\']) || relative.is_absolute() {
+        return (None, true);
+    }
+    let inside = folder.and_then(|folder| {
+        let file = folder.join(relative).canonicalize().ok()?;
+        (file.starts_with(folder) && file.is_file()).then_some(file)
+    });
+    let Some(data) = inside.and_then(|file| fs::read(file).ok()) else {
+        return (None, true);
+    };
+    let svg = looks_like_svg(&data);
+    let complete = !svg || own_links(&data) == 0;
+    let mime = if svg { "image/svg+xml" } else { "text/plain" };
+    let resolve = usvg::ImageHrefResolver::default_data_resolver();
+    (resolve(mime, Arc::new(data), options), complete)
+}
+
+/// How many pictures an SVG links to by path rather than holding as `data:`.
+fn own_links(svg: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(svg);
+    let images = text.matches("<image").count();
+    let embedded = text.matches("href=\"data:").count() + text.matches("href='data:").count();
+    images.saturating_sub(embedded)
 }
 
 /// Size in EMUs and the scale applied: native size at 96 DPI, scaled down to fit

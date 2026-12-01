@@ -250,3 +250,84 @@ fn the_theme_settings_reach_the_document() {
         }]
     );
 }
+
+/// A folder `doc/` holding `pics/`, with a PNG inside `pics/` and one outside `doc/`.
+struct Pictures {
+    root: tempfile::TempDir,
+}
+
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0x64, 0x60, 0xF8, 0x5F,
+    0x0F, 0x00, 0x02, 0x87, 0x01, 0x80, 0xEB, 0x47, 0xBA, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+impl Pictures {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("doc/pics")).unwrap();
+        std::fs::write(root.path().join("secret.png"), PNG).unwrap();
+        std::fs::write(root.path().join("doc/pics/inside.png"), PNG).unwrap();
+        Self { root }
+    }
+
+    fn doc(&self) -> std::path::PathBuf {
+        self.root.path().join("doc")
+    }
+
+    /// Writes `doc/pics/<name>`, an SVG linking `href`, and loads it as the theme does.
+    fn load(&self, name: &str, href: &str) -> (String, Vec<&'static str>) {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><image width="20" height="20" xlink:href="{href}"/></svg>"#
+        );
+        std::fs::write(self.doc().join("pics").join(name), svg).unwrap();
+        let loaded = formwork_docx::theme::load_picture(&format!("pics/{name}"), &self.doc());
+        let data = loaded.value.expect("the SVG itself loads").data;
+        let ids = loaded.warnings.iter().map(|w| w.id).collect();
+        (String::from_utf8(data).unwrap(), ids)
+    }
+}
+
+#[test]
+fn img_04_a_linked_picture_inside_the_svg_folder_is_embedded() {
+    let pictures = Pictures::new();
+    let (svg, warnings) = pictures.load("inside.svg", "inside.png");
+    assert!(svg.contains("data:image/png;base64,"), "{svg}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn img_04_a_linked_picture_outside_the_svg_folder_is_never_read() {
+    let pictures = Pictures::new();
+    let secret = pictures.root.path().join("secret.png");
+    let outside = [
+        "../../secret.png".to_owned(),
+        secret.display().to_string(),
+        format!("file://{}", secret.display()),
+        "https://acme.example/logo.png".to_owned(),
+    ];
+    for href in outside {
+        let (svg, warnings) = pictures.load("outside.svg", &href);
+        assert!(!svg.contains("data:image/png"), "{href}: {svg}");
+        assert_eq!(warnings, ["IMG-04"], "{href}");
+    }
+    // A link inside the folder that leads out through a symbolic link is not read either.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, pictures.doc().join("pics/link.png")).unwrap();
+        let (svg, warnings) = pictures.load("symlink.svg", "link.png");
+        assert!(!svg.contains("data:image/png"), "{svg}");
+        assert_eq!(warnings, ["IMG-04"]);
+    }
+}
+
+#[test]
+fn img_04_a_nested_svg_is_drawn_without_its_own_links_and_says_so() {
+    let pictures = Pictures::new();
+    pictures.load("inner.svg", "inside.png");
+    let (svg, warnings) = pictures.load("outer.svg", "inner.svg");
+    assert!(!svg.contains("data:image/png"), "{svg}");
+    assert_eq!(warnings, ["IMG-04"]);
+}
