@@ -294,6 +294,7 @@ The PDF made from a theme (through Typst) and the web page (`.html`) of a profil
 | SMP-03 | → | A font the theme names (`fonts`, or a base theme's) is neither shipped with Formwork nor, when allowed, installed. | The base theme's font of that role is used instead + warning naming both fonts, once per font and conversion. |
 | SMP-04 | — | A key of a `theme` record (the family's, or a variant's override) this version does not know: a later Formwork's setting, or a typo. | Kept as it is through load, edit and save, with no effect + warning naming it and the profile, each time the package is read. |
 | SMP-05 | → | The document names a profile (front matter `profile:`) and a built-in theme is asked for: `--theme`, MCP `theme`, or the front matter `formwork: theme` when the request names no profile. | The built-in theme wins: the conversion uses no profile, its fields come from the front matter only + warning naming both. |
+| SMP-06 | → | A link whose address could run code in the web page: a scheme other than `http`, `https`, `mailto`, `tel`, `ftp` and `file`, such as `javascript:` or `data:`. The page holds no script. | Web page: the link text is kept without the link + warning naming the scheme. Other links, relative ones and `#slug` included, are kept with their address escaped. |
 
 ## MTH · Math (V3)
 

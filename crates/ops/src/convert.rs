@@ -191,10 +191,11 @@ impl From<&Error> for PdfError {
 ///   input goes through a temporary DOCX (none for a theme PDF) and a failure is an error
 ///   that leaves nothing behind. A DOCX never gives a theme PDF: asking for one, or a DOCX
 ///   whose front matter asks for one (`formwork: pdf: theme`), is a PDF failure.
-/// - **Web page.** Rendered in memory before anything is written, so a failure writes
-///   nothing; a DOCX input refuses it ([`Error::Usage`]).
-/// - **Until the theme engine comes**, a web page or a theme PDF stops the conversion
-///   with [`Error::Unsupported`] before anything is written.
+/// - **Web page.** One self-contained file from the theme (`formwork_html`), rendered in
+///   memory before anything is written, so a failure writes nothing; it embeds the fonts
+///   shipped beside the CLI `diagram_cli`. A DOCX input refuses it ([`Error::Usage`]).
+/// - **Until the theme engine comes**, a theme PDF stops the conversion with
+///   [`Error::Unsupported`] before anything is written.
 /// - **Review file.** A DOCX with comments or tracked changes also gives
 ///   `<markdown stem>.review.md` next to the Markdown (SPEC §6.4). Without comments or
 ///   changes no review file is made and an older one is left alone.
@@ -756,12 +757,12 @@ fn from_markdown(
     let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
 
-    // The theme engine renders the web page here, in memory, before anything is written,
-    // and the theme PDF after the document (D18); until it comes, both stop before
-    // anything is written.
-    if paths.html.is_some() || job.pdf == Some(PdfSource::Theme) {
+    // The theme engine renders the theme PDF after the document (D18); until it comes, it
+    // stops before anything is written.
+    if job.pdf == Some(PdfSource::Theme) {
         return Err(Error::Unsupported(message::unsupported_theme_engine()));
     }
+    let renderer = crate::diagram::renderer(request.diagram_cli.as_deref());
     let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
     let docx = if paths.document.is_some() || word_pdf {
         Some(formwork_docx::markdown_to_docx(
@@ -771,20 +772,41 @@ fn from_markdown(
             &explicit_values(request),
             request.allow_missing,
             request.lang.as_deref(),
-            crate::diagram::renderer(request.diagram_cli.as_deref()).as_ref(),
+            renderer.as_ref(),
         )?)
     } else {
         None
+    };
+    // The web page is rendered in memory, before anything is written.
+    let html = match paths.html {
+        Some(_) => Some(formwork_html::markdown_to_html(
+            &markdown,
+            folder_of(&request.input),
+            &job.package,
+            &explicit_values(request),
+            request.allow_missing,
+            renderer.as_ref(),
+            shipped_fonts(request.diagram_cli.as_deref()).as_deref(),
+        )?),
+        None => None,
     };
     let mut warnings = Vec::new();
     let docx = docx.map(|docx| {
         warnings.extend(docx.warnings);
         docx.value
     });
+    let html = html.map(|html| {
+        warnings.extend(html.warnings);
+        html.value
+    });
     warnings.extend(job.warnings);
     let mut converted = paths.converted(&job.package, job.theme.as_ref(), false);
     if let (Some(path), Some(docx)) = (&paths.document, &docx) {
         write(path, docx)?;
+    }
+    if let (Some(path), Some(html)) = (&paths.html, &html) {
+        write(path, html.as_bytes())?;
+        converted.html = Some(path.clone());
     }
     if let (Some(pdf), Some(PdfSource::Word(choice))) = (&paths.pdf, job.pdf) {
         let export = match (&paths.document, &docx) {
@@ -810,6 +832,14 @@ fn from_markdown(
         value: converted,
         warnings,
     })
+}
+
+/// The folder of the fonts shipped with Formwork, which a web page embeds: `fonts` beside
+/// the `formwork` CLI `cli`. `None` without a CLI, or when that folder is missing; the page
+/// then names its fonts without carrying them, with an SMP-03 warning for each.
+fn shipped_fonts(cli: Option<&Path>) -> Option<PathBuf> {
+    let folder = cli?.parent()?.join("fonts");
+    folder.is_dir().then_some(folder)
 }
 
 /// The Markdown files of a DOCX, ready to write.

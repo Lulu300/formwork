@@ -1607,7 +1607,7 @@ fn headings(blocks: &[Block]) -> Vec<&Block> {
 }
 
 /// Calls `f` on every block, nested ones and footnote content included, in document order.
-pub(crate) fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
+pub fn visit_blocks<'b>(blocks: &'b [Block], f: &mut impl FnMut(&'b Block)) {
     for block in blocks {
         f(block);
         match block {
@@ -1646,7 +1646,7 @@ fn visit_inlines<'b>(inlines: &'b [Inline], f: &mut impl FnMut(&'b Block)) {
 
 /// Displayed text of inlines, as GitHub reads it for slugs: no footnotes,
 /// comments or image alt text; a formula is its LaTeX (LNK-01).
-pub(crate) fn plain_text(inlines: &[Inline]) -> String {
+pub fn plain_text(inlines: &[Inline]) -> String {
     text_with_math(inlines, &mut |latex| latex.to_owned())
 }
 
@@ -1713,7 +1713,7 @@ fn comment_run(props: &RunProps, text: &str) -> String {
 }
 
 /// Text content of HTML: tags removed, entities decoded when they are XML ones (HTM-01).
-fn html_text(html: &str) -> String {
+pub fn html_text(html: &str) -> String {
     let mut text = String::new();
     let mut in_tag = false;
     for c in html.chars() {

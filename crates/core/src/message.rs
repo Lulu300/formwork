@@ -601,6 +601,10 @@ catalog! {
         en: "Formula `{formula}` cannot become a Word equation; its LaTeX is kept as code",
         fr: "La formule `{formula}` ne peut pas devenir une équation Word ; son LaTeX est gardé en code",
     }
+    mth_02_web(formula) "MTH-02.web" {
+        en: "Formula `{formula}` cannot become MathML in the web page; its LaTeX is kept as code",
+        fr: "La formule `{formula}` ne peut pas devenir du MathML dans la page web ; son LaTeX est gardé en code",
+    }
     mth_03_as_text(count, first) "MTH-03.as-text" {
         en: "Word equations that cannot be read as LaTeX are kept as text: {count}, the first one `{first}`",
         fr: "Équations Word illisibles en LaTeX gardées en texte : {count}, la première `{first}`",
@@ -772,6 +776,10 @@ catalog! {
     smp_05_profile_ignored(profile, theme) "SMP-05.profile-ignored" {
         en: "the document names profile {profile}, but the conversion uses the built-in theme {theme}",
         fr: "Le document désigne le profil {profile}, mais la conversion utilise le thème intégré {theme}",
+    }
+    smp_06_unsafe_link(scheme) "SMP-06.unsafe-link" {
+        en: "A `{scheme}:` link is left out of the web page, as it could run code; its text is kept",
+        fr: "Un lien `{scheme}:` est omis de la page web, car il pourrait exécuter du code ; son texte est gardé",
     }
     tbl_01_footnote() "TBL-01.footnote" {
         en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",

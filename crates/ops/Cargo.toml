@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 formwork-core.workspace = true
 formwork-docx.workspace = true
+formwork-html.workspace = true
 formwork-pdf.workspace = true
 chrono.workspace = true
 indexmap.workspace = true

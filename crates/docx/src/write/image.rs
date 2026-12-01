@@ -44,7 +44,7 @@ pub(crate) static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|
 
 /// An image ready to embed.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Picture {
+pub(crate) struct Picture {
     /// Raster bytes Word displays: the original PNG, JPEG, GIF or BMP, or a PNG.
     pub raster: Vec<u8>,
     /// File extension of `raster`.
@@ -58,7 +58,7 @@ pub(super) struct Picture {
 }
 
 /// Content type of an embedded image part with this extension.
-pub(super) fn content_type(ext: &str) -> &'static str {
+pub(crate) fn content_type(ext: &str) -> &'static str {
     match ext {
         "jpeg" => "image/jpeg",
         "gif" => "image/gif",
@@ -70,7 +70,7 @@ pub(super) fn content_type(ext: &str) -> &'static str {
 
 /// Loads the image `src` as written in Markdown. Remote, missing and
 /// unsupported images give `None` and a warning (IMG-08, IMG-01, IMG-04).
-pub(super) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
+pub(crate) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
     let (bytes, svg_hint) = read_source(src, base_dir, warnings)?;
     match convert(&short(src), bytes, svg_hint) {
         Ok(picture) => Some(picture),

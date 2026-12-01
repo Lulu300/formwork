@@ -317,7 +317,11 @@ fn typeset_fields(
 ///
 /// A formula in the heading stays LaTeX in the title, between `$` signs (MTH-04). Returns
 /// the formulas of a title taken from the heading.
-fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) -> Vec<String> {
+pub(crate) fn first_h1(
+    blocks: &mut Vec<Block>,
+    fm: &mut FrontMatter,
+    option: Option<FirstH1>,
+) -> Vec<String> {
     let Some(Block::Heading { level: 1, content }) = blocks.first() else {
         return Vec::new();
     };

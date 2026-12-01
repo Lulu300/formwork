@@ -27,6 +27,7 @@ pub(crate) mod package;
 pub(crate) mod read;
 pub(crate) mod reuse;
 pub(crate) mod template;
+pub mod theme_input;
 pub(crate) mod typography;
 pub(crate) mod write;
 

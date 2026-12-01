@@ -440,6 +440,10 @@ fn english_texts_are_unchanged() {
             r"Formula `\foo{x}` cannot become a Word equation; its LaTeX is kept as code",
         ),
         (
+            mth_02_web(r"\foo{x}"),
+            r"Formula `\foo{x}` cannot become MathML in the web page; its LaTeX is kept as code",
+        ),
+        (
             mth_03_as_text(3, "E=mc2"),
             "Word equations that cannot be read as LaTeX are kept as text: 3, the first one `E=mc2`",
         ),
@@ -579,6 +583,10 @@ fn english_texts_are_unchanged() {
         (
             smp_05_profile_ignored("acme", "paper"),
             "the document names profile acme, but the conversion uses the built-in theme paper",
+        ),
+        (
+            smp_06_unsafe_link("javascript"),
+            "A `javascript:` link is left out of the web page, as it could run code; its text is kept",
         ),
         (
             usage_unknown_theme("glossy", "paper, article"),
