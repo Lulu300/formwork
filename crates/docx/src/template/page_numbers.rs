@@ -136,7 +136,7 @@ pub(crate) fn apply(
             continue;
         }
         if let (Some(format), TemplatePageFormat::Custom) = (format, line.format) {
-            let new = shown(&runs(format, lang, ""));
+            let new = runs_text(&runs(format, lang, ""));
             warnings.push(Warning::new(message::lay_08_custom_replaced(
                 &line.text, &new,
             )));
@@ -832,7 +832,7 @@ fn page_words(lang: &str) -> (&'static str, &'static str) {
 }
 
 /// The text runs show, the fields as page 3 of 12: what a report or a warning names.
-fn shown(runs: &str) -> String {
+fn runs_text(runs: &str) -> String {
     let wrapped = format!("<w:p>{runs}</w:p>");
     let Ok(root) = parse(&wrapped) else {
         return String::new();
