@@ -3,6 +3,11 @@
 
 use super::*;
 
+/// Converts inline math, as the upstream tests did.
+fn convert(latex: &str) -> Result<String, Refused> {
+    super::convert(latex, Display::Inline)
+}
+
 /// Asserts that the conversion succeeds and contains `expected`.
 fn ok_contains(latex: &str, expected: &str) {
     let omml = convert(latex).unwrap_or_else(|e| panic!("{latex} should convert: {e}"));
@@ -401,4 +406,29 @@ fn limits_and_nolimits_set_the_limit_location() {
     ok_contains(r"\sum_{i}^{n} i", "<m:limLoc m:val=\"undOvr\"/>");
     ok_contains(r"\int\limits_0^1 x", "<m:limLoc m:val=\"undOvr\"/>");
     ok_contains(r"\int_0^1 x", "<m:limLoc m:val=\"subSup\"/>");
+}
+
+/// LaTeX skips spaces before an argument: the space is not the argument (WP-61).
+#[test]
+fn space_before_an_argument_is_skipped() {
+    assert_eq!(convert(r"\hat x").unwrap(), convert(r"\hat{x}").unwrap());
+    assert_eq!(
+        convert(r"\frac{a} {b}").unwrap(),
+        convert(r"\frac{a}{b}").unwrap()
+    );
+    assert_eq!(convert(r"\not =").unwrap(), convert(r"\not=").unwrap());
+}
+
+/// `\operatorname *{…}` is the starred form, and a line separator in a name is a space
+/// (WP-61).
+#[test]
+fn operator_name_star_and_separators() {
+    assert_eq!(
+        convert(r"\operatorname *{argmax}").unwrap(),
+        convert(r"\operatorname*{argmax}").unwrap()
+    );
+    ok_contains(
+        "\\operatorname{a\u{2028}b\u{85}c\u{2029}d}",
+        ">a b c d</m:t>",
+    );
 }

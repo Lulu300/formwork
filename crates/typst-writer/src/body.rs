@@ -160,7 +160,7 @@ impl Writer<'_> {
                 let formula = typst_formula(latex, true);
                 self.warnings.extend(formula.warnings);
                 match formula.value {
-                    Some(math) => *out += &format!("$ {} $", math.trim()),
+                    Some(math) => *out += &math,
                     None => *out += &format!("#fw-code(\"latex\", {})", string(latex)),
                 }
             }
@@ -312,7 +312,7 @@ impl Writer<'_> {
                 let formula = typst_formula(latex, false);
                 self.warnings.extend(formula.warnings);
                 match formula.value {
-                    Some(math) => *out += &format!("${}$", math.trim()),
+                    Some(math) => *out += &math,
                     None => *out += &format!("#raw({})", string(latex)),
                 }
             }

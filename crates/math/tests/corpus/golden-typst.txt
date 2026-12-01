@@ -1,0 +1,192 @@
+x^2 + y^2 = z^2
+→ $attach(x, t: 2) \+ attach(y, t: 2) \= attach(z, t: 2)$
+
+a_i + x_i^2 + x_{n+1}
+→ $attach(a, b: i) \+ attach(x, b: i, t: 2) \+ attach(x, b: n \+ 1)$
+
+\frac{a}{b} + \frac{1}{1+\frac{1}{x}}
+→ $frac(a, b) \+ frac(1, 1 \+ frac(1, x))$
+
+\sqrt{x} + \sqrt[3]{x+1}
+→ $sqrt(x) \+ root(3, x \+ 1)$
+
+\alpha + \beta = \gamma, \quad \Delta \Omega \varepsilon \phi
+→ $α \+ β \= γ \, quad Δ Ω ε ϕ$
+
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+→ $x \= frac(− b ± sqrt(attach(b, t: 2) − 4 a c), 2 a)$
+
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+→ $attach(limits(∑, inline: #false), b: i \= 1, t: n) i \= frac(n \( n \+ 1 \), 2)$
+
+\int_0^1 x^2 \, dx = \frac{1}{3}
+→ $attach(scripts(∫), b: 0, t: 1) attach(x, t: 2) thin d x \= frac(1, 3)$
+
+\iint_D f(x,y) \, dA + \oint_C \mathbf{F} \cdot d\mathbf{r}
+→ $attach(scripts(∬), b: D) f \( x \, y \) thin d A \+ attach(scripts(∮), b: C) upright(bold(F)) ⋅ d upright(bold(r))$
+
+\prod_{k=1}^{n} k = n!
+→ $attach(limits(∏, inline: #false), b: k \= 1, t: n) k \= n \!$
+
+\lim_{x \to 0} \frac{\sin x}{x} = 1
+→ $attach(limits(op("lim")), b: x → 0) frac(op("sin") x, x) \= 1$
+
+\left( \frac{a}{b} \right)^2 + \left[ x \right] + \left\{ y \right\}
+→ $attach(lr(\( frac(a, b) \)), t: 2) \+ lr(\[ x \]) \+ lr(\{ y \})$
+
+\left| x \right| + \lVert v \rVert
+→ refused
+
+\left\{ x \mid x > 0 \right\}
+→ $lr(\{ x ∣ x \> 0 \})$
+
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+→ $mat(delim: "(", a, b; c, d)$
+
+\begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}
+→ $mat(delim: "[", 1, 0, 0; 0, 1, 0; 0, 0, 1)$
+
+f(x) = \begin{cases} x & \text{if } x \ge 0 \\ -x & \text{otherwise} \end{cases}
+→ $f \( x \) \= cases(x & quad "if " x ≥ 0, − x & quad "otherwise")$
+
+\begin{aligned} a &= b + c \\ d &= e - f \end{aligned}
+→ $mat(delim: #none, row-gap: #0.5em, display(a & \= b \+ c); display(d & \= e − f))$
+
+\text{speed} = \frac{\text{distance}}{\text{time}}
+→ $"speed" \= frac("distance", "time")$
+
+\hat{x} + \bar{y} + \vec{v} + \dot{x} + \ddot{x} + \tilde{n}
+→ $hat(x) \+ macron(y) \+ arrow(v) \+ dot(x) \+ dot.double(x) \+ tilde(n)$
+
+\mathbf{F} = m\mathbf{a}, \quad x \in \mathbb{R}, \quad \mathcal{L}
+→ $upright(bold(F)) \= m upright(bold(a)) \, quad x ∈ ℝ \, quad ℒ$
+
+a \le b \ge c \neq d \approx e \equiv f \pm g \times h \cdot i
+→ $a ≤ b ≥ c ≠ d ≈ e ≡ f ± g × h ⋅ i$
+
+\infty, \partial f, \nabla f, \forall x \in A, \exists y \notin B, A \subseteq B \cup C
+→ $∞ \, ∂ f \, ∇ f \, ∀ x ∈ A \, ∃ y ∉ B \, A ⊆ B ∪ C$
+
+\binom{n}{k} = \frac{n!}{k!(n-k)!}
+→ $binom(n, k) \= frac(n \!, k \! \( n − k \) \!)$
+
+e^{i\pi} + 1 = 0
+→ $attach(e, t: i π) \+ 1 \= 0$
+
+\sin^2\theta + \cos^2\theta = 1, \quad \log_2 x, \quad \ln x
+→ $attach(op("sin"), t: 2) θ \+ attach(op("cos"), t: 2) θ \= 1 \, quad attach(op("log"), b: 2) x \, quad op("ln") x$
+
+\overline{AB} + \underbrace{a + \cdots + a}_{n}
+→ $overline(A B) \+ underbrace(a \+ ⋯ \+ a, n)$
+
+\operatorname{argmax}_x f(x)
+→ $attach(op("argmax"), b: x) f \( x \)$
+
+\mathrm{d}x \to \mathrm{e}^{x}, \quad f'(x), \quad x_1, \ldots, x_n
+→ $upright(d) x → attach(upright(e), t: x) \, quad f ′ \( x \) \, quad attach(x, b: 1) \, … \, attach(x, b: n)$
+
+P(A \mid B) = \frac{P(B \mid A) \, P(A)}{P(B)}
+→ $P \( A ∣ B \) \= frac(P \( B ∣ A \) thin P \( A \), P \( B \))$
+
+\begin{array}{c|c} a & b \\ c & d \end{array}
+→ $mat(delim: #none, a, b; c, d)$
+
+\frac{a}{
+→ refused
+
+\foo{x}
+→ refused
+
+\text{if } x > 0 \text{ and } y < 1
+→ $"if " x \> 0 " and " y \< 1$
+
+{}^{14}_{6}\mathrm{C}
+→ $attach(upright(C), tl: 14, bl: 6)$
+
+\overbrace{a + b}^{n}
+→ $overbrace(a \+ b, n)$
+
+\overset{\text{def}}{=}
+→ $attach(limits(\=), t: "def")$
+
+\underset{x \in X}{\operatorname{argmin}} f(x)
+→ $attach(limits(op("argmin")), b: x ∈ X) f \( x \)$
+
+\boxed{E = mc^2}
+→ $#box(stroke: 0.5pt, inset: 0.2em, $E \= m attach(c, t: 2)$)$
+
+\lim_{n \to \infty} \left(1 + \frac{1}{n}\right)^n = e
+→ $attach(limits(op("lim")), b: n → ∞) attach(lr(\( 1 \+ frac(1, n) \)), t: n) \= e$
+
+\begin{vmatrix} a & b \\ c & d \end{vmatrix} = ad - bc
+→ $mat(delim: "|", a, b; c, d) \= a d − b c$
+
+\begin{Bmatrix} 1 & 2 \\ 3 & 4 \end{Bmatrix}
+→ $mat(delim: "{", 1, 2; 3, 4)$
+
+\begin{gathered} x + y = 1 \\ x - y = 3 \end{gathered}
+→ $mat(delim: #none, row-gap: #0.5em, display(x \+ y \= 1); display(x − y \= 3))$
+
+\left\langle u, v \right\rangle
+→ $lr(⟨ u \, v ⟩)$
+
+\left\lfloor x \right\rfloor + \left\lceil y \right\rceil
+→ $lr(⌊ x ⌋) \+ lr(⌈ y ⌉)$
+
+\left. \frac{df}{dx} \right|_{x=0}
+→ $attach(lr(frac(d f, d x) \|), b: x \= 0)$
+
+\sqrt[n]{\frac{a}{b}}
+→ $root(n, frac(a, b))$
+
+\frac{\partial^2 u}{\partial t^2} = c^2 \nabla^2 u
+→ $frac(attach(∂, t: 2) u, ∂ attach(t, t: 2)) \= attach(c, t: 2) attach(∇, t: 2) u$
+
+\sum_{k=0}^{\infty} \frac{x^k}{k!} = e^x
+→ $attach(limits(∑, inline: #false), b: k \= 0, t: ∞) frac(attach(x, t: k), k \!) \= attach(e, t: x)$
+
+\prod_{p \text{ prime}} \frac{1}{1 - p^{-s}}
+→ $attach(limits(∏, inline: #false), b: p " prime") frac(1, 1 − attach(p, t: − s))$
+
+a \equiv b \pmod{n}
+→ $a ≡ b space \( op("mod") space n \)$
+
+\max_{1 \le i \le n} x_i
+→ $attach(limits(op("max")), b: 1 ≤ i ≤ n) attach(x, b: i)$
+
+\vec{F} = q\left(\vec{E} + \vec{v} \times \vec{B}\right)
+→ $arrow(F) \= q lr(\( arrow(E) \+ arrow(v) × arrow(B) \))$
+
+\mathbb{N} \subset \mathbb{Z} \subset \mathbb{Q} \subset \mathbb{R}
+→ $ℕ ⊂ ℤ ⊂ ℚ ⊂ ℝ$
+
+\neg (p \wedge q) \iff \neg p \vee \neg q
+→ $¬ \( p ∧ q \) ⟺ ¬ p ∨ ¬ q$
+
+\int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}
+→ $attach(scripts(∫), b: − ∞, t: ∞) attach(e, t: − attach(x, t: 2)) thin d x \= sqrt(π)$
+
+f(x) = \begin{cases} 0 & x < 0 \\ 1 & x \geq 0 \end{cases}
+→ $f \( x \) \= cases(0 & quad x \< 0, 1 & quad x ≥ 0)$
+
+\text{cost: } 5\% \text{ of } \$10
+→ $"cost: " 5 \% " of " \$ 10$
+
+x^a^b
+→ refused
+
+\begin{pmatrix}\end{pmatrix}
+→ refused
+
+\left\foo x \right)
+→ refused
+
+\begin{equation} x \end{equation}
+→ refused
+
+\scriptstyle \frac{a}{b}
+→ refused
+
+a \\ b
+→ refused
+

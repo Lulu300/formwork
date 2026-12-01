@@ -4,11 +4,14 @@
 //! environment, a missing `\end`, an empty matrix or equation array and characters XML
 //! forbids, a bare `%`, `#` or `&`, environment options (`array` included) and a `\\[…]`
 //! without a length; `\\*` is a row break; `\text{…}` is read as text, spaces included;
-//! the depth limit says what it counts; `\operatorname*` drops its star; prescripts, one
-//! script or two, are `m:sPre`; brace labels are limits; `is_one_operand` tells the
-//! reader when an n-ary base needs braces; `\genfrac` is read, a zero thickness giving a
-//! fraction without bar; `\limits` and `\nolimits` after an n-ary operator set its
-//! `m:limLoc`.
+//! the depth limit says what it counts; `\operatorname*` drops its star (after a space
+//! too) and a line separator in its name is a space; prescripts, one script or two, are
+//! `m:sPre`; brace labels are limits; `is_one_operand` tells the reader when an n-ary base
+//! needs braces; `\genfrac` is read, a zero thickness giving a fraction without bar;
+//! `\limits` and `\nolimits` after an n-ary operator set its `m:limLoc`; a space before
+//! an argument is skipped; `parse` prepares the formula first (`prepare.rs`); the parse
+//! tree is shared with the Typst and MathML writers, so it tells operator names and
+//! `\text` from other upright text and keeps the cells of an equation array.
 //! See CHANGES.md.
 //!
 //! LaTeX → OMML (Office Math Markup Language, the format of Word equations).
@@ -26,20 +29,26 @@
 
 use std::fmt::Write;
 
-use crate::{Refused, is_xml_char};
+use crate::prepare::prepare;
+use crate::{Display, MAX_LATEX_BYTES, Refused, is_xml_char};
 
 /// The deepest nesting parsed: atoms inside atoms, an atom being a braced group, a
 /// command argument or a script. Real formulas rarely go past 10; the limit keeps the
 /// recursive descent well within a 2 MiB thread stack.
 pub(crate) const MAX_DEPTH: usize = 64;
 
-/// The math AST (tex2word-math's `Node`, with GroupChar, Lim, EqArray and BorderBox).
+/// The math AST (tex2word-math's `Node`, with GroupChar, Lim, EqArray, BorderBox,
+/// PreScripts, Operator and Text). [`parse`] builds it for every output.
 #[derive(Debug, Clone, PartialEq)]
-enum Node {
+pub(crate) enum Node {
     /// Math italic text (a run).
     Run(String),
-    /// Upright text (function names, `\mathrm`, `\text`), a run with `<m:nor/>`.
+    /// Upright math letters (`\mathrm`, `\mathsf`, `\mathtt`), a run with `<m:nor/>`.
     Upright(String),
+    /// An operator name (`\sin`, `\lim`, `\operatorname{…}`), upright.
+    Operator(String),
+    /// Text (`\text{…}`), upright, spaces kept.
+    Text(String),
     /// A sequence.
     Row(Vec<Node>),
     /// A fraction.
@@ -81,9 +90,10 @@ enum Node {
         rows: Vec<Vec<Node>>,
         delim: Option<(String, String)>,
     },
-    /// An equation array (`aligned`, its `&` marks left out).
+    /// An equation array (`aligned`, `gathered`): rows of cells split at `&`. OMML
+    /// leaves the `&` marks out.
     EqArray {
-        rows: Vec<Node>,
+        rows: Vec<Vec<Node>>,
     },
     /// A bold or italic run (flat text only).
     Styled {
@@ -116,7 +126,7 @@ enum Node {
 
 impl Node {
     /// Whether the node is an empty group (`{}`, or the base of `^{14}`).
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         matches!(self, Node::Row(items) if items.is_empty())
     }
 }
@@ -213,11 +223,13 @@ impl Parser {
         !matches!(self.peek(), None | Some('}'))
     }
 
-    /// Parses an atom: a `{...}` group, a command or one character.
+    /// Parses an atom: a `{...}` group, a command or one character. Spaces before it are
+    /// skipped, as LaTeX skips them before an argument (`\hat x`, `\frac{a} {b}`).
     fn parse_atom(&mut self) -> PResult<Node> {
         if self.depth >= MAX_DEPTH {
             return refuse(format!("nested deeper than {MAX_DEPTH} atoms"));
         }
+        self.skip_space();
         self.depth += 1;
         let node = match self.peek() {
             Some('{') => {
@@ -254,7 +266,7 @@ impl Parser {
     fn maybe_scripts(&mut self, base: Node) -> PResult<Node> {
         let (sub, sup) = self.parse_scripts()?;
         // Limit functions (\lim_{x\to 0}, \max_{x\in X}): m:limLow/m:limUpp layout.
-        if let Node::Upright(name) = &base
+        if let Node::Operator(name) = &base
             && is_limit_function(name)
             && (sub.is_some() || sup.is_some())
         {
@@ -347,14 +359,24 @@ impl Parser {
                     Ok(Node::Sqrt(Box::new(self.parse_atom()?)))
                 }
             }
-            "text" => self.parse_text(),
-            // Upright math: \mathrm, \operatorname; \mathsf and \mathtt fall back to it.
-            "mathrm" | "operatorname" | "mathsf" | "mathtt" => {
-                if name == "operatorname" && self.peek() == Some('*') {
+            "text" => Ok(Node::Text(self.parse_text()?)),
+            // Upright math: \mathrm; \mathsf and \mathtt fall back to it.
+            "mathrm" | "mathsf" | "mathtt" => Ok(Node::Upright(flatten_text(&self.parse_atom()?)?)),
+            "operatorname" => {
+                // `\operatorname *{…}` is starred too, as LaTeX reads it.
+                self.skip_space();
+                if self.peek() == Some('*') {
                     self.i += 1;
                 }
-                let text = flatten_text(&self.parse_atom()?)?;
-                Ok(Node::Upright(text))
+                // A line or paragraph separator is a space in a name, as in `\text`.
+                let name = flatten_text(&self.parse_atom()?)?
+                    .chars()
+                    .map(|c| match c {
+                        '\u{85}' | '\u{2028}' | '\u{2029}' => ' ',
+                        c => c,
+                    })
+                    .collect();
+                Ok(Node::Operator(name))
             }
             // Bold applies to flat text only; a structure (\mathbf{x+y}) is flattened to
             // its text, which keeps the content and loses the structure (as tex2word-math).
@@ -383,12 +405,12 @@ impl Parser {
             "genfrac" => self.parse_genfrac(),
             "pmod" => Ok(Node::Row(vec![
                 Node::Run(" (".into()),
-                Node::Upright("mod".into()),
+                Node::Operator("mod".into()),
                 Node::Run(" ".into()),
                 self.parse_atom()?,
                 Node::Run(")".into()),
             ])),
-            "bmod" => Ok(Node::Upright("mod".into())),
+            "bmod" => Ok(Node::Operator("mod".into())),
             "underbrace" => {
                 let base = self.parse_atom()?;
                 Ok(Node::GroupChar {
@@ -468,7 +490,7 @@ impl Parser {
                     });
                 }
                 if let Some(f) = function_name(&name) {
-                    return Ok(Node::Upright(f.to_string()));
+                    return Ok(Node::Operator(f.to_string()));
                 }
                 if let Some(sym) = math_symbol(&name) {
                     return Ok(Node::Run(sym.to_string()));
@@ -646,7 +668,7 @@ impl Parser {
     /// one, as LaTeX does), braces only group, and the escapes `\{ \} \% \& \_ \# \$ \ `
     /// give their character. Anything else LaTeX would read as a command or as math is
     /// refused.
-    fn parse_text(&mut self) -> PResult<Node> {
+    fn parse_text(&mut self) -> PResult<String> {
         let (start, end) = self.read_group()?;
         let mut text = String::new();
         let mut k = start;
@@ -672,7 +694,7 @@ impl Parser {
                 c => text.push(c),
             }
         }
-        Ok(Node::Upright(text))
+        Ok(text)
     }
 
     /// Parses `\begin{env} … \end{env}` (`\begin` already read). Unknown environments
@@ -710,42 +732,29 @@ impl Parser {
             return refuse(format!("empty {env_raw} environment"));
         }
         let node = match kind {
-            Environment::EqArray => {
-                // One math node per row, its & marks left out.
-                let mut parsed = Vec::with_capacity(rows.len());
-                for row in rows {
-                    let mut items = Vec::new();
-                    for (cell_start, cell_end) in row {
-                        match self.parse_range(cell_start, cell_end)? {
-                            Node::Row(nodes) => {
-                                for node in nodes {
-                                    push_merge(&mut items, node);
-                                }
-                            }
-                            node => push_merge(&mut items, node),
-                        }
-                    }
-                    parsed.push(Node::Row(items));
-                }
-                Node::EqArray { rows: parsed }
-            }
-            Environment::Matrix(delim) => {
-                let mut parsed = Vec::with_capacity(rows.len());
-                for row in rows {
-                    let mut cells = Vec::with_capacity(row.len());
-                    for (cell_start, cell_end) in row {
-                        cells.push(self.parse_range(cell_start, cell_end)?);
-                    }
-                    parsed.push(cells);
-                }
-                Node::Matrix {
-                    rows: parsed,
-                    delim: delim.map(|(o, c)| (o.to_string(), c.to_string())),
-                }
-            }
+            Environment::EqArray => Node::EqArray {
+                rows: self.parse_cells(rows)?,
+            },
+            Environment::Matrix(delim) => Node::Matrix {
+                rows: self.parse_cells(rows)?,
+                delim: delim.map(|(o, c)| (o.to_string(), c.to_string())),
+            },
         };
         self.i = after;
         Ok(node)
+    }
+
+    /// Parses the cells of an environment, given as ranges by [`split_cells`].
+    fn parse_cells(&mut self, rows: Vec<Vec<(usize, usize)>>) -> PResult<Vec<Vec<Node>>> {
+        let mut parsed = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut cells = Vec::with_capacity(row.len());
+            for (cell_start, cell_end) in row {
+                cells.push(self.parse_range(cell_start, cell_end)?);
+            }
+            parsed.push(cells);
+        }
+        Ok(parsed)
     }
 
     /// Reads up to the matching `\end{env}` (nesting-aware, starred forms too) and
@@ -842,11 +851,17 @@ impl Parser {
     }
 }
 
-/// Converts LaTeX math to a whole `<m:oMath>…</m:oMath>` element.
+/// Parses LaTeX math into the tree every output is written from, after the preparation
+/// for its display ([`prepare`]).
 ///
 /// Anything that cannot be written without loss is refused, so that the caller keeps
-/// the `$latex$` source and nothing is lost silently.
-pub(crate) fn convert(latex: &str) -> Result<String, Refused> {
+/// the `$latex$` source and nothing is lost silently. Every output refuses the same.
+pub(crate) fn parse(latex: &str, display: Display) -> Result<Node, Refused> {
+    let latex = prepare(latex, display);
+    let latex = latex.as_str();
+    if latex.len() > MAX_LATEX_BYTES {
+        return refuse(format!("formula longer than {MAX_LATEX_BYTES} bytes"));
+    }
     if let Some(c) = latex.chars().find(|&c| !is_xml_char(c)) {
         return refuse(format!("invalid character U+{:04X}", u32::from(c)));
     }
@@ -861,7 +876,15 @@ pub(crate) fn convert(latex: &str) -> Result<String, Refused> {
     if p.peek().is_some() {
         return refuse("unmatched }");
     }
-    Ok(format!("<m:oMath>{}</m:oMath>", render(&node)))
+    Ok(node)
+}
+
+/// Converts LaTeX math to a whole `<m:oMath>…</m:oMath>` element.
+pub(crate) fn convert(latex: &str, display: Display) -> Result<String, Refused> {
+    Ok(format!(
+        "<m:oMath>{}</m:oMath>",
+        render(&parse(latex, display)?)
+    ))
 }
 
 /// Whether the whole of `latex` is one operand of an n-ary operator (one atom with its
@@ -1285,7 +1308,7 @@ fn push_merge(items: &mut Vec<Node>, atom: Node) {
 /// A math structure (fraction, root, script…) is refused: flattening would lose it.
 fn flatten_text(node: &Node) -> PResult<String> {
     match node {
-        Node::Run(s) | Node::Upright(s) => Ok(s.clone()),
+        Node::Run(s) | Node::Upright(s) | Node::Operator(s) | Node::Text(s) => Ok(s.clone()),
         Node::Row(items) => {
             let mut out = String::new();
             for item in items {
@@ -1467,7 +1490,7 @@ fn cell(node: &Node) -> String {
 fn render(node: &Node) -> String {
     match node {
         Node::Run(s) => run(s),
-        Node::Upright(s) => upright(s),
+        Node::Upright(s) | Node::Operator(s) | Node::Text(s) => upright(s),
         Node::Row(items) => items.iter().map(render).collect(),
         Node::Frac(num, den) => format!(
             "<m:f><m:fPr><m:type m:val=\"bar\"/></m:fPr><m:num>{}</m:num><m:den>{}</m:den></m:f>",
@@ -1582,7 +1605,19 @@ fn render(node: &Node) -> String {
         Node::EqArray { rows } => {
             let mut out = String::from("<m:eqArr>");
             for row in rows {
-                let _ = write!(out, "<m:e>{}</m:e>", cell(row));
+                // The cells side by side, their & marks left out.
+                let mut items = Vec::new();
+                for node in row {
+                    match node {
+                        Node::Row(nodes) => {
+                            for node in nodes {
+                                push_merge(&mut items, node.clone());
+                            }
+                        }
+                        node => push_merge(&mut items, node.clone()),
+                    }
+                }
+                let _ = write!(out, "<m:e>{}</m:e>", cell(&Node::Row(items)));
             }
             out.push_str("</m:eqArr>");
             out

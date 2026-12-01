@@ -1,0 +1,192 @@
+x^2 + y^2 = z^2
+→ <math><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msup><mi>y</mi><mn>2</mn></msup><mo>=</mo><msup><mi>z</mi><mn>2</mn></msup></math>
+
+a_i + x_i^2 + x_{n+1}
+→ <math><msub><mi>a</mi><mi>i</mi></msub><mo>+</mo><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo><msub><mi>x</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub></math>
+
+\frac{a}{b} + \frac{1}{1+\frac{1}{x}}
+→ <math><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>+</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mi>x</mi></mfrac></mrow></mfrac></math>
+
+\sqrt{x} + \sqrt[3]{x+1}
+→ <math><msqrt><mi>x</mi></msqrt><mo>+</mo><mroot><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mn>3</mn></mroot></math>
+
+\alpha + \beta = \gamma, \quad \Delta \Omega \varepsilon \phi
+→ <math><mi>α</mi><mo>+</mo><mi>β</mi><mo>=</mo><mi>γ</mi><mo>,</mo><mtext> </mtext><mi>Δ</mi><mi>Ω</mi><mi>ε</mi><mi>ϕ</mi></math>
+
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+→ <math><mi>x</mi><mo>=</mo><mfrac><mrow><mo>−</mo><mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math>
+
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+→ <math><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>i</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><mn>2</mn></mfrac></math>
+
+\int_0^1 x^2 \, dx = \frac{1}{3}
+→ <math><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><msup><mi>x</mi><mn>2</mn></msup><mtext> </mtext><mi>d</mi><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><mn>3</mn></mfrac></math>
+
+\iint_D f(x,y) \, dA + \oint_C \mathbf{F} \cdot d\mathbf{r}
+→ <math><msub><mo>∬</mo><mi>D</mi></msub><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo stretchy="false">)</mo><mtext> </mtext><mi>d</mi><mi>A</mi><mo>+</mo><msub><mo>∮</mo><mi>C</mi></msub><mi mathvariant="normal">𝐅</mi><mo>⋅</mo><mi>d</mi><mi mathvariant="normal">𝐫</mi></math>
+
+\prod_{k=1}^{n} k = n!
+→ <math><munderover><mo>∏</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><mi>k</mi><mo>=</mo><mi>n</mi><mo>!</mo></math>
+
+\lim_{x \to 0} \frac{\sin x}{x} = 1
+→ <math><munder><mi>lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></munder><mspace width="0.1667em"/><mfrac><mrow><mi>sin</mi><mspace width="0.1667em"/><mi>x</mi></mrow><mi>x</mi></mfrac><mo>=</mo><mn>1</mn></math>
+
+\left( \frac{a}{b} \right)^2 + \left[ x \right] + \left\{ y \right\}
+→ <math><msup><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo fence="true" form="postfix" stretchy="true">)</mo></mrow><mn>2</mn></msup><mo>+</mo><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="true">]</mo></mrow><mo>+</mo><mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mi>y</mi><mo fence="true" form="postfix" stretchy="true">}</mo></mrow></math>
+
+\left| x \right| + \lVert v \rVert
+→ refused
+
+\left\{ x \mid x > 0 \right\}
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mi>x</mi><mo stretchy="false">∣</mo><mi>x</mi><mo>&gt;</mo><mn>0</mn><mo fence="true" form="postfix" stretchy="true">}</mo></mrow></math>
+
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">)</mo></mrow></math>
+
+\begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">[</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">]</mo></mrow></math>
+
+f(x) = \begin{cases} x & \text{if } x \ge 0 \\ -x & \text{otherwise} \end{cases}
+→ <math><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mtable><mtr><mtd style="text-align: left"><mi>x</mi></mtd><mtd style="text-align: left"><mtext>if </mtext><mi>x</mi><mo>≥</mo><mn>0</mn></mtd></mtr><mtr><mtd style="text-align: left"><mo>−</mo><mi>x</mi></mtd><mtd style="text-align: left"><mtext>otherwise</mtext></mtd></mtr></mtable></mrow></math>
+
+\begin{aligned} a &= b + c \\ d &= e - f \end{aligned}
+→ <math><mtable displaystyle="true"><mtr><mtd style="text-align: right; padding-right: 0"><mi>a</mi></mtd><mtd style="text-align: left; padding-left: 0"><mo>=</mo><mi>b</mi><mo>+</mo><mi>c</mi></mtd></mtr><mtr><mtd style="text-align: right; padding-right: 0"><mi>d</mi></mtd><mtd style="text-align: left; padding-left: 0"><mo>=</mo><mi>e</mi><mo>−</mo><mi>f</mi></mtd></mtr></mtable></math>
+
+\text{speed} = \frac{\text{distance}}{\text{time}}
+→ <math><mtext>speed</mtext><mo>=</mo><mfrac><mtext>distance</mtext><mtext>time</mtext></mfrac></math>
+
+\hat{x} + \bar{y} + \vec{v} + \dot{x} + \ddot{x} + \tilde{n}
+→ <math><mover accent="true"><mi>x</mi><mo>ˆ</mo></mover><mo>+</mo><mover accent="true"><mi>y</mi><mo>ˉ</mo></mover><mo>+</mo><mover accent="true"><mi>v</mi><mo>→</mo></mover><mo>+</mo><mover accent="true"><mi>x</mi><mo>˙</mo></mover><mo>+</mo><mover accent="true"><mi>x</mi><mo>¨</mo></mover><mo>+</mo><mover accent="true"><mi>n</mi><mo>˜</mo></mover></math>
+
+\mathbf{F} = m\mathbf{a}, \quad x \in \mathbb{R}, \quad \mathcal{L}
+→ <math><mi mathvariant="normal">𝐅</mi><mo>=</mo><mi>m</mi><mi mathvariant="normal">𝐚</mi><mo>,</mo><mtext> </mtext><mi>x</mi><mo>∈</mo><mi>ℝ</mi><mo>,</mo><mtext> </mtext><mi>ℒ</mi></math>
+
+a \le b \ge c \neq d \approx e \equiv f \pm g \times h \cdot i
+→ <math><mi>a</mi><mo>≤</mo><mi>b</mi><mo>≥</mo><mi>c</mi><mo>≠</mo><mi>d</mi><mo>≈</mo><mi>e</mi><mo>≡</mo><mi>f</mi><mo>±</mo><mi>g</mi><mo>×</mo><mi>h</mi><mo>⋅</mo><mi>i</mi></math>
+
+\infty, \partial f, \nabla f, \forall x \in A, \exists y \notin B, A \subseteq B \cup C
+→ <math><mi>∞</mi><mo>,</mo><mo>∂</mo><mi>f</mi><mo>,</mo><mo>∇</mo><mi>f</mi><mo>,</mo><mo>∀</mo><mi>x</mi><mo>∈</mo><mi>A</mi><mo>,</mo><mo>∃</mo><mi>y</mi><mo>∉</mo><mi>B</mi><mo>,</mo><mi>A</mi><mo>⊆</mo><mi>B</mi><mo>∪</mo><mi>C</mi></math>
+
+\binom{n}{k} = \frac{n!}{k!(n-k)!}
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mfrac linethickness="0"><mi>n</mi><mi>k</mi></mfrac><mo fence="true" form="postfix" stretchy="true">)</mo></mrow><mo>=</mo><mfrac><mrow><mi>n</mi><mo>!</mo></mrow><mrow><mi>k</mi><mo>!</mo><mo stretchy="false">(</mo><mi>n</mi><mo>−</mo><mi>k</mi><mo stretchy="false">)</mo><mo>!</mo></mrow></mfrac></math>
+
+e^{i\pi} + 1 = 0
+→ <math><msup><mi>e</mi><mrow><mi>i</mi><mi>π</mi></mrow></msup><mo>+</mo><mn>1</mn><mo>=</mo><mn>0</mn></math>
+
+\sin^2\theta + \cos^2\theta = 1, \quad \log_2 x, \quad \ln x
+→ <math><msup><mi>sin</mi><mn>2</mn></msup><mspace width="0.1667em"/><mi>θ</mi><mo>+</mo><msup><mi>cos</mi><mn>2</mn></msup><mspace width="0.1667em"/><mi>θ</mi><mo>=</mo><mn>1</mn><mo>,</mo><mtext> </mtext><msub><mi>log</mi><mn>2</mn></msub><mspace width="0.1667em"/><mi>x</mi><mo>,</mo><mtext> </mtext><mi>ln</mi><mspace width="0.1667em"/><mi>x</mi></math>
+
+\overline{AB} + \underbrace{a + \cdots + a}_{n}
+→ <math><mover accent="true"><mrow><mi>A</mi><mi>B</mi></mrow><mo>‾</mo></mover><mo>+</mo><munder><munder><mrow><mi>a</mi><mo>+</mo><mi>⋯</mi><mo>+</mo><mi>a</mi></mrow><mo stretchy="true">⏟</mo></munder><mi>n</mi></munder></math>
+
+\operatorname{argmax}_x f(x)
+→ <math><msub><mi>argmax</mi><mi>x</mi></msub><mspace width="0.1667em"/><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></math>
+
+\mathrm{d}x \to \mathrm{e}^{x}, \quad f'(x), \quad x_1, \ldots, x_n
+→ <math><mi mathvariant="normal">d</mi><mi>x</mi><mo>→</mo><msup><mi mathvariant="normal">e</mi><mi>x</mi></msup><mo>,</mo><mtext> </mtext><mi>f</mi><mo>′</mo><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>,</mo><mtext> </mtext><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>x</mi><mi>n</mi></msub></math>
+
+P(A \mid B) = \frac{P(B \mid A) \, P(A)}{P(B)}
+→ <math><mi>P</mi><mo stretchy="false">(</mo><mi>A</mi><mo stretchy="false">∣</mo><mi>B</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>P</mi><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">∣</mo><mi>A</mi><mo stretchy="false">)</mo><mtext> </mtext><mi>P</mi><mo stretchy="false">(</mo><mi>A</mi><mo stretchy="false">)</mo></mrow><mrow><mi>P</mi><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">)</mo></mrow></mfrac></math>
+
+\begin{array}{c|c} a & b \\ c & d \end{array}
+→ <math><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable></math>
+
+\frac{a}{
+→ refused
+
+\foo{x}
+→ refused
+
+\text{if } x > 0 \text{ and } y < 1
+→ <math><mtext>if </mtext><mi>x</mi><mo>&gt;</mo><mn>0</mn><mtext> and </mtext><mi>y</mi><mo>&lt;</mo><mn>1</mn></math>
+
+{}^{14}_{6}\mathrm{C}
+→ <math><mmultiscripts><mi mathvariant="normal">C</mi><mprescripts/><mn>6</mn><mn>14</mn></mmultiscripts></math>
+
+\overbrace{a + b}^{n}
+→ <math><mover><mover><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mo stretchy="true">⏞</mo></mover><mi>n</mi></mover></math>
+
+\overset{\text{def}}{=}
+→ <math><mover><mo>=</mo><mtext>def</mtext></mover></math>
+
+\underset{x \in X}{\operatorname{argmin}} f(x)
+→ <math><munder><mi>argmin</mi><mrow><mi>x</mi><mo>∈</mo><mi>X</mi></mrow></munder><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></math>
+
+\boxed{E = mc^2}
+→ <math><mrow style="border: 0.06em solid; padding: 0.2em"><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow></math>
+
+\lim_{n \to \infty} \left(1 + \frac{1}{n}\right)^n = e
+→ <math><munder><mi>lim</mi><mrow><mi>n</mi><mo>→</mo><mi>∞</mi></mrow></munder><mspace width="0.1667em"/><msup><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><mo fence="true" form="postfix" stretchy="true">)</mo></mrow><mi>n</mi></msup><mo>=</mo><mi>e</mi></math>
+
+\begin{vmatrix} a & b \\ c & d \end{vmatrix} = ad - bc
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">|</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">|</mo></mrow><mo>=</mo><mi>a</mi><mi>d</mi><mo>−</mo><mi>b</mi><mi>c</mi></math>
+
+\begin{Bmatrix} 1 & 2 \\ 3 & 4 \end{Bmatrix}
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable><mo fence="true" form="postfix" stretchy="true">}</mo></mrow></math>
+
+\begin{gathered} x + y = 1 \\ x - y = 3 \end{gathered}
+→ <math><mtable displaystyle="true"><mtr><mtd><mi>x</mi><mo>+</mo><mi>y</mi><mo>=</mo><mn>1</mn></mtd></mtr><mtr><mtd><mi>x</mi><mo>−</mo><mi>y</mi><mo>=</mo><mn>3</mn></mtd></mtr></mtable></math>
+
+\left\langle u, v \right\rangle
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">⟨</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo fence="true" form="postfix" stretchy="true">⟩</mo></mrow></math>
+
+\left\lfloor x \right\rfloor + \left\lceil y \right\rceil
+→ <math><mrow><mo fence="true" form="prefix" stretchy="true">⌊</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="true">⌋</mo></mrow><mo>+</mo><mrow><mo fence="true" form="prefix" stretchy="true">⌈</mo><mi>y</mi><mo fence="true" form="postfix" stretchy="true">⌉</mo></mrow></math>
+
+\left. \frac{df}{dx} \right|_{x=0}
+→ <math><msub><mrow><mfrac><mrow><mi>d</mi><mi>f</mi></mrow><mrow><mi>d</mi><mi>x</mi></mrow></mfrac><mo fence="true" form="postfix" stretchy="true">|</mo></mrow><mrow><mi>x</mi><mo>=</mo><mn>0</mn></mrow></msub></math>
+
+\sqrt[n]{\frac{a}{b}}
+→ <math><mroot><mfrac><mi>a</mi><mi>b</mi></mfrac><mi>n</mi></mroot></math>
+
+\frac{\partial^2 u}{\partial t^2} = c^2 \nabla^2 u
+→ <math><mfrac><mrow><msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi></mrow><mrow><mo>∂</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup><msup><mo>∇</mo><mn>2</mn></msup><mi>u</mi></math>
+
+\sum_{k=0}^{\infty} \frac{x^k}{k!} = e^x
+→ <math><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mi>∞</mi></munderover><mfrac><msup><mi>x</mi><mi>k</mi></msup><mrow><mi>k</mi><mo>!</mo></mrow></mfrac><mo>=</mo><msup><mi>e</mi><mi>x</mi></msup></math>
+
+\prod_{p \text{ prime}} \frac{1}{1 - p^{-s}}
+→ <math><munder><mo>∏</mo><mrow><mi>p</mi><mtext> prime</mtext></mrow></munder><mfrac><mn>1</mn><mrow><mn>1</mn><mo>−</mo><msup><mi>p</mi><mrow><mo>−</mo><mi>s</mi></mrow></msup></mrow></mfrac></math>
+
+a \equiv b \pmod{n}
+→ <math><mi>a</mi><mo>≡</mo><mi>b</mi><mtext> </mtext><mo stretchy="false">(</mo><mi>mod</mi><mspace width="0.1667em"/><mtext> </mtext><mi>n</mi><mo stretchy="false">)</mo></math>
+
+\max_{1 \le i \le n} x_i
+→ <math><munder><mi>max</mi><mrow><mn>1</mn><mo>≤</mo><mi>i</mi><mo>≤</mo><mi>n</mi></mrow></munder><mspace width="0.1667em"/><msub><mi>x</mi><mi>i</mi></msub></math>
+
+\vec{F} = q\left(\vec{E} + \vec{v} \times \vec{B}\right)
+→ <math><mover accent="true"><mi>F</mi><mo>→</mo></mover><mo>=</mo><mi>q</mi><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mover accent="true"><mi>E</mi><mo>→</mo></mover><mo>+</mo><mover accent="true"><mi>v</mi><mo>→</mo></mover><mo>×</mo><mover accent="true"><mi>B</mi><mo>→</mo></mover><mo fence="true" form="postfix" stretchy="true">)</mo></mrow></math>
+
+\mathbb{N} \subset \mathbb{Z} \subset \mathbb{Q} \subset \mathbb{R}
+→ <math><mi>ℕ</mi><mo>⊂</mo><mi>ℤ</mi><mo>⊂</mo><mi>ℚ</mi><mo>⊂</mo><mi>ℝ</mi></math>
+
+\neg (p \wedge q) \iff \neg p \vee \neg q
+→ <math><mo>¬</mo><mo stretchy="false">(</mo><mi>p</mi><mo>∧</mo><mi>q</mi><mo stretchy="false">)</mo><mo>⟺</mo><mo>¬</mo><mi>p</mi><mo>∨</mo><mo>¬</mo><mi>q</mi></math>
+
+\int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}
+→ <math><msubsup><mo>∫</mo><mrow><mo>−</mo><mi>∞</mi></mrow><mi>∞</mi></msubsup><msup><mi>e</mi><mrow><mo>−</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msup><mtext> </mtext><mi>d</mi><mi>x</mi><mo>=</mo><msqrt><mi>π</mi></msqrt></math>
+
+f(x) = \begin{cases} 0 & x < 0 \\ 1 & x \geq 0 \end{cases}
+→ <math><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mtable><mtr><mtd style="text-align: left"><mn>0</mn></mtd><mtd style="text-align: left"><mi>x</mi><mo>&lt;</mo><mn>0</mn></mtd></mtr><mtr><mtd style="text-align: left"><mn>1</mn></mtd><mtd style="text-align: left"><mi>x</mi><mo>≥</mo><mn>0</mn></mtd></mtr></mtable></mrow></math>
+
+\text{cost: } 5\% \text{ of } \$10
+→ <math><mtext>cost: </mtext><mn>5</mn><mi>%</mi><mtext> of </mtext><mi>$</mi><mn>10</mn></math>
+
+x^a^b
+→ refused
+
+\begin{pmatrix}\end{pmatrix}
+→ refused
+
+\left\foo x \right)
+→ refused
+
+\begin{equation} x \end{equation}
+→ refused
+
+\scriptstyle \frac{a}{b}
+→ refused
+
+a \\ b
+→ refused
+
