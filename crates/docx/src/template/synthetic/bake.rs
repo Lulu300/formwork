@@ -1,4 +1,4 @@
-//! Tests of the bake (L5, LAY-09, LAY-10): the layout rules a template can carry, written
+//! Tests of the bake (L5, LAY-09 to LAY-11): the layout rules a template can carry, written
 //! into it, the rules that stay in the profile, the language alignment, and a conversion
 //! with the baked template that gives the same document. All content is made up.
 
@@ -216,7 +216,7 @@ fn lay_bake_writes_the_page_numbers_into_the_footer() {
 }
 
 #[test]
-fn lay_09_the_table_rules_and_the_rules_still_needed_stay_in_the_profile() {
+fn lay_09_lay_11_the_table_rules_and_the_rules_still_needed_stay_in_the_profile() {
     let profile = with_rules(
         serde_json::json!({
             "tables": { "width": "page", "split_rows": false },
@@ -309,7 +309,7 @@ fn lay_10_styles_in_another_language_are_listed_and_aligned_on_request() {
 }
 
 #[test]
-fn a_conversion_with_the_baked_template_gives_the_same_document() {
+fn lay_11_a_conversion_with_the_baked_template_gives_the_same_document() {
     let profile = with_rules(
         serde_json::json!({
             "headings": { "page_break_before": [1], "keep_with_next": true },

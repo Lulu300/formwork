@@ -368,6 +368,24 @@ struct ReplaceTemplateArgs {
     dry_run: Option<bool>,
 }
 
+/// Arguments of `bake_template`.
+#[derive(Deserialize, JsonSchema)]
+struct BakeTemplateArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the default variant.
+    lang: Option<String>,
+    /// Report the changes without making them.
+    dry_run: Option<bool>,
+    /// Absolute path of a file to write the fixed template to, installing nothing.
+    output: Option<String>,
+    /// Overwrite an existing `output` file.
+    force: Option<bool>,
+    /// Styles whose proofing language differs from the variant's, to align with it, by
+    /// name; a dry run lists them under `languages`.
+    align_language: Option<Vec<String>>,
+}
+
 /// Arguments of `export_profiles`.
 #[derive(Deserialize, JsonSchema)]
 struct ExportProfilesArgs {
@@ -669,6 +687,27 @@ impl Formwork {
         )
         .map_err(message)?;
         Ok(reply(None, replaced))
+    }
+
+    #[tool(
+        description = "Write the layout rules of a variant that its Word template can carry into the template (heading page breaks, keep with next, widow control, TOC depth, page numbers), through the replace_template path: the rules the template now follows leave the profile (`removed`); the table rules and the others stay (`kept`, with a reason, LAY-09). Lists the styles whose proofing language differs from the variant's (`languages`); those named in align_language take it. With dry_run, only reports; with output, writes the fixed template there and installs nothing."
+    )]
+    fn bake_template(
+        &self,
+        Parameters(args): Parameters<BakeTemplateArgs>,
+    ) -> Result<CallToolResult, String> {
+        let request = formwork_ops::BakeRequest {
+            lang: args.lang,
+            dry_run: args.dry_run.unwrap_or(false),
+            output: args.output.as_deref().map(absolute).transpose()?,
+            force: args.force.unwrap_or(false),
+            align_language: args.align_language.unwrap_or_default(),
+            layout: None,
+            page_numbers: None,
+        };
+        let baked = formwork_ops::bake_template(&profile_store(), &args.id, &request)
+            .map_err(message_without_on_existing)?;
+        Ok(reply(None, baked))
     }
 
     #[tool(
