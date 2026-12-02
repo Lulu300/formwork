@@ -30,7 +30,12 @@ pub fn parse(body: &str) -> Output<Vec<Block>> {
 
 /// Parses a Markdown body as [`parse`] does, with math on or off (MTH-01).
 pub(crate) fn parse_with_math(body: &str, math: bool) -> Output<Vec<Block>> {
-    let Output { value, warnings } = parse_sourced(body, math);
+    blocks_of(parse_sourced(body, math))
+}
+
+/// The blocks of the top-level nodes, in order.
+fn blocks_of(nodes: Output<Vec<SourceNode>>) -> Output<Vec<Block>> {
+    let Output { value, warnings } = nodes;
     Output {
         value: value.into_iter().flat_map(|node| node.blocks).collect(),
         warnings,
@@ -53,8 +58,19 @@ pub(crate) struct SourceNode {
 pub(crate) fn parse_sourced(body: &str, math: bool) -> Output<Vec<SourceNode>> {
     let arena = Arena::new();
     let root = parse_tree(&arena, body, math);
+    convert(&arena, root, body, math)
+}
+
+/// The top-level nodes of `root`, the tree [`parse_tree`] gives for `body`, with their
+/// blocks and source ranges.
+fn convert<'a>(
+    arena: &'a Arena<'a>,
+    root: &'a AstNode<'a>,
+    body: &'a str,
+    math: bool,
+) -> Output<Vec<SourceNode>> {
     let mut converter = Converter {
-        arena: &arena,
+        arena,
         math,
         lines: body.lines().collect(),
         warnings: Vec::new(),
@@ -120,14 +136,17 @@ pub fn check(
     } = front_matter::parse(markdown)?;
     let options = options.with_overrides(&front_matter.formwork);
     let math = crate::math::enabled(&options);
-    let parsed = parse_with_math(body, math);
+    // One tree for the parse, the lint and the fences: parsing is most of the cost.
+    let arena = Arena::new();
+    let root = parse_tree(&arena, body, math);
+    let parsed = blocks_of(convert(&arena, root, body, math));
     let mut body_warnings = parsed.warnings;
-    body_warnings.extend(lint(body, math));
+    body_warnings.extend(lint(root));
     to_file_lines(&mut body_warnings, markdown, body);
     warnings.extend(body_warnings);
     if crate::diagram::enabled(&options) {
         // Each refused diagram at the line of its fence, fences taken in order.
-        let mut fences = mermaid_fences(body, math);
+        let mut fences = mermaid_fences(root);
         let mut refused: Vec<Warning> = crate::diagram::check(&parsed.value, diagrams)
             .into_iter()
             .map(
@@ -143,11 +162,9 @@ pub fn check(
     Ok(warnings)
 }
 
-/// The code of each ```` ```mermaid ```` fence of a body, as the model holds it, with its
-/// line, in source order.
-fn mermaid_fences(body: &str, math: bool) -> Vec<(String, Location)> {
-    let arena = Arena::new();
-    let root = parse_tree(&arena, body, math);
+/// The code of each ```` ```mermaid ```` fence of a body's tree, as the model holds it,
+/// with its line, in source order.
+fn mermaid_fences<'a>(root: &'a AstNode<'a>) -> Vec<(String, Location)> {
     root.descendants()
         .filter_map(|node| match &node.data.borrow().value {
             NodeValue::CodeBlock(code)
@@ -182,12 +199,10 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
     }
 }
 
-/// Lints a Markdown body for problems that parsing alone does not report.
+/// Lints the tree of a Markdown body for problems that parsing alone does not report.
 ///
-/// Warning lines are relative to `body`.
-pub(crate) fn lint(body: &str, math: bool) -> Vec<Warning> {
-    let arena = Arena::new();
-    let root = parse_tree(&arena, body, math);
+/// Warning lines are relative to the body.
+fn lint<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
     let mut warnings = Vec::new();
     lint_leading_toc(root, &mut warnings);
     for node in root.descendants() {
@@ -212,44 +227,55 @@ pub(crate) fn lint(body: &str, math: bool) -> Vec<Warning> {
 ///
 /// With math on, comrak reads `$…$` with Pandoc's rules. Formwork adds its own, so that
 /// amounts stay text: an inline `$…$` is text when its opening `$` comes right after a
-/// letter or a digit (`12 M$`, `US$`, `5$`) or right before closing punctuation
-/// (`.,;:!?)]»`, as in `7 $),`), or when its closing `$` comes right before a letter or a
-/// digit. It is text too with a Unicode space, such as a no-break space, inside either
-/// `$`: Pandoc's rule, which comrak applies to ASCII spaces only. The opening `$` of each
-/// such formula is escaped and the text parsed again, until none is left: the text
-/// between keeps its other inline Markdown, and a later `$` may still open a formula.
-/// Escapes add no line, so lines stay right.
+/// letter or a digit (`12 M$`, `US$`, `5$`) or right before closing punctuation or a
+/// slash (`.,;:!?)»/`, as in `7 $),` or `5 $/mois`), or when its closing `$` comes right
+/// before a letter or a digit. It is text too with a Unicode space, such as a no-break
+/// space, inside either `$`: Pandoc's rule, which comrak applies to ASCII spaces only.
+/// The opening `$` of every such formula is escaped at once and the text parsed again,
+/// until none is left: the text between keeps its other inline Markdown, and a later `$`
+/// may still open a formula. Escapes add no line, so lines stay right.
 fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'a> {
     let mut text = Cow::Borrowed(text);
     loop {
         let root = parse_document(arena, &text, &options(math));
-        let openers = if math {
+        let mut openers = if math {
             text_formulas(root, &text)
         } else {
             Vec::new()
         };
+        // The tree is in source order already; this keeps the one-pass escape safe.
+        openers.sort_unstable();
+        openers.dedup();
         if openers.is_empty() {
             return root;
         }
-        let mut escaped = text.into_owned();
-        for at in openers.into_iter().rev() {
-            escaped.insert(at, '\\');
-        }
-        text = Cow::Owned(escaped);
+        text = Cow::Owned(escape_at(&text, &openers));
     }
 }
 
+/// `text` with a backslash before each byte offset of `at`, which go up, in one pass.
+fn escape_at(text: &str, at: &[usize]) -> String {
+    let mut escaped = String::with_capacity(text.len() + at.len());
+    let mut last = 0;
+    for &at in at {
+        escaped.push_str(&text[last..at]);
+        escaped.push('\\');
+        last = at;
+    }
+    escaped.push_str(&text[last..]);
+    escaped
+}
+
 /// The byte offsets in `text` of the opening `$` of each inline formula of `root` that
-/// [`parse_tree`] reads as text, in order.
+/// [`parse_tree`] reads as text. A formula whose position comrak gives wrong is left as
+/// it is.
 fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
     let line_starts: Vec<usize> = std::iter::once(0)
         .chain(text.match_indices('\n').map(|(at, _)| at + 1))
         .collect();
     let offset = |at: LineColumn| {
-        at.line
-            .checked_sub(1)
-            .and_then(|line| line_starts.get(line))
-            .map_or(0, |start| (start + at.column).saturating_sub(1))
+        let start = line_starts.get(at.line.checked_sub(1)?)?;
+        (start + at.column).checked_sub(1)
     };
     root.descendants()
         .filter_map(|node| {
@@ -261,15 +287,18 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
                 return None;
             }
             // comrak places the inlines of a table cell as if its `\|` were `|`.
-            let cell = node
+            let cell = match node
                 .ancestors()
                 .find(|n| matches!(n.data.borrow().value, NodeValue::TableCell))
-                .map(|cell| offset(cell.data.borrow().sourcepos.start));
-            let at = |position: LineColumn| match cell {
-                Some(cell) => with_escaped_pipes(text, cell, offset(position)),
-                None => offset(position),
+            {
+                Some(cell) => Some(offset(cell.data.borrow().sourcepos.start)?),
+                None => None,
             };
-            let (open, close) = (at(data.sourcepos.start), at(data.sourcepos.end));
+            let at = |position: LineColumn| {
+                let at = offset(position)?;
+                Some(cell.map_or(at, |cell| with_escaped_pipes(text, cell, at)))
+            };
+            let (open, close) = (at(data.sourcepos.start)?, at(data.sourcepos.end)?);
             // Never escape anything but an unescaped `$`, so that each round has fewer.
             if !is_dollar(text, open) || !is_dollar(text, close) {
                 return None;
@@ -280,9 +309,10 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
             let last = text[..close].chars().next_back();
             let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
             let is_space = |c: Option<char>| c.is_some_and(char::is_whitespace);
-            // No formula starts with closing punctuation, which follows an amount.
-            let ends_amount = first.is_some_and(|c| ".,;:!?)]»".contains(c));
-            let amount = is_word(before) || ends_amount || is_word(after);
+            // No formula starts with closing punctuation or a slash, which follow an
+            // amount (`7 $),`, `5 $/mois`). `]` may start one: `$]0,1[$`.
+            let follows_amount = first.is_some_and(|c| ".,;:!?)»/".contains(c));
+            let amount = is_word(before) || follows_amount || is_word(after);
             (amount || is_space(first) || is_space(last)).then_some(open)
         })
         .collect()
@@ -1081,7 +1111,11 @@ mod tests {
     }
 
     fn lint_ids(src: &str) -> Vec<&'static str> {
-        lint(src, true).iter().map(|w| w.id).collect()
+        lint_body(src).iter().map(|w| w.id).collect()
+    }
+
+    fn lint_body(src: &str) -> Vec<Warning> {
+        lint(parse_tree(&Arena::new(), src, true))
     }
 
     fn text(s: &str) -> Inline {
@@ -1766,6 +1800,8 @@ mod tests {
         ("Le prix (7\u{a0}$), soit 5$/mois.", &[]),
         ("Coût : 7 $; total : 9 M$ ! Puis 3 $: soit 2 k$.", &[]),
         ("Abonnement à 5$/mois ou 50$/an.", &[]),
+        ("Le prix est de 5 $/mois, soit 60$/an.", &[]),
+        ("Prix 5\u{a0}$/mois et 3$/an.", &[]),
         ("Une hausse de 5 % à 12 M$ et de 3 % à 4 M$.", &[]),
         ("Un débit de 5 Mo/s pour 3 M$, 2 kg pour 4 k$.", &[]),
         ("the $n$th row, then $x$2", &[]),
@@ -1790,6 +1826,10 @@ mod tests {
             &[],
         ),
         ("Le coût[^1].\n\n[^1]: En M$, soit 12 M$ sur 5 ans.\n", &[]),
+        (
+            "Le coût[^1].\n\n[^1]: En M$, soit 12 M$.\n\nMontants en M$. Total 3 M$.\n",
+            &[],
+        ),
         // Formulas next to amounts.
         (r"Le coût $C = n \cdot p$ vaut 5 M$.", &[r"C = n \cdot p"]),
         ("Pour 5 M$, la marge $m$ suffit.", &["m"]),
@@ -1802,6 +1842,8 @@ mod tests {
         ),
         ("Le gain[^1].\n\n[^1]: Soit $g$ sur 12 M$.\n", &["g"]),
         ("Étape 2 $x$ et P1 $(a+b)$ pour 7 $.", &["x", "(a+b)"]),
+        // French open intervals.
+        ("Pour $]0,1[$ et $]a,b]$, soit 5 M$.", &["]0,1[", "]a,b]"]),
     ];
 
     #[test]
@@ -1851,14 +1893,16 @@ mod tests {
             ])]
         );
         assert_eq!(blocks("$`a+b`$"), [para(vec![math("a+b")])]);
-        // The false positives: the one the spike found, and a prefix amount before a
-        // suffix one. `\$` forces text.
+        // The false positives: the one the spike found, and a spaced `$` before a suffix
+        // amount. `\$` forces text.
         assert_eq!(
             blocks("from $10 to 20$ more"),
             [para(vec![text("from "), math("10 to 20"), text(" more")])]
         );
         assert_eq!(formulas("$5, or 3 M$ a seat"), ["5, or 3 M"]);
-        assert!(formulas(r"from \$10 to 20$, \$5, or 3 M$").is_empty());
+        assert_eq!(formulas("5 $US, soit 12 M$."), ["US, soit 12 M"]);
+        assert_eq!(formulas("$5–$10 et 10 k$."), ["10 et 10 k"]);
+        assert!(formulas(r"from \$10 to 20$, \$5, or 3 M$, 5 \$US, \$5–\$10").is_empty());
     }
 
     #[test]
@@ -1987,7 +2031,7 @@ mod tests {
 
     #[test]
     fn lint_reports_lines() {
-        let warnings = lint("ok\n\n## 1. Intro\n", true);
+        let warnings = lint_body("ok\n\n## 1. Intro\n");
         assert_eq!(warnings[0].location, Some(Location::Line(3)));
     }
 }

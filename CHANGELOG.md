@@ -6,7 +6,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Amounts with a currency after the number, such as `12 217 M$`, `5 k$`, `US$` or `7 $),`, no longer become a formula: in 4.0.1, `Montants en M$. Le total est de 12 M$.` gave an italic Word equation. A `$` right after a letter or a digit, or right before closing punctuation, no longer opens a formula, and one right before a letter or a digit no longer closes one; no-break spaces inside the `$` count as spaces. Write `\$` to force a dollar sign anywhere. On the way back, a dollar that would read as a formula is escaped, and a letter right against an equation is written so that the equation stays one.
+- Amounts with a currency after the number, such as `12 217 M$`, `5 k$`, `US$` or `7 $),`, no longer become a formula: in 4.0.1, `Montants en M$. Le total est de 12 M$.` gave an italic Word equation. A `$` right after a letter or a digit, or right before closing punctuation or `/` (`5 $/mois`), no longer opens a formula, and one right before a letter or a digit no longer closes one; no-break spaces inside the `$` count as spaces. Write `\$` to force a dollar sign anywhere. On the way back, a dollar that would read as a formula is escaped, and a letter right against an equation is written so that the equation stays one.
 
 ## [4.0.1] - 2026-12-03
 

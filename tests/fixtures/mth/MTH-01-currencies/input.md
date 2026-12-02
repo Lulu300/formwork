@@ -27,6 +27,8 @@ Le coût $C=n\cdot p$ vaut 5 M$. Pour 5 M$, la marge $m$ suffit, avec $x$ et 3 M
 
 « $x$ » vaut 12 M$, et une remise de $r=5\%$ sur 12 M$.
 
+Pour $]0,1[$ et $]a,b]$, soit 5 M$. Le prix est de 5 $/mois, soit 60$/an.
+
 Le coût[^1].
 
 [^1]: En M$, soit 12 M$ sur 5 ans, et $g$ sur 12 M$.

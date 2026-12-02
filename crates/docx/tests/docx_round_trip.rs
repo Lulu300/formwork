@@ -330,14 +330,41 @@ fn mth_01_amounts_stay_text_in_word_and_come_back_as_written() {
         "the sentence became a formula"
     );
     assert!(xml.contains("12 217 M$ sur 5 ans."));
-    // C = n·p, m, x, y, x, r and a + b; g is in a footnote.
-    assert_eq!(equations_in(&xml).len(), 7);
+    // C = n·p, m, x, y, x, r, ]0,1[, ]a,b] and a + b; g is in a footnote.
+    assert_eq!(equations_in(&xml).len(), 9);
     for docx in [docx.value.clone(), plain(&docx.value)] {
         let back =
             docx_to_markdown(&docx, &package.profile, Path::new("back.md")).expect("DOCX → MD");
         assert_eq!(back.value.markdown, source);
         assert!(!math(&back.warnings), "{:?}", back.warnings);
     }
+}
+
+/// MTH-01: a French open interval is a formula, also after a plain Word round trip,
+/// where `` $`]0,1[`$ `` comes back as `$]0,1[$`.
+#[test]
+fn mth_01_an_open_interval_stays_a_formula_after_a_plain_round_trip() {
+    let package = profile_package();
+    let equations = |markdown: &str| {
+        let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+            .expect("MD → DOCX");
+        assert!(docx.warnings.is_empty(), "{:?}", docx.warnings);
+        let mut xml = String::new();
+        zip::ZipArchive::new(Cursor::new(docx.value.clone()))
+            .expect("zip")
+            .by_name("word/document.xml")
+            .expect("document")
+            .read_to_string(&mut xml)
+            .expect("UTF-8 part");
+        (equations_in(&xml).len(), docx.value)
+    };
+    let (count, docx) = equations("Pour $`]0,1[`$ et $]a,b]$, soit 5 M$.\n");
+    assert_eq!(count, 2);
+    let back =
+        docx_to_markdown(&plain(&docx), &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.value.markdown, "Pour $]0,1[$ et $]a,b]$, soit 5 M$.\n");
+    assert_eq!(equations(&back.value.markdown).0, 2);
 }
 
 /// MTH-02: an unchanged document comes back byte for byte, its formulas as written. A
