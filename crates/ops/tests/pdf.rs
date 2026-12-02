@@ -209,7 +209,8 @@ fn refused<'a>(out: &'a Output<Converted>, key: &str) -> &'a PdfError {
     let error = out.value.pdf_error.as_ref().expect("a PDF error");
     assert_eq!(error.text.key(), key);
     assert_eq!(out.value.pdf, None);
-    assert_eq!(out.value.pdf_engine, None);
+    // The engine asked for stays, so that a retry keeps the same source.
+    assert!(out.value.pdf_engine.is_some());
     error
 }
 
