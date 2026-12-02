@@ -134,7 +134,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             unsupported_theme_engine(),
-            "the theme output (a PDF from a theme, a web page) is not available yet: it comes with the theme engine",
+            "a PDF from a theme is made from Markdown, not exported from a Word document: convert the Markdown with the theme",
         ),
         (
             unsupported_newer_format(4, 3),
@@ -617,8 +617,16 @@ fn english_texts_are_unchanged() {
             "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
         ),
         (
+            smp_18_unknown_notice(),
+            "The profile's custom Typst raised a notice Formwork does not know: it is left out",
+        ),
+        (
             smp_16_missing("acme", "theme/logo.svg"),
             "profile acme: the theme names theme/logo.svg, which the profile does not hold: that setting has no effect",
+        ),
+        (
+            smp_16_not_utf8("theme/extra.typ"),
+            "The theme file theme/extra.typ is not UTF-8 text: the custom Typst cannot read it",
         ),
         (
             smp_16_logo("theme/logo.gif", "not SVG, PNG or JPEG"),
@@ -643,6 +651,14 @@ fn english_texts_are_unchanged() {
         (
             usage_theme_file_outside("theme/logo.svg", "/acme/look"),
             "the theme file theme/logo.svg leads out of /acme/look: a theme reads its files only from the folder of its YAML file",
+        ),
+        (
+            usage_theme_files_too_large(64),
+            "the theme files would take more than 64 MB in the profile: use smaller files",
+        ),
+        (
+            usage_theme_not_utf8("theme/custom.typ"),
+            "the theme file theme/custom.typ is not UTF-8 text: save it as UTF-8",
         ),
         (
             usage_theme_logo("/acme/logo.gif"),
@@ -675,6 +691,10 @@ fn english_texts_are_unchanged() {
         (
             prf_07_unsafe_entry("acme", "../logo.svg"),
             "profile acme: the file ../logo.svg in its package has an unsafe path and is left out",
+        ),
+        (
+            prf_07_too_many("acme", "theme/x.svg", 256),
+            "profile acme: theme/x.svg is left out: a profile keeps at most 256 theme files",
         ),
         (
             prf_07_too_large("acme", "theme/huge.bin", 64),

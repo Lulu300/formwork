@@ -304,7 +304,7 @@ struct SaveProfileArgs {
     /// The theme part: a built-in theme id (`paper`, `report`…) to start from, a whole
     /// theme record as `get_profile` returns it (`base`, `accent`, `fonts`, `logo`, `cover`,
     /// `toc`, `numbering`, `header`, `footer`, `page`, `html`, `custom`), or the absolute
-    /// path of a theme YAML file as `formwork profile theme export` writes it, whose files
+    /// path of a `.yaml` theme file as `formwork profile theme export` writes it, whose files
     /// (`theme/logo.svg`…) are read from beside it; it adds or changes the theme of
     /// profile `id`; `null` removes it, which a language without a Word
     /// template refuses. Without `template` and `mapping` and with no installed `id`, it
@@ -983,9 +983,7 @@ fn theme_edit(value: Value) -> Result<ThemeEdit, String> {
     };
     match value {
         Value::Null => Ok(ThemeEdit::Remove),
-        Value::String(text) if is_file_path(&text) => formwork_ops::read_theme(&absolute(&text)?)
-            .map(set)
-            .map_err(message),
+        Value::String(text) if is_file_path(&text) => read_theme_file(&text).map(set),
         Value::String(id) => Ok(ThemeEdit::Set {
             base: Some(id.parse().map_err(message)?),
             look: None,
@@ -1003,6 +1001,27 @@ fn theme_edit(value: Value) -> Result<ThemeEdit, String> {
 /// Whether a `theme` string names a file rather than a built-in theme.
 fn is_file_path(text: &str) -> bool {
     text.contains(['/', '\\']) || text.ends_with(".yaml") || text.ends_with(".yml")
+}
+
+/// The theme record of the theme YAML file at `path`, absolute and ending in `.yaml` or
+/// `.yml`, with the files it names. A file that is no theme record is an error that says
+/// where, without the file's text: a tool result goes to the model.
+fn read_theme_file(path: &str) -> Result<ThemeLook, String> {
+    let file = absolute(path)?;
+    if !(path.ends_with(".yaml") || path.ends_with(".yml")) {
+        return Err(format!("{path}: a theme file ends in .yaml or .yml"));
+    }
+    formwork_ops::read_theme(&file).map_err(|error| match error {
+        Error::Profile(text) => {
+            let place = text
+                .split_once("line ")
+                .and_then(|(_, rest)| rest.split(':').next())
+                .map(|place| format!(" (line {place})"))
+                .unwrap_or_default();
+            format!("{path} is not a theme record{place}")
+        }
+        other => message(other),
+    })
 }
 
 /// Runs a conversion of a file of the tool's `format` (the other convert tool takes the

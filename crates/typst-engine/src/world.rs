@@ -55,7 +55,7 @@ impl FormworkWorld {
 }
 
 /// The id of a job file, at `path` under the root.
-fn id(path: &str) -> Result<FileId, String> {
+pub(crate) fn id(path: &str) -> Result<FileId, String> {
     let path = VirtualPath::new(path).map_err(|e| format!("bad file path {path}: {e:?}"))?;
     Ok(RootedPath::new(VirtualRoot::Project, path).intern())
 }

@@ -576,3 +576,133 @@ fn theme_previews_are_never_stored_and_word_previews_leave_their_cache_alone() {
     formwork_ops::preview_files(&store, home.root(), "acme", None).unwrap();
     assert!(cached.join("1.png").is_file());
 }
+
+#[test]
+fn theme_files_that_cannot_serve_or_do_not_fit_are_refused_when_set() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let before = store.load("acme").unwrap();
+    let folder = home.work().join("look");
+    let record = home.write(
+        "look/theme.yaml",
+        "base: report\nlogo: theme/logo.svg\ncustom: { typst: theme/custom.typ }\n",
+    );
+    // A logo that is not a picture (N3), a custom Typst that is not UTF-8 (F4).
+    home.write("look/theme/logo.svg", "not a picture");
+    assert_eq!(
+        key(set_theme(
+            &store,
+            "acme",
+            None,
+            Some(read_theme(&record).unwrap())
+        )),
+        "usage.theme-logo"
+    );
+    home.write("look/theme/logo.svg", LOGO);
+    home.write("look/theme/custom.typ", b"// caf\xe9\n");
+    assert_eq!(
+        key(set_theme(
+            &store,
+            "acme",
+            None,
+            Some(read_theme(&record).unwrap())
+        )),
+        "usage.theme-not-utf8"
+    );
+    // Files past the bound of a package (F2): refused unread, or once together.
+    let huge = std::fs::File::create(folder.join("theme/custom.typ")).unwrap();
+    huge.set_len(formwork_core::family::MAX_UNKNOWN_BYTES + 1)
+        .unwrap();
+    assert_eq!(key(read_theme(&record)), "usage.theme-files-too-large");
+    let half = vec![b'a'; (formwork_core::family::MAX_UNKNOWN_BYTES / 2 + 1) as usize];
+    let css = home.write("half.css", &half);
+    let typ = home.write("half.typ", &half);
+    set_theme_file(&store, "acme", ThemeSlot::Css, Some(&css)).unwrap();
+    assert_eq!(
+        key(set_theme_file(&store, "acme", ThemeSlot::Typst, Some(&typ))),
+        "usage.theme-files-too-large"
+    );
+    set_theme_file(&store, "acme", ThemeSlot::Css, None).unwrap();
+    assert_eq!(store.load("acme").unwrap().theme_files, before.theme_files);
+}
+
+#[test]
+fn f3_a_dry_run_lists_the_fields_a_first_template_disables() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let template = home.write("acme-fr.docx", common::docx_of(&["{{title}}", "{{body}}"]));
+    let dry = replace_template(&store, "acme", Some("fr"), &template, true).unwrap();
+    assert!(!dry.value.disabled.is_empty());
+    assert!(!dry.value.disabled.contains(&"title".to_owned()));
+    assert_eq!(
+        store.load("acme").unwrap().family.variants["fr"].template,
+        None
+    );
+    let real = replace_template(&store, "acme", Some("fr"), &template, false).unwrap();
+    assert_eq!(real.value.disabled, dry.value.disabled);
+
+    // A placed field takes the format the template's place shows, as `profile new` (N11).
+    let dated = home.write(
+        "acme-en.docx",
+        common::docx_of(&["Le JJ/MM/AAAA", "{{body}}"]),
+    );
+    let proposal = formwork_ops::inspect_template(&dated).unwrap().value;
+    let (key, proposed) = proposal
+        .fields
+        .iter()
+        .find(|(_, field)| field.format.is_some())
+        .expect("a dated place");
+    let mut family = store.load("acme").unwrap().family;
+    let mut en = family.profile("en").unwrap();
+    en.fields.insert(key.clone(), Default::default());
+    family.set_profile("en", en);
+    let mapping = formwork_ops::Mapping::Family(family);
+    formwork_ops::save_mapping(&store, "acme", mapping, None).unwrap();
+    replace_template(&store, "acme", Some("en"), &dated, false).unwrap();
+    let en = &store.load("acme").unwrap().family.variants["en"];
+    assert_eq!(en.fields[key].format, proposed.format);
+}
+
+#[test]
+fn n10_a_custom_theme_is_flagged_before_and_after_an_import() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let css = home.write("extra.css", ".fw-title { color: red; }");
+    set_theme_file(&store, "acme", ThemeSlot::Css, Some(&css)).unwrap();
+    let out = home.work().join("acme.formwork-profile");
+    formwork_ops::export_profile(&store, "acme", &out, false).unwrap();
+    let other = Home::new();
+    let entries = read_bundle(&other.store(), &out).unwrap();
+    assert!(entries[0].custom_theme);
+    let imported = formwork_ops::import_profiles(&other.store(), &out, &Default::default())
+        .unwrap()
+        .value;
+    assert!(imported[0].custom_theme);
+}
+
+#[test]
+fn n7_theme_previews_of_a_removed_language_or_theme_go() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let cache = home.root().join("cache/previews/acme/theme");
+    for lang in ["fr", "en", "de"] {
+        std::fs::create_dir_all(cache.join(lang).join("key")).unwrap();
+    }
+    formwork_ops::preview_files(&store, home.root(), "acme", None).unwrap();
+    assert!(cache.join("fr").is_dir() && cache.join("en").is_dir());
+    assert!(!cache.join("de").exists(), "no such language");
+    set_theme(&store, CORP, Some("memo".parse().unwrap()), None).unwrap();
+    let corp = home
+        .root()
+        .join("cache/previews")
+        .join(CORP)
+        .join("theme/en");
+    std::fs::create_dir_all(&corp).unwrap();
+    remove_theme(&store, CORP).unwrap();
+    formwork_ops::preview_files(&store, home.root(), CORP, None).unwrap();
+    assert!(!corp.exists(), "no theme part");
+}

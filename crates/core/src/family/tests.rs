@@ -1339,3 +1339,14 @@ fn a_template_over_the_entry_limit_is_an_error() {
         "{error}"
     );
 }
+
+#[test]
+fn prf_07_theme_files_past_the_count_bound_are_left_out() {
+    let entries: Entries = (0..MAX_THEME_FILES + 3)
+        .map(|n| (format!("theme/{n:04}.svg"), LOGO.to_vec()))
+        .collect();
+    let package = package_with(entries);
+    assert_eq!(package.theme_files.len(), MAX_THEME_FILES);
+    let keys: Vec<_> = package.warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["PRF-07.too-many"; 3]);
+}

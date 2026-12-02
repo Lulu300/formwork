@@ -762,11 +762,15 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 skip_existing,
             } => {
                 let imported = import(&store, &file, force, keep_both, skip_existing)?;
+                // A custom theme can change what a document shows: say which profiles have one.
                 report(json, imported, |imported| {
                     imported
                         .iter()
-                        .filter_map(|i| i.installed_as.as_ref())
-                        .map(|id| format!("{id}\n"))
+                        .filter_map(|i| Some((i.installed_as.as_ref()?, i.custom_theme)))
+                        .map(|(id, custom)| match custom {
+                            true => format!("{id}\tcustom-theme\n"),
+                            false => format!("{id}\n"),
+                        })
                         .collect()
                 })
             }
@@ -789,8 +793,12 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                         helper.as_deref(),
                     )?;
                     if let Some(folder) = output {
-                        rendered.value.files =
-                            copy_theme_previews(&id, &rendered.value, &folder, force)?;
+                        rendered.value.files = formwork_ops::export_theme_previews(
+                            &rendered.value,
+                            &id,
+                            &folder,
+                            force,
+                        )?;
                     }
                     return Ok(report(json, rendered, |preview| {
                         preview
@@ -904,28 +912,6 @@ fn run_profile_theme(
         }
     };
     Ok(report(json, summary(saved), row))
-}
-
-/// Copies the theme preview images of `preview` to `folder` as
-/// `<id>-<lang>-theme-<n>.png`, and returns the copies. An existing file fails with
-/// [`Error::OutputExists`] unless `force` is set, before anything is copied.
-fn copy_theme_previews(
-    id: &str,
-    preview: &formwork_ops::Preview,
-    folder: &Path,
-    force: bool,
-) -> Result<Vec<PathBuf>, Error> {
-    let copies: Vec<PathBuf> = (1..=preview.files.len())
-        .map(|n| folder.join(format!("{id}-{}-theme-{n}.png", preview.lang)))
-        .collect();
-    if let Some(taken) = copies.iter().find(|copy| !force && copy.exists()) {
-        return Err(Error::OutputExists(taken.clone()));
-    }
-    std::fs::create_dir_all(folder)?;
-    for (file, copy) in preview.files.iter().zip(&copies) {
-        std::fs::copy(file, copy)?;
-    }
-    Ok(copies)
 }
 
 /// A saved family with what it can produce, as `profile list` prints it.

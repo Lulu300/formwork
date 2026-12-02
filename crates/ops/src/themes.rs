@@ -1,13 +1,13 @@
 //! The theme part of an installed profile (SPEC §6.1, V4-D12): new theme profiles, adding,
 //! changing and removing the theme, languages without a Word template, and what each
-//! profile can produce. Rendering a theme comes with the theme engine.
+//! profile can produce, the theme files (logo, custom Typst and CSS) and their export.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use formwork_core::family::{
-    FamilyPackage, UNDETERMINED, UnknownKeys, Variant, primary_subtag, theme_from_yaml,
-    theme_to_yaml,
+    FamilyPackage, MAX_THEME_FILES, MAX_UNKNOWN_BYTES, UNDETERMINED, UnknownKeys, Variant,
+    primary_subtag, theme_from_yaml, theme_to_yaml,
 };
 use formwork_core::profile::{Field, ProfileStore};
 use formwork_core::theme::{CustomFiles, Parts, THEME_FOLDER, Theme, ThemeFile, ThemeId};
@@ -54,7 +54,8 @@ pub fn profile_summaries(families: Vec<ProfileFamily>) -> Vec<ProfileSummary> {
 /// (primary subtags), else `info.lang`, else `en`. Each language has the fields title,
 /// subtitle, author, date, version and status. An installed profile with the same id
 /// fails with [`Error::ProfileExists`] unless `force` is set; a tag that is not a language
-/// code with [`Error::Usage`]. Returns the saved family, with SMP-04 for the theme
+/// code with [`Error::Usage`], as do files of `look` that cannot serve their setting or
+/// go past the bounds of a package. Returns the saved family, with SMP-04 for the theme
 /// settings this Formwork does not know and SMP-16 for the files the theme names that
 /// `look` lacks.
 pub fn new_theme_profile(
@@ -67,6 +68,7 @@ pub fn new_theme_profile(
     force: bool,
 ) -> Result<Output<ProfileFamily>, Error> {
     ensure_new(store, id, force)?;
+    check_look(&look)?;
     let mut keys = Vec::new();
     let asked = match langs {
         [] => vec![info.lang.clone().unwrap_or_else(|| THEME_LANG.to_owned())],
@@ -108,6 +110,7 @@ pub fn new_theme_profile(
         unknown_files: Default::default(),
         warnings: Vec::new(),
     };
+    check_bounds(&package)?;
     saved_with_theme_warnings(store, package)
 }
 
@@ -157,10 +160,58 @@ pub fn read_theme(path: &Path) -> Result<ThemeLook, Error> {
             )));
         }
         if found.is_file() {
+            // A file past the bound would be dropped at the next load: refuse it unread.
+            if found.metadata()?.len() > MAX_UNKNOWN_BYTES {
+                return Err(too_large());
+            }
             files.insert(file.as_str().to_owned(), read(&found)?);
         }
     }
     Ok(ThemeLook { theme, files })
+}
+
+/// The error for theme files past the bound of a package (PRF-07).
+fn too_large() -> Error {
+    Error::Usage(message::usage_theme_files_too_large(
+        MAX_UNKNOWN_BYTES / (1024 * 1024),
+    ))
+}
+
+/// Fails with [`Error::Usage`] when a file `look` brings cannot serve its setting: a logo
+/// that is not an SVG, PNG or JPEG picture, or a custom Typst file that is not UTF-8.
+fn check_look(look: &ThemeLook) -> Result<(), Error> {
+    let custom = look.theme.custom.as_ref();
+    if let Some(logo) = &look.theme.logo
+        && let Some(data) = look.files.get(logo.as_str())
+        && formwork_docx::theme::theme_logo(logo.as_str(), data)
+            .value
+            .is_none()
+    {
+        return Err(Error::Usage(message::usage_theme_logo(logo.as_str())));
+    }
+    if let Some(typst) = custom.and_then(|custom| custom.typst.as_ref())
+        && let Some(data) = look.files.get(typst.as_str())
+        && std::str::from_utf8(data).is_err()
+    {
+        return Err(Error::Usage(message::usage_theme_not_utf8(typst.as_str())));
+    }
+    Ok(())
+}
+
+/// Fails with [`Error::Usage`] when the theme files and unknown entries of `package` go
+/// past what a load keeps ([`MAX_UNKNOWN_BYTES`], [`MAX_THEME_FILES`]): the next load would
+/// drop some (PRF-07).
+fn check_bounds(package: &FamilyPackage) -> Result<(), Error> {
+    let bytes: u64 = package
+        .theme_files
+        .values()
+        .chain(package.unknown_files.values())
+        .map(|data| data.len() as u64)
+        .sum();
+    if bytes > MAX_UNKNOWN_BYTES || package.theme_files.len() > MAX_THEME_FILES {
+        return Err(too_large());
+    }
+    Ok(())
 }
 
 /// A change to the theme part of a profile.
@@ -220,7 +271,9 @@ pub fn remove_theme(store: &ProfileStore, id: &str) -> Result<Output<ProfileFami
     edit_profile(store, id, None, None, Some(ThemeEdit::Remove))
 }
 
-/// Applies `edit` to `package` in memory, as [`ThemeEdit`] says. A new record keeps the
+/// Applies `edit` to `package` in memory, as [`ThemeEdit`] says, refusing with
+/// [`Error::Usage`] files that cannot serve their setting or go past the bounds of a
+/// package. A new record keeps the
 /// installed theme files it still names or that no setting named (files a custom Typst
 /// may read), and drops those an installed setting named that the new record no longer
 /// does, such as a replaced logo.
@@ -259,8 +312,10 @@ pub(crate) fn apply_theme(package: &mut FamilyPackage, edit: ThemeEdit) -> Resul
     }
     match look {
         Some(look) => {
+            check_look(&look)?;
             package.theme_files.extend(look.files);
             family.theme = Some(look.theme);
+            check_bounds(package)?;
         }
         None => {
             package.theme_files.clear();

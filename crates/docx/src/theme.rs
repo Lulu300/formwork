@@ -381,14 +381,15 @@ pub struct ThemeAssets {
 }
 
 /// The logo and custom files the theme part of `package` names. A file the package lacks
-/// is left out with an SMP-16 warning naming it, as is a logo that cannot be shown.
-pub fn theme_assets(package: &ProfilePackage) -> Output<ThemeAssets> {
+/// is left out with an SMP-16 warning naming it, as is a logo that cannot be shown. A
+/// custom Typst file that is not UTF-8 fails with [`Error::Usage`] naming it.
+pub fn theme_assets(package: &ProfilePackage) -> Result<Output<ThemeAssets>, Error> {
     let mut warnings = Vec::new();
     let Some(theme) = &package.theme else {
-        return Output {
+        return Ok(Output {
             value: ThemeAssets::default(),
             warnings,
-        };
+        });
     };
     let custom = theme.custom.as_ref();
     let logo = named_file(package, theme.logo.as_ref(), &mut warnings);
@@ -401,9 +402,16 @@ pub fn theme_assets(package: &ProfilePackage) -> Output<ThemeAssets> {
     let text = |file: Option<(&str, &[u8])>| {
         file.map(|(_, data)| String::from_utf8_lossy(data).into_owned())
     };
+    let typst = match typst {
+        Some((path, data)) => Some(
+            String::from_utf8(data.to_vec())
+                .map_err(|_| Error::Usage(message::usage_theme_not_utf8(path)))?,
+        ),
+        None => None,
+    };
     let mut assets = ThemeAssets {
         logo: None,
-        typst: text(typst),
+        typst,
         css: text(css),
     };
     if let Some((path, data)) = logo {
@@ -411,10 +419,10 @@ pub fn theme_assets(package: &ProfilePackage) -> Output<ThemeAssets> {
         warnings.extend(read.warnings);
         assets.logo = read.value;
     }
-    Output {
+    Ok(Output {
         value: assets,
         warnings,
-    }
+    })
 }
 
 /// The path and bytes of the theme file `file` of `package`; one it lacks adds an SMP-16
@@ -450,13 +458,13 @@ pub fn theme_logo(file: &str, data: &[u8]) -> Output<Option<Picture>> {
             // Decoded whole: a broken picture would make the theme PDF fail.
             (None, ext @ ("png" | "jpeg")) => match ::image::load_from_memory(&picture.raster) {
                 Ok(_) => Some((picture.raster, ext)),
-                Err(e) => {
-                    warnings.push(refused(e.to_string()));
+                Err(_) => {
+                    warnings.push(refused("it cannot be decoded".to_owned()));
                     None
                 }
             },
             (None, _) => {
-                warnings.push(refused("not SVG, PNG or JPEG".to_owned()));
+                warnings.push(refused("it is not SVG, PNG or JPEG".to_owned()));
                 None
             }
         }
@@ -466,8 +474,8 @@ pub fn theme_logo(file: &str, data: &[u8]) -> Output<Option<Picture>> {
             width: picture.width,
             height: picture.height,
         }),
-        Err(text) => {
-            warnings.push(refused(Warning::new(text).message));
+        Err(_) => {
+            warnings.push(refused("it cannot be read as a picture".to_owned()));
             None
         }
     };

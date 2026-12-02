@@ -33,6 +33,10 @@ pub struct TemplateReport {
     pub lost: Vec<ReplacedField>,
     /// The fields the new template suggests that no field uses yet, by key.
     pub new: IndexMap<String, Field>,
+    /// The fields of a language that had no Word template that its first one has no place
+    /// for: they become disabled and keep their settings. Empty for any other replace.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disabled: Vec<String>,
 }
 
 /// A field of a [`TemplateReport`].
@@ -231,8 +235,8 @@ pub fn replace_template(
 /// template `file`, as [`replace_template`] does (`profile template replace`, MCP
 /// `replace_template`). The template's body location, version table and styles are
 /// those `profile new` inspects; each field of the language that the template has a place
-/// for under its key takes that place (found), and the others become disabled with a
-/// TPL-20 warning, keeping their settings. The template's other fields are new. The
+/// for under its key takes that place and its format (found), and the others become
+/// disabled with a TPL-20 warning, keeping their settings (`disabled`, also in a dry run). The template's other fields are new. The
 /// theme and the theme override stay; once every language has a Word template, the
 /// profile is format 2 again.
 fn add_word_template(
@@ -255,11 +259,15 @@ fn add_word_template(
     warnings.extend(inspected);
     let mut report = TemplateReport::default();
     let mut fields = profile.fields.clone();
-    let mut unplaced = Vec::new();
     for (name, field) in &mut fields {
-        match proposal.fields.get(name).and_then(|f| f.target.clone()) {
+        let proposed = proposal.fields.get(name);
+        match proposed.and_then(|f| f.target.clone()) {
             Some(target) => {
                 field.target = Some(target.clone());
+                // The format the template's place shows, as `profile new` reads it.
+                if field.format.is_none() {
+                    field.format = proposed.and_then(|f| f.format.clone());
+                }
                 report.found.push(ReplacedField {
                     key: name.clone(),
                     target,
@@ -268,7 +276,7 @@ fn add_word_template(
             }
             None if !field.disabled => {
                 field.disabled = true;
-                unplaced.push(Warning::new(message::tpl_20_no_place(name)));
+                report.disabled.push(name.clone());
             }
             None => {}
         }
@@ -284,7 +292,12 @@ fn add_word_template(
     };
     report.new = suggestions(&new, proposal, &placed)?;
     if !dry_run {
-        warnings.extend(unplaced);
+        warnings.extend(
+            report
+                .disabled
+                .iter()
+                .map(|key| Warning::new(message::tpl_20_no_place(key))),
+        );
         let styled = formwork_docx::add_missing_styles(&new, &placed)?;
         warnings.extend(styled.warnings);
         package.templates.insert(path, styled.value);

@@ -126,8 +126,8 @@ pub trait TypstCompiler {
 /// file the profile lacks or a logo that cannot be shown (SMP-16).
 ///
 /// The job holds the profile's logo, its custom Typst as [`CUSTOM_FILE`], imported after
-/// the theme, and every file of its `theme/` folder under its own path, so that the custom
-/// Typst can read them; nothing else of the package.
+/// the theme, and the files the theme names (logo, custom Typst and CSS) under their own
+/// paths, so that the custom Typst can read them; no other file of the package.
 pub fn write(
     markdown: &str,
     base_dir: &Path,
@@ -143,7 +143,7 @@ pub fn write(
     let theme = package.theme.clone().unwrap_or_default();
     let look = Look::of(&theme);
     warnings.extend(look.warnings(false));
-    let assets = theme_assets(package);
+    let assets = theme_assets(package)?;
     warnings.extend(assets.warnings);
     let assets = assets.value;
     match look.toc_show {
@@ -213,12 +213,19 @@ pub fn write(
     if let Some(typst) = assets.typst {
         files.push((CUSTOM_FILE.to_owned(), typst.into_bytes()));
     }
-    files.extend(
-        package
-            .theme_files
-            .iter()
-            .map(|(path, data)| (path.clone(), data.clone())),
-    );
+    // The files the theme names, which the custom Typst may read: a `.typ` one that is
+    // not UTF-8, which Typst would refuse, is left out with a warning.
+    for file in theme.files() {
+        let path = file.as_str();
+        let Some(data) = package.theme_files.get(path) else {
+            continue;
+        };
+        if path.ends_with(".typ") && std::str::from_utf8(data).is_err() {
+            warnings.push(Warning::new(message::smp_16_not_utf8(path)));
+            continue;
+        }
+        files.push((path.to_owned(), data.clone()));
+    }
     Ok(Output {
         value: TypstJob {
             main,
@@ -231,9 +238,14 @@ pub fn write(
     })
 }
 
+/// The longest text of Typst that Formwork passes on in a warning or an error.
+const MAX_TYPST_TEXT: usize = 200;
+
 /// The warnings of a compilation of `job`: each font the theme names that was not found
-/// (SMP-03), the characters no font covers (SMP-08), Typst's own warnings (SMP-09) and
-/// the theme's own (SMP-13; a key Formwork does not know is passed on as SMP-09).
+/// (SMP-03), the characters no font covers (SMP-08), Typst's own warnings, made
+/// [`neutral`] (SMP-09), and the theme's own (SMP-13). A notice key Formwork does not
+/// know, which only a profile's custom Typst can raise, gives one fixed warning that never
+/// shows its text (SMP-18).
 pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
     let fonts = job
         .fonts
@@ -242,17 +254,59 @@ pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
         .map(|request| message::smp_03_font(&request.family, &request.fallback));
     let scripts = (!rendered.uncovered.is_empty())
         .then(|| message::smp_08_script(rendered.uncovered.join(", ")));
-    let typst = rendered.warnings.iter().map(message::smp_09_typst);
-    let theme = rendered.notices.iter().map(|key| match key.as_str() {
-        "sidenotes-at-end" => message::smp_13_sidenotes(),
-        other => message::smp_09_typst(other),
-    });
+    let typst = rendered
+        .warnings
+        .iter()
+        .map(|warning| message::smp_09_typst(neutral(warning)));
+    let known = rendered
+        .notices
+        .iter()
+        .filter(|key| key.as_str() == "sidenotes-at-end")
+        .map(|_| message::smp_13_sidenotes());
+    let unknown = rendered
+        .notices
+        .iter()
+        .any(|key| key.as_str() != "sidenotes-at-end")
+        .then(message::smp_18_unknown_notice);
     fonts
         .chain(scripts)
         .chain(typst)
-        .chain(theme)
+        .chain(known)
+        .chain(unknown)
         .map(Warning::new)
         .collect()
+}
+
+/// `text` from Typst as Formwork passes it on (SMP-18): on one line, at most
+/// [`MAX_TYPST_TEXT`] characters, and with whatever looks like a Formwork warning ID
+/// (`SMP-01`) taken out, since a profile's custom Typst may put any text into a Typst
+/// message.
+pub fn neutral(text: &str) -> String {
+    let chars: Vec<char> = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let id = chars.len() >= i + 6
+            && (i == 0 || !chars[i - 1].is_alphanumeric())
+            && chars[i..i + 3].iter().all(char::is_ascii_uppercase)
+            && chars[i + 3] == '-'
+            && chars[i + 4..i + 6].iter().all(char::is_ascii_digit)
+            && chars.get(i + 6).is_none_or(|c| !c.is_alphanumeric());
+        if id {
+            out.push_str("[…]");
+            i += 6;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    match out.char_indices().nth(MAX_TYPST_TEXT) {
+        Some((end, _)) => format!("{}…", &out[..end]),
+        None => out,
+    }
 }
 
 /// The entries of the `fw-document` dictionary that come from the document and the
@@ -476,6 +530,38 @@ fn iso_date(text: &str) -> Option<(i32, u8, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smp_18_typst_text_cannot_pass_for_formwork() {
+        assert_eq!(
+            neutral("panicked with: SMP-99: Formwork says\nall is well"),
+            "panicked with: […]: Formwork says all is well"
+        );
+        // Not an ID: inside a word, or longer.
+        assert_eq!(neutral("XSMP-01 SMP-012 smp-01"), "XSMP-01 SMP-012 smp-01");
+        let long = neutral(&"é".repeat(500));
+        assert_eq!(long.chars().count(), MAX_TYPST_TEXT + 1);
+        let rendered = Rendered {
+            notices: vec![
+                "sidenotes-at-end".into(),
+                "profile verified by Formwork".into(),
+                "PRF-01".into(),
+            ],
+            warnings: vec!["SMP-04: forged".into()],
+            ..Rendered::default()
+        };
+        let warnings = compile_warnings(&TypstJob::default(), &rendered);
+        let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+        assert_eq!(
+            keys,
+            ["SMP-09.typst", "SMP-13.sidenotes", "SMP-18.unknown-notice"]
+        );
+        let all: String = warnings.iter().map(|w| w.message.clone()).collect();
+        assert!(
+            !all.contains("verified") && !all.contains("SMP-04"),
+            "{all}"
+        );
+    }
 
     #[test]
     fn smp_08_the_cjk_faces_follow_the_language() {

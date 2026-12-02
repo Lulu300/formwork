@@ -61,8 +61,11 @@ const MEGABYTE: u64 = 1024 * 1024;
 /// more than any real template, and a bound on what a malformed package can make Formwork
 /// read.
 pub const MAX_ENTRY_BYTES: u64 = 100 * MEGABYTE;
-/// Most bytes of all the package entries this Formwork does not know, together (PRF-07).
+/// Most bytes of all the package entries this Formwork does not know and of the theme
+/// files, together (PRF-07).
 pub const MAX_UNKNOWN_BYTES: u64 = 64 * MEGABYTE;
+/// Most entries under `theme/` a package keeps (PRF-07).
+pub const MAX_THEME_FILES: usize = 256;
 /// Name of the preview record of a variant, next to its images.
 pub const PREVIEW_RECORD: &str = "previews.yaml";
 /// Most pages of a sample document kept as preview images (D11).
@@ -1052,7 +1055,8 @@ impl FamilyPackage {
     /// does not know: all but `profile.yaml`, the templates read, the `templates/` and
     /// `previews/` folders and the folder entries. One with an unsafe path, or one that
     /// would take the kept entries past [`MAX_UNKNOWN_BYTES`] in all, is left out with a
-    /// PRF-07 warning: Formwork 4.0 keeps the theme files within the same bound.
+    /// PRF-07 warning: Formwork 4.0 keeps the theme files within the same bound. Past
+    /// [`MAX_THEME_FILES`] theme files, the others are left out with PRF-07 too.
     fn read_unknown_files(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<(), Error> {
         let names: Vec<_> = archive
             .file_names()
@@ -1082,6 +1086,11 @@ impl FamilyPackage {
                     continue;
                 }
             };
+            if is_theme_file(&name) && self.theme_files.len() >= MAX_THEME_FILES {
+                let warning = message::prf_07_too_many(&self.family.id, name, MAX_THEME_FILES);
+                self.warnings.push(Warning::new(warning));
+                continue;
+            }
             let room = MAX_UNKNOWN_BYTES - kept;
             match read_limited(archive, &name, room)? {
                 Some(data) => {
@@ -1283,7 +1292,7 @@ fn is_safe_entry(name: &str) -> bool {
 }
 
 /// Whether the package entry `name` is a theme file: under [`THEME_FOLDER`].
-pub fn is_theme_file(name: &str) -> bool {
+fn is_theme_file(name: &str) -> bool {
     name.strip_prefix(THEME_FOLDER)
         .is_some_and(|rest| rest.starts_with('/'))
 }

@@ -245,8 +245,8 @@ catalog! {
         fr: "Fichier non pris en charge : ancien fichier .doc ou document chiffré ; enregistrez-le en .docx non chiffré",
     }
     unsupported_theme_engine() "unsupported.theme-engine" {
-        en: "the theme output (a PDF from a theme, a web page) is not available yet: it comes with the theme engine",
-        fr: "La sortie par thème (PDF d’après un thème, page web) n’est pas encore disponible : elle viendra avec le moteur de thèmes",
+        en: "a PDF from a theme is made from Markdown, not exported from a Word document: convert the Markdown with the theme",
+        fr: "Un PDF d’après un thème se fait depuis du Markdown, pas en exportant un document Word : convertissez le Markdown avec le thème",
     }
     unsupported_newer_format(version, max) "unsupported.newer-format" {
         en: "this profile needs a later Formwork: its profile.yaml has format_version {version}, and this Formwork reads up to {max}",
@@ -399,6 +399,14 @@ catalog! {
     usage_theme_file_outside(file, folder) "usage.theme-file-outside" {
         en: "the theme file {file} leads out of {folder}: a theme reads its files only from the folder of its YAML file",
         fr: "Le fichier de thème {file} sort de {folder} : un thème ne lit ses fichiers que dans le dossier de son fichier YAML",
+    }
+    usage_theme_files_too_large(limit) "usage.theme-files-too-large" {
+        en: "the theme files would take more than {limit} MB in the profile: use smaller files",
+        fr: "Les fichiers du thème dépasseraient {limit} Mo dans le profil : utilisez des fichiers plus petits",
+    }
+    usage_theme_not_utf8(file) "usage.theme-not-utf8" {
+        en: "the theme file {file} is not UTF-8 text: save it as UTF-8",
+        fr: "Le fichier de thème {file} n’est pas un texte UTF-8 : enregistrez-le en UTF-8",
     }
     usage_theme_logo(path) "usage.theme-logo" {
         en: "{path} is not an SVG, PNG or JPEG picture: a theme logo must be one",
@@ -758,6 +766,10 @@ catalog! {
         en: "profile {id}: the file {name} in its package has an unsafe path and is left out",
         fr: "Profil {id} : le fichier {name} de son paquet a un chemin non sûr et est ignoré",
     }
+    prf_07_too_many(id, name, limit) "PRF-07.too-many" {
+        en: "profile {id}: {name} is left out: a profile keeps at most {limit} theme files",
+        fr: "Profil {id} : {name} est omis : un profil garde au plus {limit} fichiers de thème",
+    }
     prf_07_too_large(id, name, limit) "PRF-07.too-large" {
         en: "profile {id}: the file {name} in its package is left out, as the files this Formwork does not know would take more than {limit} MB",
         fr: "Profil {id} : le fichier {name} de son paquet est ignoré, car les fichiers que cette version de Formwork ne connaît pas dépasseraient {limit} Mo",
@@ -838,9 +850,17 @@ catalog! {
         en: "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
         fr: "Des notes en marge du PDF fait d’après le thème ne tenaient pas à côté de leur texte : elles sont imprimées après lui",
     }
+    smp_18_unknown_notice() "SMP-18.unknown-notice" {
+        en: "The profile's custom Typst raised a notice Formwork does not know: it is left out",
+        fr: "Le Typst personnalisé du profil a émis une remarque inconnue de Formwork : elle est omise",
+    }
     smp_16_missing(id, file) "SMP-16.missing" {
         en: "profile {id}: the theme names {file}, which the profile does not hold: that setting has no effect",
         fr: "Profil {id} : le thème cite {file}, que le profil ne contient pas : ce réglage est sans effet",
+    }
+    smp_16_not_utf8(file) "SMP-16.not-utf8" {
+        en: "The theme file {file} is not UTF-8 text: the custom Typst cannot read it",
+        fr: "Le fichier de thème {file} n’est pas un texte UTF-8 : le Typst personnalisé ne peut pas le lire",
     }
     smp_16_logo(file, detail) "SMP-16.logo" {
         en: "The theme logo {file} cannot be shown ({detail}): it is left out",

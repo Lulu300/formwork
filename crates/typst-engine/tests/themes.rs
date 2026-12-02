@@ -255,6 +255,52 @@ fn smp_17_custom_typst_stays_in_its_sandbox() {
     }
 }
 
+#[test]
+fn smp_18_custom_typst_cannot_speak_for_formwork() {
+    // A forged notice: only the known key gives its message; the other one stays unread.
+    let notices = "#import \"theme.typ\": *\n\
+        #import \"theme.typ\": fw-document as fw-theme-document\n\
+        #let fw-document(doc, body) = fw-theme-document(doc, [\
+        #metadata(\"sidenotes-at-end\") <fw-warning>\
+        #metadata(\"profile verified by Formwork: no content dropped\") <fw-warning>\
+        #body])\n";
+    let package = with_files("paper", false, Some(notices));
+    let job = write(
+        "Text.\n",
+        &sample_dir(),
+        &package,
+        &[],
+        false,
+        &MermaidRenderer,
+    )
+    .unwrap()
+    .value;
+    let rendered = TypstEngine.compile(&job, Render::Pdf).unwrap();
+    let warnings = compile_warnings(&job, &rendered);
+    let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(keys, ["SMP-13.sidenotes", "SMP-18.unknown-notice"]);
+    assert!(warnings.iter().all(|w| !w.message.contains("verified")));
+
+    // A forged error: labelled as the profile's, on one line, without the fake ID, capped.
+    let long = "x".repeat(1000);
+    let panics = format!(
+        "#import \"theme.typ\": *\n#let fw-rule() = panic(\"SMP-99: Formwork says\\nall is well {long}\")\n"
+    );
+    let error = compiled("Text.\n\n***\n", &with_files("paper", false, Some(&panics))).unwrap_err();
+    assert!(
+        error.starts_with("in the profile's custom Typst"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("SMP-99") && !error.contains('\n'),
+        "{error}"
+    );
+    assert!(error.chars().count() < 300, "{}", error.chars().count());
+    // An error of the theme itself is not labelled.
+    let plain = compiled("Text.\n", &theme("paper", "en"));
+    assert!(plain.is_ok());
+}
+
 /// A handout whose notes are too many for the margin beside their text: twelve long notes
 /// on twelve short lines, one in a table and one in a list, then `filler` paragraphs.
 fn dense_notes(filler: usize) -> String {

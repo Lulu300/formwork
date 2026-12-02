@@ -16,8 +16,8 @@ use formwork_core::profile::{DEFAULT_PROFILE_ID, FieldDefault, PdfEngine, Profil
 use formwork_core::theme::PageSize;
 use formwork_core::version::{Bump, bump};
 use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, Warning};
-use formwork_typst_writer::{Render, TypstCompiler, compile_warnings};
-use serde::Serialize;
+use formwork_typst_writer::{Render, Rendered, TypstCompiler, compile_warnings};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::convert::local_time;
@@ -156,8 +156,8 @@ pub fn render_preview(
 /// the uninstalled built-in `default`, it is the hash of the built-in profile, and the
 /// folder is where a render of it is kept. Without one, the built-in shows the previews
 /// shipped with it, with no render. Each call removes what is stale there: the other
-/// images of the variant, the variants the profile no longer has, and the profiles no
-/// longer installed.
+/// images of the variant, the variants the profile no longer has, the theme previews of a
+/// language or a theme part it no longer has, and the profiles no longer installed.
 pub fn preview_files(
     store: &ProfileStore,
     home: &Path,
@@ -172,6 +172,14 @@ pub fn preview_files(
     remove_entries(&profile_dir, |name| {
         name != THEME_PREVIEWS && !package.family.variants.contains_key(name)
     })?;
+    // Theme previews of a removed theme part, or of a removed language.
+    let theme_dir = profile_dir.join(THEME_PREVIEWS);
+    match package.family.theme {
+        Some(_) => remove_entries(&theme_dir, |name| {
+            !package.family.variants.contains_key(name)
+        })?,
+        None => remove_entries(&profile_dir, |name| name == THEME_PREVIEWS)?,
+    }
     let variant_dir = profile_dir.join(&lang);
     let Output {
         value: stored,
@@ -236,17 +244,6 @@ pub fn render_theme_preview(
         return Err(Error::Usage(message::usage_no_theme(id)));
     }
     let mut warnings = package.warnings.clone();
-    let lang_dir = cache_root(home).join(id).join(THEME_PREVIEWS).join(&key);
-    let folder = lang_dir.join(theme_cache_key(&package, &key)?);
-    if let Some(record) = read_if_present(&folder.join(PREVIEW_RECORD))?
-        && let Ok(previews) =
-            Previews::read(&record, |n| read_if_present(&folder.join(image_name(n))))
-    {
-        return Ok(Output {
-            value: preview_in(&folder, key, previews.record),
-            warnings,
-        });
-    }
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let markdown = sample_markdown(&variant.profile, &key, &today)?;
     let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
@@ -260,6 +257,21 @@ pub fn render_theme_preview(
         &crate::diagram::NoRenderer,
     )?;
     warnings.extend(job.warnings);
+    let lang_dir = cache_root(home).join(id).join(THEME_PREVIEWS).join(&key);
+    let folder = lang_dir.join(theme_cache_key(&package, &key)?);
+    if let Some(record) = read_if_present(&folder.join(PREVIEW_RECORD))?
+        && let Ok(previews) =
+            Previews::read(&record, |n| read_if_present(&folder.join(image_name(n))))
+        && let Some(notes) = read_if_present(&folder.join(NOTES))?
+        && let Ok(notes) = serde_json::from_slice::<RenderNotes>(&notes)
+    {
+        // The warnings of the render come back with the images.
+        warnings.extend(compile_warnings(&job.value, &notes.into()));
+        return Ok(Output {
+            value: preview_in(&folder, key, previews.record),
+            warnings,
+        });
+    }
     let Some(cli) = cli else {
         return Err(Error::Pdf(message::pdf_failed(
             "Typst",
@@ -274,6 +286,7 @@ pub fn render_theme_preview(
         .compile(&job.value, render)
         .map_err(|reason| Error::Pdf(message::pdf_failed("Typst", reason)))?;
     warnings.extend(compile_warnings(&job.value, &rendered));
+    let notes = serde_json::to_vec(&RenderNotes::from(&rendered)).expect("notes serialize");
     let previews = Previews {
         record: PreviewRecord {
             pages: rendered.pages,
@@ -287,6 +300,7 @@ pub fn render_theme_preview(
     for (n, image) in previews.images.iter().enumerate() {
         write(&folder.join(image_name(n + 1)), image)?;
     }
+    write(&folder.join(NOTES), &notes)?;
     write(
         &folder.join(PREVIEW_RECORD),
         previews.record_yaml()?.as_bytes(),
@@ -295,6 +309,65 @@ pub fn render_theme_preview(
         value: preview_in(&folder, key, previews.record),
         warnings,
     })
+}
+
+/// The name of the file beside cached theme previews that keeps what their render
+/// reported, so that a cache hit gives the same warnings.
+const NOTES: &str = "notes.json";
+
+/// What a theme render reported besides its images ([`Rendered`]).
+#[derive(Serialize, Deserialize)]
+struct RenderNotes {
+    missing_fonts: Vec<String>,
+    uncovered: Vec<String>,
+    warnings: Vec<String>,
+    notices: Vec<String>,
+}
+
+impl From<&Rendered> for RenderNotes {
+    fn from(rendered: &Rendered) -> Self {
+        Self {
+            missing_fonts: rendered.missing_fonts.clone(),
+            uncovered: rendered.uncovered.clone(),
+            warnings: rendered.warnings.clone(),
+            notices: rendered.notices.clone(),
+        }
+    }
+}
+
+impl From<RenderNotes> for Rendered {
+    fn from(notes: RenderNotes) -> Self {
+        Self {
+            missing_fonts: notes.missing_fonts,
+            uncovered: notes.uncovered,
+            warnings: notes.warnings,
+            notices: notes.notices,
+            ..Rendered::default()
+        }
+    }
+}
+
+/// Writes the theme previews `preview` of profile `id` to `folder` as
+/// `<id>-<lang>-theme-<n>.png` (`profile preview --part theme -o`), and returns their
+/// paths in page order. An existing file fails with [`Error::OutputExists`] unless
+/// `force` is set, before anything is written.
+pub fn export_theme_previews(
+    preview: &Preview,
+    id: &str,
+    folder: &Path,
+    force: bool,
+) -> Result<Vec<PathBuf>, Error> {
+    let lang = format!("{}-{THEME_PREVIEWS}", preview.lang);
+    let copies: Vec<PathBuf> = (1..=preview.files.len())
+        .map(|n| output_name(folder, id, &lang, n))
+        .collect();
+    copies
+        .iter()
+        .try_for_each(|copy| ensure_absent(copy, force))?;
+    for (file, copy) in preview.files.iter().zip(&copies) {
+        write(copy, &read(file)?)?;
+    }
+    Ok(copies)
 }
 
 /// The preview of `lang` whose record is `record` and whose images are in `folder`.

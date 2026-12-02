@@ -396,6 +396,7 @@ fn the_logo_custom_typst_and_theme_files_join_the_job() {
         "{}",
         job.main
     );
+    // Only the files the theme names: not theme/extra.txt (N8).
     let files: Vec<&str> = job.files.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
         files,
@@ -404,9 +405,8 @@ fn the_logo_custom_typst_and_theme_files_join_the_job() {
             THEME_FILE,
             "logo.svg",
             CUSTOM_FILE,
-            "theme/custom.typ",
-            "theme/extra.txt",
-            "theme/logo.svg"
+            "theme/logo.svg",
+            "theme/custom.typ"
         ]
     );
     // Without a logo, the dictionary says so, and nothing else joins the job.
@@ -469,4 +469,35 @@ fn each_language_takes_its_own_header_and_footer_else_the_family_ones() {
         "{}",
         fr.main
     );
+}
+
+#[test]
+fn a_typst_theme_file_that_is_not_utf8_is_refused_or_left_out() {
+    // The named custom Typst: a clear error, before anything is compiled.
+    let latin1 = with_files(
+        None,
+        Some("theme/custom.typ"),
+        &[("theme/custom.typ", b"// caf\xe9\n")],
+    );
+    let error = write(
+        "Text.\n",
+        Path::new("/no/such/folder"),
+        &latin1,
+        &[],
+        false,
+        &NoRenderer,
+    )
+    .unwrap_err();
+    assert_eq!(error.text().key(), "usage.theme-not-utf8");
+    // Another named `.typ` file (here the CSS slot): left out with a warning.
+    let mut odd = paper();
+    odd.theme.as_mut().unwrap().custom = Some(CustomFiles {
+        typst: None,
+        css: Some("theme/style.typ".to_owned().try_into().unwrap()),
+    });
+    odd.theme_files
+        .insert("theme/style.typ".into(), b"\xff\xfe".to_vec());
+    let (job, warnings) = job_with("Text.\n", &odd);
+    assert_eq!(warnings, ["SMP-16"]);
+    assert!(job.files.iter().all(|(path, _)| path != "theme/style.typ"));
 }

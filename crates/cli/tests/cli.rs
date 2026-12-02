@@ -1823,10 +1823,30 @@ fn theme_files_export_set_preview_and_a_first_word_template() {
         "profile", "preview", "acme", "--part", "theme", "--lang", "en", "--json",
     ])
     .json();
-    assert_eq!(
-        again["value"]["date"], first["value"]["date"],
-        "from the cache"
+    // From the cache: the same files, not written again.
+    let modified = || fs::metadata(image).unwrap().modified().unwrap();
+    let before = modified();
+    assert_eq!(again["value"]["files"], first["value"]["files"]);
+    assert_eq!(modified(), before, "from the cache");
+    // A new logo renders afresh, under a new key, and the old images go.
+    home.write(
+        "look/theme/logo.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"30\"><circle cx=\"15\" cy=\"15\" r=\"15\"/></svg>",
     );
+    run(&[
+        "profile",
+        "theme",
+        "set",
+        "acme",
+        "--look",
+        "look/theme.yaml",
+    ]);
+    let relogoed = run(&[
+        "profile", "preview", "acme", "--part", "theme", "--lang", "en", "--json",
+    ])
+    .json();
+    assert_ne!(relogoed["value"]["files"], first["value"]["files"]);
+    assert!(!Path::new(image).exists(), "the old key is removed");
     let copied = run(&[
         "profile", "preview", "acme", "--part", "theme", "--lang", "en", "-o", "shots",
     ]);
