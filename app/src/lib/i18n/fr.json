@@ -703,6 +703,7 @@
   "output.themeName": "thème {name}",
   "output.tagWord": "Word",
   "output.tagTheme": "thème",
+  "home.retryChanged": "Le Markdown a changé depuis la conversion : le PDF suit le nouveau texte",
   "bake.open": "Intégrer au modèle…",
   "bake.openHint": "Écrire ces règles dans le modèle Word, pour toute personne qui l’utilise dans Word.",
   "bake.title": "Intégrer au modèle {lang}",

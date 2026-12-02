@@ -136,12 +136,28 @@ describe("status", () => {
       docx: "/w/t.md",
       input: "/w/t.md",
       document: "/w/T-V1.docx",
-      theme: { input: "/w/t.md", output: "/w/T-V1.pdf", profile: "acme-report", lang: "es" },
+      theme: {
+        input: "/w/t.md",
+        output: "/w/T-V1.pdf",
+        profile: "acme-report",
+        lang: "es",
+        values: {},
+        allow_missing: false,
+      },
+      changed: false,
+    });
+    // The values of the conversion come back, and a changed Markdown is said.
+    const typed = { ...theme, values: { title: "Typed" }, allow_missing: true, status: "modified" as const };
+    expect(pdfRetry(typed)).toMatchObject({
+      theme: { values: { title: "Typed" }, allow_missing: true },
+      changed: true,
     });
     expect(pdfRetry({ ...theme, profile: "", theme: "paper" })?.theme).toEqual({
       input: "/w/t.md",
       output: "/w/T-V1.pdf",
       theme: "paper",
+      values: {},
+      allow_missing: false,
     });
     expect(pdfRetry({ ...theme, status: "missing" })).toBeNull();
     // No failure, nothing to retry.
@@ -285,11 +301,10 @@ describe("pinned folders", () => {
     expect(folderProfile(deep, ["default", "memo"])).toBeNull();
   });
 
-  it("keep a built-in theme while Formwork ships it, apart from a profile of the same id", () => {
+  it("keep a built-in theme, which the picker checks once the themes are read", () => {
     const themed: api.PinnedFolder = { ...notes, profile: { id: "report", lang: null, theme: true } };
-    expect(folderProfile(themed, ["default", "report"], [])).toBeNull();
-    expect(folderProfile(themed, ["default"], ["paper", "report"])).toEqual(themed.profile);
-    expect(openOptions(themed, ["default"], ["report"]).folderProfile).toEqual({ id: "report", theme: true });
+    expect(folderProfile(themed, ["default"])).toEqual(themed.profile);
+    expect(openOptions(themed, ["default"]).folderProfile).toEqual({ id: "report", theme: true });
   });
 
   it("open their files with their profile and output (D19, D20)", () => {

@@ -34,19 +34,27 @@ describe("preselection (D19)", () => {
     expect(preselect(base)).toEqual({ id: "default", reason: "default" });
   });
 
-  it("takes a pinned folder's built-in theme while Formwork ships it", () => {
+  it("takes the built-in theme a Markdown file names first", () => {
+    const named = { ...base, named: "corp", namedTheme: "report", themes: ["report"] };
+    expect(preselect({ ...named, markdown: true })).toEqual({ id: "report", reason: "file", theme: true });
+    expect(preselect({ ...named, markdown: false })).toEqual({ id: "corp", reason: "file" });
+    expect(preselect({ ...named, namedTheme: "gone", markdown: true })).toEqual({ id: "corp", reason: "file" });
+  });
+
+  it("takes a pinned folder's built-in theme for Markdown only, else the default", () => {
     const folder = { id: "report", theme: true };
-    expect(preselect({ ...base, folder, themes: ["paper", "report"] })).toEqual({
+    expect(preselect({ ...base, folder, themes: ["report"], markdown: false })).toEqual({ id: "default", reason: "default" });
+    expect(preselect({ ...base, folder, themes: ["paper", "report"], markdown: true })).toEqual({
       id: "report",
       reason: "folder",
       theme: true,
     });
     // Not a profile of the same id, and not before the themes are known.
-    expect(preselect({ ...base, folder: { id: "corp", theme: true }, themes: ["report"] })).toEqual({
+    expect(preselect({ ...base, folder: { id: "corp", theme: true }, themes: ["report"], markdown: true })).toEqual({
       id: "default",
       reason: "default",
     });
-    expect(preselect({ ...base, folder })).toEqual({ id: "default", reason: "default" });
+    expect(preselect({ ...base, folder, markdown: true })).toEqual({ id: "default", reason: "default" });
   });
 
   it("skips a profile that cannot be picked", () => {

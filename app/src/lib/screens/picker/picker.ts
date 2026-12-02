@@ -24,6 +24,10 @@ export interface PreselectSources {
   named: string | null;
   /** The language the file states, used with the profile it names. */
   namedLang?: string;
+  /** The built-in theme the file names (`formwork: theme`), which wins over its profile. */
+  namedTheme?: string | null;
+  /** The file is Markdown: only Markdown converts with a built-in theme. */
+  markdown?: boolean;
   /** The profile of the pinned folder the file comes from (WP-38); with `theme`, a built-in theme. */
   folder?: { id: string; lang?: string; theme?: boolean };
   /** The Settings default profile; `null` for the built-in `default`. */
@@ -35,17 +39,20 @@ export interface PreselectSources {
 }
 
 /**
- * The profile to preselect (D19): the one the file names, else the folder's, else the
+ * The profile to preselect (D19): the built-in theme a Markdown file names, else the
+ * profile it names, else the folder's (its built-in theme for Markdown only), else the
  * Settings default, else the built-in `default`; each only when it can be picked. `null`
  * when none can: the user picks.
  */
 export function preselect(sources: PreselectSources): Preselection | null {
   const { named, folder, defaultProfile, available } = sources;
+  const theme = (id: string | null | undefined) => sources.markdown && !!id && !!sources.themes?.includes(id);
+  if (theme(sources.namedTheme)) return { id: sources.namedTheme as string, reason: "file", theme: true };
   if (named !== null && available.includes(named)) {
     return { id: named, lang: sources.namedLang, reason: "file" };
   }
   if (folder?.theme) {
-    if (sources.themes?.includes(folder.id)) return { id: folder.id, reason: "folder", theme: true };
+    if (theme(folder.id)) return { id: folder.id, reason: "folder", theme: true };
   } else if (folder && available.includes(folder.id)) {
     return { id: folder.id, lang: folder.lang, reason: "folder" };
   }

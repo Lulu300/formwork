@@ -703,6 +703,7 @@
   "output.themeName": "{name} theme",
   "output.tagWord": "Word",
   "output.tagTheme": "theme",
+  "home.retryChanged": "The Markdown changed since the conversion: the PDF follows the new text",
   "bake.open": "Bake into the template…",
   "bake.openHint": "Write these rules into the Word template, for everyone who uses it in Word.",
   "bake.title": "Bake into the {lang} template",

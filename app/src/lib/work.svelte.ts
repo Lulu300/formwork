@@ -25,6 +25,10 @@ export interface OpenedFile {
   path: string;
   /** The profile the file names, installed or not. */
   named: string | null;
+  /** The built-in theme the file's front matter names (`formwork: theme`). */
+  namedTheme: string | null;
+  /** Where the file's front matter asks its PDF to come from (`formwork: pdf`). */
+  pdfAsked: PdfSource | null;
   /** The language the file states or seems to be in. */
   detected: api.DetectedLanguage | null;
   folderProfile?: OpenOptions["folderProfile"];
@@ -92,14 +96,16 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
     });
     return;
   }
-  const [named, detected] = await Promise.all([
-    api.documentProfile(path).catch(() => null),
+  const [choice, detected] = await Promise.all([
+    api.documentChoice(path).catch(() => null),
     api.detectLanguage(path).catch(() => null),
   ]);
   if (mine !== opening) return;
   work.picking = {
     path,
-    named,
+    named: choice?.profile ?? null,
+    namedTheme: choice?.theme ?? null,
+    pdfAsked: choice?.pdf ?? null,
     detected,
     folderProfile: options.folderProfile,
     folderOutput: options.folderOutput,
@@ -120,7 +126,14 @@ export function reconvertFile(conversion: api.Conversion, options: OpenOptions =
   sessions += 1;
   work.session = {
     id: sessions,
-    file: { path: conversion.input, named: null, detected: null, folderOutput: options.folderOutput },
+    file: {
+      path: conversion.input,
+      named: null,
+      namedTheme: null,
+      pdfAsked: null,
+      detected: null,
+      folderOutput: options.folderOutput,
+    },
     profile: conversion.theme
       ? { id: conversion.theme, lang: "", reason: "picked", theme: true }
       : { id: conversion.profile, lang: conversion.lang, reason: "picked" },

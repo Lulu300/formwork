@@ -367,18 +367,32 @@ fn the_output_paths_are_known_before_converting() {
 }
 
 #[test]
-fn the_document_names_its_profile_or_none() {
+fn the_document_names_its_profile_theme_and_pdf_source_or_none() {
     let app = TestApp::new();
     let named = app.home.write("spec.md", SPEC);
-    let profile = app
-        .invoke("document_profile", json!({ "input": named }))
+    let choice = app
+        .invoke("document_choice", json!({ "input": named }))
         .expect("Markdown");
-    assert_eq!(profile, CORP);
+    assert_eq!(
+        choice,
+        json!({ "profile": CORP, "theme": null, "pdf": null })
+    );
+    let themed = app.home.write(
+        "themed.md",
+        "---\nformwork:\n  theme: report\n  pdf: theme\n---\nBody\n",
+    );
+    let choice = app
+        .invoke("document_choice", json!({ "input": themed }))
+        .expect("themed Markdown");
+    assert_eq!(
+        (&choice["theme"], &choice["pdf"]),
+        (&json!("report"), &json!("theme"))
+    );
     let plain = app.home.write("plain.docx", plain_docx());
-    let profile = app
-        .invoke("document_profile", json!({ "input": plain }))
+    let choice = app
+        .invoke("document_choice", json!({ "input": plain }))
         .expect("DOCX");
-    assert_eq!(profile, Value::Null);
+    assert_eq!(choice["profile"], Value::Null);
 }
 
 #[test]
@@ -782,6 +796,7 @@ fn the_theme_outputs_of_the_app_equal_the_clis() {
             "pdf_engine": "theme", "output_dir": into,
         }))
         .expect("partial result");
+    assert_eq!(partial["value"]["pdf_engine"], "theme");
     let value = &partial["value"];
     assert!(Path::new(value["output"].as_str().expect("DOCX")).is_file());
     assert!(value["pdf"].is_null());
@@ -814,6 +829,57 @@ fn the_theme_outputs_of_the_app_equal_the_clis() {
         .invoke("recent_files", json!({ "limit": 1 }))
         .expect("recent files");
     assert_eq!(recent[0]["pdf_engine"], "theme");
+}
+
+#[test]
+fn a_theme_pdf_the_document_asks_for_fails_and_its_retry_stays_on_the_theme() {
+    // The request names no engine: the front matter asks for the theme PDF. It fails (a
+    // custom Typst that does not compile), and both the result and the history say that
+    // the theme was asked, so "Retry the PDF" goes to the theme again, never to Word.
+    let app = TestApp::new();
+    let store = ProfileStore::in_home(app.home.root());
+    formwork_ops::set_theme(&store, CORP, None, None).expect("theme part");
+    let custom = app.home.write("broken.typ", "#let broken = (\n");
+    formwork_ops::set_theme_file(&store, CORP, formwork_ops::ThemeSlot::Typst, Some(&custom))
+        .expect("custom Typst");
+    let input = app.home.write(
+        "spec.md",
+        "---\ntitle: Spec\nprofile: corp\nformwork:\n  pdf: theme\n---\n# Scope\n\nBody.\n",
+    );
+    let partial = app
+        .convert(json!({
+            "input": input, "to": ["docx", "pdf"], "values": { "title": "Typed" },
+            "allow_missing": true,
+        }))
+        .expect("partial result");
+    let value = &partial["value"];
+    assert!(value["pdf_error"]["key"].is_string(), "{value}");
+    assert_eq!(value["pdf_engine"], "theme");
+    let recent = app
+        .invoke("recent_files", json!({ "limit": 1 }))
+        .expect("recent files");
+    assert_eq!(recent[0]["pdf_engine"], "theme");
+    assert_eq!(recent[0]["values"], json!({ "title": "Typed" }));
+    assert_eq!(recent[0]["allow_missing"], true);
+
+    // The retry the home page runs from that entry: the theme again, which fails again.
+    let pdf = Path::new(value["output"].as_str().expect("DOCX")).with_extension("pdf");
+    let retry = app
+        .invoke(
+            "export_theme_pdf",
+            json!({ "request": {
+                "input": input, "profile": CORP, "lang": recent[0]["lang"], "output": pdf,
+                "values": recent[0]["values"], "allow_missing": true,
+            } }),
+        )
+        .expect_err("the custom Typst still fails");
+    assert_eq!(retry["kind"], "other");
+    assert!(!pdf.exists());
+    let recent = app
+        .invoke("recent_files", json!({ "limit": 1 }))
+        .expect("recent files");
+    assert_eq!(recent[0]["pdf_engine"], "theme");
+    assert!(recent[0]["pdf_error"].is_string());
 }
 
 /// Every setting with its default, as the window receives them.

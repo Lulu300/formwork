@@ -426,6 +426,8 @@ mod tests {
             html: None,
             pdf_engine: None,
             theme: None,
+            values: Default::default(),
+            allow_missing: false,
             pdf_error: None,
             state: FileState::of(input).expect("input"),
         }

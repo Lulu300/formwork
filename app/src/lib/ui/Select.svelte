@@ -184,31 +184,31 @@
     <span class="chevron"><Icon name="chevron" size={12} /></span>
   </button>
   <div bind:this={popup} class="list" class:upwards hidden={!open}>
-  {#if header}<div class="head">{@render header()}</div>{/if}
-  <ul bind:this={list} id={listId} role="listbox" class="options" tabindex="-1">
-    {#each options as option, index (option.value)}
-      <!-- The keyboard acts through the button, which keeps the focus. -->
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <li
-        id="{listId}-{index}"
-        role="option"
-        class="option"
-        class:active={index === active}
-        aria-selected={index === selected}
-        aria-disabled={option.disabled || undefined}
-        onpointerdown={(event) => event.preventDefault()}
-        onpointermove={() => {
-          if (!option.disabled) active = index;
-        }}
-        onclick={() => choose(index)}
-      >
-        <span class="text" title={option.label}>{option.label}</span>
-        {#if option.hint}<small title={option.hint}>{option.hint}</small>{/if}
-        {#if tail}<span class="tail">{@render tail(option)}</span>{/if}
-        {#if index === selected}<span class="tick"><Icon name="check" size={13} /></span>{/if}
-      </li>
-    {/each}
-  </ul>
+    {#if header}<div class="head">{@render header()}</div>{/if}
+    <ul bind:this={list} id={listId} role="listbox" class="options" tabindex="-1">
+      {#each options as option, index (option.value)}
+        <!-- The keyboard acts through the button, which keeps the focus. -->
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <li
+          id="{listId}-{index}"
+          role="option"
+          class="option"
+          class:active={index === active}
+          aria-selected={index === selected}
+          aria-disabled={option.disabled || undefined}
+          onpointerdown={(event) => event.preventDefault()}
+          onpointermove={() => {
+            if (!option.disabled) active = index;
+          }}
+          onclick={() => choose(index)}
+        >
+          <span class="text" title={option.label}>{option.label}</span>
+          {#if option.hint}<small title={option.hint}>{option.hint}</small>{/if}
+          {#if tail}<span class="tail">{@render tail(option)}</span>{/if}
+          {#if index === selected}<span class="tick"><Icon name="check" size={13} /></span>{/if}
+        </li>
+      {/each}
+    </ul>
   </div>
 </div>
 

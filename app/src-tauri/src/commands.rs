@@ -8,9 +8,9 @@ use std::sync::{Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
-    BUILT_IN_THEMES, ConvertRequest, Converted, DetectedLanguage, Error, FolderChange, FolderMode,
-    Form, Format, ImportChoice, Language, OnConflict, OnExisting, Output, PdfEngine, ProfileStore,
-    Warning, message,
+    BUILT_IN_THEMES, ConvertRequest, Converted, DetectedLanguage, DocumentChoice, Error,
+    FolderChange, FolderMode, Form, Format, ImportChoice, Language, OnConflict, OnExisting, Output,
+    PdfEngine, ProfileStore, Warning, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -284,13 +284,14 @@ pub fn detect_language(
     ui.value(formwork_ops::detect_language(&input))
 }
 
-/// The profile the document names, installed or not; `None` when it names none.
+/// What the document asks of its conversion: the profile it names, installed or not, and
+/// for Markdown the built-in theme and the PDF source of its front matter.
 #[tauri::command(async)]
-pub fn document_profile(
+pub fn document_choice(
     ui: State<'_, UiLanguage>,
     input: PathBuf,
-) -> Result<Option<String>, CommandError> {
-    ui.value(formwork_ops::document_profile(&input))
+) -> Result<DocumentChoice, CommandError> {
+    ui.value(formwork_ops::document_choice(&input))
 }
 
 /// The files `convert` would write for `request`: the document, then the PDF.
@@ -566,9 +567,8 @@ pub fn convert(
 ) -> Result<Output<Converted>, CommandError> {
     request.diagram_cli = cli.0.clone();
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
-    let theme_pdf = request.pdf_engine == Some(PdfEngine::Theme);
     // The history is a convenience of the home page: the files are written either way.
-    let _ = history::record(file.home(), &request.input, &converted.value, theme_pdf);
+    let _ = history::record(file.home(), &request, &converted.value);
     openable.remember(request.input, &converted.value);
     Ok(converted)
 }
@@ -593,26 +593,7 @@ pub fn export_theme_pdf(
     request.write_back = false;
     request.diagram_cli = cli.0.clone();
     let result = formwork_ops::convert(&store, &request);
-    if let Err(error) = &result
-        && !matches!(error, Error::OutputExists(_))
-    {
-        let _ = history::record_pdf_failure(file.home(), &request.input, error.text().key());
-    }
-    let exported = ui.converted(result)?;
-    openable.add(&exported.value);
-    let pdf = exported
-        .value
-        .pdf
-        .as_ref()
-        .unwrap_or(&exported.value.output);
-    // The history is a convenience of the home page: the PDF is written either way.
-    let _ = history::record_pdf(
-        file.home(),
-        &request.input,
-        pdf,
-        Some(history::THEME_ENGINE),
-    );
-    Ok(exported)
+    finish_pdf_export(&ui, &openable, file.home(), &request.input, result)
 }
 
 /// A built-in theme as the window lists it (V4-D12): not a profile, but a look to convert
@@ -675,12 +656,24 @@ pub fn export_pdf(
             },
         ),
     };
-    // A PDF that was not made, other than one the user did not want replaced, stays
-    // recorded so the home page offers to retry it.
+    finish_pdf_export(&ui, &openable, file.home(), &docx, result)
+}
+
+/// What follows a PDF made apart (`export_pdf`, `export_theme_pdf`): a failure, other than
+/// an existing PDF the user did not want replaced, stays recorded on the newest conversion
+/// of `source` in the Formwork folder `home`, so the home page offers to retry it; a PDF
+/// made joins that conversion, with its engine, and the openable files.
+fn finish_pdf_export(
+    ui: &UiLanguage,
+    openable: &OpenablePaths,
+    home: &Path,
+    source: &Path,
+    result: Result<Output<Converted>, Error>,
+) -> Result<Output<Converted>, CommandError> {
     if let Err(error) = &result
         && !matches!(error, Error::OutputExists(_))
     {
-        let _ = history::record_pdf_failure(file.home(), &docx, error.text().key());
+        let _ = history::record_pdf_failure(home, source, error.text().key());
     }
     let exported = ui.converted(result)?;
     openable.add(&exported.value);
@@ -690,12 +683,7 @@ pub fn export_pdf(
         .as_ref()
         .unwrap_or(&exported.value.output);
     // The history is a convenience of the home page: the PDF is written either way.
-    let _ = history::record_pdf(
-        file.home(),
-        &docx,
-        pdf,
-        exported.value.pdf_engine.as_deref(),
-    );
+    let _ = history::record_pdf(home, source, pdf, exported.value.pdf_engine.as_deref());
     Ok(exported)
 }
 

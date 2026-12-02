@@ -100,8 +100,10 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
     const { pdf, output, pdf_engine: engine } = exported.value;
     const file = pdf ?? output;
     showToast({
-      message: engine ? pdfMadeBy(engine) : fileName(file),
-      detail: engine ? fileName(file) : undefined,
+      message: engine && engine !== "auto" ? pdfMadeBy(engine) : fileName(file),
+      detail: [engine && engine !== "auto" ? fileName(file) : null, retry.changed ? t("home.retryChanged") : null]
+        .filter(Boolean)
+        .join(" · ") || undefined,
       actions: [{ label: t("convert.open"), run: () => void api.openPath(file).catch(showFailure) }],
     });
   } catch (failure) {

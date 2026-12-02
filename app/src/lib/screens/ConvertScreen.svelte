@@ -44,7 +44,7 @@
     rerunFolder,
     resultFiles,
     switchValues,
-    toggleOutput,
+    toggleWanted,
     wantedOutputs,
     withExtension,
     withPdf,
@@ -112,7 +112,7 @@
   /** The name of the theme the PDF and the web page take, in the UI language. */
   const themeName = $derived.by(() => {
     const id = builtIn?.id ?? (family?.theme ? themeBase(family) : null);
-    return id ? (builtInThemes().find((theme) => theme.id === id)?.name ?? id) : null;
+    return id ? (findTheme(id)?.name ?? id) : null;
   });
 
   let form = $state<api.Form | null>(null);
@@ -170,6 +170,8 @@
     return preselect({
       named: file.named,
       namedLang: stated,
+      namedTheme: file.namedTheme,
+      markdown: inputFormat(file.path) === "md",
       folder: file.folderProfile,
       defaultProfile: settings.default_profile,
       available: profileList.profiles.map((profile) => profile.id),
@@ -191,7 +193,7 @@
           input,
           to: outputFormats(format, outputs),
           pdf_engine: markdown
-            ? pdfChoice(source, settings.pdf_engine, variant?.theme?.pdf === "default")
+            ? pdfChoice(source, settings.pdf_engine)
             : (settings.pdf_engine ?? undefined),
           ...(session.profile.theme
             ? { theme: session.profile.id }
@@ -233,7 +235,7 @@
       if (key !== sourceFor) {
         sourceFor = key;
         const rerunSource = current.id !== rerunDone ? current.rerun?.pdfSource : undefined;
-        pdfSource = rerunSource ?? defaultPdfSource(parts, variant);
+        pdfSource = rerunSource ?? defaultPdfSource(parts, variant, current.file.pdfAsked);
       }
       void loadForm(current.file.path, current.profile).then((loaded) => {
         // "Convert again" from the home page converts at once, unless a field is missing.
@@ -326,7 +328,7 @@
   }
 
   function toggle(box: keyof Outputs, checked: boolean) {
-    wanted = toggleOutput(outputs, box, checked);
+    wanted = toggleWanted(wanted, allowed, box, checked);
   }
 
   async function convert(allowMissing = false) {
@@ -388,7 +390,8 @@
     const outputDir = markdown ? undefined : (lastPdf?.outputDir ?? folderOf(document.value.output));
     try {
       const pdf =
-        asked.pdf_engine === "theme"
+        // The source the conversion used or attempted, else the one it asked for.
+        (document.value.pdf_engine ?? asked.pdf_engine) === "theme"
           ? await api.exportThemePdf({ ...asked, output: withExtension(document.value.output, "pdf"), on_existing: onExisting })
           : await api.exportPdf(docx, settings.pdf_engine ?? undefined, onExisting, outputDir);
       return withPdf(document, pdf);

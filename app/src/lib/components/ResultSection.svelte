@@ -35,7 +35,7 @@
   const notes = $derived(
     [
       converted.input_updated ? t("convert.inputUpdated", { name: fileName(input) }) : null,
-      converted.pdf_engine ? pdfMadeBy(converted.pdf_engine) : null,
+      converted.pdf && converted.pdf_engine && converted.pdf_engine !== "auto" ? pdfMadeBy(converted.pdf_engine) : null,
     ].filter((note) => note !== null),
   );
 

@@ -440,8 +440,8 @@ export interface Converted {
   input_updated: boolean;
   /** The PDF, when one was written. */
   pdf?: string;
-  /** The engine that wrote the PDF. */
-  pdf_engine?: PdfMaker;
+  /** The engine that wrote the PDF, or beside `pdf_error` the one it was asked of (`auto`: Word, else LibreOffice). */
+  pdf_engine?: PdfMaker | "auto";
   /** Why the PDF asked for next to the document was not written; the document was (D18). */
   pdf_error?: PdfError;
   /** The web page, when one was written. */
@@ -739,9 +739,18 @@ export const typographyDefaults = (lang: string) =>
 export const form = (input: string, profile?: string, lang?: string) =>
   invoke<Form>("form", { input, profile, lang });
 
-/** The profile the document names, installed or not; `null` when it names none. */
-export const documentProfile = (input: string) =>
-  invoke<string | null>("document_profile", { input });
+/** What a document asks of its conversion (`formwork_ops::DocumentChoice`). */
+export interface DocumentChoice {
+  /** The profile it names, installed or not. */
+  profile: string | null;
+  /** The built-in theme its front matter names (`formwork: theme`); Markdown only. */
+  theme: string | null;
+  /** Where its front matter asks the PDF to come from (`formwork: pdf`, `pdf_engine`); Markdown only. */
+  pdf: "word" | "theme" | null;
+}
+
+/** The profile, built-in theme and PDF source a document asks for. */
+export const documentChoice = (input: string) => invoke<DocumentChoice>("document_choice", { input });
 
 /** Where the language of a document comes from (`formwork_ops::LanguageSource`), most reliable first. */
 export type LanguageSource = "front_matter" | "variant" | "proofing" | "guess";
@@ -884,9 +893,13 @@ export interface Conversion {
   /** The web page, when one was written. */
   html?: string;
   /** What made the PDF, or was to make the PDF that failed. */
-  pdf_engine?: PdfMaker;
+  pdf_engine?: PdfMaker | "auto";
   /** The built-in theme used instead of a profile; `profile` is then empty. */
   theme?: string;
+  /** The field values the conversion was given, for a theme PDF made again. */
+  values?: Record<string, string>;
+  /** The conversion ran with required fields left empty. */
+  allow_missing?: boolean;
   /** The catalog key of the error of a PDF asked for that failed (D18), until a PDF is made. */
   pdf_error?: string;
   status: FileStatus;

@@ -27,6 +27,7 @@ import {
   resultFiles,
   switchValues,
   toggleOutput,
+  toggleWanted,
   wantedOutputs,
   withExtension,
   withPdf,
@@ -72,6 +73,18 @@ describe("output check boxes", () => {
     expect(outputFormats("md", toggleOutput(pdf, "html", true))).toEqual(["pdf", "html"]);
   });
 
+  it("bring Word back with a language that has a Word template, after a change elsewhere (SPEC §14)", () => {
+    const wanted = wantedOutputs(["docx", "pdf", "html"]);
+    // In a language without a Word template, the user unchecks the web page.
+    const inSpanish = toggleWanted(wanted, THEME, "html", false);
+    expect(allowedOnly(inSpanish, THEME)).toEqual({ document: false, pdf: true, html: false });
+    // Back in a language with both parts, Word is checked again.
+    expect(allowedOnly(inSpanish, BOTH)).toEqual({ document: true, pdf: true, html: false });
+    // Unchecking the last box shown changes nothing.
+    const pdfOnly = toggleWanted(inSpanish, THEME, "pdf", false);
+    expect(pdfOnly).toBe(inSpanish);
+  });
+
   it("keep at least one box checked", () => {
     expect(toggleOutput(DOCUMENT_ONLY, "document", false)).toEqual(DOCUMENT_ONLY);
     const pdf = { document: false, pdf: true, html: false };
@@ -102,11 +115,17 @@ describe("PDF source (V4-D12)", () => {
     expect(defaultPdfSource("word+theme", variant("default"))).toBe("theme");
   });
 
-  it("asks for the theme, or for Word with the Settings engine, never letting the theme default win", () => {
-    expect(pdfChoice("theme", "libreoffice", false)).toBe("theme");
-    expect(pdfChoice("word", "libreoffice", true)).toBe("libreoffice");
-    expect(pdfChoice("word", null, false)).toBeUndefined();
-    expect(pdfChoice("word", null, true)).toBe("auto");
+  it("follows the document's `formwork: pdf` with both parts, never without the part", () => {
+    expect(defaultPdfSource("word+theme", variant(), "theme")).toBe("theme");
+    expect(defaultPdfSource("word+theme", variant("default"), "word")).toBe("word");
+    expect(defaultPdfSource("word", variant(), "theme")).toBe("word");
+    expect(defaultPdfSource("theme", variant(), "word")).toBe("theme");
+  });
+
+  it("always names the engine: the theme, else the Settings engine, else auto", () => {
+    expect(pdfChoice("theme", "libreoffice")).toBe("theme");
+    expect(pdfChoice("word", "libreoffice")).toBe("libreoffice");
+    expect(pdfChoice("word", null)).toBe("auto");
   });
 
   it("puts a PDF made apart beside its document", () => {
@@ -362,6 +381,12 @@ describe("result states", () => {
     expect(again.value.pdf_error).toEqual({ key: "", message: "Word is busy", detail: "Word is busy" });
     expect(again.value.pdf).toBeUndefined();
     expect(outcomeOf("/in/a.md", again).status).toBe("partial");
+  });
+
+  it("keep the engine a failed PDF was asked of, so a theme PDF retries from the theme", () => {
+    const theme = written({ pdf_engine: "theme", pdf_error: { key: "pdf.failed", message: "m", detail: "d" } });
+    const again = withPdf(theme, pdfFailure({ message: "Typst failed", kind: "other", subject: null }));
+    expect(again.value.pdf_engine).toBe("theme");
   });
 
   it("keep the technical detail of a failed retry apart from its sentence", () => {

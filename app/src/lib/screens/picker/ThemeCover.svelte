@@ -18,6 +18,8 @@
 
 <svg class="cover" viewBox="0 0 100 141" role="img" aria-label={name}>
   <rect width="100" height="141" class="paper" />
+  <!-- Pages without a band start lower, under the chip the picker puts on the cover. -->
+  <g transform={id === "report" || id === "docs" ? undefined : "translate(0 10)"}>
   {#if id === "report"}
     <rect width="100" height="58" fill="#5E3A8C" />
     <rect x="12" y="24" width="56" height="5" rx="1" fill="#fff" />
@@ -58,6 +60,7 @@
     <rect x="12" y="24" width="18" height="2" rx="1" class="link" />
     {#each lines(32, 18) as line (line.y)}<rect x={line.x} y={line.y} width={line.w} height="2" rx="1" class="text" />{/each}
   {/if}
+  </g>
 </svg>
 
 <style>

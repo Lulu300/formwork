@@ -98,6 +98,19 @@ export function toggleOutput(outputs: Outputs, box: keyof Outputs, checked: bool
   return anyChecked(next) ? next : outputs;
 }
 
+/**
+ * The boxes the user wants once one shown box changed: the shown ones for the boxes the
+ * variant allows, and the earlier wish for the others, so that Word comes back with a
+ * language that has a Word template (SPEC §14).
+ */
+export function toggleWanted(wanted: Outputs, allowed: Outputs, box: keyof Outputs, checked: boolean): Outputs {
+  const shown = allowedOnly(wanted, allowed);
+  const next = toggleOutput(shown, box, checked);
+  if (next === shown) return wanted;
+  const pick = (key: keyof Outputs) => (allowed[key] ? next[key] : wanted[key]);
+  return { document: pick("document"), pdf: pick("pdf"), html: pick("html") };
+}
+
 /** The formats the conversion writes for `outputs`: the document first, then the PDF, then the web page. */
 export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[] {
   const formats: Format[] = [];
@@ -111,27 +124,27 @@ export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[]
 export type PdfSource = "word" | "theme";
 
 /**
- * The PDF source a variant starts with: the theme when it has no Word template, or with
- * both parts when its `theme: { pdf: default }` says so; else the Word template.
+ * The PDF source a variant starts with: the theme when it has no Word template; with both
+ * parts, the one the document asks for (`formwork: pdf`), else the theme when the
+ * variant's `theme: { pdf: default }` says so, else the Word template.
  */
-export function defaultPdfSource(parts: Parts, variant?: Variant): PdfSource {
+export function defaultPdfSource(parts: Parts, variant?: Variant, asked?: PdfSource | null): PdfSource {
   if (!hasWord(parts)) return "theme";
   if (!hasTheme(parts)) return "word";
-  return variant?.theme?.pdf === "default" ? "theme" : "word";
+  return asked ?? (variant?.theme?.pdf === "default" ? "theme" : "word");
 }
 
 /**
- * The `pdf_engine` a conversion asks for: `theme` for a PDF from the theme; for a PDF from
- * Word, the Settings engine, else `auto` when the variant's theme default would otherwise
- * make it from the theme, else none, so the document and the profile decide.
+ * The `pdf_engine` a conversion asks for, always explicit so that what the screen shows is
+ * what runs: `theme` for a PDF from the theme; for a PDF from Word, the Settings engine,
+ * else `auto` (Word, else LibreOffice), never the theme.
  */
-export function pdfChoice(source: PdfSource, settingsEngine: PdfEngine | null, themeDefault: boolean): PdfChoice | undefined {
-  if (source === "theme") return "theme";
-  return settingsEngine ?? (themeDefault ? "auto" : undefined);
+export function pdfChoice(source: PdfSource, settingsEngine: PdfEngine | null): PdfChoice {
+  return source === "theme" ? "theme" : (settingsEngine ?? "auto");
 }
 
 /** The PDF source of a conversion from the engine that made its PDF, or was to; `undefined` when unknown. */
-export function sourceOf(maker: PdfMaker | undefined): PdfSource | undefined {
+export function sourceOf(maker: PdfMaker | "auto" | undefined): PdfSource | undefined {
   if (!maker) return undefined;
   return maker === "theme" ? "theme" : "word";
 }
@@ -209,7 +222,7 @@ export function resultFiles(converted: Converted): ResultFile[] {
   if (converted.output !== converted.pdf && converted.output !== converted.html) {
     files.push({ kind: "document", path: converted.output });
   }
-  if (converted.pdf) files.push({ kind: "pdf", path: converted.pdf, engine: converted.pdf_engine });
+  if (converted.pdf) files.push({ kind: "pdf", path: converted.pdf, engine: converted.pdf_engine as PdfMaker | undefined });
   if (converted.html) files.push({ kind: "html", path: converted.html });
   if (converted.review) files.push({ kind: "review", path: converted.review });
   for (const image of converted.images) files.push({ kind: "image", path: image });
@@ -363,7 +376,8 @@ export function pdfFailure(error: CommandError): PdfError {
  */
 export function withPdf(document: Output<Converted>, pdf: Output<Converted> | PdfError): Output<Converted> {
   if ("detail" in pdf) {
-    return { value: { ...document.value, pdf: undefined, pdf_engine: undefined, pdf_error: pdf }, warnings: document.warnings };
+    // The engine the document's PDF was asked of stays, so a retry keeps its source.
+    return { value: { ...document.value, pdf: undefined, pdf_error: pdf }, warnings: document.warnings };
   }
   return {
     value: { ...document.value, pdf: pdf.value.pdf, pdf_engine: pdf.value.pdf_engine, pdf_error: undefined },

@@ -61,7 +61,7 @@ export function shownRecents(recents: api.Conversion[], count: number): api.Conv
  * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
  * Word tag, e.g. when the conversion also wrote a web page.
  */
-export function formatName(format: Format, language: string, maker?: api.PdfMaker, tagWord = false): string {
+export function formatName(format: Format, language: string, maker?: api.PdfMaker | "auto", tagWord = false): string {
   const ui = pickLanguage(language);
   if (format === "html") return translate(ui, "work.webPage");
   if (format === "pdf" && maker === "theme") return `PDF (${translate(ui, "output.tagTheme")})`;
@@ -118,6 +118,8 @@ export interface PdfRetry {
   document: string;
   /** For a theme PDF, the conversion that makes it again, beside the document. */
   theme?: api.ConvertRequest;
+  /** For a theme PDF, the Markdown changed since the conversion: the PDF follows the new text. */
+  changed?: boolean;
 }
 
 /** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
@@ -169,7 +171,10 @@ export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
     const chosen = conversion.theme
       ? { theme: conversion.theme }
       : { profile: conversion.profile, lang: conversion.lang };
-    return { docx: input, input, document, theme: { input, output: withExtension(document, "pdf"), ...chosen } };
+    // The values and `allow_missing` of the conversion, so the PDF shows the same fields.
+    const fields = { values: conversion.values ?? {}, allow_missing: conversion.allow_missing ?? false };
+    const theme = { input, output: withExtension(document, "pdf"), ...chosen, ...fields };
+    return { docx: input, input, document, theme, changed: conversion.status === "modified" };
   }
   if (inputFormat(input) === "docx") {
     return conversion.status === "missing" ? null : { docx: input, outputDir: folderOf(document), input, document };
@@ -189,7 +194,6 @@ export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf"
   if (conversion.html) formats.push("html");
   return formats;
 }
-
 
 /**
  * The colour of a status dot: jade when up to date, the warning colour when it changed, is
@@ -300,31 +304,24 @@ export function folderHolding(folders: api.PinnedFolder[], path: string): api.Pi
 
 /**
  * The profile a pinned folder gives its files: its own while it is installed (`installed`
- * holds the listed ids), or its built-in theme while Formwork ships it (`themes`), else
- * `null`, the default profile, e.g. after the profile was deleted.
+ * holds the listed ids), else `null`, the default profile, e.g. after the profile was
+ * deleted. A built-in theme stays: the picker checks it against the themes Formwork ships
+ * once they are read, and uses it for Markdown files only.
  */
-export function folderProfile(
-  folder: api.PinnedFolder,
-  installed: string[],
-  themes: string[] = [],
-): api.FolderProfile | null {
+export function folderProfile(folder: api.PinnedFolder, installed: string[]): api.FolderProfile | null {
   const profile = folder.profile;
   if (!profile) return null;
-  return (profile.theme ? themes : installed).includes(profile.id) ? profile : null;
+  return profile.theme || installed.includes(profile.id) ? profile : null;
 }
 
 /**
  * How a file of the pinned folder `folder` opens (D19, D20): with the folder's profile while
- * it is installed (`installed` holds the listed ids), or its built-in theme (`themes`), and
- * with the folder's output.
+ * it is installed (`installed` holds the listed ids), or its built-in theme, and with the
+ * folder's output.
  */
-export function openOptions(
-  folder: api.PinnedFolder | undefined,
-  installed: string[],
-  themes: string[] = [],
-): OpenOptions {
+export function openOptions(folder: api.PinnedFolder | undefined, installed: string[]): OpenOptions {
   if (!folder) return {};
-  const profile = folderProfile(folder, installed, themes);
+  const profile = folderProfile(folder, installed);
   return {
     folderProfile: profile ? { id: profile.id, lang: profile.lang ?? undefined, theme: profile.theme } : undefined,
     folderOutput: folder.output,

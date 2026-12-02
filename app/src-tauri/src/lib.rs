@@ -53,7 +53,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         profiles::typeset_sample,
         profiles::typography_defaults,
         commands::form,
-        commands::document_profile,
+        commands::document_choice,
         commands::detect_language,
         commands::output_paths,
         commands::existing_outputs,
