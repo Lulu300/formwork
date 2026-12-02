@@ -114,7 +114,10 @@ pub struct Converted {
     /// The PDF, when one was written. Left out of the JSON otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf: Option<PathBuf>,
-    /// The engine that made the PDF: `word`, `libreoffice` or `theme`. Left out with `pdf`.
+    /// The engine that made the PDF, `word`, `libreoffice` or `theme`; or, beside
+    /// `pdf_error`, the one the PDF was asked of: `word`, `libreoffice`, `auto` (Word, else
+    /// LibreOffice) or `theme`, so that a retry keeps the same source (D18). Left out when
+    /// no PDF was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_engine: Option<String>,
     /// Why the PDF asked for next to the document was not written; the document was (D18).
@@ -272,12 +275,53 @@ pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Ve
 /// id embedded in a DOCX. `None` when it names none; there is no fallback, and the profile
 /// may not be installed.
 pub fn document_profile(input: &Path) -> Result<Option<String>, Error> {
+    Ok(document_choice(input)?.profile)
+}
+
+/// What a document asks of its conversion, before any profile is chosen: what the app
+/// preselects and shows on its work screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DocumentChoice {
+    /// The profile it names (see [`document_profile`]).
+    pub profile: Option<String>,
+    /// The built-in theme its front matter names (`formwork: theme`), which converts
+    /// instead of its profile; as written, so it may not be one Formwork ships. Markdown
+    /// only.
+    pub theme: Option<String>,
+    /// Where its front matter asks the PDF to come from, as the conversion reads it:
+    /// `theme` with `formwork: pdf: theme`, `word` with `formwork: pdf: word` or a
+    /// `pdf_engine`. Markdown only.
+    pub pdf: Option<Part>,
+    /// The Word engine its front matter names (`formwork: pdf_engine`: `auto`, `word` or
+    /// `libreoffice`), which a PDF from Word uses. Markdown only.
+    pub pdf_engine: Option<PdfEngine>,
+}
+
+/// What `input` asks of its conversion: the profile it names, and for Markdown the
+/// built-in theme and the PDF source its front matter asks for.
+pub fn document_choice(input: &Path) -> Result<DocumentChoice, Error> {
     match format_of(input)? {
         Format::Md => {
             let (front_matter, _) = front_matter::parse(&read_text(input)?)?.value;
-            Ok(front_matter.profile)
+            let pdf = match document_engine(&front_matter) {
+                Some(PdfEngine::Theme) => Some(Part::Theme),
+                Some(_) => Some(Part::Word),
+                None => front_matter.pdf,
+            };
+            Ok(DocumentChoice {
+                pdf_engine: front_matter
+                    .formwork
+                    .pdf_engine
+                    .filter(|engine| *engine != PdfEngine::Theme),
+                profile: front_matter.profile,
+                theme: front_matter.theme,
+                pdf,
+            })
         }
-        _ => Ok(embedded_choice(&read(input)?)?.profile),
+        _ => Ok(DocumentChoice {
+            profile: embedded_choice(&read(input)?)?.profile,
+            ..DocumentChoice::default()
+        }),
     }
 }
 
@@ -569,12 +613,10 @@ fn pdf_source(
         _ if package.template.is_some() => PdfSource::Word(engine),
         PdfEngine::Auto => PdfSource::Theme,
         PdfEngine::Word | PdfEngine::Libreoffice => {
-            let asked = serde_json::to_value(engine).expect("an engine serializes");
-            let asked = asked.as_str().unwrap_or_default().to_owned();
             warnings.push(Warning::new(message::prf_08_theme_pdf(
                 id,
                 &package.lang,
-                asked,
+                engine_id(engine),
             )));
             PdfSource::Theme
         }
@@ -594,11 +636,12 @@ fn export_to(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<&'stat
     })
 }
 
-/// Records the outcome of the PDF export in `converted`. A failure next to a written
-/// document or web page becomes `pdf_error` (D18); without one it is the conversion's
-/// error.
+/// Records the outcome of the PDF export asked of `asked` in `converted`. A failure next
+/// to a written document or web page becomes `pdf_error` (D18), with `asked` as its
+/// `pdf_engine`; without one it is the conversion's error.
 fn record_pdf(
     export: Result<Output<&'static str>, Error>,
+    asked: PdfEngine,
     pdf: &Path,
     document_written: bool,
     converted: &mut Converted,
@@ -610,10 +653,19 @@ fn record_pdf(
             converted.pdf = Some(pdf.to_path_buf());
             converted.pdf_engine = Some(engine.value.to_owned());
         }
-        Err(error) if document_written => converted.pdf_error = Some(PdfError::from(&error)),
+        Err(error) if document_written => {
+            converted.pdf_error = Some(PdfError::from(&error));
+            converted.pdf_engine = Some(engine_id(asked));
+        }
         Err(error) => return Err(error),
     }
     Ok(())
+}
+
+/// The id of `engine` as the JSON writes it, e.g. `libreoffice`.
+fn engine_id(engine: PdfEngine) -> String {
+    let id = serde_json::to_value(engine).expect("an engine serializes");
+    id.as_str().unwrap_or_default().to_owned()
 }
 
 /// The engine id a theme PDF records (`pdf_engine: "theme"`).
@@ -855,7 +907,14 @@ fn from_markdown(
                 export_to(&source, pdf, choice)
             }
         };
-        record_pdf(export, pdf, document_written, &mut converted, &mut warnings)?;
+        record_pdf(
+            export,
+            choice,
+            pdf,
+            document_written,
+            &mut converted,
+            &mut warnings,
+        )?;
     }
     if let (Some(pdf), Some(theme_job)) = (&paths.pdf, theme_job) {
         // The document's own warnings were given by the DOCX, if any, once.
@@ -875,6 +934,7 @@ fn from_markdown(
                 });
         record_pdf(
             rendered,
+            PdfEngine::Theme,
             pdf,
             document_written,
             &mut converted,
@@ -954,7 +1014,14 @@ fn docx_to_markdown(
             _ => export_to(&request.input, pdf, choice),
         };
         let document_written = paths.document.is_some();
-        record_pdf(export, pdf, document_written, &mut converted, &mut warnings)?;
+        record_pdf(
+            export,
+            choice,
+            pdf,
+            document_written,
+            &mut converted,
+            &mut warnings,
+        )?;
     }
     Ok(Output {
         value: converted,

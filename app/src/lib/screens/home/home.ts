@@ -12,8 +12,9 @@ import {
   fileName,
   folderOf,
   inputFormat,
+  withExtension,
 } from "$lib/convert";
-import type { MessageKey } from "$lib/i18n";
+import { type MessageKey, pickLanguage, translate } from "$lib/i18n";
 import { profileTitle } from "$lib/profiles";
 
 /** A UI string by key, with its values, so it follows the UI language. */
@@ -54,14 +55,32 @@ export function shownRecents(recents: api.Conversion[], count: number): api.Conv
   return recents.slice(0, Math.max(0, count));
 }
 
-/** The name of each output format, as the buttons and status texts write it. */
-export const FORMAT_NAMES: Record<Format, string> = { docx: "Word", md: "Markdown", pdf: "PDF" };
+/**
+ * The name of an output format in `language`, as the buttons and status texts write it:
+ * Word, Markdown, PDF, or "Page web". A PDF made by `maker` says where it comes from when
+ * a theme was in play, "PDF (thème)" or "PDF (Word)" (V4-D12); `tagWord` asks for the
+ * Word tag, e.g. when the conversion also wrote a web page.
+ */
+export function formatName(format: Format, language: string, maker?: api.PdfMaker | "auto", tagWord = false): string {
+  const ui = pickLanguage(language);
+  if (format === "html") return translate(ui, "work.webPage");
+  if (format === "pdf" && maker === "theme") return `PDF (${translate(ui, "output.tagTheme")})`;
+  if (format === "pdf" && maker && tagWord) return `PDF (${translate(ui, "output.tagWord")})`;
+  return { docx: "Word", md: "Markdown", pdf: "PDF" }[format];
+}
+
+/** The name of each format a conversion wrote, in `language`, its PDF tagged by its source. */
+export function conversionFormatName(
+  format: Format,
+  conversion: Pick<api.Conversion, "pdf_engine" | "html">,
+  language: string,
+): string {
+  return formatName(format, language, conversion.pdf_engine, conversion.html !== undefined);
+}
 
 /** The formats of a conversion as one phrase of `language`, e.g. "Word et PDF". */
-export function formatList(formats: Format[], language: string): string {
-  return new Intl.ListFormat(language, { type: "conjunction" }).format(
-    formats.map((format) => FORMAT_NAMES[format]),
-  );
+export function formatList(formats: Format[], language: string, name = (format: Format) => formatName(format, language)): string {
+  return new Intl.ListFormat(language, { type: "conjunction" }).format(formats.map(name));
 }
 
 /**
@@ -70,7 +89,7 @@ export function formatList(formats: Format[], language: string): string {
  * "Written from …" for a file a conversion wrote (`source`), or "Never converted".
  */
 export function statusText(
-  conversion: Pick<api.Conversion, "status" | "output" | "pdf" | "pdf_error"> | null,
+  conversion: Pick<api.Conversion, "status" | "output" | "pdf" | "pdf_error" | "html" | "pdf_engine"> | null,
   language: string,
   source: string | null = null,
 ): Text {
@@ -78,21 +97,31 @@ export function statusText(
   if (!conversion) return { key: "home.never" };
   if (conversion.status === "modified") return { key: "home.modified" };
   if (conversion.status === "missing") return { key: "home.missing" };
-  const formats = formatList(writtenFormats(conversion), language);
+  const formats = formatList(writtenFormats(conversion), language, (format) =>
+    conversionFormatName(format, conversion, language),
+  );
   if (conversion.pdf_error) return { key: "home.upToDatePdfFailed", params: { formats } };
   return { key: "home.upToDate", params: { formats } };
 }
 
 /**
  * Where "Retry the PDF" exports a PDF from: a DOCX, and for a Word input the folder of its
- * outputs; with the input and the document written, which a failure names.
+ * outputs, or for a theme PDF the Markdown input again; with the input and the document
+ * written, which a failure names.
  */
 export interface PdfRetry {
+  /** The file the PDF comes from: a DOCX, or the Markdown input of a theme PDF. */
   docx: string;
   outputDir?: string;
   input: string;
-  /** The document the conversion wrote: the DOCX, or the Markdown of a Word input. */
+  /** The document the conversion wrote: the DOCX, the Markdown of a Word input, or the web page. */
   document: string;
+  /** For a theme PDF, the conversion that makes it again, beside the document. */
+  theme?: api.ConvertRequest;
+  /** For a theme PDF, the Markdown changed since the conversion: the PDF follows the new text. */
+  changed?: boolean;
+  /** For a PDF from Word, the engine the conversion used or was asked of. */
+  engine?: api.PdfMaker | "auto";
 }
 
 /** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
@@ -139,18 +168,33 @@ export async function retryPdfWith(
 export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
   if (!conversion?.pdf_error) return null;
   const { input, output: document } = conversion;
-  if (inputFormat(input) === "docx") {
-    return conversion.status === "missing" ? null : { docx: input, outputDir: folderOf(document), input, document };
+  if (conversion.pdf_engine === "theme") {
+    if (conversion.status === "missing") return null;
+    const chosen = conversion.theme
+      ? { theme: conversion.theme }
+      : { profile: conversion.profile, lang: conversion.lang };
+    // The values and `allow_missing` of the conversion, so the PDF shows the same fields.
+    const fields = { values: conversion.values ?? {}, allow_missing: conversion.allow_missing ?? false };
+    const theme = { input, output: withExtension(document, "pdf"), ...chosen, ...fields };
+    return { docx: input, input, document, theme, changed: conversion.status === "modified" };
   }
-  return conversion.existing.includes(document) ? { docx: document, input, document } : null;
+  if (inputFormat(input) === "docx") {
+    const engine = conversion.pdf_engine;
+    return conversion.status === "missing" ? null : { docx: input, outputDir: folderOf(document), input, document, engine };
+  }
+  return conversion.existing.includes(document) ? { docx: document, input, document, engine: conversion.pdf_engine } : null;
 }
 
-/** The formats a conversion wrote: its document, unless it wrote a PDF alone, then its PDF. */
-export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf">): Format[] {
+/**
+ * The formats a conversion wrote: its document, unless it wrote a PDF or a web page alone,
+ * then its PDF, then its web page.
+ */
+export function writtenFormats(conversion: Pick<api.Conversion, "output" | "pdf" | "html">): Format[] {
   const formats: Format[] = [];
   const document = conversion.output !== conversion.pdf ? inputFormat(conversion.output) : null;
   if (document) formats.push(document);
   if (conversion.pdf) formats.push("pdf");
+  if (conversion.html) formats.push("html");
   return formats;
 }
 
@@ -221,15 +265,15 @@ export function profileLabel(profile: api.ProfileFamily | undefined, id: string)
   return profile ? { name: profile.name, title: profileTitle(profile) } : { name: id, title: id };
 }
 
-/** A file the user may open from the home page, by format. */
+/** A file the user may open from the home page, by format; a web page opens in the browser. */
 export interface OpenTarget {
-  format: "md" | "docx" | "pdf";
+  format: Format;
   path: string;
 }
 
 /**
- * The Markdown, Word and PDF files of a file and its last conversion that exist, at most
- * one of each: the file itself, then what the conversion wrote.
+ * The Markdown, Word, PDF and web page files of a file and its last conversion that exist,
+ * at most one of each: the file itself, then what the conversion wrote.
  */
 export function openTargets(path: string, conversion: api.Conversion | null): OpenTarget[] {
   const targets: OpenTarget[] = [];
@@ -240,9 +284,10 @@ export function openTargets(path: string, conversion: api.Conversion | null): Op
   if (own) add(own, path);
   for (const file of conversion?.existing ?? []) {
     if (file === conversion?.pdf) add("pdf", file);
+    else if (file === conversion?.html) add("html", file);
     else if (file !== conversion?.review) add(inputFormat(file) ?? "pdf", file);
   }
-  const order = ["md", "docx", "pdf"];
+  const order = ["md", "docx", "pdf", "html"];
   return targets.sort((a, b) => order.indexOf(a.format) - order.indexOf(b.format));
 }
 
@@ -263,21 +308,25 @@ export function folderHolding(folders: api.PinnedFolder[], path: string): api.Pi
 /**
  * The profile a pinned folder gives its files: its own while it is installed (`installed`
  * holds the listed ids), else `null`, the default profile, e.g. after the profile was
- * deleted.
+ * deleted. A built-in theme stays: the picker checks it against the themes Formwork ships
+ * once they are read, and uses it for Markdown files only.
  */
 export function folderProfile(folder: api.PinnedFolder, installed: string[]): api.FolderProfile | null {
-  return folder.profile && installed.includes(folder.profile.id) ? folder.profile : null;
+  const profile = folder.profile;
+  if (!profile) return null;
+  return profile.theme || installed.includes(profile.id) ? profile : null;
 }
 
 /**
  * How a file of the pinned folder `folder` opens (D19, D20): with the folder's profile while
- * it is installed (`installed` holds the listed ids), and with the folder's output.
+ * it is installed (`installed` holds the listed ids), or its built-in theme, and with the
+ * folder's output.
  */
 export function openOptions(folder: api.PinnedFolder | undefined, installed: string[]): OpenOptions {
   if (!folder) return {};
   const profile = folderProfile(folder, installed);
   return {
-    folderProfile: profile ? { id: profile.id, lang: profile.lang ?? undefined } : undefined,
+    folderProfile: profile ? { id: profile.id, lang: profile.lang ?? undefined, theme: profile.theme } : undefined,
     folderOutput: folder.output,
   };
 }
@@ -287,6 +336,8 @@ export interface PinChoices {
   profile: "default" | "folder";
   /** The folder's profile, when `profile` is `folder`. */
   profileId: string | null;
+  /** `profileId` names a built-in theme. */
+  theme: boolean;
   /** The language of its variant; `null` for the document's. */
   lang: string | null;
   output: api.FolderOutput["kind"];
@@ -299,6 +350,7 @@ export function pinChoices(folder?: api.PinnedFolder): PinChoices {
   return {
     profile: folder?.profile ? "folder" : "default",
     profileId: folder?.profile?.id ?? null,
+    theme: folder?.profile?.theme ?? false,
     lang: folder?.profile?.lang ?? null,
     output: folder?.output.kind ?? "beside",
     outputPath: folder?.output.kind === "folder" ? folder.output.path : null,
@@ -310,7 +362,7 @@ export function pinnedFrom(path: string, choices: PinChoices): api.PinnedFolder 
   let profile: api.FolderProfile | null = null;
   if (choices.profile === "folder") {
     if (!choices.profileId) return null;
-    profile = { id: choices.profileId, lang: choices.lang };
+    profile = choices.theme ? { id: choices.profileId, lang: null, theme: true } : { id: choices.profileId, lang: choices.lang };
   }
   let output: api.FolderOutput;
   if (choices.output === "folder") {

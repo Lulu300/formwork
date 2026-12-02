@@ -10,6 +10,7 @@
   import { nav } from "$lib/nav.svelte";
   import { groupProfiles, languageCounts, languageName } from "$lib/profiles";
   import { shownProfiles } from "$lib/organization.svelte";
+  import { outputsFilter } from "$lib/parts.svelte";
   import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -117,7 +118,7 @@
           { value: "word", label: t("parts.word") },
           { value: "theme", label: t("parts.theme") },
         ]}
-        bind:value={listView.outputs}
+        bind:value={outputsFilter.value}
         labelledby="outputs-filter"
       />
       <span class="spacer"></span>
@@ -133,13 +134,13 @@
     </div>
 
     <OrganizationBanner />
-    {#if listView.outputs !== "all"}
+    {#if outputsFilter.value !== "all"}
       <div class="banner" role="status">
         <Icon name="info" size={15} />
         <span>
-          {bannerBefore}<b>{t(listView.outputs === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
+          {bannerBefore}<b>{t(outputsFilter.value === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
         </span>
-        <button type="button" class="link" onclick={() => (listView.outputs = "all")}>{t("profiles.showAll")}</button>
+        <button type="button" class="link" onclick={() => (outputsFilter.value = "all")}>{t("profiles.showAll")}</button>
       </div>
     {/if}
     {#if error}<Banner tone="error">{error}</Banner>{/if}

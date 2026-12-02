@@ -1,6 +1,8 @@
 <!-- The Convert tab (SPEC §14): before a file, the home page; then the profile picker
-     (D19); then the work screen (03-01 to 03-03, D22): 01 File and 02 Profile, 03 Document
-     fields, 04 Output with Convert and the result, and the way back to the home page. -->
+     (D19); then the work screen (03-01 to 03-03, D22): 01 File and 02 Profile (or a
+     built-in theme), 03 Document fields, 04 Output with Convert and the result, and the way
+     back to the home page. The formats and the PDF source follow what the chosen language
+     of the profile allows: its Word template, its theme, or both (V4-D12). -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -18,12 +20,17 @@
     INPUT_EXTENSIONS,
     type Outcome,
     type Outputs,
+    type PdfSource,
+    allowedOnly,
+    allowedOutputs,
     conversionSteps,
+    defaultPdfSource,
     existingByKind,
     fileName,
     folderOf,
     folderOutputDir,
     formValues,
+    keptNames,
     inputFormat,
     missingFields,
     newestOnly,
@@ -31,20 +38,26 @@
     outputFormat,
     outputFormats,
     outputTarget,
-    outputsFrom,
+    pdfChoice,
+    retryEngine,
+    themeKey,
     pdfFailure,
     profileStamp,
     rerunFolder,
     resultFiles,
     switchValues,
-    toggleOutput,
+    toggleWanted,
+    wantedOutputs,
+    withExtension,
     withPdf,
   } from "$lib/convert";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import { familyParts, hasTheme, hasWord, themeBase, variantParts } from "$lib/parts";
+  import { builtInThemes, findTheme } from "$lib/parts.svelte";
   import { nav } from "$lib/nav.svelte";
   import { closePdfFailure, showPdfFailure, updatePdfFailure } from "$lib/pdf-failure.svelte";
   import { fileStem } from "$lib/profiles";
-  import { findProfile, profileList } from "$lib/profiles.svelte";
+  import { findProfile, languageInText, profileList } from "$lib/profiles.svelte";
   import Home from "$lib/screens/home/Home.svelte";
   import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
   import { preselect } from "$lib/screens/picker/picker";
@@ -61,11 +74,13 @@
     closeFile,
     closePicker,
     openFile,
+    pdfSourceTag,
     pickerHooks,
     revealLabel,
     useProfile,
     useVariant,
     work,
+    type WorkProfile,
   } from "$lib/work.svelte";
 
   interface Props {
@@ -76,17 +91,37 @@
   let { active }: Props = $props();
 
   const settings = $derived(appSettings.settings);
+  /** The PDF source chosen with "from Word / Theme", for a variant with both parts. */
+  let pdfSource = $state<PdfSource>("word");
+  /** The profile variant the PDF source was set for, so that a new one starts from its default. */
+  let sourceFor = "";
   const session = $derived(work.session);
   const input = $derived(session?.file.path ?? null);
   const format = $derived(input ? inputFormat(input) : null);
-  const family = $derived(session ? findProfile(session.profile.id) : undefined);
+  /** The built-in theme the file converts with instead of a profile, if any. */
+  const builtIn = $derived(session?.profile.theme ? findTheme(session.profile.id) : undefined);
+  const family = $derived(session && !session.profile.theme ? findProfile(session.profile.id) : undefined);
+  const variant = $derived(family?.variants[session?.profile.lang ?? ""]);
   /** Changes when the profile variant in use is saved, e.g. in the Profiles tab meanwhile. */
   const stamp = $derived(profileStamp(family, session?.profile.lang ?? ""));
+  /** What the variant can produce: a built-in theme makes a PDF and a web page. */
+  const parts = $derived(session?.profile.theme ? "theme" : family ? variantParts(family, session?.profile.lang ?? "") : "word");
+  const allowed = $derived(allowedOutputs(format ?? "md", parts));
+  /** The list of Word, PDF and Page web, for a Markdown file and a profile with both parts. */
+  const rows = $derived(format === "md" && family !== undefined && familyParts(family) === "word+theme");
+  /** The PDF source: the user's choice when the variant has both parts, else its only one. */
+  const source = $derived<PdfSource>(format !== "md" || !hasTheme(parts) ? "word" : hasWord(parts) ? pdfSource : "theme");
+  /** The name of the theme the PDF and the web page take, in the UI language. */
+  const themeName = $derived.by(() => {
+    const id = builtIn?.id ?? (family?.theme ? themeBase(family) : null);
+    return id ? (findTheme(id)?.name ?? id) : null;
+  });
 
   let form = $state<api.Form | null>(null);
   let values = $state<Record<string, string>>({});
   let writeBack = $state(true);
-  let outputs = $state<Outputs>({ document: true, pdf: false });
+  /** The boxes the user wants; the variant may not allow them all. */
+  let wanted = $state<Outputs>({ document: true, pdf: false, html: false });
   /** The folder chosen with "Modify…" for this file; `null` for the Settings one. */
   let chosenFolder = $state<string | null>(null);
   /** The files the conversion will write. */
@@ -109,7 +144,7 @@
   let zooming = $state(false);
   let feedback = $state<HTMLElement>();
   /** How the last conversion asked for its PDF: for "Retry the PDF". */
-  let lastPdf: { onExisting: api.OnExisting; outputDir?: string } | null = null;
+  let lastPdf: { onExisting: api.OnExisting; outputDir?: string; request: api.ConvertRequest } | null = null;
   /** Drops the forms of a profile or file that is no longer the chosen one. */
   const loads = newestOnly();
   let shownSession = 0;
@@ -119,6 +154,7 @@
   /** The folder the outputs go to unless one is chosen here: the pinned folder's, else the Settings one. */
   const baseFolder = $derived(folderOutputDir(session?.file.folderOutput, settings.output_folder));
   const folder = $derived(chosenFolder ?? baseFolder ?? (input ? folderOf(input) : ""));
+  const outputs = $derived(allowedOnly(wanted, allowed));
   const missing = $derived(form ? missingFields(form.fields, values) : []);
   const labels = $derived(
     Object.fromEntries(
@@ -136,9 +172,12 @@
     return preselect({
       named: file.named,
       namedLang: stated,
+      namedTheme: file.namedTheme,
+      markdown: inputFormat(file.path) === "md",
       folder: file.folderProfile,
       defaultProfile: settings.default_profile,
       available: profileList.profiles.map((profile) => profile.id),
+      themes: builtInThemes().map((theme) => theme.id),
     });
   });
   /** The profile the file names when it is not installed: the conversion uses another one. */
@@ -147,6 +186,7 @@
       ? [t("work.namedMissing", { id: session.file.named })]
       : [],
   );
+  const markdown = $derived(format === "md");
 
   /** What Convert runs, without `allow_missing`. */
   const request = $derived<api.ConvertRequest | null>(
@@ -154,11 +194,20 @@
       ? {
           input,
           to: outputFormats(format, outputs),
-          pdf_engine: settings.pdf_engine ?? undefined,
-          profile: session.profile.id,
-          lang: session.profile.lang,
-          values: format === "md" && form ? formValues(form.fields, values) : undefined,
-          write_back: format === "md" && writeBack,
+          pdf_engine: markdown
+            ? pdfChoice(
+                source,
+                settings.pdf_engine,
+                themeKey(variant, session.file.pdfAsked),
+                variant,
+                session.file.pdfEngine,
+              )
+            : (settings.pdf_engine ?? undefined),
+          ...(session.profile.theme
+            ? { theme: session.profile.id }
+            : { profile: session.profile.id, lang: session.profile.lang }),
+          values: markdown && form ? formValues(form.fields, values) : undefined,
+          write_back: markdown && form !== null && writeBack,
           on_existing: settings.on_existing,
           ...outputTarget(chosenFolder, baseFolder),
         }
@@ -177,7 +226,8 @@
         values = {};
         form = null;
         writeBack = true;
-        outputs = outputsFrom(current.rerun?.formats ?? settings.default_formats);
+        wanted = wantedOutputs(current.rerun?.formats ?? settings.default_formats);
+        sourceFor = "";
         // "Convert again" keeps the folder of its last output, chosen only when it is not
         // where the outputs go anyway.
         chosenFolder = current.rerun
@@ -186,7 +236,16 @@
         if (outcome?.status === "partial") closePdfFailure(outcome.result.value.output);
         outcome = null;
       }
-      void loadForm(current.file.path, current.profile.id, current.profile.lang).then((loaded) => {
+      // A new profile or language starts from its PDF source; "Convert again" keeps its own.
+      // Until the profile list is read, the variant is unknown: its source comes once it is.
+      const known = current.profile.theme || family ? "" : "?";
+      const key = `${current.profile.theme ? "theme:" : ""}${current.profile.id}/${current.profile.lang}${known}`;
+      if (key !== sourceFor) {
+        sourceFor = key;
+        const rerunSource = current.id !== rerunDone ? current.rerun?.pdfSource : undefined;
+        pdfSource = rerunSource ?? defaultPdfSource(parts, variant, current.file.pdfAsked);
+      }
+      void loadForm(current.file.path, current.profile).then((loaded) => {
         // "Convert again" from the home page converts at once, unless a field is missing.
         if (loaded && current.rerun && current.id === shownSession && current.id !== rerunDone) {
           rerunDone = current.id;
@@ -239,16 +298,19 @@
     return t("error.prefix", { message: api.commandError(failure).message });
   }
 
-  /** Loads the form of a Markdown input; `false` when a newer load replaced this one. */
-  async function loadForm(path: string, id: string, lang: string): Promise<boolean> {
+  /**
+   * Loads the form of a Markdown input; none for a Word input or a built-in theme, which
+   * reads the front matter only. `false` when a newer load replaced this one.
+   */
+  async function loadForm(path: string, profile: WorkProfile): Promise<boolean> {
     loadError = null;
-    if (inputFormat(path) !== "md") {
+    const fresh = loads.start();
+    if (inputFormat(path) !== "md" || profile.theme) {
       form = null;
       return true;
     }
-    const fresh = loads.start();
     try {
-      const loaded = await api.form(path, id, lang);
+      const loaded = await api.form(path, profile.id, profile.lang);
       if (!fresh()) return false;
       form = loaded;
       values = switchValues(loaded.fields, values);
@@ -274,7 +336,7 @@
   }
 
   function toggle(box: keyof Outputs, checked: boolean) {
-    outputs = toggleOutput(outputs, box, checked);
+    wanted = toggleWanted(wanted, allowed, box, checked);
   }
 
   async function convert(allowMissing = false) {
@@ -305,7 +367,7 @@
    */
   async function convertAsking(asked: api.ConvertRequest): Promise<api.Output<api.Converted> | null> {
     const policy = asked.on_existing ?? "fail";
-    lastPdf = { onExisting: policy, outputDir: asked.output_dir };
+    lastPdf = { onExisting: policy, outputDir: asked.output_dir, request: asked };
     if (policy !== "fail") return api.convert(asked);
     const existing = await api.existingOutputs(asked);
     if (existing.length === 0) return api.convert(asked);
@@ -316,24 +378,36 @@
     lastPdf.onExisting = (pdfStep ?? first).on_existing;
     const document = await api.convert({ ...asked, to: first.to, on_existing: first.on_existing });
     if (!pdfStep) return document;
-    return exportPdfOf(document, asked.input, pdfStep.on_existing);
+    return exportPdfOf(document, asked, pdfStep.on_existing);
   }
 
   /**
    * The PDF of a document just written, made apart: with its result, or with its failure.
-   * The engine is the one of the settings now, e.g. LibreOffice chosen after Word failed.
+   * A theme PDF comes from the Markdown input again, beside the document; any other from
+   * the DOCX, with the engine of the settings now, e.g. LibreOffice chosen after Word failed.
    */
   async function exportPdfOf(
     document: api.Output<api.Converted>,
-    from: string,
+    asked: api.ConvertRequest,
     onExisting: api.OnExisting,
   ): Promise<api.Output<api.Converted>> {
+    const from = asked.input;
     // A Markdown input gives the DOCX the PDF comes from; a Word input is that DOCX.
     const markdown = inputFormat(from) === "md";
-    const source = markdown ? document.value.output : from;
+    const docx = markdown ? document.value.output : from;
     const outputDir = markdown ? undefined : (lastPdf?.outputDir ?? folderOf(document.value.output));
     try {
-      return withPdf(document, await api.exportPdf(source, settings.pdf_engine ?? undefined, onExisting, outputDir));
+      const pdf =
+        // The source the conversion used or attempted, else the one it asked for.
+        (document.value.pdf_engine ?? asked.pdf_engine) === "theme"
+          ? await api.exportThemePdf({ ...asked, output: withExtension(document.value.output, "pdf"), on_existing: onExisting })
+          : await api.exportPdf(
+              docx,
+              retryEngine(settings.pdf_engine, document.value.pdf_engine, asked.pdf_engine),
+              onExisting,
+              outputDir,
+            );
+      return withPdf(document, pdf);
     } catch (e) {
       return withPdf(document, pdfFailure(api.commandError(e)));
     }
@@ -345,10 +419,7 @@
     existing: ReturnType<typeof existingByKind>,
   ): Promise<ExistingAnswer | null> {
     const names = await api.outputPaths({ ...asked, on_existing: "keep_both" }).catch(() => []);
-    const kept = {
-      document: existing.document && names[0] ? fileName(names[0]) : undefined,
-      pdf: existing.pdf && names.length > 0 ? fileName(names[names.length - 1]) : undefined,
-    };
+    const kept = keptNames(existing, names);
     return new Promise((resolve) => {
       asking = { existing, kept, resolve };
     });
@@ -373,8 +444,12 @@
   /** The message of a conversion done, with Open and Show in folder (08-03). */
   function toastDone(from: string, converted: api.Converted) {
     const formats = resultFiles(converted)
-      .filter((file) => file.kind === "document" || file.kind === "pdf")
-      .map((file) => (file.kind === "pdf" ? "PDF" : t(format === "md" ? "work.word" : "work.markdown")));
+      .filter((file) => file.kind === "document" || file.kind === "pdf" || file.kind === "html")
+      .map((file) => {
+        if (file.kind === "pdf") return file.engine ? `PDF (${pdfSourceTag(file.engine)})` : "PDF";
+        if (file.kind === "html") return t("work.webPage");
+        return t(format === "md" ? "work.word" : "work.markdown");
+      });
     const main = converted.output;
     showToast({
       message: t("work.converted", { name: fileStem(from) }),
@@ -402,7 +477,8 @@
     if (shown?.status !== "partial" || retrying) return;
     retrying = true;
     try {
-      const result = await exportPdfOf(shown.result, shown.input, lastPdf?.onExisting ?? "fail");
+      if (!lastPdf) return;
+      const result = await exportPdfOf(shown.result, lastPdf.request, lastPdf.onExisting);
       outcome = outcomeOf(shown.input, result, shown.at);
       if (outcome.status === "done") {
         closePdfFailure(result.value.output);
@@ -435,10 +511,15 @@
       file={file.path}
       detected={file.detected}
       {preselected}
-      current={work.changing ? session?.profile.id : null}
+      current={work.changing && !session?.profile.theme ? session?.profile.id : null}
       mostUsed={pickerHooks.mostUsed()}
+      currentTheme={work.changing && session?.profile.theme ? session.profile.id : null}
       onpick={(id, lang) =>
-        useProfile({ id, lang, reason: preselected?.id === id ? preselected.reason : "picked" })}
+        useProfile({ id, lang, reason: preselected?.id === id && !preselected.theme ? preselected.reason : "picked" })}
+      onpicktheme={inputFormat(file.path) === "md"
+        ? (id) =>
+            useProfile({ id, lang: "", theme: true, reason: preselected?.theme && preselected.id === id ? preselected.reason : "picked" })
+        : undefined}
       onclose={closePicker}
       onchangefile={pickFile}
     />
@@ -452,9 +533,10 @@
       </div>
       <section class="source" aria-label={t("work.source")}>
         <FileSection path={input} disabled={busy} onchoose={pickFile} />
-        {#if family}
+        {#if family || builtIn}
           <ProfileSection
             profile={family}
+            theme={builtIn}
             lang={session.profile.lang}
             reason={session.profile.reason}
             notes={profileNotes}
@@ -471,7 +553,12 @@
         {/if}
       </section>
 
-      {#if format === "md"}
+      {#if format === "md" && builtIn}
+        <section class="word-note">
+          <h2 class="step-title"><span class="step">03</span>{t("form.heading")}</h2>
+          <p>{t("work.themeFields")}</p>
+        </section>
+      {:else if format === "md"}
         {#if form}
           <FieldsSection {input} fields={form.fields} {labels} bind:values {missing} bind:writeBack />
         {:else if loadError}
@@ -489,11 +576,19 @@
       <OutputSection
         format={outputFormat(format)}
         {outputs}
+        {allowed}
+        {rows}
+        pdfSource={source}
+        switchable={format === "md" && parts === "word+theme"}
+        {themeName}
+        language={languageInText(session.profile.lang)}
+        pdfTag={format === "md" && hasTheme(parts) && outputs.pdf ? pdfSourceTag(source) : null}
         {folder}
         {planned}
         chosen={chosenFolder !== null}
         disabled={busy}
         ontoggle={toggle}
+        onsource={(next) => (pdfSource = next)}
         onchange={pickFolder}
         onreset={() => (chosenFolder = null)}
       >

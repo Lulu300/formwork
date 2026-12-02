@@ -6,8 +6,8 @@
   import * as api from "$lib/api";
   import { fileName, inputFormat } from "$lib/convert";
   import { history, pdfRetries, retryPdf } from "$lib/history.svelte";
-  import { t } from "$lib/i18n/current.svelte";
-  import { reconvertFromHome } from "$lib/pinned.svelte";
+  import { t, uiLanguage } from "$lib/i18n/current.svelte";
+  import { reconvertFromHome, themeLabel } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import { recentCountChoices } from "$lib/screens/settings/sections";
@@ -17,7 +17,7 @@
   import Select from "$lib/ui/Select.svelte";
   import FormatTag from "./FormatTag.svelte";
   import {
-    FORMAT_NAMES,
+    conversionFormatName,
     openTargets,
     pdfRetry,
     profileLabel,
@@ -35,8 +35,6 @@
   let { onopen }: Props = $props();
 
   const id = $props.id();
-  /** The UI language; read where a `t` call makes the line follow its changes. */
-  const language = () => document.documentElement.lang || "en";
   const recents = $derived(shownRecents(history.recents, appSettings.settings.recent_count));
 
   /**
@@ -45,18 +43,20 @@
    * organization.
    */
   function meta(conversion: api.Conversion): { lead: string; rest: string; title: string } {
-    const when = shortWhen(conversion.time, Date.now(), language());
+    const when = shortWhen(conversion.time, Date.now(), uiLanguage());
     if (inputFormat(conversion.input) === "docx") {
       const lead = t("home.wordToMarkdown");
       return { lead, rest: ` · ${when}`, title: `${lead} · ${when}` };
     }
-    const profile = profileLabel(findProfile(conversion.profile), conversion.profile);
+    const profile = conversion.theme
+      ? themeLabel(conversion.theme)
+      : profileLabel(findProfile(conversion.profile), conversion.profile);
     const rest = ` · ${conversion.lang.toUpperCase()} · ${when}`;
     return { lead: profile.name, rest, title: profile.title + rest };
   }
 
   function status(conversion: api.Conversion): string {
-    const text = statusText(conversion, language());
+    const text = statusText(conversion, uiLanguage());
     return t(text.key, text.params);
   }
 
@@ -114,11 +114,16 @@
           <span class="actions">
             {#each openTargets(conversion.input, conversion).filter((target) => target.path !== conversion.input) as target (target.path)}
               <Button size="small" title={target.path} onclick={() => open(target.path)}>
-                {FORMAT_NAMES[target.format]}
+                {conversionFormatName(target.format, conversion, uiLanguage())}
               </Button>
             {/each}
             {#if failed}
-              <Button size="small" disabled={pdfRetries.running !== null} onclick={() => retryPdf(failed)}>
+              <Button
+                size="small"
+                title={failed.changed ? t("home.retryChanged") : undefined}
+                disabled={pdfRetries.running !== null}
+                onclick={() => retryPdf(failed)}
+              >
                 {t("work.retryPdf")}
               </Button>
             {/if}

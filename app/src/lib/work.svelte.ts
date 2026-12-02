@@ -3,7 +3,7 @@
 // call `openFile`; "Convert again" calls `reconvertFile`.
 
 import * as api from "./api";
-import { type Format, fileName, inputFormat } from "./convert";
+import { ENGINE_NAMES, type Format, type PdfSource, fileName, inputFormat, sourceOf } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
 import type { PreselectReason } from "./screens/picker/picker";
@@ -11,8 +11,11 @@ import { showToast } from "./ui/toasts.svelte";
 
 /** How a file is opened. */
 export interface OpenOptions {
-  /** The profile of the pinned folder the file comes from, preselected after the file's own. */
-  folderProfile?: { id: string; lang?: string };
+  /**
+   * The profile of the pinned folder the file comes from, preselected after the file's
+   * own; with `theme`, a built-in theme.
+   */
+  folderProfile?: { id: string; lang?: string; theme?: boolean };
   /** Where the pinned folder the file comes from puts its outputs (D20); absent: the settings. */
   folderOutput?: api.FolderOutput;
 }
@@ -22,6 +25,12 @@ export interface OpenedFile {
   path: string;
   /** The profile the file names, installed or not. */
   named: string | null;
+  /** The built-in theme the file's front matter names (`formwork: theme`). */
+  namedTheme: string | null;
+  /** Where the file's front matter asks its PDF to come from (`formwork: pdf`). */
+  pdfAsked: PdfSource | null;
+  /** The Word engine the file's front matter names (`formwork: pdf_engine`). */
+  pdfEngine: api.WordEngine | null;
   /** The language the file states or seems to be in. */
   detected: api.DetectedLanguage | null;
   folderProfile?: OpenOptions["folderProfile"];
@@ -30,10 +39,14 @@ export interface OpenedFile {
 
 /** The profile variant of the work screen, and why it is the one used. */
 export interface WorkProfile {
+  /** The profile id, or with `theme` the id of a built-in theme. */
   id: string;
+  /** The variant language; empty with a built-in theme, which takes the document's. */
   lang: string;
   /** `picked` once the user chose it in the picker. */
   reason: PreselectReason | "picked";
+  /** `id` names a built-in theme, which converts instead of a profile (V4-D12). */
+  theme?: boolean;
 }
 
 /** What the work screen converts: a file with a profile variant. */
@@ -42,8 +55,8 @@ export interface WorkSession {
   id: number;
   file: OpenedFile;
   profile: WorkProfile;
-  /** A conversion to run again as soon as the screen is ready, with its formats and output. */
-  rerun?: { formats: Format[]; output: string };
+  /** A conversion to run again as soon as the screen is ready, with its formats, PDF source and output. */
+  rerun?: { formats: Format[]; output: string; pdfSource?: PdfSource };
 }
 
 /** What the Convert tab shows. */
@@ -85,14 +98,17 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
     });
     return;
   }
-  const [named, detected] = await Promise.all([
-    api.documentProfile(path).catch(() => null),
+  const [choice, detected] = await Promise.all([
+    api.documentChoice(path).catch(() => null),
     api.detectLanguage(path).catch(() => null),
   ]);
   if (mine !== opening) return;
   work.picking = {
     path,
-    named,
+    named: choice?.profile ?? null,
+    namedTheme: choice?.theme ?? null,
+    pdfAsked: choice?.pdf ?? null,
+    pdfEngine: choice?.pdf_engine ?? null,
     detected,
     folderProfile: options.folderProfile,
     folderOutput: options.folderOutput,
@@ -103,19 +119,34 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
 
 /**
  * Converts a file again as it was last converted (the home page's "Convert again"): the
- * work screen opens with its profile, variant, formats and output, and converts at once
- * through the same steps as the Convert button, existing-file question included. The
- * options give the pinned folder's output, the default one of the work screen.
+ * work screen opens with its profile, variant, formats, PDF source and output, and
+ * converts at once through the same steps as the Convert button, existing-file question
+ * included. The document's PDF choices are read again, so that a PDF from Word stays from
+ * Word against its `formwork: pdf: theme`. The options give the pinned folder's output,
+ * the default one of the work screen.
  */
-export function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): void {
+export async function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): Promise<void> {
   nav.showTab("convert");
   opening += 1;
+  const mine = opening;
+  const choice = await api.documentChoice(conversion.input).catch(() => null);
+  if (mine !== opening) return;
   sessions += 1;
   work.session = {
     id: sessions,
-    file: { path: conversion.input, named: null, detected: null, folderOutput: options.folderOutput },
-    profile: { id: conversion.profile, lang: conversion.lang, reason: "picked" },
-    rerun: { formats: conversion.formats, output: conversion.output },
+    file: {
+      path: conversion.input,
+      named: null,
+      namedTheme: null,
+      pdfAsked: choice?.pdf ?? null,
+      pdfEngine: choice?.pdf_engine ?? null,
+      detected: null,
+      folderOutput: options.folderOutput,
+    },
+    profile: conversion.theme
+      ? { id: conversion.theme, lang: "", reason: "picked", theme: true }
+      : { id: conversion.profile, lang: conversion.lang, reason: "picked" },
+    rerun: { formats: conversion.formats, output: conversion.output, pdfSource: sourceOf(conversion.pdf_engine) },
   };
   work.picking = null;
   work.changing = false;
@@ -166,6 +197,16 @@ export function closePicker(): void {
   opening += 1;
   work.picking = null;
   work.stage = work.session ? "work" : "home";
+}
+
+/** What made a PDF, as the result and the messages say it: "PDF exported with Word", or from the theme. */
+export function pdfMadeBy(maker: api.PdfMaker): string {
+  return maker === "theme" ? t("work.pdfFromTheme") : t("work.pdfWith", { engine: ENGINE_NAMES[maker] });
+}
+
+/** Where a PDF comes from, as a short tag after its name in the lists: "Word" or "thème". */
+export function pdfSourceTag(maker: api.PdfMaker): string {
+  return maker === "theme" ? t("output.tagTheme") : t("output.tagWord");
 }
 
 /** "Show in folder", named after the file manager of the OS: Finder, Explorer or the folder. */

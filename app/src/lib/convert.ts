@@ -10,18 +10,23 @@ import type {
   FormField,
   OnExisting,
   Output,
+  PdfChoice,
   PdfEngine,
   PdfError,
+  PdfMaker,
   ProfileFamily,
+  Variant,
+  WordEngine,
 } from "./api";
+import { type Parts, hasTheme, hasWord } from "./parts";
 
 export { type OpenOptions, openFile, reconvertFile } from "./work.svelte";
 
 /** A document format the app converts between. */
 export type DocumentFormat = "md" | "docx";
 
-/** A format the app writes (`formwork_ops::Format`): a document format, or PDF. */
-export type Format = DocumentFormat | "pdf";
+/** A format the app writes (`formwork_ops::Format`): a document format, PDF, or the web page. */
+export type Format = DocumentFormat | "pdf" | "html";
 
 /** The format of a file from its extension, as `formwork-ops` reads it; `null` for other files. */
 export function inputFormat(path: string): DocumentFormat | null {
@@ -42,30 +47,143 @@ export function outputFormat(input: DocumentFormat): DocumentFormat {
 /** Every extension the app accepts as input. */
 export const INPUT_EXTENSIONS = ["md", "markdown", "docx", "docm"];
 
-/** The output check boxes: the other document format, and PDF. */
+/** The output check boxes: the other document format, PDF, and the web page. */
 export interface Outputs {
   document: boolean;
   pdf: boolean;
+  html: boolean;
 }
 
-/** The check boxes for the Settings `default_formats`, where `docx` stands for the document; never none. */
-export function outputsFrom(formats: Format[]): Outputs {
-  const outputs = { document: formats.some((format) => format !== "pdf"), pdf: formats.includes("pdf") };
-  return outputs.document || outputs.pdf ? outputs : { document: true, pdf: false };
+/** Whether any box of `outputs` is checked. */
+const anyChecked = (outputs: Outputs) => outputs.document || outputs.pdf || outputs.html;
+
+/**
+ * The outputs a conversion can write (V4-D12): from Markdown, the Word document when the
+ * variant has a Word template, a PDF (from the template or the theme), and the web page
+ * when it has a theme; from a Word input, Markdown and PDF.
+ */
+export function allowedOutputs(input: DocumentFormat, parts: Parts): Outputs {
+  if (input === "docx") return { document: true, pdf: true, html: false };
+  return { document: hasWord(parts), pdf: true, html: hasTheme(parts) };
+}
+
+/**
+ * The boxes the formats `formats` ask for: Settings `default_formats`, where `docx` stands
+ * for the document, or those of "Convert again". The variant may not allow them all
+ * (`allowedOnly`).
+ */
+export function wantedOutputs(formats: Format[]): Outputs {
+  return {
+    document: formats.includes("docx") || formats.includes("md"),
+    pdf: formats.includes("pdf"),
+    html: formats.includes("html"),
+  };
+}
+
+/**
+ * The `wanted` boxes the variant allows, e.g. after a change to a language without a Word
+ * template; PDF when none is left, since every variant gives one.
+ */
+export function allowedOnly(wanted: Outputs, allowed: Outputs): Outputs {
+  const shown = {
+    document: wanted.document && allowed.document,
+    pdf: wanted.pdf && allowed.pdf,
+    html: wanted.html && allowed.html,
+  };
+  return anyChecked(shown) ? shown : { document: false, pdf: true, html: false };
 }
 
 /** `outputs` with one box changed; unchecking the last checked box changes nothing. */
 export function toggleOutput(outputs: Outputs, box: keyof Outputs, checked: boolean): Outputs {
   const next = { ...outputs, [box]: checked };
-  return next.document || next.pdf ? next : outputs;
+  return anyChecked(next) ? next : outputs;
 }
 
-/** The formats the conversion writes for `outputs`: the document first, then the PDF. */
+/**
+ * The boxes the user wants once one shown box changed: the shown ones for the boxes the
+ * variant allows, and the earlier wish for the others, so that Word comes back with a
+ * language that has a Word template (SPEC §14).
+ */
+export function toggleWanted(wanted: Outputs, allowed: Outputs, box: keyof Outputs, checked: boolean): Outputs {
+  const shown = allowedOnly(wanted, allowed);
+  const next = toggleOutput(shown, box, checked);
+  if (next === shown) return wanted;
+  const pick = (key: keyof Outputs) => (allowed[key] ? next[key] : wanted[key]);
+  return { document: pick("document"), pdf: pick("pdf"), html: pick("html") };
+}
+
+/** The formats the conversion writes for `outputs`: the document first, then the PDF, then the web page. */
 export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[] {
   const formats: Format[] = [];
   if (outputs.document) formats.push(outputFormat(input));
   if (outputs.pdf) formats.push("pdf");
+  if (outputs.html) formats.push("html");
   return formats;
+}
+
+/** Where the PDF of a Markdown conversion comes from: the Word template, or the theme (V4-D12). */
+export type PdfSource = "word" | "theme";
+
+/**
+ * The PDF source a variant starts with: the theme when it has no Word template; with both
+ * parts, the one the document asks for (`formwork: pdf`), else the theme when the
+ * variant's `theme: { pdf: default }` says so, else the Word template.
+ */
+export function defaultPdfSource(parts: Parts, variant?: Variant, asked?: PdfSource | null): PdfSource {
+  if (!hasWord(parts)) return "theme";
+  if (!hasTheme(parts)) return "word";
+  return asked ?? (variant?.theme?.pdf === "default" ? "theme" : "word");
+}
+
+/**
+ * Whether a key of the document or the variant would make the PDF from the theme when the
+ * conversion names no engine: the document's `formwork: pdf: theme`, or the variant's
+ * `theme: { pdf: default }` unless the document's `formwork: pdf: word` sets it aside. No
+ * other key can (PRF-09, FMT-10).
+ */
+export function themeKey(variant: Variant | undefined, asked: PdfSource | null): boolean {
+  return asked === "theme" || (asked !== "word" && variant?.theme?.pdf === "default");
+}
+
+/**
+ * The `pdf_engine` a conversion asks for, with the CLI's precedence, so that what the
+ * screen shows is what runs: `theme` for a PDF from the theme. For a PDF from Word, the
+ * Settings engine when the user chose one; else nothing, so that the document's and the
+ * profile's `pdf_engine` apply as in 4.0, unless a theme key (`themeKey`) would then win:
+ * against it, the document's Word engine, else the variant's, else `auto` (Word, else
+ * LibreOffice), never the theme.
+ */
+export function pdfChoice(
+  source: PdfSource,
+  settingsEngine: PdfEngine | null,
+  theme: boolean,
+  variant?: Variant,
+  documentEngine?: WordEngine | null,
+): PdfChoice | undefined {
+  if (source === "theme") return "theme";
+  if (settingsEngine) return settingsEngine;
+  if (!theme) return undefined;
+  const own = variant?.options.pdf_engine;
+  return documentEngine ?? (own === "word" || own === "libreoffice" || own === "auto" ? own : "auto");
+}
+
+/**
+ * The engine a PDF from Word is made with again ("Retry the PDF"): the Settings engine,
+ * else the first Word engine `known` (the one the conversion used or was asked of), never
+ * the theme; `undefined` lets the DOCX and its profile decide, as in 4.0.
+ */
+export function retryEngine(
+  settingsEngine: PdfEngine | null,
+  ...known: (PdfChoice | PdfMaker | undefined | null)[]
+): WordEngine | undefined {
+  if (settingsEngine) return settingsEngine;
+  return known.find((engine): engine is WordEngine => !!engine && engine !== "theme");
+}
+
+/** The PDF source of a conversion from the engine that made its PDF, or was to; `undefined` when unknown. */
+export function sourceOf(maker: PdfMaker | "auto" | undefined): PdfSource | undefined {
+  if (!maker) return undefined;
+  return maker === "theme" ? "theme" : "word";
 }
 
 /**
@@ -129,17 +247,20 @@ export const ENGINE_NAMES: Record<PdfEngine, string> = { word: "Word", libreoffi
 
 /** One file a conversion wrote. */
 export interface ResultFile {
-  kind: "document" | "pdf" | "review" | "image";
+  kind: "document" | "pdf" | "html" | "review" | "image";
   path: string;
-  /** The engine that wrote the PDF. */
-  engine?: PdfEngine;
+  /** What made the PDF. */
+  engine?: PdfMaker;
 }
 
-/** Every file a conversion wrote: the document, the PDF, the review file, then the images. */
+/** Every file a conversion wrote: the document, the PDF, the web page, the review file, then the images. */
 export function resultFiles(converted: Converted): ResultFile[] {
   const files: ResultFile[] = [];
-  if (converted.output !== converted.pdf) files.push({ kind: "document", path: converted.output });
-  if (converted.pdf) files.push({ kind: "pdf", path: converted.pdf, engine: converted.pdf_engine });
+  if (converted.output !== converted.pdf && converted.output !== converted.html) {
+    files.push({ kind: "document", path: converted.output });
+  }
+  if (converted.pdf) files.push({ kind: "pdf", path: converted.pdf, engine: converted.pdf_engine as PdfMaker | undefined });
+  if (converted.html) files.push({ kind: "html", path: converted.html });
   if (converted.review) files.push({ kind: "review", path: converted.review });
   for (const image of converted.images) files.push({ kind: "image", path: image });
   return files;
@@ -225,6 +346,28 @@ export function existingByKind(existing: ExistingOutput[]): { document?: Existin
   return { document: existing.find((output) => !isPdf(output)), pdf: existing.find(isPdf) };
 }
 
+/** The extension of a path, in lower case; empty without one. */
+const extensionOf = (path: string) => {
+  const name = fileName(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+};
+
+/**
+ * The names the existing outputs get when both are kept: among `names`, the outputs
+ * `output_paths` gives with "keep both", the one with the same extension as each.
+ */
+export function keptNames(
+  existing: { document?: ExistingOutput; pdf?: ExistingOutput },
+  names: string[],
+): { document?: string; pdf?: string } {
+  const kept = (output?: ExistingOutput) => {
+    const name = output && names.find((path) => extensionOf(path) === extensionOf(output.path));
+    return name ? fileName(name) : undefined;
+  };
+  return { document: kept(existing.document), pdf: kept(existing.pdf) };
+}
+
 /** One conversion run: its formats and its rule for existing files. */
 export interface ConversionStep {
   to: Format[];
@@ -270,7 +413,8 @@ export function pdfFailure(error: CommandError): PdfError {
  */
 export function withPdf(document: Output<Converted>, pdf: Output<Converted> | PdfError): Output<Converted> {
   if ("detail" in pdf) {
-    return { value: { ...document.value, pdf: undefined, pdf_engine: undefined, pdf_error: pdf }, warnings: document.warnings };
+    // The engine the document's PDF was asked of stays, so a retry keeps its source.
+    return { value: { ...document.value, pdf: undefined, pdf_error: pdf }, warnings: document.warnings };
   }
   return {
     value: { ...document.value, pdf: pdf.value.pdf, pdf_engine: pdf.value.pdf_engine, pdf_error: undefined },
@@ -289,4 +433,10 @@ export function fileName(path: string): string {
 export function folderOf(path: string): string {
   const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return end > 0 ? path.slice(0, end) : path.slice(0, end + 1);
+}
+
+/** `path` with the extension `extension` instead of its own. */
+export function withExtension(path: string, extension: string): string {
+  const current = extensionOf(path);
+  return `${current ? path.slice(0, path.length - current.length - 1) : path}.${extension}`;
 }

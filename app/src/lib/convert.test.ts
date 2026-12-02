@@ -2,53 +2,168 @@ import { describe, expect, it } from "vitest";
 
 import type { Converted, FormField, Output, ProfileFamily, Variant } from "./api";
 import {
+  allowedOnly,
+  allowedOutputs,
   conversionSteps,
+  defaultPdfSource,
   existingAnswer,
   existingByKind,
   filledCount,
   folderOf,
   formValues,
   inputFormat,
+  keptNames,
   missingFields,
   newestOnly,
   outcomeOf,
   outputFormat,
   outputFormats,
   outputTarget,
-  outputsFrom,
+  pdfChoice,
   pdfFailure,
+  retryEngine,
+  themeKey,
   prefill,
   profileStamp,
   rerunFolder,
   resultFiles,
   switchValues,
   toggleOutput,
+  toggleWanted,
+  wantedOutputs,
+  withExtension,
   withPdf,
 } from "./convert";
 
-const DOCUMENT_ONLY = outputsFrom(["docx"]);
+const WORD = allowedOutputs("md", "word");
+const BOTH = allowedOutputs("md", "word+theme");
+const THEME = allowedOutputs("md", "theme");
+const DOCUMENT_ONLY = allowedOnly(wantedOutputs(["docx"]), WORD);
 
 describe("output check boxes", () => {
   it("start with the Settings formats, the document standing for either format", () => {
     expect(outputFormats("md", DOCUMENT_ONLY)).toEqual(["docx"]);
     expect(outputFormats("docx", DOCUMENT_ONLY)).toEqual(["md"]);
-    expect(outputsFrom(["docx", "pdf"])).toEqual({ document: true, pdf: true });
-    expect(outputsFrom(["pdf"])).toEqual({ document: false, pdf: true });
-    expect(outputsFrom([])).toEqual(DOCUMENT_ONLY);
+    expect(allowedOnly(wantedOutputs(["docx", "pdf"]), WORD)).toEqual({ document: true, pdf: true, html: false });
+    expect(allowedOnly(wantedOutputs(["pdf"]), WORD)).toEqual({ document: false, pdf: true, html: false });
   });
 
-  it("list the document first, then the PDF", () => {
+  it("are what the variant allows: Word with a template, the web page with a theme (V4-D12)", () => {
+    expect(WORD).toEqual({ document: true, pdf: true, html: false });
+    expect(BOTH).toEqual({ document: true, pdf: true, html: true });
+    expect(THEME).toEqual({ document: false, pdf: true, html: true });
+    // A Word input gives Markdown and PDF, never a web page.
+    expect(allowedOutputs("docx", "word+theme")).toEqual({ document: true, pdf: true, html: false });
+  });
+
+  it("keep the Settings formats the variant allows, else PDF", () => {
+    const all = wantedOutputs(["docx", "pdf", "html"]);
+    expect(allowedOnly(all, BOTH)).toEqual(all);
+    expect(allowedOnly(all, WORD)).toEqual({ document: true, pdf: true, html: false });
+    // A language without a Word template drops Word; with nothing left, PDF.
+    expect(allowedOnly(wantedOutputs(["docx"]), THEME)).toEqual({ document: false, pdf: true, html: false });
+    expect(allowedOnly(wantedOutputs(["html"]), WORD)).toEqual({ document: false, pdf: true, html: false });
+    expect(allowedOnly(wantedOutputs([]), BOTH)).toEqual({ document: false, pdf: true, html: false });
+  });
+
+  it("list the document first, then the PDF, then the web page", () => {
     const both = toggleOutput(DOCUMENT_ONLY, "pdf", true);
     expect(outputFormats("md", both)).toEqual(["docx", "pdf"]);
     expect(outputFormats("docx", both)).toEqual(["md", "pdf"]);
     const pdf = toggleOutput(both, "document", false);
     expect(outputFormats("md", pdf)).toEqual(["pdf"]);
+    expect(outputFormats("md", toggleOutput(pdf, "html", true))).toEqual(["pdf", "html"]);
+  });
+
+  it("bring Word back with a language that has a Word template, after a change elsewhere (SPEC §14)", () => {
+    const wanted = wantedOutputs(["docx", "pdf", "html"]);
+    // In a language without a Word template, the user unchecks the web page.
+    const inSpanish = toggleWanted(wanted, THEME, "html", false);
+    expect(allowedOnly(inSpanish, THEME)).toEqual({ document: false, pdf: true, html: false });
+    // Back in a language with both parts, Word is checked again.
+    expect(allowedOnly(inSpanish, BOTH)).toEqual({ document: true, pdf: true, html: false });
+    // Unchecking the last box shown changes nothing.
+    const pdfOnly = toggleWanted(inSpanish, THEME, "pdf", false);
+    expect(pdfOnly).toBe(inSpanish);
   });
 
   it("keep at least one box checked", () => {
     expect(toggleOutput(DOCUMENT_ONLY, "document", false)).toEqual(DOCUMENT_ONLY);
-    const pdf = { document: false, pdf: true };
+    const pdf = { document: false, pdf: true, html: false };
     expect(toggleOutput(pdf, "pdf", false)).toEqual(pdf);
+  });
+});
+
+describe("names kept beside existing outputs", () => {
+  it("match each existing output by its extension, a web page among them", () => {
+    const names = ["/w/a_2.docx", "/w/a_2.pdf", "/w/a_2.html"];
+    const pdf = { path: "/w/a.pdf", modified: 1 };
+    expect(keptNames({ document: { path: "/w/a.docx", modified: 1 }, pdf }, names)).toEqual({
+      document: "a_2.docx",
+      pdf: "a_2.pdf",
+    });
+    expect(keptNames({ document: { path: "/w/a.html", modified: 1 } }, names)).toEqual({ document: "a_2.html" });
+    expect(keptNames({ pdf }, [])).toEqual({});
+  });
+});
+
+describe("PDF source (V4-D12)", () => {
+  const variant = (pdf?: "default"): Variant => ({ body: null, fields: {}, options: {}, theme: pdf ? { pdf } : {} });
+
+  it("is the only part a variant has, else Word unless its theme is the default", () => {
+    expect(defaultPdfSource("word")).toBe("word");
+    expect(defaultPdfSource("theme")).toBe("theme");
+    expect(defaultPdfSource("word+theme", variant())).toBe("word");
+    expect(defaultPdfSource("word+theme", variant("default"))).toBe("theme");
+  });
+
+  it("follows the document's `formwork: pdf` with both parts, never without the part", () => {
+    expect(defaultPdfSource("word+theme", variant(), "theme")).toBe("theme");
+    expect(defaultPdfSource("word+theme", variant("default"), "word")).toBe("word");
+    expect(defaultPdfSource("word", variant(), "theme")).toBe("word");
+    expect(defaultPdfSource("theme", variant(), "word")).toBe("theme");
+  });
+
+  it("asks for the theme, else the engine the user chose in Settings", () => {
+    expect(pdfChoice("theme", "libreoffice", false)).toBe("theme");
+    expect(pdfChoice("word", "libreoffice", true)).toBe("libreoffice");
+    expect(pdfChoice("word", "word", false)).toBe("word");
+  });
+
+  it("with Settings on Automatic, names no engine, as 4.0: the profile's LibreOffice applies, never Word", () => {
+    const office: Variant = { body: null, fields: {}, options: { pdf_engine: "libreoffice" } };
+    expect(pdfChoice("word", null, themeKey(office, null), office)).toBeUndefined();
+    expect(pdfChoice("word", null, themeKey(office, "word"), office)).toBeUndefined();
+  });
+
+  it("against a theme key, takes the document's Word engine first", () => {
+    const office: Variant = { body: null, fields: {}, options: { pdf_engine: "word" } };
+    expect(pdfChoice("word", null, true, office, "libreoffice")).toBe("libreoffice");
+    expect(pdfChoice("word", "word", true, office, "libreoffice")).toBe("word");
+  });
+
+  it("retries a PDF from Word with the Settings engine, else the engine it used, never the theme", () => {
+    expect(retryEngine("word", "libreoffice")).toBe("word");
+    expect(retryEngine(null, "libreoffice", "auto")).toBe("libreoffice");
+    expect(retryEngine(null, undefined, "auto")).toBe("auto");
+    expect(retryEngine(null, "theme", undefined)).toBeUndefined();
+  });
+
+  it("against a theme key, keeps the variant's engine, else auto, so Word never turns into the theme", () => {
+    const office: Variant = { body: null, fields: {}, options: { pdf_engine: "libreoffice" }, theme: { pdf: "default" } };
+    expect(themeKey(office, null)).toBe(true);
+    expect(pdfChoice("word", null, true, office)).toBe("libreoffice");
+    const plain: Variant = { body: null, fields: {}, options: {} };
+    expect(themeKey(plain, "theme")).toBe(true);
+    expect(pdfChoice("word", null, true, plain)).toBe("auto");
+    // The document's `formwork: pdf: word` sets the variant's theme default aside.
+    expect(themeKey(office, "word")).toBe(false);
+  });
+
+  it("puts a PDF made apart beside its document", () => {
+    expect(withExtension("/w/Report-V1.2.docx", "pdf")).toBe("/w/Report-V1.2.pdf");
+    expect(withExtension("/w/notes.html", "pdf")).toBe("/w/notes.pdf");
+    expect(withExtension("/w.d/README", "pdf")).toBe("/w.d/README.pdf");
   });
 });
 
@@ -117,6 +232,16 @@ describe("result files", () => {
   it("lists a PDF asked for alone once", () => {
     const pdf = converted({ output: "/docs/a.pdf", pdf: "/docs/a.pdf", pdf_engine: "word" });
     expect(resultFiles(pdf)).toEqual([{ kind: "pdf", path: "/docs/a.pdf", engine: "word" }]);
+  });
+
+  it("lists the web page after the PDF, and a web page asked for alone once", () => {
+    const theme = converted({ output: "/docs/a.html", pdf: "/docs/a.pdf", pdf_engine: "theme", html: "/docs/a.html" });
+    expect(resultFiles(theme)).toEqual([
+      { kind: "pdf", path: "/docs/a.pdf", engine: "theme" },
+      { kind: "html", path: "/docs/a.html" },
+    ]);
+    const both = converted({ output: "/docs/a.docx", html: "/docs/a.html" });
+    expect(resultFiles(both).map((file) => file.kind)).toEqual(["document", "html"]);
   });
 });
 
@@ -288,6 +413,12 @@ describe("result states", () => {
     expect(again.value.pdf_error).toEqual({ key: "", message: "Word is busy", detail: "Word is busy" });
     expect(again.value.pdf).toBeUndefined();
     expect(outcomeOf("/in/a.md", again).status).toBe("partial");
+  });
+
+  it("keep the engine a failed PDF was asked of, so a theme PDF retries from the theme", () => {
+    const theme = written({ pdf_engine: "theme", pdf_error: { key: "pdf.failed", message: "m", detail: "d" } });
+    const again = withPdf(theme, pdfFailure({ message: "Typst failed", kind: "other", subject: null }));
+    expect(again.value.pdf_engine).toBe("theme");
   });
 
   it("keep the technical detail of a failed retry apart from its sentence", () => {

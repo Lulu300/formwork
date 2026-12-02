@@ -1,17 +1,23 @@
 <!-- 02 Profile, in the source card of the work screen: a small cover (a click shows the
-     template pages large), the profile name over its organization and kind, with "Change",
-     which opens the picker, and the language switch of a profile with several variants. -->
+     template pages large), the profile name over its organization, kind and what it
+     produces, with "Change", which opens the picker, and the language switch of a profile
+     with several variants. A built-in theme shows its sketch and name, without languages. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
+  import { type Parts, familyParts } from "$lib/parts";
   import { languageName, profileDetails, profileTitle } from "$lib/profiles";
+  import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import type { WorkProfile } from "$lib/work.svelte";
 
   interface Props {
-    profile: api.ProfileFamily;
+    /** The profile, or a built-in theme with `theme`. */
+    profile?: api.ProfileFamily;
+    /** A built-in theme, used instead of a profile. */
+    theme?: api.BuiltInTheme;
     lang: string;
     /** Why this profile is used: shown after the heading. */
     reason: WorkProfile["reason"];
@@ -23,17 +29,19 @@
     onzoom: () => void;
   }
 
-  let { profile, lang, reason, notes, disabled, onchange, onvariant, onzoom }: Props = $props();
+  let { profile, theme, lang, reason, notes, disabled, onchange, onvariant, onzoom }: Props = $props();
 
   const REASONS: Partial<Record<WorkProfile["reason"], MessageKey>> = {
     file: "work.fromFile",
     folder: "work.fromFolder",
     default: "work.fromDefault",
   };
+  const PARTS: Record<Parts, MessageKey> = { word: "parts.word", theme: "parts.theme", "word+theme": "parts.both" };
   const why = $derived(REASONS[reason]);
-  const languages = $derived(Object.keys(profile.variants));
-  const title = $derived(profileTitle(profile));
-  const sub = $derived(profileDetails(profile));
+  const languages = $derived(profile ? Object.keys(profile.variants) : []);
+  const name = $derived(profile?.name ?? theme?.name ?? "");
+  const title = $derived(profile ? profileTitle(profile) : name);
+  const sub = $derived(profile ? profileDetails(profile, t(PARTS[familyParts(profile)])) : t("work.builtInTheme"));
 </script>
 
 <div class="cell">
@@ -42,9 +50,13 @@
     {#if why}<span class="why">· {t(why)}</span>{/if}
   </h2>
   <div class="row">
-    <button type="button" class="thumb" title={t("work.zoom")} aria-label={t("work.zoom")} onclick={onzoom}>
-      <ProfileCover id={profile.id} {lang} name={profile.name} />
-    </button>
+    {#if profile}
+      <button type="button" class="thumb" title={t("work.zoom")} aria-label={t("work.zoom")} onclick={onzoom}>
+        <ProfileCover id={profile.id} {lang} name={profile.name} />
+      </button>
+    {:else if theme}
+      <span class="thumb sketch"><ThemeCover id={theme.id} name={theme.name} /></span>
+    {/if}
     <button
       type="button"
       class="field"
@@ -54,7 +66,7 @@
       aria-label={t("work.changeProfile", { name: title })}
     >
       <span class="text">
-        <span class="name">{profile.name}</span>
+        <span class="name">{name}</span>
         {#if sub}<span class="sub">{sub}</span>{/if}
       </span>
       <span class="change">{t("work.changeShort")}</span>
@@ -100,7 +112,11 @@
     cursor: zoom-in;
   }
 
-  .thumb:hover :global(.cover) {
+  .thumb.sketch {
+    cursor: default;
+  }
+
+  .thumb:not(.sketch):hover :global(.cover) {
     box-shadow: 0 0 0 1.5px var(--jade);
   }
 

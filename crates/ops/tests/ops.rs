@@ -13,12 +13,12 @@ use common::{
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{
-    BumpRequest, ConvertRequest, Converted, Error, FamilyInfo, FolderChange, FolderMode, Format,
-    ImportChoice, ImportOutcome, Mapping, OnConflict, Output, ProfileFilter, add_variant,
-    bump_version, check_file, convert, document_profile, export_profile, export_template, form,
-    import_profiles, inspect_template, list_profiles, new_profile, output_paths, profile_name,
-    remove_profile, save_blank_profile, save_mapping, save_profile, set_profiles_dir,
-    template_language,
+    BumpRequest, ConvertRequest, Converted, DocumentChoice, Error, FamilyInfo, FolderChange,
+    FolderMode, Format, ImportChoice, ImportOutcome, Mapping, OnConflict, Output, Part, PdfEngine,
+    ProfileFilter, add_variant, bump_version, check_file, convert, document_choice,
+    document_profile, export_profile, export_template, form, import_profiles, inspect_template,
+    list_profiles, new_profile, output_paths, profile_name, remove_profile, save_blank_profile,
+    save_mapping, save_profile, set_profiles_dir, template_language,
 };
 
 /// A French document of [`CORP`].
@@ -1024,6 +1024,30 @@ fn document_profile_is_the_profile_the_document_names() {
         document_profile(&text),
         Err(Error::Unsupported(_))
     ));
+}
+
+#[test]
+fn document_choice_tells_the_theme_and_the_pdf_source_the_front_matter_asks_for() {
+    let home = Home::new();
+    let themed = home.write(
+        "themed.md",
+        "---\nprofile: corp\nformwork:\n  theme: report\n  pdf: theme\n---\nBody\n",
+    );
+    let choice = document_choice(&themed).unwrap();
+    assert_eq!(choice.profile.as_deref(), Some(CORP));
+    assert_eq!(choice.theme.as_deref(), Some("report"));
+    assert_eq!(choice.pdf, Some(Part::Theme));
+    let word = home.write("word.md", "---\nformwork:\n  pdf: word\n---\nBody\n");
+    assert_eq!(document_choice(&word).unwrap().pdf, Some(Part::Word));
+    let office = home.write(
+        "office.md",
+        "---\nformwork:\n  pdf_engine: libreoffice\n---\nBody\n",
+    );
+    let office = document_choice(&office).unwrap();
+    assert_eq!(office.pdf, Some(Part::Word));
+    assert_eq!(office.pdf_engine, Some(PdfEngine::Libreoffice));
+    let plain = home.write("plain.md", "Body\n");
+    assert_eq!(document_choice(&plain).unwrap(), DocumentChoice::default());
 }
 
 #[test]

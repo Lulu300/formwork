@@ -29,8 +29,8 @@ pub use bundles::{
     export_profiles, import_profiles, read_bundle,
 };
 pub use convert::{
-    ConvertRequest, Converted, OnExisting, PdfError, convert, document_profile, export_pdf,
-    output_paths,
+    ConvertRequest, Converted, DocumentChoice, OnExisting, PdfError, convert, document_choice,
+    document_profile, export_pdf, output_paths,
 };
 pub use document::{BumpRequest, Form, FormField, bump_version, check_file, check_markdown, form};
 pub use files::format_of;
