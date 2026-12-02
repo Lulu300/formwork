@@ -32,7 +32,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: the PDF source of the work screen goes back to its default when the language's outputs change, e.g. once a Word template is added to it.
 - Theme outputs without a Word document no longer warn that the template names no body font (MER-03), and the window of a failed theme PDF names the web page written beside it as a web page.
 
-## [4.0.1] - 2026-12-03
+## [4.0.1] - 2026-12-02
 
 ### Fixed
 
