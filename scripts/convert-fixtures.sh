@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Writes the documents the DOCX validity checks open (SPEC §15): every fixture in
 # tests/fixtures/, converted with the built-in default profile (release CLI, throwaway
-# FORMWORK_HOME), plus the synthetic test templates and the documents made from them, and
-# the documents with page numbers in the footer (crates/docx/examples/page_numbers.rs).
+# FORMWORK_HOME), plus the synthetic test templates and the documents made from them, the
+# documents with page numbers in the footer (crates/docx/examples/page_numbers.rs), and the
+# torture corpus (tests/fixtures/torture/) converted with both of its profiles by its test
+# (crates/cli/tests/torture.rs), which leaves out the known LibreOffice and schema failures.
 #
 # Usage: scripts/convert-fixtures.sh <folder>
 # Writes `<name>.docx` files into <folder>. A conversion that fails is named on stderr
@@ -23,6 +25,14 @@ cargo run --quiet -p formwork-ops --example templates --manifest-path "$root/Car
 cargo run --quiet -p formwork-docx --example page_numbers --manifest-path "$root/Cargo.toml" -- "$folder"
 
 failures=0
+echo "Converting the torture corpus..."
+if ! FORMWORK_TORTURE_DOCX="$folder" cargo test --quiet -p formwork --test torture \
+    --manifest-path "$root/Cargo.toml" >"$folder/torture.log" 2>&1; then
+    echo "FAIL torture corpus: see the test output below" >&2
+    cat "$folder/torture.log" >&2
+    failures=$((failures + 1))
+fi
+rm -f "$folder/torture.log"
 for input in "$root"/tests/fixtures/*/*/input.md; do
     name=$(basename "$(dirname "$input")")
     status=0
