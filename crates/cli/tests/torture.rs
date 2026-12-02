@@ -198,17 +198,26 @@ impl<'a> Document<'a> {
                 let name = format!("torture-{}-{profile}.docx", self.name);
                 fs::copy(&docx_path, folder.join(name)).expect("export the DOCX");
             }
-            let back = format!("{}.{profile}.back.md", self.name);
+            // In a folder of its own, with copies of the images: the reader finds the
+            // original files there (IMG-04), and the images it writes back at their source
+            // paths do not reach the documents the other steps convert.
+            let back_dir = self
+                .dir
+                .join("back")
+                .join(format!("{}.{profile}", self.name));
+            copy_images(self.dir, &back_dir);
+            let back = back_dir.join(format!("{}.md", self.name));
+            let back_arg = back.to_str().expect("UTF-8 path");
             let run = formwork(
                 self.home,
                 self.dir,
-                &["convert", &docx, "-o", &back, "--json"],
+                &["convert", &docx, "-o", back_arg, "--json"],
             );
             let outcome = self.ran("back", profile, &run).and_then(|ran| {
                 if !ran {
                     return Ok(());
                 }
-                let markdown = fs::read(self.dir.join(&back)).map_err(|e| e.to_string())?;
+                let markdown = fs::read(&back).map_err(|e| e.to_string())?;
                 let expected = match self.expect.value("back", profile) {
                     Some(file) => {
                         fs::read(self.dir.join(file)).map_err(|e| format!("{file}: {e}"))?
@@ -477,6 +486,21 @@ impl Run {
             .map(|w| format!("  {}: {}", w["id"], w["message"]))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+/// Creates `to` and copies the corpus images of `from` into it.
+fn copy_images(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("image folder");
+    for entry in fs::read_dir(from).expect("corpus folder") {
+        let path = entry.expect("corpus entry").path();
+        let image = matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("png" | "jpg" | "gif" | "tiff" | "svg")
+        );
+        if image {
+            fs::copy(&path, to.join(path.file_name().expect("name"))).expect("copy an image");
+        }
     }
 }
 

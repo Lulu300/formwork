@@ -14,9 +14,10 @@
   web page (warnings, equations, no word lost, HTML safety checks). About 30 s in debug.
 - `scripts/convert-fixtures.sh` now also writes the 154 torture DOCX files, so
   `scripts/schema-check.sh` and `scripts/libreoffice-check.sh` cover them.
-- Results: 19 failures (1 high, 10 medium, 8 low), plus 3 documents that hit the documented
+- Results: 20 failures (1 high, 10 medium, 9 low), plus 3 documents that hit the documented
   QUO-02 limitation. Failures 10 and 11 are written as the warnings the sidecars expect
-  (`check`, `pdf-warnings`, `html-warnings`); every other one is a strict known failure
+  (`check`, `pdf-warnings`, `html-warnings`), and 20 only shows on Linux; every other one
+  is a strict known failure
   (26 `known` lines, 47 failing steps across both profiles). The schema check and LibreOffice pass on every
   torture DOCX.
 - Known failures are strict: when a fix makes a step pass, the test fails until the `known`
@@ -205,6 +206,19 @@ round trip a user will meet; low = an edge case or a cosmetic difference.
 - Where: the DOCX reader's task detection, `crates/docx/src/read/`, inside a quote read
   apart.
 - Fix: read the checkbox as `[ ]` there too.
+
+**20. DOCX → MD writes a second copy of an image whose case differed** (IMG-10)
+
+- Case: `cm-images-missing`, `![Logo case](Acme-Logo.png)` next to `acme-logo.png`, on
+  Linux (found by the first CI run of this corpus).
+- What happens: the conversion finds `acme-logo.png` with IMG-10, but the way back writes
+  the image to `Acme-Logo.png`, its source path, which is free on a case-sensitive file
+  system: the folder now holds two copies, and the next conversion no longer warns IMG-10.
+  On macOS and Windows the same name is the same file.
+- Where: `crates/docx/src/read/images.rs`, the image placer, which follows
+  the image manifest.
+- Fix: when the manifest path is free but a file matches it ignoring case with the same
+  bytes, reuse that file, as for an unchanged image (IMG-04).
 
 ### Documented limitation (not counted)
 
