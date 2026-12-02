@@ -1,6 +1,7 @@
 <!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
      the old one found before anything changes: the fields found, the ones lost (they will
-     be disabled) and the new texts (suggested). -->
+     be disabled), the new texts (suggested), and a body start the new template lacks
+     (TPL-21). -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { fileName } from "$lib/convert";
@@ -9,23 +10,26 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import { replaceSummary } from "./replace";
   import { plural } from "./shared";
 
   interface Props {
     lang: string;
     file: string;
-    report: api.TemplateReport;
+    /** What the dry run of the replace found, with its warnings. */
+    dryRun: api.Output<api.TemplateReport>;
     /** The label of each field, by key. */
     labels: Record<string, string>;
     onconfirm: () => void;
     onclose: () => void;
   }
 
-  let { lang, file, report, labels, onconfirm, onclose }: Props = $props();
+  let { lang, file, dryRun, labels, onconfirm, onclose }: Props = $props();
 
   let open = $state(true);
+  const report = $derived(dryRun.value);
+  const summary = $derived(replaceSummary(lang, dryRun, labels));
   const newTexts = $derived(Object.values(report.new).map((field) => `« ${targetName(field.target ?? "")} »`));
-  const lostNames = $derived(report.lost.map((field) => labels[field.key] ?? field.key).join(", "));
 </script>
 
 <Modal
@@ -44,13 +48,23 @@
     <div class="item lost">
       <Icon name="warn" />
       <div>
-        <span>{plural(report.lost.length, "replace.lostOne", "replace.lostOther", { names: lostNames })}</span>
+        <span>
+          {plural(report.lost.length, "replace.lostOne", "replace.lostOther", {
+            names: summary?.disabled.join(", ") ?? "",
+          })}
+        </span>
         <small>
           {report.lost.map((field) => field.target).join(" · ")} · {t("replace.lostHint")}
         </small>
       </div>
     </div>
   {/if}
+  {#each summary?.bodyStart ?? [] as missing, index (index)}
+    <div class="item lost">
+      <Icon name="warn" />
+      <span>{missing}</span>
+    </div>
+  {/each}
   {#if newTexts.length > 0}
     <div class="item new">
       <Icon name="plus" />
@@ -60,7 +74,10 @@
       </div>
     </div>
   {/if}
-  <p class="note">{t("replace.preview")}</p>
+  <!-- The preview would fail without the body start (TPL-21). -->
+  {#if !summary?.bodyStart.length}
+    <p class="note">{t("replace.preview")}</p>
+  {/if}
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
     <Button

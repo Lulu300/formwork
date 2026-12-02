@@ -45,7 +45,7 @@
   const family = $derived(editor.family);
   let example = $state<string | null>(null);
   let adding = $state<{ file: string; detected: string } | null>(null);
-  let replacing = $state<{ lang: string; file: string; report: api.TemplateReport } | null>(null);
+  let replacing = $state<{ lang: string; file: string; dryRun: api.Output<api.TemplateReport> } | null>(null);
   let deleting = $state(false);
 
   const organizations = $derived(usedValues(profileList.profiles, "organization"));
@@ -125,8 +125,7 @@
         await editor.chooseTemplate(file);
         return;
       }
-      const report = await api.replaceTemplate(editor.id, lang, file, true);
-      replacing = { lang, file, report: report.value };
+      replacing = { lang, file, dryRun: await api.replaceTemplate(editor.id, lang, file, true) };
     });
 
   const removeLanguage = (lang: string) =>
@@ -341,13 +340,14 @@
 {/if}
 
 {#if replacing}
-  {@const { lang, file, report } = replacing}
+  {@const { lang, file, dryRun } = replacing}
+  {@const labels = Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]))}
   <ReplaceDialog
     {lang}
     {file}
-    {report}
-    labels={Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]))}
-    onconfirm={() => attempt(() => editor.replaceTemplate(lang, file))}
+    {dryRun}
+    {labels}
+    onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
     onclose={() => (replacing = null)}
   />
 {/if}

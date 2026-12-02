@@ -27,6 +27,8 @@ mod version_table;
 pub(crate) mod xml;
 
 use crate::package::Package;
+use crate::write::ensure_styles_part;
+use props::text_part;
 use xml::Element;
 
 /// Hidden bookmark that spans the body Formwork wrote, so DOCX → MD finds it again.
@@ -99,7 +101,7 @@ pub(crate) fn locate_body(
 ) -> Result<Output<Range<usize>>, Error> {
     let mut warnings = Vec::new();
     let range = start_range(document_xml, start, h1, &mut warnings)?
-        .ok_or_else(|| Error::Docx(format!("the template has {}", missing_start(start))))?;
+        .ok_or_else(|| missing_start(start, None))?;
     if document_xml[range.clone()].contains("<w:sectPr") {
         warnings.push(Warning::new(message::brk_03_template_section()));
     }
@@ -109,16 +111,47 @@ pub(crate) fn locate_body(
     })
 }
 
-/// What is missing when `start` cannot be found, e.g. "no table of contents".
-fn missing_start(start: BodyStart) -> String {
-    match start {
-        BodyStart::Marker => format!(
-            "no body marker: a content control tagged {BODY_TAG} or a {BODY_TEXT} paragraph"
-        ),
-        BodyStart::AfterToc => "no table of contents for body.start after-toc".into(),
-        BodyStart::FirstHeading => "no Heading 1 paragraph for body.start first-heading".into(),
-        BodyStart::ReplaceAll => "no body".into(),
+/// The error of a template that lacks where `start` puts the body: it says what is
+/// missing and how to fix it, and names the language `lang` of the variant when it is
+/// known (TPL-21).
+pub(crate) fn missing_start(start: BodyStart, lang: Option<&str>) -> Error {
+    let lang = lang.map(str::to_uppercase);
+    Error::Usage(match (start, lang) {
+        (BodyStart::Marker, None) => message::usage_body_start_marker(BODY_TAG, BODY_TEXT),
+        (BodyStart::Marker, Some(lang)) => {
+            message::usage_lang_body_start_marker(lang, BODY_TAG, BODY_TEXT)
+        }
+        (BodyStart::AfterToc, None) => message::usage_body_start_toc(),
+        (BodyStart::AfterToc, Some(lang)) => message::usage_lang_body_start_toc(lang),
+        (BodyStart::FirstHeading, None) => message::usage_body_start_heading(),
+        (BodyStart::FirstHeading, Some(lang)) => message::usage_lang_body_start_heading(lang),
+        (BodyStart::ReplaceAll, _) => unreachable!("replace-all always finds the whole body"),
+    })
+}
+
+/// The TPL-21 warning of a `template` that lacks where the `body.start` of `profile`
+/// puts the body, as a conversion looks for it; `None` when the template has it. `lang`
+/// names the variant.
+pub(crate) fn missing_start_warning(
+    template: &[u8],
+    profile: &Profile,
+    lang: &str,
+) -> Result<Option<Warning>, Error> {
+    let mut package = Package::open(template)?;
+    // A conversion looks for the `Heading 1` styles once the default styles are in.
+    ensure_styles_part(&mut package, profile)?;
+    let document = text_part(&package, &package.main_document()?)?;
+    let h1 = start_heading_ids(&package, profile)?;
+    if start_range(&document, profile.body.start, &h1, &mut Vec::new())?.is_some() {
+        return Ok(None);
     }
+    Ok(match profile.body.start {
+        BodyStart::Marker => Some(message::tpl_21_no_marker(lang, BODY_TAG, BODY_TEXT)),
+        BodyStart::AfterToc => Some(message::tpl_21_no_toc(lang)),
+        BodyStart::FirstHeading => Some(message::tpl_21_no_heading(lang)),
+        BodyStart::ReplaceAll => None,
+    }
+    .map(Warning::new))
 }
 
 /// The body range, before any check on its content; `None` when `start` is not found.

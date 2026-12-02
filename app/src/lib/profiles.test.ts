@@ -16,6 +16,7 @@ import {
   patternKeys,
   profileDetails,
   profileTitle,
+  renderFailure,
   setOn,
   targetName,
   toFields,
@@ -283,5 +284,15 @@ describe("profile labels", () => {
     expect(profileDetails(acme)).toBe("Acme · Rapport");
     expect(profileDetails({ kind: "Note" }, null, "memo")).toBe("Note · memo");
     expect(profileDetails({})).toBe("");
+  });
+});
+
+describe("render failure", () => {
+  it("says a retry failed again only when the error is the same", () => {
+    const first = renderFailure("No table of contents", "after-toc");
+    expect(first.again).toBe(false);
+    expect(renderFailure("No table of contents", "after-toc", first).again).toBe(true);
+    expect(renderFailure("No table of contents", "other detail", first).again).toBe(false);
+    expect(renderFailure("LibreOffice timed out", undefined, first).again).toBe(false);
   });
 });

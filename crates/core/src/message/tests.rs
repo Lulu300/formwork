@@ -220,6 +220,30 @@ fn english_texts_are_unchanged() {
             "default is the built-in profile and cannot be removed; install a profile with this id to replace it",
         ),
         (
+            usage_body_start_toc(),
+            "the Word template has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_body_start_marker("formwork:body", "{{body}}"),
+            "the Word template has no body marker (a content control tagged formwork:body or a {{body}} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_body_start_heading(),
+            "the Word template has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_lang_body_start_toc("EN"),
+            "the Word template of language EN has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_lang_body_start_marker("EN", "formwork:body", "{{body}}"),
+            "the Word template of language EN has no body marker (a content control tagged formwork:body or a {{body}} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_lang_body_start_heading("EN"),
+            "the Word template of language EN has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        ),
+        (
             usage_variant_exists("corp", "de"),
             "profile corp already has a de variant",
         ),
@@ -685,6 +709,18 @@ fn english_texts_are_unchanged() {
             "field client: the new template has no cc:Client; the field is disabled and keeps its target",
         ),
         (
+            tpl_21_no_toc("en"),
+            "the new template of the en variant has no table of contents, but the profile starts the body after it: previews and conversions fail until you choose another template or change where the body starts",
+        ),
+        (
+            tpl_21_no_marker("en", "formwork:body", "{{body}}"),
+            "the new template of the en variant has no body marker (a content control tagged formwork:body or a {{body}} paragraph), but the profile starts the body there: previews and conversions fail until you choose another template or change where the body starts",
+        ),
+        (
+            tpl_21_no_heading("en"),
+            "the new template of the en variant has no Heading 1 paragraph, but the profile starts the body at the first one: previews and conversions fail until you choose another template or change where the body starts",
+        ),
+        (
             txt_05_not_reused(),
             "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         ),
@@ -768,7 +804,8 @@ fn english_texts_are_unchanged() {
 }
 
 /// The French texts of the messages added for the PDF engines and the common I/O errors
-/// (3.0.1), so that no engine text stays in English in the French app.
+/// (3.0.1) and for a template that lacks the body start (4.0.2), so that no engine text
+/// stays in English in the French app.
 #[test]
 fn engine_and_io_texts_are_in_french() {
     let cases: Vec<(Text, &str)> = vec![
@@ -817,6 +854,18 @@ fn engine_and_io_texts_are_in_french() {
         (
             pdf_libreoffice_profile(),
             "LibreOffice n’a pas pu exporter le PDF : son nouveau profil privé n’a pas de bibliothèque Basic",
+        ),
+        (
+            usage_body_start_toc(),
+            "Le modèle Word n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+        ),
+        (
+            usage_lang_body_start_toc("EN"),
+            "Le modèle Word de la langue EN n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+        ),
+        (
+            tpl_21_no_toc("en"),
+            "Le nouveau modèle de la variante en n’a pas de table des matières, mais le profil fait commencer le corps après elle : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
         ),
     ];
     for (text, french) in &cases {

@@ -363,6 +363,32 @@ catalog! {
         en: "cannot use {path} as the profile folder; choose another folder: {error}",
         fr: "Impossible d’utiliser {path} comme dossier des profils ; choisissez un autre dossier : {error}",
     }
+    // The template lacks where the profile's `body.start` puts the body (TPL-21).
+    usage_body_start_toc() "usage.body-start-toc" {
+        en: "the Word template has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_body_start_marker(tag, text) "usage.body-start-marker" {
+        en: "the Word template has no body marker (a content control tagged {tag} or a {text} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}), mais le profil fait commencer le corps à cet endroit : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_body_start_heading() "usage.body-start-heading" {
+        en: "the Word template has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    // The same, when the conversion knows the language of the variant.
+    usage_lang_body_start_toc(lang) "usage.lang-body-start-toc" {
+        en: "the Word template of language {lang} has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word de la langue {lang} n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_lang_body_start_marker(lang, tag, text) "usage.lang-body-start-marker" {
+        en: "the Word template of language {lang} has no body marker (a content control tagged {tag} or a {text} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word de la langue {lang} n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}), mais le profil fait commencer le corps à cet endroit : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_lang_body_start_heading(lang) "usage.lang-body-start-heading" {
+        en: "the Word template of language {lang} has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word de la langue {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -812,6 +838,18 @@ catalog! {
     tpl_20_lost(key, target) "TPL-20.lost" {
         en: "field {key}: the new template has no {target}; the field is disabled and keeps its target",
         fr: "Champ {key} : le nouveau modèle n’a pas {target} ; le champ est désactivé et garde son emplacement",
+    }
+    tpl_21_no_toc(lang) "TPL-21.no-toc" {
+        en: "the new template of the {lang} variant has no table of contents, but the profile starts the body after it: previews and conversions fail until you choose another template or change where the body starts",
+        fr: "Le nouveau modèle de la variante {lang} n’a pas de table des matières, mais le profil fait commencer le corps après elle : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
+    }
+    tpl_21_no_marker(lang, tag, text) "TPL-21.no-marker" {
+        en: "the new template of the {lang} variant has no body marker (a content control tagged {tag} or a {text} paragraph), but the profile starts the body there: previews and conversions fail until you choose another template or change where the body starts",
+        fr: "Le nouveau modèle de la variante {lang} n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}), mais le profil fait commencer le corps à cet endroit : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
+    }
+    tpl_21_no_heading(lang) "TPL-21.no-heading" {
+        en: "the new template of the {lang} variant has no Heading 1 paragraph, but the profile starts the body at the first one: previews and conversions fail until you choose another template or change where the body starts",
+        fr: "Le nouveau modèle de la variante {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",

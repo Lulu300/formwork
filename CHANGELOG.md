@@ -2,6 +2,15 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.0.2] - unreleased
+
+### Fixed
+
+- App: a window with a long text, such as a preview that could not be made, no longer shows its content as a one-line strip with a scroll bar in some macOS webviews. Every window grows with its content up to the window height, then scrolls as a whole, and the technical detail opens to its full text.
+- App: “Retry” in the window of a failed preview keeps the window open while the preview is made again. When it fails with the same error, the window says so and points to the likely fix: replace the template, or open it in Word or LibreOffice to check it.
+- Replacing a template that lacks where the profile starts the body (a table of contents for `after-toc`, a marker, a `Heading 1` paragraph) warns at once, in the dry run too, with a TPL-21 warning that names the variant; the profile's body start is kept. Converting with such a template fails with an error that names the language and says what is missing and how to fix it, in English and French, instead of “invalid DOCX: the template has no table of contents for body.start after-toc”.
+- App: after a template replace, the editor says how many fields were disabled and which ones, since the new template has no place for them (TPL-20), with a button to the Fields section.
+
 ## [4.0.1] - 2026-12-03
 
 ### Fixed

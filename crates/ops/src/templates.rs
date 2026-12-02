@@ -1,6 +1,6 @@
 //! The template of a variant: its places, the fields it suggests, what it already does
 //! for each layout rule, and replacing it with a report of the fields found, lost and new
-//! (SPEC §10, V3 D10, TPL-20).
+//! (SPEC §10, V3 D10, TPL-20, TPL-21).
 
 use std::path::Path;
 
@@ -133,9 +133,11 @@ pub fn profile_suggestions(
 /// moved gets the new one, found by its surrounding text (WRD-11). A field whose target
 /// is gone becomes disabled and keeps its target, with a TPL-20 warning. The fields the
 /// new template suggests are listed as new. The template gets the styles it lacks
-/// (TPL-15). The variant loses its preview images, which show the old template. With
-/// `dry_run`, nothing is saved. Returns the report with the warnings of inspecting and
-/// installing the new template, and PRF-05 for previews that cannot be read.
+/// (TPL-15). A new template that lacks where the profile's `body.start` puts the body
+/// gives a TPL-21 warning, also with `dry_run`, and the profile keeps its body start. The
+/// variant loses its preview images, which show the old template. With `dry_run`, nothing
+/// is saved. Returns the report with the warnings of inspecting and installing the new
+/// template, and PRF-05 for previews that cannot be read.
 pub fn replace_template(
     store: &ProfileStore,
     id: &str,
@@ -189,6 +191,8 @@ pub fn replace_template(
     } = formwork_docx::inspect(&new)?;
     let mut warnings = std::mem::take(&mut package.warnings);
     warnings.extend(inspected);
+    // The profile keeps its body start: the user decides how to fix it (TPL-21).
+    warnings.extend(formwork_docx::missing_body_start(&new, &profile, &key)?);
     report.new = suggestions(&new, proposal, &profile)?;
     if !dry_run {
         warnings.extend(

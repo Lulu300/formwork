@@ -1,6 +1,6 @@
-# FIX-27 — 4.0.1: clearer failures after a template replace
+# FIX-27 — 4.0.2: clearer failures after a template replace
 
-Goal: the problems a colleague met after replacing a template in 4.0.0 can no longer hide behind an unreadable dialog or a cryptic error. The root cause, XML parts with a byte order mark, is fixed in 3492f1e (ENC-01). This package fixes what made it hard to understand. It goes into the 4.0.1 patch, on the `release/4.0` branch.
+Goal: the problems a colleague met after replacing a template in 4.0.0 can no longer hide behind an unreadable dialog or a cryptic error. The root cause, XML parts with a byte order mark, is fixed in 3492f1e (ENC-01), released in 4.0.1. This package fixes what made it hard to understand. It goes into the 4.0.2 patch, on the `release/4.0` branch.
 
 Read:
 - AGENTS.md;
@@ -15,7 +15,7 @@ Owns:
 - the replace-template path (ops, docx inspect/body start), and the conversion error for a missing TOC;
 - `crates/core/src/message.rs` (new or reworded messages, EN and FR) and its tests;
 - `docs/PITFALLS.md`;
-- the 4.0.1 CHANGELOG entry.
+- the 4.0.2 CHANGELOG entry.
 
 ## What the user saw (4.0.0, Mac)
 

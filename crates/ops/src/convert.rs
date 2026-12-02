@@ -153,7 +153,8 @@ impl From<&Error> for PdfError {
 ///   the variant language it records (else its embedded front matter `lang`), else the
 ///   profile's default language. The document's language counts only for a profile with
 ///   several variants; a language the profile lacks gives its default variant and a
-///   PRF-03 warning.
+///   PRF-03 warning. A template that lacks where the variant's `body.start` puts the body
+///   is an [`Error::Usage`] that names the variant's language (TPL-21).
 /// - **Values.** A field without a value takes its profile default; a date default is
 ///   the day of the conversion or the day the input was last modified (D8).
 /// - **Output.** See [`output_paths`].
@@ -575,7 +576,11 @@ fn markdown_to_docx(
         request.allow_missing,
         request.lang.as_deref(),
         crate::diagram::renderer(request.diagram_cli.as_deref()).as_ref(),
-    )?;
+    )
+    .map_err(|error| {
+        let package = &job.package;
+        formwork_docx::with_body_start_lang(error, package.profile.body.start, &package.lang)
+    })?;
     let mut warnings = docx.warnings;
     warnings.extend(job.warnings);
     let mut converted = paths.converted(&job.package, false);

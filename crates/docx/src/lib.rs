@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::layout::LayoutReport;
-use formwork_core::profile::Target;
+use formwork_core::profile::{BodyStart, Target};
 use formwork_core::typography::TypographyRules;
-use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
+use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Warning};
 
 pub use crate::emit::emit as emit_markdown;
 pub use crate::markdown::{check, parse as parse_markdown};
@@ -194,6 +194,28 @@ pub fn add_missing_styles(template: &[u8], profile: &Profile) -> Result<Output<V
         },
         warnings: warning.into_iter().collect(),
     })
+}
+
+/// The TPL-21 warning of a `template` that lacks where the `body.start` of `profile` puts
+/// the body (a table of contents, a marker, a `Heading 1` paragraph), so that a conversion
+/// with it would fail; `None` when it has it. `lang` names the variant in the warning.
+pub fn missing_body_start(
+    template: &[u8],
+    profile: &Profile,
+    lang: &str,
+) -> Result<Option<Warning>, Error> {
+    template::missing_start_warning(template, profile, lang)
+}
+
+/// `error` naming the language `lang` of the variant when it is the error of a template
+/// that lacks where `start` puts the body (TPL-21); any other error is returned as is.
+pub fn with_body_start_lang(error: Error, start: BodyStart, lang: &str) -> Error {
+    match error {
+        Error::Usage(text) if text.key().starts_with("usage.body-start-") => {
+            template::missing_start(start, Some(lang))
+        }
+        other => other,
+    }
 }
 
 /// Reads the embedded metadata part, e.g. to pick the profile by id (SPEC §6.3).

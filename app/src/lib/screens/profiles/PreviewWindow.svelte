@@ -5,7 +5,7 @@
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { profileDetails, profileTitle } from "$lib/profiles";
-  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf } from "$lib/profiles.svelte";
+  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
@@ -71,7 +71,7 @@
   {:else if render?.status === "failed"}
     <div class="note" role="alert">
       <p><strong>{t("preview.failedShort")}</strong> {render.message}</p>
-      <Button size="small" onclick={() => renderInBackground(profile.id, lang)}>{t("preview.retry")}</Button>
+      <Button size="small" onclick={() => retryRender(profile.id, lang)}>{t("preview.retry")}</Button>
     </div>
   {:else if shown === "stale"}
     <div class="note" role="status">

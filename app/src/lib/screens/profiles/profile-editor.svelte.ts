@@ -27,6 +27,7 @@ import {
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
 import { type EditorChange, layoutChanges } from "./layout";
+import { type ReplaceSummary, replaceSummary } from "./replace";
 
 /** The template file of a profile not installed yet. */
 export interface NewTemplate {
@@ -67,6 +68,8 @@ export class ProfileEditor {
   idTyped = $state(false);
   /** Warnings of the last action, in the UI language. */
   warnings = $state<api.Warning[]>([]);
+  /** What the last template replace disabled, until the user closes its note (TPL-20). */
+  replaced = $state<ReplaceSummary | null>(null);
 
   constructor(id: string | null) {
     this.id = id;
@@ -305,16 +308,21 @@ export class ProfileEditor {
 
   /**
    * Gives a variant a new template, after `replaceReport` showed what it changes. The
-   * fields found take their new place, the lost ones become disabled (D10); the preview is
-   * made again in the background.
+   * fields found take their new place, the lost ones become disabled (D10), and
+   * `replaced` names them by their `labels`; the preview is made again in the background.
    */
-  async replaceTemplate(lang: string, file: string): Promise<api.TemplateReport | undefined> {
+  async replaceTemplate(
+    lang: string,
+    file: string,
+    labels: Record<string, string>,
+  ): Promise<api.TemplateReport | undefined> {
     if (this.id === null) {
       await this.chooseTemplate(file);
       return undefined;
     }
     const replaced = await api.replaceTemplate(this.id, lang, file);
     this.warnings = replaced.warnings;
+    this.replaced = replaceSummary(lang, replaced, labels);
     const report = replaced.value;
     const rows = (this.rows[lang] ?? []).map((row) => {
       const found = report.found.find((field) => field.key === row.origKey);
