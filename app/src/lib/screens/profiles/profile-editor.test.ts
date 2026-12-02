@@ -42,8 +42,14 @@ vi.mock("$lib/profiles.svelte", () => ({
   renderMissingPreviews: vi.fn(async () => {}),
 }));
 
-/** The dry run of every rule of the window: the template follows them all once baked. */
+/**
+ * The dry run of every rule of the window: the template follows them all once baked, and
+ * none while the rules are turned off, as the backend answers.
+ */
 function dryRun(rules: api.BakeRequest): api.BakeOutcome {
+  if (rules.layout.enabled === false) {
+    return { ...dryRun({ ...rules, layout: {} }), layout: rules.layout, page_numbers: rules.pageNumbers };
+  }
   const removed: api.LayoutKey[] = [];
   if (rules.layout.headings?.page_break_before) removed.push("page_break_before");
   if (rules.layout.headings?.keep_with_next !== undefined) removed.push("keep_with_next");
@@ -114,6 +120,31 @@ describe("a bake waiting for Save", () => {
     expect(editor.bakes).toEqual({});
     expect(toasts.current?.message).toContain("FR");
     expect(editor.changes).not.toContainEqual({ kind: "bake", lang: "fr" });
+    // The rules the bake had taken out stay in the profile.
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    await editor.save();
+    expect(api.bakeTemplate).not.toHaveBeenCalled();
+    const family = vi.mocked(api.saveProfile).mock.calls[0][0];
+    expect(family.variants.fr.layout).toEqual(acme().variants.fr.layout);
+  });
+
+  it("aligns a language and bakes no rule while the rules are turned off", async () => {
+    installed.variants.fr.layout = { ...acme().variants.fr.layout, enabled: false };
+    const editor = new ProfileEditor("acme");
+    expect(editor.bakeDraft("fr").rules.layout.enabled).toBe(false);
+    confirm(editor, ["Quote"]);
+    expect(editor.family.variants.fr.layout).toEqual(installed.variants.fr.layout);
+    // Reopened, the rules are still off.
+    expect(editor.bakeDraft("fr").rules.layout.enabled).toBe(false);
+
+    vi.mocked(api.bakeTemplate).mockResolvedValue({ value: dryRun({ ...editor.bakeDraft("fr").rules, align: [] }), warnings: [] });
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    await editor.save();
+    const request = vi.mocked(api.bakeTemplate).mock.calls[0][2];
+    expect(request.layout.enabled).toBe(false);
+    expect(request.align).toEqual(["Quote"]);
+    const family = vi.mocked(api.saveProfile).mock.calls[0][0];
+    expect(family.variants.fr.layout).toEqual(installed.variants.fr.layout);
   });
 
   it("is dropped with a message when its language is removed", async () => {

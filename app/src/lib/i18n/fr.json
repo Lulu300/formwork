@@ -720,7 +720,9 @@
   "bake.reasonCover": "Selon le document, la première page est ou non une page de garde.",
   "bake.reasonNotApplied": "Le numéro de page du modèle ne peut pas être modifié : l’avertissement dit pourquoi.",
   "bake.reasonStillNeeded": "Le modèle, tel qu’une conversion le lit, diffère encore de ce que la règle demande (mise en forme apprise des paragraphes d’exemple, styles absents ou copiés) : la règle garde vos documents identiques.",
-  "bake.dropped": "L’intégration au modèle {lang} en attente d’enregistrement est annulée : son modèle a changé.",
+  "bake.dropped": "L’intégration au modèle {lang} en attente d’enregistrement est annulée, car son modèle a changé : ses règles restent dans le profil.",
   "bake.also": "Aligne aussi : {names}",
-  "bake.keepLanguage": "Gardent leur langue : {names}"
+  "bake.keepLanguage": "Gardent leur langue : {names}",
+  "bake.droppedLanguage": "L’intégration au modèle {lang} en attente d’enregistrement est annulée avec sa langue.",
+  "bake.rulesOff": "Les règles de mise en page de cette langue sont désactivées : aucune ne va dans le modèle. La langue des styles peut toujours être alignée."
 }

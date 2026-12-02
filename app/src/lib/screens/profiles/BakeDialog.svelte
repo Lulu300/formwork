@@ -3,7 +3,7 @@
      the rules that stay in the profile and why (LAY-09), and the styles spell-checked in
      another language, each with a box left empty and the styles that follow it (V4-D4). It
      starts from the rules as edited plus a pending bake, so confirming again keeps the
-     first one. Confirming saves a copy of the current template first (on by default) and
+     first one. With the rules turned off, only the languages are offered. Confirming saves a copy of the current template first (on by default) and
      makes the bake a draft until Save; "Export the fixed template…" writes it to a file at
      once and changes nothing else. -->
 <script lang="ts">
@@ -56,6 +56,8 @@
   /** The styles to align, ticked; those of a pending bake at first. */
   let align = $state<string[]>(pending);
   const cover = $derived(coverReached(toRows(draft.layout), report));
+  // Turned off, the rules stay as they are and only the languages can be aligned.
+  const rulesOn = draft.layout.enabled !== false;
   const rows = $derived(outcome ? bakeRows(outcome) : []);
   const kept = $derived(outcome?.kept ?? []);
   const plan = $derived(outcome && bakePlan(draft, outcome, excluded, align));
@@ -124,54 +126,58 @@
     <p class="note loading"><Spinner label={t("bake.loading")} />{t("bake.loading")}</p>
   {:else}
     {@render warned(warningsOf(warnings, null))}
-    <section>
-      <h4>{t("bake.rules")}</h4>
-      {#each rows as row (row.rule)}
-        <label class="item">
-          <input
-            type="checkbox"
-            checked={!excluded.includes(row.rule)}
-            onchange={(event) => (excluded = toggle(excluded, row.rule, !event.currentTarget.checked))}
-          />
-          <span class="text">
-            <span>{t(RULE_NAMES[row.rule])}</span>
-            {#each changeLines(row.changes, language, t) as line, index (index)}
-              <small>{line}</small>
-            {:else}
-              <small>{t("bake.already")}</small>
-            {/each}
-            <small class="outcome" class:kept={!row.removed}>
-              {row.removed ? t("bake.leaves") : t("bake.alsoKept")}
-            </small>
-            {#if row.rule === "page_break_before"}
-              {#each cover as paragraph (paragraph)}
-                <small class="cover">
-                  {t("layout.cover", { text: paragraph.text, style: styleName(paragraph.style, language) })}
-                </small>
-              {/each}
-            {/if}
-            {@render warned(warningsOf(warnings, row.rule))}
-          </span>
-        </label>
-      {:else}
-        <p class="note">{t("bake.nothing")}</p>
-      {/each}
-    </section>
-
-    {#if kept.length > 0}
+    {#if !rulesOn}
+      <p class="note">{t("bake.rulesOff")}</p>
+    {:else}
       <section>
-        <h4>{t("bake.kept")}</h4>
-        {#each kept as rule (rule.rule)}
-          <div class="item kept">
-            <Icon name="info" size={14} />
+        <h4>{t("bake.rules")}</h4>
+        {#each rows as row (row.rule)}
+          <label class="item">
+            <input
+              type="checkbox"
+              checked={!excluded.includes(row.rule)}
+              onchange={(event) => (excluded = toggle(excluded, row.rule, !event.currentTarget.checked))}
+            />
             <span class="text">
-              <span>{t(RULE_NAMES[rule.rule])}</span>
-              <small>{t(REASONS[rule.reason])}</small>
-              {@render warned(warningsOf(warnings, rule.rule))}
+              <span>{t(RULE_NAMES[row.rule])}</span>
+              {#each changeLines(row.changes, language, t) as line, index (index)}
+                <small>{line}</small>
+              {:else}
+                <small>{t("bake.already")}</small>
+              {/each}
+              <small class="outcome" class:kept={!row.removed}>
+                {row.removed ? t("bake.leaves") : t("bake.alsoKept")}
+              </small>
+              {#if row.rule === "page_break_before"}
+                {#each cover as paragraph (paragraph)}
+                  <small class="cover">
+                    {t("layout.cover", { text: paragraph.text, style: styleName(paragraph.style, language) })}
+                  </small>
+                {/each}
+              {/if}
+              {@render warned(warningsOf(warnings, row.rule))}
             </span>
-          </div>
+          </label>
+        {:else}
+          <p class="note">{t("bake.nothing")}</p>
         {/each}
       </section>
+
+      {#if kept.length > 0}
+        <section>
+          <h4>{t("bake.kept")}</h4>
+          {#each kept as rule (rule.rule)}
+            <div class="item kept">
+              <Icon name="info" size={14} />
+              <span class="text">
+                <span>{t(RULE_NAMES[rule.rule])}</span>
+                <small>{t(REASONS[rule.reason])}</small>
+                {@render warned(warningsOf(warnings, rule.rule))}
+              </span>
+            </div>
+          {/each}
+        </section>
+      {/if}
     {/if}
 
     {#if outcome.languages.length > 0}

@@ -720,7 +720,9 @@
   "bake.reasonCover": "Whether the first page is a cover depends on each document.",
   "bake.reasonNotApplied": "The template's page number cannot be changed: the warning says why.",
   "bake.reasonStillNeeded": "The template, as a conversion reads it, still differs from what the rule asks (formatting learned from its sample paragraphs, styles it lacks or copies): the rule keeps your documents the same.",
-  "bake.dropped": "The bake into the {lang} template waiting for Save is dropped: its template changed.",
+  "bake.dropped": "The bake into the {lang} template waiting for Save is dropped, since its template changed: its rules stay in the profile.",
   "bake.also": "Also aligns: {names}",
-  "bake.keepLanguage": "Keep their language: {names}"
+  "bake.keepLanguage": "Keep their language: {names}",
+  "bake.droppedLanguage": "The bake into the {lang} template waiting for Save is dropped with its language.",
+  "bake.rulesOff": "The layout rules of this language are turned off: none goes into the template. The languages of the styles can still be aligned."
 }

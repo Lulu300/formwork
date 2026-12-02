@@ -103,6 +103,16 @@ describe("window draft", () => {
     expect(started.rules.pageNumbers).toEqual({ enabled: true });
     expect(windowDraft(current, undefined)).toEqual({ rules: current, align: [] });
   });
+
+  it("keeps the rules turned off", () => {
+    const off: Rules = { layout: { ...draft.layout, enabled: false }, pageNumbers: {} };
+    expect(windowDraft(off, undefined).rules.layout).toEqual(off.layout);
+    const pending: api.BakeRequest = { layout: off.layout, pageNumbers: {}, align: ["Quote"] };
+    expect(windowDraft({ layout: { enabled: false }, pageNumbers: {} }, pending).rules.layout).toEqual(off.layout);
+    // A bake of nothing but a language keeps them off in the variant.
+    const dry = outcome({ layout: off.layout, kept: [{ rule: "page_break_before", reason: "turned_off" }] });
+    expect(bakePlan(off, dry, [], ["Quote"]).after.layout).toEqual(off.layout);
+  });
 });
 
 describe("warnings", () => {

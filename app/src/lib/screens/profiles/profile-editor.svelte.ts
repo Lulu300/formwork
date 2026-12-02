@@ -296,12 +296,28 @@ export class ProfileEditor {
     return windowDraft(current, $state.snapshot(this.bakes[lang]) as api.BakeRequest | undefined);
   }
 
-  /** Drops the pending bake of the variant `lang`, with a message when there was one. */
-  private dropBake(lang: string): void {
+  /**
+   * Drops the pending bake of the variant `lang`, with the message `key` when there was
+   * one. The variant gets back the rules the bake had taken out, so they stay in the
+   * profile.
+   */
+  private dropBake(lang: string, key: "bake.dropped" | "bake.droppedLanguage"): void {
     if (!(lang in this.bakes)) return;
+    const { rules } = this.bakeDraft(lang);
     const { [lang]: _dropped, ...rest } = this.bakes;
     this.bakes = rest;
-    showToast({ message: t("bake.dropped", { lang: lang.toUpperCase() }) });
+    this.setRules(lang, rules);
+    showToast({ message: t(key, { lang: lang.toUpperCase() }) });
+  }
+
+  /** Gives the variant `lang` the records of `rules`; a record that sets nothing goes. */
+  private setRules(lang: string, rules: Rules): void {
+    const variant = this.family.variants[lang];
+    if (!variant) return;
+    if (Object.keys(rules.layout).length > 0) variant.layout = rules.layout;
+    else delete variant.layout;
+    if (Object.keys(rules.pageNumbers).length > 0) variant.page_numbers = rules.pageNumbers;
+    else delete variant.page_numbers;
   }
 
   /**
@@ -310,13 +326,9 @@ export class ProfileEditor {
    * window started from `bakeDraft` holds the pending one, so it replaces it.
    */
   bake(lang: string, request: api.BakeRequest, after: Rules): void {
-    const variant = this.family.variants[lang];
-    if (!variant) return;
+    if (!this.family.variants[lang]) return;
     this.bakes = { ...this.bakes, [lang]: request };
-    if (Object.keys(after.layout).length > 0) variant.layout = after.layout;
-    else delete variant.layout;
-    if (Object.keys(after.pageNumbers).length > 0) variant.page_numbers = after.pageNumbers;
-    else delete variant.page_numbers;
+    this.setRules(lang, after);
   }
 
   /** Installs a new profile: from its template file, or from the blank template then edited. */
@@ -359,7 +371,7 @@ export class ProfileEditor {
   async removeLanguage(lang: string): Promise<void> {
     if (this.id === null) return;
     const removed = await api.removeVariant(this.id, lang);
-    this.dropBake(lang);
+    this.dropBake(lang, "bake.droppedLanguage");
     this.warnings = removed.warnings;
     const { [lang]: _gone, ...rows } = this.rows;
     this.rows = rows;
@@ -382,7 +394,7 @@ export class ProfileEditor {
     const replaced = await api.replaceTemplate(this.id, lang, file);
     this.warnings = replaced.warnings;
     // It was made for the old template.
-    this.dropBake(lang);
+    this.dropBake(lang, "bake.dropped");
     const report = replaced.value;
     const rows = (this.rows[lang] ?? []).map((row) => {
       const found = report.found.find((field) => field.key === row.origKey);

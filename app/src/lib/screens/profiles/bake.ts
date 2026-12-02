@@ -159,16 +159,18 @@ function isSet(rules: Rules, key: api.LayoutKey): boolean {
 }
 
 /**
- * The rules a bake window starts from: the variant's rules as edited, and, when a bake of
- * that language is pending, the rules it bakes that the variant no longer sets, with the
- * styles it aligns. Confirming again then replaces the pending bake with one that holds
- * both, so a reopened window never loses what the first one took.
+ * The rules a bake window starts from: the variant's records as edited, `enabled`
+ * included, and, when a bake of that language is pending, the rules it bakes that the
+ * variant no longer sets, with the styles it aligns. Confirming again then replaces the
+ * pending bake with one that holds both, so a reopened window never loses what the first
+ * one took; dropping the pending bake gives the variant these rules back.
  */
 export function windowDraft(current: Rules, pending: api.BakeRequest | undefined): { rules: Rules; align: string[] } {
-  if (!pending) return { rules: withRules(NO_RULES, current, RULES), align: [] };
+  const rules = withRules(current, NO_RULES, []);
+  if (!pending) return { rules, align: [] };
   const baked: Rules = { layout: pending.layout, pageNumbers: pending.pageNumbers };
   const restored = RULES.filter((key) => !isSet(current, key) && isSet(baked, key));
-  return { rules: withRules(withRules(NO_RULES, current, RULES), baked, restored), align: [...pending.align] };
+  return { rules: withRules(rules, baked, restored), align: [...pending.align] };
 }
 
 /**
