@@ -435,6 +435,9 @@ pub struct ProfilePackage {
     pub theme: Option<Theme>,
     /// The variant makes its PDF from the theme by default (`theme: { pdf: default }`).
     pub pdf_from_theme: bool,
+    /// The family's organization, which a theme shows unless the document names its own
+    /// (front matter `organization`).
+    pub organization: Option<String>,
     /// Key of the variant in its family, e.g. `fr`.
     pub lang: String,
     /// Hash of the family package ([`FamilyPackage::hash`]), recorded in each DOCX.

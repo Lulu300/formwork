@@ -818,6 +818,26 @@ catalog! {
         en: "A `{scheme}:` link is left out of the web page, as it could run code; its text is kept",
         fr: "Un lien `{scheme}:` est omis de la page web, car il pourrait exécuter du code ; son texte est gardé",
     }
+    smp_15_token(token) "SMP-15.token" {
+        en: "The theme's header or footer names `{token}`, which is no field or front matter key of the document: it shows nothing there",
+        fr: "L’en-tête ou le pied de page du thème cite `{token}`, qui n’est ni un champ ni une clé de l’en-tête du document : il n’y affiche rien",
+    }
+    smp_14_not_text(key) "SMP-14.not-text" {
+        en: "The front matter key `{key}` holds a mapping or nested lists, which the theme cannot show: it is left out of the theme outputs",
+        fr: "La clé `{key}` de l’en-tête contient un dictionnaire ou des listes imbriquées, que le thème ne sait pas afficher : elle est omise des sorties du thème",
+    }
+    smp_13_sidenotes() "SMP-13.sidenotes" {
+        en: "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
+        fr: "Des notes en marge du PDF fait d’après le thème ne tenaient pas à côté de leur texte : elles sont imprimées après lui",
+    }
+    smp_12_not_yet(setting) "SMP-12.not-yet" {
+        en: "The theme setting `{setting}` is kept in the profile, but this Formwork cannot use it yet: it is ignored",
+        fr: "Le réglage de thème `{setting}` est gardé dans le profil, mais cette version de Formwork ne sait pas encore s’en servir : il est ignoré",
+    }
+    smp_12_light_only(theme, setting) "SMP-12.light-only" {
+        en: "The theme {theme} has light colours only: `{setting}` is ignored in the web page",
+        fr: "Le thème {theme} n’a que des couleurs claires : `{setting}` est ignoré dans la page web",
+    }
     tbl_01_footnote() "TBL-01.footnote" {
         en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
         fr: "Une note de bas de page dans un tableau gardé en HTML est supprimée : un tableau HTML ne peut pas contenir de notes",

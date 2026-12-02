@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="245" viewBox="0 0 560 245">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fc3e7"/>
+      <stop offset="1" stop-color="#d4e5f5"/>
+    </linearGradient>
+    <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8db07a"/>
+      <stop offset="1" stop-color="#5e8a4e"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="245" fill="url(#sky)"/>
+  <circle cx="95" cy="50" r="25" fill="#fdf3c0"/>
+  <path d="M50 165 L158 80 L265 165 Z" fill="#7a8ea6"/>
+  <rect y="160" width="560" height="85" fill="url(#grass)"/>
+  <rect x="336" y="58" width="112" height="118" rx="3" fill="#d9dde2" stroke="#9aa3ad"/>
+  <g fill="#3b4a5c">
+    <rect x="346" y="68" width="92" height="17" rx="2"/>
+    <rect x="346" y="93" width="92" height="17" rx="2"/>
+    <rect x="346" y="118" width="92" height="17" rx="2"/>
+    <rect x="346" y="143" width="92" height="17" rx="2"/>
+  </g>
+  <g>
+    <circle cx="430" cy="76" r="2.5" fill="#4ade80"/>
+    <circle cx="430" cy="101" r="2.5" fill="#4ade80"/>
+    <circle cx="430" cy="126" r="2.5" fill="#f59e0b"/>
+    <circle cx="430" cy="151" r="2.5" fill="#4ade80"/>
+  </g>
+  <rect x="482" y="15" width="4" height="150" fill="#6b7280"/>
+  <rect x="468" y="12" width="32" height="5" fill="#6b7280"/>
+</svg>

@@ -22,6 +22,7 @@ use crate::template::convert::{Document, read_document};
 use crate::write::slug::Slugger;
 use crate::write::{ensure_styles_part, html_only_table, image, plain_text, visit_blocks};
 use crate::{diagram, math};
+use look::Word;
 
 /// The front matter keys a theme shows when its profile has no fields, as a built-in
 /// theme has none (V4-D12): fields from the front matter only.
@@ -45,6 +46,9 @@ pub struct ThemeInput {
     pub slugs: Vec<String>,
     /// Whether ```` ```mermaid ```` fences are diagrams (MER-01).
     pub mermaid: bool,
+    /// The organization a theme shows: the front matter's `organization`, else the
+    /// profile family's.
+    pub organization: Option<String>,
 }
 
 /// One heading of a [`ThemeInput`], as [`ThemeInput::headings`] lists them.
@@ -76,17 +80,14 @@ impl ThemeField {
         if let Some(label) = &self.label {
             return label.clone();
         }
-        let french = lang == "fr";
-        let known = match self.key.as_str() {
-            "author" if french => "Auteur",
-            "author" => "Author",
-            "date" => "Date",
-            "version" => "Version",
-            "status" if french => "Statut",
-            "status" => "Status",
-            key => key,
+        let word = match self.key.as_str() {
+            "author" => Word::Author,
+            "date" => Word::Date,
+            "version" => Word::Version,
+            "status" => Word::Status,
+            key => return key.to_owned(),
         };
-        known.to_owned()
+        word.text(lang).to_owned()
     }
 }
 
@@ -173,11 +174,14 @@ pub fn theme_input(
         .collect();
     Ok(Output {
         value: ThemeInput {
-            front_matter: fm,
             fields,
             blocks,
             slugs,
             mermaid: diagram::enabled(&profile.options),
+            organization: fm
+                .text("organization", &profile)
+                .or_else(|| package.organization.clone()),
+            front_matter: fm,
         },
         warnings,
     })
@@ -230,95 +234,7 @@ fn slugs(blocks: &[Block]) -> Vec<String> {
     slugs
 }
 
-/// The look every theme output starts from when its theme does not say otherwise, and
-/// the words it shows, so that the PDF and the web page always agree (V4-D11).
-pub mod look {
-    use crate::model::AlertKind;
-
-    /// The accent colour.
-    pub const ACCENT: &str = "#115DF2";
-
-    /// The text and headings font, shipped with Formwork.
-    pub const TEXT_FONT: &str = "Inter";
-
-    /// The code font, shipped with Formwork.
-    pub const CODE_FONT: &str = "IBM Plex Mono";
-
-    /// The math font, shipped with Formwork.
-    pub const MATH_FONT: &str = "Libertinus Math";
-
-    /// How many heading levels a table of contents lists.
-    pub const TOC_DEPTH: u8 = 3;
-
-    /// The kinds of GitHub alert, in the order of the [`Word`] titles.
-    pub const ALERTS: [AlertKind; 5] = [
-        AlertKind::Note,
-        AlertKind::Tip,
-        AlertKind::Important,
-        AlertKind::Warning,
-        AlertKind::Caution,
-    ];
-
-    /// The name of an alert kind, as the themes name it: `note`, `tip`…
-    pub fn alert_name(kind: AlertKind) -> &'static str {
-        match kind {
-            AlertKind::Note => "note",
-            AlertKind::Tip => "tip",
-            AlertKind::Important => "important",
-            AlertKind::Warning => "warning",
-            AlertKind::Caution => "caution",
-        }
-    }
-
-    /// The colour of an alert kind on a light page.
-    pub fn alert_colour(kind: AlertKind) -> &'static str {
-        match kind {
-            AlertKind::Note => "#115DF2",
-            AlertKind::Tip => "#1a7f37",
-            AlertKind::Important => "#8250df",
-            AlertKind::Warning => "#9a6700",
-            AlertKind::Caution => "#cf222e",
-        }
-    }
-
-    /// The words a theme output shows on its own.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Word {
-        /// The title of an alert.
-        Alert(AlertKind),
-        /// The title of the table of contents.
-        Contents,
-        /// The label of the footnotes of a web page.
-        Footnotes,
-        /// The label of a link from a footnote back to its reference.
-        BackToText,
-    }
-
-    impl Word {
-        /// The word in the document's language `lang`, a primary subtag such as `fr`:
-        /// French for `fr`, else English.
-        pub fn text(self, lang: &str) -> &'static str {
-            let french = lang == "fr";
-            match (self, french) {
-                (Word::Alert(AlertKind::Note), false) => "Note",
-                (Word::Alert(AlertKind::Note), true) => "Remarque",
-                (Word::Alert(AlertKind::Tip), false) => "Tip",
-                (Word::Alert(AlertKind::Tip), true) => "Astuce",
-                (Word::Alert(AlertKind::Important), _) => "Important",
-                (Word::Alert(AlertKind::Warning), false) => "Warning",
-                (Word::Alert(AlertKind::Warning), true) => "Avertissement",
-                (Word::Alert(AlertKind::Caution), false) => "Caution",
-                (Word::Alert(AlertKind::Caution), true) => "Attention",
-                (Word::Contents, false) => "Contents",
-                (Word::Contents, true) => "Table des matières",
-                (Word::Footnotes, false) => "Footnotes",
-                (Word::Footnotes, true) => "Notes",
-                (Word::BackToText, false) => "Back to the text",
-                (Word::BackToText, true) => "Retour au texte",
-            }
-        }
-    }
-}
+pub mod look;
 
 /// A table laid out on its grid: a pipe table, or an HTML table with merged cells (TBL-09).
 #[derive(Debug, Clone, PartialEq)]

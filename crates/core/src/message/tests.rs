@@ -605,6 +605,26 @@ fn english_texts_are_unchanged() {
             "A `javascript:` link is left out of the web page, as it could run code; its text is kept",
         ),
         (
+            smp_15_token("{nosuch}"),
+            "The theme's header or footer names `{nosuch}`, which is no field or front matter key of the document: it shows nothing there",
+        ),
+        (
+            smp_14_not_text("to"),
+            "The front matter key `to` holds a mapping or nested lists, which the theme cannot show: it is left out of the theme outputs",
+        ),
+        (
+            smp_13_sidenotes(),
+            "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
+        ),
+        (
+            smp_12_not_yet("logo"),
+            "The theme setting `logo` is kept in the profile, but this Formwork cannot use it yet: it is ignored",
+        ),
+        (
+            smp_12_light_only("report", "html.color_scheme: dark"),
+            "The theme report has light colours only: `html.color_scheme: dark` is ignored in the web page",
+        ),
+        (
             usage_unknown_theme("glossy", "paper, article"),
             "glossy is not a built-in theme; the themes are paper, article",
         ),

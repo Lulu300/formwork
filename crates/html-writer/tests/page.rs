@@ -129,9 +129,9 @@ $$
     for expected in [
         "<h1 class=\"title\">Orbis plan</h1>",
         "<p class=\"subtitle\">Rollout</p>",
-        "title=\"Author\">Ann, Bob</span>",
-        "title=\"Version\">1.2</span>",
-        "title=\"Status\">Draft</span>",
+        "<div class=\"fw-row-author\"><dt>Authors</dt><dd>Ann, Bob</dd></div>",
+        "<div class=\"fw-row-version\"><dt>Version</dt><dd>1.2</dd></div>",
+        "<div class=\"fw-row-status\"><dt>Status</dt><dd>Draft</dd></div>",
         "<nav class=\"fw-toc\"",
         "<a href=\"#goals\">Goals</a>",
         "<h1 id=\"intro\">Intro</h1>",
@@ -167,7 +167,7 @@ $$
         "<math display=\"block\">",
         "<!--a note to editors-->",
         "<section class=\"footnotes\" role=\"doc-endnotes\"",
-        "<li id=\"fn:1\"><p>The note. <a href=\"#fnref:1\" role=\"doc-backlink\"",
+        "<li id=\"fn:1\" value=\"1\"><p>The note. <a href=\"#fnref:1\" role=\"doc-backlink\"",
     ] {
         assert!(html.contains(expected), "missing {expected}\n{html}");
     }
@@ -288,7 +288,7 @@ fn smp_03_fonts_are_embedded_subset_or_left_to_the_system() {
     let markdown = "# Title\n\nPlain text and `code`.\n";
     let dir = tempfile::tempdir().unwrap();
     // The shipped fonts: Inter for the text, IBM Plex Mono for the code, reduced to the
-    // page's characters; only the faces it shows: regular and semibold, no italic or bold.
+    // page's characters; only the faces it shows: regular and the title's bold, no italic.
     let (html, warnings) = page_with(markdown, &paper("fr"), dir.path());
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(html.contains("font-family: \"Inter\"; src: url(data:font/ttf;base64,"));
@@ -296,13 +296,13 @@ fn smp_03_fonts_are_embedded_subset_or_left_to_the_system() {
     assert_eq!(
         html.matches("@font-face").count(),
         3,
-        "Inter 400 and 600, Plex Mono"
+        "Inter 400 and 700, Plex Mono"
     );
     let (italic, bold) = (
         "font-style: italic; font-display",
         "font-weight: 700; font-style",
     );
-    assert!(!html.contains(italic) && !html.contains(bold));
+    assert!(!html.contains(italic) && html.contains(bold));
     let (styled, _) = page_with("Some *em* and **strong**.\n", &paper("en"), dir.path());
     assert!(styled.contains(italic) && styled.contains(bold));
     assert!(!styled.contains(".hl-"), "no code, no code colours");

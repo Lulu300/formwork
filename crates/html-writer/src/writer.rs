@@ -12,15 +12,14 @@ use formwork_core::message::{self, Text};
 use formwork_core::theme::TocShow;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
-use formwork_docx::theme::look::{self, Word};
+use formwork_docx::theme::look::{self, Front, Look, Role, Word};
 use formwork_docx::theme::{
-    Diagram, TableGrid, ThemeField, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
+    Diagram, TableGrid, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
     mathml_formula, table_grid,
 };
 use regex::Regex;
 
 use crate::code;
-use crate::look::Look;
 
 /// The language of a Mermaid fence (MER-01).
 const MERMAID: &str = "mermaid";
@@ -40,19 +39,6 @@ const PAGE_CHARS: &str = " 0123456789.·↩";
 /// An `id` attribute in an SVG.
 static SVG_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\bid="([^"]+)""#).expect("valid regex"));
-
-/// Which family a text is set in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Role {
-    /// The body text.
-    Text,
-    /// Headings and the title.
-    Headings,
-    /// Code spans and blocks.
-    Code,
-    /// Formulas.
-    Math,
-}
 
 /// One face of a family: its role, weight and style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -112,6 +98,24 @@ pub(crate) struct Writer<'a> {
     pub chars: BTreeMap<Face, BTreeSet<char>>,
     /// The text of the first heading, the page title when the document has none.
     pub first_heading: Option<String>,
+    /// Whether the table of contents sits in a sidebar, not in the body.
+    sidebar_toc: bool,
+    /// Whether footnotes sit beside their reference rather than at the end.
+    sidenotes: bool,
+    /// The numbers of the footnotes written beside their reference.
+    beside: BTreeSet<usize>,
+    /// Whether a table is being written: its notes stay at the end, as a note beside a
+    /// cell would cover the next one.
+    in_table: bool,
+}
+
+/// What a page shows around the document: its theme's look, the title block and history
+/// ([`Front`]), and the theme part's header and footer texts.
+pub(crate) struct PageParts<'a> {
+    pub look: &'a Look,
+    pub front: Front,
+    pub header: Option<String>,
+    pub footer: Option<String>,
 }
 
 impl<'a> Writer<'a> {
@@ -149,6 +153,10 @@ impl<'a> Writer<'a> {
             base_dir,
             lang: lang.to_owned(),
             first_heading: headings.first().map(|heading| heading.text.clone()),
+            sidebar_toc: false,
+            sidenotes: false,
+            beside: BTreeSet::new(),
+            in_table: false,
             headings,
             headings_seen: 0,
             toc: Vec::new(),
@@ -163,69 +171,188 @@ impl<'a> Writer<'a> {
         })
     }
 
-    /// The page body: the title block, the table of contents, the document and its
-    /// endnotes. Reading the document put a TOC first for `toc: true` ([`ThemeInput`]);
-    /// the theme's `toc: { show }` adds one or leaves them all out. The TOC lists each
-    /// heading where it shows: a footnote's after the body.
-    pub(crate) fn page_body(&mut self, input: &ThemeInput, look: &Look) -> String {
-        let mut out = String::from("<div class=\"fw-page\">\n");
-        self.title_block(&mut out, input);
-        if look.toc_show == TocShow::Always && !input.blocks.contains(&Block::Toc) {
+    /// The page body in the theme's skeleton: the top bar and sidebar of a theme that
+    /// has them, the title block (a band with a cover), the revision history, the table
+    /// of contents, the document and its notes, and the theme part's header and footer
+    /// texts. Reading the document put a TOC first for `toc: true` ([`ThemeInput`]); the
+    /// theme's `toc: { show }` adds one or leaves them all out. The TOC lists each heading
+    /// where it shows: a footnote's after the body.
+    pub(crate) fn page_body(&mut self, input: &ThemeInput, page: &PageParts) -> String {
+        let look = page.look;
+        let manifest = look.manifest;
+        let front = &page.front;
+        let mut classes = format!("fw-doc fw-theme-{}", manifest.id);
+        if look.cover {
+            classes.push_str(" fw-cover");
+        }
+        let mut out = format!("<div class=\"{classes}\"");
+        if front.draft {
+            let word = Word::Draft.text(&self.lang);
+            out.push_str(&format!(" data-watermark=\"{}\"", self.text(word)));
+        }
+        out.push_str(">\n");
+        let toc_shown = look.toc_show == TocShow::Always
+            || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
+        if manifest.sidebar {
+            self.top_bar(&mut out, front);
+        }
+        if look.cover {
+            out.push_str("<div class=\"fw-band\">");
+            self.title_block(&mut out, front);
+            out.push_str("</div>\n");
+        }
+        out.push_str("<div class=\"fw-layout\">\n");
+        if manifest.sidebar && toc_shown {
+            out.push_str(&format!("<aside class=\"fw-sidebar\">{TOC_MARK}</aside>\n"));
+        }
+        out.push_str("<div class=\"fw-page\">\n");
+        if let Some(header) = &page.header {
+            let header = self.text(header);
+            out.push_str(&format!("<p class=\"fw-header\">{header}</p>\n"));
+        }
+        if !look.cover {
+            self.title_block(&mut out, front);
+        }
+        self.history(&mut out, front);
+        if !manifest.sidebar
+            && look.toc_show == TocShow::Always
+            && !input.blocks.contains(&Block::Toc)
+        {
             out.push_str(TOC_MARK);
         }
         let numbered = if look.numbering { " fw-numbered" } else { "" };
         out.push_str(&format!("<main class=\"fw-body{numbered}\">\n"));
+        self.sidebar_toc = manifest.sidebar;
+        self.sidenotes = manifest.sidenotes;
         self.blocks(&mut out, &input.blocks);
         self.endnotes(&mut out);
-        out.push_str("</main>\n</div>\n");
-        let toc = match look.toc_show {
-            TocShow::Never => String::new(),
-            _ => self.toc_html(look.toc_depth),
+        out.push_str("</main>\n");
+        if let Some(footer) = &page.footer {
+            let footer = self.text(footer);
+            out.push_str(&format!("<footer class=\"fw-footer\">{footer}</footer>\n"));
+        }
+        out.push_str("</div>\n</div>\n</div>\n");
+        let toc = match toc_shown {
+            true => self.toc_html(look.toc_depth, manifest.sidebar),
+            false => String::new(),
         };
         out.replace(TOC_MARK, &toc)
     }
 
-    /// The title block: the title and subtitle, then the other fields' values, each
-    /// with its label for assistive technology; nothing without fields.
-    fn title_block(&mut self, out: &mut String, input: &ThemeInput) {
-        if input.fields.is_empty() {
-            return;
-        }
-        out.push_str("<header class=\"fw-title\">");
-        if let Some(title) = input.field("title") {
-            let title = self.in_face(Role::Headings, SEMIBOLD, false, |w| w.text(title));
-            out.push_str(&format!("<h1 class=\"title\">{title}</h1>"));
-        }
-        if let Some(subtitle) = input.field("subtitle") {
-            out.push_str(&format!(
-                "<p class=\"subtitle\">{}</p>",
-                self.text(subtitle)
-            ));
-        }
-        let meta: Vec<&ThemeField> = input
-            .fields
-            .iter()
-            .filter(|field| field.key != "title" && field.key != "subtitle")
-            .collect();
-        if !meta.is_empty() {
-            out.push_str("<p class=\"fw-meta\">");
-            for field in meta {
-                let label = escape(&field.shown_label(&self.lang));
-                let text = self.text(&field.text);
-                out.push_str(&format!(
-                    "<span class=\"fw-field-{}\" title=\"{label}\">{text}</span>",
-                    escape(&field.key)
-                ));
-            }
-            out.push_str("</p>");
+    /// The top bar of a docs page: the organization, the title and the version.
+    fn top_bar(&mut self, out: &mut String, front: &Front) {
+        out.push_str("<header class=\"fw-topbar\">");
+        for (class, text) in [
+            ("fw-site", front.organization.as_deref()),
+            ("fw-doc-title", front.title.as_deref()),
+            ("fw-version", front.version.as_deref()),
+        ] {
+            let shown = self.in_face(Role::Text, SEMIBOLD, false, |w| {
+                w.text(text.unwrap_or_default())
+            });
+            out.push_str(&format!("<span class=\"{class}\">{shown}</span>"));
         }
         out.push_str("</header>\n");
     }
 
+    /// The title block: the kind and organization above the title, the title and
+    /// subtitle, the rows of the title block with their labels, and the abstract; nothing
+    /// when the document has none of them.
+    fn title_block(&mut self, out: &mut String, front: &Front) {
+        let kicker = front.kind.is_some() || front.organization.is_some();
+        if !kicker && front.title.is_none() && front.info.is_empty() && front.summary.is_empty() {
+            return;
+        }
+        out.push_str("<header class=\"fw-title\">");
+        if kicker {
+            out.push_str("<p class=\"fw-kicker\">");
+            for (class, text) in [
+                ("fw-org", front.organization.as_deref()),
+                ("fw-kind", front.kind),
+            ] {
+                if let Some(text) = text {
+                    let shown = self.in_face(Role::Headings, BOLD, false, |w| w.text(text));
+                    out.push_str(&format!("<span class=\"{class}\">{shown}</span>"));
+                }
+            }
+            out.push_str("</p>");
+        }
+        if let Some(title) = &front.title {
+            let title = self.in_face(Role::Headings, BOLD, false, |w| w.text(title));
+            out.push_str(&format!("<h1 class=\"title\">{title}</h1>"));
+        }
+        if let Some(subtitle) = &front.subtitle {
+            let subtitle = self.text(subtitle);
+            out.push_str(&format!("<p class=\"subtitle\">{subtitle}</p>"));
+        }
+        if !front.info.is_empty() {
+            out.push_str("<dl class=\"fw-info\">");
+            for row in &front.info {
+                let label = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(&row.label));
+                let value = self.text(&row.value);
+                let class = row
+                    .key
+                    .as_deref()
+                    .map(|key| format!(" class=\"fw-row-{}\"", escape(key)))
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "<div{class}><dt>{label}</dt><dd>{value}</dd></div>"
+                ));
+            }
+            out.push_str("</dl>");
+        }
+        if !front.summary.is_empty() {
+            let word = Word::Abstract.text(&self.lang);
+            let title = self.in_face(Role::Text, BOLD, false, |w| w.text(word));
+            out.push_str(&format!(
+                "<div class=\"fw-abstract\"><p class=\"fw-abstract-title\">{title}</p>"
+            ));
+            for paragraph in &front.summary {
+                let paragraph = self.text(paragraph);
+                out.push_str(&format!("<p>{paragraph}</p>"));
+            }
+            out.push_str("</div>");
+        }
+        out.push_str("</header>\n");
+    }
+
+    /// The revision history, as a table under its title; nothing without one.
+    fn history(&mut self, out: &mut String, front: &Front) {
+        if front.history.is_empty() {
+            return;
+        }
+        let lang = self.lang.clone();
+        let title = self.in_face(Role::Headings, BOLD, false, |w| {
+            w.text(Word::History.text(&lang))
+        });
+        out.push_str(&format!(
+            "<section class=\"fw-history\"><p class=\"fw-section-title\">{title}</p><div class=\"table-wrap\"><table>\n<thead><tr>"
+        ));
+        for word in [Word::Version, Word::Date, Word::Author, Word::Changes] {
+            let cell = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(word.text(&lang)));
+            out.push_str(&format!("<th>{cell}</th>"));
+        }
+        out.push_str("</tr></thead>\n<tbody>\n");
+        for row in &front.history {
+            out.push_str("<tr>");
+            for cell in row {
+                let cell = self.text(cell);
+                out.push_str(&format!("<td>{cell}</td>"));
+            }
+            out.push_str("</tr>\n");
+        }
+        out.push_str("</tbody></table></div></section>\n");
+    }
+
     /// The table of contents: a `nav` listing the headings down to `depth`, in the
-    /// order they show.
-    fn toc_html(&mut self, depth: u8) -> String {
-        let title = Word::Contents.text(&self.lang);
+    /// order they show; titled "On this page" in a `sidebar`.
+    fn toc_html(&mut self, depth: u8, sidebar: bool) -> String {
+        let word = if sidebar {
+            Word::OnThisPage
+        } else {
+            Word::Contents
+        };
+        let title = word.text(&self.lang);
         let shown = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(title));
         let mut html = format!(
             "<nav class=\"fw-toc\" aria-label=\"{}\"><p class=\"fw-toc-title\">{shown}</p>",
@@ -301,6 +428,8 @@ impl<'a> Writer<'a> {
             }
             Block::ThematicBreak => out.push_str("<hr>\n"),
             Block::PageBreak => out.push_str("<div class=\"page-break\"></div>\n"),
+            // A theme with a sidebar shows its contents there.
+            Block::Toc if self.sidebar_toc => {}
             Block::Toc => out.push_str(TOC_MARK),
             Block::Comment(text) => {
                 let comment = self.comment(text);
@@ -350,11 +479,27 @@ impl<'a> Writer<'a> {
         out.push_str(&format!("<h{level}{id}>{content}</h{level}>\n"));
     }
 
-    /// A paragraph, or a figure when it holds one picture alone.
+    /// A paragraph, or a figure when it holds one picture alone, its alt text as its
+    /// caption, which the theme shows or not.
     fn paragraph(&mut self, out: &mut String, content: &[Inline]) {
         let html = self.inlines(content);
-        if matches!(content, [Inline::Image { .. }]) && html.starts_with("<img") {
-            out.push_str(&format!("<figure class=\"picture\">{html}</figure>\n"));
+        if let [Inline::Image { alt, .. }] = content
+            && html.starts_with("<img")
+        {
+            let caption = match alt.trim().is_empty() {
+                true => String::new(),
+                false => {
+                    let label = Word::Figure.text(&self.lang);
+                    format!(
+                        "<figcaption data-label=\"{}\">{}</figcaption>",
+                        self.text(label),
+                        self.text(alt)
+                    )
+                }
+            };
+            out.push_str(&format!(
+                "<figure class=\"picture\">{html}{caption}</figure>\n"
+            ));
         } else {
             out.push_str(&format!("<p>{html}</p>\n"));
         }
@@ -453,6 +598,12 @@ impl<'a> Writer<'a> {
     }
 
     fn table(&mut self, out: &mut String, table: &TableGrid) {
+        let outer = std::mem::replace(&mut self.in_table, true);
+        self.table_rows(out, table);
+        self.in_table = outer;
+    }
+
+    fn table_rows(&mut self, out: &mut String, table: &TableGrid) {
         out.push_str("<div class=\"table-wrap\"><table>\n");
         for (index, row) in table.rows.iter().enumerate() {
             let header = index < table.header_rows;
@@ -551,6 +702,18 @@ impl<'a> Writer<'a> {
                 }
             }
             Inline::Image { src, alt, title } => self.image(out, src, alt, title.as_deref()),
+            Inline::Footnote(content)
+                if self.sidenotes && !self.in_table && sidenote_fits(content) =>
+            {
+                let n = self.footnote(content);
+                let html = std::mem::take(&mut self.footnotes[n - 1]);
+                self.beside.insert(n);
+                let html = html.trim().replace("</p>\n<p>", "<br>").replace('\n', " ");
+                let html = html.trim_start_matches("<p>").trim_end_matches("</p>");
+                out.push_str(&format!(
+                    "<sup class=\"sidenote-ref\" id=\"fnref:{n}\">{n}</sup><span class=\"sidenote\" role=\"note\"><sup>{n}</sup> {html}</span>"
+                ));
+            }
             Inline::Footnote(content) => {
                 let n = self.footnote(content);
                 out.push_str(&format!(
@@ -656,7 +819,7 @@ impl<'a> Writer<'a> {
 
     /// The endnotes: each footnote, written at its reference, with a link back to it.
     fn endnotes(&mut self, out: &mut String) {
-        if self.footnotes.is_empty() {
+        if self.footnotes.len() == self.beside.len() {
             return;
         }
         let label = Word::Footnotes.text(&self.lang);
@@ -666,6 +829,9 @@ impl<'a> Writer<'a> {
         ));
         for (index, note) in self.footnotes.iter().enumerate() {
             let n = index + 1;
+            if self.beside.contains(&n) {
+                continue;
+            }
             let backlink = format!(
                 " <a href=\"#fnref:{n}\" role=\"doc-backlink\" aria-label=\"{back}\">↩</a>"
             );
@@ -673,7 +839,7 @@ impl<'a> Writer<'a> {
                 Some(before) => format!("{before}{backlink}</p>\n"),
                 None => format!("{note}{backlink}"),
             };
-            out.push_str(&format!("<li id=\"fn:{n}\">{note}</li>\n"));
+            out.push_str(&format!("<li id=\"fn:{n}\" value=\"{n}\">{note}</li>\n"));
         }
         out.push_str("</ol></section>\n");
     }
@@ -743,6 +909,14 @@ impl<'a> Writer<'a> {
     fn warn(&mut self, text: Text) {
         self.warnings.push(Warning::new(text));
     }
+}
+
+/// Whether a footnote can sit beside its reference: it holds paragraphs only, which a
+/// sidenote shows as lines. Any other note stays at the end.
+fn sidenote_fits(content: &[Block]) -> bool {
+    content
+        .iter()
+        .all(|block| matches!(block, Block::Paragraph(_)))
 }
 
 /// Text or an attribute value with `&`, `<`, `>`, `"` and `'` as references.

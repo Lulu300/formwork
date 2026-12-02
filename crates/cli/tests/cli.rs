@@ -1670,7 +1670,8 @@ fn convert_to_pdf_with_a_theme_profile_or_a_built_in_theme() {
     assert_eq!(json["value"]["pdf_engine"], "theme");
     assert_eq!(json["value"]["profile"], "acme");
     assert_eq!(json["warnings"][0]["id"], "SMP-01");
-    assert_eq!(pages("note.pdf"), 2);
+    // The report theme's cover, then the two pages the page break makes.
+    assert_eq!(pages("note.pdf"), 3);
     assert_eq!(
         fs::read_dir(home.work()).unwrap().count(),
         2,

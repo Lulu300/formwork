@@ -5,7 +5,13 @@
 //! (`assets/fonts/SOURCES.md`).
 
 /// The font files, each one face: OpenType or TrueType.
-pub const SHIPPED: [&[u8]; 26] = [
+pub const SHIPPED: [&[u8]; 32] = [
+    include_bytes!("../../../assets/fonts/cmu/cmunbi.otf"),
+    include_bytes!("../../../assets/fonts/cmu/cmunbx.otf"),
+    include_bytes!("../../../assets/fonts/cmu/cmunit.otf"),
+    include_bytes!("../../../assets/fonts/cmu/cmunrm.otf"),
+    include_bytes!("../../../assets/fonts/cmu/cmunti.otf"),
+    include_bytes!("../../../assets/fonts/cmu/cmuntt.otf"),
     include_bytes!("../../../assets/fonts/ibm-plex-mono/IBMPlexMono-Bold.otf"),
     include_bytes!("../../../assets/fonts/ibm-plex-mono/IBMPlexMono-Italic.otf"),
     include_bytes!("../../../assets/fonts/ibm-plex-mono/IBMPlexMono-Regular.otf"),

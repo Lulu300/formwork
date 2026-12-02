@@ -1,0 +1,38 @@
+/* report: business and technical reports. The cover becomes a band in the accent colour
+   with the organization, title, values and abstract; the page sits on a grey ground,
+   serif text, sans headings in the accent colour, numbered. Light only, as printed. */
+.fw-theme-report { --fw-light: color-mix(in srgb, var(--fw-accent) 8%, white); --fw-leading: 1.65; --fw-measure: 54rem; background: #EFE9F6; min-height: 100vh; }
+.fw-theme-report .fw-band { border-bottom: 6px solid color-mix(in srgb, var(--fw-accent) 45%, white); }
+.fw-theme-report .fw-kicker { display: block; font: 700 0.75em var(--fw-font-headings); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.8; margin: 0 0 2.5em; }
+.fw-theme-report .fw-title h1.title { font-size: 2.6em; }
+.fw-theme-report .fw-title .subtitle { font-family: var(--fw-font-headings); margin-bottom: 1.2em; }
+.fw-theme-report .fw-info { font-family: var(--fw-font-headings); color: var(--fw-muted); }
+.fw-theme-report .fw-band .fw-info { color: inherit; }
+.fw-theme-report .fw-abstract { max-width: 42em; opacity: 0.95; }
+.fw-theme-report .fw-page { background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.08); margin-bottom: 48px; }
+@media (min-width: 768px) { .fw-theme-report .fw-page { padding: 40px 64px 64px; } .fw-theme-report.fw-cover .fw-page { margin-top: -24px; position: relative; } }
+.fw-theme-report :is(.fw-section-title, .fw-toc-title) { font: 700 1.25em var(--fw-font-headings); color: var(--fw-accent); margin: 0 0 0.6em; }
+.fw-theme-report :is(.fw-history, .fw-body) table { width: 100%; }
+.fw-theme-report th { text-align: left; }
+.fw-theme-report .fw-toc { border: 0; border-top: 1px solid var(--fw-rule); border-bottom: 1px solid var(--fw-rule); border-radius: 0; padding: 1em 0; font-family: var(--fw-font-headings); font-size: 0.92em; }
+.fw-theme-report .fw-toc > ol { counter-reset: fw-toc; } .fw-theme-report .fw-toc > ol > li { counter-increment: fw-toc; }
+.fw-theme-report .fw-toc > ol > li > a::before { content: counter(fw-toc) "  "; }
+.fw-theme-report .fw-toc > ol > li > a { font-weight: 600; color: var(--fw-ink); } .fw-theme-report .fw-toc ol ol a { color: var(--fw-muted); }
+.fw-theme-report .fw-body h1, .fw-theme-report .fw-body h2, .fw-theme-report .fw-body h3 { color: var(--fw-accent); border: 0; padding: 0; }
+.fw-theme-report .fw-body h1 { font-size: 1.65em; font-weight: 700; margin: 1.8em 0 0.6em; }
+.fw-theme-report .fw-body h2 { font-size: 1.3em; }
+.fw-theme-report .fw-body h3 { font-size: 1.05em; color: var(--fw-ink); }
+.fw-theme-report :not(pre) > code { background: var(--fw-light); }
+.fw-theme-report pre.code { background: #F2E8F6; border-left: 3px solid var(--fw-accent); border-radius: 0; }
+.fw-theme-report table { font-family: var(--fw-font-headings); font-size: 0.85em; border-bottom: 1.5px solid var(--fw-accent); }
+.fw-theme-report th { background: var(--fw-accent); color: #fff; }
+.fw-theme-report th, .fw-theme-report td { border: 0; padding: 7px 10px; }
+.fw-theme-report tbody tr:nth-child(2n) { background: var(--fw-light); }
+.fw-theme-report blockquote { border-left-width: 1px; border-color: var(--fw-muted); font-style: italic; }
+.fw-theme-report .alert { border: 0; background: color-mix(in srgb, var(--fw-alert) 8%, white); border-radius: 4px; padding: 10px 16px; }
+.fw-theme-report .alert-title { font: 700 0.75em var(--fw-font-headings); letter-spacing: 0.06em; text-transform: uppercase; }
+.fw-theme-report .fw-body { counter-reset: fw-h1 fw-figure; }
+.fw-theme-report figure.picture { counter-increment: fw-figure; }
+.fw-theme-report figure.picture figcaption { display: block; font: 0.8em var(--fw-font-headings); }
+.fw-theme-report figcaption::before { content: attr(data-label) " " counter(fw-figure) " — "; font-weight: 700; }
+.fw-theme-report .fw-footer { font-family: var(--fw-font-headings); }

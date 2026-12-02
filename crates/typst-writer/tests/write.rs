@@ -2,11 +2,14 @@
 
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use formwork_core::diagram::NoRenderer;
 use formwork_core::family::FamilyPackage;
 use formwork_core::theme::{ThemeFonts, ThemeToc, TocShow};
 use formwork_core::{Output, ProfilePackage};
-use formwork_typst_writer::{FontRequest, LOOK_FILE, TypstJob, write};
+use formwork_typst_writer::{FontRequest, LOOK_FILE, THEME_FILE, TypstJob, write};
 
 fn paper() -> ProfilePackage {
     FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
@@ -32,16 +35,16 @@ fn job_with(markdown: &str, package: &ProfilePackage) -> (TypstJob, Vec<&'static
 /// The body markup of `markdown`, after the document settings, and the warning ids.
 fn body(markdown: &str) -> (String, Vec<&'static str>) {
     let (job, warnings) = job_with(markdown, &paper());
-    let body = job.main.split_once("\n)\n\n").unwrap().1.to_owned();
+    let body = job.main.split_once("\n))\n\n").unwrap().1.to_owned();
     (body, warnings)
 }
 
 #[test]
 fn the_job_imports_the_look_and_reads_only_its_files() {
     let (job, _) = job_with("---\ntitle: Acme\ndate: 2026-11-30\n---\nText.\n", &paper());
-    assert!(job.main.starts_with("#import \"formwork.typ\": *"));
-    assert_eq!(job.files.len(), 1);
-    assert_eq!(job.files[0].0, LOOK_FILE);
+    assert!(job.main.starts_with("#import \"theme.typ\": *"));
+    let files: Vec<&str> = job.files.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(files, [LOOK_FILE, THEME_FILE]);
     assert!(job.main.contains("title: [Acme]"), "{}", job.main);
     assert_eq!(job.date, Some((2026, 11, 30)));
 }
@@ -74,7 +77,7 @@ fn every_inline_has_its_markup() {
         "#raw(\"e\")",
         "#link(\"https://acme.example\")[f]",
         "#linebreak()",
-        "#footnote[Note\\.]",
+        "#fw-note[Note\\.]",
     ] {
         assert!(markup.contains(expected), "{expected} in {markup}");
     }
@@ -238,7 +241,7 @@ fn the_theme_settings_reach_the_document() {
     assert!(job.main.contains("numbering: true"), "{}", job.main);
     assert!(
         job.main
-            .contains("code: (\"Orbis Mono\", \"IBM Plex Mono\")"),
+            .contains("code: (\"Orbis Mono\", \"IBM Plex Mono\",)"),
         "{}",
         job.main
     );
@@ -330,4 +333,20 @@ fn img_04_a_nested_svg_is_drawn_without_its_own_links_and_says_so() {
     let (svg, warnings) = pictures.load("outer.svg", "inner.svg");
     assert!(!svg.contains("data:image/png"), "{svg}");
     assert_eq!(warnings, ["IMG-04"]);
+}
+
+#[test]
+fn img_04_a_nested_data_svg_is_drawn_without_its_own_links_and_says_so() {
+    let pictures = Pictures::new();
+    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20"><image width="20" height="20" xlink:href="inside.png"/></svg>"#;
+    let encoded = STANDARD.encode(inner);
+    let (svg, warnings) =
+        pictures.load("outer.svg", &format!("data:image/svg+xml;base64,{encoded}"));
+    assert!(!svg.contains("data:image/png"), "{svg}");
+    assert_eq!(warnings, ["IMG-04"]);
+    // A nested data: SVG without links of its own is drawn whole, with no warning.
+    let plain = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20"/></svg>"#;
+    let encoded = STANDARD.encode(plain);
+    let (_, warnings) = pictures.load("plain.svg", &format!("data:image/svg+xml;base64,{encoded}"));
+    assert!(warnings.is_empty(), "{warnings:?}");
 }

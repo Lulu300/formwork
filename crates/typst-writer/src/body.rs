@@ -7,7 +7,8 @@ use std::path::Path;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
-use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
+use formwork_docx::model::{Alignment, Block, Inline, List, ListKind};
+use formwork_docx::theme::look;
 use formwork_docx::theme::{
     Diagram, Picture, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture, table_grid,
     typst_formula,
@@ -17,6 +18,9 @@ use crate::markup::{points, string, text};
 
 /// Points per pixel at 96 DPI: the size the DOCX path gives a picture (IMG-02).
 const POINTS_PER_PIXEL: f64 = 0.75;
+
+/// The most rows of a table kept on one page.
+const SHORT_TABLE_ROWS: usize = 15;
 
 /// The language of a Mermaid fence (MER-01).
 const MERMAID: &str = "mermaid";
@@ -128,7 +132,11 @@ impl Writer<'_> {
                 self.inlines(out, content);
                 *out += &format!("]<fw-h{}>", self.headings);
             }
-            Block::Paragraph(content) => self.inlines(out, content),
+            Block::Paragraph(content) => match content.as_slice() {
+                // A picture alone in its paragraph is a figure, its alt text a caption.
+                [Inline::Image { src, alt, .. }] if !is_remote(src) => self.figure(out, src, alt),
+                _ => self.inlines(out, content),
+            },
             Block::CodeBlock { language, code } => self.code_block(out, language.as_deref(), code),
             Block::List(list) => self.list(out, list),
             Block::Quote(content) => {
@@ -137,7 +145,7 @@ impl Writer<'_> {
                 *out += "]";
             }
             Block::Alert { kind, content } => {
-                *out += &format!("#fw-alert({})[\n", string(alert_kind(*kind)));
+                *out += &format!("#fw-alert({})[\n", string(look::alert_name(*kind)));
                 self.blocks(out, content);
                 *out += "]";
             }
@@ -260,10 +268,15 @@ impl Writer<'_> {
                 }
             }
         }
-        *out += &format!(
+        let table = format!(
             "#fw-table({}, {}, (\n{header}),\n{body})",
             grid.columns, grid.header_rows
         );
+        // A short table stays on one page, so that no row is left alone on the next.
+        *out += &match grid.rows.len() <= SHORT_TABLE_ROWS {
+            true => format!("#block(breakable: false)[{table}]"),
+            false => table,
+        };
     }
 
     /// One SMP-01 warning per document: the PDF has no place for comments.
@@ -300,7 +313,7 @@ impl Writer<'_> {
             Inline::Footnote(content) => {
                 let mut note = String::new();
                 self.blocks(&mut note, content);
-                *out += &format!("#footnote[{}]", note.trim_end());
+                *out += &format!("#fw-note[{}]", note.trim_end());
             }
             Inline::LineBreak => *out += "#linebreak()",
             Inline::Comment(_) => self.comment(),
@@ -340,20 +353,31 @@ impl Writer<'_> {
             *out += &format!("#link({})[{}]", string(src), text(shown));
             return;
         }
-        let placed = match self.pictures.get(src) {
-            Some(placed) => placed.clone(),
-            None => {
-                let loaded = load_picture(src, self.base_dir);
-                self.warnings.extend(loaded.warnings);
-                let placed = loaded.value.map(|picture| self.add_picture(picture));
-                self.pictures.insert(src.to_owned(), placed.clone());
-                placed
-            }
-        };
-        match placed {
+        match self.placed(src) {
             Some(placed) => *out += &format!("#fw-image({})", placed.arguments(alt)),
             None => *out += &text(alt),
         }
+    }
+
+    /// A picture alone in its paragraph, as `fw-figure`; one that cannot be read leaves
+    /// its alt text.
+    fn figure(&mut self, out: &mut String, src: &str, alt: &str) {
+        match self.placed(src) {
+            Some(placed) => *out += &format!("#fw-figure({})", placed.arguments(alt)),
+            None => *out += &text(alt),
+        }
+    }
+
+    /// The picture `src` among the files of the job, read and warned about once.
+    fn placed(&mut self, src: &str) -> Option<Placed> {
+        if let Some(placed) = self.pictures.get(src) {
+            return placed.clone();
+        }
+        let loaded = load_picture(src, self.base_dir);
+        self.warnings.extend(loaded.warnings);
+        let placed = loaded.value.map(|picture| self.add_picture(picture));
+        self.pictures.insert(src.to_owned(), placed.clone());
+        placed
     }
 
     /// Adds a picture to the files of the job.
@@ -365,17 +389,6 @@ impl Writer<'_> {
         };
         self.files.push((placed.path.clone(), picture.data));
         placed
-    }
-}
-
-/// The `fw-alert` kind of a GitHub alert.
-fn alert_kind(kind: AlertKind) -> &'static str {
-    match kind {
-        AlertKind::Note => "note",
-        AlertKind::Tip => "tip",
-        AlertKind::Important => "important",
-        AlertKind::Warning => "warning",
-        AlertKind::Caution => "caution",
     }
 }
 

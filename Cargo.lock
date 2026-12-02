@@ -1946,6 +1946,7 @@ dependencies = [
  "formwork-core",
  "formwork-docx",
  "formwork-html-fonts",
+ "formwork-mermaid",
  "regex",
  "serde",
  "sha2 0.10.9",
@@ -2036,6 +2037,7 @@ dependencies = [
 name = "formwork-typst-writer"
 version = "4.0.0"
 dependencies = [
+ "base64 0.23.1",
  "formwork-core",
  "formwork-docx",
  "tempfile",

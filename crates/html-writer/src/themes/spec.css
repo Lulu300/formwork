@@ -1,0 +1,43 @@
+/* spec: specifications and procedures. The organization and kind above the title, a
+   document control table, the revision history and contents, headings numbered with the
+   number in the margin, gridded tables, a DRAFT watermark while `status` says so. */
+.fw-theme-spec { --fw-grid: #BBCCCA; --fw-cell: #F2E8F6; --fw-leading: 1.6; --fw-measure: 50rem; }
+.fw-theme-spec .fw-kicker { display: block; font-size: 0.75em; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--fw-muted); margin: 0 0 0.6em; }
+.fw-theme-spec .fw-kicker span + span::before { content: " · "; }
+.fw-theme-spec .fw-title { border-bottom: 2px solid var(--fw-accent); padding-bottom: 0.6em; }
+.fw-theme-spec .fw-title h1.title { color: var(--fw-accent); font-size: 2.1em; }
+.fw-theme-spec .fw-info { display: grid; grid-template-columns: 1fr; border: 1px solid var(--fw-grid); border-width: 1px 0 0 1px; color: var(--fw-ink); font-family: var(--fw-font-headings); margin-top: 1em; }
+@media (min-width: 640px) { .fw-theme-spec .fw-info { grid-template-columns: 1fr 1fr; } }
+.fw-theme-spec .fw-info > div { display: grid; grid-template-columns: 7em 1fr; border: 1px solid var(--fw-grid); border-width: 0 1px 1px 0; }
+.fw-theme-spec .fw-info > div + div::before { content: none; }
+.fw-theme-spec .fw-info dt { position: static; width: auto; height: auto; clip-path: none; background: var(--fw-cell); font-weight: 700; padding: 4px 8px; }
+.fw-theme-spec .fw-info dd { padding: 4px 8px; }
+.fw-theme-spec .fw-info :is(.fw-row-version, .fw-row-status) dd { font-weight: 700; }
+.fw-theme-spec :is(.fw-section-title, .fw-toc-title) { color: var(--fw-accent); font-family: var(--fw-font-headings); font-weight: 700; }
+.fw-theme-spec .fw-history table { width: 100%; }
+.fw-theme-spec .fw-toc { border: 0; padding: 0; font-family: var(--fw-font-headings); font-size: 0.92em; }
+.fw-theme-spec .fw-toc a { color: var(--fw-ink); }
+.fw-theme-spec .fw-body p { text-align: justify; hyphens: auto; }
+.fw-theme-spec .fw-body h1, .fw-theme-spec .fw-body h2 { border: 0; padding: 0; }
+.fw-theme-spec .fw-body :is(h1, h2, h3, h4) { color: var(--fw-accent); font-weight: 700; }
+.fw-theme-spec .fw-body h1 { font-size: 1.45em; } .fw-theme-spec .fw-body h2 { font-size: 1.2em; } .fw-theme-spec .fw-body h3 { font-size: 1.05em; }
+@media (min-width: 768px) { .fw-theme-spec .fw-numbered :is(h1, h2, h3, h4)::before { display: inline-block; min-width: 3.2em; margin-left: -3.6em; margin-right: 0.4em; text-align: right; } }
+.fw-theme-spec table { font-family: var(--fw-font-headings); font-size: 0.88em; }
+.fw-theme-spec th, .fw-theme-spec td { border-color: var(--fw-grid); }
+.fw-theme-spec th { background: var(--fw-cell); }
+.fw-theme-spec tbody tr:nth-child(2n) { background: none; }
+.fw-theme-spec pre.code { background: transparent; border: 1px solid var(--fw-grid); border-radius: 0; }
+.fw-theme-spec blockquote { border: 0; padding-left: 1.5em; }
+.fw-theme-spec .alert { border: 1px solid var(--fw-alert); padding: 0; }
+.fw-theme-spec .alert-title { background: var(--fw-alert); color: #fff; font: 700 0.75em var(--fw-font-headings); letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 10px; }
+.fw-theme-spec .alert > :not(.alert-title) { padding: 0 10px; } .fw-theme-spec .alert > :last-child { padding-bottom: 8px; }
+.fw-theme-spec .fw-body { counter-reset: fw-h1 fw-figure; }
+.fw-theme-spec figure.picture { counter-increment: fw-figure; }
+.fw-theme-spec figure.picture figcaption { display: block; font: 0.82em var(--fw-font-headings); color: var(--fw-ink); }
+.fw-theme-spec figcaption::before { content: attr(data-label) " " counter(fw-figure) ". "; font-weight: 700; }
+.fw-theme-spec[data-watermark]::before { content: attr(data-watermark); position: fixed; inset: 0; display: grid; place-items: center; transform: rotate(-35deg); font: 700 clamp(4rem, 16vw, 14rem) var(--fw-font-headings); text-transform: uppercase; color: rgb(0 0 0 / 0.045); pointer-events: none; z-index: 0; }
+.fw-theme-spec .fw-layout { position: relative; z-index: 1; }
+/* @dark */
+.fw-theme-spec { --fw-grid: #3d444d; --fw-cell: #1d232b; }
+.fw-theme-spec[data-watermark]::before { color: rgb(255 255 255 / 0.05); }
+.fw-theme-spec :is(.fw-title h1.title, .fw-body :is(h1, h2, h3, h4), .fw-section-title, .fw-toc-title) { color: var(--fw-link); }

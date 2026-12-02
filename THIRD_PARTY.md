@@ -126,6 +126,10 @@ upstream archive, version and SHA-256 are in `assets/fonts/SOURCES.md`.
   (`assets/fonts/source-serif-4/`).
 - IBM Plex Sans 1.3.6, IBM Plex Serif 2.0.0 and IBM Plex Mono 2.5.0, Copyright © 2017
   IBM Corp., with Reserved Font Name "Plex" (`assets/fonts/ibm-plex-*/`).
+- Computer Modern Unicode 0.7.0 (CMU Serif, CMU Typewriter Text), Copyright (C)
+  2003–2009 Andrey V. Panov, with Reserved Font Family Name "Computer Modern Unicode
+  fonts", from the metafont fonts of Donald E. Knuth and the other authors its `OFL.txt`
+  names (`assets/fonts/cmu/`).
 - Libertinus Serif, Math and Mono 7.051, Copyright © 2012–2024 The Libertinus Project
   Authors, with Reserved Font Names "Linux Libertine", "Biolinum", "STIX Fonts"
   (`assets/fonts/libertinus/`).

@@ -52,6 +52,9 @@ struct WireRequest {
     files: Vec<WireFile>,
     fonts: Vec<WireFont>,
     date: Option<(i32, u8, u8)>,
+    /// The document's language tag (SMP-08).
+    #[serde(default)]
+    lang: String,
     render: WireRender,
 }
 
@@ -100,6 +103,9 @@ enum WireResult {
         uncovered: Vec<String>,
         #[serde(default)]
         warnings: Vec<String>,
+        /// The warnings the theme raised, by key (SMP-13).
+        #[serde(default)]
+        notices: Vec<String>,
     },
     Failed(String),
 }
@@ -138,6 +144,7 @@ pub fn serve(
             missing_fonts: rendered.missing_fonts,
             uncovered: rendered.uncovered,
             warnings: rendered.warnings,
+            notices: rendered.notices,
         },
         Err(reason) => WireResult::Failed(reason),
     };
@@ -179,6 +186,7 @@ fn read_request(request: &[u8]) -> Result<(TypstJob, Render), String> {
             })
             .collect(),
         date: request.date,
+        lang: request.lang,
     };
     let render = match request.render {
         WireRender::Pdf => Render::Pdf,
@@ -278,6 +286,7 @@ fn request(job: &TypstJob, render: Render) -> Vec<u8> {
             })
             .collect(),
         date: job.date,
+        lang: job.lang.clone(),
         render: match render {
             Render::Pdf => WireRender::Pdf,
             Render::Png { ppi, pages } => WireRender::Png { ppi, pages },
@@ -319,6 +328,7 @@ fn receive(
             missing_fonts,
             uncovered,
             warnings,
+            notices,
         } => {
             let files = files
                 .iter()
@@ -330,6 +340,7 @@ fn receive(
                 missing_fonts,
                 uncovered,
                 warnings,
+                notices,
             })
         }
         WireResult::Failed(reason) => Err(HelperError::Failed(reason)),
@@ -388,6 +399,7 @@ mod tests {
                 fallback: "Inter".to_owned(),
             }],
             date: Some((2026, 11, 30)),
+            lang: "en".to_owned(),
         }
     }
 

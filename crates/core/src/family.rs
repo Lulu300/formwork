@@ -872,6 +872,7 @@ impl FamilyPackage {
                     .as_ref()
                     .map(|theme| theme.for_variant(variant)),
                 pdf_from_theme: variant.and_then(|theme| theme.pdf) == Some(ThemePdf::Default),
+                organization: family.organization.clone(),
                 lang: key.to_owned(),
                 hash: self.hash()?,
             },

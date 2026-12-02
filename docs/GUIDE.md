@@ -204,6 +204,30 @@ flowchart LR
 
 **Turning it off.** `mermaid: false` in a variant's options, or under `formwork:` in the front matter, keeps every `mermaid` block as code, as in Formwork 3.0. In the app, it is the "Mermaid diagrams" switch of the Typography tab. `formwork check` follows the same switch.
 
+## Themes
+
+A theme makes a PDF and a web page from your Markdown without Word or LibreOffice, in a look of its own rather than your company template. Pick a built-in one with `--theme` (or `formwork: theme:` in the front matter), or give a profile a theme part (`profile theme set`):
+
+```sh
+formwork convert plan.md --theme report --to pdf,html
+```
+
+| Theme | For | Look |
+|---|---|---|
+| `paper` (default) | READMEs, notes, release notes | GitHub's look; light and dark web page |
+| `article` | papers, essays, course work | a LaTeX article in Computer Modern, with the abstract and numbered sections |
+| `report` | business and technical reports | a cover with an accent band, the revision history and the contents, a header and "Page x of y" |
+| `memo` | short notes and decisions | a MEMO header with To, From, Date and Subject; no contents |
+| `spec` | specifications, procedures | a document control table, the history, numbered headings, a DRAFT watermark while `status` is a draft |
+| `docs` | manuals, how-tos | online docs: a top bar, the contents in a sidebar (web page) or a card (PDF), dark code |
+| `handout` | handouts, briefs | in the spirit of Tufte: footnotes become notes in the margin |
+
+**Front matter the themes read.** Besides the fields (title, subtitle, author, date, version, status), some themes show more keys: `organization` (report, memo, spec, docs; without it, the profile's organization), `abstract` (article, report, handout; a list gives one paragraph per item), `history` (report, spec) and `to` and `from` (memo; a list of names is joined with commas). A theme ignores the keys it does not show; a mapping it cannot show gives an SMP-14 warning. In a handout PDF, margin notes that no longer fit beside their text continue in the margin of the next page; any that fit nowhere are printed after the body, with an SMP-13 warning. Words such as "Contents", "Revision history" or "Page 3 of 4" follow the document's `lang`: French for `fr`, else English. A date written `2026-11-20` shows as "20 November 2026" ("20 novembre 2026" in French).
+
+**Settings.** A theme part (`theme:` in `profile.yaml`) can change the `accent` colour, the `fonts` of the text, headings and code, the `cover`, the contents (`toc: { show: auto | always | never, depth: 1–6 }`), heading `numbering`, the `header` and `footer` text (with field tokens such as `{title}` or `{date}`; an unknown token gives an SMP-15 warning), the `page` size (`a4`, `letter`) and the web page's `html: { color_scheme, fonts }`. A setting the theme cannot use is ignored with an SMP-12 warning: dark colours for `report` and `article`, which are light only, and `logo` and `custom`, which a later version uses.
+
+**Fonts.** The themes' fonts ship with Formwork (SIL Open Font License). A font you name that Formwork does not ship is looked for among your installed fonts, else the theme's own font is used, with an SMP-03 warning. Characters no shipped font covers (Chinese, Japanese, Korean, Arabic, emoji…) are drawn with an installed font: for Chinese, Japanese and Korean, the face of the document's `lang` comes first (`zh-TW` gives traditional Chinese). Characters no font covers give one SMP-08 warning that shows a few of them.
+
 ## Commands
 
 Every command takes `--json` to print `{"value": …, "warnings": […]}` (or `{"error": …}`) on stdout. Without it, warnings go to stderr as `ID: message`.

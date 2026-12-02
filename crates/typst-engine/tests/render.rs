@@ -65,6 +65,7 @@ fn the_showcase_renders_every_block_and_inline() {
         paths,
         [
             "formwork.typ",
+            "theme.typ",
             "diagrams/1.svg",
             "images/1.svg",
             "images/2.png"

@@ -1,0 +1,39 @@
+/* handout: in the spirit of Tufte. Off-white paper, a narrow column beside a wide
+   margin that holds the footnotes as sidenotes, the contents and the captions; italic
+   headings; on narrow screens the notes fall inline. */
+.fw-theme-handout { --fw-ink: #111; --fw-muted: #555; --fw-bg: #F8F3E3; --fw-rule: #ccc; --fw-leading: 1.6; --fw-measure: 1400px; background: var(--fw-bg); min-height: 100vh; }
+.fw-theme-handout .fw-page { margin: 0 auto; padding: 32px 16px 80px; }
+@media (min-width: 760px) { .fw-theme-handout .fw-page { padding: 48px 0 96px 10%; } .fw-theme-handout .fw-body > :not(figure.diagram), .fw-theme-handout .fw-title { width: 55%; } }
+.fw-theme-handout .fw-title h1.title { font-weight: 400; font-size: 2.6em; line-height: 1.1; }
+.fw-theme-handout .fw-title .subtitle { font-style: italic; font-size: 1.5em; color: var(--fw-ink); }
+.fw-theme-handout .fw-info { font-style: italic; font-size: 1.05em; color: var(--fw-ink); }
+.fw-theme-handout .fw-abstract { font-style: italic; }
+.fw-theme-handout .fw-toc { border: 0; padding: 0; font-size: 0.85em; }
+.fw-theme-handout .fw-toc-title { font-variant: small-caps; font-weight: 400; text-transform: lowercase; letter-spacing: 0.05em; }
+.fw-theme-handout .fw-toc a { color: var(--fw-ink); }
+@media (min-width: 760px) { .fw-theme-handout .fw-body > .fw-toc { float: right; clear: right; width: 28%; margin-right: -40%; } }
+.fw-theme-handout .fw-body h1, .fw-theme-handout .fw-body h2 { border: 0; padding: 0; }
+.fw-theme-handout .fw-body :is(h1, h2, h3) { font-weight: 400; font-style: italic; line-height: 1.2; }
+.fw-theme-handout .fw-body h1 { font-size: 1.9em; margin: 1.6em 0 0.4em; } .fw-theme-handout .fw-body h2 { font-size: 1.45em; margin: 1.4em 0 0.3em; } .fw-theme-handout .fw-body h3 { font-size: 1.15em; }
+.fw-theme-handout strong { font-weight: 600; }
+.fw-theme-handout .sidenote-ref { font-size: 0.7em; vertical-align: super; line-height: 0; }
+.fw-theme-handout .sidenote { line-height: 1.4; }
+@media (min-width: 760px) { .fw-theme-handout .sidenote { float: right; clear: right; width: 70%; margin: 0.2em -78% 0 0; } }
+.fw-theme-handout :not(pre) > code { background: none; padding: 0; }
+.fw-theme-handout pre.code { background: none; padding: 0 0 0 1.5em; }
+.fw-theme-handout pre.code [class*="hl-"] { color: inherit; font-style: inherit; font-weight: inherit; }
+.fw-theme-handout table { border-top: 1.5px solid var(--fw-ink); border-bottom: 1.5px solid var(--fw-ink); font-variant-numeric: tabular-nums; }
+.fw-theme-handout th, .fw-theme-handout td { border: 0; padding: 3px 10px; background: none; }
+.fw-theme-handout th { font-weight: 400; font-style: italic; border-bottom: 1px solid var(--fw-ink); }
+.fw-theme-handout tbody tr:nth-child(2n) { background: none; }
+.fw-theme-handout blockquote { font-style: italic; border: 0; color: var(--fw-ink); margin-left: 1.6em; }
+.fw-theme-handout .alert { border-left: 1px solid var(--fw-ink); }
+.fw-theme-handout .alert-title { color: var(--fw-ink); font-variant: small-caps; font-weight: 400; text-transform: lowercase; letter-spacing: 0.05em; display: inline; }
+.fw-theme-handout .alert-title::after { content: ". "; }
+.fw-theme-handout .alert-title + p { display: inline; }
+.fw-theme-handout figure.diagram { width: 90%; }
+.fw-theme-handout figure.picture { position: relative; text-align: left; }
+.fw-theme-handout figure.picture figcaption { display: block; font-style: italic; }
+@media (min-width: 760px) { .fw-theme-handout figure.picture figcaption { position: absolute; left: 105%; bottom: 0; width: 60%; } }
+/* @dark */
+.fw-theme-handout { --fw-ink: #ddd; --fw-muted: #aaa; --fw-bg: #151515; --fw-rule: #444; }

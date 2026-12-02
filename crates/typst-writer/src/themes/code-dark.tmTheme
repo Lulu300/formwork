@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Formwork's dark code colours, for the themes whose code blocks are dark (docs).
+     {background}, {text} and {label} come from the theme's manifest. -->
+<plist version="1.0">
+<dict>
+  <key>name</key>
+  <string>Formwork dark</string>
+  <key>settings</key>
+  <array>
+    <dict>
+      <key>settings</key>
+      <dict>
+        <key>background</key>
+        <string>{background}</string>
+        <key>foreground</key>
+        <string>{text}</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>scope</key>
+      <string>comment</string>
+      <key>settings</key>
+      <dict>
+        <key>foreground</key>
+        <string>{label}</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>scope</key>
+      <string>string</string>
+      <key>settings</key>
+      <dict>
+        <key>foreground</key>
+        <string>#D4E085</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>scope</key>
+      <string>constant, constant.numeric, constant.language</string>
+      <key>settings</key>
+      <dict>
+        <key>foreground</key>
+        <string>#F5B971</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>scope</key>
+      <string>keyword, storage, entity.name.tag, support.type</string>
+      <key>settings</key>
+      <dict>
+        <key>foreground</key>
+        <string>#8FB8FF</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>scope</key>
+      <string>entity.name.function, support.function, variable.function</string>
+      <key>settings</key>
+      <dict>
+        <key>foreground</key>
+        <string>#C7A6FF</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

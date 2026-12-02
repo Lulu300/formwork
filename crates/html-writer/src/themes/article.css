@@ -1,0 +1,38 @@
+/* article: the look of a LaTeX article. Computer Modern, justified text with indented
+   paragraphs, a centred title block with its abstract, numbered sections, booktabs
+   tables. Light only, as printed. */
+.fw-theme-article { --fw-ink: #111; --fw-muted: #444; --fw-rule: #111; --fw-leading: 1.5; --fw-measure: 44rem; }
+.fw-theme-article .fw-title { text-align: center; margin-bottom: 2.5em; }
+.fw-theme-article .fw-title h1.title { font-weight: 400; font-size: 2em; }
+.fw-theme-article .fw-title .subtitle { color: var(--fw-ink); font-size: 1.3em; margin: 0.4em 0 1.2em; }
+.fw-theme-article .fw-info { justify-content: center; color: var(--fw-ink); font-size: 1.05em; }
+.fw-theme-article .fw-abstract { max-width: 80%; margin: 2em auto 0; font-size: 0.92em; text-align: justify; }
+.fw-theme-article .fw-abstract-title { display: block; text-align: center; font-weight: 700; margin: 0 0 0.4em; }
+.fw-theme-article .fw-toc { border: 0; padding: 0; }
+.fw-theme-article .fw-toc-title { font-size: 1.3em; font-weight: 700; }
+.fw-theme-article .fw-toc > ol > li > a { font-weight: 700; }
+.fw-theme-article .fw-toc a { color: var(--fw-ink); }
+.fw-theme-article .fw-body p { text-align: justify; hyphens: auto; margin: 0; }
+.fw-theme-article .fw-body p + p { text-indent: 1.5em; }
+.fw-theme-article .fw-body :is(ul, ol, pre, blockquote, .table-wrap, figure, .alert, math[display="block"]) { margin: 0.8em 0; }
+.fw-theme-article .fw-body h1, .fw-theme-article .fw-body h2 { border: 0; padding: 0; }
+.fw-theme-article .fw-body h1 { font-size: 1.45em; font-weight: 700; margin: 1.6em 0 0.6em; }
+.fw-theme-article .fw-body h2 { font-size: 1.2em; font-weight: 700; }
+.fw-theme-article .fw-body h3 { font-size: 1em; font-weight: 700; }
+.fw-theme-article .fw-body h1::before, .fw-theme-article .fw-body h2::before, .fw-theme-article .fw-body h3::before { margin-right: 0.6em; }
+.fw-theme-article :not(pre) > code { background: none; padding: 0; }
+.fw-theme-article pre.code { background: none; padding: 0 0 0 1.5em; }
+.fw-theme-article pre.code [class*="hl-"] { color: inherit; font-style: inherit; font-weight: inherit; }
+.fw-theme-article table { margin: 0 auto; border-top: 1.5px solid var(--fw-ink); border-bottom: 1.5px solid var(--fw-ink); }
+.fw-theme-article th, .fw-theme-article td { border: 0; padding: 3px 10px; background: none; }
+.fw-theme-article th { font-weight: 400; border-bottom: 1px solid var(--fw-ink); }
+.fw-theme-article tbody tr:nth-child(2n) { background: none; }
+.fw-theme-article blockquote { border: 0; color: var(--fw-ink); margin: 0.8em 2em; padding: 0; }
+.fw-theme-article .alert { border-left: 1px solid var(--fw-ink); }
+.fw-theme-article .alert-title { color: var(--fw-ink); font-variant: small-caps; font-weight: 700; }
+.fw-theme-article .fw-body { counter-reset: fw-h1 fw-figure; }
+.fw-theme-article figure.picture { counter-increment: fw-figure; }
+.fw-theme-article figure.picture figcaption { display: block; font-size: 0.9em; color: var(--fw-ink); }
+.fw-theme-article figcaption::before { content: attr(data-label) " " counter(fw-figure) ": "; font-weight: 700; }
+.fw-theme-article .footnotes { border-top-color: var(--fw-ink); width: 30%; min-width: 12rem; }
+.fw-theme-article .footnotes ol { width: max(100%, 40rem); }

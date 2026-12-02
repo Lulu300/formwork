@@ -11,20 +11,19 @@ mod code;
 mod look;
 mod writer;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use base64::Engine;
 use formwork_core::diagram::DiagramRenderer;
-use formwork_core::family::{UNDETERMINED, primary_subtag};
-use formwork_core::theme::{HtmlFonts, Theme};
 use formwork_core::{Error, Output, ProfilePackage, Warning, message};
+use formwork_docx::theme::look::{self as theme_look, Front, Look, Role};
 use formwork_docx::theme::theme_input;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::look::Look;
 pub use crate::look::css_family;
-use crate::writer::{Face, Writer, escape};
+use crate::writer::{Face, PageParts, Writer, escape};
 
 /// A web page without its fonts, and the faces it uses (V4-D11).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,23 +98,26 @@ pub fn write(
         .profile
         .options
         .with_overrides(&input.front_matter.formwork);
-    let look = Look::of(&theme, options.code_theme.as_deref());
-    let tag = input
-        .front_matter
-        .lang
-        .clone()
-        .unwrap_or_else(|| package.lang.clone());
-    let lang = match primary_subtag(&tag) {
-        lang if lang == UNDETERMINED => "en".to_owned(),
-        lang => lang,
+    let look = Look::of(&theme);
+    warnings.extend(look.warnings(true));
+    let (tag, lang) = theme_look::language(&input, package);
+    let front = Front::of(&input, look.manifest, &lang);
+    warnings.extend(front.warnings.iter().cloned());
+    let texts = look.page_texts(&input, &package.profile, &lang);
+    warnings.extend(texts.warnings);
+    let (header, footer) = texts.value;
+    let parts = PageParts {
+        look: &look,
+        front,
+        header,
+        footer,
     };
 
     let mut writer = Writer::new(&input, package, base_dir, &lang, diagrams)?;
-    let body = writer.page_body(&input, &look);
+    let body = writer.page_body(&input, &parts);
     warnings.extend(writer.warnings);
-    let faces = match embeds_fonts(&theme) {
-        true => writer
-            .chars
+    let faces = match look.embed_fonts {
+        true => text_faces(&writer.chars)
             .iter()
             .filter(|(_, chars)| !chars.is_empty())
             .map(|(face, chars)| face_request(&look, *face, chars.iter().collect()))
@@ -131,13 +133,34 @@ pub fn write(
         value: PageJob {
             lang: tag,
             title,
-            color_scheme: look.schemes().to_owned(),
-            css: look.css(writer.highlighted),
+            color_scheme: crate::look::schemes(&look).to_owned(),
+            css: crate::look::css(&look, writer.highlighted, options.code_theme.as_deref()),
             body,
             faces,
         },
         warnings,
     })
+}
+
+/// The characters of each face, the text and headings roles sharing theirs: a theme's
+/// CSS sets some text in its headings family (a kicker, a table, a caption) and the
+/// reverse, so each family carries the characters and weights of both, and no glyph
+/// falls back to another font or a synthesized weight.
+fn text_faces(chars: &BTreeMap<Face, BTreeSet<char>>) -> BTreeMap<Face, BTreeSet<char>> {
+    let mut faces = chars.clone();
+    for (face, shown) in chars {
+        let other = match face.role {
+            Role::Text => Role::Headings,
+            Role::Headings => Role::Text,
+            _ => continue,
+        };
+        let mirrored = Face {
+            role: other,
+            ..*face
+        };
+        faces.entry(mirrored).or_default().extend(shown);
+    }
+    faces
 }
 
 /// The request of one face of the page.
@@ -150,11 +173,6 @@ fn face_request(look: &Look, face: Face, chars: String) -> FaceRequest {
         italic: face.italic,
         chars,
     }
-}
-
-/// Whether the page carries its fonts: unless the theme sets `html: { fonts: system }`.
-fn embeds_fonts(theme: &Theme) -> bool {
-    theme.html.as_ref().and_then(|html| html.fonts) != Some(HtmlFonts::System)
 }
 
 impl PageJob {

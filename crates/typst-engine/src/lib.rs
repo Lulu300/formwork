@@ -12,12 +12,17 @@ mod world;
 
 use formwork_typst_writer::{Render, Rendered, TypstCompiler, TypstJob};
 use typst::diag::{SourceDiagnostic, Warned};
-use typst::foundations::{Datetime, Smart};
+use typst::foundations::{Datetime, Label, Selector, Smart, Value};
+use typst::introspection::{Introspector, MetadataElem};
+use typst::utils::PicoStr;
 use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, Timestamp};
 
 use crate::fonts::Fonts;
 use crate::world::FormworkWorld;
+
+/// The label of the metadata through which a theme raises a warning (theme API 1).
+const THEME_WARNING: &str = "fw-warning";
 
 /// The PDF creator Formwork records.
 const CREATOR: &str = concat!("Formwork ", env!("CARGO_PKG_VERSION"), " (Typst)");
@@ -31,11 +36,12 @@ impl TypstEngine {
     /// the scripts no font covers and Typst's own warnings.
     fn document(&self, job: &TypstJob) -> Result<(PagedDocument, Notes), String> {
         let wanted: Vec<&str> = job.fonts.iter().map(|f| f.family.as_str()).collect();
-        let fonts = Fonts::load(&wanted, &job.main);
+        let fonts = Fonts::load(&wanted, &job.main, &job.lang);
         let notes = Notes {
             missing_fonts: fonts.missing(&wanted),
             uncovered: crate::fonts::scripts(&fonts.uncovered(&job.main)),
             warnings: Vec::new(),
+            notices: Vec::new(),
         };
         let world = FormworkWorld::new(job, fonts)?;
         let Warned { output, warnings } = typst::compile::<PagedDocument>(&world);
@@ -46,8 +52,36 @@ impl TypstEngine {
             // A missing named family is SMP-03, told once by the caller.
             .filter(|message| !message.starts_with("unknown font family"))
             .collect();
-        Ok((document, Notes { warnings, ..notes }))
+        let notices = theme_notices(&document);
+        Ok((
+            document,
+            Notes {
+                warnings,
+                notices,
+                ..notes
+            },
+        ))
     }
+}
+
+/// The warnings the theme raised: the string values of its `<fw-warning>` metadata, each
+/// once, in document order.
+fn theme_notices(document: &PagedDocument) -> Vec<String> {
+    let Some(label) = Label::new(PicoStr::intern(THEME_WARNING)) else {
+        return Vec::new();
+    };
+    let mut notices: Vec<String> = Vec::new();
+    for content in document.introspector().query(&Selector::Label(label)) {
+        let Some(metadata) = content.to_packed::<MetadataElem>() else {
+            continue;
+        };
+        if let Value::Str(key) = &metadata.value
+            && !notices.iter().any(|known| known == key.as_str())
+        {
+            notices.push(key.to_string());
+        }
+    }
+    notices
 }
 
 /// What a compilation reports besides its output.
@@ -55,6 +89,7 @@ struct Notes {
     missing_fonts: Vec<String>,
     uncovered: Vec<String>,
     warnings: Vec<String>,
+    notices: Vec<String>,
 }
 
 impl TypstCompiler for TypstEngine {
@@ -74,6 +109,7 @@ impl TypstCompiler for TypstEngine {
             missing_fonts: notes.missing_fonts,
             uncovered: notes.uncovered,
             warnings: notes.warnings,
+            notices: notes.notices,
         })
     }
 }

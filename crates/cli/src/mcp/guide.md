@@ -83,6 +83,19 @@ A ```` ```mermaid ```` fence becomes a picture of its diagram, in a paragraph of
 - **Off switch.** `mermaid: false` under `formwork:`, or in the profile variant, keeps the fences as code blocks, as in 3.x.
 - **The way back.** `convert_docx` gives an unchanged picture back as its fence, written as before. A picture changed in Word comes back as an image, with an MER-01 warning that its source is dropped.
 
+## Themes
+
+A theme makes a PDF (`formats: ["pdf"]`) and a web page (`formats: ["html"]`) without Word or LibreOffice, in a look of its own: pass `theme` to `convert_markdown` (`paper`, `article`, `report`, `memo`, `spec`, `docs` or `handout`), or use a profile that holds a theme.
+
+- **Keys the themes read**, besides the fields `title`, `subtitle`, `author`, `date` and `version`:
+  - `status`: shown with the other values; `spec` adds a DRAFT watermark while it starts with the word "draft" or "brouillon".
+  - `organization`: above the title in `report`, `memo` and `spec`, in the top bar of `docs`; without it, the profile's organization.
+  - `abstract`: a short summary under the title in `article`, `report` and `handout`; a list gives one paragraph per item.
+  - `history`: the revision history table of `report` and `spec`.
+  - `to` and `from`: the To and From lines of `memo` (From falls back on `author`); a list of names is joined with commas. A mapping is left out with an SMP-14 warning.
+- A theme ignores the keys it does not show. Its words ("Contents", "Revision history", "Page 3 of 4") follow the document's `lang`: French for `fr`, else English.
+- A theme setting the theme cannot use is ignored with an SMP-12 warning.
+
 ## Front matter
 
 Put one YAML block at the very top of the file.
@@ -108,7 +121,7 @@ formwork:                    # options for this document only
 
 - Reserved keys: `title`, `subtitle`, `author`, `date`, `version`, `status`, `lang`, `profile`, `toc`, `history`, `formwork`. Every other key is custom and is kept.
 - `history` rows: `version`, `date`, `author`, `changes`. Use `bump_version` to add one instead of editing by hand.
-- `formwork:` options: `first_h1` (`title` by default, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`, `clean_file_names` (`false` keeps spaces and accents in a name built from the profile's `output_name`), `math` (`false` keeps `$` as text, as in 3.0), `mermaid` (`false` keeps ```` ```mermaid ```` fences as code blocks, as in 3.x), `theme` (a built-in theme to convert with instead of a profile) and `pdf` (`theme` makes the PDF from the theme, `word` from the Word template; never `pdf_engine: theme`); with either, the PDF comes from the theme, through Typst; the web page comes in a later version.
+- `formwork:` options: `first_h1` (`title` by default, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`, `clean_file_names` (`false` keeps spaces and accents in a name built from the profile's `output_name`), `math` (`false` keeps `$` as text, as in 3.0), `mermaid` (`false` keeps ```` ```mermaid ```` fences as code blocks, as in 3.x), `theme` (a built-in theme to convert with instead of a profile) and `pdf` (`theme` makes the PDF from the theme, `word` from the Word template; never `pdf_engine: theme`); with either, the PDF comes from the theme, through Typst, and `formats: ["html"]` makes a web page (see Themes).
 - A field the document leaves empty takes its profile `default` (a text, or for a date the conversion day or the file's day); a value in the document always wins. Dates show month and day names in the document's `lang`, else in the language of the profile variant.
 - A required field with no value stops the conversion and the error lists the missing keys. Give them in the front matter or in `values`. An optional field with no value is left empty in Word.
 

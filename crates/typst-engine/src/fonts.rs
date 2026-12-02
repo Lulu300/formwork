@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use formwork_fonts::SHIPPED;
+use formwork_typst_writer::cjk_families;
 use typst::foundations::Bytes;
 use typst::text::{Font, FontBook, FontInfo};
 use unicode_script::{Script, UnicodeScript};
@@ -28,8 +29,9 @@ pub(crate) struct Fonts {
 
 impl Fonts {
     /// The shipped fonts, plus the installed faces of each `wanted` family they lack and
-    /// installed faces for the characters of `text` they do not cover.
-    pub fn load(wanted: &[&str], text: &str) -> Self {
+    /// installed faces for the characters of `text` they do not cover, Chinese, Japanese
+    /// and Korean ones first for the document's language tag `lang`.
+    pub fn load(wanted: &[&str], text: &str, lang: &str) -> Self {
         let fonts: Vec<Font> = SHIPPED
             .iter()
             .flat_map(|data| Font::iter(Bytes::new(*data)))
@@ -50,7 +52,7 @@ impl Fonts {
         }
         let uncovered = loaded.uncovered(text);
         if !uncovered.is_empty() {
-            loaded.add_coverage(uncovered);
+            loaded.add_coverage(uncovered, lang);
         }
         loaded
     }
@@ -105,10 +107,10 @@ impl Fonts {
     }
 
     /// Adds installed faces until the `missing` characters are covered, or no face is left.
-    /// The faces are tried in a fixed order ([`fallback_order`]), so that machines with
-    /// the same fonts make the same PDF.
-    fn add_coverage(&mut self, mut missing: BTreeSet<char>) {
-        let ids = fallback_order(self.system());
+    /// The faces are tried in a fixed order ([`fallback_order`]) for the language tag
+    /// `lang`, so that machines with the same fonts make the same PDF.
+    fn add_coverage(&mut self, mut missing: BTreeSet<char>, lang: &str) {
+        let ids = fallback_order(self.system(), lang);
         for id in ids {
             if missing.is_empty() {
                 break;
@@ -168,10 +170,13 @@ const PREFERRED: [&str; 12] = [
     "Arial Unicode MS",
 ];
 
-/// The installed faces in the order they are tried for missing characters: preferred
-/// families first, then regular upright faces, then by family, file and index. macOS's
-/// Last Resort font, which draws a box for any character, is left out.
-fn fallback_order(database: &fontdb::Database) -> Vec<fontdb::ID> {
+/// The installed faces in the order they are tried for missing characters for the
+/// language tag `lang`: its Chinese, Japanese or Korean families first ([`cjk_families`],
+/// by prefix),
+/// then the preferred families, then regular upright faces, then by family, file and
+/// index. macOS's Last Resort font, which draws a box for any character, is left out.
+fn fallback_order(database: &fontdb::Database, lang: &str) -> Vec<fontdb::ID> {
+    let cjk = cjk_families(lang);
     let mut faces: Vec<_> = database
         .faces()
         .filter_map(|face| {
@@ -179,10 +184,13 @@ fn fallback_order(database: &fontdb::Database) -> Vec<fontdb::ID> {
             if face.families.iter().any(|(name, _)| is_last_resort(name)) {
                 return None;
             }
-            let preferred = PREFERRED
-                .iter()
-                .position(|prefix| family.starts_with(prefix))
-                .unwrap_or(PREFERRED.len());
+            let rank = |families: &[&str]| {
+                families
+                    .iter()
+                    .position(|prefix| family.starts_with(prefix))
+                    .unwrap_or(families.len())
+            };
+            let preferred = (rank(cjk), rank(&PREFERRED));
             let regular = face.style == fontdb::Style::Normal
                 && face.weight == fontdb::Weight::NORMAL
                 && face.stretch == fontdb::Stretch::Normal;
@@ -197,29 +205,43 @@ fn fallback_order(database: &fontdb::Database) -> Vec<fontdb::ID> {
     faces.into_iter().map(|(_, id)| id).collect()
 }
 
-/// The most characters of no particular script that the SMP-08 warning shows.
+/// The most characters the SMP-08 warning shows of each script, and of no script.
 const SHOWN_CHARACTERS: usize = 5;
 
-/// What the SMP-08 warning names for `characters`, in any language: the name of each
-/// script, sorted, then the characters common to all scripts (signs, emoji) as they are,
-/// and those of no script (private use, unassigned) as `U+…` codes, a few of each.
+/// What the SMP-08 warning names for `characters`, the same in every language: a few
+/// characters of each script, in the order of their first character, then the
+/// characters common to all scripts (signs, emoji) as they are, and those of no script
+/// (private use, unassigned) as `U+…` codes, a few of each.
 pub(crate) fn scripts(characters: &BTreeSet<char>) -> Vec<String> {
-    let mut scripts = BTreeSet::new();
+    let mut scripts: Vec<(Script, String, usize)> = Vec::new();
     let mut others = Vec::new();
     for c in characters {
         match c.script() {
             Script::Common | Script::Inherited => others.push(c.to_string()),
             Script::Unknown => others.push(format!("U+{:04X}", u32::from(*c))),
-            script => {
-                scripts.insert(script.full_name().to_owned());
-            }
+            script => match scripts.iter_mut().find(|(known, ..)| *known == script) {
+                Some((_, shown, count)) => {
+                    *count += 1;
+                    if *count <= SHOWN_CHARACTERS {
+                        shown.push(*c);
+                    }
+                }
+                None => scripts.push((script, c.to_string(), 1)),
+            },
         }
     }
     if others.len() > SHOWN_CHARACTERS {
         others.truncate(SHOWN_CHARACTERS);
         others.push("…".to_owned());
     }
-    scripts.into_iter().chain(others).collect()
+    scripts
+        .into_iter()
+        .map(|(_, shown, count)| match count > SHOWN_CHARACTERS {
+            true => format!("{shown}…"),
+            false => shown,
+        })
+        .chain(others)
+        .collect()
 }
 
 #[cfg(test)]
@@ -227,9 +249,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn smp_08_names_scripts_then_a_few_characters() {
-        let characters: BTreeSet<char> = ['中', 'ع', '✅', '\u{10FFFD}'].into_iter().collect();
-        assert_eq!(scripts(&characters), ["Arabic", "Han", "✅", "U+10FFFD"]);
+    fn smp_08_shows_a_few_characters_of_each_script_in_any_language() {
+        let characters: BTreeSet<char> =
+            ['中', '文', 'ع', '✅', '\u{10FFFD}'].into_iter().collect();
+        assert_eq!(scripts(&characters), ["ع", "中文", "✅", "U+10FFFD"]);
+        let han: BTreeSet<char> = ('\u{4E00}'..'\u{4E10}').collect();
+        assert_eq!(scripts(&han), ["一丁丂七丄…"]);
         let many: BTreeSet<char> = ('\u{E000}'..'\u{E010}').collect();
         assert_eq!(scripts(&many).len(), SHOWN_CHARACTERS + 1);
     }
@@ -240,8 +265,8 @@ mod tests {
         for data in SHIPPED {
             database.load_font_data(data.to_vec());
         }
-        let order = fallback_order(&database);
-        assert_eq!(order, fallback_order(&database));
+        let order = fallback_order(&database, "en");
+        assert_eq!(order, fallback_order(&database, "en"));
         let first = database.face(order[0]).unwrap();
         assert_eq!(first.style, fontdb::Style::Normal);
         assert_eq!(first.weight, fontdb::Weight::NORMAL);

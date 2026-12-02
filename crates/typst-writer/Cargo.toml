@@ -12,6 +12,7 @@ formwork-core.workspace = true
 formwork-docx.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 tempfile.workspace = true
 
 [lints.rust]

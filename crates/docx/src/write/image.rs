@@ -281,8 +281,9 @@ pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
 /// The SVG `svg` of the image `src`, redrawn for a reader that opens no file, such as the
 /// theme PDF's engine: its linked pictures are embedded and its text becomes outlines
 /// drawn with the system fonts. A linked picture is read only inside `folder`, the SVG's
-/// own folder ([`linked_picture`]). Also says whether a linked picture was left out
-/// (IMG-04). An SVG usvg cannot read is the IMG-04 warning naming `src`.
+/// own folder ([`linked_picture`]). Also says whether a linked picture was left out, or a
+/// nested SVG, linked or held as `data:`, lost its own links (IMG-04). An SVG usvg cannot
+/// read is the IMG-04 warning naming `src`.
 pub(crate) fn self_contained_svg(
     src: &str,
     svg: &[u8],
@@ -290,10 +291,18 @@ pub(crate) fn self_contained_svg(
 ) -> Result<(Vec<u8>, bool), Text> {
     let dropped = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&dropped);
+    let seen_nested = Arc::clone(&dropped);
     let folder = folder.and_then(|folder| folder.canonicalize().ok());
     let options = usvg::Options {
         fontdb: FONTS.clone(),
         image_href_resolver: usvg::ImageHrefResolver {
+            // A `data:` SVG inside the SVG is drawn without its own links too (N10).
+            resolve_data: Box::new(move |mime, data, options| {
+                if looks_like_svg(&data) && own_links(&data) > 0 {
+                    seen_nested.store(true, Ordering::Relaxed);
+                }
+                (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options)
+            }),
             resolve_string: Box::new(move |href, options| {
                 let (image, complete) = linked_picture(href, folder.as_deref(), options);
                 if image.is_none() || !complete {
@@ -301,7 +310,6 @@ pub(crate) fn self_contained_svg(
                 }
                 image
             }),
-            ..usvg::ImageHrefResolver::default()
         },
         ..usvg::Options::default()
     };

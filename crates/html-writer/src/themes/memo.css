@@ -1,0 +1,24 @@
+/* memo: short internal notes. A MEMO header with the organization, To, From, Date and
+   Subject; compact IBM Plex text, headings in the accent colour. */
+.fw-theme-memo { --fw-leading: 1.55; --fw-measure: 46rem; }
+.fw-theme-memo .fw-kicker { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; border-bottom: 2px solid var(--fw-accent); padding-bottom: 0.3em; margin: 0 0 1em; }
+.fw-theme-memo .fw-kind { order: -1; font-size: 2.6em; font-weight: 700; color: var(--fw-accent); text-transform: uppercase; line-height: 1; }
+.fw-theme-memo .fw-org { font-size: 0.8em; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fw-muted); }
+.fw-theme-memo .fw-title h1.title, .fw-theme-memo .fw-title .subtitle { display: none; }
+.fw-theme-memo .fw-info { display: grid; grid-template-columns: max-content 1fr; column-gap: 2.5em; row-gap: 0.25em; font-size: 0.95em; color: var(--fw-ink); border-bottom: 1px solid var(--fw-rule); padding-bottom: 1em; }
+.fw-theme-memo .fw-info > div { display: contents; }
+.fw-theme-memo .fw-info > div + div::before { content: none; }
+.fw-theme-memo .fw-info dt { position: static; width: auto; height: auto; clip-path: none; color: var(--fw-muted); font-weight: 400; }
+.fw-theme-memo .fw-info > div:last-child dd { font-weight: 700; }
+.fw-theme-memo .fw-body h1, .fw-theme-memo .fw-body h2 { border: 0; padding: 0; }
+.fw-theme-memo .fw-body h1 { font-size: 1.35em; font-weight: 700; color: var(--fw-accent); margin: 1.4em 0 0.4em; }
+.fw-theme-memo .fw-body h2 { font-size: 1.05em; font-weight: 700; margin: 1.2em 0 0.3em; }
+.fw-theme-memo .fw-body h3 { font-size: 1em; font-weight: 400; font-style: italic; margin: 1em 0 0.2em; }
+.fw-theme-memo .fw-body ul:not(.task-list) { list-style: "–  "; }
+.fw-theme-memo th, .fw-theme-memo td { border: 0; border-bottom: 1px solid var(--fw-rule); background: none; }
+.fw-theme-memo th { border-bottom: 1.5px solid var(--fw-ink); }
+.fw-theme-memo tbody tr:nth-child(2n) { background: none; }
+/* @dark */
+.fw-theme-memo th { border-bottom-color: var(--fw-ink); }
+.fw-theme-memo :is(.fw-kind, .fw-body h1) { color: var(--fw-link); }
+.fw-theme-memo .fw-kicker { border-bottom-color: var(--fw-link); }

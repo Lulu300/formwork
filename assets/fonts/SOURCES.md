@@ -4,9 +4,10 @@ The font files the theme outputs use, built into the `formwork` CLI by `crates/f
 the Typst PDF engine (`crates/typst-engine`) loads them, and the web page's font helper
 (`crates/html-fonts`) embeds subsets of them. Each file is an unmodified copy from its upstream
 release archive, downloaded on 2026-12-01; the SHA-256 of each archive and of each
-file is listed below, so that a later download can be compared. Every family is under the SIL Open Font License 1.1, whose
-text, with the family's copyright line, is the `OFL.txt` beside its files. No GPL font
-is shipped: Typst's own embedded fonts are not used.
+file is listed below, so that a later download can be compared. Every family is under
+the SIL Open Font License 1.1, whose text, with the family's copyright line, is the
+`OFL.txt` beside its files. No GPL font is shipped: Typst's own embedded fonts are not
+used.
 
 Add a family by copying its files and its licence into `assets/fonts/<family>/` and
 listing them here.
@@ -90,3 +91,22 @@ listing them here.
 | `LibertinusSerif-BoldItalic.otf` | `Libertinus-7.051/static/OTF/LibertinusSerif-BoldItalic.otf` | `47a665259f09f554f5d133d7718cdad43ff462c6a6b2328f38023465e62d57ce` |
 | `LibertinusSerif-Italic.otf` | `Libertinus-7.051/static/OTF/LibertinusSerif-Italic.otf` | `9a393d63d6e05f620d3dc0190dfd35a8ede58c0808cf0fc9de7fcb9c723e4c24` |
 | `LibertinusSerif-Regular.otf` | `Libertinus-7.051/static/OTF/LibertinusSerif-Regular.otf` | `fcf06307a77367394fcb0ccb241e59eea70dba3d732be309647611224679c733` |
+
+## `cmu/`: Computer Modern Unicode 0.7.0
+
+The `article` theme's fonts: CMU Serif (roman, italic, bold, bold italic) and CMU
+Typewriter Text (regular, italic), six of the 33 fonts of the release.
+
+- Archive: https://mirrors.ctan.org/fonts/cm-unicode.zip (CTAN package `cm-unicode`)
+- Archive SHA-256: `9631fe99640da97875755db86cbb85fe99bd06526b65f0c42b4df266e1091af0`
+- Licence: SIL Open Font License 1.1 (`cmu/OFL.txt`, the archive's
+  `cm-unicode/doc/OFL.txt`), as each file's name table also says
+
+| File | Path in the archive | SHA-256 |
+|---|---|---|
+| `cmunbi.otf` | `cm-unicode/fonts/otf/cmunbi.otf` | `690cc3c1511a98e79f5bde8a58868405160da1b7d99f3482324c6a915b496b02` |
+| `cmunbx.otf` | `cm-unicode/fonts/otf/cmunbx.otf` | `e956d496776533b0ca1b6e1acaeac896b81b81b908667cbf49840048ed16bd0c` |
+| `cmunit.otf` | `cm-unicode/fonts/otf/cmunit.otf` | `140bf950cbf4addac395367990117c8e6f327526fef64bf1512928744cde0289` |
+| `cmunrm.otf` | `cm-unicode/fonts/otf/cmunrm.otf` | `5089693f81ed5b83435be7167bf2f93c2608ce92fb3a7e13f6be238a733c38f2` |
+| `cmunti.otf` | `cm-unicode/fonts/otf/cmunti.otf` | `fc38ce9ea06e49bda118a8be9f053791d043a547c248ae30c9e4fad956de3267` |
+| `cmuntt.otf` | `cm-unicode/fonts/otf/cmuntt.otf` | `f4302554e94621459f33526dca714e7f9d537128b37556741568ae7115b252b5` |

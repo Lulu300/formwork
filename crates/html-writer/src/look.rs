@@ -1,144 +1,128 @@
-//! The look of a page from the theme's settings: the `fw-*` design tokens, light and dark
-//! colours and the font family of each role (V4-D11). The defaults are the theme
-//! outputs' shared ones ([`look`]), so that the page and the theme PDF agree.
+//! The CSS of a page from its theme's [`Look`]: the `fw-*` design tokens, the base CSS
+//! every theme shares, the theme's own CSS, and their dark colours when the page has
+//! them (V4-D11). The tokens come from the theme's manifest, so that the page and the
+//! theme PDF agree.
 
-use formwork_core::theme::{ColorScheme, MAX_THEME_TOC_DEPTH, Theme, TocShow};
-use formwork_docx::theme::look;
+use formwork_core::theme::ColorScheme;
+use formwork_docx::theme::look::{self, Look, Role};
 
 use crate::code;
-use crate::writer::Role;
 
-/// The built-in look: layout, light colours and the rules every theme shares.
-const LOOK_CSS: &str = include_str!("look.css");
+/// The CSS every theme shares: layout, light colours and the rules of every element.
+const BASE_CSS: &str = include_str!("look.css");
 
-/// The dark colours of the built-in look, and diagrams on a light card.
-const DARK_TOKENS: &str = ":root { --fw-ink: #E6F9F7; --fw-muted: #9198a1; --fw-rule: #3d444d; --fw-canvas: #151b23; --fw-bg: #0D151F; --fw-accent: #3CABE0; --fw-note: #3CABE0; --fw-tip: #3fb950; --fw-important: #ab7df8; --fw-warning: #d29922; --fw-caution: #f85149; }\nfigure.diagram svg { background: #ffffff; border-radius: 6px; padding: 8px; }";
+/// The CSS of each built-in theme, by id. A theme may redefine any rule of the base.
+const THEMES: [(&str, &str); 7] = [
+    ("paper", include_str!("themes/paper.css")),
+    ("article", include_str!("themes/article.css")),
+    ("report", include_str!("themes/report.css")),
+    ("memo", include_str!("themes/memo.css")),
+    ("spec", include_str!("themes/spec.css")),
+    ("docs", include_str!("themes/docs.css")),
+    ("handout", include_str!("themes/handout.css")),
+];
+
+/// The line of a CSS file after which its dark colours come.
+const DARK_MARK: &str = "/* @dark */";
+
+/// Pixels of the web page per point of the PDF's body text.
+const PIXELS_PER_POINT: f64 = 1.5;
 
 /// The reader's fonts after the sans-serif families.
 const SANS: &str = "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif";
 
+/// The reader's fonts after the serif families.
+const SERIF: &str = "Georgia, \"Times New Roman\", serif";
+
 /// The reader's fonts after the code families.
 const MONO: &str = "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace";
 
-/// The theme settings a page follows.
-pub(crate) struct Look {
-    /// When the table of contents shows.
-    pub toc_show: TocShow,
-    /// How many heading levels it lists.
-    pub toc_depth: u8,
-    /// Whether headings are numbered.
-    pub numbering: bool,
-    accent: Option<String>,
-    text_font: String,
-    headings_font: String,
-    code_font: String,
-    scheme: ColorScheme,
-    /// The `syntect` theme of the light code colours (`code_theme`).
-    code_theme: Option<String>,
+/// The shipped families with serifs, which fall back on the reader's serif fonts.
+const SERIF_FAMILIES: [&str; 4] = [
+    "Source Serif 4",
+    "IBM Plex Serif",
+    "Libertinus Serif",
+    "CMU Serif",
+];
+
+/// The value of the `color-scheme` meta element of a page in `look`.
+pub(crate) fn schemes(look: &Look) -> &'static str {
+    match look.scheme {
+        ColorScheme::Auto => "light dark",
+        ColorScheme::Light => "light",
+        ColorScheme::Dark => "dark",
+    }
 }
 
-impl Look {
-    /// The look of `theme`, its code coloured with the profile's `code_theme`.
-    pub(crate) fn of(theme: &Theme, code_theme: Option<&str>) -> Self {
-        let fonts = theme.fonts.clone().unwrap_or_default();
-        let text_font = fonts.text.unwrap_or_else(|| look::TEXT_FONT.to_owned());
-        let toc = theme.toc.clone().unwrap_or_default();
-        Self {
-            toc_show: toc.show.unwrap_or(TocShow::Auto),
-            toc_depth: toc
-                .depth
-                .map_or(look::TOC_DEPTH, |depth| depth.get())
-                .min(MAX_THEME_TOC_DEPTH),
-            numbering: theme.numbering == Some(true),
-            accent: theme
-                .accent
-                .as_ref()
-                .map(|accent| accent.as_str().to_owned()),
-            headings_font: fonts.headings.unwrap_or_else(|| text_font.clone()),
-            text_font,
-            code_font: fonts.code.unwrap_or_else(|| look::CODE_FONT.to_owned()),
-            scheme: theme
-                .html
-                .as_ref()
-                .and_then(|html| html.color_scheme)
-                .unwrap_or(ColorScheme::Auto),
-            code_theme: code_theme.map(str::to_owned),
-        }
-    }
-
-    /// The family of a role, and the shipped family that stands in for it when Formwork
-    /// does not ship it (SMP-03).
-    pub(crate) fn family(&self, role: Role) -> (&str, &'static str) {
-        match role {
-            Role::Text => (&self.text_font, look::TEXT_FONT),
-            Role::Headings => (&self.headings_font, look::TEXT_FONT),
-            Role::Code => (&self.code_font, look::CODE_FONT),
-            Role::Math => (look::MATH_FONT, look::MATH_FONT),
-        }
-    }
-
-    /// The value of the `color-scheme` meta element.
-    pub(crate) fn schemes(&self) -> &'static str {
-        match self.scheme {
-            ColorScheme::Auto => "light dark",
-            ColorScheme::Light => "light",
-            ColorScheme::Dark => "dark",
-        }
-    }
-
-    /// The tokens of the theme's settings, the built-in CSS, and the colours of the
-    /// colour scheme; the code colours only when the page has `code`.
-    pub(crate) fn css(&self, code: bool) -> String {
-        let accent = self.accent.as_deref().unwrap_or(look::ACCENT);
-        let alerts: String = look::ALERTS
-            .iter()
-            .map(|kind| {
-                format!(
-                    " --fw-{}: {};",
-                    look::alert_name(*kind),
-                    look::alert_colour(*kind)
-                )
-            })
-            .collect();
-        let stack = |role| {
-            let (family, shipped) = self.family(role);
+/// The CSS of a page in `look`: its tokens, the base and theme rules, and the colours of
+/// its colour scheme; the code colours only when the page has `code`, in the light theme
+/// `code_theme` (the profile's), else the default one.
+pub(crate) fn css(look: &Look, code: bool, code_theme: Option<&str>) -> String {
+    let alerts: String = look::ALERTS
+        .iter()
+        .map(|kind| {
+            format!(
+                " --fw-{}: {};",
+                look::alert_name(*kind),
+                look::alert_colour(*kind)
+            )
+        })
+        .collect();
+    let fonts: String = Role::ALL
+        .iter()
+        .map(|role| {
+            let (family, shipped) = look.family(*role);
             let generic = match role {
                 Role::Code => MONO,
                 Role::Math => "math",
+                _ if SERIF_FAMILIES.contains(&shipped) => SERIF,
                 _ => SANS,
             };
-            stack(family, shipped, generic)
-        };
-        let mut css = format!(
-            ":root {{ --fw-accent: {accent};{alerts} --fw-font-text: {}; --fw-font-headings: {}; \
-             --fw-font-code: {}; --fw-font-math: {}; }}\n{LOOK_CSS}",
-            stack(Role::Text),
-            stack(Role::Headings),
-            stack(Role::Code),
-            stack(Role::Math),
-        );
-        let mut dark = DARK_TOKENS.to_owned();
-        if let Some(accent) = &self.accent {
-            dark.push_str(&format!(
-                "\n:root {{ --fw-accent: color-mix(in srgb, {accent} 60%, white); }}"
-            ));
+            format!(
+                " --fw-font-{}: {};",
+                role.name(),
+                stack(family, shipped, generic)
+            )
+        })
+        .collect();
+    let size = (look.manifest.size * PIXELS_PER_POINT).round();
+    let theme = THEMES
+        .iter()
+        .find(|(id, _)| *id == look.manifest.id)
+        .map_or(THEMES[0].1, |(_, css)| css);
+    let (base_light, base_dark) = split_dark(BASE_CSS);
+    let (theme_light, theme_dark) = split_dark(theme);
+    let code_colours = look.manifest.dark_code.map_or_else(String::new, |colours| {
+        format!(
+            " --fw-code-bg: {}; --fw-code-fg: {}; --fw-code-label: {};",
+            colours.background, colours.text, colours.label
+        )
+    });
+    let mut light = format!(
+        ":root {{ --fw-accent: {};{alerts}{fonts}{code_colours} --fw-size: {size}px; }}\n{base_light}\n{theme_light}\n",
+        look.accent
+    );
+    let mut dark = format!("{base_dark}\n{theme_dark}");
+    if code {
+        let dark_code = code::dark_css();
+        match look.manifest.dark_code {
+            Some(_) => light.push_str(&dark_code),
+            None => light.push_str(&code::light_css(code_theme)),
         }
-        let mut light = String::new();
-        if code {
-            light = code::light_css(self.code_theme.as_deref());
-            dark = format!("{dark}\n{}", code::dark_css());
-        }
-        match self.scheme {
-            ColorScheme::Auto => {
-                css.push_str(&format!(
-                    "{light}\n@media (prefers-color-scheme: dark) {{\n{dark}\n}}\n"
-                ));
-            }
-            ColorScheme::Light => css.push_str(&format!("{light}\n")),
-            ColorScheme::Dark => css.push_str(&format!("{dark}\n")),
-        }
-        css
+        dark = format!("{dark}\n{dark_code}");
     }
+    match look.scheme {
+        ColorScheme::Auto => {
+            format!("{light}\n@media (prefers-color-scheme: dark) {{\n{dark}\n}}\n")
+        }
+        ColorScheme::Light => light,
+        ColorScheme::Dark => format!("{light}\n{dark}\n"),
+    }
+}
+
+/// The rules of a CSS file before its [`DARK_MARK`] and after it.
+fn split_dark(css: &str) -> (&str, &str) {
+    css.split_once(DARK_MARK).unwrap_or((css, ""))
 }
 
 /// A family name as a quoted CSS string, without the characters that could end it or
@@ -163,7 +147,7 @@ fn stack(family: &str, shipped: &str, generic: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use formwork_core::theme::{HtmlSettings, ThemeFonts};
+    use formwork_core::theme::{HtmlSettings, Theme, ThemeFonts};
 
     use super::*;
 
@@ -181,23 +165,47 @@ mod tests {
             }),
             ..Theme::default()
         };
-        let look = Look::of(&theme, None);
-        let css = look.css(true);
+        let look = Look::of(&theme);
+        let css = css(&look, true, None);
         assert!(css.contains("--fw-accent: #5E3A8C"), "{css}");
         assert!(css.contains("--fw-caution: #cf222e"), "{css}");
         assert!(
             css.contains("--fw-font-code: \"Liberation Mono\", \"IBM Plex Mono\""),
             "{css}"
         );
-        assert!(look.schemes() == "light" && !css.contains("prefers-color-scheme"));
-        let auto = Look::of(&Theme::default(), None);
-        assert!(
-            auto.css(false)
-                .contains("@media (prefers-color-scheme: dark)")
-        );
-        assert!(auto.css(false).contains("--fw-font-text: \"Inter\""));
+        assert!(schemes(&look) == "light" && !css.contains("prefers-color-scheme"));
+        let auto = Look::of(&Theme::default());
+        assert!(css_of(&auto, false).contains("@media (prefers-color-scheme: dark)"));
+        assert!(css_of(&auto, false).contains("--fw-font-text: \"Inter\""));
         // The code colours come only with code.
-        assert!(!auto.css(false).contains(".hl-") && auto.css(true).contains(".hl-"));
+        assert!(!css_of(&auto, false).contains(".hl-") && css_of(&auto, true).contains(".hl-"));
+    }
+
+    fn css_of(look: &Look, code: bool) -> String {
+        css(look, code, None)
+    }
+
+    #[test]
+    fn every_theme_has_its_css_and_light_only_themes_have_no_dark_rules() {
+        for manifest in look::MANIFESTS {
+            let theme = Theme::from_base(manifest.id.parse().unwrap());
+            let look = Look::of(&theme);
+            let css = css(&look, false, None);
+            assert!(
+                css.contains(&format!("/* {}: ", manifest.id)),
+                "{}",
+                manifest.id
+            );
+            assert_eq!(
+                css.contains("prefers-color-scheme"),
+                manifest.dark,
+                "{}",
+                manifest.id
+            );
+            assert!(!css.contains(DARK_MARK), "{}", manifest.id);
+        }
+        let report = Look::of(&Theme::from_base("report".parse().unwrap()));
+        assert!(css(&report, false, None).contains("--fw-font-text: \"Source Serif 4\", Georgia"));
     }
 
     #[test]

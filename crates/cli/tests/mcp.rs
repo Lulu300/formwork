@@ -608,6 +608,32 @@ async fn the_guide_explains_math() {
     }
 }
 
+/// The guide names the front matter keys the themes read.
+#[tokio::test]
+async fn the_guide_explains_the_theme_keys() {
+    let home = Home::new();
+    let guide = guide_text(&connect(&home).await).await;
+    let section = guide
+        .split("\n## Themes\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("a Themes section");
+    for needle in [
+        "`abstract`",
+        "`history`",
+        "`to`",
+        "`from`",
+        "`organization`",
+        "`status`",
+        "SMP-12",
+    ] {
+        assert!(
+            section.contains(needle),
+            "the Themes section misses {needle}"
+        );
+    }
+}
+
 /// The guide tells agents how to write diagrams and what stays code.
 #[tokio::test]
 async fn the_guide_explains_mermaid_diagrams() {

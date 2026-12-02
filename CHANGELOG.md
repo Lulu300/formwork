@@ -11,6 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The theme PDF: a profile with a theme, or a built-in theme (`--theme`), gives a PDF made with Typst, with no Word or LibreOffice (`--to pdf`, `--pdf-engine theme`, MCP and the app); its fonts (SIL OFL) ship with Formwork.
 - Formulas for the theme outputs: the LaTeX that becomes a Word equation also becomes Typst math for the theme PDF and MathML for the web page, and the same formulas are refused (MTH-02).
 - Web page: `formwork convert --to html` (MCP `formats: ["html"]`) writes one self-contained, offline `.html` file from a theme profile or a built-in theme (`--theme`): semantic HTML with heading anchors, tables, highlighted code, endnotes, task lists, alerts, a table of contents, inline Mermaid diagrams and pictures, light and dark colours, and only the faces of the shipped fonts it shows, reduced to its characters (`html: { fonts: system }` leaves them out); no script. The app's "Page web" comes later.
+- The seven built-in themes have their looks in the theme PDF and the web page: `paper` (GitHub), `article` (LaTeX, in Computer Modern Unicode, which now ships with Formwork), `report` (cover, revision history, contents), `memo` (To, From, Date, Subject), `spec` (control table, numbered headings, DRAFT watermark), `docs` (top bar and sidebar) and `handout` (sidenotes); they read the front matter keys `organization`, `abstract`, `history`, `to` and `from`, show their words in English or French, and warn about a setting they cannot use (SMP-12).
 
 ### Fixed
 
