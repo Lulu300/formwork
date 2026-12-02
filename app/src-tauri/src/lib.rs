@@ -11,6 +11,7 @@ mod json_file;
 mod pinned;
 mod profiles;
 mod settings;
+mod themes;
 
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
 pub use profiles::FormworkHome;
@@ -52,6 +53,18 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         profiles::date_example,
         profiles::typeset_sample,
         profiles::typography_defaults,
+        themes::theme_catalog,
+        themes::system_fonts,
+        themes::theme_profile_draft,
+        themes::save_theme_profile,
+        themes::set_theme,
+        themes::remove_theme,
+        themes::set_theme_file,
+        themes::export_theme,
+        themes::add_theme_variant,
+        themes::theme_preview,
+        themes::theme_gallery,
+        themes::theme_page,
         commands::form,
         commands::document_profile,
         commands::detect_language,

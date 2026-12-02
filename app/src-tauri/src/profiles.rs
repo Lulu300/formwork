@@ -482,7 +482,7 @@ pub fn typography_defaults(lang: String) -> Typography {
 
 /// A family edited in the window; an empty name becomes the id (`Default` for the
 /// built-in id).
-fn parsed_family(value: serde_json::Value) -> Result<ProfileFamily, Error> {
+pub(crate) fn parsed_family(value: serde_json::Value) -> Result<ProfileFamily, Error> {
     let mut family: ProfileFamily = parsed(value)?;
     if family.name.trim().is_empty() {
         family.name = formwork_ops::profile_name(&family.id, None, &family.id);
