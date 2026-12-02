@@ -17,6 +17,7 @@
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
+  import { imageUrl } from "$lib/profiles.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
@@ -55,6 +56,25 @@
   /** Logo and custom files go into the installed profile: a new one is saved first. */
   const installed = $derived(editor.id !== null);
   const rows = $derived(editor.rows[shownLang] ?? []);
+  /** The logo as a file the window shows, read again when the theme names another. */
+  let logoFile = $state<string | null>(null);
+
+  $effect(() => {
+    const id = editor.id;
+    void part?.logo;
+    if (id === null || !part?.logo) {
+      logoFile = null;
+      return;
+    }
+    let current = true;
+    api
+      .themeLogo(id)
+      .then((file) => current && (logoFile = file))
+      .catch(() => current && (logoFile = null));
+    return () => {
+      current = false;
+    };
+  });
 
   $effect(() => loadSystemFonts());
 
@@ -249,7 +269,14 @@
     {@render about(t("appearance.logo"), installed ? t("appearance.logoHint") : t("appearance.saveFirst"))}
     <div class="control logo" class:dragging={drops.dragging && installed}>
       {#if part.logo}
-        <span class="logo-file"><Icon name="file" size={15} /><code>{themeFileName(part.logo)}</code></span>
+        <span class="logo-file">
+          {#if logoFile}
+            <img class="logo-picture" src={`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`} alt={t("appearance.logo")} />
+          {:else}
+            <Icon name="file" size={15} />
+          {/if}
+          <code>{themeFileName(part.logo)}</code>
+        </span>
         <Button size="small" disabled={!installed} onclick={chooseLogo}>{t("editor.replace")}</Button>
         <Button size="small" disabled={!installed} onclick={() => attempt(() => editor.setThemeFile("logo", null))}>
           {t("appearance.remove")}
@@ -536,6 +563,16 @@
     align-items: center;
     gap: 6px;
     color: var(--jade);
+  }
+
+  .logo-picture {
+    width: 54px;
+    height: 32px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--paper-edge);
+    object-fit: contain;
   }
 
   .logo-file code {

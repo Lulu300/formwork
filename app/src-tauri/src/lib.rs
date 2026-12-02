@@ -65,6 +65,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         themes::theme_preview,
         themes::theme_gallery,
         themes::theme_page,
+        themes::theme_logo,
         commands::form,
         commands::document_profile,
         commands::detect_language,

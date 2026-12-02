@@ -403,8 +403,9 @@ pub fn profile_previews(
     ))?;
     let value = match value {
         Some(preview) => {
-            // The staleness rule of the shipped previews: the record names the current hash.
-            let hash = ui.value(store.load(&id).and_then(|package| package.hash()))?;
+            // The staleness rule of the shipped previews: the record names the current hash
+            // of what the Word pages draw, which a theme edit leaves as it was.
+            let hash = ui.value(store.load(&id).and_then(|package| package.word_hash()))?;
             let stale = preview.record.hash.as_deref() != Some(hash.as_str());
             Some(ShownPreview { preview, stale })
         }

@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::FamilyPackage;
 use formwork_core::theme::TocShow;
 use formwork_ops::{
-    BUILT_IN_THEMES, ConvertRequest, Error, FamilyInfo, Format, Mapping, OnExisting, Output,
-    Preview, ProfileFamily, ProfileStore, ThemeId, ThemeLook, ThemeSlot,
+    BUILT_IN_THEMES, Error, FamilyInfo, Mapping, Output, Preview, ProfileFamily, ProfileStore,
+    ThemeId, ThemeLook, ThemeSlot,
 };
 use serde::Serialize;
 use tauri::State;
@@ -296,35 +296,22 @@ pub fn theme_page(
     lang: String,
 ) -> Result<Output<PathBuf>, CommandError> {
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(web_page(&store, &home.0, cli.0.clone(), family, &lang))
+    ui.output(web_page(&store, &home.0, cli.0.as_deref(), family, &lang))
 }
 
-/// [`theme_page`].
+/// [`theme_page`]: the page of `family` installed in a store of its own, written with a
+/// closed policy.
 fn web_page(
     store: &ProfileStore,
     home: &Path,
-    cli: Option<PathBuf>,
+    cli: Option<&Path>,
     family: ProfileFamily,
     lang: &str,
 ) -> Result<Output<PathBuf>, Error> {
     let work = scratch()?;
-    let profiles = work.path().join("profiles");
-    let id = draft_store(Some(store), family, &profiles)?;
-    let input = work.path().join("sample.md");
-    std::fs::write(&input, sample_markdown(lang))?;
-    let converted = formwork_ops::convert(
-        &ProfileStore::new(&profiles),
-        &ConvertRequest {
-            input,
-            to: vec![Format::Html],
-            profile: Some(id.clone()),
-            lang: Some(lang.to_owned()),
-            on_existing: OnExisting::Replace,
-            diagram_cli: cli,
-            ..ConvertRequest::default()
-        },
-    )?;
-    let page = std::fs::read_to_string(&converted.value.output)?;
+    let id = draft_store(Some(store), family, work.path())?;
+    let page =
+        formwork_ops::render_theme_page(&ProfileStore::new(work.path()), &id, Some(lang), cli)?;
     let out = home
         .join("cache")
         .join("previews")
@@ -334,11 +321,48 @@ fn web_page(
     if let Some(folder) = out.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(&out, closed_page(&page))?;
+    std::fs::write(&out, closed_page(&page.value))?;
     Ok(Output {
         value: out,
-        warnings: converted.warnings,
+        warnings: page.warnings,
     })
+}
+
+/// The logo of the theme of the installed profile `id`, written under
+/// `cache/previews/<id>/logo/` in the Formwork folder for the window to show; `None` when
+/// the theme has no logo.
+#[tauri::command(async)]
+pub fn theme_logo(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
+    id: String,
+) -> Result<Option<PathBuf>, CommandError> {
+    ui.value(logo_file(&store, &home.0, &id))
+}
+
+/// [`theme_logo`].
+fn logo_file(store: &ProfileStore, home: &Path, id: &str) -> Result<Option<PathBuf>, Error> {
+    let package = store.load(id)?;
+    let Some(logo) = package
+        .family
+        .theme
+        .as_ref()
+        .and_then(|theme| theme.logo.as_ref())
+    else {
+        return Ok(None);
+    };
+    let Some(data) = package.theme_files.get(logo.as_str()) else {
+        return Ok(None);
+    };
+    let folder = home.join("cache").join("previews").join(id).join("logo");
+    // One logo at a time: a replaced one goes.
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)?;
+    let name = Path::new(logo.as_str()).file_name().unwrap_or_default();
+    let out = folder.join(name);
+    std::fs::write(&out, data)?;
+    Ok(Some(out))
 }
 
 /// The id a profile not installed yet is previewed under.
@@ -347,7 +371,7 @@ const DRAFT_ID: &str = "formwork-draft";
 /// The start of the ids the gallery's themes are previewed under.
 const GALLERY_PREFIX: &str = "formwork-gallery-";
 
-/// A temporary folder for a draft store or a sample, removed when dropped.
+/// A temporary folder for a draft store, removed when dropped.
 fn scratch() -> Result<tempfile::TempDir, Error> {
     Ok(tempfile::Builder::new().prefix("formwork-").tempdir()?)
 }
@@ -392,58 +416,6 @@ fn closed_page(page: &str) -> String {
         }
         None => format!("{POLICY}{page}"),
     }
-}
-
-/// The Markdown of the sample web page in the language `lang`: French for `fr`, else
-/// English. It has a cover, a table of contents, two heading levels, a list, a table and
-/// code, so that every part of a theme shows.
-fn sample_markdown(lang: &str) -> String {
-    let date = chrono::Local::now().format("%Y-%m-%d");
-    let french = lang.starts_with("fr");
-    let [
-        title,
-        subtitle,
-        intro,
-        goals,
-        design,
-        text,
-        list_a,
-        list_b,
-        head_a,
-        head_b,
-    ] = if french {
-        [
-            "Révision du système de facturation",
-            "Conception et plan de travail",
-            "Introduction",
-            "Objectifs",
-            "Conception",
-            "Ce document décrit le système et la façon dont il évolue. Chaque partie reprend un point du plan et dit ce qui change.",
-            "Un seul format de facture pour toutes les filiales",
-            "Des rapprochements faits chaque nuit",
-            "Étape",
-            "Échéance",
-        ]
-    } else {
-        [
-            "Billing system review",
-            "Design and work plan",
-            "Introduction",
-            "Goals",
-            "Design",
-            "This document describes the system and how it changes. Each part takes one point of the plan and says what changes.",
-            "One invoice format for every branch",
-            "Reconciliations made every night",
-            "Step",
-            "Due",
-        ]
-    };
-    format!(
-        "---\ntitle: \"{title}\"\nsubtitle: \"{subtitle}\"\nauthor: Acme\ndate: {date}\nversion: \"1.0\"\nlang: {lang}\ntoc: true\n---\n\n\
-         # {intro}\n\n{text}\n\n## {goals}\n\n- {list_a}\n- {list_b}\n\n{text}\n\n\
-         # {design}\n\n{text}\n\n| {head_a} | {head_b} |\n|---|---|\n| 1 | 2026-01 |\n| 2 | 2026-03 |\n\n\
-         ```text\ninvoice --branch all --format standard\n```\n"
-    )
 }
 
 #[cfg(test)]

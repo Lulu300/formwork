@@ -2161,10 +2161,98 @@ fn the_cli_renders_the_theme_of_a_draft_and_its_closed_web_page() {
         .expect("web page");
     let html = fs::read_to_string(page["value"].as_str().expect("path")).expect("page");
     assert!(html.contains("Content-Security-Policy"), "{html:.300}");
-    assert!(html.contains("Révision du système de facturation"));
+    // The sample of the theme pages, in French: its headings in the table of contents.
+    assert!(html.contains("Objet"), "{html:.300}");
 
     let gallery = app
         .invoke("theme_gallery", json!({ "lang": "en" }))
         .expect("gallery");
     assert_eq!(gallery.as_array().expect("pages").len(), 7);
+}
+
+#[test]
+fn a_save_from_the_window_keeps_unknown_theme_keys_and_clears_an_emptied_override() {
+    let app = TestApp::new();
+    let store = app.home.store();
+    let theme = formwork_ops::theme_from_yaml("base: report\nwatermark: draft\n").expect("theme");
+    formwork_ops::set_theme(&store, CORP, None, Some(theme.into())).expect("theme set");
+    let mut package = store.load(CORP).expect("installed");
+    package.family.variants["en"].theme =
+        Some(serde_json::from_value(json!({ "footer": "Acme" })).expect("override"));
+    store.save(&package).expect("saved");
+
+    // The window reads the family as JSON, edits the accent and clears the footer.
+    let mut family = app.invoke("list_profiles", json!({})).expect("list")["value"]
+        .as_array()
+        .expect("profiles")
+        .iter()
+        .find(|profile| profile["id"] == CORP)
+        .expect("corp")
+        .clone();
+    family["theme"]["accent"] = json!("#7A1F3D");
+    family["variants"]["en"]["theme"] = json!({});
+    let saved = app
+        .invoke("save_profile", json!({ "family": family }))
+        .expect("saved");
+    assert!(
+        warning_ids(&saved["warnings"]).contains(&"SMP-04"),
+        "{saved}"
+    );
+
+    let stored = store.load(CORP).expect("installed").family;
+    let theme = stored.theme.expect("theme");
+    assert_eq!(theme.accent.expect("accent").as_str(), "#7A1F3D");
+    assert!(theme.unknown.contains_key("watermark"));
+    assert_eq!(stored.variants["en"].theme, None);
+}
+
+#[test]
+fn a_theme_edit_leaves_the_word_previews_current() {
+    let app = TestApp::new();
+    let store = app.home.store();
+    let mut package = store.load(CORP).expect("installed");
+    let hash = package.word_hash().expect("hash");
+    package.previews.insert(
+        "en".into(),
+        Previews {
+            record: PreviewRecord {
+                pages: 1,
+                engine: "libreoffice".into(),
+                date: "2026-12-02T10:00:00".into(),
+                hash: Some(hash),
+            },
+            images: vec![pixel_png()],
+        },
+    );
+    store.install(&package).expect("previews");
+    app.invoke("set_theme", json!({ "id": CORP, "base": "memo" }))
+        .expect("theme added");
+    let shown = app
+        .invoke("profile_previews", json!({ "id": CORP, "lang": "en" }))
+        .expect("previews");
+    assert_eq!(shown["value"]["stale"], false, "{shown}");
+}
+
+#[test]
+fn the_logo_of_a_theme_is_a_file_the_window_shows() {
+    let app = TestApp::new();
+    app.invoke("set_theme", json!({ "id": CORP, "base": "report" }))
+        .expect("theme added");
+    assert!(
+        app.invoke("theme_logo", json!({ "id": CORP }))
+            .expect("none")
+            .is_null()
+    );
+    let logo = app.home.write("logo.png", pixel_png());
+    app.invoke(
+        "set_theme_file",
+        json!({ "id": CORP, "slot": "logo", "file": logo }),
+    )
+    .expect("logo set");
+    let shown = app
+        .invoke("theme_logo", json!({ "id": CORP }))
+        .expect("logo");
+    let file = PathBuf::from(shown.as_str().expect("path"));
+    assert!(file.starts_with(app.home.root().join("cache").join("previews")));
+    assert_eq!(fs::read(file).expect("logo"), pixel_png());
 }

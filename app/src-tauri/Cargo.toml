@@ -16,8 +16,6 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# `Local::now`: the date of the sample web page.
-chrono.workspace = true
 # Reads the font families of this computer for the theme font menus; already linked
 # through `resvg`.
 fontdb.workspace = true

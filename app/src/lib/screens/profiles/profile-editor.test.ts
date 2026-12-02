@@ -35,6 +35,7 @@ vi.mock("$lib/api", async (original) => ({
   saveThemeProfile: vi.fn(),
   setThemeFile: vi.fn(),
   themeProfileDraft: vi.fn(),
+  slug: vi.fn(),
 }));
 
 vi.mock("$lib/profiles.svelte", () => ({
@@ -222,6 +223,20 @@ describe("the theme part", () => {
     const [family] = vi.mocked(api.saveThemeProfile).mock.calls[0];
     expect(family.theme).toEqual({ base: "memo" });
     expect(Object.keys(family.variants)).toEqual(["fr", "en"]);
+  });
+
+  it("waits for the id made from the name before it can be saved", async () => {
+    const editor = new ProfileEditor(null);
+    await editor.startFrom("theme", "paper", "fr");
+    let made: (id: string) => void = () => {};
+    vi.mocked(api.slug).mockImplementation(() => new Promise((resolve) => (made = resolve)));
+    editor.family.name = "Acme notes";
+    const naming = editor.nameChanged();
+    expect(editor.canSave).toBe(false);
+    made("acme-notes");
+    await naming;
+    expect(editor.family.id).toBe("acme-notes");
+    expect(editor.canSave).toBe(true);
   });
 
   it("goes back to a Word template, without a theme", async () => {

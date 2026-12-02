@@ -76,6 +76,8 @@ export class ProfileEditor {
   blank = $state(false);
   /** The id of a new profile was typed: it stops following the name. */
   idTyped = $state(false);
+  /** The id of a new profile is being made from its name: Save waits for it. */
+  private naming = $state(0);
   /** Warnings of the last action, in the UI language. */
   warnings = $state<api.Warning[]>([]);
   /** The bakes confirmed in the Layout tab, by language, made at Save (L5). */
@@ -176,14 +178,21 @@ export class ProfileEditor {
 
   /** Leaving would lose something. */
   get dirty(): boolean {
-    if (this.isNew) return this.canSave || this.family.name.trim() !== "";
+    if (this.isNew) {
+      const started = this.template !== null || this.blank || this.start === "theme";
+      return started || this.family.name.trim() !== "";
+    }
     return this.changes.length > 0;
   }
 
-  /** A new profile can be saved once it has a template (D14) or a theme. */
+  /**
+   * A new profile can be saved once it has a template (D14) or a theme, and an id: not
+   * while the id is being made from the name.
+   */
   get canSave(): boolean {
     if (this.missing) return false;
     if (!this.isNew) return true;
+    if (this.naming > 0 || !this.family.id.trim()) return false;
     return this.start === "theme" ? this.hasTheme && this.languages.length > 0 : this.template !== null || this.blank;
   }
 
@@ -331,8 +340,13 @@ export class ProfileEditor {
   async nameChanged(): Promise<void> {
     if (!this.isNew || this.idTyped) return;
     const name = this.family.name;
-    const id = await api.slug(name);
-    if (!this.idTyped && this.family.name === name) this.family.id = id;
+    this.naming += 1;
+    try {
+      const id = await api.slug(name);
+      if (!this.idTyped && this.family.name === name) this.family.id = id;
+    } finally {
+      this.naming -= 1;
+    }
   }
 
   // Saving

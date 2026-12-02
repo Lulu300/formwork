@@ -832,6 +832,9 @@ export const themeGallery = (lang: string) => invoke<[string, string][]>("theme_
 export const themePage = (family: ProfileFamily, lang: string) =>
   invoke<Output<string>>("theme_page", { family, lang });
 
+/** The logo of an installed profile's theme as a file the window can show; `null` without one. */
+export const themeLogo = (id: string) => invoke<string | null>("theme_logo", { id });
+
 /** The metadata form of a Markdown file, for `profile` or the document's profile, in the variant `lang` or the document's. */
 export const form = (input: string, profile?: string, lang?: string) =>
   invoke<Form>("form", { input, profile, lang });

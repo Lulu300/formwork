@@ -83,9 +83,9 @@ export function pruned(part: api.ThemeRecord): api.ThemeRecord {
 }
 
 /**
- * Gives a variant whose own header and footer the edit removed an empty override, which
- * the save then stores instead of the installed one: a variant without the key would
- * keep it.
+ * Gives a variant whose own header and footer the edit removed an empty override: the
+ * save reads an override that sets nothing as "unset" and removes the installed one,
+ * which a variant without the key would keep (`VariantTheme::over`).
  */
 export function clearedTexts(saved: api.ProfileFamily, edited: api.ProfileFamily): void {
   for (const [lang, variant] of Object.entries(edited.variants)) {
