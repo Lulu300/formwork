@@ -1,11 +1,13 @@
 <!-- The cover of a profile variant: the first preview image on white paper (D11), or a
-     blank page while there is none, with a spinner while it is being made. -->
+     blank page while there is none, with a spinner while it is being made. A language
+     without a Word template shows the first page of its theme instead (V4-D12). -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
-  import { imageUrl, loadPreview, previewOf, renderOf } from "$lib/profiles.svelte";
+  import { findProfile, imageUrl, loadPreview, previewOf, renderOf } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import PreviewPage from "$lib/ui/PreviewPage.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
+  import { loadThemeCover, themeCover } from "./theme-catalog.svelte";
 
   interface Props {
     id: string;
@@ -18,12 +20,17 @@
 
   let { id, lang, name, page = 0 }: Props = $props();
 
+  const profile = $derived(findProfile(id));
+  /** The variant has the theme only: its cover is a theme page. */
+  const themed = $derived(!!profile?.theme && !profile.variants[lang]?.template);
+
   $effect(() => {
-    void loadPreview(id, lang);
+    if (themed && profile) loadThemeCover(profile, lang);
+    else void loadPreview(id, lang);
   });
 
-  const preview = $derived(previewOf(id, lang));
-  const file = $derived(preview?.files[page]);
+  const preview = $derived(themed ? undefined : previewOf(id, lang));
+  const file = $derived(themed && profile ? (themeCover(profile, lang) ?? undefined) : preview?.files[page]);
   const rendering = $derived(renderOf(id, lang)?.status === "running");
 </script>
 

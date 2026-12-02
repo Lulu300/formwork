@@ -1,8 +1,9 @@
 <!-- A profile's template in large (04-02, 03-02): the preview pages of the chosen language,
      with "Export…" and "Edit" when the screen offers them, and an update for pages made
-     before a change in the profile, with its progress and its failure. -->
+     before a change in the profile, with its progress and its failure. A language without
+     a Word template shows the pages of its theme (V4-D12). -->
 <script lang="ts">
-  import type * as api from "$lib/api";
+  import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { profileDetails, profileTitle } from "$lib/profiles";
   import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf } from "$lib/profiles.svelte";
@@ -30,12 +31,27 @@
   let lang = $state(initialLang ?? profile.default_lang);
 
   const languages = $derived(Object.keys(profile.variants));
-  const preview = $derived(previewOf(profile.id, lang));
+  /** The language has the theme only: its pages are the theme's, made by the CLI. */
+  const themed = $derived(!!profile.theme && !profile.variants[lang]?.template);
+  let themePages = $state<api.Preview | null | undefined>(undefined);
+  const preview = $derived(themed ? themePages : previewOf(profile.id, lang));
   const render = $derived(renderOf(profile.id, lang));
   const shown = $derived(previewState(preview, render));
 
   $effect(() => {
-    void loadPreview(profile.id, lang);
+    if (!themed) {
+      void loadPreview(profile.id, lang);
+      return;
+    }
+    let current = true;
+    themePages = undefined;
+    api
+      .themePreview(profile, lang)
+      .then((made) => current && (themePages = made.value))
+      .catch(() => current && (themePages = null));
+    return () => {
+      current = false;
+    };
   });
 </script>
 

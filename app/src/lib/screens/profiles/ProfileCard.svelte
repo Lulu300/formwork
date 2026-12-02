@@ -1,12 +1,14 @@
-<!-- A profile in the list (04-01): its cover, name, organization · kind and languages. On
-     hover or keyboard focus the cover shows "Preview", "Edit" and "Export…". -->
+<!-- A profile in the list (04-01): its cover with what it produces (V4-D12), name,
+     organization · kind and languages. On hover or keyboard focus the cover shows
+     "Preview", "Edit" and "Export…". -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { profileDetails } from "$lib/profiles";
+  import { profileDetails, profileParts } from "$lib/profiles";
   import { renderOf } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
+  import PartsChip from "./PartsChip.svelte";
   import ProfileCover from "./ProfileCover.svelte";
 
   interface Props {
@@ -21,11 +23,13 @@
   const languages = $derived(Object.keys(profile.variants));
   const rendering = $derived(languages.filter((lang) => renderOf(profile.id, lang)?.status === "running"));
   const details = $derived(profileDetails(profile));
+  const parts = $derived(profileParts(profile));
 </script>
 
 <article class="card" aria-label={profile.name}>
   <div class="cover">
     <ProfileCover id={profile.id} lang={profile.default_lang} name={profile.name} />
+    <PartsChip {parts} onCover />
     <div class="actions">
       <button type="button" onclick={onpreview}><Icon name="eye" size={14} />{t("profiles.preview")}</button>
       <button type="button" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</button>

@@ -31,6 +31,10 @@ vi.mock("$lib/api", async (original) => ({
   saveProfile: vi.fn(),
   replaceTemplate: vi.fn(),
   removeVariant: vi.fn(),
+  addThemeVariant: vi.fn(),
+  saveThemeProfile: vi.fn(),
+  setThemeFile: vi.fn(),
+  themeProfileDraft: vi.fn(),
 }));
 
 vi.mock("$lib/profiles.svelte", () => ({
@@ -162,5 +166,109 @@ describe("a bake waiting for Save", () => {
     vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
     await editor.save();
     expect(api.bakeTemplate).not.toHaveBeenCalled();
+  });
+
+  it("is dropped, its rules back, when the rules are turned off", () => {
+    const editor = new ProfileEditor("acme");
+    confirm(editor, []);
+    expect(editor.family.variants.fr.layout).toBeUndefined();
+    editor.dropBake("fr", "bake.droppedRulesOff");
+    expect(editor.bakes).toEqual({});
+    expect(editor.family.variants.fr.layout).toEqual(acme().variants.fr.layout);
+    expect(toasts.current?.message).toContain("FR");
+  });
+});
+
+describe("the theme part", () => {
+  /** A theme profile draft as the backend makes it, in `langs`. */
+  function draft(langs: string[]): api.ProfileFamily {
+    const fields = { title: {}, author: {} };
+    return {
+      id: "formwork-draft",
+      name: "",
+      default_lang: langs[0],
+      theme: { base: "report" },
+      variants: Object.fromEntries(langs.map((lang) => [lang, { body: null, fields, options: {} }])),
+    };
+  }
+
+  beforeEach(() => {
+    installed = acme();
+    vi.mocked(api.saveThemeProfile).mockReset();
+    vi.mocked(api.saveProfile).mockReset();
+    vi.mocked(api.themeProfileDraft).mockImplementation(async (base, langs) => {
+      const family = draft(langs);
+      family.theme = { base };
+      return family;
+    });
+  });
+
+  it("starts a new profile from a theme and installs it as edited", async () => {
+    const editor = new ProfileEditor(null);
+    expect(editor.canSave).toBe(false);
+    await editor.startFrom("theme", "paper", "fr");
+    expect(editor.parts).toBe("theme");
+    expect(editor.hasWord).toBe(false);
+    expect(editor.rows.fr.map((row) => row.key)).toEqual(["title", "author"]);
+    editor.setBase("memo");
+    editor.addDraftLanguage("en");
+    editor.family.name = "Acme notes";
+    editor.family.id = "acme-notes";
+    expect(editor.canSave).toBe(true);
+
+    vi.mocked(api.saveThemeProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    const saved = await editor.save();
+    expect(saved).toHaveProperty("saved");
+    const [family] = vi.mocked(api.saveThemeProfile).mock.calls[0];
+    expect(family.theme).toEqual({ base: "memo" });
+    expect(Object.keys(family.variants)).toEqual(["fr", "en"]);
+  });
+
+  it("goes back to a Word template, without a theme", async () => {
+    const editor = new ProfileEditor(null);
+    await editor.startFrom("theme", "paper", "fr");
+    await editor.startFrom("word", "paper", "fr");
+    expect(editor.hasTheme).toBe(false);
+    expect(editor.languages).toEqual([]);
+    expect(editor.canSave).toBe(false);
+  });
+
+  it("adds a language without a Word template", async () => {
+    installed.theme = { base: "report" };
+    const editor = new ProfileEditor("acme");
+    const added = acme();
+    added.theme = { base: "report" };
+    added.variants.es = { body: null, fields: {}, options: {} };
+    vi.mocked(api.addThemeVariant).mockResolvedValue({ value: added, warnings: [] });
+    await editor.addLanguage("es", undefined, true);
+    expect(api.addThemeVariant).toHaveBeenCalledWith("acme", "es", "fr");
+    expect(editor.family.variants.es.template).toBeUndefined();
+    expect(editor.wordLanguages).toEqual(["fr"]);
+    expect(editor.parts).toBe("word+theme");
+  });
+
+  it("keeps the look edited when a logo is saved at once", async () => {
+    installed.theme = { base: "report" };
+    const editor = new ProfileEditor("acme");
+    editor.family.theme!.accent = "#7A1F3D";
+    const stored = acme();
+    stored.theme = { base: "report", logo: "theme/logo.png" };
+    vi.mocked(api.setThemeFile).mockResolvedValue({ value: stored, warnings: [] });
+    await editor.setThemeFile("logo", "/w/logo.png");
+    expect(editor.family.theme).toEqual({ base: "report", accent: "#7A1F3D", logo: "theme/logo.png" });
+    expect(editor.saved.theme).toEqual(stored.theme);
+    expect(editor.changes).toEqual([{ kind: "theme" }]);
+  });
+
+  it("stores an empty override for a language whose own footer was removed", async () => {
+    installed.theme = { base: "report", footer: "Acme" };
+    installed.variants.fr.theme = { footer: "Acme France" };
+    const editor = new ProfileEditor("acme");
+    delete editor.family.variants.fr.theme;
+    expect(editor.changes).toEqual([{ kind: "themeText", lang: "fr" }]);
+    vi.mocked(api.saveProfile).mockImplementation(async (family) => ({ value: family, warnings: [] }));
+    await editor.save();
+    const [family] = vi.mocked(api.saveProfile).mock.calls[0];
+    expect(family.variants.fr.theme).toEqual({});
   });
 });

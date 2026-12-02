@@ -8,7 +8,7 @@ import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
 import { t } from "./i18n/current.svelte";
-import { languageName, PROFILE_EXTENSIONS } from "./profiles";
+import { languageName, type OutputsFilter, PROFILE_EXTENSIONS } from "./profiles";
 import { appSettings } from "./settings.svelte";
 
 /** What the profile list holds. */
@@ -23,6 +23,12 @@ export interface ProfileList {
 
 /** The profile list. Read it anywhere; it reloads after every change made through this module. */
 export const profileList = $state<ProfileList>({ profiles: [], builtInDefault: true, notes: [] });
+
+/**
+ * The "Outputs" filter of the profile lists (V4-D12): kept for the session and shared by
+ * the Profiles list, the picker and the pin window, like the search.
+ */
+export const outputs = $state<{ filter: OutputsFilter }>({ filter: "all" });
 
 /** A warning as one line of the UI: its ID, then its message. */
 const warningLine = (warning: api.Warning) => `${warning.id}: ${warning.message}`;
@@ -151,10 +157,14 @@ export function profileSaved(id: string): void {
   }
 }
 
-/** Renders in the background the previews of each variant of the profile `id` that has none. */
+/**
+ * Renders in the background the previews of each variant of the profile `id` that has a
+ * Word template and no preview: a language with the theme only has no Word preview.
+ */
 export async function renderMissingPreviews(id: string): Promise<void> {
   const profile = findProfile(id);
-  for (const lang of Object.keys(profile?.variants ?? {})) {
+  for (const [lang, variant] of Object.entries(profile?.variants ?? {})) {
+    if (!variant.template) continue;
     await loadPreview(id, lang);
     if (previewOf(id, lang) === null) renderInBackground(id, lang);
   }
