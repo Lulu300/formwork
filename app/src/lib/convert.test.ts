@@ -2,20 +2,24 @@ import { describe, expect, it } from "vitest";
 
 import type { Converted, FormField, Output, ProfileFamily, Variant } from "./api";
 import {
+  allowedOnly,
+  allowedOutputs,
   conversionSteps,
+  defaultPdfSource,
   existingAnswer,
   existingByKind,
   filledCount,
   folderOf,
   formValues,
   inputFormat,
+  keptNames,
   missingFields,
   newestOnly,
   outcomeOf,
   outputFormat,
   outputFormats,
   outputTarget,
-  outputsFrom,
+  pdfChoice,
   pdfFailure,
   prefill,
   profileStamp,
@@ -23,32 +27,92 @@ import {
   resultFiles,
   switchValues,
   toggleOutput,
+  wantedOutputs,
+  withExtension,
   withPdf,
 } from "./convert";
 
-const DOCUMENT_ONLY = outputsFrom(["docx"]);
+const WORD = allowedOutputs("md", "word");
+const BOTH = allowedOutputs("md", "word+theme");
+const THEME = allowedOutputs("md", "theme");
+const DOCUMENT_ONLY = allowedOnly(wantedOutputs(["docx"]), WORD);
 
 describe("output check boxes", () => {
   it("start with the Settings formats, the document standing for either format", () => {
     expect(outputFormats("md", DOCUMENT_ONLY)).toEqual(["docx"]);
     expect(outputFormats("docx", DOCUMENT_ONLY)).toEqual(["md"]);
-    expect(outputsFrom(["docx", "pdf"])).toEqual({ document: true, pdf: true });
-    expect(outputsFrom(["pdf"])).toEqual({ document: false, pdf: true });
-    expect(outputsFrom([])).toEqual(DOCUMENT_ONLY);
+    expect(allowedOnly(wantedOutputs(["docx", "pdf"]), WORD)).toEqual({ document: true, pdf: true, html: false });
+    expect(allowedOnly(wantedOutputs(["pdf"]), WORD)).toEqual({ document: false, pdf: true, html: false });
   });
 
-  it("list the document first, then the PDF", () => {
+  it("are what the variant allows: Word with a template, the web page with a theme (V4-D12)", () => {
+    expect(WORD).toEqual({ document: true, pdf: true, html: false });
+    expect(BOTH).toEqual({ document: true, pdf: true, html: true });
+    expect(THEME).toEqual({ document: false, pdf: true, html: true });
+    // A Word input gives Markdown and PDF, never a web page.
+    expect(allowedOutputs("docx", "word+theme")).toEqual({ document: true, pdf: true, html: false });
+  });
+
+  it("keep the Settings formats the variant allows, else PDF", () => {
+    const all = wantedOutputs(["docx", "pdf", "html"]);
+    expect(allowedOnly(all, BOTH)).toEqual(all);
+    expect(allowedOnly(all, WORD)).toEqual({ document: true, pdf: true, html: false });
+    // A language without a Word template drops Word; with nothing left, PDF.
+    expect(allowedOnly(wantedOutputs(["docx"]), THEME)).toEqual({ document: false, pdf: true, html: false });
+    expect(allowedOnly(wantedOutputs(["html"]), WORD)).toEqual({ document: false, pdf: true, html: false });
+    expect(allowedOnly(wantedOutputs([]), BOTH)).toEqual({ document: false, pdf: true, html: false });
+  });
+
+  it("list the document first, then the PDF, then the web page", () => {
     const both = toggleOutput(DOCUMENT_ONLY, "pdf", true);
     expect(outputFormats("md", both)).toEqual(["docx", "pdf"]);
     expect(outputFormats("docx", both)).toEqual(["md", "pdf"]);
     const pdf = toggleOutput(both, "document", false);
     expect(outputFormats("md", pdf)).toEqual(["pdf"]);
+    expect(outputFormats("md", toggleOutput(pdf, "html", true))).toEqual(["pdf", "html"]);
   });
 
   it("keep at least one box checked", () => {
     expect(toggleOutput(DOCUMENT_ONLY, "document", false)).toEqual(DOCUMENT_ONLY);
-    const pdf = { document: false, pdf: true };
+    const pdf = { document: false, pdf: true, html: false };
     expect(toggleOutput(pdf, "pdf", false)).toEqual(pdf);
+  });
+});
+
+describe("names kept beside existing outputs", () => {
+  it("match each existing output by its extension, a web page among them", () => {
+    const names = ["/w/a_2.docx", "/w/a_2.pdf", "/w/a_2.html"];
+    const pdf = { path: "/w/a.pdf", modified: 1 };
+    expect(keptNames({ document: { path: "/w/a.docx", modified: 1 }, pdf }, names)).toEqual({
+      document: "a_2.docx",
+      pdf: "a_2.pdf",
+    });
+    expect(keptNames({ document: { path: "/w/a.html", modified: 1 } }, names)).toEqual({ document: "a_2.html" });
+    expect(keptNames({ pdf }, [])).toEqual({});
+  });
+});
+
+describe("PDF source (V4-D12)", () => {
+  const variant = (pdf?: "default"): Variant => ({ body: null, fields: {}, options: {}, theme: pdf ? { pdf } : {} });
+
+  it("is the only part a variant has, else Word unless its theme is the default", () => {
+    expect(defaultPdfSource("word")).toBe("word");
+    expect(defaultPdfSource("theme")).toBe("theme");
+    expect(defaultPdfSource("word+theme", variant())).toBe("word");
+    expect(defaultPdfSource("word+theme", variant("default"))).toBe("theme");
+  });
+
+  it("asks for the theme, or for Word with the Settings engine, never letting the theme default win", () => {
+    expect(pdfChoice("theme", "libreoffice", false)).toBe("theme");
+    expect(pdfChoice("word", "libreoffice", true)).toBe("libreoffice");
+    expect(pdfChoice("word", null, false)).toBeUndefined();
+    expect(pdfChoice("word", null, true)).toBe("auto");
+  });
+
+  it("puts a PDF made apart beside its document", () => {
+    expect(withExtension("/w/Report-V1.2.docx", "pdf")).toBe("/w/Report-V1.2.pdf");
+    expect(withExtension("/w/notes.html", "pdf")).toBe("/w/notes.pdf");
+    expect(withExtension("/w.d/README", "pdf")).toBe("/w.d/README.pdf");
   });
 });
 
@@ -117,6 +181,16 @@ describe("result files", () => {
   it("lists a PDF asked for alone once", () => {
     const pdf = converted({ output: "/docs/a.pdf", pdf: "/docs/a.pdf", pdf_engine: "word" });
     expect(resultFiles(pdf)).toEqual([{ kind: "pdf", path: "/docs/a.pdf", engine: "word" }]);
+  });
+
+  it("lists the web page after the PDF, and a web page asked for alone once", () => {
+    const theme = converted({ output: "/docs/a.html", pdf: "/docs/a.pdf", pdf_engine: "theme", html: "/docs/a.html" });
+    expect(resultFiles(theme)).toEqual([
+      { kind: "pdf", path: "/docs/a.pdf", engine: "theme" },
+      { kind: "html", path: "/docs/a.html" },
+    ]);
+    const both = converted({ output: "/docs/a.docx", html: "/docs/a.html" });
+    expect(resultFiles(both).map((file) => file.kind)).toEqual(["document", "html"]);
   });
 });
 

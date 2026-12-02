@@ -5,6 +5,7 @@
 import * as api from "./api";
 import { fileName } from "./convert";
 import { t } from "./i18n/current.svelte";
+import { builtInThemes, findTheme } from "./parts.svelte";
 import { profileList, profileUsers } from "./profiles.svelte";
 import { appSettings } from "./settings.svelte";
 import { type OpenOptions, openFile, reconvertFile } from "./convert";
@@ -57,10 +58,15 @@ export async function unpinFolder(path: string): Promise<void> {
 /** The profile a file takes when nothing else names one: the Settings default, else the built-in `default`. */
 export const defaultProfileId = () => appSettings.settings.default_profile ?? "default";
 
+/** The ids of the listed profiles and of the built-in themes, which a pinned folder may name. */
+function choices(): [profiles: string[], themes: string[]] {
+  return [profileList.profiles.map((profile) => profile.id), builtInThemes().map((theme) => theme.id)];
+}
+
 /** How a file of the home page opens: with the profile and output of the pinned folder holding it. */
 function homeOptions(path: string): OpenOptions {
   const holder = folderHolding(pinned.folders, path);
-  return openOptions(holder, profileList.profiles.map((profile) => profile.id));
+  return openOptions(holder, ...choices());
 }
 
 /** Opens a file from the home page, with the profile and output of the pinned folder holding it. */
@@ -78,10 +84,13 @@ export function reconvertFromHome(conversion: api.Conversion): void {
 
 /** The profile a pinned folder gives its files; `null` for the default profile. */
 export function profileOf(folder: api.PinnedFolder): api.FolderProfile | null {
-  return folderProfile(
-    folder,
-    profileList.profiles.map((profile) => profile.id),
-  );
+  return folderProfile(folder, ...choices());
+}
+
+/** How the home page names a built-in theme: its name, and in the tooltip what it is. */
+export function themeLabel(id: string): { name: string; title: string } {
+  const name = findTheme(id)?.name ?? id;
+  return { name, title: `${name} · ${t("work.builtInTheme")}` };
 }
 
 // The delete-profile window (WP-40) names the pinned folders that use the profile. Once
@@ -89,5 +98,7 @@ export function profileOf(folder: api.PinnedFolder): api.FolderProfile | null {
 // the id in case the profile comes back.
 profileUsers.pinnedFolders = async (id) => {
   if (pinned.folders.length === 0) pinned.folders = await api.pinnedFolders();
-  return pinned.folders.filter((folder) => folder.profile?.id === id).map((folder) => folderName(folder.path));
+  return pinned.folders
+    .filter((folder) => folder.profile?.id === id && !folder.profile.theme)
+    .map((folder) => folderName(folder.path));
 };

@@ -10,7 +10,7 @@
   import { fileName, inputFormat } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import { findProfile } from "$lib/profiles.svelte";
-  import { defaultProfileId, folderName, openFromHome, profileOf } from "$lib/pinned.svelte";
+  import { defaultProfileId, folderName, openFromHome, profileOf, themeLabel } from "$lib/pinned.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -18,7 +18,7 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import FileDetail from "./FileDetail.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, profileLabel, shortWhen, statusText, statusTone } from "./home";
+  import { formatName, profileLabel, shortWhen, statusText, statusTone } from "./home";
   import { FolderTree, type TreeRow } from "./tree.svelte";
   import { homeView } from "./view.svelte";
 
@@ -61,12 +61,12 @@
       const general = ` · ${t("home.generalSetting")}`;
       return { name: label.name + general, title: label.title + general };
     }
-    return profileLabel(findProfile(profile.id), profile.id);
+    return profile.theme ? themeLabel(profile.id) : profileLabel(findProfile(profile.id), profile.id);
   });
 
   /** The output line of the header: the formats, then where they go. */
   function outputLine(): string {
-    const formats = appSettings.settings.default_formats.map((format) => FORMAT_NAMES[format]).join(" + ");
+    const formats = appSettings.settings.default_formats.map((format) => formatName(format, language())).join(" + ");
     const general = appSettings.settings.output_folder;
     const where =
       folder.output.kind === "folder"

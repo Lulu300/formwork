@@ -7,7 +7,15 @@
 
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { defaultProfileId, folderName, pinned, profileOf, reloadPinned, unpinFolder } from "$lib/pinned.svelte";
+  import {
+    defaultProfileId,
+    folderName,
+    pinned,
+    profileOf,
+    reloadPinned,
+    themeLabel,
+    unpinFolder,
+  } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import LinkButton from "$lib/screens/settings/LinkButton.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
@@ -33,6 +41,7 @@
       const id = defaultProfileId();
       return { main: findProfile(id)?.name ?? id, note: t("home.defaultProfile") };
     }
+    if (own.theme) return { main: themeLabel(own.id).name, note: t("parts.theme") };
     const profile = findProfile(own.id);
     const lang = own.lang ? ` · ${own.lang.toUpperCase()}` : "";
     return { main: `${profile?.name ?? own.id}${lang}`, note: profile?.organization ?? "" };

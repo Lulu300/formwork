@@ -32,6 +32,8 @@ describe("withFormat", () => {
     expect(withFormat(["docx"], "pdf", true)).toEqual(["docx", "pdf"]);
     expect(withFormat(["pdf"], "docx", true)).toEqual(["docx", "pdf"]);
     expect(withFormat(["docx", "pdf"], "docx", false)).toEqual(["pdf"]);
+    expect(withFormat(["pdf"], "html", true)).toEqual(["pdf", "html"]);
+    expect(withFormat(["html", "docx"], "pdf", true)).toEqual(["docx", "pdf", "html"]);
   });
 
   it("keeps the last checked format", () => {

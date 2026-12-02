@@ -1,7 +1,9 @@
 <!-- The profile picker (02-01 to 02-03, 07-03, D19), full screen. In "use" mode it follows
      a file: its header, the language found in it, the profile preselected first (Enter or
-     one click confirms it), then "Most used" and the groups. In "default" mode it chooses
-     the Settings default profile. The organization of the top bar filters the cards.
+     one click confirms it), then "Most used", the groups, and the built-in themes, folded
+     at the end (V4-D12). In "default" mode it chooses the Settings default profile, among
+     profiles only. The organization of the top bar and the "Outputs" filter of the session
+     narrow the cards; each cover says what its profile produces.
      Keyboard: Tab, or the arrows between the covers; Enter picks; Escape closes. -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
@@ -12,6 +14,7 @@
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { shownProfiles } from "$lib/organization.svelte";
+  import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
   import type { GroupBy } from "$lib/profiles";
   import { findProfile, languageInText } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -19,7 +22,7 @@
   import IconButton from "$lib/ui/IconButton.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import PickerCard from "./PickerCard.svelte";
-  import { type Preselection, pickerGroups, variantFor } from "./picker";
+  import { type Preselection, pickerGroups, pickerThemes, variantFor } from "./picker";
 
   interface Props {
     /** `use`: pick the profile of a file; `default`: pick the Settings default profile. */
@@ -32,24 +35,42 @@
     preselected?: Preselection | null;
     /** The profile in use, marked "Current" ("Default" in "default" mode). */
     current?: string | null;
+    /** The built-in theme in use, marked "Current". */
+    currentTheme?: string | null;
     /** How often each profile was used, from the history (WP-38); no "Most used" without it. */
     mostUsed?: { id: string; count: number }[];
     /** Picks a profile in a language. */
     onpick: (id: string, lang: string) => void;
+    /** Picks a built-in theme; without it, the picker lists profiles only. */
+    onpicktheme?: (id: string) => void;
     onclose: () => void;
     /** "Change…" in the header: picks another file. */
     onchangefile?: () => void;
   }
 
-  let { mode, file, detected = null, preselected = null, current = null, mostUsed, onpick, onclose, onchangefile }: Props =
-    $props();
+  let {
+    mode,
+    file,
+    detected = null,
+    preselected = null,
+    current = null,
+    currentTheme = null,
+    mostUsed,
+    onpick,
+    onpicktheme,
+    onclose,
+    onchangefile,
+  }: Props = $props();
 
   let search = $state("");
   let groupBy = $state<GroupBy>("organization");
-  /** Groups folded by the user, by key. */
+  /** Groups folded or unfolded by the user, by key. */
   let folded = $state<Record<string, boolean>>({});
   let root = $state<HTMLElement>();
   let searchField = $state<HTMLInputElement>();
+
+  /** The key of the built-in themes group, for its folding. */
+  const THEMES = "built-in-themes";
 
   const REASONS: Record<Preselection["reason"], MessageKey> = {
     file: "picker.fromFile",
@@ -57,10 +78,17 @@
     default: "picker.fromDefault",
   };
 
-  // The profile the file names stays listed whatever the organization (D23).
-  const profiles = $derived(shownProfiles(preselected?.reason === "file" ? [preselected.id] : []));
-  const groups = $derived(pickerGroups(profiles, { by: groupBy, search, mostUsed }));
-  const first = $derived(preselected ? findProfile(preselected.id) : undefined);
+  // The profile the file names stays listed whatever the organization (D23) and the filter.
+  const named = $derived(preselected?.reason === "file" ? [preselected.id] : []);
+  const profiles = $derived(shownProfiles(named));
+  const groups = $derived(
+    pickerGroups(profiles, { by: groupBy, search, parts: outputsFilter.value, keep: named, mostUsed }),
+  );
+  const themes = $derived(onpicktheme ? pickerThemes(builtInThemes(), search, outputsFilter.value) : []);
+  /** The built-in themes are folded at first, and open in the "Theme" view. */
+  const themesFolded = $derived(folded[THEMES] ?? outputsFilter.value !== "theme");
+  const first = $derived(preselected && !preselected.theme ? findProfile(preselected.id) : undefined);
+  const firstTheme = $derived(preselected?.theme && onpicktheme ? findTheme(preselected.id) : undefined);
   const language = $derived(detected ? languageInText(detected.lang) : null);
   const mark = $derived(t(mode === "default" ? "picker.markDefault" : "picker.markCurrent"));
   const title = $derived(
@@ -82,7 +110,7 @@
   $effect(() => {
     void file;
     void preselectedId;
-    const preselectedCard = untrack(() => first !== undefined);
+    const preselectedCard = untrack(() => first !== undefined || firstTheme !== undefined);
     void tick().then(() => {
       const cover = root?.querySelector<HTMLElement>("[data-picker-card]");
       if (preselectedCard && cover) cover.focus();
@@ -145,7 +173,18 @@
   </header>
 
   <div class="top">
-    <h2>{title}</h2>
+    <div class="title-row">
+      <h2>{title}</h2>
+      {#if mode === "use" && detected && language}
+        <span class="detected">
+          <Icon name="globe" size={15} />
+          <b>{language.charAt(0).toLocaleUpperCase() + language.slice(1)}</b>
+          <span class="source">
+            {t(detected.source === "guess" ? "picker.guessed" : "picker.detected")}
+          </span>
+        </span>
+      {/if}
+    </div>
     <div class="tools">
       <label class="search">
         <span class="sr-only">{t("profiles.search")}</span>
@@ -161,15 +200,16 @@
         bind:value={groupBy}
         labelledby="picker-group-by"
       />
-      {#if mode === "use" && detected && language}
-        <span class="detected">
-          <Icon name="globe" size={15} />
-          <b>{language.charAt(0).toLocaleUpperCase() + language.slice(1)}</b>
-          <span class="source">
-            {t(detected.source === "guess" ? "picker.guessed" : "picker.detected")}
-          </span>
-        </span>
-      {/if}
+      <span class="caption" id="picker-outputs">{t("parts.filter")}</span>
+      <SegmentedControl
+        options={[
+          { value: "all", label: t("parts.all") },
+          { value: "word", label: t("parts.word") },
+          { value: "theme", label: t("parts.theme") },
+        ]}
+        bind:value={outputsFilter.value}
+        labelledby="picker-outputs"
+      />
     </div>
     <p class="hint">
       {#if mode === "default"}
@@ -183,17 +223,26 @@
   <div class="body">
     <OrganizationBanner />
 
-    {#if first && preselected && !search}
+    {#if (first || firstTheme) && preselected && !search}
       <section class="group">
         <h3 class="label">{t(REASONS[preselected.reason])}</h3>
         <div class="grid">
-          <PickerCard
-            profile={first}
-            lang={langOf(first, preselected.lang)}
-            mark={first.id === current ? mark : undefined}
-            whole={mode === "default"}
-            onpick={(lang) => onpick(first.id, lang)}
-          />
+          {#if first}
+            <PickerCard
+              profile={first}
+              lang={langOf(first, preselected.lang)}
+              mark={first.id === current ? mark : undefined}
+              whole={mode === "default"}
+              onpick={(lang) => onpick(first.id, lang)}
+            />
+          {:else if firstTheme}
+            <PickerCard
+              theme={firstTheme}
+              lang=""
+              mark={firstTheme.id === currentTheme ? mark : undefined}
+              onpick={() => onpicktheme?.(firstTheme.id)}
+            />
+          {/if}
         </div>
       </section>
     {/if}
@@ -229,6 +278,36 @@
     {:else}
       <p class="empty">{t(profiles.length ? "profiles.noMatch" : "profiles.empty")}</p>
     {/each}
+
+    {#if themes.length > 0}
+      <section class="group">
+        <h3>
+          <button
+            type="button"
+            class="fold"
+            aria-expanded={!themesFolded}
+            onclick={() => (folded = { ...folded, [THEMES]: !themesFolded })}
+          >
+            <span class="chevron" class:closed={themesFolded}><Icon name="chevron" size={14} /></span>
+            {t("picker.builtInThemes")}
+            <span class="count">{themes.length}</span>
+          </button>
+          <span class="group-note">{t(themesFolded ? "picker.builtInNote" : "picker.builtInNoteOpen")}</span>
+        </h3>
+        {#if !themesFolded}
+          <div class="grid">
+            {#each themes as theme (theme.id)}
+              <PickerCard
+                {theme}
+                lang=""
+                mark={theme.id === currentTheme ? mark : undefined}
+                onpick={() => onpicktheme?.(theme.id)}
+              />
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
   </div>
 </section>
 
@@ -290,8 +369,16 @@
     border-bottom: 1px solid var(--rule);
   }
 
-  h2 {
+  .title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 18px;
     margin: 0 0 12px;
+  }
+
+  h2 {
+    margin: 0;
     color: var(--title);
     font-size: 19px;
     font-weight: 600;
@@ -409,6 +496,13 @@
     font-size: 12px;
   }
 
+  .group-note {
+    margin-left: 12px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--picker-card), 1fr));
@@ -468,8 +562,11 @@
       gap: 8px 18px;
     }
 
-    h2 {
+    .title-row {
       margin: 0;
+    }
+
+    h2 {
       font-size: 17px;
     }
 

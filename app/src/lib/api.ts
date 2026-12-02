@@ -250,8 +250,8 @@ export interface BakeRequest {
  * version table and styles travel back unchanged.
  */
 export interface Variant {
-  /** Path of the template inside the package, e.g. `templates/fr.docx`. */
-  template: string;
+  /** Path of the template inside the package, e.g. `templates/fr.docx`; absent for a language with a theme only. */
+  template?: string;
   body: unknown;
   /** In `profile.yaml` order. */
   fields: Record<string, ProfileField>;
@@ -261,6 +261,24 @@ export interface Variant {
   typography?: Typography;
   layout?: Layout;
   page_numbers?: PageNumbers;
+  /** This language's theme override (`formwork_core::theme::VariantTheme`); `pdf: "default"` makes its PDF come from the theme. */
+  theme?: VariantTheme;
+}
+
+/** The `theme` override of a variant (`formwork_core::theme::VariantTheme`): what differs in that language. */
+export interface VariantTheme {
+  header?: string;
+  footer?: string;
+  /** `default`: the PDF of this language comes from the theme unless the conversion asks for another engine. */
+  pdf?: "default";
+  [setting: string]: unknown;
+}
+
+/** The theme part of a profile (`formwork_core::theme::Theme`); the conversion reads only its base look. */
+export interface ThemeRecord {
+  /** The built-in theme it starts from; absent: `paper`. */
+  base?: string;
+  [setting: string]: unknown;
 }
 
 /** A profile: a family of language variants (`formwork_core::family::ProfileFamily`, D5). */
@@ -277,6 +295,8 @@ export interface ProfileFamily {
   modified?: string;
   /** By language code, e.g. `fr`, in `profile.yaml` order. */
   variants: Record<string, Variant>;
+  /** The theme part, for every language; absent for a profile with Word templates only. */
+  theme?: ThemeRecord;
 }
 
 /**
@@ -421,9 +441,13 @@ export interface Converted {
   /** The PDF, when one was written. */
   pdf?: string;
   /** The engine that wrote the PDF. */
-  pdf_engine?: PdfEngine;
+  pdf_engine?: PdfMaker;
   /** Why the PDF asked for next to the document was not written; the document was (D18). */
   pdf_error?: PdfError;
+  /** The web page, when one was written. */
+  html?: string;
+  /** The built-in theme used instead of a profile; `profile` is then empty. */
+  theme?: string;
 }
 
 /** A PDF export that failed after the document was written (`formwork_ops::PdfError`, D18). */
@@ -439,6 +463,12 @@ export interface PdfError {
 /** A PDF engine Formwork can drive (`formwork_pdf::Engine::id`). */
 export type PdfEngine = "word" | "libreoffice";
 
+/** What made a PDF: an engine, or the theme (`formwork_ops::Converted::pdf_engine`). */
+export type PdfMaker = PdfEngine | "theme";
+
+/** The PDF engine a conversion asks for (`formwork_core::profile::PdfEngine`): `theme` makes the PDF from the theme. */
+export type PdfChoice = PdfEngine | "auto" | "theme";
+
 /** What to convert (`formwork_ops::ConvertRequest`). Omitted parts take the ops defaults. */
 export interface ConvertRequest {
   input: string;
@@ -448,9 +478,11 @@ export interface ConvertRequest {
   output_dir?: string;
   /** The formats to write; empty or omitted: the other document format. */
   to?: Format[];
-  /** Omitted: the document's engine, else the profile's, else auto. */
-  pdf_engine?: PdfEngine;
+  /** Omitted: the document's engine, else the variant's theme default, else the profile's, else auto. */
+  pdf_engine?: PdfChoice;
   profile?: string;
+  /** A built-in theme to convert with instead of a profile; never with `profile`. */
+  theme?: string;
   /** Language of the profile variant; omitted: the document's, else the profile's default. */
   lang?: string;
   values?: Record<string, string>;
@@ -744,13 +776,32 @@ export const existingOutputs = (request: ConvertRequest) =>
 export const exportPdf = (docx: string, engine?: PdfEngine, onExisting?: OnExisting, outputDir?: string) =>
   invoke<Output<Converted>>("export_pdf", { docx, engine, onExisting, outputDir });
 
-/** The files `convert` would write for `request`: the document, then the PDF. */
+/** The files `convert` would write for `request`: the document, then the PDF, then the web page. */
 export const outputPaths = (request: ConvertRequest) =>
   invoke<string[]>("output_paths", { request });
 
 /** Converts a file and writes the result. */
 export const convert = (request: ConvertRequest) =>
   invoke<Output<Converted>>("convert", { request });
+
+/**
+ * Makes the theme PDF of a Markdown file of a conversion apart (D18): `request` as the
+ * conversion asked it, with `output` naming the PDF.
+ */
+export const exportThemePdf = (request: ConvertRequest) =>
+  invoke<Output<Converted>>("export_theme_pdf", { request });
+
+/** A built-in theme (`commands::BuiltInThemeInfo`): a look to convert with instead of a profile. */
+export interface BuiltInTheme {
+  id: string;
+  /** In the language asked for. */
+  name: string;
+  /** What it is for, in the language asked for. */
+  purpose: string;
+}
+
+/** The built-in themes, the default first, named in `language`. */
+export const builtInThemes = (language: Language) => invoke<BuiltInTheme[]>("built_in_themes", { language });
 
 /** Opens a file of the last conversion, or the last template written, with its default app. */
 export const openPath = (path: string) => invoke<void>("open_path", { path });
@@ -824,12 +875,18 @@ export interface Conversion {
   profile: string;
   /** Language of the profile variant used, e.g. `fr`. */
   lang: string;
-  /** The formats asked for: the document format first, then PDF. */
+  /** The formats asked for: the document format first, then PDF, then the web page. */
   formats: Format[];
-  /** The document written, or the PDF when only a PDF was asked for. */
+  /** The document written, else the PDF, else the web page. */
   output: string;
   pdf: string | null;
   review: string | null;
+  /** The web page, when one was written. */
+  html?: string;
+  /** What made the PDF, or was to make the PDF that failed. */
+  pdf_engine?: PdfMaker;
+  /** The built-in theme used instead of a profile; `profile` is then empty. */
+  theme?: string;
   /** The catalog key of the error of a PDF asked for that failed (D18), until a PDF is made. */
   pdf_error?: string;
   status: FileStatus;
@@ -845,9 +902,12 @@ export interface ProfileUse {
 
 /** The profile of a pinned folder and the language of its variant (`pinned::FolderProfile`). */
 export interface FolderProfile {
+  /** The profile id, or with `theme` a built-in theme id. */
   id: string;
   /** `null`: the document's language, else the profile's default. */
   lang: string | null;
+  /** `id` names a built-in theme, which converts instead of a profile. */
+  theme?: boolean;
 }
 
 /** Where the files converted from a pinned folder go (`pinned::FolderOutput`). */

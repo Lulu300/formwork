@@ -6,15 +6,16 @@
   import * as api from "$lib/api";
   import { pdfRetries, retryPdf } from "$lib/history.svelte";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
-  import { defaultProfileId, openFromHome, reconvertFromHome } from "$lib/pinned.svelte";
+  import { defaultProfileId, openFromHome, reconvertFromHome, themeLabel } from "$lib/pinned.svelte";
   import { findProfile } from "$lib/profiles.svelte";
   import { languageName } from "$lib/profiles";
+  import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { FORMAT_NAMES, dayAndTime, documentDate, openTargets, pdfRetry, profileLabel } from "./home";
+  import { conversionFormatName, dayAndTime, documentDate, formatName, openTargets, pdfRetry, profileLabel } from "./home";
 
   interface Props {
     item: api.FolderItem;
@@ -41,16 +42,22 @@
     };
   });
 
+  /** The UI language, for the names of the formats. */
+  const language = () => document.documentElement.lang || "en";
   const conversion = $derived(item.conversion);
+  /** The built-in theme of the file: its last conversion's, else its folder's when the file names no profile. */
+  const themeId = $derived(
+    conversion ? (conversion.theme ?? null) : !summary?.profile && folderProfile?.theme ? folderProfile.id : null,
+  );
   /** The profile of the file: its last conversion's, else the one it names, else the folder's, else the default. */
   const profileId = $derived(
-    conversion?.profile ??
-      summary?.profile ??
-      folderProfile?.id ??
+    conversion?.profile ||
+      summary?.profile ||
+      (folderProfile?.theme ? null : folderProfile?.id) ||
       defaultProfileId(),
   );
-  const family = $derived(findProfile(profileId));
-  const label = $derived(profileLabel(family, profileId));
+  const family = $derived(themeId ? undefined : findProfile(profileId));
+  const label = $derived(themeId ? themeLabel(themeId) : profileLabel(family, profileId));
   const lang = $derived.by(() => {
     const variants = Object.keys(family?.variants ?? {});
     const wanted = [conversion?.lang, folderProfile?.lang, summary?.lang?.lang, summary?.lang?.lang.split("-")[0]];
@@ -61,7 +68,7 @@
 
   function lastConversion(): string {
     if (!conversion) return t("home.never");
-    const when = dayAndTime(conversion.time, document.documentElement.lang || "en");
+    const when = dayAndTime(conversion.time, language());
     const parts = [t("home.convertedOn", when)];
     if (conversion.status === "modified") parts.push(t("home.modifiedSince"));
     if (conversion.pdf_error) parts.push(t("work.pdfNotWritten"));
@@ -85,7 +92,9 @@
 
 <div class="detail">
   <div class="cover">
-    {#if family}
+    {#if themeId}
+      <ThemeCover id={themeId} name={label.name} />
+    {:else if family}
       <ProfileCover id={family.id} {lang} name={family.name} />
     {/if}
   </div>
@@ -119,7 +128,7 @@
     {#each targets as target (target.path)}
       <Button size="small" title={target.path} onclick={() => open(target.path)}>
         <FormatTag format={target.format} />
-        {FORMAT_NAMES[target.format]}
+        {conversion ? conversionFormatName(target.format, conversion, language()) : formatName(target.format, language())}
       </Button>
     {/each}
     {#if failed}

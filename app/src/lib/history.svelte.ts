@@ -4,7 +4,7 @@
 // is retried from here (`retryPdf`, `pdfRetries`).
 
 import * as api from "./api";
-import { ENGINE_NAMES, type ExistingAnswer, fileName, pdfFailure } from "./convert";
+import { type ExistingAnswer, fileName, pdfFailure } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { closePdfFailure, showPdfFailure } from "./pdf-failure.svelte";
 import { type PdfRetry, retryPdfWith } from "./screens/home/home";
@@ -12,7 +12,7 @@ import { readAgain } from "./screens/home/view.svelte";
 import { showFailure } from "./screens/settings/save.svelte";
 import { appSettings, changeSettings } from "./settings.svelte";
 import { showToast } from "./ui/toasts.svelte";
-import { pickerHooks } from "./work.svelte";
+import { pdfMadeBy, pickerHooks } from "./work.svelte";
 
 /** The most recent files a list may show (Settings › Home). */
 const MOST_RECENTS = 20;
@@ -64,8 +64,8 @@ export const pdfRetries = $state<{ running: string | null }>({ running: null });
 
 /**
  * "Retry the PDF" of a conversion whose PDF failed (D18), from the home page, after a
- * restart too: the same `export_pdf` as the work screen, with the settings' engine and
- * existing-file rule; with "Ask", an existing PDF is asked about in the same window first.
+ * restart too: the same `export_pdf` as the work screen, with the settings' engine, or for
+ * a theme PDF `export_theme_pdf` from the Markdown input, and the existing-file rule; with "Ask", an existing PDF is asked about in the same window first.
  * The history records the PDF, or its new failure. A message says the PDF was made; a
  * failure opens the window of the work screen (`showPdfFailure`), with its technical detail
  * and "Retry the PDF". The home page reads its lists again.
@@ -75,7 +75,9 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
   pdfRetries.running = retry.docx;
   const { pdf_engine, on_existing } = appSettings.settings;
   const settingsEngine = pdf_engine ?? undefined;
-  const request: api.ConvertRequest = { input: retry.docx, to: ["pdf"], pdf_engine: settingsEngine, output_dir: retry.outputDir };
+  const request: api.ConvertRequest = retry.theme
+    ? { ...retry.theme, to: ["pdf"], pdf_engine: "theme" }
+    : { input: retry.docx, to: ["pdf"], pdf_engine: settingsEngine, output_dir: retry.outputDir };
   try {
     const exported = await retryPdfWith(on_existing, {
       existing: () => api.existingOutputs(request),
@@ -88,14 +90,17 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
           retryQuestion.current = { existing, kept, resolve };
         }),
       remember: (choice) => changeSettings({ on_existing: choice }),
-      exportPdf: (onExisting) => api.exportPdf(retry.docx, settingsEngine, onExisting, retry.outputDir),
+      exportPdf: (onExisting) =>
+        retry.theme
+          ? api.exportThemePdf({ ...request, on_existing: onExisting })
+          : api.exportPdf(retry.docx, settingsEngine, onExisting, retry.outputDir),
     });
     if (!exported) return;
     closePdfFailure(retry.document);
     const { pdf, output, pdf_engine: engine } = exported.value;
     const file = pdf ?? output;
     showToast({
-      message: engine ? t("work.pdfWith", { engine: ENGINE_NAMES[engine] }) : fileName(file),
+      message: engine ? pdfMadeBy(engine) : fileName(file),
       detail: engine ? fileName(file) : undefined,
       actions: [{ label: t("convert.open"), run: () => void api.openPath(file).catch(showFailure) }],
     });

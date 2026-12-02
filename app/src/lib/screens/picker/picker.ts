@@ -2,17 +2,20 @@
 // preselected, the variant a click picks, and the groups of cards.
 
 import type * as api from "$lib/api";
-import { filterProfiles, type GroupBy, groupProfiles } from "$lib/profiles";
+import { type PartsFilter, filterByParts } from "$lib/parts";
+import { filterProfiles, folded, type GroupBy, groupProfiles } from "$lib/profiles";
 
 /** Why a profile is preselected: the file names it, the pinned folder sets it, or the Settings default. */
 export type PreselectReason = "file" | "folder" | "default";
 
-/** The profile shown first and preselected, in the variant to use. */
+/** The profile shown first and preselected, in the variant to use; or a built-in theme. */
 export interface Preselection {
   id: string;
   /** The variant language, when the file or the folder says it. */
   lang?: string;
   reason: PreselectReason;
+  /** `id` names a built-in theme (a pinned folder's). */
+  theme?: boolean;
 }
 
 /** What the preselection is chosen from. */
@@ -21,12 +24,14 @@ export interface PreselectSources {
   named: string | null;
   /** The language the file states, used with the profile it names. */
   namedLang?: string;
-  /** The profile of the pinned folder the file comes from (WP-38). */
-  folder?: { id: string; lang?: string };
+  /** The profile of the pinned folder the file comes from (WP-38); with `theme`, a built-in theme. */
+  folder?: { id: string; lang?: string; theme?: boolean };
   /** The Settings default profile; `null` for the built-in `default`. */
   defaultProfile: string | null;
   /** The ids that can be picked. */
   available: string[];
+  /** The ids of the built-in themes that can be picked. */
+  themes?: string[];
 }
 
 /**
@@ -39,7 +44,11 @@ export function preselect(sources: PreselectSources): Preselection | null {
   if (named !== null && available.includes(named)) {
     return { id: named, lang: sources.namedLang, reason: "file" };
   }
-  if (folder && available.includes(folder.id)) return { id: folder.id, lang: folder.lang, reason: "folder" };
+  if (folder?.theme) {
+    if (sources.themes?.includes(folder.id)) return { id: folder.id, reason: "folder", theme: true };
+  } else if (folder && available.includes(folder.id)) {
+    return { id: folder.id, lang: folder.lang, reason: "folder" };
+  }
   for (const id of [defaultProfile, "default"]) {
     if (id !== null && available.includes(id)) return { id, reason: "default" };
   }
@@ -81,13 +90,21 @@ export const MOST_USED_MAX = 8;
 /**
  * The groups of the picker for the profiles shown: "Most used" first when the history
  * gives counts (most used first, at most `MOST_USED_MAX`), then the profiles grouped by
- * organization or kind. The search narrows both.
+ * organization or kind. The search and the "Outputs" filter narrow both; the filter keeps
+ * the built-in `default` and the profiles `keep` names.
  */
 export function pickerGroups(
   profiles: api.ProfileFamily[],
-  options: { by: GroupBy; search: string; mostUsed?: { id: string; count: number }[] },
+  options: {
+    by: GroupBy;
+    search: string;
+    parts?: PartsFilter;
+    keep?: string[];
+    mostUsed?: { id: string; count: number }[];
+  },
 ): PickerGroup[] {
-  const shown = filterProfiles(profiles, { search: options.search, lang: "" });
+  const filtered = filterByParts(profiles, options.parts ?? "all", options.keep);
+  const shown = filterProfiles(filtered, { search: options.search, lang: "" });
   const groups: PickerGroup[] = [];
   const used = (options.mostUsed ?? [])
     .filter((entry) => entry.count > 0)
@@ -99,4 +116,17 @@ export function pickerGroups(
     groups.push({ key: `group:${group.name ?? ""}`, kind: "group", name: group.name, profiles: group.profiles });
   }
   return groups;
+}
+
+/**
+ * The built-in themes the picker shows under "Built-in themes" (V4-D12): none with the
+ * "Word" filter, else those whose name or purpose the search matches, in their order.
+ */
+export function pickerThemes(themes: api.BuiltInTheme[], search: string, parts: PartsFilter): api.BuiltInTheme[] {
+  if (parts === "word") return [];
+  const words = folded(search).split(/\s+/).filter(Boolean);
+  return themes.filter((theme) => {
+    const text = folded(`${theme.name} ${theme.purpose} ${theme.id}`);
+    return words.every((word) => text.includes(word));
+  });
 }

@@ -29,6 +29,7 @@
   const FORMAT_LABELS: Record<(typeof DEFAULT_FORMAT_CHOICES)[number], MessageKey> = {
     docx: "settings.formatWord",
     pdf: "settings.formatPdf",
+    html: "settings.formatHtml",
   };
   const EXISTING: { value: api.OnExisting; label: MessageKey }[] = [
     { value: "fail", label: "settings.existingAsk" },

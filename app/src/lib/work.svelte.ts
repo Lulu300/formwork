@@ -3,7 +3,7 @@
 // call `openFile`; "Convert again" calls `reconvertFile`.
 
 import * as api from "./api";
-import { type Format, fileName, inputFormat } from "./convert";
+import { ENGINE_NAMES, type Format, type PdfSource, fileName, inputFormat, sourceOf } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
 import type { PreselectReason } from "./screens/picker/picker";
@@ -11,8 +11,11 @@ import { showToast } from "./ui/toasts.svelte";
 
 /** How a file is opened. */
 export interface OpenOptions {
-  /** The profile of the pinned folder the file comes from, preselected after the file's own. */
-  folderProfile?: { id: string; lang?: string };
+  /**
+   * The profile of the pinned folder the file comes from, preselected after the file's
+   * own; with `theme`, a built-in theme.
+   */
+  folderProfile?: { id: string; lang?: string; theme?: boolean };
   /** Where the pinned folder the file comes from puts its outputs (D20); absent: the settings. */
   folderOutput?: api.FolderOutput;
 }
@@ -30,10 +33,14 @@ export interface OpenedFile {
 
 /** The profile variant of the work screen, and why it is the one used. */
 export interface WorkProfile {
+  /** The profile id, or with `theme` the id of a built-in theme. */
   id: string;
+  /** The variant language; empty with a built-in theme, which takes the document's. */
   lang: string;
   /** `picked` once the user chose it in the picker. */
   reason: PreselectReason | "picked";
+  /** `id` names a built-in theme, which converts instead of a profile (V4-D12). */
+  theme?: boolean;
 }
 
 /** What the work screen converts: a file with a profile variant. */
@@ -42,8 +49,8 @@ export interface WorkSession {
   id: number;
   file: OpenedFile;
   profile: WorkProfile;
-  /** A conversion to run again as soon as the screen is ready, with its formats and output. */
-  rerun?: { formats: Format[]; output: string };
+  /** A conversion to run again as soon as the screen is ready, with its formats, PDF source and output. */
+  rerun?: { formats: Format[]; output: string; pdfSource?: PdfSource };
 }
 
 /** What the Convert tab shows. */
@@ -114,8 +121,10 @@ export function reconvertFile(conversion: api.Conversion, options: OpenOptions =
   work.session = {
     id: sessions,
     file: { path: conversion.input, named: null, detected: null, folderOutput: options.folderOutput },
-    profile: { id: conversion.profile, lang: conversion.lang, reason: "picked" },
-    rerun: { formats: conversion.formats, output: conversion.output },
+    profile: conversion.theme
+      ? { id: conversion.theme, lang: "", reason: "picked", theme: true }
+      : { id: conversion.profile, lang: conversion.lang, reason: "picked" },
+    rerun: { formats: conversion.formats, output: conversion.output, pdfSource: sourceOf(conversion.pdf_engine) },
   };
   work.picking = null;
   work.changing = false;
@@ -166,6 +175,16 @@ export function closePicker(): void {
   opening += 1;
   work.picking = null;
   work.stage = work.session ? "work" : "home";
+}
+
+/** What made a PDF, as the result and the messages say it: "PDF exported with Word", or from the theme. */
+export function pdfMadeBy(maker: api.PdfMaker): string {
+  return maker === "theme" ? t("work.pdfFromTheme") : t("work.pdfWith", { engine: ENGINE_NAMES[maker] });
+}
+
+/** Where a PDF comes from, as a short tag after its name in the lists: "Word" or "thème". */
+export function pdfSourceTag(maker: api.PdfMaker): string {
+  return maker === "theme" ? t("output.tagTheme") : t("output.tagWord");
 }
 
 /** "Show in folder", named after the file manager of the OS: Finder, Explorer or the folder. */

@@ -3,7 +3,9 @@
      the list, Enter or Space chooses, Escape closes. The list scrolls beyond about six
      options, and opens upwards when there is no room below. It is placed against the
      window, so a scrolling card or dialog never clips it. Like a macOS menu, it closes when
-     the page under it scrolls, and follows its trigger when the window is resized. -->
+     the page under it scrolls, and follows its trigger when the window is resized. An
+     optional header sits above the options, e.g. a filter, and an optional tail ends each
+     option and the trigger, e.g. a chip. -->
 <script lang="ts" module>
   /** An option of a `Select`. */
   export interface SelectOption {
@@ -16,7 +18,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { type Snippet, tick } from "svelte";
 
   import Icon from "./Icon.svelte";
   import { listKey, typeahead } from "./listbox";
@@ -32,15 +34,20 @@
     /** The id of the element that names the list, when no `<label for>` does. */
     labelledby?: string;
     disabled?: boolean;
+    /** Shown above the options while the list is open, e.g. a filter. */
+    header?: Snippet;
+    /** Shown at the end of each option and of the trigger, e.g. a chip. */
+    tail?: Snippet<[SelectOption]>;
   }
 
-  let { options, value = $bindable(), onchange, id, labelledby, disabled = false }: Props = $props();
+  let { options, value = $bindable(), onchange, id, labelledby, disabled = false, header, tail }: Props = $props();
 
   const listId = $props.id();
   let open = $state(false);
   let active = $state(-1);
   let upwards = $state(false);
   let button = $state<HTMLButtonElement>();
+  let popup = $state<HTMLDivElement>();
   let list = $state<HTMLUListElement>();
   let typed = "";
   let typedAt = 0;
@@ -93,18 +100,18 @@
 
   /** Puts the shown list under its trigger, or above it when there is more room there. */
   function place() {
-    if (!button || !list) return;
+    if (!button || !popup) return;
     const trigger = button.getBoundingClientRect();
     const below = window.innerHeight - trigger.bottom - GAP - EDGE;
     const above = trigger.top - GAP - EDGE;
     upwards = below < 240 && above > below;
-    const set = (name: string, px: number) => list?.style.setProperty(name, `${Math.round(px)}px`);
+    const set = (name: string, px: number) => popup?.style.setProperty(name, `${Math.round(px)}px`);
     set("--list-min-width", trigger.width);
     set("--list-room", upwards ? above : below);
     set("--list-top", trigger.bottom + GAP);
     set("--list-bottom", window.innerHeight - trigger.top + GAP);
     // Aligned with the trigger, moved left when it would cross the window's right edge.
-    set("--list-left", Math.max(EDGE, Math.min(trigger.left, window.innerWidth - list.offsetWidth - EDGE)));
+    set("--list-left", Math.max(EDGE, Math.min(trigger.left, window.innerWidth - popup.offsetWidth - EDGE)));
   }
 
   function choose(index: number) {
@@ -173,9 +180,12 @@
     {onkeydown}
   >
     <span class="label">{shown?.label ?? ""}</span>
+    {#if tail && shown}<span class="tail">{@render tail(shown)}</span>{/if}
     <span class="chevron"><Icon name="chevron" size={12} /></span>
   </button>
-  <ul bind:this={list} id={listId} role="listbox" class="list" class:upwards hidden={!open} tabindex="-1">
+  <div bind:this={popup} class="list" class:upwards hidden={!open}>
+  {#if header}<div class="head">{@render header()}</div>{/if}
+  <ul bind:this={list} id={listId} role="listbox" class="options" tabindex="-1">
     {#each options as option, index (option.value)}
       <!-- The keyboard acts through the button, which keeps the focus. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -194,10 +204,12 @@
       >
         <span class="text" title={option.label}>{option.label}</span>
         {#if option.hint}<small title={option.hint}>{option.hint}</small>{/if}
+        {#if tail}<span class="tail">{@render tail(option)}</span>{/if}
         {#if index === selected}<span class="tick"><Icon name="check" size={13} /></span>{/if}
       </li>
     {/each}
   </ul>
+  </div>
 </div>
 
 <style>
@@ -257,17 +269,50 @@
     z-index: 60;
     top: var(--list-top);
     left: var(--list-left);
+    display: flex;
+    flex-direction: column;
     min-width: var(--list-min-width);
     max-width: min(420px, calc(100vw - 16px));
     /* About six options, then it scrolls; less when the window has no room for them. */
     max-height: min(222px, var(--list-room));
-    margin: 0;
     padding: 5px;
-    overflow-y: auto;
     border-radius: 10px;
     background: var(--menu-bg);
     box-shadow: var(--shadow-menu);
+  }
+
+  /* A header leaves the options their six rows. */
+  .list:has(.head) {
+    max-height: min(270px, var(--list-room));
+  }
+
+  .head {
+    flex: none;
+    padding: 3px 5px 8px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 5px;
+  }
+
+  .options {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
     list-style: none;
+  }
+
+  .tail {
+    display: flex;
+    flex: none;
+  }
+
+  .option .tail,
+  .trigger .tail {
+    margin-left: auto;
+  }
+
+  .tail + .tick {
+    margin-left: 0;
   }
 
   .list.upwards {

@@ -76,8 +76,8 @@ export function defaultProfileRow(
   };
 }
 
-/** The default formats the Settings chips offer: the document, then PDF. */
-export const DEFAULT_FORMAT_CHOICES = ["docx", "pdf"] as const;
+/** The default formats the Settings chips offer: the document, then PDF, then the web page. */
+export const DEFAULT_FORMAT_CHOICES = ["docx", "pdf", "html"] as const;
 
 /**
  * `formats` with `format` checked or not, in the order of the chips. The last checked

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProfileFamily } from "$lib/api";
-import { MOST_USED_MAX, pickerGroups, preselect, variantFor } from "./picker";
+import { MOST_USED_MAX, pickerGroups, pickerThemes, preselect, variantFor } from "./picker";
 
 function family(id: string, extra: Partial<ProfileFamily> = {}, languages = ["fr"]): ProfileFamily {
   const variant = { template: "t.docx", body: null, fields: {}, options: {} };
@@ -32,6 +32,21 @@ describe("preselection (D19)", () => {
     });
     expect(preselect({ ...base, defaultProfile: "memo" })).toEqual({ id: "memo", reason: "default" });
     expect(preselect(base)).toEqual({ id: "default", reason: "default" });
+  });
+
+  it("takes a pinned folder's built-in theme while Formwork ships it", () => {
+    const folder = { id: "report", theme: true };
+    expect(preselect({ ...base, folder, themes: ["paper", "report"] })).toEqual({
+      id: "report",
+      reason: "folder",
+      theme: true,
+    });
+    // Not a profile of the same id, and not before the themes are known.
+    expect(preselect({ ...base, folder: { id: "corp", theme: true }, themes: ["report"] })).toEqual({
+      id: "default",
+      reason: "default",
+    });
+    expect(preselect({ ...base, folder })).toEqual({ id: "default", reason: "default" });
   });
 
   it("skips a profile that cannot be picked", () => {
@@ -102,5 +117,38 @@ describe("picker groups", () => {
 
     const found = pickerGroups(profiles, { by: "organization", search: "rapport", mostUsed: [{ id: "note", count: 1 }] });
     expect(found.map((group) => group.profiles.map((p) => p.id))).toEqual([["tech"]]);
+  });
+});
+
+describe("outputs filter and built-in themes (V4-D12)", () => {
+  const theme = { body: null, fields: {}, options: {} };
+  const profiles = [
+    family("default", { name: "Default" }),
+    family("memo", { name: "Memo", organization: "Acme" }),
+    { ...family("notes", { name: "Notes", organization: "Acme" }), variants: { en: theme }, theme: {} },
+  ];
+  const names = (groups: ReturnType<typeof pickerGroups>) => groups.flatMap((group) => group.profiles.map((p) => p.id));
+
+  it("narrows the groups by part, keeping default and the profile the file names", () => {
+    expect(names(pickerGroups(profiles, { by: "organization", search: "", parts: "theme" }))).toEqual([
+      "notes",
+      "default",
+    ]);
+    expect(names(pickerGroups(profiles, { by: "organization", search: "", parts: "word", keep: ["notes"] }))).toEqual([
+      "memo",
+      "notes",
+      "default",
+    ]);
+  });
+
+  it("lists the built-in themes the search matches, none in the Word view", () => {
+    const themes = [
+      { id: "paper", name: "Papier", purpose: "README, notes" },
+      { id: "report", name: "Rapport", purpose: "Rapports techniques" },
+    ];
+    expect(pickerThemes(themes, "", "all")).toEqual(themes);
+    expect(pickerThemes(themes, "rapport", "theme").map((theme) => theme.id)).toEqual(["report"]);
+    expect(pickerThemes(themes, "notes", "all").map((theme) => theme.id)).toEqual(["paper"]);
+    expect(pickerThemes(themes, "", "word")).toEqual([]);
   });
 });

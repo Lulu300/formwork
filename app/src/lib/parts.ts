@@ -1,0 +1,65 @@
+// What a profile can produce (V4-D12): from its Word templates, its theme, or both. The
+// chips of the profile lists, the "Outputs" filter and the work screen's formats read it.
+
+import type * as api from "./api";
+
+/** What a profile, or one of its languages, can produce (`formwork_core::theme::Parts`). */
+export type Parts = "word" | "theme" | "word+theme";
+
+/** The "Outputs" filter of the profile lists: every profile, or those holding that part. */
+export type PartsFilter = "all" | "word" | "theme";
+
+/** The built-in theme a theme part starts from when its `base` is unset. */
+export const DEFAULT_THEME = "paper";
+
+/** The id of the built-in profile, which stays listed whatever the filter. */
+const BUILT_IN = "default";
+
+/** The parts of something with a Word template (`word`), a theme (`theme`), or both. */
+export function partsOf(word: boolean, theme: boolean): Parts {
+  if (word && theme) return "word+theme";
+  return theme ? "theme" : "word";
+}
+
+/** What a profile can produce: Word when one of its languages has a Word template, a theme when it has one. */
+export function familyParts(family: api.ProfileFamily): Parts {
+  const word = Object.values(family.variants).some((variant) => variant.template !== undefined);
+  return partsOf(word, family.theme !== undefined);
+}
+
+/** What the language `lang` of a profile can produce: its Word template, the profile's theme, or both. */
+export function variantParts(family: api.ProfileFamily, lang: string): Parts {
+  return partsOf(family.variants[lang]?.template !== undefined, family.theme !== undefined);
+}
+
+/** Whether `parts` include a Word template. */
+export const hasWord = (parts: Parts) => parts !== "theme";
+
+/** Whether `parts` include a theme. */
+export const hasTheme = (parts: Parts) => parts !== "word";
+
+/** Whether a profile with `parts` shows under `filter`. */
+export function partsMatch(parts: Parts, filter: PartsFilter): boolean {
+  if (filter === "word") return hasWord(parts);
+  if (filter === "theme") return hasTheme(parts);
+  return true;
+}
+
+/**
+ * The profiles the "Outputs" filter keeps, in their order, with the built-in `default` and
+ * the profiles `keep` names, such as the one a file names, whatever the filter.
+ */
+export function filterByParts(
+  profiles: api.ProfileFamily[],
+  filter: PartsFilter,
+  keep: string[] = [],
+): api.ProfileFamily[] {
+  return profiles.filter(
+    (profile) => profile.id === BUILT_IN || keep.includes(profile.id) || partsMatch(familyParts(profile), filter),
+  );
+}
+
+/** The built-in theme a profile's theme part starts from. */
+export function themeBase(family: api.ProfileFamily): string {
+  return family.theme?.base ?? DEFAULT_THEME;
+}

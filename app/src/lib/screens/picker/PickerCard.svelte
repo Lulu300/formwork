@@ -1,15 +1,22 @@
-<!-- One profile of the picker: its cover, name, organization · kind and languages. A click
-     on the cover picks the profile in `lang`; a language pill picks another variant. -->
+<!-- One profile of the picker: its cover with what it produces, name, organization · kind
+     and languages. A click on the cover picks the profile in `lang`; a language pill picks
+     another variant. A built-in theme shows its sketch, name and purpose, without languages. -->
 <script lang="ts">
   import type * as api from "$lib/api";
+  import PartsChip from "$lib/components/PartsChip.svelte";
   import { t } from "$lib/i18n/current.svelte";
+  import { familyParts } from "$lib/parts";
   import { profileDetails, profileTitle } from "$lib/profiles";
   import { languageInText } from "$lib/profiles.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
+  import ThemeCover from "./ThemeCover.svelte";
 
   interface Props {
-    profile: api.ProfileFamily;
+    /** The profile, or a built-in theme with `theme`. */
+    profile?: api.ProfileFamily;
+    /** A built-in theme, shown instead of a profile. */
+    theme?: api.BuiltInTheme;
     /** The variant a click on the cover picks, and the cover shows. */
     lang: string;
     /** A mark on the cover, e.g. "Current". */
@@ -20,27 +27,36 @@
     whole?: boolean;
   }
 
-  let { profile, lang, mark, onpick, whole = false }: Props = $props();
+  let { profile, theme, lang, mark, onpick, whole = false }: Props = $props();
 
-  const languages = $derived(Object.keys(profile.variants));
-  const title = $derived(profileTitle(profile));
-  const sub = $derived(profileDetails(profile));
+  const languages = $derived(profile ? Object.keys(profile.variants) : []);
+  const name = $derived(profile?.name ?? theme?.name ?? "");
+  const title = $derived(profile ? profileTitle(profile) : name);
+  const sub = $derived(profile ? profileDetails(profile) : (theme?.purpose ?? ""));
+  const label = $derived(
+    theme
+      ? t("picker.useTheme", { name })
+      : whole
+        ? t("picker.useWhole", { name: title })
+        : t("picker.use", { name: title, lang: lang.toUpperCase() }),
+  );
 </script>
 
 <div class="card" class:marked={mark}>
-  <button
-    type="button"
-    class="thumb"
-    data-picker-card
-    aria-label={whole ? t("picker.useWhole", { name: title }) : t("picker.use", { name: title, lang: lang.toUpperCase() })}
-    onclick={() => onpick(lang)}
-  >
-    <ProfileCover id={profile.id} {lang} name={profile.name} />
+  <button type="button" class="thumb" data-picker-card aria-label={label} onclick={() => onpick(lang)}>
+    {#if profile}
+      <ProfileCover id={profile.id} {lang} name={profile.name} />
+    {:else if theme}
+      <ThemeCover id={theme.id} name={theme.name} />
+    {/if}
+    <span class="parts"><PartsChip parts={profile ? familyParts(profile) : "theme"} /></span>
     {#if mark}<span class="mark">{mark}</span>{/if}
   </button>
-  <b class="name" title={profile.name}>{profile.name}</b>
+  <b class="name" title={name}>{name}</b>
   {#if sub}<span class="sub" title={sub}>{sub}</span>{/if}
-  {#if whole || languages.length === 1}
+  {#if theme}
+    <!-- A built-in theme has no languages: it takes the document's. -->
+  {:else if whole || languages.length === 1}
     <LangPills {languages} label={t("profiles.languages")} />
   {:else}
     <div class="pills" role="group" aria-label={t("profiles.languages")}>
@@ -93,6 +109,14 @@
   .marked .thumb :global(.cover) {
     border-radius: 3px;
     box-shadow: 0 0 0 2px var(--jade);
+  }
+
+  .parts {
+    position: absolute;
+    top: 5px;
+    left: 5px;
+    display: flex;
+    max-width: calc(100% - 10px);
   }
 
   .mark {

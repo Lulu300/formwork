@@ -1,15 +1,21 @@
 <!-- The window of a pinned folder: "Pin “…”" after a folder is chosen or dropped (08-05),
      and "Edit…" from Settings (06-06), with the same choices: the default profile or one
      for this folder (and its language), and where the files go: next to the original, the
-     general output folder, or another folder. Editing also offers to remove the folder. -->
+     general output folder, or another folder. Editing also offers to remove the folder.
+     The profile menu has the "Outputs" filter of the session, a chip per profile and the
+     built-in themes after the profiles (V4-D12). -->
 <script lang="ts">
   import { open as chooseFolder } from "@tauri-apps/plugin-dialog";
 
   import type * as api from "$lib/api";
+  import PartsChip from "$lib/components/PartsChip.svelte";
   import { t } from "$lib/i18n/current.svelte";
+  import { type Parts, familyParts, filterByParts } from "$lib/parts";
+  import { builtInThemes, findTheme, outputsFilter } from "$lib/parts.svelte";
   import { defaultProfileId, folderName, pinFolder, unpinFolder } from "$lib/pinned.svelte";
   import { findProfile, profileList } from "$lib/profiles.svelte";
   import { languageName, profileDetails } from "$lib/profiles";
+  import ThemeCover from "$lib/screens/picker/ThemeCover.svelte";
   import ProfileCover from "$lib/screens/profiles/ProfileCover.svelte";
   import LinkButton from "$lib/screens/settings/LinkButton.svelte";
   import RadioRow from "$lib/screens/settings/RadioRow.svelte";
@@ -17,6 +23,7 @@
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
   import { type PinChoices, pinChoices, pinnedFrom, profileLabel } from "./home";
 
@@ -43,11 +50,35 @@
 
   const result = $derived(pinnedFrom(path, choices));
   const defaultId = $derived(defaultProfileId());
-  const chosen = $derived(choices.profileId ? findProfile(choices.profileId) : undefined);
+  const chosen = $derived(choices.profileId && !choices.theme ? findProfile(choices.profileId) : undefined);
+  const chosenTheme = $derived(choices.profileId && choices.theme ? findTheme(choices.profileId) : undefined);
 
-  function pickProfile(profileId: string) {
-    choices.profileId = profileId;
-    if (choices.lang && !findProfile(profileId)?.variants[choices.lang]) choices.lang = null;
+  /** The value of a built-in theme in the menu, apart from the profile ids. */
+  const THEME_VALUE = "theme:";
+  /** What each option of the menu produces, by value. */
+  const optionParts = $derived(
+    new Map<string, Parts>([
+      ...profileList.profiles.map((profile) => [profile.id, familyParts(profile)] as const),
+      ...builtInThemes().map((theme) => [THEME_VALUE + theme.id, "theme"] as const),
+    ]),
+  );
+  /** The profiles the filter keeps, the chosen one too, then the built-in themes unless the filter is Word. */
+  const profileOptions = $derived([
+    ...filterByParts(profileList.profiles, outputsFilter.value, choices.profileId ? [choices.profileId] : []).map(
+      (profile) => ({ value: profile.id, label: profile.name, hint: profileDetails(profile) || undefined }),
+    ),
+    ...(outputsFilter.value === "word" && !choices.theme ? [] : builtInThemes()).map((theme) => ({
+      value: THEME_VALUE + theme.id,
+      label: theme.name,
+      hint: t("parts.builtIn"),
+    })),
+  ]);
+
+  function pickProfile(value: string) {
+    choices.theme = value.startsWith(THEME_VALUE);
+    choices.profileId = choices.theme ? value.slice(THEME_VALUE.length) : value;
+    if (choices.theme) choices.lang = null;
+    else if (choices.lang && !findProfile(value)?.variants[choices.lang]) choices.lang = null;
   }
 
   function useFolderProfile() {
@@ -111,20 +142,34 @@
           <div class="cover">
             <ProfileCover id={chosen.id} lang={choices.lang ?? chosen.default_lang} name={chosen.name} />
           </div>
+        {:else if chosenTheme}
+          <div class="cover"><ThemeCover id={chosenTheme.id} name={chosenTheme.name} /></div>
         {/if}
         <div class="pickers">
           <span class="sr-only" id="{id}-profile-label">{t("home.profile")}</span>
           <Select
             labelledby="{id}-profile-label"
-            options={profileList.profiles.map((profile) => ({
-              value: profile.id,
-              label: profile.name,
-              hint: profileDetails(profile) || undefined,
-            }))}
-            value={choices.profileId ?? ""}
+            options={profileOptions}
+            value={choices.profileId ? (choices.theme ? THEME_VALUE : "") + choices.profileId : ""}
             onchange={pickProfile}
-          />
-          {#if chosen}
+          >
+            {#snippet header()}
+              <SegmentedControl
+                options={[
+                  { value: "all", label: t("parts.all") },
+                  { value: "word", label: t("parts.word") },
+                  { value: "theme", label: t("parts.theme") },
+                ]}
+                bind:value={outputsFilter.value}
+                label={t("parts.filter")}
+              />
+            {/snippet}
+            {#snippet tail(option)}
+              {@const parts = optionParts.get(option.value)}
+              {#if parts}<PartsChip {parts} />{/if}
+            {/snippet}
+          </Select>
+          {#if chosen && !choices.theme}
             <span class="sr-only" id="{id}-lang-label">{t("home.language")}</span>
             <Select
               labelledby="{id}-lang-label"

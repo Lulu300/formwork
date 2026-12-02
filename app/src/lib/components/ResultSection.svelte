@@ -1,15 +1,16 @@
-<!-- The result card under Convert (03-03): every file written with Open and Show in folder,
-     what else happened, and the warnings by ID. A partial result (D18) says that the PDF
+<!-- The result card under Convert (03-03): every file written with Open and Show in folder
+     (a web page opens in the default browser), the PDF tagged "Word" or "thème" by where it
+     comes from, what else happened, and the warnings by ID. A partial result (D18) says that the PDF
      was not written, with its error and "Retry the PDF": it never looks like a success. -->
 <script lang="ts">
   import type { Converted, Output } from "$lib/api";
-  import { ENGINE_NAMES, type ResultFile, fileName, resultFiles } from "$lib/convert";
+  import { type ResultFile, fileName, resultFiles } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
-  import { revealLabel } from "$lib/work.svelte";
+  import { pdfMadeBy, pdfSourceTag, revealLabel } from "$lib/work.svelte";
   import WarningList from "./WarningList.svelte";
 
   interface Props {
@@ -34,7 +35,7 @@
   const notes = $derived(
     [
       converted.input_updated ? t("convert.inputUpdated", { name: fileName(input) }) : null,
-      converted.pdf_engine ? t("work.pdfWith", { engine: ENGINE_NAMES[converted.pdf_engine] }) : null,
+      converted.pdf_engine ? pdfMadeBy(converted.pdf_engine) : null,
     ].filter((note) => note !== null),
   );
 
@@ -42,6 +43,7 @@
     if (file.kind === "review") return "MD";
     if (file.kind === "image") return "IMG";
     if (file.kind === "pdf") return "PDF";
+    if (file.kind === "html") return "HTML";
     return file.path.toLowerCase().endsWith(".docx") ? "DOCX" : "MD";
   }
 
@@ -60,7 +62,10 @@
     {#each files as file (file.path)}
       <li>
         <span class="tag" aria-hidden="true">{tag(file)}</span>
-        <span class="name" title={file.path}>{kind(file)} {fileName(file.path)}</span>
+        <span class="name" title={file.path}>
+          {kind(file)} {fileName(file.path)}
+          {#if file.engine}<span class="source">{pdfSourceTag(file.engine)}</span>{/if}
+        </span>
         <Button size="small" onclick={() => onopen(file.path)}>{t("convert.open")}</Button>
         <IconButton
           icon="folder"
@@ -175,6 +180,12 @@
     font-size: 13px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .source {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 11px;
   }
 
   .failed .name {

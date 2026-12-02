@@ -5,7 +5,7 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use common::{
     CORP, Home, default_profile, docx_of, installed, libreoffice_available, pixel_png, plain_docx,
@@ -640,6 +640,180 @@ fn a_built_in_theme_gives_a_web_page_and_a_failed_theme_pdf_is_a_partial_result(
         json!({ "request": { "input": stranger, "theme": "paper" } }),
     )
     .expect_err("not a file of a conversion");
+}
+
+/// The `formwork` CLI built with these tests (`target/<profile>/formwork`), as the app
+/// finds the one installed beside it; `None` when it was not built.
+fn built_cli() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "formwork.exe"
+    } else {
+        "formwork"
+    };
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors()
+        .map(|dir| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+/// Runs the CLI `cli` on the Formwork home `home` with `args`, and returns its JSON result.
+fn cli_json(cli: &Path, home: &Path, args: &[&str]) -> Value {
+    let output = std::process::Command::new(cli)
+        .env("FORMWORK_HOME", home)
+        .args(args)
+        .arg("--json")
+        .output()
+        .expect("run the CLI");
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        panic!(
+            "CLI JSON for {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+/// The bytes of the file at the JSON path `path`.
+fn bytes_at(path: &Value) -> Vec<u8> {
+    fs::read(path.as_str().expect("path")).expect("output file")
+}
+
+#[test]
+fn the_theme_outputs_of_the_app_equal_the_clis() {
+    // The app renders the theme PDF and embeds the web page's fonts through its CLI, as
+    // the CLI does for itself: for the same request, both give the same files.
+    let Some(cli) = built_cli() else {
+        eprintln!("skipped: the formwork CLI is not built");
+        return;
+    };
+    let app = TestApp::with_cli(|_| Some(cli.clone()));
+    let store = ProfileStore::in_home(app.home.root());
+    // A profile with a Word template (en) and a theme, and a language with the theme only.
+    formwork_ops::set_theme(&store, CORP, Some("report".parse().expect("theme")), None)
+        .expect("theme part");
+    formwork_ops::add_theme_variant(&store, CORP, "es", None).expect("theme-only language");
+    let text = "---\ntitle: Billing\nversion: \"1.2\"\nauthor: Acme\n---\n# Scope\n\nThe *billing* run, in two steps:\n\n1. Read the orders.\n2. Write the invoices.\n\n| Step | Owner |\n|---|---|\n| Read | Orbis |\n| Write | Globex |\n";
+    let input = app.home.write("billing.md", text);
+    let cases = [
+        (
+            "word+theme",
+            json!({ "profile": CORP, "lang": "en", "to": ["docx", "pdf", "html"] }),
+        ),
+        (
+            "built-in",
+            json!({ "theme": "paper", "to": ["pdf", "html"] }),
+        ),
+        (
+            "theme-only",
+            json!({ "profile": CORP, "lang": "es", "to": ["pdf", "html"] }),
+        ),
+    ];
+    for (case, asked) in cases {
+        let into = app.home.root().join(format!("app-{case}"));
+        let mut request = asked.clone();
+        request["input"] = json!(input);
+        request["pdf_engine"] = json!("theme");
+        request["output_dir"] = json!(into);
+        let done = app.convert(request).expect(case);
+        let value = &done["value"];
+        assert!(value["pdf_error"].is_null(), "{case}: {value}");
+        assert_eq!(value["pdf_engine"], "theme", "{case}");
+
+        let out = app.home.root().join(format!("cli-{case}"));
+        fs::create_dir_all(&out).expect("CLI folder");
+        let main = Path::new(value["output"].as_str().expect("output"));
+        let named = out.join(main.file_name().expect("name"));
+        let to: Vec<&str> = asked["to"]
+            .as_array()
+            .expect("formats")
+            .iter()
+            .map(|format| format.as_str().expect("format"))
+            .collect();
+        let mut args = vec!["convert", input.to_str().expect("input"), "--to"];
+        let to = to.join(",");
+        args.extend([to.as_str(), "--pdf-engine", "theme", "-o"]);
+        args.push(named.to_str().expect("output"));
+        for key in ["profile", "lang", "theme"] {
+            if let Some(chosen) = asked[key].as_str() {
+                args.extend([
+                    if key == "theme" {
+                        "--theme"
+                    } else if key == "lang" {
+                        "--lang"
+                    } else {
+                        "--profile"
+                    },
+                    chosen,
+                ]);
+            }
+        }
+        let cli_done = cli_json(&cli, app.home.root(), &args);
+        assert!(bytes_at(&value["pdf"]).starts_with(b"%PDF"), "{case}");
+        assert!(
+            String::from_utf8(bytes_at(&value["html"]))
+                .expect("UTF-8")
+                .contains("invoices")
+        );
+        assert_eq!(
+            bytes_at(&value["html"]),
+            bytes_at(&cli_done["value"]["html"]),
+            "{case}: web page"
+        );
+        assert_eq!(
+            bytes_at(&value["pdf"]),
+            bytes_at(&cli_done["value"]["pdf"]),
+            "{case}: PDF"
+        );
+        assert_eq!(
+            warning_ids(&done["warnings"]),
+            warning_ids(&cli_done["warnings"]),
+            "{case}: warnings"
+        );
+    }
+
+    // A custom Typst that does not compile: the document stays, the theme PDF fails the
+    // same way in both (D18), and nothing falls back to Word or LibreOffice.
+    let custom = app.home.write("broken.typ", "#let broken = (\n");
+    formwork_ops::set_theme_file(&store, CORP, formwork_ops::ThemeSlot::Typst, Some(&custom))
+        .expect("custom Typst");
+    let into = app.home.root().join("app-partial");
+    let partial = app
+        .convert(json!({
+            "input": input, "profile": CORP, "lang": "en", "to": ["docx", "pdf"],
+            "pdf_engine": "theme", "output_dir": into,
+        }))
+        .expect("partial result");
+    let value = &partial["value"];
+    assert!(Path::new(value["output"].as_str().expect("DOCX")).is_file());
+    assert!(value["pdf"].is_null());
+    let docx = Path::new(value["output"].as_str().expect("DOCX"));
+    let named = app.home.root().join(docx.file_name().expect("name"));
+    let cli_partial = cli_json(
+        &cli,
+        app.home.root(),
+        &[
+            "convert",
+            input.to_str().expect("input"),
+            "--to",
+            "docx,pdf",
+            "--pdf-engine",
+            "theme",
+            "--profile",
+            CORP,
+            "--lang",
+            "en",
+            "-o",
+            named.to_str().expect("output"),
+        ],
+    );
+    assert_eq!(
+        value["pdf_error"]["key"],
+        cli_partial["value"]["pdf_error"]["key"]
+    );
+    assert!(value["pdf_error"]["key"].is_string(), "{value}");
+    let recent = app
+        .invoke("recent_files", json!({ "limit": 1 }))
+        .expect("recent files");
+    assert_eq!(recent[0]["pdf_engine"], "theme");
 }
 
 /// Every setting with its default, as the window receives them.

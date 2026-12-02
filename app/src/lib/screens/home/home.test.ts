@@ -5,6 +5,7 @@ import {
   folderHolding,
   documentDate,
   folderProfile,
+  formatName,
   openOptions,
   formatList,
   oneAtATime,
@@ -23,7 +24,7 @@ import {
   withPinned,
 } from "./home";
 import { FolderTree } from "./tree.svelte";
-import { type ExistingAnswer, folderOutputDir } from "$lib/convert";
+import { type ExistingAnswer, type Format, folderOutputDir } from "$lib/convert";
 import { mostUsed } from "$lib/history.svelte";
 
 function conversion(input: string, change: Partial<api.Conversion> = {}): api.Conversion {
@@ -89,6 +90,23 @@ describe("status", () => {
     expect(writtenFormats(conversion("/a.md", { output: "/a.pdf", pdf: "/a.pdf" }))).toEqual(["pdf"]);
   });
 
+  it("names the web page and where a PDF comes from when a theme was in play (V4-D12)", () => {
+    const theme = conversion("/a.md", {
+      formats: ["pdf", "html"],
+      output: "/a.html",
+      pdf: "/a.pdf",
+      html: "/a.html",
+      pdf_engine: "theme",
+    });
+    expect(writtenFormats(theme)).toEqual(["pdf", "html"]);
+    expect(statusText(theme, "fr").params).toEqual({ formats: "PDF (thème) et Page web" });
+    const word = { ...theme, formats: ["docx", "pdf", "html"] as Format[], output: "/a.docx", pdf_engine: "libreoffice" as const };
+    expect(statusText(word, "en").params).toEqual({ formats: "Word, PDF (Word), and Web page" });
+    // Without a theme, a PDF is just PDF.
+    expect(formatName("pdf", "fr", "word")).toBe("PDF");
+    expect(formatName("html", "en")).toBe("Web page");
+  });
+
   it("never shows a PDF that failed as up to date, and offers to retry it while its DOCX exists", () => {
     // As read from the history after a restart: the PDF was asked for and failed.
     const failed = conversion("/w/a.md", {
@@ -105,6 +123,27 @@ describe("status", () => {
     const word = conversion("/w/b.docx", { output: "/out/b.md", formats: ["md", "pdf"], pdf_error: "pdf.failed" });
     expect(pdfRetry(word)).toEqual({ docx: "/w/b.docx", outputDir: "/out", input: "/w/b.docx", document: "/out/b.md" });
     expect(pdfRetry({ ...word, status: "missing" })).toBeNull();
+    // A theme PDF comes from the Markdown input again, beside the document.
+    const theme = conversion("/w/t.md", {
+      formats: ["docx", "pdf"],
+      output: "/w/T-V1.docx",
+      pdf_error: "pdf.failed",
+      pdf_engine: "theme",
+      profile: "acme-report",
+      lang: "es",
+    });
+    expect(pdfRetry(theme)).toEqual({
+      docx: "/w/t.md",
+      input: "/w/t.md",
+      document: "/w/T-V1.docx",
+      theme: { input: "/w/t.md", output: "/w/T-V1.pdf", profile: "acme-report", lang: "es" },
+    });
+    expect(pdfRetry({ ...theme, profile: "", theme: "paper" })?.theme).toEqual({
+      input: "/w/t.md",
+      output: "/w/T-V1.pdf",
+      theme: "paper",
+    });
+    expect(pdfRetry({ ...theme, status: "missing" })).toBeNull();
     // No failure, nothing to retry.
     expect(pdfRetry(conversion("/w/c.md", { existing: ["/w/c.docx"] }))).toBeNull();
     expect(pdfRetry(null)).toBeNull();
@@ -209,6 +248,15 @@ describe("files to open", () => {
     ]);
   });
 
+  it("include the web page, last", () => {
+    const converted = conversion("/w/a.md", {
+      formats: ["docx", "html"],
+      html: "/w/a.html",
+      existing: ["/w/a.docx", "/w/a.html"],
+    });
+    expect(openTargets("/w/a.md", converted).map((target) => target.format)).toEqual(["md", "docx", "html"]);
+  });
+
   it("leave out what no longer exists and the review file", () => {
     const back = conversion("/w/b.docx", {
       formats: ["md"],
@@ -235,6 +283,13 @@ describe("pinned folders", () => {
     expect(folderProfile(notes, ["default", "memo"])).toEqual({ id: "memo", lang: null });
     expect(folderProfile(notes, ["default"])).toBeNull();
     expect(folderProfile(deep, ["default", "memo"])).toBeNull();
+  });
+
+  it("keep a built-in theme while Formwork ships it, apart from a profile of the same id", () => {
+    const themed: api.PinnedFolder = { ...notes, profile: { id: "report", lang: null, theme: true } };
+    expect(folderProfile(themed, ["default", "report"], [])).toBeNull();
+    expect(folderProfile(themed, ["default"], ["paper", "report"])).toEqual(themed.profile);
+    expect(openOptions(themed, ["default"], ["report"]).folderProfile).toEqual({ id: "report", theme: true });
   });
 
   it("open their files with their profile and output (D19, D20)", () => {
@@ -270,7 +325,14 @@ describe("pinned folders", () => {
 describe("pin dialog", () => {
   it("starts on the default profile next to the original file", () => {
     const choices = pinChoices();
-    expect(choices).toEqual({ profile: "default", profileId: null, lang: null, output: "beside", outputPath: null });
+    expect(choices).toEqual({
+      profile: "default",
+      profileId: null,
+      theme: false,
+      lang: null,
+      output: "beside",
+      outputPath: null,
+    });
     expect(pinnedFrom("/docs/a", choices)).toEqual({ path: "/docs/a", profile: null, output: { kind: "beside" } });
   });
 
@@ -281,6 +343,13 @@ describe("pin dialog", () => {
       output: { kind: "folder", path: "/docs/cr/pdf" },
     };
     expect(pinnedFrom(folder.path, pinChoices(folder))).toEqual(folder);
+  });
+
+  it("pins a built-in theme without a language (V4-D12)", () => {
+    const choices = { ...pinChoices(), profile: "folder" as const, profileId: "report", theme: true, lang: "fr" };
+    const folder = pinnedFrom("/docs/a", choices);
+    expect(folder?.profile).toEqual({ id: "report", lang: null, theme: true });
+    expect(pinChoices(folder ?? undefined)).toMatchObject({ profileId: "report", theme: true });
   });
 
   it("waits for a profile or a folder to be chosen", () => {
