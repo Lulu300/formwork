@@ -131,7 +131,7 @@ Both use the built-in `default` profile, a blank A4 template, unless the front m
 
 ## Use with an AI agent
 
-The MCP server lets an agent convert files, check Markdown, read a file's summary, list, create, edit, preview, export, import and remove profiles, and bump versions (17 tools). It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
+The MCP server lets an agent convert files, check Markdown, read a file's summary, list, create, edit, preview, export, import and remove profiles, and bump versions (18 tools). It reads a short guide (`formwork://guide`) that tells it how to write Markdown for Formwork.
 
 **Claude Code**
 

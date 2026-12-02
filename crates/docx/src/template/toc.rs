@@ -2,6 +2,7 @@
 //! with their numbers (TPL-10, TPL-16).
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use formwork_core::{Error, Profile, Warning, message};
 use quick_xml::escape::escape;
@@ -119,7 +120,7 @@ pub(crate) fn rebuild(
     let Some((field, first, last)) = locate(&root, xml) else {
         return Ok(None);
     };
-    let code_end = field.separate.map_or(field.end.span.start, |s| s.span.end);
+    let code_end = code_range(&field).end;
     let range = first.span.start..last.span.end;
     if code_end > first.inner.end || parse(&xml[range.clone()]).is_err() {
         warnings.push(Warning::new(message::tpl_10_toc_layout()));
@@ -129,15 +130,8 @@ pub(crate) fn rebuild(
         Some(_) => "",
         None => r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
     };
-    let mut code = xml[field.begin.span.start..code_end].to_owned();
     let levels = profile.layout.rules().toc_levels;
-    if let Some(levels) = levels {
-        let instr = with_depth(&field.instr, levels);
-        if instr != field.instr {
-            code = with_instruction(&code, &instr)?;
-        }
-    }
-    let code = format!("{code}{separate}");
+    let code = format!("{}{separate}", code_with_depth(xml, &field, levels)?);
     let end = field.end.raw(xml);
     let depth = levels.unwrap_or_else(|| depth(&field.instr));
     if levels.is_some() {
@@ -165,6 +159,42 @@ pub(crate) fn rebuild(
         }
     };
     Ok(Some(splice(xml, vec![(range, toc)])))
+}
+
+/// The runs of the code of `field` in `xml`, from its `begin` to its `separate` (else its
+/// `end`), listing `levels` heading levels when set: its `\o` range then says so.
+fn code_with_depth(xml: &str, field: &Field, levels: Option<u8>) -> Result<String, Error> {
+    let code = &xml[code_range(field)];
+    let instr = levels.map(|levels| with_depth(&field.instr, levels));
+    match instr {
+        Some(instr) if instr != field.instr => with_instruction(code, &instr),
+        _ => Ok(code.to_owned()),
+    }
+}
+
+/// The main document `xml` with its TOC field listing `levels` heading levels, as a
+/// conversion with `toc_levels` writes it: the first TOC outside `body`, the range the
+/// generated body replaces, which is the one a conversion keeps (L5). `None` when the
+/// template has no such TOC; the same text when it already lists them.
+pub(crate) fn with_toc_depth(
+    xml: &str,
+    body: &Range<usize>,
+    levels: u8,
+) -> Result<Option<String>, Error> {
+    let root = parse(xml)?;
+    let Some(field) = fields(&root, xml).into_iter().find(|field| {
+        field_kind(&field.instr).0 == "TOC" && !body.contains(&field.begin.span.start)
+    }) else {
+        return Ok(None);
+    };
+    let code = code_with_depth(xml, &field, Some(levels))?;
+    Ok(Some(splice(xml, vec![(code_range(&field), code)])))
+}
+
+/// Byte range of the code of `field`: from its `begin` to its `separate`, else its `end`.
+fn code_range(field: &Field) -> Range<usize> {
+    let end = field.separate.map_or(field.end.span.start, |s| s.span.end);
+    field.begin.span.start..end
 }
 
 /// One level of a list definition (`w:lvl`).

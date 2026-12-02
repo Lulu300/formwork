@@ -207,8 +207,8 @@ function layoutChanged(before: api.Variant, after: api.Variant): boolean {
   return record(before) !== record(after) || breaksAfterToc(before.options) !== breaksAfterToc(after.options);
 }
 
-/** One line of the summary of unsaved changes: one of `changes`, or a variant's layout. */
-export type EditorChange = Change | { kind: "layout"; lang: string };
+/** One line of the summary of unsaved changes: one of `changes`, a variant's layout, or a bake into its template. */
+export type EditorChange = Change | { kind: "layout" | "bake"; lang: string };
 
 /**
  * The variants whose layout differs between the profile as saved and as edited, for the

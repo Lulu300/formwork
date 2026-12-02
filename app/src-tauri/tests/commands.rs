@@ -1716,6 +1716,56 @@ fn a_template_without_styles_is_installed_and_replaced_with_its_warning() {
     assert!(warning_ids(&replaced["warnings"]).contains(&"TPL-15"));
 }
 
+#[test]
+fn the_bake_dialog_reports_exports_and_installs_the_rules_as_edited() {
+    let app = TestApp::new();
+    let layout = json!({ "widow_control": false });
+    let request = |extra: Value| {
+        let mut request = json!({
+            "id": CORP, "lang": "en", "layout": layout, "pageNumbers": {}, "align": []
+        });
+        request
+            .as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        request
+    };
+    // The rules as edited are baked, not the installed ones (none).
+    let dry = app
+        .invoke("bake_template", request(json!({ "dryRun": true })))
+        .expect("dry run");
+    assert_eq!(
+        dry["value"]["changes"],
+        json!([{ "kind": "doc_defaults", "on": false }])
+    );
+    assert_eq!(dry["value"]["removed"], json!(["widow_control"]));
+    assert_eq!(dry["value"]["fields"], Value::Null);
+
+    // A copy of the current template, and the fixed one, where the save dialogs said.
+    let copy = app.home.work().join("current.docx");
+    app.invoke(
+        "export_template",
+        json!({ "id": CORP, "lang": "en", "out": copy }),
+    )
+    .expect("copy");
+    assert!(copy.is_file());
+    let fixed = app.home.write("fixed.docx", "an older file");
+    let written = app
+        .invoke("bake_template", request(json!({ "out": fixed })))
+        .expect("export");
+    assert_eq!(written["value"]["output"], json!(fixed));
+    assert_ne!(std::fs::read(&fixed).expect("fixed"), b"an older file");
+
+    let installed = app
+        .invoke("bake_template", request(json!({})))
+        .expect("install");
+    assert_eq!(installed["value"]["fields"]["lost"], json!([]));
+    let report = app
+        .invoke("template_layout", json!({ "id": CORP, "lang": "en" }))
+        .expect("report");
+    assert_eq!(report["widow_control"]["state"], "off");
+}
+
 /// The recent files of the history, as the home page reads them.
 fn recents(app: &TestApp) -> Value {
     app.invoke("recent_files", json!({ "limit": 5 }))

@@ -396,6 +396,10 @@ catalog! {
         en: "profile {id} keeps its theme while it has languages without a Word template; remove them or give them a Word template first: {langs}",
         fr: "Le profil {id} garde son thème tant qu’il a des langues sans modèle Word ; retirez-les ou donnez-leur d’abord un modèle Word : {langs}",
     }
+    usage_align_unknown_style(styles, lang, listed) "usage.align-unknown-style" {
+        en: "cannot align the language of {styles}: the styles to align with {lang} are those of the template in another proofing language, except code styles and styles that are not proofed: {listed}",
+        fr: "Impossible d’aligner la langue de {styles} : les styles à aligner sur {lang} sont ceux du modèle vérifiés dans une autre langue, sauf les styles de code et ceux qui ne sont pas vérifiés : {listed}",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {

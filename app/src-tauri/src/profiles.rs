@@ -5,11 +5,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use formwork_core::layout::{Layout, PageNumbers};
 use formwork_core::profile::Field;
 use formwork_ops::{
-    BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile, LayoutReport, Mapping, Output,
-    PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, TemplateReport,
-    Typography,
+    BakeOutcome, BakeRequest, BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile,
+    LayoutReport, Mapping, Output, PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace,
+    ProfileStore, TemplateReport, Typography,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -231,6 +232,57 @@ pub fn replace_template(
         Some(&lang),
         &file,
         dry_run.unwrap_or(false),
+    ))
+}
+
+/// Bakes the layout rules of the variant `lang` into its template (L5): the rules as the
+/// editor shows them, `layout` and `page_numbers`, and the styles of `align` aligned to the
+/// variant's language. With `dry_run`, only reports; with `out`, writes the fixed template
+/// there and installs nothing (the save dialog already asked before replacing a file).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Tauri command takes the window's arguments one by one"
+)]
+#[tauri::command(async)]
+pub fn bake_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    layout: Layout,
+    page_numbers: PageNumbers,
+    align: Vec<String>,
+    dry_run: Option<bool>,
+    out: Option<PathBuf>,
+) -> Result<Output<BakeOutcome>, CommandError> {
+    let request = BakeRequest {
+        lang: Some(lang),
+        dry_run: dry_run.unwrap_or(false),
+        force: out.is_some(),
+        output: out,
+        align_language: align,
+        layout: Some(layout),
+        page_numbers: Some(page_numbers),
+    };
+    ui.output(formwork_ops::bake_template(&store, &id, &request))
+}
+
+/// Writes a copy of the template of the variant `lang` to `out`, chosen in the save
+/// dialog, which already asked before replacing a file.
+#[tauri::command(async)]
+pub fn export_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    out: PathBuf,
+) -> Result<(), CommandError> {
+    ui.value(formwork_ops::export_template(
+        &store,
+        &id,
+        Some(&lang),
+        &out,
+        true,
     ))
 }
 

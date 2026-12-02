@@ -1083,6 +1083,59 @@ fn profile_template_replace_reports_and_saves_unless_dry_run() {
 }
 
 #[test]
+fn profile_template_bake_prints_writes_or_installs() {
+    let home = Home::new();
+    home.write("rules.yaml", "layout:\n  widow_control: false\n");
+    let mapping = ["profile", "save", "corp", "--mapping", "rules.yaml"];
+    assert_eq!(formwork(&home, &mapping).code, 0);
+    let bake = |extra: &[&str]| {
+        formwork(
+            &home,
+            &[&["profile", "template", "bake", "corp"], extra].concat(),
+        )
+    };
+
+    let dry = bake(&["--dry-run"]);
+    assert_eq!(dry.code, 0, "{}", dry.stderr);
+    for line in [
+        "  document defaults: widow control off",
+        "Leave the profile: widow_control",
+        "  tables.width: Formwork writes it on each table",
+        "Dry run: nothing was changed.",
+    ] {
+        assert!(dry.stdout.contains(line), "{line}: {}", dry.stdout);
+    }
+    let fixed = bake(&["-o", "fixed.docx", "--json"]);
+    assert_eq!(fixed.code, 0, "{}", fixed.stderr);
+    assert_eq!(
+        fixed.json()["value"]["removed"],
+        serde_json::json!(["widow_control"])
+    );
+    assert!(home.work().join("fixed.docx").is_file());
+    assert_eq!(bake(&["-o", "fixed.docx"]).code, 1);
+    let layout = |home: &Home| {
+        let shown = formwork(home, &["profile", "show", "corp", "--json"]).json();
+        shown["value"]["variants"]["en"]["layout"].clone()
+    };
+    assert_eq!(layout(&home)["widow_control"], false);
+
+    let installed = bake(&[]);
+    assert_eq!(installed.code, 0, "{}", installed.stderr);
+    assert!(
+        installed
+            .stdout
+            .contains("Installed. Fields: 3 found, 0 lost, 0 new."),
+        "{}",
+        installed.stdout
+    );
+    assert_eq!(layout(&home), Value::Null);
+    // Unknown styles to align are refused.
+    let unknown = bake(&["--align-language", "Quote"]);
+    assert_eq!(unknown.code, 1);
+    assert!(unknown.stderr.contains("Quote"), "{}", unknown.stderr);
+}
+
+#[test]
 fn profile_save_writes_an_edited_mapping_over_the_profile() {
     let home = Home::new();
     let shown = formwork(&home, &["profile", "show", "corp"]).stdout;

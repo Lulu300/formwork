@@ -13,6 +13,9 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage};
 pub use crate::emit::emit as emit_markdown;
 pub use crate::markdown::{check, parse as parse_markdown};
 pub use crate::read::Review;
+pub use crate::template::bake::{
+    BakeChange, BakeReport, Baked, KeptReason, KeptRule, LayoutKey, StyleLanguage, StyleProperty,
+};
 pub use crate::template::places::{Place, PlaceKind, PlacePart};
 // Public for the default profile generator test, which compares the generated styles.
 pub use crate::write::default_styles;
@@ -217,6 +220,22 @@ pub fn inspect(template: &[u8]) -> Result<Output<Profile>, Error> {
 /// and the paragraphs outside the body that a heading rule reaches too (SPEC §10, LAY-02).
 pub fn template_layout(template: &[u8], profile: &Profile) -> Result<LayoutReport, Error> {
     template::layout_report::template_layout(template, profile)
+}
+
+/// Bakes the layout rules of `profile`, a variant in the language `lang`, that a template
+/// can carry into `template` (L5, SPEC §10): heading page breaks, keep with next and widow
+/// control into its styles, the TOC depth into its TOC, the page numbers into its footers.
+/// The rules the baked template already follows leave the variant (`BakeReport::layout`
+/// and `page_numbers`); the table rules and those it cannot make redundant stay (LAY-09).
+/// The styles whose proofing language is not `lang`'s are listed; those named in `align`
+/// take it (V4-D4, LAY-10).
+pub fn bake_template(
+    template: &[u8],
+    profile: &Profile,
+    lang: &str,
+    align: &[String],
+) -> Result<Output<Baked>, Error> {
+    template::bake::bake(template, profile, lang, align)
 }
 
 /// Every place of a template that a field can target: content controls, displayed
