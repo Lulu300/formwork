@@ -36,14 +36,17 @@ pub struct PinnedFolder {
     pub output: FolderOutput,
 }
 
-/// The profile of a pinned folder, and the language of its variant.
+/// The profile of a pinned folder, and the language of its variant; or a built-in theme.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderProfile {
-    /// The profile id.
+    /// The profile id, or with `theme` the id of a built-in theme.
     pub id: String,
     /// `None`: the document's language, else the profile's default.
     #[serde(default)]
     pub lang: Option<String>,
+    /// `id` names a built-in theme, which converts instead of a profile (V4-D12).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub theme: bool,
 }
 
 /// Where the files converted from a pinned folder go.
@@ -420,6 +423,9 @@ mod tests {
             output: input.with_extension("docx"),
             pdf: None,
             review: None,
+            html: None,
+            pdf_engine: None,
+            theme: None,
             pdf_error: None,
             state: FileState::of(input).expect("input"),
         }
@@ -436,6 +442,7 @@ mod tests {
                 profile: Some(FolderProfile {
                     id: "corp".into(),
                     lang: Some("en".into()),
+                    theme: false,
                 }),
                 output: FolderOutput::Folder {
                     path: "/nas/out".into(),
@@ -444,6 +451,12 @@ mod tests {
         ];
         json_file::write(&path(home.path()), &folders).expect("write");
         assert_eq!(read(home.path()), folders);
+        // A built-in theme is marked; a profile keeps the file as 4.0 wrote it.
+        let text = fs::read_to_string(path(home.path())).expect("file");
+        assert!(!text.contains("theme"), "{text}");
+        let theme: FolderProfile =
+            serde_json::from_str(r#"{"id": "paper", "lang": null, "theme": true}"#).expect("JSON");
+        assert!(theme.theme);
         // A folder saved without its settings takes the defaults.
         fs::write(path(home.path()), r#"[{"path": "/work/a"}]"#).expect("file");
         assert_eq!(read(home.path()), vec![pinned(Path::new("/work/a"))]);

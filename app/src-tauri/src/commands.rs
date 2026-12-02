@@ -8,9 +8,9 @@ use std::sync::{Mutex, PoisonError};
 
 use formwork_core::home::{Config, default_profiles_dir};
 use formwork_ops::{
-    ConvertRequest, Converted, DetectedLanguage, Error, FolderChange, FolderMode, Form, Format,
-    ImportChoice, Language, OnConflict, OnExisting, Output, PdfEngine, ProfileStore, Warning,
-    message,
+    BUILT_IN_THEMES, ConvertRequest, Converted, DetectedLanguage, Error, FolderChange, FolderMode,
+    Form, Format, ImportChoice, Language, OnConflict, OnExisting, Output, PdfEngine, ProfileStore,
+    Warning, message,
 };
 use serde::Serialize;
 use tauri::State;
@@ -167,6 +167,7 @@ impl OpenablePaths {
             .cloned();
         let mut paths = vec![input, converted.output.clone()];
         paths.extend(converted.pdf.iter().cloned());
+        paths.extend(converted.html.iter().cloned());
         paths.extend(converted.review.iter().cloned());
         paths.extend(converted.images.iter().cloned());
         let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -174,8 +175,8 @@ impl OpenablePaths {
         openable.docx = docx;
     }
 
-    /// Adds the files of a PDF exported after the last conversion (D18) to its openable
-    /// files.
+    /// Adds the files of a PDF exported after the last conversion (D18), from its DOCX or
+    /// from the theme, to its openable files.
     fn add(&self, converted: &Converted) {
         let mut openable = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         for path in converted.pdf.iter().chain([&converted.output]) {
@@ -552,7 +553,8 @@ pub fn remove_all_profiles(
 
 /// Converts a file and writes the result, then adds the conversion to the history. A PDF
 /// that failed after the document was written comes back in `pdf_error`, its message in
-/// the UI language (D18). The app's CLI draws the Mermaid diagrams of a Markdown input.
+/// the UI language (D18). The app's CLI draws the Mermaid diagrams of a Markdown input,
+/// renders its theme PDF and embeds the fonts of its web page: the app links no Typst.
 #[tauri::command(async)]
 pub fn convert(
     ui: State<'_, UiLanguage>,
@@ -564,10 +566,78 @@ pub fn convert(
 ) -> Result<Output<Converted>, CommandError> {
     request.diagram_cli = cli.0.clone();
     let converted = ui.converted(formwork_ops::convert(&store, &request))?;
+    let theme_pdf = request.pdf_engine == Some(PdfEngine::Theme);
     // The history is a convenience of the home page: the files are written either way.
-    let _ = history::record(file.home(), &request.input, &converted.value);
+    let _ = history::record(file.home(), &request.input, &converted.value, theme_pdf);
     openable.remember(request.input, &converted.value);
     Ok(converted)
+}
+
+/// Makes the theme PDF of a Markdown file apart, e.g. to retry the PDF of a partial result
+/// (D18): `request` as its conversion asked it, with `output` naming the PDF. Only the PDF
+/// is written, from the theme, through the app's CLI; the input is not written back. The
+/// input must be openable (the last conversion's, or one of the history), and the PDF, or
+/// its failure, joins the newest conversion of that input in the history.
+#[tauri::command(async)]
+pub fn export_theme_pdf(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    openable: State<'_, OpenablePaths>,
+    file: State<'_, SettingsFile>,
+    cli: State<'_, DiagramCli>,
+    mut request: ConvertRequest,
+) -> Result<Output<Converted>, CommandError> {
+    ui.value(openable.check(&request.input))?;
+    request.to = vec![Format::Pdf];
+    request.pdf_engine = Some(PdfEngine::Theme);
+    request.write_back = false;
+    request.diagram_cli = cli.0.clone();
+    let result = formwork_ops::convert(&store, &request);
+    if let Err(error) = &result
+        && !matches!(error, Error::OutputExists(_))
+    {
+        let _ = history::record_pdf_failure(file.home(), &request.input, error.text().key());
+    }
+    let exported = ui.converted(result)?;
+    openable.add(&exported.value);
+    let pdf = exported
+        .value
+        .pdf
+        .as_ref()
+        .unwrap_or(&exported.value.output);
+    // The history is a convenience of the home page: the PDF is written either way.
+    let _ = history::record_pdf(
+        file.home(),
+        &request.input,
+        pdf,
+        Some(history::THEME_ENGINE),
+    );
+    Ok(exported)
+}
+
+/// A built-in theme as the window lists it (V4-D12): not a profile, but a look to convert
+/// with instead of one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BuiltInThemeInfo {
+    /// Id, as a conversion's `theme` names it, e.g. `paper`.
+    pub id: &'static str,
+    /// Its name in the language asked for.
+    pub name: &'static str,
+    /// What it is for, in the language asked for.
+    pub purpose: &'static str,
+}
+
+/// The built-in themes, the default first, named in `language`.
+#[tauri::command]
+pub fn built_in_themes(language: Language) -> Vec<BuiltInThemeInfo> {
+    BUILT_IN_THEMES
+        .iter()
+        .map(|theme| BuiltInThemeInfo {
+            id: theme.id,
+            name: theme.name(language),
+            purpose: theme.purpose(language),
+        })
+        .collect()
 }
 
 /// Exports the PDF of the last conversion's DOCX (its output, or its Word input), or of a
@@ -620,7 +690,12 @@ pub fn export_pdf(
         .as_ref()
         .unwrap_or(&exported.value.output);
     // The history is a convenience of the home page: the PDF is written either way.
-    let _ = history::record_pdf(file.home(), &docx, pdf);
+    let _ = history::record_pdf(
+        file.home(),
+        &docx,
+        pdf,
+        exported.value.pdf_engine.as_deref(),
+    );
     Ok(exported)
 }
 
@@ -756,7 +831,7 @@ mod tests {
             pdf: Some("/work/a.pdf".into()),
             pdf_engine: Some("libreoffice".into()),
             pdf_error: None,
-            html: None,
+            html: Some("/work/a.html".into()),
             theme: None,
         };
         openable.remember("/work/a.md".into(), &converted("/work/a.docx"));
@@ -764,6 +839,7 @@ mod tests {
             "/work/a.md",
             "/work/a.docx",
             "/work/a.pdf",
+            "/work/a.html",
             "/work/a.review.md",
             "/work/img/one.png",
         ] {

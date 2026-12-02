@@ -40,7 +40,8 @@ pub struct Settings {
     pub folder_column: ColumnSide,
     /// How many recent files the home page lists.
     pub recent_count: u16,
-    /// The formats checked at first on the work screen: `docx` (the document) and `pdf`.
+    /// The formats checked at first on the work screen: `docx` (the document), `pdf` and
+    /// `html` (the web page), each among what the profile variant allows.
     pub default_formats: Vec<Format>,
     /// What a conversion does when an output file exists (D17); [`OnExisting::Fail`]
     /// means the app asks.

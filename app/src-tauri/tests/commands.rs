@@ -581,6 +581,67 @@ fn a_failed_pdf_keeps_the_document_and_only_its_docx_can_be_exported_again() {
     }
 }
 
+#[test]
+fn a_built_in_theme_gives_a_web_page_and_a_failed_theme_pdf_is_a_partial_result() {
+    // Without the app's CLI the web page names its fonts (SMP-07) and the theme PDF fails
+    // after the page is written (D18); nothing falls back to Word or LibreOffice.
+    let app = TestApp::new();
+    app.invoke("set_language", json!({ "language": "fr" }))
+        .expect("set language");
+    let themes = app
+        .invoke("built_in_themes", json!({ "language": "fr" }))
+        .expect("themes");
+    assert_eq!(themes[0]["id"], "paper");
+    assert_eq!(themes[0]["name"], "Papier");
+    assert_eq!(themes.as_array().expect("list").len(), 7);
+
+    let input = app
+        .home
+        .write("notes.md", "---\ntitle: Notes\n---\n# Scope\n\nBody.\n");
+    let request = json!({
+        "input": input, "theme": "paper", "to": ["pdf", "html"], "pdf_engine": "theme",
+    });
+    let partial = app.convert(request.clone()).expect("partial result");
+    let html = app.home.work().join("notes.html");
+    assert_eq!(partial["value"]["html"], json!(html));
+    assert_eq!(partial["value"]["output"], json!(html));
+    assert_eq!(partial["value"]["theme"], "paper");
+    assert!(partial["value"]["pdf_error"]["message"].is_string());
+    assert!(fs::read_to_string(&html).expect("page").contains("Body."));
+
+    // The history knows the page and that the PDF was to come from the theme.
+    let recent = app
+        .invoke("recent_files", json!({ "limit": 5 }))
+        .expect("recent files");
+    assert_eq!(recent[0]["formats"], json!(["pdf", "html"]));
+    assert_eq!(recent[0]["pdf_engine"], "theme");
+    assert_eq!(recent[0]["theme"], "paper");
+    assert_eq!(recent[0]["existing"], json!([html]));
+
+    // Retrying the theme PDF fails the same way, keeps the failure and writes nothing.
+    let pdf = app.home.work().join("notes.pdf");
+    let retry = app
+        .invoke(
+            "export_theme_pdf",
+            json!({ "request": { "input": input, "theme": "paper", "output": pdf } }),
+        )
+        .expect_err("still no CLI");
+    assert_eq!(retry["kind"], "other");
+    assert!(!pdf.exists());
+    let recent = app
+        .invoke("recent_files", json!({ "limit": 5 }))
+        .expect("recent files");
+    assert!(recent[0]["pdf_error"].is_string());
+
+    // Only an openable input gets a theme PDF.
+    let stranger = app.home.write("other.md", "# Other\n");
+    app.invoke(
+        "export_theme_pdf",
+        json!({ "request": { "input": stranger, "theme": "paper" } }),
+    )
+    .expect_err("not a file of a conversion");
+}
+
 /// Every setting with its default, as the window receives them.
 fn default_settings() -> Value {
     json!({

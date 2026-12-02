@@ -35,14 +35,25 @@ pub struct Entry {
     pub profile: String,
     /// The language of its variant, e.g. `fr`.
     pub lang: String,
-    /// The formats asked for: the document format first, then PDF.
+    /// The formats asked for: the document format first, then PDF, then the web page.
     pub formats: Vec<Format>,
-    /// The document written, or the PDF when only a PDF was asked for.
+    /// The document written, else the PDF, else the web page.
     pub output: PathBuf,
     /// The PDF, when one was written.
     pub pdf: Option<PathBuf>,
     /// The review file of a Word input, when one was written.
     pub review: Option<PathBuf>,
+    /// The web page, when one was written (4.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<PathBuf>,
+    /// What made the PDF, or was to make the PDF that failed: `word`, `libreoffice` or
+    /// `theme`, so the lists say "PDF (Word)" or "PDF (thème)" and "Retry the PDF" uses the
+    /// same source. `None` without a PDF, and in a history written before 4.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_engine: Option<String>,
+    /// The built-in theme used instead of a profile; `profile` is then empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     /// The catalog key of the error of a PDF asked for that failed (D18), e.g. `pdf.failed`,
     /// until a PDF of the document is made; `None` when no PDF failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,10 +108,12 @@ impl Entry {
         }
     }
 
-    /// The files the conversion wrote: the document (or PDF alone), the PDF, the review file.
+    /// The files the conversion wrote: the document (or PDF or web page alone), the PDF,
+    /// the web page, the review file.
     fn written(&self) -> impl Iterator<Item = &PathBuf> {
         std::iter::once(&self.output)
             .chain(&self.pdf)
+            .chain(self.html.iter().filter(|html| **html != self.output))
             .chain(&self.review)
     }
 
@@ -109,9 +122,10 @@ impl Entry {
         std::iter::once(&self.input).chain(self.written())
     }
 
-    /// Whether `docx` is the DOCX of this conversion: its document, or its Word input.
-    fn has_docx(&self, docx: &Path) -> bool {
-        self.output == docx || self.input == docx
+    /// Whether `source` is what this conversion's PDF comes from: its DOCX (its document,
+    /// or its Word input), or its Markdown input for a theme PDF.
+    fn has_source(&self, source: &Path) -> bool {
+        self.output == source || self.input == source
     }
 }
 
@@ -173,8 +187,14 @@ fn update(home: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), Error
 }
 
 /// Adds the conversion of `input`, with the files it wrote and the state of its input
-/// now, after the write-back. A PDF that failed is recorded as asked for, with its error.
-pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Error> {
+/// now, after the write-back. A PDF that failed is recorded as asked for, with its error,
+/// and with `theme` as its engine when `theme_pdf` says it was to come from the theme.
+pub fn record(
+    home: &Path,
+    input: &Path,
+    converted: &Converted,
+    theme_pdf: bool,
+) -> Result<(), Error> {
     let input = input.to_path_buf();
     let state = FileState::of(&input)
         .ok_or_else(|| Error::Io(std::io::Error::from(ErrorKind::NotFound)))?;
@@ -193,6 +213,11 @@ pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Er
         output: converted.output.clone(),
         pdf: converted.pdf.clone(),
         review: converted.review.clone(),
+        html: converted.html.clone(),
+        pdf_engine: converted.pdf_engine.clone().or_else(|| {
+            (theme_pdf && converted.pdf_error.is_some()).then(|| THEME_ENGINE.to_owned())
+        }),
+        theme: converted.theme.clone(),
         pdf_error: converted
             .pdf_error
             .as_ref()
@@ -202,41 +227,56 @@ pub fn record(home: &Path, input: &Path, converted: &Converted) -> Result<(), Er
     update(home, |entries| entries.push(entry))
 }
 
-/// The formats a conversion asked for: the document, unless only a PDF was asked for, then
-/// the PDF when it was written or failed.
+/// The formats a conversion asked for: the document, unless only a PDF or a web page was
+/// asked for, then the PDF when it was written or failed, then the web page.
 fn asked_formats(converted: &Converted) -> Vec<Format> {
     let mut formats = Vec::new();
-    if converted.pdf.as_ref() != Some(&converted.output) {
-        formats.extend(formwork_ops::format_of(&converted.output).ok());
-    }
+    // A PDF or a web page alone is the output, and `format_of` refuses it.
+    formats.extend(formwork_ops::format_of(&converted.output).ok());
     if converted.pdf.is_some() || converted.pdf_error.is_some() {
         formats.push(Format::Pdf);
+    }
+    if converted.html.is_some() {
+        formats.push(Format::Html);
     }
     formats
 }
 
-/// Adds a PDF exported apart (the second step of a conversion, or "Retry the PDF") to the
-/// newest conversion whose document, or Word input, is `docx`; an earlier PDF failure of
-/// that conversion is over.
-pub fn record_pdf(home: &Path, docx: &Path, pdf: &Path) -> Result<(), Error> {
-    update_pdf(home, docx, |entry| {
+/// The engine name a theme PDF records, as `formwork-ops` reports it.
+pub const THEME_ENGINE: &str = "theme";
+
+/// Adds a PDF exported apart (the second step of a conversion, or "Retry the PDF") by
+/// `engine` to the newest conversion whose document or input is `source` (see
+/// [`Entry::has_source`]); an earlier PDF failure of that conversion is over.
+pub fn record_pdf(
+    home: &Path,
+    source: &Path,
+    pdf: &Path,
+    engine: Option<&str>,
+) -> Result<(), Error> {
+    update_pdf(home, source, |entry| {
         entry.pdf = Some(pdf.to_path_buf());
+        entry.pdf_engine = engine.map(str::to_owned);
         entry.pdf_error = None;
     })
 }
 
-/// Says that the PDF of `docx` failed with the error `key`, exported apart (the second step
-/// of a conversion, or "Retry the PDF"): the newest conversion of `docx` keeps it, so the
-/// home page offers "Retry the PDF" after a restart.
-pub fn record_pdf_failure(home: &Path, docx: &Path, key: &str) -> Result<(), Error> {
-    update_pdf(home, docx, |entry| entry.pdf_error = Some(key.to_owned()))
+/// Says that the PDF of `source` failed with the error `key`, exported apart (the second
+/// step of a conversion, or "Retry the PDF"): the newest conversion of `source` keeps it,
+/// so the home page offers "Retry the PDF" after a restart.
+pub fn record_pdf_failure(home: &Path, source: &Path, key: &str) -> Result<(), Error> {
+    update_pdf(home, source, |entry| entry.pdf_error = Some(key.to_owned()))
 }
 
-/// Changes the newest conversion whose document, or Word input, is `docx` with `change`, and
+/// Changes the newest conversion whose document or input is `source` with `change`, and
 /// adds PDF to the formats it asked for.
-fn update_pdf(home: &Path, docx: &Path, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
+fn update_pdf(home: &Path, source: &Path, change: impl FnOnce(&mut Entry)) -> Result<(), Error> {
     update(home, |entries| {
-        if let Some(entry) = entries.iter_mut().rev().find(|entry| entry.has_docx(docx)) {
+        if let Some(entry) = entries
+            .iter_mut()
+            .rev()
+            .find(|entry| entry.has_source(source))
+        {
             change(entry);
             if !entry.formats.contains(&Format::Pdf) {
                 entry.formats.push(Format::Pdf);
@@ -245,13 +285,13 @@ fn update_pdf(home: &Path, docx: &Path, change: impl FnOnce(&mut Entry)) -> Resu
     })
 }
 
-/// Whether the newest conversion of `docx` (its document, or its Word input) has a PDF that
+/// Whether the newest conversion of `source` (its document or its input) has a PDF that
 /// failed: "Retry the PDF" may then export it, after a restart too.
-pub fn pdf_failed(entries: &[Entry], docx: &Path) -> bool {
+pub fn pdf_failed(entries: &[Entry], source: &Path) -> bool {
     entries
         .iter()
         .rev()
-        .find(|entry| entry.has_docx(docx))
+        .find(|entry| entry.has_source(source))
         .is_some_and(|entry| entry.pdf_error.is_some())
 }
 
@@ -387,6 +427,9 @@ mod tests {
             output: input.with_extension("docx"),
             pdf: None,
             review: None,
+            html: None,
+            pdf_engine: None,
+            theme: None,
             pdf_error: None,
             state: FileState::of(input).unwrap_or(FileState {
                 size: 0,
@@ -487,12 +530,12 @@ mod tests {
             html: None,
             theme: None,
         };
-        record(home.path(), &input, &converted).expect("record");
+        record(home.path(), &input, &converted, false).expect("record");
         let with_pdf = Converted {
             pdf: Some(home.path().join("a.pdf")),
             ..converted.clone()
         };
-        record(home.path(), &input, &with_pdf).expect("record");
+        record(home.path(), &input, &with_pdf, false).expect("record");
 
         let entries = read(home.path());
         assert_eq!(entries[0].formats, vec![Format::Docx]);
@@ -532,13 +575,13 @@ mod tests {
             theme: None,
         };
         // A document alone records only its format.
-        record(home.path(), &input, &converted).expect("record");
+        record(home.path(), &input, &converted, false).expect("record");
         assert_eq!(read(home.path())[0].formats, vec![Format::Docx]);
 
         // A PDF exported apart joins the newest conversion of its DOCX, once.
         let pdf = home.path().join("a.pdf");
-        record_pdf(home.path(), &docx, &pdf).expect("PDF");
-        record_pdf(home.path(), &docx, &pdf).expect("PDF again");
+        record_pdf(home.path(), &docx, &pdf, Some("libreoffice")).expect("PDF");
+        record_pdf(home.path(), &docx, &pdf, Some("libreoffice")).expect("PDF again");
         let entry = &read(home.path())[0];
         assert_eq!(entry.formats, vec![Format::Docx, Format::Pdf]);
         assert_eq!(entry.pdf.as_deref(), Some(pdf.as_path()));
@@ -551,14 +594,14 @@ mod tests {
             pdf: Some(home.path().join("b.pdf")),
             ..converted.clone()
         };
-        record(home.path(), &word, &only_pdf).expect("record");
+        record(home.path(), &word, &only_pdf, false).expect("record");
         assert_eq!(read(home.path())[1].formats, vec![Format::Pdf]);
         let to_markdown = Converted {
             output: home.path().join("b.md"),
             ..converted
         };
-        record(home.path(), &word, &to_markdown).expect("record");
-        record_pdf(home.path(), &word, &home.path().join("b.pdf")).expect("PDF");
+        record(home.path(), &word, &to_markdown, false).expect("record");
+        record_pdf(home.path(), &word, &home.path().join("b.pdf"), None).expect("PDF");
         assert_eq!(read(home.path())[2].formats, vec![Format::Md, Format::Pdf]);
     }
 
@@ -584,7 +627,7 @@ mod tests {
         };
         // The PDF was asked for and failed: the entry says so, with the error key, and
         // keeps it in the file, so a restart still knows.
-        record(home.path(), &input, &partial).expect("record");
+        record(home.path(), &input, &partial, false).expect("record");
         let entries = read(home.path());
         assert_eq!(entries[0].formats, vec![Format::Docx, Format::Pdf]);
         assert_eq!(entries[0].pdf, None);
@@ -603,12 +646,68 @@ mod tests {
 
         // A PDF made at last ends the failure.
         let pdf = home.path().join("a.pdf");
-        record_pdf(home.path(), &docx, &pdf).expect("PDF");
+        record_pdf(home.path(), &docx, &pdf, Some("word")).expect("PDF");
         let entries = read(home.path());
         assert_eq!(entries[0].pdf_error, None);
         assert_eq!(entries[0].pdf.as_deref(), Some(pdf.as_path()));
         assert_eq!(entries[0].formats, vec![Format::Docx, Format::Pdf]);
         assert!(!pdf_failed(&entries, &docx));
+    }
+
+    #[test]
+    fn a_theme_conversion_records_its_web_page_and_the_source_of_its_pdf() {
+        let home = tempfile::tempdir().expect("home");
+        let input = home.path().join("a.md");
+        fs::write(&input, "text").expect("input");
+        let html = home.path().join("a.html");
+        let failure = Error::Io(std::io::Error::other("the theme helper stopped"));
+        // A built-in theme: a web page, and a theme PDF that failed beside it (D18).
+        let partial = Converted {
+            output: html.clone(),
+            images: vec![],
+            review: None,
+            profile: String::new(),
+            lang: "en".into(),
+            input_updated: false,
+            pdf: None,
+            pdf_engine: None,
+            pdf_error: Some(formwork_ops::PdfError::from(&failure)),
+            html: Some(html.clone()),
+            theme: Some("paper".into()),
+        };
+        record(home.path(), &input, &partial, true).expect("record");
+        let entry = &read(home.path())[0];
+        assert_eq!(entry.formats, vec![Format::Pdf, Format::Html]);
+        assert_eq!(entry.pdf_engine.as_deref(), Some(THEME_ENGINE));
+        assert_eq!(entry.theme.as_deref(), Some("paper"));
+        assert_eq!(Recent::from(entry.clone()).existing, Vec::<PathBuf>::new());
+
+        // "Retry the PDF" of a theme PDF joins the conversion of the Markdown input.
+        assert!(pdf_failed(&read(home.path()), &input));
+        let pdf = home.path().join("a.pdf");
+        fs::write(&pdf, "%PDF").expect("PDF");
+        fs::write(&html, "<html>").expect("page");
+        record_pdf(home.path(), &input, &pdf, Some(THEME_ENGINE)).expect("PDF");
+        let entry = &read(home.path())[0];
+        assert_eq!(entry.pdf.as_deref(), Some(pdf.as_path()));
+        assert_eq!(entry.pdf_error, None);
+        assert_eq!(Recent::from(entry.clone()).existing, vec![html, pdf]);
+
+        // A Word document with a web page beside it records the three formats.
+        let both = Converted {
+            output: home.path().join("a.docx"),
+            pdf: Some(home.path().join("a.pdf")),
+            pdf_engine: Some("libreoffice".into()),
+            pdf_error: None,
+            html: Some(home.path().join("a.html")),
+            theme: None,
+            profile: "acme-report".into(),
+            ..partial
+        };
+        record(home.path(), &input, &both, false).expect("record");
+        let entry = &read(home.path())[1];
+        assert_eq!(entry.formats, vec![Format::Docx, Format::Pdf, Format::Html]);
+        assert_eq!(entry.pdf_engine.as_deref(), Some("libreoffice"));
     }
 
     #[test]
