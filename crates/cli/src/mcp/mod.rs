@@ -471,7 +471,7 @@ struct BumpVersionArgs {
 #[tool_router]
 impl Formwork {
     #[tool(
-        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf: the DOCX exists. A theme PDF is compiled by the server itself, with no Word or LibreOffice. The web page is one self-contained, offline .html file with no script; it is written before the PDF, so a PDF that fails beside it gives pdf_error with output naming the web page."
+        description = "Convert a Markdown (.md) file to DOCX, PDF, a web page (html) or several (formats) with a profile, or with a built-in theme instead (theme). A DOCX needs a Word template in the profile language, a web page needs a theme; pdf picks the part that makes the PDF (word or theme). Returns output (the DOCX, else the PDF, else the web page), pdf and pdf_engine (word, libreoffice or theme) when a PDF is written, html when a web page is written, and the warnings. When the DOCX is written but its PDF export fails, the result has pdf_error (key, message, detail) instead of pdf, and pdf_engine names the engine it was asked of (word, libreoffice, auto or theme): the DOCX exists. A theme PDF is compiled by the server itself, with no Word or LibreOffice. The web page is one self-contained, offline .html file with no script; it is written before the PDF, so a PDF that fails beside it gives pdf_error with output naming the web page."
     )]
     fn convert_markdown(
         &self,
@@ -503,7 +503,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Convert a DOCX file to Markdown, PDF or both (formats). Returns output (the Markdown, or the PDF when only a PDF is asked for), the image paths, the review file path when the DOCX has comments or tracked changes, pdf and pdf_engine when a PDF is written, and the warnings. When the Markdown is written but the PDF export fails, the result has pdf_error (key, message, detail) instead of pdf."
+        description = "Convert a DOCX file to Markdown, PDF or both (formats). Returns output (the Markdown, or the PDF when only a PDF is asked for), the image paths, the review file path when the DOCX has comments or tracked changes, pdf and pdf_engine when a PDF is written, and the warnings. When the Markdown is written but the PDF export fails, the result has pdf_error (key, message, detail) instead of pdf, and pdf_engine names the engine it was asked of."
     )]
     fn convert_docx(
         &self,

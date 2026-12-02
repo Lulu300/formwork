@@ -21,6 +21,7 @@ import {
   outputTarget,
   pdfChoice,
   pdfFailure,
+  themeKey,
   prefill,
   profileStamp,
   rerunFolder,
@@ -122,10 +123,27 @@ describe("PDF source (V4-D12)", () => {
     expect(defaultPdfSource("theme", variant(), "word")).toBe("theme");
   });
 
-  it("always names the engine: the theme, else the Settings engine, else auto", () => {
-    expect(pdfChoice("theme", "libreoffice")).toBe("theme");
-    expect(pdfChoice("word", "libreoffice")).toBe("libreoffice");
-    expect(pdfChoice("word", null)).toBe("auto");
+  it("asks for the theme, else the engine the user chose in Settings", () => {
+    expect(pdfChoice("theme", "libreoffice", false)).toBe("theme");
+    expect(pdfChoice("word", "libreoffice", true)).toBe("libreoffice");
+    expect(pdfChoice("word", "word", false)).toBe("word");
+  });
+
+  it("with Settings on Automatic, names no engine, as 4.0: the profile's LibreOffice applies, never Word", () => {
+    const office: Variant = { body: null, fields: {}, options: { pdf_engine: "libreoffice" } };
+    expect(pdfChoice("word", null, themeKey(office, null), office)).toBeUndefined();
+    expect(pdfChoice("word", null, themeKey(office, "word"), office)).toBeUndefined();
+  });
+
+  it("against a theme key, keeps the variant's engine, else auto, so Word never turns into the theme", () => {
+    const office: Variant = { body: null, fields: {}, options: { pdf_engine: "libreoffice" }, theme: { pdf: "default" } };
+    expect(themeKey(office, null)).toBe(true);
+    expect(pdfChoice("word", null, true, office)).toBe("libreoffice");
+    const plain: Variant = { body: null, fields: {}, options: {} };
+    expect(themeKey(plain, "theme")).toBe(true);
+    expect(pdfChoice("word", null, true, plain)).toBe("auto");
+    // The document's `formwork: pdf: word` sets the variant's theme default aside.
+    expect(themeKey(office, "word")).toBe(false);
   });
 
   it("puts a PDF made apart beside its document", () => {

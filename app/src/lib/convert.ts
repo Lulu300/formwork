@@ -135,12 +135,33 @@ export function defaultPdfSource(parts: Parts, variant?: Variant, asked?: PdfSou
 }
 
 /**
- * The `pdf_engine` a conversion asks for, always explicit so that what the screen shows is
- * what runs: `theme` for a PDF from the theme; for a PDF from Word, the Settings engine,
- * else `auto` (Word, else LibreOffice), never the theme.
+ * Whether a key of the document or the variant would make the PDF from the theme when the
+ * conversion names no engine: the document's `formwork: pdf: theme`, or the variant's
+ * `theme: { pdf: default }` unless the document's `formwork: pdf: word` sets it aside. No
+ * other key can (PRF-09, FMT-10).
  */
-export function pdfChoice(source: PdfSource, settingsEngine: PdfEngine | null): PdfChoice {
-  return source === "theme" ? "theme" : (settingsEngine ?? "auto");
+export function themeKey(variant: Variant | undefined, asked: PdfSource | null): boolean {
+  return asked === "theme" || (asked !== "word" && variant?.theme?.pdf === "default");
+}
+
+/**
+ * The `pdf_engine` a conversion asks for, with the CLI's precedence, so that what the
+ * screen shows is what runs: `theme` for a PDF from the theme. For a PDF from Word, the
+ * Settings engine when the user chose one; else nothing, so that the document's and the
+ * profile's `pdf_engine` apply as in 4.0, unless a theme key (`themeKey`) would then win:
+ * against it, the variant's engine, else `auto` (Word, else LibreOffice), never the theme.
+ */
+export function pdfChoice(
+  source: PdfSource,
+  settingsEngine: PdfEngine | null,
+  theme: boolean,
+  variant?: Variant,
+): PdfChoice | undefined {
+  if (source === "theme") return "theme";
+  if (settingsEngine) return settingsEngine;
+  if (!theme) return undefined;
+  const own = variant?.options.pdf_engine;
+  return own === "word" || own === "libreoffice" ? own : "auto";
 }
 
 /** The PDF source of a conversion from the engine that made its PDF, or was to; `undefined` when unknown. */

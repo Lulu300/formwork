@@ -55,11 +55,13 @@ pub struct Entry {
     /// The built-in theme used instead of a profile; `profile` is then empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
-    /// The field values the conversion was given, so that a theme PDF made again from the
-    /// Markdown shows the same fields. Empty in a history written before 4.1.
+    /// The field values the conversion was given, kept only while its theme PDF failed, so
+    /// that the theme PDF made again from the Markdown shows the same fields. Empty
+    /// otherwise, and in a history written before 4.1.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub values: IndexMap<String, String>,
-    /// The conversion ran with required fields left empty (`allow_missing`).
+    /// The conversion ran with required fields left empty (`allow_missing`); kept, like
+    /// `values`, only while its theme PDF failed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_missing: bool,
     /// The catalog key of the error of a PDF asked for that failed (D18), e.g. `pdf.failed`,
@@ -194,11 +196,13 @@ fn update(home: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), Error
     json_file::write(&path(home), &entries)
 }
 
-/// Adds the conversion `request` asked for, with the files it wrote, its values and the
-/// state of its input now, after the write-back. A PDF that failed is recorded as asked
+/// Adds the conversion `request` asked for, with the files it wrote, the values of a theme
+/// PDF that failed and the state of its input now, after the write-back. A PDF that failed is recorded as asked
 /// for, with its error and the engine it was asked of.
 pub fn record(home: &Path, request: &ConvertRequest, converted: &Converted) -> Result<(), Error> {
     let input = request.input.clone();
+    let theme_retry =
+        converted.pdf_error.is_some() && converted.pdf_engine.as_deref() == Some("theme");
     let state = FileState::of(&input)
         .ok_or_else(|| Error::Io(std::io::Error::from(ErrorKind::NotFound)))?;
     let formats = asked_formats(converted);
@@ -219,8 +223,13 @@ pub fn record(home: &Path, request: &ConvertRequest, converted: &Converted) -> R
         html: converted.html.clone(),
         pdf_engine: converted.pdf_engine.clone(),
         theme: converted.theme.clone(),
-        values: request.values.clone(),
-        allow_missing: request.allow_missing,
+        // Only a theme PDF to make again needs them: they stay out of the history otherwise.
+        values: if theme_retry {
+            request.values.clone()
+        } else {
+            IndexMap::new()
+        },
+        allow_missing: theme_retry && request.allow_missing,
         pdf_error: converted
             .pdf_error
             .as_ref()
@@ -720,10 +729,14 @@ mod tests {
             profile: "acme-report".into(),
             ..partial
         };
-        record(home.path(), &asked(&input), &both).expect("record");
+        // Typed values stay out of the history once no theme PDF waits for a retry.
+        let mut typed = asked(&input);
+        typed.values.insert("author".into(), "Jeanne".into());
+        record(home.path(), &typed, &both).expect("record");
         let entry = &read(home.path())[1];
         assert_eq!(entry.formats, vec![Format::Docx, Format::Pdf, Format::Html]);
         assert_eq!(entry.pdf_engine.as_deref(), Some("libreoffice"));
+        assert!(entry.values.is_empty() && !entry.allow_missing);
     }
 
     #[test]

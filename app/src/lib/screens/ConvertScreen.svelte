@@ -39,6 +39,7 @@
     outputFormats,
     outputTarget,
     pdfChoice,
+    themeKey,
     pdfFailure,
     profileStamp,
     rerunFolder,
@@ -193,7 +194,7 @@
           input,
           to: outputFormats(format, outputs),
           pdf_engine: markdown
-            ? pdfChoice(source, settings.pdf_engine)
+            ? pdfChoice(source, settings.pdf_engine, themeKey(variant, session.file.pdfAsked), variant)
             : (settings.pdf_engine ?? undefined),
           ...(session.profile.theme
             ? { theme: session.profile.id }
