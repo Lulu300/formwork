@@ -1,6 +1,8 @@
 <!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
      the old one found before anything changes: the fields found, the ones lost (they will
-     be disabled) and the new texts (suggested). -->
+     be disabled) and the new texts (suggested). The first Word template of a language that
+     had the theme only (`first`, V4-D12) lists instead the fields it has no place for,
+     which will be disabled. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { fileName } from "$lib/convert";
@@ -17,25 +19,28 @@
     report: api.TemplateReport;
     /** The label of each field, by key. */
     labels: Record<string, string>;
+    /** The language has no Word template yet: this is its first. */
+    first?: boolean;
     onconfirm: () => void;
     onclose: () => void;
   }
 
-  let { lang, file, report, labels, onconfirm, onclose }: Props = $props();
+  let { lang, file, report, labels, first = false, onconfirm, onclose }: Props = $props();
 
   let open = $state(true);
   const newTexts = $derived(Object.values(report.new).map((field) => `« ${targetName(field.target ?? "")} »`));
   const lostNames = $derived(report.lost.map((field) => labels[field.key] ?? field.key).join(", "));
+  const disabled = $derived(report.disabled ?? []);
 </script>
 
 <Modal
   bind:open
-  title={t("replace.title", { lang: lang.toUpperCase() })}
+  title={t(first ? "replace.firstTitle" : "replace.title", { lang: lang.toUpperCase() })}
   subtitle={fileName(file)}
   width="wide"
   {onclose}
 >
-  <p>{t("replace.intro")}</p>
+  <p>{t(first ? "replace.firstIntro" : "replace.intro")}</p>
   <div class="item done">
     <Icon name="check" />
     <span>{plural(report.found.length, "replace.foundOne", "replace.foundOther")}</span>
@@ -48,6 +53,19 @@
         <small>
           {report.lost.map((field) => field.target).join(" · ")} · {t("replace.lostHint")}
         </small>
+      </div>
+    </div>
+  {/if}
+  {#if disabled.length > 0}
+    <div class="item lost">
+      <Icon name="warn" />
+      <div>
+        <span>
+          {plural(disabled.length, "replace.noPlaceOne", "replace.noPlaceOther", {
+            names: disabled.map((key) => labels[key] ?? key).join(", "),
+          })}
+        </span>
+        <small>{t("replace.noPlaceHint")}</small>
       </div>
     </div>
   {/if}
@@ -70,7 +88,7 @@
         onconfirm();
       }}
     >
-      {t("replace.confirm")}
+      {t(first ? "replace.firstConfirm" : "replace.confirm")}
     </Button>
   {/snippet}
 </Modal>

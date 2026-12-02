@@ -1866,6 +1866,7 @@ dependencies = [
 name = "formwork-app"
 version = "4.0.0"
 dependencies = [
+ "fontdb 0.24.0",
  "formwork-core",
  "formwork-docx",
  "formwork-ops",

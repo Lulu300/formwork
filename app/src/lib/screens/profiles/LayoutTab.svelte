@@ -70,6 +70,13 @@
   const language = $derived(uiLanguage());
   const tocBreak = $derived(variant ? breaksAfterToc(variant.options) : true);
 
+  // The tab is about the Word part: a language with the theme only gives way to the first
+  // one with a Word template.
+  $effect(() => {
+    const word = editor.wordLanguages;
+    if (word.length > 0 && !word.includes(editor.lang)) editor.lang = word[0];
+  });
+
   // The report of the installed variant, read again after each save or template change.
   $effect(() => {
     const id = editor.id;
@@ -116,6 +123,15 @@
     const numbers = toPageNumbers({ ...pageRows, ...change });
     if (numbers) variant.page_numbers = numbers;
     else delete variant.page_numbers;
+  }
+
+  /**
+   * Turns the rules on or off. Turned off, a bake waiting for Save is dropped first, so the
+   * rules it took out come back to the variant (L5).
+   */
+  function setEnabled(on: boolean) {
+    if (!on) editor.dropBake(editor.lang, "bake.droppedRulesOff");
+    update({ enabled: on });
   }
 
   /** "Yes" starts from the levels the template already breaks before. */
@@ -177,7 +193,7 @@
 
 <div class="head">
   <h3>{t("editor.layout")} <span class="hint">{t("layout.intro")}</span></h3>
-  {#if editor.languages.length > 0}<VariantSwitch {editor} {attempt} />{/if}
+  {#if editor.wordLanguages.length > 0}<VariantSwitch {editor} {attempt} languages={editor.wordLanguages} />{/if}
 </div>
 
 {#if !variant}
@@ -190,7 +206,7 @@
   {/if}
 
   <div class="rule enabled">
-    <Switch checked={rows.enabled} onchange={(on) => update({ enabled: on })} hint={t("layout.enabledHint")}>
+    <Switch checked={rows.enabled} onchange={setEnabled} hint={t("layout.enabledHint")}>
       {t("layout.enabled")}
     </Switch>
     {#if !rows.enabled}<p class="extra off-note">{t("layout.disabledNote")}</p>{/if}

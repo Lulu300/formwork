@@ -151,10 +151,14 @@ export function profileSaved(id: string): void {
   }
 }
 
-/** Renders in the background the previews of each variant of the profile `id` that has none. */
+/**
+ * Renders in the background the previews of each variant of the profile `id` that has a
+ * Word template and no preview: a language with the theme only has no Word preview.
+ */
 export async function renderMissingPreviews(id: string): Promise<void> {
   const profile = findProfile(id);
-  for (const lang of Object.keys(profile?.variants ?? {})) {
+  for (const [lang, variant] of Object.entries(profile?.variants ?? {})) {
+    if (!variant.template) continue;
     await loadPreview(id, lang);
     if (previewOf(id, lang) === null) renderInBackground(id, lang);
   }

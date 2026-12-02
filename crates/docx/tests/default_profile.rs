@@ -636,7 +636,7 @@ fn the_shipped_previews_match_the_built_in_profile() {
         .expect("built-in default");
     assert!(built_in.warnings.is_empty(), "{:?}", built_in.warnings);
     let previews = &built_in.previews["en"];
-    let hash = built_in.hash().expect("hash");
+    let hash = built_in.word_hash().expect("hash");
     if let Err(error) = check_shipped_previews(previews.record.hash.as_deref(), &hash) {
         panic!("{error}");
     }

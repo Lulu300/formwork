@@ -1,10 +1,13 @@
-<!-- Importing a profile file (08-06, D13): each profile of the file, new or already present
-     with both modification dates; for a present one, Replace, Keep both or Skip. The
-     imported profiles get their missing previews in the background. -->
+<!-- Importing a profile file (08-06, D13): each profile of the file, what it produces
+     (V4-D12), new or already present with both modification dates; for a present one,
+     Replace, Keep both or Skip. A profile whose theme carries custom Typst or CSS says so,
+     with a note to import it only from someone trusted. The imported profiles get their
+     missing previews in the background. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
+  import PartsChip from "$lib/components/PartsChip.svelte";
   import { importChoices, importCount } from "$lib/profiles";
   import { noteWarnings, reloadProfiles, renderMissingPreviews } from "$lib/profiles.svelte";
   import Badge from "$lib/ui/Badge.svelte";
@@ -36,6 +39,7 @@
   const choices = $derived(importChoices(entries, picked));
   const count = $derived(importCount(entries, choices));
   const keptBoth = $derived(entries.find((entry) => choices[entry.id] === "keep_both"));
+  const custom = $derived(entries.some((entry) => entry.custom_theme && choices[entry.id] !== "skip"));
   const CHOICES = $derived([
     { value: "replace" as const, label: t("import.replace") },
     { value: "keep_both" as const, label: t("import.keepBoth") },
@@ -94,8 +98,10 @@
         <div class="about">
           <strong>{entry.name}</strong>
           <div class="line">
+            <PartsChip parts={entry.parts} />
             {#if entry.organization}<span>{entry.organization} ·</span>{/if}
             <LangPills languages={entry.languages} label={t("profiles.languages")} />
+            {#if entry.custom_theme}<Badge tone="warn">{t("import.customTheme")}</Badge>{/if}
           </div>
           {#if present}
             <p class="dates">
@@ -116,6 +122,9 @@
       </li>
     {/each}
   </ul>
+  {#if custom}
+    <Banner tone="warn">{t("import.customThemeNote")}</Banner>
+  {/if}
   {#if keptBoth}
     <p class="note">{t("import.keepBothNote", { name: keptBoth.name })}</p>
   {/if}
@@ -163,6 +172,7 @@
 
   .line {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     margin-top: 3px;

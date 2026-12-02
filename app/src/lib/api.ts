@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DarkVariant, Theme } from "./appearance";
 import type { Format } from "./convert";
 import type { Language } from "./i18n";
+import type { Parts } from "./parts";
 
 /**
  * The default value of a field (D8), used only when the document has no value: a fixed
@@ -250,7 +251,7 @@ export interface BakeRequest {
  * version table and styles travel back unchanged.
  */
 export interface Variant {
-  /** Path of the template inside the package, e.g. `templates/fr.docx`; absent for a language with a theme only. */
+  /** Path of the Word template inside the package, e.g. `templates/fr.docx`; absent for a language that has the theme only. */
   template?: string;
   body: unknown;
   /** In `profile.yaml` order. */
@@ -265,19 +266,48 @@ export interface Variant {
   theme?: VariantTheme;
 }
 
+/** When a theme shows its table of contents: as the document's `toc` key says, always or never. */
+export type TocShow = "auto" | "always" | "never";
+
+/** The paper size of a theme PDF. */
+export type PageSize = "a4" | "letter";
+
+/** The colours of a theme web page; `auto` follows the reader's system. */
+export type ColorScheme = "auto" | "light" | "dark";
+
+/** Where the fonts of a theme web page come from: inside the file, or the reader's own. */
+export type HtmlFonts = "embed" | "system";
+
+/**
+ * The theme part of a profile (`formwork_core::theme::Theme`, V4-D12): one look for every
+ * language. A setting left out takes the value of the built-in theme `base`.
+ */
+export interface ThemeRecord {
+  /** The built-in theme it starts from, e.g. `report`; `paper` when absent. */
+  base?: string;
+  /** `#RRGGBB`. */
+  accent?: string;
+  fonts?: { text?: string; headings?: string; code?: string };
+  /** A file of the package, e.g. `theme/logo.svg`. */
+  logo?: string;
+  cover?: boolean;
+  toc?: { show?: TocShow; depth?: number };
+  numbering?: boolean;
+  /** With field tokens, e.g. `{title}`; a language may give its own. */
+  header?: string;
+  footer?: string;
+  page?: PageSize;
+  html?: { color_scheme?: ColorScheme; fonts?: HtmlFonts };
+  /** Typst and CSS files of the package that extend the theme (theme API 1). */
+  custom?: { typst?: string; css?: string };
+}
+
 /** The `theme` override of a variant (`formwork_core::theme::VariantTheme`): what differs in that language. */
 export interface VariantTheme {
   header?: string;
   footer?: string;
   /** `default`: the PDF of this language comes from the theme unless the conversion asks for another engine. */
   pdf?: "default";
-  [setting: string]: unknown;
-}
-
-/** The theme part of a profile (`formwork_core::theme::Theme`); the conversion reads only its base look. */
-export interface ThemeRecord {
-  /** The built-in theme it starts from; absent: `paper`. */
-  base?: string;
   [setting: string]: unknown;
 }
 
@@ -293,10 +323,10 @@ export interface ProfileFamily {
   default_lang: string;
   /** Last save, UTC; absent in files saved before 3.0.0. */
   modified?: string;
+  /** The theme part; absent for a profile with Word templates only. */
+  theme?: ThemeRecord;
   /** By language code, e.g. `fr`, in `profile.yaml` order. */
   variants: Record<string, Variant>;
-  /** The theme part, for every language; absent for a profile with Word templates only. */
-  theme?: ThemeRecord;
 }
 
 /**
@@ -355,6 +385,11 @@ export interface TemplateReport {
   lost: ReplacedField[];
   /** The fields the new template suggests, by key. */
   new: Record<string, ProfileField>;
+  /**
+   * For the first Word template of a language that had the theme only: the fields it has
+   * no place for, which become disabled and keep their settings.
+   */
+  disabled?: string[];
 }
 
 /** The preview images of a variant as files under the Formwork folder (`formwork_ops::Preview`, D11). */
@@ -362,7 +397,7 @@ export interface Preview {
   lang: string;
   /** Page count of the sample document; the images show the first pages only. */
   pages: number;
-  /** `word` or `libreoffice`. */
+  /** `word`, `libreoffice`, or `theme` for theme pages. */
   engine: string;
   /** When the images were made, local time. */
   date: string;
@@ -382,6 +417,10 @@ export interface BundleEntry {
   organization?: string;
   kind?: string;
   languages: string[];
+  /** What it can produce. */
+  parts: Parts;
+  /** Its theme carries custom Typst or CSS, which can change what a document shows: import it only from someone you trust. */
+  custom_theme?: boolean;
   modified?: string;
   status: "new" | "installed";
   /** When the installed profile with this id was last saved. */
@@ -737,6 +776,79 @@ export const typesetSample = (typography: Typography, lang: string, text: string
 /** The typography record with every rule at the default of the language `lang`. */
 export const typographyDefaults = (lang: string) =>
   invoke<Required<Omit<Typography, "enabled">>>("typography_defaults", { lang });
+
+// The theme part of a profile (themes.rs).
+
+/** A built-in theme as the gallery shows it, with the look its unset settings take (`themes::CatalogTheme`). */
+export interface CatalogTheme {
+  id: string;
+  /** In the UI language. */
+  name: string;
+  purpose: string;
+  accent: string;
+  text_font: string;
+  headings_font: string;
+  code_font: string;
+  cover: boolean;
+  numbering: boolean;
+  toc: TocShow;
+  toc_depth: number;
+}
+
+/** The built-in themes, the default first, and the shipped font families (`themes::ThemeCatalog`). */
+export interface ThemeCatalog {
+  themes: CatalogTheme[];
+  fonts: string[];
+}
+
+/** A file of the theme part that `setThemeFile` sets (`formwork_ops::ThemeSlot`). */
+export type ThemeSlot = "logo" | "typst" | "css";
+
+/** The built-in themes and the shipped font families. */
+export const themeCatalog = () => invoke<ThemeCatalog>("theme_catalog");
+
+/** The font families installed on this computer, sorted; read on each call. */
+export const systemFonts = () => invoke<string[]>("system_fonts");
+
+/** The family a new profile started from the built-in theme `base` would have, not installed. */
+export const themeProfileDraft = (base: string, langs: string[]) =>
+  invoke<ProfileFamily>("theme_profile_draft", { base, langs });
+
+/** Installs a new profile started from a theme, as edited. An installed id is replaced only with `force`. */
+export const saveThemeProfile = (family: ProfileFamily, force = false) =>
+  invoke<Output<ProfileFamily>>("save_theme_profile", { family, force });
+
+/** Adds a theme part started from the built-in theme `base`, or gives the theme part that base; saved at once. */
+export const setTheme = (id: string, base: string) =>
+  invoke<Output<ProfileFamily>>("set_theme", { id, base });
+
+/** Removes the theme part; refused while a language has no Word template. Saved at once. */
+export const removeTheme = (id: string) => invoke<Output<ProfileFamily>>("remove_theme", { id });
+
+/** Puts a file into the theme part as its logo, custom Typst or CSS; `null` removes it. Saved at once. */
+export const setThemeFile = (id: string, slot: ThemeSlot, file: string | null) =>
+  invoke<Output<ProfileFamily>>("set_theme_file", { id, slot, file });
+
+/** Writes the theme record, its files and starter custom files into `folder`; returns the paths written. */
+export const exportTheme = (id: string, folder: string) => invoke<string[]>("export_theme", { id, folder });
+
+/** Adds a language without a Word template, a copy of the variant `copyFrom`; saved at once. */
+export const addThemeVariant = (id: string, lang: string, copyFrom: string) =>
+  invoke<Output<ProfileFamily>>("add_theme_variant", { id, lang, copyFrom });
+
+/** The theme pages of the variant `lang` of the profile as edited, as PNG files; from the cache when unchanged. */
+export const themePreview = (family: ProfileFamily, lang: string) =>
+  invoke<Output<Preview>>("theme_preview", { family, lang });
+
+/** The first theme page of each built-in theme in the language `lang`, by theme id. */
+export const themeGallery = (lang: string) => invoke<[string, string][]>("theme_gallery", { lang });
+
+/** The sample web page of the variant `lang` of the profile as edited: a file for the sandboxed frame. */
+export const themePage = (family: ProfileFamily, lang: string) =>
+  invoke<Output<string>>("theme_page", { family, lang });
+
+/** The logo of an installed profile's theme as a file the window can show; `null` without one. */
+export const themeLogo = (id: string) => invoke<string | null>("theme_logo", { id });
 
 /** The metadata form of a Markdown file, for `profile` or the document's profile, in the variant `lang` or the document's. */
 export const form = (input: string, profile?: string, lang?: string) =>

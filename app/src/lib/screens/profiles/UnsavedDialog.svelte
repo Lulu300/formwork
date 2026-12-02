@@ -49,6 +49,7 @@
       case "mermaid":
       case "layout":
       case "bake":
+      case "themeText":
         return t(`changes.${change.kind}`, { lang: change.lang.toUpperCase() });
       default:
         return t(`changes.${change.kind}`);

@@ -222,17 +222,19 @@ export interface RowsError {
 
 /**
  * The fields of the rows, in row order. A key must be filled in and unique, since the
- * engine reads fields by key, and a field that is not disabled needs a place.
+ * engine reads fields by key, and a field that is not disabled needs a place, unless
+ * `needsPlace` is off: a language with the theme only has no template to place it in.
  */
 export function toFields(
   rows: FieldRow[],
+  needsPlace = true,
 ): { fields: Record<string, api.ProfileField> } | RowsError {
   const fields: Record<string, api.ProfileField> = {};
   for (const row of rows) {
     const key = row.key.trim();
     if (key === "") return { key: "fields.errorEmptyKey", params: {} };
     if (Object.hasOwn(fields, key)) return { key: "fields.errorDuplicateKey", params: { key } };
-    if (row.state !== "disabled" && !row.target.trim()) {
+    if (needsPlace && row.state !== "disabled" && !row.target.trim()) {
       return { key: "fields.errorNoPlace", params: { key } };
     }
     fields[key] = toField(row);

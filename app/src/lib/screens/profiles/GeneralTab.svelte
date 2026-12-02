@@ -1,12 +1,13 @@
-<!-- The General tab of the editor (05-01, 05-04): identity, output file names, the Word
-     template of each language, and deleting the profile. A new profile starts here, from a
-     dropped Word template or the blank one (D14). -->
+<!-- The General tab of the editor (05-01, 05-04): identity, output file names, what the
+     profile produces (its Word templates and its theme, V4-D12), each language with its
+     Word template and theme, and deleting the profile. A new profile starts here, from a
+     dropped Word template, the blank one (D14) or a built-in theme. -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
-  import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import {
     LANGUAGES,
     TEMPLATE_EXTENSIONS,
@@ -26,27 +27,48 @@
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import { exportProfileFile } from "./actions";
+  import AddLanguageDialog from "./AddLanguageDialog.svelte";
+  import AddThemeDialog from "./AddThemeDialog.svelte";
   import DeleteDialog from "./DeleteDialog.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import LanguageDialog from "./LanguageDialog.svelte";
   import ReplaceDialog from "./ReplaceDialog.svelte";
   import SuggestInput from "./SuggestInput.svelte";
+  import { DEFAULT_THEME } from "$lib/parts";
+  import { baseOf, type TemplateChoice } from "./theme";
+  import { themes } from "./theme-catalog.svelte";
+  import ThemeGallery from "./ThemeGallery.svelte";
 
   interface Props {
     editor: ProfileEditor;
     attempt: (action: () => Promise<unknown>) => Promise<void>;
     /** The profile was deleted. */
     onremoved: () => void;
+    /** Opens another section of the editor: a part's own settings. */
+    onsection: (section: "layout" | "appearance") => void;
   }
 
-  let { editor, attempt, onremoved }: Props = $props();
+  let { editor, attempt, onremoved, onsection }: Props = $props();
 
   const family = $derived(editor.family);
   let example = $state<string | null>(null);
   let adding = $state<{ file: string; detected: string } | null>(null);
-  let replacing = $state<{ lang: string; file: string; report: api.TemplateReport } | null>(null);
+  let replacing = $state<{ lang: string; file: string; report: api.TemplateReport; first: boolean } | null>(null);
   let deleting = $state(false);
+  /** The window that adds a language to a profile with a theme is open. */
+  let addingLanguage = $state(false);
+  let addingTheme = $state(false);
+
+  const theme = $derived(family.theme);
+  const themeName = $derived(baseOf(theme, themes.catalog)?.name ?? "");
+  /** The languages without a Word template: the theme cannot be removed while there are some. */
+  const themeOnly = $derived(editor.isNew ? [] : editor.languages.filter((lang) => !family.variants[lang]?.template));
+  /** The extensions of the files the profile makes, after the output name. */
+  const extensions = $derived(
+    editor.parts === "word" ? [".docx"] : editor.parts === "theme" ? [".pdf", ".html"] : [".docx", ".pdf", ".html"],
+  );
+  const upper = (langs: string[]) => langs.map((lang) => lang.toUpperCase()).join(", ");
 
   const organizations = $derived(usedValues(profileList.profiles, "organization"));
   const kinds = $derived(usedValues(profileList.profiles, "kind"));
@@ -113,8 +135,30 @@
 
   const addLanguage = () =>
     attempt(async () => {
+      if (editor.hasTheme) {
+        addingLanguage = true;
+        return;
+      }
       const file = await chooseTemplate();
       if (file) await useTemplate(file);
+    });
+
+  /** Adds a language to a profile with a theme, with the Word template chosen in its window. */
+  const addThemedLanguage = (lang: string, template: TemplateChoice) =>
+    attempt(() =>
+      template.kind === "file"
+        ? editor.addLanguage(lang, template.file)
+        : editor.addLanguage(lang, undefined, template.kind === "none"),
+    );
+
+  const removeTheme = () =>
+    attempt(async () => {
+      const removing = await confirm({
+        title: t("parts.removeThemeTitle"),
+        message: `${t("parts.removeThemeText")}\n\n${t("editor.savedAtOnce")}`,
+        confirmLabel: t("parts.removeThemeConfirm"),
+      });
+      if (removing) await editor.removeTheme();
     });
 
   const replace = (lang: string) =>
@@ -126,7 +170,7 @@
         return;
       }
       const report = await api.replaceTemplate(editor.id, lang, file, true);
-      replacing = { lang, file, report: report.value };
+      replacing = { lang, file, report: report.value, first: !family.variants[lang]?.template };
     });
 
   const removeLanguage = (lang: string) =>
@@ -164,7 +208,8 @@
   /** The name a language's template is shown with. */
   function templateName(lang: string): string {
     if (editor.template) return fileName(editor.template.file);
-    const path = family.variants[lang]?.template ?? "";
+    const path = family.variants[lang]?.template;
+    if (!path) return "";
     const extension = path.slice(path.lastIndexOf(".") + 1) || "docx";
     return `${family.id}-${lang}.${extension}`;
   }
@@ -227,8 +272,14 @@
   </div>
 </section>
 
+{#if !editor.isNew}{@render output()}{/if}
+
+{#snippet output()}
 <section class="block">
-  <h3>{t("editor.outputHeading")} <span class="hint">{t("editor.outputHint")}</span></h3>
+  <h3>
+    {t("editor.outputHeading")}
+    <span class="hint">{t(editor.parts === "word" ? "editor.outputHint" : "editor.outputHintTheme")}</span>
+  </h3>
   <div class="output">
     <div class="pattern">
       <input
@@ -252,14 +303,108 @@
       </Menu>
     </div>
     <p class="example">
-      {#if example}{t("editor.gives")} <code>{example}.docx</code>{:else}{t("editor.givesInput")}{/if}
+      {#if example}{t("editor.gives")} <code>{example}{extensions[0]}</code>{#each extensions.slice(1) as extension (extension)}
+          · <code>{extension}</code>{/each}{:else}{t("editor.givesInput")}{/if}
     </p>
   </div>
   <Switch checked={clean} onchange={setClean} hint={t("editor.cleanHint")}>{t("editor.clean")}</Switch>
 </section>
+{/snippet}
 
+{#snippet partCard(on: boolean, kind: "word" | "theme", title: string, text: string, actions: import("svelte").Snippet)}
+  <div class="part" class:on class:add={!on}>
+    <span class="part-icon" class:theme={kind === "theme"}><Icon name={kind === "word" ? "file" : "palette"} size={16} /></span>
+    <span class="part-text">
+      <b>{title}</b>
+      <span>{text}</span>
+      <span class="part-actions">{@render actions()}</span>
+    </span>
+  </div>
+{/snippet}
+
+{#if editor.isNew}
+  <section class="block">
+    <h3>{t("start.heading")} <span class="hint">{t("start.hint")}</span></h3>
+    <div class="parts" role="radiogroup" aria-label={t("start.heading")}>
+      {#each [{ value: "word" as const, title: t("start.word"), text: t("start.wordHint") }, { value: "theme" as const, title: t("start.theme"), text: t("start.themeHint") }] as start (start.value)}
+        {@const on = editor.start === start.value}
+        <button
+          type="button"
+          class="part start"
+          class:on
+          role="radio"
+          aria-checked={on}
+          onclick={() => attempt(() => editor.startFrom(start.value, DEFAULT_THEME, uiLanguage()))}
+        >
+          <span class="part-icon" class:theme={start.value === "theme"}>
+            <Icon name={start.value === "word" ? "file" : "palette"} size={16} />
+          </span>
+          <span class="part-text"><b>{start.title}</b><span>{start.text}</span></span>
+          <span class="radio" class:on aria-hidden="true"></span>
+        </button>
+      {/each}
+    </div>
+  </section>
+  {#if editor.start === "theme" && theme}
+    <section class="block">
+      <h3>{t("start.themeHeading")} <span class="hint">{t("start.themeHeadingHint")}</span></h3>
+      <ThemeGallery
+        selected={theme.base ?? DEFAULT_THEME}
+        onselect={(id) => editor.setBase(id)}
+        purposes
+        label={t("start.themeHeading")}
+      />
+    </section>
+  {/if}
+{:else}
+  <section class="block">
+    <h3>{t("parts.heading")} <span class="hint">{t("parts.hint")}</span></h3>
+    <div class="parts">
+      {#snippet wordActions()}
+        {#if editor.hasWord}
+          <Button size="small" onclick={() => onsection("layout")}>{t("parts.layout")}</Button>
+        {:else}
+          <Button size="small" onclick={() => replace(family.default_lang)}>
+            <Icon name="plus" size={13} />{t("parts.addWord")}
+          </Button>
+        {/if}
+      {/snippet}
+      {#snippet themeActions()}
+        {#if theme}
+          <Button size="small" onclick={() => onsection("appearance")}>{t("parts.appearance")}</Button>
+          <span title={themeOnly.length > 0 ? t("parts.removeThemeBlocked", { langs: upper(themeOnly) }) : undefined}>
+            <Button size="small" disabled={themeOnly.length > 0} onclick={removeTheme}>{t("parts.removeTheme")}</Button>
+          </span>
+        {:else}
+          <Button size="small" onclick={() => (addingTheme = true)}><Icon name="plus" size={13} />{t("parts.addTheme")}</Button>
+        {/if}
+      {/snippet}
+      {@render partCard(
+        editor.hasWord,
+        "word",
+        editor.hasWord ? t("parts.wordTitle") : t("parts.noWord"),
+        editor.hasWord
+          ? t("parts.wordText", { langs: upper(editor.wordLanguages) })
+          : t("parts.noWordText"),
+        wordActions,
+      )}
+      {@render partCard(
+        !!theme,
+        "theme",
+        theme ? t("parts.themeTitle", { name: themeName }) : t("parts.noTheme"),
+        theme ? t("parts.themeText", { langs: upper(editor.languages) }) : t("parts.noThemeText"),
+        themeActions,
+      )}
+    </div>
+  </section>
+{/if}
+
+{#if !(editor.isNew && editor.start === "theme")}
 <section class="block">
-  <h3>{t("editor.languagesHeading")} <span class="hint">{t("editor.languagesHint")}</span></h3>
+  <h3>
+    {t(editor.hasTheme ? "editor.languagesHeadingTheme" : "editor.languagesHeading")}
+    <span class="hint">{t(editor.hasTheme ? "editor.languagesHintTheme" : "editor.languagesHint")}</span>
+  </h3>
   {#if editor.isNew && editor.languages.length === 0}
     <DropZone dragging={drops.dragging} title={t("editor.dropTitle")} hint={t("editor.dropHint")}>
       <Button variant="primary" onclick={addLanguage}>{t("editor.chooseTemplate")}</Button>
@@ -269,6 +414,8 @@
     <ul class="languages">
       {#each editor.languages as lang (lang)}
         {@const rendering = editor.id !== null && renderOf(editor.id, lang)?.status === "running"}
+        {@const hasTemplate = editor.isNew || !!family.variants[lang]?.template}
+        {@const templateLabel = editor.blank ? t("editor.blankTemplate") : hasTemplate ? templateName(lang) : t("parts.noWord")}
         <li>
           <span class="code">{lang.toUpperCase()}</span>
           {#if editor.isNew}
@@ -289,15 +436,24 @@
               {t("editor.makeDefault")}
             </button>
           {/if}
-          <span class="file"><Icon name="file" size={15} /><code>{editor.blank ? t("editor.blankTemplate") : templateName(lang)}</code></span>
+          <span class="file" class:none={!hasTemplate} title={templateLabel}>
+            <Icon name="file" size={15} /><code>{templateLabel}</code>
+          </span>
           {#if rendering}
             <span class="making"><Spinner label={t("preview.making")} />{t("preview.making")}</span>
           {/if}
+          {#if editor.hasTheme}
+            <span class="theme-cell"><Icon name="check" size={13} />{t("parts.theme")}</span>
+          {/if}
           <span class="actions">
-            {#if !editor.blank}
-              <Button size="small" onclick={() => openInWord(lang)}>{t("editor.openInWord")}</Button>
+            {#if !hasTemplate}
+              <Button size="small" onclick={() => replace(lang)}>{t("parts.addWord")}</Button>
+            {:else}
+              {#if !editor.blank}
+                <Button size="small" onclick={() => openInWord(lang)}>{t("editor.openInWord")}</Button>
+              {/if}
+              <Button size="small" onclick={() => replace(lang)}>{t("editor.replace")}</Button>
             {/if}
-            <Button size="small" onclick={() => replace(lang)}>{t("editor.replace")}</Button>
             {#if !editor.isNew}
               <IconButton
                 icon="close"
@@ -318,6 +474,47 @@
     {/if}
   {/if}
 </section>
+{:else}
+  <section class="block">
+    <h3>{t("editor.languagesHeadingTheme")} <span class="hint">{t("start.languagesHint")}</span></h3>
+    <div class="chips">
+      {#each editor.languages as lang (lang)}
+        <span class="chip" class:default={family.default_lang === lang}>
+          <button
+            type="button"
+            class="chip-main"
+            title={family.default_lang === lang ? undefined : t("editor.makeDefault")}
+            onclick={() => (family.default_lang = lang)}
+          >
+            {lang.toUpperCase()}{#if family.default_lang === lang}&nbsp;·&nbsp;{t("editor.default")}{/if}
+          </button>
+          {#if editor.languages.length > 1}
+            <button
+              type="button"
+              class="chip-remove"
+              aria-label={t("language.remove", { language: languageInText(lang) })}
+              onclick={() => editor.removeDraftLanguage(lang)}
+            >
+              <Icon name="close" size={11} />
+            </button>
+          {/if}
+        </span>
+      {/each}
+      <Menu
+        label={t("editor.addLanguage")}
+        items={LANGUAGES.filter((code) => !editor.languages.includes(code)).map((code) => ({
+          label: languageName(code),
+          hint: code.toUpperCase(),
+          onselect: () => editor.addDraftLanguage(code),
+        }))}
+      >
+        {#snippet trigger()}<span class="add-language"><Icon name="plus" size={13} />{t("editor.addLanguage")}</span>{/snippet}
+      </Menu>
+    </div>
+  </section>
+{/if}
+
+{#if editor.isNew}{@render output()}{/if}
 
 {#if !editor.isNew && !editor.builtIn}
   <section class="block danger">
@@ -340,12 +537,33 @@
   />
 {/if}
 
+{#if addingLanguage}
+  {@const from = editor.lang}
+  <AddLanguageDialog
+    name={family.name}
+    {from}
+    fromTemplate={family.variants[from]?.template ? templateName(from) : null}
+    taken={editor.languages}
+    onadd={addThemedLanguage}
+    onclose={() => (addingLanguage = false)}
+  />
+{/if}
+
+{#if addingTheme}
+  <AddThemeDialog
+    name={family.name}
+    onadd={(base) => attempt(() => editor.addTheme(base))}
+    onclose={() => (addingTheme = false)}
+  />
+{/if}
+
 {#if replacing}
-  {@const { lang, file, report } = replacing}
+  {@const { lang, file, report, first } = replacing}
   <ReplaceDialog
     {lang}
     {file}
     {report}
+    {first}
     labels={Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]))}
     onconfirm={() => attempt(() => editor.replaceTemplate(lang, file))}
     onclose={() => (replacing = null)}
@@ -504,12 +722,13 @@
     cursor: pointer;
   }
 
+  /* Room for a name before the buttons, which go to the next line in a narrow window. */
   .file {
     display: inline-flex;
-    flex: 1;
+    flex: 1 1 9rem;
     align-items: center;
     gap: 6px;
-    min-width: 0;
+    min-width: 9rem;
     color: var(--jade);
   }
 
@@ -518,6 +737,173 @@
     color: var(--head);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .file.none code {
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-style: italic;
+  }
+
+  .theme-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--jade);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* What the profile produces, and what a new one starts from. */
+  .parts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .part {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--fld-edge);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+
+  .part.on {
+    background: var(--jade-tint);
+    box-shadow: inset 0 0 0 1.5px var(--jade);
+  }
+
+  .part.add {
+    background: repeating-linear-gradient(135deg, transparent 0 8px, var(--fill) 8px 9px);
+    box-shadow: inset 0 0 0 1.5px var(--fld-edge);
+  }
+
+  .part.start {
+    background: none;
+    cursor: pointer;
+  }
+
+  .part.start.on {
+    background: var(--jade-tint);
+  }
+
+  .part-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 36px;
+    border-radius: 5px;
+    background: var(--pin);
+    color: #fff;
+  }
+
+  .part-icon.theme {
+    background: var(--jade);
+    color: var(--card);
+  }
+
+  .part.add .part-icon {
+    opacity: 0.6;
+  }
+
+  .part-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .part-text b {
+    color: var(--head);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .part-text > span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .part-text > .part-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  .part-actions:empty {
+    display: none;
+  }
+
+  .radio {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--muted);
+  }
+
+  .radio.on {
+    box-shadow:
+      inset 0 0 0 1.5px var(--jade),
+      inset 0 0 0 4px var(--card),
+      inset 0 0 0 8px var(--jade);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--fld-edge);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .chip.default {
+    background: var(--jade-tint);
+    box-shadow: inset 0 0 0 1.5px var(--jade);
+    color: var(--title);
+  }
+
+  .chip-main,
+  .chip-remove {
+    padding: 5px 8px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .chip-remove {
+    padding-left: 0;
+    color: var(--muted);
+  }
+
+  .add-language {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--head);
+    font-size: 12.5px;
   }
 
   .making {
@@ -545,6 +931,10 @@
     h3 .hint {
       display: block;
       margin: 2px 0 0;
+    }
+
+    .parts {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

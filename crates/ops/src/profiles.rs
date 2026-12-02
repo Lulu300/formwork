@@ -281,8 +281,12 @@ fn apply_mapping(
             let family = ProfileFamily {
                 id: id.to_owned(),
                 // A family that leaves its theme out keeps the installed one, as a front end
-                // that does not know themes sends it; `profile theme remove` removes it.
-                theme: family.theme.or_else(|| package.family.theme.clone()),
+                // that does not know themes sends it; `profile theme remove` removes it. An
+                // edited theme keeps the installed keys this Formwork does not know.
+                theme: match family.theme {
+                    Some(edited) => Some(edited.over(package.family.theme.as_ref())),
+                    None => package.family.theme.clone(),
+                },
                 unknown: merge_unknown_keys(package.family.unknown.clone(), family.unknown),
                 variants: package.family.variants.clone(),
                 ..family

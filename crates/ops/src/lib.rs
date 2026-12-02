@@ -55,7 +55,7 @@ pub use formwork_docx::{
 pub use naming::output_name_preview;
 pub use previews::{
     PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, export_theme_previews,
-    preview_files, render_preview, render_theme_preview,
+    preview_files, render_preview, render_theme_page, render_theme_preview,
 };
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,
