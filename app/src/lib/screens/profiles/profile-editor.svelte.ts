@@ -1,11 +1,13 @@
 // The state of the profile editor (05-01 to 05-08): the profile being edited, its field
 // rows per language, and the actions that change it.
 //
-// Name, organization, kind, output name, default language, fields, typography, layout and
-// a bake of the layout rules into a template (L5) are a draft until "Save". Adding or
-// removing a language and replacing a template change the installed profile at once, since
-// a new template needs its preview made (D11); the draft then takes the new state of the
-// variants and keeps its other edits.
+// Name, organization, kind, output name, default language, fields, typography, layout, a
+// bake of the layout rules into a template (L5) and the look of the theme part are a draft
+// until "Save". Adding or removing a language, replacing a template, adding or removing
+// the theme part and its files change the installed profile at once, since a new template
+// needs its preview made (D11); the draft then takes the new state of the variants and
+// keeps its other edits. A new profile starts from a Word template, the blank one or a
+// built-in theme (V4-D12).
 
 import * as api from "$lib/api";
 import { installOrAsk } from "$lib/dialogs";
@@ -29,8 +31,10 @@ import {
 } from "$lib/profiles.svelte";
 import { t } from "$lib/i18n/current.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
+import { familyParts, type Parts } from "$lib/parts";
 import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
+import { clearedTexts, pruned, themeChanges } from "./theme";
 
 /** The template file of a profile not installed yet. */
 export interface NewTemplate {
@@ -38,6 +42,9 @@ export interface NewTemplate {
   /** What inspecting it found, e.g. TPL-15. */
   warnings: api.Warning[];
 }
+
+/** What a new profile starts from: a Word template (or the blank one), or a built-in theme. */
+export type Start = "word" | "theme";
 
 /** Why saving did not happen: a command error, or rows that cannot become fields. */
 export type SaveFailure = { message: string } | { key: MessageKey; params: Record<string, string> };
@@ -69,10 +76,14 @@ export class ProfileEditor {
   blank = $state(false);
   /** The id of a new profile was typed: it stops following the name. */
   idTyped = $state(false);
+  /** The id of a new profile is being made from its name: Save waits for it. */
+  private naming = $state(0);
   /** Warnings of the last action, in the UI language. */
   warnings = $state<api.Warning[]>([]);
   /** The bakes confirmed in the Layout tab, by language, made at Save (L5). */
   bakes = $state<Record<string, api.BakeRequest>>({});
+  /** What a new profile starts from. */
+  start = $state<Start>("word");
 
   constructor(id: string | null) {
     this.id = id;
@@ -102,6 +113,29 @@ export class ProfileEditor {
     return this.family.variants[this.lang];
   }
 
+  /** What the profile produces: a new one started from a theme has the theme only. */
+  get parts(): Parts {
+    if (this.isNew && this.start === "theme") return "theme";
+    if (this.isNew) return "word";
+    return familyParts(this.family);
+  }
+
+  /** The profile has Word templates, or a new one starts from one. */
+  get hasWord(): boolean {
+    return this.parts !== "theme";
+  }
+
+  /** The profile has a theme part. */
+  get hasTheme(): boolean {
+    return this.family.theme !== undefined;
+  }
+
+  /** The languages that have a Word template, in order. */
+  get wordLanguages(): string[] {
+    if (this.isNew) return this.start === "word" ? this.languages : [];
+    return this.languages.filter((lang) => this.family.variants[lang]?.template);
+  }
+
   /** Where the places of the shown variant come from: an installed profile, or a template file. */
   get placesFrom(): { id: string } | { file: string } | null {
     if (this.id !== null) return { id: this.id };
@@ -124,6 +158,8 @@ export class ProfileEditor {
       const variant = family.variants[lang];
       if (variant) variant.fields = Object.fromEntries(rows.map((row) => [row.key.trim(), toField(row)]));
     }
+    if (family.theme) family.theme = pruned(family.theme);
+    clearedTexts(this.saved, family);
     return family;
   }
 
@@ -132,18 +168,32 @@ export class ProfileEditor {
     if (this.isNew) return [];
     const edited = this.edited;
     const bakes = Object.keys(this.bakes).map((lang) => ({ kind: "bake" as const, lang }));
-    return [...changes(this.saved, edited), ...layoutChanges(this.saved, edited), ...bakes];
+    return [
+      ...changes(this.saved, edited),
+      ...layoutChanges(this.saved, edited),
+      ...themeChanges(this.saved, edited),
+      ...bakes,
+    ];
   }
 
   /** Leaving would lose something. */
   get dirty(): boolean {
-    if (this.isNew) return this.template !== null || this.blank || this.family.name.trim() !== "";
+    if (this.isNew) {
+      const started = this.template !== null || this.blank || this.start === "theme";
+      return started || this.family.name.trim() !== "";
+    }
     return this.changes.length > 0;
   }
 
-  /** A new profile can be saved once it has a template (D14). */
+  /**
+   * A new profile can be saved once it has a template (D14) or a theme, and an id: not
+   * while the id is being made from the name.
+   */
   get canSave(): boolean {
-    return !this.missing && (!this.isNew || this.template !== null || this.blank);
+    if (this.missing) return false;
+    if (!this.isNew) return true;
+    if (this.naming > 0 || !this.family.id.trim()) return false;
+    return this.start === "theme" ? this.hasTheme && this.languages.length > 0 : this.template !== null || this.blank;
   }
 
   /** Takes `family` as the saved and edited profile, its rows included. */
@@ -190,6 +240,8 @@ export class ProfileEditor {
     this.template = { file, warnings: inspected.warnings };
     this.warnings = inspected.warnings;
     this.blank = false;
+    this.start = "word";
+    delete this.family.theme;
     this.family.variants = { [lang]: { ...variant, options: options ?? {} } };
     this.family.default_lang = lang;
     if (!this.family.output_name && output_name) this.family.output_name = output_name;
@@ -208,12 +260,68 @@ export class ProfileEditor {
     this.template = null;
     this.warnings = [];
     this.blank = true;
+    this.start = "word";
+    delete this.family.theme;
     this.family.variants = clone(blank.variants);
     this.family.default_lang = blank.default_lang;
     this.rows = Object.fromEntries(
       Object.entries(blank.variants).map(([lang, variant]) => [lang, toRows(variant.fields)]),
     );
     this.lang = blank.default_lang;
+  }
+
+  /**
+   * Chooses what a new profile starts from. A theme starts it at once from the built-in
+   * theme `base`, in the languages it has, else `lang`; a Word template waits for its file.
+   */
+  async startFrom(start: Start, base: string, lang: string): Promise<void> {
+    if (!this.isNew) return;
+    if (start === "word") {
+      this.start = "word";
+      delete this.family.theme;
+      this.family.variants = {};
+      this.rows = {};
+      this.family.default_lang = "";
+      this.lang = "";
+      return;
+    }
+    const langs = this.start === "theme" && this.languages.length > 0 ? this.languages : [lang];
+    const draft = await api.themeProfileDraft(base, langs);
+    this.template = null;
+    this.blank = false;
+    this.warnings = [];
+    this.start = "theme";
+    this.family.theme = draft.theme;
+    this.family.variants = draft.variants;
+    this.family.default_lang = draft.default_lang;
+    this.rows = Object.fromEntries(
+      Object.entries(draft.variants).map(([code, variant]) => [code, toRows(variant.fields)]),
+    );
+    this.lang = draft.default_lang;
+  }
+
+  /** Gives the theme part the built-in theme `base` to start from; saved with the profile. */
+  setBase(base: string): void {
+    if (this.family.theme) this.family.theme.base = base;
+  }
+
+  /** Adds a language to a new profile started from a theme: a copy of the variant shown. */
+  addDraftLanguage(lang: string): void {
+    const source = this.family.variants[this.lang];
+    if (!this.isNew || !source || lang in this.family.variants) return;
+    this.family.variants[lang] = clone(source);
+    this.rows[lang] = clone(this.rows[this.lang] ?? []).map(copyRow);
+  }
+
+  /** Removes a language from a new profile started from a theme; the last one stays. */
+  removeDraftLanguage(lang: string): void {
+    if (!this.isNew || this.languages.length < 2) return;
+    const { [lang]: _variant, ...variants } = this.family.variants;
+    const { [lang]: _rows, ...rows } = this.rows;
+    this.family.variants = variants;
+    this.rows = rows;
+    if (this.family.default_lang === lang) this.family.default_lang = Object.keys(variants)[0];
+    if (this.lang === lang) this.lang = this.family.default_lang;
   }
 
   /** Gives the variant of a new profile another language, e.g. when detection was wrong. */
@@ -232,8 +340,13 @@ export class ProfileEditor {
   async nameChanged(): Promise<void> {
     if (!this.isNew || this.idTyped) return;
     const name = this.family.name;
-    const id = await api.slug(name);
-    if (!this.idTyped && this.family.name === name) this.family.id = id;
+    this.naming += 1;
+    try {
+      const id = await api.slug(name);
+      if (!this.idTyped && this.family.name === name) this.family.id = id;
+    } finally {
+      this.naming -= 1;
+    }
   }
 
   // Saving
@@ -244,8 +357,8 @@ export class ProfileEditor {
    */
   async save(): Promise<{ saved: api.ProfileFamily } | null | SaveFailure> {
     const edited = this.edited;
-    for (const rows of Object.values(this.rows)) {
-      const fields = toFields(rows);
+    for (const [lang, rows] of Object.entries(this.rows)) {
+      const fields = toFields(rows, this.wordLanguages.includes(lang));
       if ("key" in fields) return fields;
     }
     try {
@@ -255,7 +368,7 @@ export class ProfileEditor {
       this.warnings = [...baked.warnings, ...saved.warnings];
       profileSaved(saved.value.id);
       await reloadProfiles();
-      if (this.isNew) await renderMissingPreviews(saved.value.id);
+      if (this.isNew && this.start === "word") await renderMissingPreviews(saved.value.id);
       // A baked template needs its preview made again (D11).
       for (const lang of baked.langs) renderInBackground(saved.value.id, lang);
       this.load(saved.value);
@@ -301,7 +414,7 @@ export class ProfileEditor {
    * one. The variant gets back the rules the bake had taken out, so they stay in the
    * profile.
    */
-  private dropBake(lang: string, key: "bake.dropped" | "bake.droppedLanguage"): void {
+  dropBake(lang: string, key: "bake.dropped" | "bake.droppedLanguage" | "bake.droppedRulesOff"): void {
     if (!(lang in this.bakes)) return;
     const { rules } = this.bakeDraft(lang);
     const { [lang]: _dropped, ...rest } = this.bakes;
@@ -331,12 +444,15 @@ export class ProfileEditor {
     this.setRules(lang, after);
   }
 
-  /** Installs a new profile: from its template file, or from the blank template then edited. */
+  /** Installs a new profile: from its template file, from the blank template, or from a theme, then edited. */
   private async install(edited: api.ProfileFamily): Promise<api.Output<api.ProfileFamily> | undefined> {
     const id = edited.id.trim();
+    if (this.start === "theme") {
+      return installOrAsk((force) => api.saveThemeProfile({ ...edited, id }, force));
+    }
     if (this.template) {
       const lang = this.lang;
-      const { variants, default_lang: _lang, modified: _modified, organization, kind, ...data } = edited;
+      const { variants, default_lang: _lang, modified: _modified, theme: _theme, organization, kind, ...data } = edited;
       const profile: api.Profile = { ...data, id, ...variants[lang] };
       const info: api.FamilyInfo = { organization, kind, lang };
       const file = this.template.file;
@@ -351,20 +467,28 @@ export class ProfileEditor {
 
   /**
    * Adds a language: a copy of the shown variant as edited, with `template` when given.
-   * Its preview is made in the background.
+   * Its preview is made in the background. With `noTemplate`, or from a variant without a
+   * Word template, the language has the theme only (V4-D12).
    */
-  async addLanguage(lang: string, template?: string): Promise<void> {
+  async addLanguage(lang: string, template?: string, noTemplate = false): Promise<void> {
     if (this.id === null) return;
     const from = this.lang;
-    const added = await api.addVariant(this.id, lang, from, template);
+    const source = this.family.variants[from];
+    const themeOnly = noTemplate || (template === undefined && !source?.template);
+    const added = themeOnly
+      ? await api.addThemeVariant(this.id, lang, from)
+      : await api.addVariant(this.id, lang, from, template);
     this.warnings = added.warnings;
     this.sync(added.value, { [lang]: clone(this.rows[from] ?? []).map(copyRow) });
     const variant = this.family.variants[lang];
-    const source = this.family.variants[from];
-    if (variant && source) this.family.variants[lang] = { ...clone(source), template: variant.template };
+    if (variant && source) {
+      this.family.variants[lang] = themeOnly
+        ? { ...variant, options: clone(source.options), typography: clone(source.typography), theme: clone(source.theme) }
+        : { ...clone(source), template: variant.template };
+    }
     this.lang = lang;
     await reloadProfiles();
-    renderInBackground(this.id, lang);
+    if (!themeOnly) renderInBackground(this.id, lang);
   }
 
   /** Removes a language from the installed profile. */
@@ -398,7 +522,9 @@ export class ProfileEditor {
     const report = replaced.value;
     const rows = (this.rows[lang] ?? []).map((row) => {
       const found = report.found.find((field) => field.key === row.origKey);
-      const lost = report.lost.some((field) => field.key === row.origKey);
+      const lost =
+        report.lost.some((field) => field.key === row.origKey) ||
+        (row.origKey !== null && (report.disabled ?? []).includes(row.origKey));
       if (found) return { ...row, target: found.target };
       return lost ? { ...row, state: "disabled" as const } : row;
     });
@@ -407,5 +533,58 @@ export class ProfileEditor {
     if (stored) this.sync(stored, { [lang]: rows });
     renderInBackground(this.id, lang);
     return report;
+  }
+
+  // The theme part of an installed profile
+
+  /** Adds a theme part that starts from the built-in theme `base`; saved at once. */
+  async addTheme(base: string): Promise<void> {
+    if (this.id === null) return;
+    const added = await api.setTheme(this.id, base);
+    this.warnings = added.warnings;
+    this.syncTheme(added.value);
+    await reloadProfiles();
+  }
+
+  /** Removes the theme part and each language's header and footer; saved at once. */
+  async removeTheme(): Promise<void> {
+    if (this.id === null) return;
+    const removed = await api.removeTheme(this.id);
+    this.warnings = removed.warnings;
+    this.syncTheme(removed.value);
+    await reloadProfiles();
+  }
+
+  /** Puts a file into the theme part as its logo, custom Typst or CSS, or removes it (`null`); saved at once. */
+  async setThemeFile(slot: api.ThemeSlot, file: string | null): Promise<void> {
+    if (this.id === null) return;
+    const set = await api.setThemeFile(this.id, slot, file);
+    this.warnings = set.warnings;
+    this.syncTheme(set.value);
+    await reloadProfiles();
+  }
+
+  /**
+   * Takes the installed theme part after an action that changed it. An added part comes
+   * whole; a changed one gives the draft its files and keeps its other edits; a removed
+   * one takes every language's header and footer with it.
+   */
+  private syncTheme(stored: api.ProfileFamily): void {
+    const saved = clone(this.saved);
+    saved.modified = stored.modified;
+    if (stored.theme) saved.theme = stored.theme;
+    else delete saved.theme;
+    if (!stored.theme) {
+      delete this.family.theme;
+      for (const variant of [...Object.values(this.family.variants), ...Object.values(saved.variants)]) {
+        delete variant.theme;
+      }
+    } else if (!this.family.theme) {
+      this.family.theme = clone(stored.theme);
+    } else {
+      this.family.theme.logo = stored.theme.logo;
+      this.family.theme.custom = stored.theme.custom;
+    }
+    this.saved = saved;
   }
 }

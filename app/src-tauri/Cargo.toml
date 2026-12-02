@@ -16,7 +16,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Reads the font families of this computer for the theme font menus; already linked
+# through `resvg`.
+fontdb.workspace = true
 formwork-core.workspace = true
+# The look of the built-in themes, for the theme gallery; already linked through ops.
+formwork-docx.workspace = true
 formwork-ops.workspace = true
 formwork-pdf.workspace = true
 indexmap.workspace = true
@@ -31,6 +36,5 @@ tauri-plugin-opener = "2"
 tempfile.workspace = true
 
 [dev-dependencies]
-formwork-docx.workspace = true
 tauri = { version = "2", features = ["test"] }
 zip.workspace = true

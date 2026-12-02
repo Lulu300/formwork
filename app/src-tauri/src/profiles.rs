@@ -403,8 +403,9 @@ pub fn profile_previews(
     ))?;
     let value = match value {
         Some(preview) => {
-            // The staleness rule of the shipped previews: the record names the current hash.
-            let hash = ui.value(store.load(&id).and_then(|package| package.hash()))?;
+            // The staleness rule of the shipped previews: the record names the current hash
+            // of what the Word pages draw, which a theme edit leaves as it was.
+            let hash = ui.value(store.load(&id).and_then(|package| package.word_hash()))?;
             let stale = preview.record.hash.as_deref() != Some(hash.as_str());
             Some(ShownPreview { preview, stale })
         }
@@ -482,7 +483,7 @@ pub fn typography_defaults(lang: String) -> Typography {
 
 /// A family edited in the window; an empty name becomes the id (`Default` for the
 /// built-in id).
-fn parsed_family(value: serde_json::Value) -> Result<ProfileFamily, Error> {
+pub(crate) fn parsed_family(value: serde_json::Value) -> Result<ProfileFamily, Error> {
     let mut family: ProfileFamily = parsed(value)?;
     if family.name.trim().is_empty() {
         family.name = formwork_ops::profile_name(&family.id, None, &family.id);

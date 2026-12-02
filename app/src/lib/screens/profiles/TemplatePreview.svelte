@@ -1,8 +1,11 @@
-<!-- The template preview column of the editor: the language pills, the page shown, the
-     page thumbnails and "Open in Word". A language whose preview is being made has a dot.
-     A preview, once made, is saved at once in the profile; pages made before a change in
-     the profile say so and offer an update. -->
+<!-- The template preview column of the editor: the language pills of the languages with a
+     Word template, the page shown, the page thumbnails and "Open in Word". A language whose
+     preview is being made has a dot. A preview, once made, is saved at once in the profile;
+     pages made before a change in the profile say so and offer an update. A profile with a
+     theme too puts the Word / Theme switch in the heading. -->
 <script lang="ts">
+  import type { Snippet } from "svelte";
+
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf } from "$lib/profiles.svelte";
@@ -18,19 +21,23 @@
   interface Props {
     editor: ProfileEditor;
     attempt: (action: () => Promise<unknown>) => Promise<void>;
+    /** The Word / Theme switch, beside the heading. */
+    switcher?: Snippet;
   }
 
-  let { editor, attempt }: Props = $props();
+  let { editor, attempt, switcher }: Props = $props();
 
   let page = $state(0);
 
   const id = $derived(editor.id);
-  const lang = $derived(editor.lang);
+  const languages = $derived(editor.wordLanguages);
+  /** The language shown: the editor's, else the first with a Word template. */
+  const lang = $derived(languages.includes(editor.lang) ? editor.lang : (languages[0] ?? ""));
   const preview = $derived(id === null ? null : previewOf(id, lang));
   const render = $derived(id === null ? undefined : renderOf(id, lang));
   const shown = $derived(previewState(preview, render));
   const marked = $derived(
-    id === null ? [] : editor.languages.filter((code) => renderOf(id, code)?.status === "running"),
+    id === null ? [] : languages.filter((code) => renderOf(id, code)?.status === "running"),
   );
 
   $effect(() => {
@@ -51,11 +58,14 @@
 </script>
 
 <aside class="column" aria-label={t("preview.heading")}>
-  <h3>{t("preview.heading")}</h3>
-  {#if editor.languages.length > 0}
+  <div class="head">
+    <h3>{t(switcher ? "preview.short" : "preview.heading")}</h3>
+    {@render switcher?.()}
+  </div>
+  {#if languages.length > 0}
     <div class="langs">
       <LangPills
-        languages={editor.languages}
+        {languages}
         selected={lang}
         onselect={(code) => (editor.lang = code)}
         {marked}
@@ -123,7 +133,7 @@
     </div>
   {/if}
 
-  {#if editor.variant && (id !== null || editor.template)}
+  {#if lang && (id !== null || editor.template)}
     <Button onclick={openInWord}>{t("editor.openInWord")}</Button>
   {/if}
 </aside>
@@ -140,6 +150,14 @@
     border-radius: var(--radius-card);
     background: var(--card);
     box-shadow: var(--shadow-card);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
   }
 
   h3 {

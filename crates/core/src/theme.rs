@@ -10,7 +10,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::family::UnknownKeys;
+use crate::family::{UnknownKeys, merge_unknown_keys};
 use crate::message::{self, Language};
 
 /// The folder of a package that holds the theme files: the logo and the custom files.
@@ -454,7 +454,35 @@ pub struct CustomFiles {
     pub css: Option<ThemeFile>,
 }
 
+impl VariantTheme {
+    /// This override as an edit leaves it over the `installed` one: the installed keys
+    /// this Formwork does not know stay unless the edit gives them (SMP-04), and an
+    /// override that then sets nothing is no override. So an empty override (`theme: {}`),
+    /// which a front end sends for a language whose header and footer it cleared, removes
+    /// that language's override, as `theme: null` does in a mapping.
+    pub fn over(mut self, installed: Option<VariantTheme>) -> Option<VariantTheme> {
+        if let Some(installed) = installed {
+            self.unknown = merge_unknown_keys(installed.unknown, self.unknown);
+        }
+        let empty = self.header.is_none()
+            && self.footer.is_none()
+            && self.pdf.is_none()
+            && self.unknown.is_empty();
+        (!empty).then_some(self)
+    }
+}
+
 impl Theme {
+    /// This record as an edit leaves it over the `installed` one: the installed keys this
+    /// Formwork does not know stay unless the edit gives them, so a front end that reads
+    /// the record as JSON, which drops them, never loses them (SMP-04, WP-60 S2).
+    pub fn over(mut self, installed: Option<&Theme>) -> Theme {
+        if let Some(installed) = installed {
+            self.unknown = merge_unknown_keys(installed.unknown.clone(), self.unknown);
+        }
+        self
+    }
+
     /// A theme part that starts from the built-in theme `base`, every setting unset.
     pub fn from_base(base: ThemeId) -> Self {
         Self {

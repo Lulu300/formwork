@@ -119,7 +119,7 @@
 {/snippet}
 
 <Modal bind:open title={t("bake.title", { lang: lang.toUpperCase() })} width="wide" {onclose}>
-  <p>{t("bake.intro")}</p>
+  {#if rulesOn}<p>{t("bake.intro")}</p>{/if}
   {#if failure}
     <p class="note">{t("bake.failed", { message: failure })}</p>
   {:else if !outcome}

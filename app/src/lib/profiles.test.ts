@@ -259,6 +259,7 @@ describe("import choices", () => {
     id,
     name: id,
     languages: ["fr"],
+    parts: "word",
     status,
   });
   const entries = [entry("rapport", "installed"), entry("note", "new"), entry("memo", "installed")];

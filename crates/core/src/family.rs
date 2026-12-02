@@ -322,8 +322,9 @@ pub struct PreviewRecord {
     pub engine: String,
     /// When the images were made, local time `YYYY-MM-DDTHH:MM:SS`.
     pub date: String,
-    /// Hash of the profile the images were rendered from ([`FamilyPackage::hash`]), so
-    /// stale images can be told apart. Absent in records written before it existed.
+    /// Hash of the profile the images were rendered from ([`FamilyPackage::word_hash`]
+    /// for the Word pages, [`FamilyPackage::hash`] for the theme pages), so stale images
+    /// can be told apart. Absent in records written before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
 }
@@ -393,7 +394,8 @@ pub struct VariantSettings {
     pub layout: Option<Layout>,
     /// Page numbers in the footer.
     pub page_numbers: Option<PageNumbers>,
-    /// The theme override; `Some(None)` (`theme: null`) removes it.
+    /// The theme override; `Some(None)` (`theme: null`) removes it, and so does an override
+    /// that sets nothing (`theme: {}`, [`VariantTheme::over`]).
     #[serde(default, deserialize_with = "present")]
     pub theme: Option<Option<VariantTheme>>,
     /// Keys this Formwork does not know, from a whole family read by [`Mapping::from_yaml`]:
@@ -427,7 +429,11 @@ impl VariantSettings {
             typography: self.typography.unwrap_or(installed.typography),
             layout: self.layout.unwrap_or(installed.layout),
             page_numbers: self.page_numbers.unwrap_or(installed.page_numbers),
-            theme: self.theme.unwrap_or(installed.theme),
+            theme: match self.theme {
+                Some(Some(edited)) => edited.over(installed.theme),
+                Some(None) => None,
+                None => installed.theme,
+            },
         }
     }
 
@@ -849,14 +855,48 @@ impl FamilyPackage {
             modified: None,
             ..self.family.clone()
         };
-        let mut hasher = Sha256::new();
-        hasher.update(yaml_of(&unstamped)?.as_bytes());
-        let templates = self.used_templates()?;
         let theme_files = self
             .theme_files
             .iter()
             .map(|(path, data)| (path.as_str(), data.as_slice()));
-        for (path, data) in templates.into_iter().chain(theme_files) {
+        self.digest(&yaml_of(&unstamped)?, theme_files)
+    }
+
+    /// The hash of what the Word previews draw: [`FamilyPackage::hash`] of the package
+    /// without its theme part (the family `theme`, each language's override, the theme
+    /// files) and without the languages that have no Word template. A theme edit leaves it
+    /// as it was, so the Word previews stay current; a package without a theme part has
+    /// the same value as [`FamilyPackage::hash`], as before 4.1.
+    pub fn word_hash(&self) -> Result<String, Error> {
+        let mut family = ProfileFamily {
+            modified: None,
+            theme: None,
+            ..self.family.clone()
+        };
+        family
+            .variants
+            .retain(|_, variant| variant.template.is_some());
+        for variant in family.variants.values_mut() {
+            variant.theme = None;
+        }
+        // Not `yaml_of`: without its theme-only languages the family may name a default
+        // language it no longer has, which only a save must refuse.
+        let body = serde_saphyr::to_string(&family)
+            .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
+        let yaml = format!("format_version: {}\n{body}", family.format_version());
+        self.digest(&yaml, std::iter::empty())
+    }
+
+    /// SHA-256 of `yaml`, then of each template the family uses and each of `files`, with
+    /// its path.
+    fn digest<'a>(
+        &'a self,
+        yaml: &str,
+        files: impl Iterator<Item = (&'a str, &'a [u8])>,
+    ) -> Result<String, Error> {
+        let mut hasher = Sha256::new();
+        hasher.update(yaml.as_bytes());
+        for (path, data) in self.used_templates()?.into_iter().chain(files) {
             hasher.update(path.as_bytes());
             hasher.update([0]);
             hasher.update((data.len() as u64).to_le_bytes());

@@ -1,8 +1,9 @@
 // What the profile list shows (SPEC §14): its search, grouping, language filter, folded
 // groups and scroll position. They live here rather than in the list, which makes way for
-// the editor, so that they stay for the session.
+// the editor, so that they stay for the session, the "Outputs" filter (V4-D12) too.
 
 import type * as api from "$lib/api";
+import { familyParts, type PartsFilter, partsMatch } from "$lib/parts";
 import { type GroupBy, type ProfileGroup, filterProfiles, groupProfiles, languageCounts } from "$lib/profiles";
 
 /** The state of the profile list, kept while the list is not on screen. */
@@ -11,12 +12,19 @@ export class ListView {
   search = $state("");
   /** What the profiles are grouped by. */
   groupBy = $state<GroupBy>("organization");
+  /** The "Outputs" filter: every profile, or those with Word templates, or with a theme. */
+  outputs = $state<PartsFilter>("all");
   /** The language filter; `""` for every language. */
   lang = $state("");
   /** Groups folded by the user, by name. */
   folded = $state<Record<string, boolean>>({});
   /** How far the list was scrolled, in pixels. */
   scroll = 0;
+
+  /** The profiles of `profiles` that have the part the "Outputs" filter asks for. */
+  withOutputs(profiles: api.ProfileFamily[]): api.ProfileFamily[] {
+    return profiles.filter((profile) => partsMatch(familyParts(profile), this.outputs));
+  }
 
   /** The language filter that applies to `profiles`: none once no profile has its language. */
   languageIn(profiles: api.ProfileFamily[]): string {

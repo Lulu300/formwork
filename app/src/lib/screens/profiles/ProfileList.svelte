@@ -1,7 +1,8 @@
-<!-- The profile list (04-01): profiles grouped by organization or kind, with a search, a
-     language filter, "Import…" and "New profile". The organization of the top bar narrows
-     it (07-02). A profile file dropped here is imported. What it shows stays for the
-     session (`listView`), across a visit to the editor too. -->
+<!-- The profile list (04-01): profiles grouped by organization or kind, with a search, an
+     "Outputs" filter (V4-D12), a language filter, "Import…" and "New profile". The
+     organization of the top bar narrows it (07-02); a filter on outputs says so in a
+     banner. A profile file dropped here is imported. What it shows stays for the session
+     (`listView`), across a visit to the editor too. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
@@ -25,7 +26,10 @@
   let previewing = $state<api.ProfileFamily | null>(null);
   let error = $state<string | null>(null);
 
-  const profiles = $derived(shownProfiles());
+  const profiles = $derived(listView.withOutputs(shownProfiles()));
+  const [bannerBefore, bannerAfter] = $derived(
+    t("profiles.outputsBanner").split("{part}"),
+  );
   const groups = $derived(listView.groups(profiles));
   const lang = $derived(listView.languageIn(profiles));
   const organizations = $derived(groupProfiles(profiles, "organization").filter((g) => g.name).length);
@@ -106,6 +110,16 @@
         bind:value={listView.groupBy}
         labelledby="group-by"
       />
+      <span class="caption" id="outputs-filter">{t("parts.filter")}</span>
+      <SegmentedControl
+        options={[
+          { value: "all", label: t("parts.all") },
+          { value: "word", label: t("parts.word") },
+          { value: "theme", label: t("parts.theme") },
+        ]}
+        bind:value={listView.outputs}
+        labelledby="outputs-filter"
+      />
       <span class="spacer"></span>
       <span class="caption" id="language-filter">{t("profiles.language")}</span>
       <div class="language">
@@ -119,6 +133,15 @@
     </div>
 
     <OrganizationBanner />
+    {#if listView.outputs !== "all"}
+      <div class="banner" role="status">
+        <Icon name="info" size={15} />
+        <span>
+          {bannerBefore}<b>{t(listView.outputs === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
+        </span>
+        <button type="button" class="link" onclick={() => (listView.outputs = "all")}>{t("profiles.showAll")}</button>
+      </div>
+    {/if}
     {#if error}<Banner tone="error">{error}</Banner>{/if}
 
     {#each groups as group (groupKey(group.name))}
@@ -246,6 +269,42 @@
     flex: 1;
   }
 
+  /* As the organization banner: what narrows the list, and the way back to every profile. */
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: var(--stage);
+    box-shadow: inset 0 0 0 1px var(--rule);
+    color: var(--ink);
+    font-size: 12.5px;
+  }
+
+  .banner > :global(svg) {
+    color: var(--jade);
+  }
+
+  .banner b {
+    color: var(--title);
+  }
+
+  .link {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--line-in);
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
   .language {
     width: 200px;
   }
@@ -313,7 +372,8 @@
     }
 
     .spacer,
-    #language-filter {
+    #language-filter,
+    #outputs-filter {
       display: none;
     }
   }
