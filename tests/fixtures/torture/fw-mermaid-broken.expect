@@ -1,0 +1,4 @@
+# Diagrams that cannot be drawn stay code (MER-02).
+warnings: MER-02
+pdf-warnings: MER-02
+html-warnings: MER-02

@@ -1,0 +1,2 @@
+# A quote in a list item is not restored yet (QUO-02, documented).
+known: back QUO-02 the quote comes back after the list, with QUO-02 and QUO-05 warnings

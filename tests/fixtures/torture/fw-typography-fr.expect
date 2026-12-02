@@ -1,0 +1,5 @@
+# French typography rules on prose, never on code, math, links or URLs (TYP-01 to TYP-03).
+# The `<span>` and `<kbd>` tags: kbd is supported, span is not (HTM-01).
+warnings: HTM-01
+pdf-warnings: HTM-01
+html-warnings: HTM-01

@@ -1,0 +1,5 @@
+# A BOM and blank lines before the front matter (FMT-03, ENC-01): both go.
+warnings: FMT-03
+pdf-warnings: FMT-03
+html-warnings: FMT-03
+back: fm-bom-blank.back.md

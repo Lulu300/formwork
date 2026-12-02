@@ -1,0 +1,6 @@
+# Page breaks in every form (BRK-02), TOC markers, a hand-written contents list.
+# Both templates have a TOC, so the markers are not written (FTR-15).
+warnings: BRK-02
+pdf-warnings: BRK-02 SMP-01
+html-warnings: BRK-02
+back: fw-markers.back.md

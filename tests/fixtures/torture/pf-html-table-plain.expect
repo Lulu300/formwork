@@ -1,0 +1,2 @@
+# HTML tables without merged cells.
+known: back TBL-09 source reuse does not restore them: pipe tables come back, and a table without header gets its first row as header (TBL-04)

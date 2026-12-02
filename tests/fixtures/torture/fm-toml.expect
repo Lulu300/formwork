@@ -1,0 +1,5 @@
+# TOML front matter is not read (FMT-08): the title is missing.
+convert-error: missing required fields: title
+check: FMT-08
+pdf-warnings: FMT-08
+html-warnings: FMT-08

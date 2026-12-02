@@ -1,0 +1,2 @@
+# A link with an empty target.
+known: pdf LNK-04 the theme PDF fails: "Typst could not export the PDF: URL must not be empty"

@@ -1,0 +1,2 @@
+# An empty ATX heading (`#`, `## `) is not given back.
+known: back HDG-06 the empty headings are left out of the Markdown, without a warning

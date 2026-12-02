@@ -1,0 +1,4 @@
+# Text that Typst would run (SMP-06); `<intro>`, `<label-at-start>` are HTML (HTM-01).
+warnings: HTM-01
+pdf-warnings: HTM-01
+html-warnings: HTM-01

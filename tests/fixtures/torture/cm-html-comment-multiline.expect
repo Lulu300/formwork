@@ -1,0 +1,3 @@
+# A comment over several lines (HTM-02).
+pdf-warnings: SMP-01
+known: back HTM-02 the comment is dropped on the way back, with two WRD-06 warnings

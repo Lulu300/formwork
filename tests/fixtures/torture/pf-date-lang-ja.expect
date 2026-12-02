@@ -1,0 +1,3 @@
+# A language without month names: the theme dates fall back to English (FMT-07).
+pdf-warnings: FMT-07
+html-warnings: FMT-07

@@ -1,0 +1,2 @@
+# `$$ … $$` inside a sentence is inline math, as pandoc reads it (MTH-01).
+equations: 1

@@ -1,0 +1,5 @@
+# Formulas the converter refuses stay code (MTH-02).
+warnings: MTH-02
+pdf-warnings: MTH-02
+html-warnings: MTH-02
+equations: 0

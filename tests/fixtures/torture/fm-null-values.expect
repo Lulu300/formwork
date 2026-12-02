@@ -1,0 +1,2 @@
+# Null values in custom keys.
+known: back FMT-01 a null comes back as the text "~" or "null"

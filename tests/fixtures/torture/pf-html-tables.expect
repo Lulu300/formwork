@@ -1,0 +1,5 @@
+# HTML table spans past the table (TBL-09), a nested table and a list in a cell (HTM-01).
+warnings: HTM-01 TBL-09
+pdf-warnings: HTM-01 TBL-09
+html-warnings: HTM-01 TBL-09
+known: back TBL-09 the tables without merged cells come back as pipe tables (TBL-04)

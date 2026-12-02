@@ -1,0 +1,5 @@
+# Manual heading numbers: both templates number their headings (HDG-04).
+check: HDG-04
+warnings: HDG-04
+back: pf-heading-numbers.back.md
+known: convert HDG-04 the numbers are stripped without a warning; only `check` reports them

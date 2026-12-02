@@ -1,0 +1,6 @@
+# Every reserved key, custom keys of every YAML kind, and every `formwork:` option.
+# The torture profile fills its text, property and date fields from these keys.
+warnings: FMT-05
+pdf-warnings: FMT-05
+html-warnings: FMT-05
+known: back FMT-11 the front matter is written again canonically: keys move, quotes, flow lists and block scalars change
