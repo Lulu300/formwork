@@ -173,6 +173,71 @@ export interface LayoutReport {
   page_numbers: TemplatePageNumber | null;
 }
 
+/** A layout rule of a variant: a key of its `layout`, or its `page_numbers` (`formwork_docx::LayoutKey`). */
+export type LayoutKey =
+  | "table_width"
+  | "split_rows"
+  | "page_break_before"
+  | "keep_with_next"
+  | "widow_control"
+  | "toc_levels"
+  | "page_numbers";
+
+/** Why a rule stays in the profile after a bake (`formwork_docx::KeptReason`, LAY-09, LAY-11). */
+export type KeptReason =
+  | "tables"
+  | "no_template_toc"
+  | "turned_off"
+  | "depends_on_document"
+  | "not_applied"
+  | "still_needed";
+
+/** A paragraph property a bake sets on a style (`formwork_docx::StyleProperty`). */
+export type StyleProperty = "page_break_before" | "keep_with_next" | "keep_lines" | "widow_control";
+
+/** One change a bake makes to a template (`formwork_docx::BakeChange`); styles named as the template stores them. */
+export type BakeChange =
+  | { kind: "style"; style: string; property: StyleProperty; on: boolean }
+  | { kind: "doc_defaults"; on: boolean }
+  | { kind: "toc_levels"; levels: number }
+  | { kind: "toc_style"; style: string }
+  | { kind: "page_numbers" }
+  | { kind: "language"; style: string; from: string; to: string };
+
+/** A style whose proofing language differs from the variant's (`formwork_docx::StyleLanguage`, V4-D4). */
+export interface StyleLanguage {
+  style: string;
+  /** Its language, e.g. `en-US`. */
+  lang: string;
+  /** The variant's language aligning it gives, e.g. `fr-FR`. */
+  to: string;
+  aligned: boolean;
+}
+
+/** What baking a variant's layout rules into its template does (`formwork_ops::BakeOutcome`, L5). */
+export interface BakeOutcome {
+  changes: BakeChange[];
+  /** The rules that leave the profile: the template now does what they ask. */
+  removed: LayoutKey[];
+  /** The rules that stay in the profile, and why. */
+  kept: { rule: LayoutKey; reason: KeptReason }[];
+  languages: StyleLanguage[];
+  /** The variant's layout and page numbers after the bake. */
+  layout: Layout;
+  page_numbers: PageNumbers;
+  /** What became of the fields once installed; `null` for a dry run or an export. */
+  fields: TemplateReport | null;
+  /** The file written by an export. */
+  output: string | null;
+}
+
+/** What a bake takes: the rules as edited, and the styles to align. */
+export interface BakeRequest {
+  layout: Layout;
+  pageNumbers: PageNumbers;
+  align: string[];
+}
+
 /**
  * One language variant of a profile (`formwork_core::family::Variant`). The window edits
  * the fields, the options, the typography, the layout and the page numbers; the template path, body start,
@@ -561,6 +626,31 @@ export const removeVariant = (id: string, lang: string) =>
 /** Gives a variant another template and reports the fields found, lost and new; `dryRun` only reports. */
 export const replaceTemplate = (id: string, lang: string, file: string, dryRun = false) =>
   invoke<Output<TemplateReport>>("replace_template", { id, lang, file, dryRun });
+
+/**
+ * Bakes the layout rules of a variant into its template (L5): with `dryRun`, only
+ * reports; with `out`, a file chosen in the save dialog, writes the fixed template there
+ * and installs nothing; otherwise installs it, and the baked rules leave the variant.
+ */
+export const bakeTemplate = (
+  id: string,
+  lang: string,
+  request: BakeRequest,
+  target: { dryRun: true } | { out: string } | { install: true },
+) =>
+  invoke<Output<BakeOutcome>>("bake_template", {
+    id,
+    lang,
+    layout: request.layout,
+    pageNumbers: request.pageNumbers,
+    align: request.align,
+    dryRun: "dryRun" in target,
+    out: "out" in target ? target.out : null,
+  });
+
+/** Writes a copy of a variant's template to a file chosen in the save dialog, which already asked. */
+export const exportTemplate = (id: string, lang: string, out: string) =>
+  invoke<void>("export_template", { id, lang, out });
 
 /**
  * Writes a profile to a `.formwork-profile` file chosen in the save dialog. An existing

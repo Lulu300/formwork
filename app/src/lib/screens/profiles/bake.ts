@@ -1,0 +1,179 @@
+// The logic of the "Bake into the template" window of the Layout tab (L5), apart from the
+// UI: the rules it offers with their template changes, the rules that stay in the
+// profile, what a bake of the chosen rules takes, and the rules the variant keeps after.
+
+import type * as api from "$lib/api";
+import type { Language, MessageKey } from "$lib/i18n";
+import { styleName } from "./layout";
+
+/** A translation function, as `t` of the UI. */
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** The layout rules of a variant, as a bake takes them. */
+export interface Rules {
+  layout: api.Layout;
+  pageNumbers: api.PageNumbers;
+}
+
+/** No rule set. */
+export const NO_RULES: Rules = { layout: {}, pageNumbers: {} };
+
+/** Every rule, in the order the window lists them. */
+const RULES: api.LayoutKey[] = [
+  "table_width",
+  "split_rows",
+  "page_break_before",
+  "keep_with_next",
+  "widow_control",
+  "toc_levels",
+  "page_numbers",
+];
+
+/** Where each rule of the `layout` record is: its group and, inside it, its key. */
+const LAYOUT_PATHS: Record<Exclude<api.LayoutKey, "page_numbers">, [string] | [string, string]> = {
+  table_width: ["tables", "width"],
+  split_rows: ["tables", "split_rows"],
+  page_break_before: ["headings", "page_break_before"],
+  keep_with_next: ["headings", "keep_with_next"],
+  widow_control: ["widow_control"],
+  toc_levels: ["toc_levels"],
+};
+
+/** The name of each rule, as the Layout tab shows it. */
+export const RULE_NAMES: Record<api.LayoutKey, MessageKey> = {
+  table_width: "layout.tableWidth",
+  split_rows: "layout.splitRows",
+  page_break_before: "layout.pageBreaks",
+  keep_with_next: "layout.keepWithNext",
+  widow_control: "layout.widowControl",
+  toc_levels: "layout.tocLevels",
+  page_numbers: "layout.pageNumbers",
+};
+
+/** Why a rule stays in the profile. */
+export const REASONS: Record<api.KeptReason, MessageKey> = {
+  tables: "bake.reasonTables",
+  no_template_toc: "bake.reasonNoToc",
+  turned_off: "bake.reasonOff",
+  depends_on_document: "bake.reasonCover",
+  not_applied: "bake.reasonNotApplied",
+  still_needed: "bake.reasonStillNeeded",
+};
+
+const PROPERTIES: Record<api.StyleProperty, MessageKey> = {
+  page_break_before: "bake.pageBreak",
+  keep_with_next: "bake.keepNext",
+  keep_lines: "bake.keepLines",
+  widow_control: "bake.widows",
+};
+
+/** The rule a template change comes from; `null` for a language alignment, which is no rule. */
+export function changeRule(change: api.BakeChange): api.LayoutKey | null {
+  switch (change.kind) {
+    case "style":
+      return change.property === "keep_lines" ? "keep_with_next" : change.property;
+    case "doc_defaults":
+      return "widow_control";
+    case "toc_levels":
+    case "toc_style":
+      return "toc_levels";
+    case "page_numbers":
+      return "page_numbers";
+    case "language":
+      return null;
+  }
+}
+
+/** A template change that comes from a rule: all but a language alignment. */
+export type RuleChange = Exclude<api.BakeChange, { kind: "language" }>;
+
+/** A rule the window offers to bake: its template changes, and whether it leaves the profile. */
+export interface BakeRow {
+  rule: api.LayoutKey;
+  changes: RuleChange[];
+  /** The template then does what it asks: the rule leaves the profile. */
+  removed: boolean;
+}
+
+/**
+ * The rules a bake changes the template for or removes from the profile, in the order of
+ * the Layout tab. A rule that changes the template but stays (LAY-11) is listed too.
+ */
+export function bakeRows(outcome: api.BakeOutcome): BakeRow[] {
+  return RULES.flatMap((rule) => {
+    const changes = outcome.changes.filter(
+      (change): change is RuleChange => change.kind !== "language" && changeRule(change) === rule,
+    );
+    const removed = outcome.removed.includes(rule);
+    return changes.length > 0 || removed ? [{ rule, changes, removed }] : [];
+  });
+}
+
+/** A copy of plain data, without the editor's reactive proxies. */
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? {})) as T;
+
+/** `rules` with each rule of `keys` as `from` has it: set as there, removed when unset there. */
+export function withRules(rules: Rules, from: Rules, keys: api.LayoutKey[]): Rules {
+  const layout = copy(rules.layout) as Record<string, unknown>;
+  let pageNumbers = copy(rules.pageNumbers);
+  const source = copy(from.layout) as Record<string, Record<string, unknown> | unknown>;
+  for (const key of keys) {
+    if (key === "page_numbers") {
+      pageNumbers = copy(from.pageNumbers);
+      continue;
+    }
+    const [group, name] = LAYOUT_PATHS[key];
+    if (name === undefined) {
+      if (source[group] === undefined) delete layout[group];
+      else layout[group] = source[group];
+      continue;
+    }
+    const inner = { ...(layout[group] as Record<string, unknown> | undefined) };
+    const value = (source[group] as Record<string, unknown> | undefined)?.[name];
+    if (value === undefined) delete inner[name];
+    else inner[name] = value;
+    if (Object.keys(inner).length > 0) layout[group] = inner;
+    else delete layout[group];
+  }
+  return { layout: layout as api.Layout, pageNumbers };
+}
+
+/**
+ * What a bake of the rules `draft` holds, all but `excluded`, takes, and the rules the
+ * variant keeps after it: those `outcome`, the dry run of every rule, keeps, and the
+ * excluded ones as the draft has them. A rule's bake does not depend on the others.
+ */
+export function bakePlan(
+  draft: Rules,
+  outcome: api.BakeOutcome,
+  excluded: api.LayoutKey[],
+  align: string[],
+): { request: api.BakeRequest; after: Rules } {
+  const baked = withRules(draft, NO_RULES, excluded);
+  const kept = { layout: outcome.layout, pageNumbers: outcome.page_numbers };
+  return {
+    request: { layout: baked.layout, pageNumbers: baked.pageNumbers, align },
+    after: withRules(kept, draft, excluded),
+  };
+}
+
+/** A template change as a line of the window, styles named as Word shows them in `lang`. */
+export function changeText(change: RuleChange, lang: Language, t: Translate): string {
+  const value = (on: boolean) => t(on ? "layout.yes" : "layout.no");
+  switch (change.kind) {
+    case "style":
+      return t("bake.styleChange", {
+        style: styleName(change.style, lang),
+        property: t(PROPERTIES[change.property]),
+        value: value(change.on),
+      });
+    case "doc_defaults":
+      return t("bake.defaultsChange", { property: t("bake.widows"), value: value(change.on) });
+    case "toc_levels":
+      return t("bake.tocChange", { count: change.levels });
+    case "toc_style":
+      return t("bake.tocStyle", { style: styleName(change.style, lang) });
+    case "page_numbers":
+      return t("bake.pageNumbersChange");
+  }
+}

@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+
+import type * as api from "$lib/api";
+import { type Language, type MessageKey, translate } from "$lib/i18n";
+import { bakePlan, bakeRows, changeRule, changeText, NO_RULES, type Rules, withRules } from "./bake";
+
+const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string | number>) =>
+  translate(lang, key, params);
+
+/** A dry run of every rule, as the window reads it. */
+function outcome(changes: Partial<api.BakeOutcome> = {}): api.BakeOutcome {
+  return {
+    changes: [],
+    removed: [],
+    kept: [{ rule: "table_width", reason: "tables" }],
+    languages: [],
+    layout: {},
+    page_numbers: {},
+    fields: null,
+    output: null,
+    ...changes,
+  };
+}
+
+const draft: Rules = {
+  layout: {
+    tables: { split_rows: false },
+    headings: { page_break_before: [1], keep_with_next: true },
+    widow_control: true,
+  },
+  pageNumbers: { enabled: true },
+};
+
+describe("bake rows", () => {
+  it("groups the template changes by rule, in the order of the Layout tab", () => {
+    const baked = outcome({
+      changes: [
+        { kind: "doc_defaults", on: true },
+        { kind: "style", style: "heading 1", property: "keep_with_next", on: true },
+        { kind: "style", style: "heading 1", property: "keep_lines", on: true },
+        { kind: "style", style: "heading 1", property: "page_break_before", on: true },
+        { kind: "language", style: "Quote", from: "en-US", to: "fr-FR" },
+      ],
+      removed: ["page_break_before", "keep_with_next", "toc_levels"],
+    });
+    const rows = bakeRows(baked);
+    expect(rows.map((row) => [row.rule, row.changes.length, row.removed])).toEqual([
+      ["page_break_before", 1, true],
+      ["keep_with_next", 2, true],
+      // Changed but still needed (LAY-11), and redundant without a change.
+      ["widow_control", 1, false],
+      ["toc_levels", 0, true],
+    ]);
+    expect(changeRule({ kind: "toc_style", style: "TOC 4" })).toBe("toc_levels");
+    expect(changeRule({ kind: "language", style: "Quote", from: "en-US", to: "fr-FR" })).toBeNull();
+  });
+});
+
+describe("bake plan", () => {
+  it("bakes every rule but the excluded ones, which the variant keeps as edited", () => {
+    // The dry run of every rule: all but the table rule leave the profile.
+    const dry = outcome({
+      removed: ["page_break_before", "keep_with_next", "widow_control", "page_numbers"],
+      layout: { tables: { split_rows: false } },
+    });
+    const { request, after } = bakePlan(draft, dry, ["keep_with_next", "page_numbers"], ["heading 3"]);
+    expect(request).toEqual({
+      layout: { tables: { split_rows: false }, headings: { page_break_before: [1] }, widow_control: true },
+      pageNumbers: {},
+      align: ["heading 3"],
+    });
+    expect(after).toEqual({
+      layout: { tables: { split_rows: false }, headings: { keep_with_next: true } },
+      pageNumbers: { enabled: true },
+    });
+    // Nothing excluded: the variant keeps what the dry run keeps.
+    expect(bakePlan(draft, dry, [], []).after).toEqual({ layout: dry.layout, pageNumbers: {} });
+  });
+
+  it("moves single rules between records and drops empty groups", () => {
+    const without = withRules(draft, NO_RULES, ["split_rows", "widow_control"]);
+    expect(without.layout).toEqual({ headings: { page_break_before: [1], keep_with_next: true } });
+    const back = withRules(without, draft, ["split_rows"]);
+    expect(back.layout.tables).toEqual({ split_rows: false });
+    // The source is never changed.
+    expect(draft.layout.widow_control).toBe(true);
+  });
+});
+
+describe("change texts", () => {
+  it("name the styles as Word shows them, in the UI language", () => {
+    const style: api.BakeChange = { kind: "style", style: "heading 1", property: "page_break_before", on: true };
+    expect(changeText(style, "fr", tr("fr"))).toBe("Titre 1 : saut de page avant, Oui");
+    expect(changeText(style, "en", tr("en"))).toBe("Heading 1: page break before, Yes");
+    expect(changeText({ kind: "doc_defaults", on: false }, "fr", tr("fr"))).toBe(
+      "Paramètres par défaut du document : contrôle des veuves et orphelines, Non",
+    );
+    expect(changeText({ kind: "toc_style", style: "TOC 4" }, "fr", tr("fr"))).toBe("Style TM 4 ajouté");
+    expect(changeText({ kind: "toc_levels", levels: 4 }, "en", tr("en"))).toBe("Table of contents: levels 1 to 4");
+  });
+});

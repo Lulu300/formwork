@@ -1,10 +1,11 @@
 // The state of the profile editor (05-01 to 05-08): the profile being edited, its field
 // rows per language, and the actions that change it.
 //
-// Name, organization, kind, output name, default language, fields, typography and layout
-// are a draft until "Save". Adding or removing a language and replacing a template change
-// the installed profile at once, since a new template needs its preview made (D11); the
-// draft then takes the new state of the variants and keeps its other edits.
+// Name, organization, kind, output name, default language, fields, typography, layout and
+// a bake of the layout rules into a template (L5) are a draft until "Save". Adding or
+// removing a language and replacing a template change the installed profile at once, since
+// a new template needs its preview made (D11); the draft then takes the new state of the
+// variants and keeps its other edits.
 
 import * as api from "$lib/api";
 import { installOrAsk } from "$lib/dialogs";
@@ -26,6 +27,7 @@ import {
   renderInBackground,
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
+import type { Rules } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
 
 /** The template file of a profile not installed yet. */
@@ -67,6 +69,8 @@ export class ProfileEditor {
   idTyped = $state(false);
   /** Warnings of the last action, in the UI language. */
   warnings = $state<api.Warning[]>([]);
+  /** The bakes confirmed in the Layout tab, by language, made at Save (L5). */
+  bakes = $state<Record<string, api.BakeRequest>>({});
 
   constructor(id: string | null) {
     this.id = id;
@@ -125,7 +129,8 @@ export class ProfileEditor {
   get changes(): EditorChange[] {
     if (this.isNew) return [];
     const edited = this.edited;
-    return [...changes(this.saved, edited), ...layoutChanges(this.saved, edited)];
+    const bakes = Object.keys(this.bakes).map((lang) => ({ kind: "bake" as const, lang }));
+    return [...changes(this.saved, edited), ...layoutChanges(this.saved, edited), ...bakes];
   }
 
   /** Leaving would lose something. */
@@ -141,6 +146,7 @@ export class ProfileEditor {
 
   /** Takes `family` as the saved and edited profile, its rows included. */
   private load(family: api.ProfileFamily) {
+    this.bakes = {};
     this.saved = clone(family);
     this.family = clone(family);
     this.rows = Object.fromEntries(
@@ -241,17 +247,52 @@ export class ProfileEditor {
       if ("key" in fields) return fields;
     }
     try {
+      const baked = await this.makeBakes();
       const saved = this.isNew ? await this.install(edited) : await api.saveProfile(edited);
       if (!saved) return null;
-      this.warnings = saved.warnings;
+      this.warnings = [...baked.warnings, ...saved.warnings];
       profileSaved(saved.value.id);
       await reloadProfiles();
       if (this.isNew) await renderMissingPreviews(saved.value.id);
+      // A baked template needs its preview made again (D11).
+      for (const lang of baked.langs) renderInBackground(saved.value.id, lang);
       this.load(saved.value);
       return { saved: saved.value };
     } catch (e) {
       return { message: api.commandError(e).message };
     }
+  }
+
+  /**
+   * Makes the bakes confirmed in the Layout tab, before the profile is saved over them. A
+   * bake made leaves the draft, so that a failed save does not make it twice. Returns
+   * their warnings and languages.
+   */
+  private async makeBakes(): Promise<{ warnings: api.Warning[]; langs: string[] }> {
+    const made = { warnings: [] as api.Warning[], langs: [] as string[] };
+    if (this.id === null) return made;
+    for (const [lang, request] of Object.entries(this.bakes)) {
+      const baked = await api.bakeTemplate(this.id, lang, request, { install: true });
+      made.warnings.push(...baked.warnings);
+      made.langs.push(lang);
+      const { [lang]: _done, ...rest } = this.bakes;
+      this.bakes = rest;
+    }
+    return made;
+  }
+
+  /**
+   * Takes a bake of the variant `lang` into the draft (L5): it is made at Save, and the
+   * variant's rules become `after`, those the bake leaves in the profile.
+   */
+  bake(lang: string, request: api.BakeRequest, after: Rules): void {
+    const variant = this.family.variants[lang];
+    if (!variant) return;
+    this.bakes = { ...this.bakes, [lang]: request };
+    if (Object.keys(after.layout).length > 0) variant.layout = after.layout;
+    else delete variant.layout;
+    if (Object.keys(after.pageNumbers).length > 0) variant.page_numbers = after.pageNumbers;
+    else delete variant.page_numbers;
   }
 
   /** Installs a new profile: from its template file, or from the blank template then edited. */
