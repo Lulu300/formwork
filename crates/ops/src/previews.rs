@@ -109,7 +109,8 @@ pub fn render_preview(
             pages: pages.pages,
             engine: exported.value.id().to_owned(),
             date: local_time(),
-            hash: Some(package.hash()?),
+            // What the Word pages draw: a theme edit leaves them current.
+            hash: Some(package.word_hash()?),
         },
         images: pages.images,
     };
@@ -128,7 +129,7 @@ pub fn render_preview(
     } else {
         // The render takes seconds: store the images only in the profile they show.
         let mut current = store.load(id)?;
-        if current.hash()? != package.hash()? {
+        if current.word_hash()? != package.word_hash()? {
             return Err(Error::Profile(format!(
                 "profile {id} changed while its preview was rendered; render it again"
             )));
@@ -308,6 +309,49 @@ pub fn render_theme_preview(
     Ok(Output {
         value: preview_in(&folder, key, previews.record),
         warnings,
+    })
+}
+
+/// The web page of the sample document of a profile variant (`lang`, else the default
+/// one) through its theme: the same sample as [`render_theme_preview`], made into one
+/// self-contained page by the web page helper of the `formwork` CLI at `cli`
+/// ([`crate::web_page`]). Returns the page's HTML; nothing is written in the Formwork
+/// folder. A profile without a theme fails with [`Error::Usage`]; without a CLI, or when
+/// the helper fails, with the error of the conversion.
+pub fn render_theme_page(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+    cli: Option<&Path>,
+) -> Result<Output<String>, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let variant = package.resolve(Some(&key))?.value;
+    if variant.theme.is_none() {
+        return Err(Error::Usage(message::usage_no_theme(id)));
+    }
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    let input = work.path().join("sample.md");
+    write(
+        &input,
+        sample_markdown(&variant.profile, &key, &today)?.as_bytes(),
+    )?;
+    let converted = crate::convert(
+        store,
+        &crate::ConvertRequest {
+            input,
+            to: vec![crate::Format::Html],
+            profile: Some(id.to_owned()),
+            lang: Some(key),
+            on_existing: crate::OnExisting::Replace,
+            diagram_cli: cli.map(Path::to_path_buf),
+            ..crate::ConvertRequest::default()
+        },
+    )?;
+    Ok(Output {
+        value: crate::files::read_text(&converted.value.output)?,
+        warnings: converted.warnings,
     })
 }
 
@@ -688,11 +732,11 @@ fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
-/// The name of the cache folder of the images of variant `lang`: a digest of the profile
-/// hash, the language and the images.
+/// The name of the cache folder of the images of variant `lang`: a digest of the hash of
+/// what the Word pages draw, the language and the images.
 fn cache_key(package: &FamilyPackage, lang: &str, images: &[Vec<u8>]) -> Result<String, Error> {
     let mut hasher = Sha256::new();
-    hasher.update(package.hash()?.as_bytes());
+    hasher.update(package.word_hash()?.as_bytes());
     hasher.update([0]);
     hasher.update(lang.as_bytes());
     for image in images {

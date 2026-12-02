@@ -1353,3 +1353,78 @@ fn prf_07_theme_files_past_the_count_bound_are_left_out() {
         [message::prf_07_too_many("corp", 3, MAX_THEME_FILES)]
     );
 }
+
+#[test]
+fn the_word_hash_leaves_the_theme_part_out() {
+    // Without a theme part it is the profile hash, as before 4.1.
+    let plain = family_package();
+    assert_eq!(plain.word_hash().unwrap(), plain.hash().unwrap());
+
+    let themed = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();
+    let word = themed.word_hash().unwrap();
+    // A theme edit, a language override, a new logo or a language with the theme only
+    // change the profile hash, not the hash of what the Word pages draw.
+    let mut edited = themed.clone();
+    edited.family.theme.as_mut().unwrap().accent = Some("#7A1F3D".to_owned().try_into().unwrap());
+    edited.family.variants["en"].theme = None;
+    edited
+        .theme_files
+        .insert("theme/logo.svg".into(), b"<svg/>".to_vec());
+    assert_ne!(edited.hash().unwrap(), themed.hash().unwrap());
+    assert_eq!(edited.word_hash().unwrap(), word);
+    let spanish = FamilyPackage::from_bytes(&theme_zip(&theme_only_yaml())).unwrap();
+    assert_eq!(spanish.word_hash().unwrap(), word);
+
+    // The Word part still counts.
+    let mut retyped = themed.clone();
+    retyped.family.variants["fr"].typography = Default::default();
+    assert_ne!(retyped.word_hash().unwrap(), word);
+    let mut retemplated = themed;
+    retemplated
+        .templates
+        .insert("templates/en.docx".into(), docx_in("en-US"));
+    assert_ne!(retemplated.word_hash().unwrap(), word);
+}
+
+#[test]
+fn an_edited_variant_override_that_sets_nothing_removes_it() {
+    let installed = VariantTheme {
+        header: Some("{title}".into()),
+        unknown: theme_from_yaml("watermark: draft\n").unwrap().unknown,
+        ..VariantTheme::default()
+    };
+    // Its header cleared, the override keeps the key this Formwork does not know.
+    let kept = VariantTheme::default()
+        .over(Some(installed.clone()))
+        .unwrap();
+    assert_eq!(kept.header, None);
+    assert!(kept.unknown.contains_key("watermark"));
+    // Without unknown keys, it goes.
+    let plain = VariantTheme {
+        footer: Some("Acme".into()),
+        ..VariantTheme::default()
+    };
+    assert_eq!(VariantTheme::default().over(Some(plain)), None);
+    let settings = VariantSettings {
+        theme: Some(Some(VariantTheme::default())),
+        ..VariantSettings::default()
+    };
+    let mut variant = family_package().family.variants["fr"].clone();
+    variant.theme = Some(VariantTheme {
+        footer: Some("Acme".into()),
+        ..VariantTheme::default()
+    });
+    assert_eq!(settings.apply(&variant).theme, None);
+}
+
+#[test]
+fn an_edited_theme_keeps_the_installed_keys_this_formwork_does_not_know() {
+    let installed = theme_from_yaml("base: report\nwatermark: draft\n").unwrap();
+    let edited = Theme {
+        accent: Some("#5E3A8C".to_owned().try_into().unwrap()),
+        ..Theme::default()
+    }
+    .over(Some(&installed));
+    assert_eq!(edited.base, None);
+    assert!(edited.unknown.contains_key("watermark"));
+}
