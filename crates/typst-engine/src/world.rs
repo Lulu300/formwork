@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use formwork_typst_writer::TypstJob;
+use formwork_typst_writer::{CUSTOM_FILE, LOOK_FILE, THEME_FILE, TypstJob};
 use typst::diag::{FileError, FileResult, PackageError};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
@@ -16,6 +16,9 @@ use crate::fonts::Fonts;
 
 /// The path of the main source.
 const MAIN: &str = "main.typ";
+
+/// The files of a job that are Typst sources besides the main one.
+const SOURCES: [&str; 3] = [LOOK_FILE, THEME_FILE, CUSTOM_FILE];
 
 /// A job's world.
 pub(crate) struct FormworkWorld {
@@ -36,7 +39,9 @@ impl FormworkWorld {
         let mut files = HashMap::new();
         for (path, data) in &job.files {
             let file = id(path)?;
-            if path.ends_with(".typ") {
+            // Only Formwork's look, the theme and the profile's custom Typst are sources:
+            // every other file, a theme file included, is bytes that no `import` runs.
+            if SOURCES.contains(&path.as_str()) {
                 let text = String::from_utf8(data.clone())
                     .map_err(|_| format!("the Typst file {path} is not UTF-8"))?;
                 sources.insert(file, Source::new(file, text));

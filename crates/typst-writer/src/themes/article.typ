@@ -42,6 +42,7 @@
   if doc.title != none or doc.info.len() > 0 {
     v(2.5cm)
     align(center, {
+      if doc.logo != none { block(below: 1.2em, fw-logo(doc)) }
       if doc.title != none {
         block(below: 0.6em, text(size: 1.65em, doc.title))
       }

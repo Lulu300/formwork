@@ -33,6 +33,10 @@ pub struct TemplateReport {
     pub lost: Vec<ReplacedField>,
     /// The fields the new template suggests that no field uses yet, by key.
     pub new: IndexMap<String, Field>,
+    /// The fields of a language that had no Word template that its first one has no place
+    /// for: they become disabled and keep their settings. Empty for any other replace.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disabled: Vec<String>,
 }
 
 /// A field of a [`TemplateReport`].
@@ -138,9 +142,10 @@ pub fn profile_suggestions(
 /// moved gets the new one, found by its surrounding text (WRD-11). A field whose target
 /// is gone becomes disabled and keeps its target, with a TPL-20 warning. The fields the
 /// new template suggests are listed as new. The template gets the styles it lacks
-/// (TPL-15). The variant loses its preview images, which show the old template. With
-/// `dry_run`, nothing is saved. Returns the report with the warnings of inspecting and
-/// installing the new template, and PRF-05 for previews that cannot be read.
+/// (TPL-15). The variant loses its preview images, which show the old template. A
+/// language that has the theme only gets its first Word template ([`add_word_template`]).
+/// With `dry_run`, nothing is saved. Returns the report with the warnings of inspecting
+/// and installing the new template, and PRF-05 for previews that cannot be read.
 pub fn replace_template(
     store: &ProfileStore,
     id: &str,
@@ -150,6 +155,9 @@ pub fn replace_template(
 ) -> Result<Output<TemplateReport>, Error> {
     let package = store.load(id)?;
     let key = variant_key(&package.family, lang)?;
+    if package.family.variants[&key].template.is_none() {
+        return add_word_template(store, package, &key, file, dry_run);
+    }
     let (profile, old) = variant_template(&package, &key)?;
     let new = read(file)?;
     let path = template_path(&key, file);
@@ -255,6 +263,86 @@ fn install_template(
                 ..profile
             },
         );
+        store.save(&package)?;
+    }
+    Ok(Output {
+        value: report,
+        warnings,
+    })
+}
+
+/// Gives the language `key` of `package`, which has the theme only, its first Word
+/// template `file`, as [`replace_template`] does (`profile template replace`, MCP
+/// `replace_template`). The template's body location, version table and styles are
+/// those `profile new` inspects; each field of the language that the template has a place
+/// for under its key takes that place and its format (found), and the others become
+/// disabled with a TPL-20 warning, keeping their settings (`disabled`, also in a dry
+/// run). The template's other fields are new. The theme and the theme override stay;
+/// once every language has a Word template, the profile is format 2 again.
+fn add_word_template(
+    store: &ProfileStore,
+    mut package: FamilyPackage,
+    key: &str,
+    file: &Path,
+    dry_run: bool,
+) -> Result<Output<TemplateReport>, Error> {
+    let profile = package
+        .family
+        .profile(key)
+        .ok_or_else(|| Error::Profile(format!("profile has no {key} variant")))?;
+    let new = read(file)?;
+    let Output {
+        value: proposal,
+        warnings: inspected,
+    } = formwork_docx::inspect(&new)?;
+    let mut warnings = std::mem::take(&mut package.warnings);
+    warnings.extend(inspected);
+    let mut report = TemplateReport::default();
+    let mut fields = profile.fields.clone();
+    for (name, field) in &mut fields {
+        let proposed = proposal.fields.get(name);
+        match proposed.and_then(|f| f.target.clone()) {
+            Some(target) => {
+                field.target = Some(target.clone());
+                // The format the template's place shows, as `profile new` reads it.
+                if field.format.is_none() {
+                    field.format = proposed.and_then(|f| f.format.clone());
+                }
+                report.found.push(ReplacedField {
+                    key: name.clone(),
+                    target,
+                    moved_from: None,
+                });
+            }
+            None if !field.disabled => {
+                field.disabled = true;
+                report.disabled.push(name.clone());
+            }
+            None => {}
+        }
+    }
+    let path = template_path(key, file);
+    let placed = Profile {
+        template: Some(path.clone()),
+        body: proposal.body.clone(),
+        version_table: proposal.version_table.clone(),
+        styles: proposal.styles.clone(),
+        fields,
+        ..profile
+    };
+    report.new = suggestions(&new, proposal, &placed)?;
+    if !dry_run {
+        warnings.extend(
+            report
+                .disabled
+                .iter()
+                .map(|key| Warning::new(message::tpl_20_no_place(key))),
+        );
+        let styled = formwork_docx::add_missing_styles(&new, &placed)?;
+        warnings.extend(styled.warnings);
+        package.templates.insert(path, styled.value);
+        package.previews.remove(key);
+        package.family.set_profile(key, placed);
         store.save(&package)?;
     }
     Ok(Output {

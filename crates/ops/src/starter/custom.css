@@ -1,0 +1,16 @@
+/* Custom CSS for the web page of profile {id}: Formwork theme API 1 (see the GUIDE,
+   "Themes"). Formwork adds it after the theme's CSS, so a rule as specific as the
+   theme's wins: prefix it with .fw-theme-<id> as the theme's own rules are. The page
+   loads nothing from outside: url() works only with data: URIs.
+
+   Tokens: --fw-accent, --fw-ink, --fw-muted, --fw-rule, --fw-canvas, --fw-bg,
+   --fw-link, --fw-size, --fw-measure, --fw-font-text, --fw-font-headings,
+   --fw-font-code, --fw-font-math. Classes: .fw-doc, .fw-theme-<id>, .fw-title,
+   .fw-logo, .fw-band, .fw-topbar, .fw-header, .fw-footer, .fw-body, .fw-toc.
+
+   Every rule below is an example: move it out of this comment to use it.
+
+:root { --fw-accent: #5E3A8C; --fw-measure: 48rem; }
+.fw-title .fw-logo { height: 4rem; }
+.fw-body blockquote { border-left-color: var(--fw-accent); }
+*/

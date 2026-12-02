@@ -10,7 +10,9 @@
 mod fonts;
 mod world;
 
-use formwork_typst_writer::{Render, Rendered, TypstCompiler, TypstJob};
+use formwork_typst_writer::{
+    CUSTOM_TYPST, Render, Rendered, TypstCompiler, TypstJob, has_custom_typst, neutral,
+};
 use typst::diag::{SourceDiagnostic, Warned};
 use typst::foundations::{Datetime, Label, Selector, Smart, Value};
 use typst::introspection::{Introspector, MetadataElem};
@@ -45,7 +47,7 @@ impl TypstEngine {
         };
         let world = FormworkWorld::new(job, fonts)?;
         let Warned { output, warnings } = typst::compile::<PagedDocument>(&world);
-        let document = output.map_err(|errors| explain(&errors))?;
+        let document = output.map_err(|errors| explain(&errors, job))?;
         let warnings = warnings
             .iter()
             .map(|warning| warning.message.to_string())
@@ -126,7 +128,7 @@ fn pdf(document: &PagedDocument, job: &TypstJob) -> Result<Vec<u8>, String> {
         tagged: true,
         ..PdfOptions::default()
     };
-    typst_pdf::pdf(document, &options).map_err(|errors| explain(&errors))
+    typst_pdf::pdf(document, &options).map_err(|errors| explain(&errors, job))
 }
 
 /// The first `count` pages of `document` as PNG images at `ppi` pixels per inch.
@@ -148,7 +150,7 @@ fn png_pages(document: &PagedDocument, ppi: f32, count: usize) -> Result<Vec<Vec
 }
 
 /// Typst's errors as one English text: the first error, its hints, and how many more.
-fn explain(errors: &[SourceDiagnostic]) -> String {
+fn explain(errors: &[SourceDiagnostic], job: &TypstJob) -> String {
     let Some(first) = errors.first() else {
         return "Typst failed without a message".to_owned();
     };
@@ -159,5 +161,10 @@ fn explain(errors: &[SourceDiagnostic]) -> String {
     if errors.len() > 1 {
         text += &format!(" (and {} more errors)", errors.len() - 1);
     }
-    text
+    let text = neutral(&text);
+    // Custom Typst can put its own text into any error, wherever Typst places it.
+    match has_custom_typst(job) {
+        true => format!("{CUSTOM_TYPST}: {text}"),
+        false => text,
+    }
 }

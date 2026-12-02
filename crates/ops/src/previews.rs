@@ -1,6 +1,8 @@
 //! Profile previews (V3 D11): a sample document per variant, rendered once to PDF through
 //! Word or LibreOffice, kept as images of its first pages in the profile package, and
-//! copied to a cache folder from which the app shows them.
+//! copied to a cache folder from which the app shows them. The theme part has its own
+//! previews, rendered by the CLI's theme helper in a few tens of milliseconds and kept in
+//! the cache only, never in the package.
 
 use std::collections::HashSet;
 use std::fs;
@@ -11,17 +13,31 @@ use formwork_core::family::{PREVIEW_PAGES, PREVIEW_RECORD, PreviewRecord, Previe
 use formwork_core::front_matter::field_date_format;
 use formwork_core::message;
 use formwork_core::profile::{DEFAULT_PROFILE_ID, FieldDefault, PdfEngine, ProfileStore};
+use formwork_core::theme::PageSize;
 use formwork_core::version::{Bump, bump};
 use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, Warning};
-use serde::Serialize;
+use formwork_typst_writer::{Render, Rendered, TypstCompiler, compile_warnings};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::convert::local_time;
 use crate::files::{ensure_absent, read, write};
 use crate::profiles::variant_key;
+use crate::theme_pdf::CliCompiler;
 
 /// Width of the preview images, in pixels.
 pub const PREVIEW_WIDTH: u32 = 800;
+
+/// The cache folder of a profile's theme previews, beside those of its languages: no
+/// language key is this word.
+const THEME_PREVIEWS: &str = "theme";
+
+/// The engine a theme preview record names.
+const THEME_ENGINE: &str = "theme";
+
+/// The Formwork version, part of the theme preview cache key: a new release may draw the
+/// themes differently.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The preview images of one variant, as files to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -140,8 +156,8 @@ pub fn render_preview(
 /// the uninstalled built-in `default`, it is the hash of the built-in profile, and the
 /// folder is where a render of it is kept. Without one, the built-in shows the previews
 /// shipped with it, with no render. Each call removes what is stale there: the other
-/// images of the variant, the variants the profile no longer has, and the profiles no
-/// longer installed.
+/// images of the variant, the variants the profile no longer has, the theme previews of a
+/// language or a theme part it no longer has, and the profiles no longer installed.
 pub fn preview_files(
     store: &ProfileStore,
     home: &Path,
@@ -154,8 +170,16 @@ pub fn preview_files(
     remove_stale_profiles(&root, store)?;
     let profile_dir = root.join(id);
     remove_entries(&profile_dir, |name| {
-        !package.family.variants.contains_key(name)
+        name != THEME_PREVIEWS && !package.family.variants.contains_key(name)
     })?;
+    // Theme previews of a removed theme part, or of a removed language.
+    let theme_dir = profile_dir.join(THEME_PREVIEWS);
+    match package.family.theme {
+        Some(_) => remove_entries(&theme_dir, |name| {
+            !package.family.variants.contains_key(name)
+        })?,
+        None => remove_entries(&profile_dir, |name| name == THEME_PREVIEWS)?,
+    }
     let variant_dir = profile_dir.join(&lang);
     let Output {
         value: stored,
@@ -191,6 +215,191 @@ pub fn preview_files(
         }),
         warnings,
     })
+}
+
+/// Renders the theme previews of a profile variant (`lang`, else the default one), or
+/// finds them in the cache, and returns them as files in the Formwork folder `home`
+/// (`profile preview --part theme`, MCP `render_profile_preview` with `part: theme`).
+///
+/// A sample document made from the variant ([`sample_markdown`], every enabled field
+/// filled) goes through the variant's theme into PNG images of its first
+/// [`PREVIEW_PAGES`] pages, [`PREVIEW_WIDTH`] pixels wide, compiled by the theme helper of
+/// the `formwork` CLI at `cli` ([`crate::theme_pdf`]). They live in
+/// `cache/previews/<id>/theme/<lang>/<key>/`, the key a digest of the profile hash, the
+/// language and the Formwork version: a profile, logo or release that changes renders
+/// afresh, and older keys of that language are removed. Nothing goes into the package.
+/// A profile without a theme fails with [`Error::Usage`]; without a CLI, or when the
+/// helper fails, with [`Error::Pdf`].
+pub fn render_theme_preview(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+    cli: Option<&Path>,
+) -> Result<Output<Preview>, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let variant = package.resolve(Some(&key))?.value;
+    if variant.theme.is_none() {
+        return Err(Error::Usage(message::usage_no_theme(id)));
+    }
+    let mut warnings = package.warnings.clone();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let markdown = sample_markdown(&variant.profile, &key, &today)?;
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    // The sample has no picture nor diagram to draw.
+    let job = formwork_typst_writer::write(
+        &markdown,
+        work.path(),
+        &variant,
+        &[],
+        true,
+        &crate::diagram::NoRenderer,
+    )?;
+    warnings.extend(job.warnings);
+    let lang_dir = cache_root(home).join(id).join(THEME_PREVIEWS).join(&key);
+    let folder = lang_dir.join(theme_cache_key(&package, &key)?);
+    if let Some(record) = read_if_present(&folder.join(PREVIEW_RECORD))?
+        && let Ok(previews) =
+            Previews::read(&record, |n| read_if_present(&folder.join(image_name(n))))
+        && let Some(notes) = read_if_present(&folder.join(NOTES))?
+        && let Ok(notes) = serde_json::from_slice::<RenderNotes>(&notes)
+    {
+        // The warnings of the render come back with the images.
+        warnings.extend(compile_warnings(&job.value, &notes.into()));
+        return Ok(Output {
+            value: preview_in(&folder, key, previews.record),
+            warnings,
+        });
+    }
+    let Some(cli) = cli else {
+        return Err(Error::Pdf(message::pdf_failed(
+            "Typst",
+            "no formwork CLI to run the theme helper",
+        )));
+    };
+    let render = Render::Png {
+        ppi: preview_ppi(variant.theme.as_ref().and_then(|theme| theme.page)),
+        pages: PREVIEW_PAGES,
+    };
+    let rendered = CliCompiler::new(cli)
+        .compile(&job.value, render)
+        .map_err(|reason| Error::Pdf(message::pdf_failed("Typst", reason)))?;
+    warnings.extend(compile_warnings(&job.value, &rendered));
+    let notes = serde_json::to_vec(&RenderNotes::from(&rendered)).expect("notes serialize");
+    let previews = Previews {
+        record: PreviewRecord {
+            pages: rendered.pages,
+            engine: THEME_ENGINE.to_owned(),
+            date: local_time(),
+            hash: Some(package.hash()?),
+        },
+        images: rendered.files,
+    };
+    remove_entries(&lang_dir, |_| true)?;
+    for (n, image) in previews.images.iter().enumerate() {
+        write(&folder.join(image_name(n + 1)), image)?;
+    }
+    write(&folder.join(NOTES), &notes)?;
+    write(
+        &folder.join(PREVIEW_RECORD),
+        previews.record_yaml()?.as_bytes(),
+    )?;
+    Ok(Output {
+        value: preview_in(&folder, key, previews.record),
+        warnings,
+    })
+}
+
+/// The name of the file beside cached theme previews that keeps what their render
+/// reported, so that a cache hit gives the same warnings.
+const NOTES: &str = "notes.json";
+
+/// What a theme render reported besides its images ([`Rendered`]).
+#[derive(Serialize, Deserialize)]
+struct RenderNotes {
+    missing_fonts: Vec<String>,
+    uncovered: Vec<String>,
+    warnings: Vec<String>,
+    notices: Vec<String>,
+}
+
+impl From<&Rendered> for RenderNotes {
+    fn from(rendered: &Rendered) -> Self {
+        Self {
+            missing_fonts: rendered.missing_fonts.clone(),
+            uncovered: rendered.uncovered.clone(),
+            warnings: rendered.warnings.clone(),
+            notices: rendered.notices.clone(),
+        }
+    }
+}
+
+impl From<RenderNotes> for Rendered {
+    fn from(notes: RenderNotes) -> Self {
+        Self {
+            missing_fonts: notes.missing_fonts,
+            uncovered: notes.uncovered,
+            warnings: notes.warnings,
+            notices: notes.notices,
+            ..Rendered::default()
+        }
+    }
+}
+
+/// Writes the theme previews `preview` of profile `id` to `folder` as
+/// `<id>-<lang>-theme-<n>.png` (`profile preview --part theme -o`), and returns their
+/// paths in page order. An existing file fails with [`Error::OutputExists`] unless
+/// `force` is set, before anything is written.
+pub fn export_theme_previews(
+    preview: &Preview,
+    id: &str,
+    folder: &Path,
+    force: bool,
+) -> Result<Vec<PathBuf>, Error> {
+    let lang = format!("{}-{THEME_PREVIEWS}", preview.lang);
+    let copies: Vec<PathBuf> = (1..=preview.files.len())
+        .map(|n| output_name(folder, id, &lang, n))
+        .collect();
+    copies
+        .iter()
+        .try_for_each(|copy| ensure_absent(copy, force))?;
+    for (file, copy) in preview.files.iter().zip(&copies) {
+        write(copy, &read(file)?)?;
+    }
+    Ok(copies)
+}
+
+/// The preview of `lang` whose record is `record` and whose images are in `folder`.
+fn preview_in(folder: &Path, lang: String, record: PreviewRecord) -> Preview {
+    let files = (1..=record.pages.min(PREVIEW_PAGES))
+        .map(|n| folder.join(image_name(n)))
+        .collect();
+    Preview {
+        lang,
+        record,
+        files,
+    }
+}
+
+/// The pixels per inch that make a page of `size` [`PREVIEW_WIDTH`] pixels wide.
+fn preview_ppi(size: Option<PageSize>) -> f32 {
+    let inches = match size {
+        Some(PageSize::Letter) => 8.5,
+        _ => 210.0 / 25.4,
+    };
+    PREVIEW_WIDTH as f32 / inches
+}
+
+/// The name of the cache folder of the theme previews of `lang`: a digest of the profile
+/// hash, the language and the Formwork version.
+fn theme_cache_key(package: &FamilyPackage, lang: &str) -> Result<String, Error> {
+    let mut hasher = Sha256::new();
+    for part in [package.hash()?.as_str(), lang, VERSION] {
+        hasher.update(part.as_bytes());
+        hasher.update([0]);
+    }
+    Ok(format!("{:x}", hasher.finalize())[..16].to_owned())
 }
 
 /// Fails with [`Error::OutputExists`] when `folder` holds a file that [`export_previews`]
@@ -239,7 +448,8 @@ pub fn export_previews(
 /// The Markdown of the sample document of `profile`, the variant `lang`, on the ISO date
 /// `today`.
 ///
-/// Every enabled field has a value: today for a date, the default or first option for a
+/// Every enabled field has a value (with a place, unless the language has no Word
+/// template): today for a date, the default or first option for a
 /// choice, the first version of the field's format for the version (with one history
 /// entry, so the version table shows), else the field label, else a readable form of
 /// its key in the variant's language. Fields that read one source key share its value,
@@ -255,7 +465,8 @@ pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Res
     let mut version_format = None;
     let mut sources = HashSet::new();
     for (key, field) in &profile.fields {
-        if field.disabled || field.target.is_none() {
+        // A language without a Word template shows its fields in the theme only.
+        if field.disabled || field.target.is_none() && profile.template.is_some() {
             continue;
         }
         let source = field.source.as_deref().unwrap_or(key);

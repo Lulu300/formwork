@@ -116,6 +116,8 @@ pub(crate) struct PageParts<'a> {
     pub front: Front,
     pub header: Option<String>,
     pub footer: Option<String>,
+    /// The profile's logo as an `<img>` element, shown in the title block and the top bar.
+    pub logo: Option<String>,
 }
 
 impl<'a> Writer<'a> {
@@ -194,11 +196,11 @@ impl<'a> Writer<'a> {
         let toc_shown = look.toc_show == TocShow::Always
             || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
         if manifest.sidebar {
-            self.top_bar(&mut out, front);
+            self.top_bar(&mut out, front, page.logo.as_deref());
         }
         if look.cover {
             out.push_str("<div class=\"fw-band\">");
-            self.title_block(&mut out, front);
+            self.title_block(&mut out, front, page.logo.as_deref());
             out.push_str("</div>\n");
         }
         out.push_str("<div class=\"fw-layout\">\n");
@@ -211,7 +213,7 @@ impl<'a> Writer<'a> {
             out.push_str(&format!("<p class=\"fw-header\">{header}</p>\n"));
         }
         if !look.cover {
-            self.title_block(&mut out, front);
+            self.title_block(&mut out, front, page.logo.as_deref());
         }
         self.history(&mut out, front);
         if !manifest.sidebar
@@ -239,9 +241,10 @@ impl<'a> Writer<'a> {
         out.replace(TOC_MARK, &toc)
     }
 
-    /// The top bar of a docs page: the organization, the title and the version.
-    fn top_bar(&mut self, out: &mut String, front: &Front) {
+    /// The top bar of a docs page: the logo, the organization, the title and the version.
+    fn top_bar(&mut self, out: &mut String, front: &Front, logo: Option<&str>) {
         out.push_str("<header class=\"fw-topbar\">");
+        out.push_str(logo.unwrap_or_default());
         for (class, text) in [
             ("fw-site", front.organization.as_deref()),
             ("fw-doc-title", front.title.as_deref()),
@@ -255,15 +258,21 @@ impl<'a> Writer<'a> {
         out.push_str("</header>\n");
     }
 
-    /// The title block: the kind and organization above the title, the title and
-    /// subtitle, the rows of the title block with their labels, and the abstract; nothing
-    /// when the document has none of them.
-    fn title_block(&mut self, out: &mut String, front: &Front) {
+    /// The title block: the logo, the kind and organization above the title, the title
+    /// and subtitle, the rows of the title block with their labels, and the abstract;
+    /// nothing when the document has none of them.
+    fn title_block(&mut self, out: &mut String, front: &Front, logo: Option<&str>) {
         let kicker = front.kind.is_some() || front.organization.is_some();
-        if !kicker && front.title.is_none() && front.info.is_empty() && front.summary.is_empty() {
+        if !kicker
+            && logo.is_none()
+            && front.title.is_none()
+            && front.info.is_empty()
+            && front.summary.is_empty()
+        {
             return;
         }
         out.push_str("<header class=\"fw-title\">");
+        out.push_str(logo.unwrap_or_default());
         if kicker {
             out.push_str("<p class=\"fw-kicker\">");
             for (class, text) in [

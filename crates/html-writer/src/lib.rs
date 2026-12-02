@@ -18,7 +18,7 @@ use base64::Engine;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::{Error, Output, ProfilePackage, Warning, message};
 use formwork_docx::theme::look::{self as theme_look, Front, Look, Role};
-use formwork_docx::theme::theme_input;
+use formwork_docx::theme::{Picture, theme_assets, theme_input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -100,17 +100,22 @@ pub fn write(
         .with_overrides(&input.front_matter.formwork);
     let look = Look::of(&theme);
     warnings.extend(look.warnings(true));
+    let assets = theme_assets(package);
+    warnings.extend(assets.warnings);
+    let assets = assets.value;
     let (tag, lang) = theme_look::language(&input, package);
     let front = Front::of(&input, look.manifest, &lang);
     warnings.extend(front.warnings.iter().cloned());
     let texts = look.page_texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
     let (header, footer) = texts.value;
+    let alt = input.organization.as_deref().unwrap_or("Logo");
     let parts = PageParts {
         look: &look,
         front,
         header,
         footer,
+        logo: assets.logo.as_ref().map(|logo| logo_element(logo, alt)),
     };
 
     let mut writer = Writer::new(&input, package, base_dir, &lang, diagrams)?;
@@ -134,11 +139,34 @@ pub fn write(
             lang: tag,
             title,
             color_scheme: crate::look::schemes(&look).to_owned(),
-            css: crate::look::css(&look, writer.highlighted, options.code_theme.as_deref()),
+            css: crate::look::css(&look, writer.highlighted, options.code_theme.as_deref())
+                + &custom_css(assets.css.as_deref()),
             body,
             faces,
         },
         warnings,
+    })
+}
+
+/// The logo `picture` as an `<img>` element holding it as a `data:` URI, with `alt`.
+fn logo_element(picture: &Picture, alt: &str) -> String {
+    let mime = match picture.ext {
+        "svg" => "image/svg+xml",
+        ext => &format!("image/{ext}"),
+    };
+    format!(
+        "<img class=\"fw-logo\" src=\"data:{mime};base64,{}\" alt=\"{}\">",
+        base64::engine::general_purpose::STANDARD.encode(&picture.data),
+        escape(alt)
+    )
+}
+
+/// The profile's custom CSS (theme API 1), to add after the theme's, its `<` written as
+/// the CSS escape `\3c ` so that it never leaves the page's `<style>` element (SMP-17).
+/// Anything it loads from outside the page, the page's policy refuses.
+fn custom_css(css: Option<&str>) -> String {
+    css.map_or_else(String::new, |css| {
+        format!("/* custom */\n{}\n", css.replace('<', "\\3c "))
     })
 }
 

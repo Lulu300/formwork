@@ -33,7 +33,10 @@
       set text(font: doc.fonts.headings, size: 0.8em, fill: fw-muted)
       let version-text = fw-joined(if doc.version != none [#doc.strings.version #doc.version], doc.status)
       block(width: 100%, inset: (bottom: 0.4em), stroke: (bottom: fw-spec-rule), grid(
-        columns: (1fr, auto),
+        columns: (auto, 1fr, auto),
+        align: horizon,
+        column-gutter: if doc.logo != none { 0.6em } else { 0pt },
+        fw-logo(doc, height: 0.5cm),
         if doc.header != none { doc.header } else { doc.title },
         version-text,
       ))
@@ -71,6 +74,7 @@
 
   block(width: 100%, below: 1.4em, inset: (bottom: 0.7em), stroke: (bottom: 1.5pt + doc.accent), {
     set text(font: doc.fonts.headings)
+    place(top + right, fw-logo(doc))
     let kicker = fw-joined(doc.organization, doc.kind)
     if kicker != none {
       block(below: 0.7em, text(size: 0.8em, weight: "bold", tracking: 0.12em, fill: fw-muted, upper(kicker)))

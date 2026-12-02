@@ -297,9 +297,7 @@ pub struct Look {
     pub header: Option<String>,
     /// The page footer pattern, with field tokens; `None` for the theme's own.
     pub footer: Option<String>,
-    /// What the theme part sets that this theme cannot use, as warnings for the PDF.
-    pdf_warnings: Vec<Warning>,
-    /// The same for the web page.
+    /// What the theme part sets that the web page of this theme cannot use, as warnings.
     web_warnings: Vec<Warning>,
 }
 
@@ -325,19 +323,7 @@ impl Look {
             (false, _) => ColorScheme::Light,
             (true, scheme) => scheme,
         };
-        let mut pdf_warnings = Vec::new();
         let mut web_warnings = Vec::new();
-        // The hooks of a later version (S6): kept in the profile, used by neither output.
-        for (setting, set) in [
-            ("logo", theme.logo.is_some()),
-            ("custom", theme.custom.is_some()),
-        ] {
-            if set {
-                let warning = Warning::new(message::smp_12_not_yet(setting));
-                pdf_warnings.push(warning.clone());
-                web_warnings.push(warning);
-            }
-        }
         if !manifest.dark
             && let Some(asked) = asked_scheme.filter(|scheme| *scheme != ColorScheme::Light)
         {
@@ -372,7 +358,6 @@ impl Look {
             embed_fonts: html.fonts != Some(HtmlFonts::System),
             header: theme.header.clone(),
             footer: theme.footer.clone(),
-            pdf_warnings,
             web_warnings,
         }
     }
@@ -390,11 +375,12 @@ impl Look {
     }
 
     /// What the theme part sets that this theme cannot use in the PDF (`web` false) or
-    /// the web page (`web` true), each with its warning (SMP-12).
+    /// the web page (`web` true), each with its warning (SMP-12). The PDF uses every
+    /// setting.
     pub fn warnings(&self, web: bool) -> Vec<Warning> {
         match web {
             true => self.web_warnings.clone(),
-            false => self.pdf_warnings.clone(),
+            false => Vec::new(),
         }
     }
 
@@ -954,8 +940,9 @@ mod tests {
                 .map(|warning| warning.text.key())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(keys(false), ["SMP-12.not-yet"]);
-        assert_eq!(keys(true), ["SMP-12.not-yet", "SMP-12.light-only"]);
+        // The logo and the custom files are used: they give no warning.
+        assert!(keys(false).is_empty());
+        assert_eq!(keys(true), ["SMP-12.light-only"]);
         let paper = Theme {
             html: theme.html.clone(),
             ..Theme::from_base("paper".parse().unwrap())

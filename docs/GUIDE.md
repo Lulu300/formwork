@@ -224,7 +224,54 @@ formwork convert plan.md --theme report --to pdf,html
 
 **Front matter the themes read.** Besides the fields (title, subtitle, author, date, version, status), some themes show more keys: `organization` (report, memo, spec, docs; without it, the profile's organization), `abstract` (article, report, handout; a list gives one paragraph per item), `history` (report, spec) and `to` and `from` (memo; a list of names is joined with commas). A theme ignores the keys it does not show; a mapping it cannot show gives an SMP-14 warning. In a handout PDF, margin notes that no longer fit beside their text continue in the margin of the next page; any that fit nowhere are printed after the body, with an SMP-13 warning. Words such as "Contents", "Revision history" or "Page 3 of 4" follow the document's `lang`: French for `fr`, else English. A date written `2026-11-20` shows as "20 November 2026" ("20 novembre 2026" in French).
 
-**Settings.** A theme part (`theme:` in `profile.yaml`) can change the `accent` colour, the `fonts` of the text, headings and code, the `cover`, the contents (`toc: { show: auto | always | never, depth: 1–6 }`), heading `numbering`, the `header` and `footer` text (with field tokens such as `{title}` or `{date}`; an unknown token gives an SMP-15 warning), the `page` size (`a4`, `letter`) and the web page's `html: { color_scheme, fonts }`. A setting the theme cannot use is ignored with an SMP-12 warning: dark colours for `report` and `article`, which are light only, and `logo` and `custom`, which a later version uses.
+**Settings.** A theme part (`theme:` in `profile.yaml`) can change the `accent` colour, the `fonts` of the text, headings and code, the `cover`, the contents (`toc: { show: auto | always | never, depth: 1–6 }`), heading `numbering`, the `header` and `footer` text (with field tokens such as `{title}` or `{date}`; an unknown token gives an SMP-15 warning), the `page` size (`a4`, `letter`), the web page's `html: { color_scheme, fonts }`, a `logo` and `custom` files (below). A setting the theme cannot use is ignored with an SMP-12 warning: dark colours for `report` and `article`, which are light only.
+
+**One look, a header and footer per language.** The theme part is the same for every language of the profile. Only the `header` and `footer` can differ: a language's own `theme: { header, footer }` (in its settings, `profile save --lang en`) replaces the profile's in that language.
+
+**Logo and theme files.** The logo is an SVG, PNG or JPEG file kept in the profile, under `theme/`. It shows at the top of the title block or cover of every theme, and in the running header of `report`, `spec`, `docs` and `handout` (the top bar of the `docs` web page). The easiest way to add one is to export the theme, put the file beside it and read it back:
+
+```sh
+formwork profile theme export acme -o look      # look/theme.yaml, look/theme/custom.typ, look/theme/custom.css
+cp ~/Pictures/acme.svg look/theme/logo.svg      # then add `logo: theme/logo.svg` to look/theme.yaml
+formwork profile theme set acme --look look/theme.yaml
+```
+
+`--look` reads every file the record names (`logo`, `custom`) from the folder of the YAML file; a file that is not there keeps the one the profile has. A file the theme names that the profile lacks gives an SMP-16 warning and has no effect, and so does a logo that is not a picture. An SVG logo is drawn self-contained: a picture it links to is left out (IMG-04). The `theme/` files travel in the exported profile and count in its hash, so a new logo makes the previews stale. Formwork 4.0 keeps them as they are.
+
+**Previews.** `formwork profile preview acme --part theme [--lang en]` draws the first pages of a sample document in the theme, as PNG images, in a fraction of a second, with no Word or LibreOffice. They are kept in the Formwork folder's cache (`cache/previews/<id>/theme/<lang>/`), never in the profile, and drawn again when the profile changes.
+
+**Commands.**
+
+```sh
+formwork theme list                                        # the built-in themes: id, name, purpose
+formwork profile new --theme report --id acme --organization Acme --lang fr,en
+formwork profile theme set corp memo                       # add a theme to a Word profile, or change its base
+formwork profile theme set corp --look look/theme.yaml     # replace the whole theme record, with its files
+formwork profile theme export corp -o look                 # theme.yaml, theme/ files and starters
+formwork profile theme remove corp                         # refused while a language has no Word template
+formwork profile variant add acme --lang es --no-template  # a language the theme alone serves
+formwork profile template replace acme acme-fr.docx --lang fr   # its first Word template
+formwork profile list --part theme                         # the profiles that hold a theme
+formwork profile preview acme --part theme -o shots/       # acme-fr-theme-1.png…
+```
+
+`profile new --theme` makes a profile without a Word template, with the fields title, subtitle, author, date, version and status, in each `--lang` (default `en`). A language without a Word template makes PDFs and web pages from the theme only; `template replace` gives it its first Word template: the fields the template has a place for take it, the others are disabled with a TPL-20 warning. In the MCP server, `save_profile` takes the same `theme` (a built-in id, a record, or the absolute path of an exported `theme.yaml`) and `render_profile_preview` takes `part: "theme"`.
+
+### Theme API 1
+
+For what the settings cannot do, a theme part can carry its own Typst for the PDF and its own CSS for the web page, `custom: { typst: theme/custom.typ, css: theme/custom.css }`. `profile theme export` writes commented starters of both. Custom Typst and CSS can change or hide what a document shows, so use them only from profiles you trust: `profile import` marks such profiles `custom-theme`. Formwork never shows a notice that custom Typst raises. When a profile has custom Typst, every Typst warning or error of its PDF says it comes "with the profile's custom Typst", and its text holds nothing shaped like a Formwork warning ID (SMP-18).
+
+- **Typst.** Formwork imports `custom.typ` after the theme, so what it defines replaces the theme's. It starts with `#import "theme.typ": *`. It may redefine the functions the document calls: `fw-document(doc, body)` (the whole page set-up and title block), `fw-toc()`, `fw-alert(kind, body)`, `fw-quote(body)`, `fw-code(lang, code)`, `fw-rule()`, `fw-task(done)`, `fw-tasks(..items)`, `fw-image(path, width:, height:, alt:)`, `fw-figure(…)`, `fw-diagram(…)`, `fw-note(body)` and `fw-table(columns, header-rows, header, ..cells)`. Helpers it may call: `fw-setup`, `fw-logo(doc, height:)`, `fw-string(key)`, `fw-settings`, `fw-muted`, `fw-joined`, `fw-meta-line`, `fw-info-grid`, `fw-history-table`, `fw-page-of`, `fw-page-slash`. The tokens are the keys of the `doc` dictionary `fw-document` receives: `lang`, `title`, `subtitle`, `organization`, `kind`, `info`, `authors`, `date`, `version`, `summary`, `status`, `history`, `draft`, `accent`, `paper`, `size`, `numbering`, `cover`, `toc-depth`, `header`, `footer`, `logo`, `strings`, `alert-colors`, `code-colors` and `fonts`. To change a token for the whole document, wrap the theme's `fw-document`:
+
+  ```typst
+  #import "theme.typ": *
+  #import "theme.typ": fw-document as fw-theme-document
+  #let fw-document(doc, body) = fw-theme-document((..doc, accent: rgb("#5E3A8C")), body)
+  ```
+
+  The Typst sees only the files of the conversion: the theme, the files the theme names (`"theme/logo.svg"`, the custom Typst and CSS) and the document's pictures. A package import (`@preview/…`) or a file outside them fails the PDF with Typst's message (SMP-17).
+- **CSS.** Formwork adds `custom.css` after the theme's CSS, so a rule as specific as the theme's wins: theme rules start with `.fw-theme-<id>` (`.fw-theme-report blockquote`), so prefix yours the same way to override them. The tokens are CSS variables on `:root`: `--fw-accent`, `--fw-ink`, `--fw-muted`, `--fw-rule`, `--fw-canvas`, `--fw-bg`, `--fw-link`, `--fw-size`, `--fw-measure` and `--fw-font-text`, `--fw-font-headings`, `--fw-font-code`, `--fw-font-math`. The page's classes: `.fw-doc`, `.fw-theme-<id>`, `.fw-title`, `.fw-logo`, `.fw-band` (cover), `.fw-topbar`, `.fw-sidebar`, `.fw-header`, `.fw-footer`, `.fw-body`, `.fw-toc`, `.fw-history`, `.alert`, `.footnotes`. The page loads nothing from outside: an `@import` or a `url()` to a web or local address is refused by the reader's browser, so use `data:` URIs. A `<` in the CSS is escaped, so it can never close the style element (SMP-17).
+- **Stability.** Theme API 1 is these names and arguments. Within Formwork 4.x they keep working: a later version may add functions, `doc` keys and CSS variables, never remove or rename one, nor change what an argument means. The look of the built-in themes may change; a custom file that redefines a function keeps its own look. A change that breaks this list comes with "theme API 2" and a note in the version history.
 
 **Fonts.** The themes' fonts ship with Formwork (SIL Open Font License). A font you name that Formwork does not ship is looked for among your installed fonts, else the theme's own font is used, with an SMP-03 warning. Characters no shipped font covers (Chinese, Japanese, Korean, Arabic, emoji…) are drawn with an installed font: for Chinese, Japanese and Korean, the face of the document's `lang` comes first (`zh-TW` gives traditional Chinese). Characters no font covers give one SMP-08 warning that shows a few of them.
 

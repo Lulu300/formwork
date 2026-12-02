@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use formwork_ops::{
     BumpRequest, ConvertRequest, Error, FamilyInfo, Format, ImportChoice, Mapping, OnExisting,
-    Output, Part, PdfEngine, Profile, ProfileFilter, ProfileStore, ThemeEdit, profile_store,
+    Output, Part, PdfEngine, Profile, ProfileFilter, ProfileStore, ThemeEdit, ThemeLook,
+    profile_store,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -300,10 +301,12 @@ struct SaveProfileArgs {
     lang: Option<String>,
     /// Replace an installed profile with the same id by a new one.
     force: Option<bool>,
-    /// The theme part: a built-in theme id (`paper`, `report`…) to start from, or a whole
+    /// The theme part: a built-in theme id (`paper`, `report`…) to start from, a whole
     /// theme record as `get_profile` returns it (`base`, `accent`, `fonts`, `logo`, `cover`,
-    /// `toc`, `numbering`, `header`, `footer`, `page`, `html`, `custom`), which adds or
-    /// changes the theme of profile `id`; `null` removes it, which a language without a Word
+    /// `toc`, `numbering`, `header`, `footer`, `page`, `html`, `custom`), or the absolute
+    /// path of a `.yaml` theme file as `formwork profile theme export` writes it, whose files
+    /// (`theme/logo.svg`…) are read from beside it; it adds or changes the theme of
+    /// profile `id`; `null` removes it, which a language without a Word
     /// template refuses. Without `template` and `mapping` and with no installed `id`, it
     /// creates a profile with this theme and no Word template, in `lang` (default `en`),
     /// named `name`, with `organization` and `kind`.
@@ -447,7 +450,8 @@ struct RenderProfilePreviewArgs {
     /// PDF engine. Default: the profile's `pdf_engine` option, else `auto`.
     pdf_engine: Option<EngineName>,
     /// The part to preview: `word` (default), the pages of the Word template, or `theme`,
-    /// which comes with the theme engine.
+    /// the pages of the theme, rendered at once and kept in the cache (not with
+    /// `pdf_engine`).
     part: Option<PartName>,
 }
 
@@ -789,26 +793,19 @@ impl Formwork {
                         lang: args.lang,
                     };
                     let name = formwork_ops::profile_name(&args.id, args.name, &args.id);
-                    let theme = match theme {
-                        ThemeEdit::Set { base, look } => {
-                            let mut theme = look.map(|look| *look).unwrap_or_default();
-                            theme.base = base.or(theme.base);
-                            theme
-                        }
-                        ThemeEdit::Remove => {
-                            return Err(message(Error::ProfileNotFound(args.id)));
-                        }
+                    let Some(look) = theme.into_theme(None) else {
+                        return Err(message(Error::ProfileNotFound(args.id)));
                     };
                     let created = formwork_ops::new_theme_profile(
                         &store,
                         &args.id,
                         &name,
-                        theme,
+                        look,
                         &info,
                         &[],
                         false,
                     );
-                    plain(created.map_err(message)?)
+                    created.map_err(message)?
                 }
                 (mapping, theme) => {
                     let mapping = mapping
@@ -868,16 +865,26 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings. part theme previews the theme instead, which comes with the theme engine."
+        description = "Render the preview images of a profile variant: a sample document made from the variant, exported to PDF through Word or LibreOffice, whose first pages become PNG images stored in the profile. Takes several seconds; Word may open. Returns lang (the variant), pages (of the sample), engine, date, files (absolute paths of the PNG images, first pages in order) and the warnings. With part theme, the theme's pages instead, rendered at once without Word or LibreOffice and kept in the cache, not in the profile (engine theme)."
     )]
     fn render_profile_preview(
         &self,
         Parameters(args): Parameters<RenderProfilePreviewArgs>,
     ) -> Result<CallToolResult, String> {
         if let Some(PartName::Theme) = args.part {
-            return Err(message(Error::Unsupported(
-                formwork_ops::message::unsupported_theme_engine(),
-            )));
+            if args.pdf_engine.is_some() {
+                return Err("give `pdf_engine` or `part: theme`, not both".into());
+            }
+            let helper = crate::diagrams::helper();
+            let rendered = formwork_ops::render_theme_preview(
+                &profile_store(),
+                &formwork_ops::formwork_home(),
+                &args.id,
+                args.lang.as_deref(),
+                helper.as_deref(),
+            )
+            .map_err(message)?;
+            return Ok(reply(None, rendered));
         }
         let engine = args.pdf_engine.map(PdfEngine::from);
         let rendered = formwork_ops::render_preview(
@@ -1004,23 +1011,56 @@ fn pdf_choice(
     }
 }
 
-/// Reads the `theme` argument of `save_profile`: a string is a built-in theme id, an
-/// object a theme record, `null` removes the theme part.
+/// Reads the `theme` argument of `save_profile`: a string is a built-in theme id, or the
+/// absolute path of a theme YAML file whose files are read from beside it (a string with a
+/// path separator or a `.yaml` / `.yml` ending); an object is a theme record, and `null`
+/// removes the theme part.
 fn theme_edit(value: Value) -> Result<ThemeEdit, String> {
+    let set = |look: ThemeLook| ThemeEdit::Set {
+        base: None,
+        look: Some(Box::new(look)),
+    };
     match value {
         Value::Null => Ok(ThemeEdit::Remove),
+        Value::String(text) if is_file_path(&text) => read_theme_file(&text).map(set),
         Value::String(id) => Ok(ThemeEdit::Set {
             base: Some(id.parse().map_err(message)?),
             look: None,
         }),
         Value::Object(_) => formwork_ops::theme_from_yaml(&value.to_string())
-            .map(|look| ThemeEdit::Set {
-                base: None,
-                look: Some(Box::new(look)),
-            })
+            .map(|theme| set(theme.into()))
             .map_err(|e| format!("invalid theme: {}", message(e))),
-        _ => Err("`theme` must be a built-in theme id, a theme record or null".into()),
+        _ => Err(
+            "`theme` must be a built-in theme id, the path of a theme YAML file, a theme record or null"
+                .into(),
+        ),
     }
+}
+
+/// Whether a `theme` string names a file rather than a built-in theme.
+fn is_file_path(text: &str) -> bool {
+    text.contains(['/', '\\']) || text.ends_with(".yaml") || text.ends_with(".yml")
+}
+
+/// The theme record of the theme YAML file at `path`, absolute and ending in `.yaml` or
+/// `.yml`, with the files it names. A file that is no theme record is an error that says
+/// where, without the file's text: a tool result goes to the model.
+fn read_theme_file(path: &str) -> Result<ThemeLook, String> {
+    let file = absolute(path)?;
+    if !(path.ends_with(".yaml") || path.ends_with(".yml")) {
+        return Err(format!("{path}: a theme file ends in .yaml or .yml"));
+    }
+    formwork_ops::read_theme(&file).map_err(|error| match error {
+        Error::Profile(text) => {
+            let place = text
+                .split_once("line ")
+                .and_then(|(_, rest)| rest.split(':').next())
+                .map(|place| format!(" (line {place})"))
+                .unwrap_or_default();
+            format!("{path} is not a theme record{place}")
+        }
+        other => message(other),
+    })
 }
 
 /// Runs a conversion of a file of the tool's `format` (the other convert tool takes the

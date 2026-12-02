@@ -16,6 +16,7 @@
 ))[
   #stack(block(width: 100%, height: 10.5cm, fill: doc.accent, inset: (x: 2.4cm, top: 2.2cm, bottom: 1.4cm), {
     set text(fill: white, font: doc.fonts.headings)
+    place(top + right, fw-logo(doc, height: 1.4cm))
     if doc.organization != none {
       text(size: 0.85em, weight: "bold", tracking: 0.14em, upper(doc.organization))
     }
@@ -48,7 +49,10 @@
       set text(size: 0.8em, fill: fw-muted, font: doc.fonts.headings)
       let version-text = if doc.version != none [#doc.strings.version #doc.version]
       block(width: 100%, inset: (bottom: 0.4em), stroke: (bottom: 0.6pt + doc.accent.lighten(40%)), grid(
-        columns: (1fr, auto),
+        columns: (auto, 1fr, auto),
+        align: horizon,
+        column-gutter: if doc.logo != none { 0.6em } else { 0pt },
+        fw-logo(doc, height: 0.5cm),
         if doc.header != none { doc.header } else { doc.title },
         version-text,
       ))
@@ -84,6 +88,7 @@
   } else if doc.title != none or doc.info.len() > 0 {
     block(width: 100%, below: 1.8em, inset: (bottom: 1em), stroke: (bottom: 1.5pt + doc.accent), {
       set text(font: doc.fonts.headings)
+      place(top + right, fw-logo(doc))
       if doc.organization != none {
         block(below: 0.8em, text(size: 0.8em, weight: "bold", tracking: 0.14em, fill: doc.accent, upper(doc.organization)))
       }

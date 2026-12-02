@@ -245,8 +245,8 @@ catalog! {
         fr: "Fichier non pris en charge : ancien fichier .doc ou document chiffré ; enregistrez-le en .docx non chiffré",
     }
     unsupported_theme_engine() "unsupported.theme-engine" {
-        en: "the theme output (a PDF from a theme, a web page) is not available yet: it comes with the theme engine",
-        fr: "La sortie par thème (PDF d’après un thème, page web) n’est pas encore disponible : elle viendra avec le moteur de thèmes",
+        en: "a PDF from a theme is made from Markdown, not exported from a Word document: convert the Markdown with the theme",
+        fr: "Un PDF d’après un thème se fait depuis du Markdown, pas en exportant un document Word : convertissez le Markdown avec le thème",
     }
     unsupported_newer_format(version, max) "unsupported.newer-format" {
         en: "this profile needs a later Formwork: its profile.yaml has format_version {version}, and this Formwork reads up to {max}",
@@ -395,6 +395,22 @@ catalog! {
     usage_theme_needs_templates(id, langs) "usage.theme-needs-templates" {
         en: "profile {id} keeps its theme while it has languages without a Word template; remove them or give them a Word template first: {langs}",
         fr: "Le profil {id} garde son thème tant qu’il a des langues sans modèle Word ; retirez-les ou donnez-leur d’abord un modèle Word : {langs}",
+    }
+    usage_theme_file_outside(file, folder) "usage.theme-file-outside" {
+        en: "the theme file {file} leads out of {folder}: a theme reads its files only from the folder of its YAML file",
+        fr: "Le fichier de thème {file} sort de {folder} : un thème ne lit ses fichiers que dans le dossier de son fichier YAML",
+    }
+    usage_theme_files_too_large(limit) "usage.theme-files-too-large" {
+        en: "the theme files would take more than {limit} MB in the profile: use smaller files",
+        fr: "Les fichiers du thème dépasseraient {limit} Mo dans le profil : utilisez des fichiers plus petits",
+    }
+    usage_theme_not_utf8(file) "usage.theme-not-utf8" {
+        en: "the theme file {file} is not UTF-8 text: save it as UTF-8",
+        fr: "Le fichier de thème {file} n’est pas un texte UTF-8 : enregistrez-le en UTF-8",
+    }
+    usage_theme_logo(path) "usage.theme-logo" {
+        en: "{path} is not an SVG, PNG or JPEG picture: a theme logo must be one",
+        fr: "{path} n’est pas une image SVG, PNG ou JPEG : un logo de thème doit en être une",
     }
     usage_align_unknown_style(styles, lang, listed) "usage.align-unknown-style" {
         en: "cannot align the language of {styles}: the styles to align with {lang} are those of the template in another proofing language, except code styles and styles that are not proofed: {listed}",
@@ -754,6 +770,10 @@ catalog! {
         en: "profile {id}: the file {name} in its package has an unsafe path and is left out",
         fr: "Profil {id} : le fichier {name} de son paquet a un chemin non sûr et est ignoré",
     }
+    prf_07_too_many(id, count, limit) "PRF-07.too-many" {
+        en: "profile {id}: {count} theme files are left out: a profile keeps at most {limit}",
+        fr: "Profil {id} : {count} fichiers de thème sont omis : un profil en garde au plus {limit}",
+    }
     prf_07_too_large(id, name, limit) "PRF-07.too-large" {
         en: "profile {id}: the file {name} in its package is left out, as the files this Formwork does not know would take more than {limit} MB",
         fr: "Profil {id} : le fichier {name} de son paquet est ignoré, car les fichiers que cette version de Formwork ne connaît pas dépasseraient {limit} Mo",
@@ -834,9 +854,17 @@ catalog! {
         en: "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
         fr: "Des notes en marge du PDF fait d’après le thème ne tenaient pas à côté de leur texte : elles sont imprimées après lui",
     }
-    smp_12_not_yet(setting) "SMP-12.not-yet" {
-        en: "The theme setting `{setting}` is kept in the profile, but this Formwork cannot use it yet: it is ignored",
-        fr: "Le réglage de thème `{setting}` est gardé dans le profil, mais cette version de Formwork ne sait pas encore s’en servir : il est ignoré",
+    smp_18_unknown_notice() "SMP-18.unknown-notice" {
+        en: "The profile's custom Typst raised a notice Formwork does not know: it is left out",
+        fr: "Le Typst personnalisé du profil a émis une remarque inconnue de Formwork : elle est omise",
+    }
+    smp_16_missing(id, file) "SMP-16.missing" {
+        en: "profile {id}: the theme names {file}, which the profile does not hold: that setting has no effect",
+        fr: "Profil {id} : le thème cite {file}, que le profil ne contient pas : ce réglage est sans effet",
+    }
+    smp_16_logo(file, detail) "SMP-16.logo" {
+        en: "The theme logo {file} cannot be shown ({detail}): it is left out",
+        fr: "Le logo du thème {file} ne peut pas être affiché ({detail}) : il est omis",
     }
     smp_12_light_only(theme, setting) "SMP-12.light-only" {
         en: "The theme {theme} has light colours only: `{setting}` is ignored in the web page",
@@ -937,6 +965,10 @@ catalog! {
     tpl_16_restyle_and_numbering(styles, numbering) "TPL-16.restyle-and-numbering" {
         en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples); sample numbering {numbering} is not defined and is left out",
         fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
+    }
+    tpl_20_no_place(key) "TPL-20.no-place" {
+        en: "field {key}: the new Word template has no place for it; the field is disabled and keeps its settings",
+        fr: "Champ {key} : le nouveau modèle Word n’a pas d’emplacement pour lui ; le champ est désactivé et garde ses réglages",
     }
     tpl_20_lost(key, target) "TPL-20.lost" {
         en: "field {key}: the new template has no {target}; the field is disabled and keeps its target",

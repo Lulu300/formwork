@@ -792,6 +792,11 @@ variants:
 "##;
 
 /// [`THEME_YAML`] as Formwork 4.0 wrote it back, keeping the theme keys it did not know:
+/// [`FamilyPackage::hash`] of [`family_package`] in Formwork 4.0.0.
+const FAMILY_HASH_4_0: &str = "1cc5f83aa94486b2ff8102ef653cbe812bc55581a8459524f019b8807d4a1aec";
+/// [`FamilyPackage::hash`] of [`THEME_YAML`] with its templates, in Formwork 4.0.0.
+const THEME_HASH_4_0: &str = "4bb82202b17421df58b0caad0704262831bd08357f01c5d0c915e84dd2f72101";
+
 /// 4.1 writes the same bytes.
 const THEME_SAVED_YAML: &str = include_str!("fixtures/theme-profile.yaml");
 
@@ -815,6 +820,7 @@ fn theme_zip(yaml: &str) -> Vec<u8> {
         ("theme/", b""),
         ("theme/logo.svg", LOGO),
         ("theme/custom.typ", b"#let accent = rgb(\"#5E3A8C\")"),
+        ("theme/custom.css", b"h1 { letter-spacing: 0.02em; }"),
     ])
 }
 
@@ -836,8 +842,12 @@ fn model_b_a_family_with_both_parts_round_trips_in_format_2() {
     assert_eq!(en.pdf, Some(ThemePdf::Default));
     assert_eq!(family.variants["fr"].theme, None);
     assert_eq!(family.format_version(), FORMAT_VERSION);
-    // The theme files stay package entries this version keeps as they are.
-    assert_eq!(package.unknown_files["theme/logo.svg"], LOGO);
+    // The theme files are the package's own, kept as they are.
+    assert_eq!(package.theme_files["theme/logo.svg"], LOGO);
+    assert_eq!(package.theme_files.len(), 3);
+    assert!(package.unknown_files.is_empty());
+    let resolved = package.resolve(Some("en")).unwrap().value;
+    assert_eq!(resolved.theme_files, package.theme_files);
 
     // Formwork 4.0 kept the theme as unknown keys; 4.1 writes the same bytes, so a profile
     // goes back and forth between the two unchanged.
@@ -1129,12 +1139,31 @@ fn an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     let mut retinted = package.clone();
     retinted.family.theme.as_mut().unwrap().accent = Some("#000000".to_owned().try_into().unwrap());
     assert_ne!(retinted.hash().unwrap(), package.hash().unwrap());
-    // The theme files do not, like the previews.
+    // So do the theme files: a new logo makes previews stale too.
     let mut relogoed = package.clone();
     relogoed
-        .unknown_files
+        .theme_files
         .insert("theme/logo.svg".into(), b"<svg/>".to_vec());
-    assert_eq!(relogoed.hash().unwrap(), package.hash().unwrap());
+    assert_ne!(relogoed.hash().unwrap(), package.hash().unwrap());
+}
+
+#[test]
+fn a_profile_without_theme_files_keeps_the_hash_it_had_before_4_1() {
+    // Pinned from Formwork 4.0.0, which hashed `profile.yaml` and the templates only.
+    let package = family_package();
+    assert!(package.theme_files.is_empty());
+    assert_eq!(package.hash().unwrap(), FAMILY_HASH_4_0);
+    // Its theme part without files (4.0 kept the keys as they were) hashes as in 4.0 too.
+    let zip = zip_of(&[
+        ("profile.yaml", THEME_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let themed = FamilyPackage::from_bytes(&zip).unwrap();
+    assert_eq!(themed.hash().unwrap(), THEME_HASH_4_0);
+    // The files it names are missing: each gives a warning, and the profile still loads.
+    let missing: Vec<_> = themed.warnings.iter().map(|w| w.text.key()).collect();
+    assert_eq!(missing, ["SMP-16.missing"; 3]);
 }
 
 /// A key a later Formwork may add to the family and to a variant, as `theme` was added in
@@ -1233,9 +1262,10 @@ fn prf_07_a_package_file_with_an_unsafe_path_is_left_out() {
     entries.push(("theme/logo.svg".into(), LOGO.to_vec()));
     let package = package_with(entries);
     assert_eq!(
-        package.unknown_files.keys().collect::<Vec<_>>(),
+        package.theme_files.keys().collect::<Vec<_>>(),
         ["theme/logo.svg"]
     );
+    assert!(package.unknown_files.is_empty());
     let ids: Vec<_> = package.warnings.iter().map(|w| w.id).collect();
     assert_eq!(ids, ["PRF-07"; 7]);
     assert!(
@@ -1283,7 +1313,8 @@ fn prf_07_unknown_files_are_capped_in_all_before_they_are_read() {
         ("theme/a.bin".into(), zeros(40)),
         ("theme/b.bin".into(), zeros(40)),
     ]);
-    let kept: Vec<_> = package.unknown_files.keys().map(String::as_str).collect();
+    // Theme files and unknown entries share the bound, as Formwork 4.0 keeps them.
+    let kept: Vec<_> = package.theme_files.keys().map(String::as_str).collect();
     assert_eq!(kept, ["theme/a.bin", "theme/logo.svg"]);
     let left_out: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
     assert_eq!(
@@ -1306,5 +1337,19 @@ fn a_template_over_the_entry_limit_is_an_error() {
     assert!(
         error.contains("templates/fr.docx in the package is larger than 100 MB"),
         "{error}"
+    );
+}
+
+#[test]
+fn prf_07_theme_files_past_the_count_bound_are_left_out() {
+    let entries: Entries = (0..MAX_THEME_FILES + 3)
+        .map(|n| (format!("theme/{n:04}.svg"), LOGO.to_vec()))
+        .collect();
+    let package = package_with(entries);
+    assert_eq!(package.theme_files.len(), MAX_THEME_FILES);
+    let left_out: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
+    assert_eq!(
+        left_out,
+        [message::prf_07_too_many("corp", 3, MAX_THEME_FILES)]
     );
 }

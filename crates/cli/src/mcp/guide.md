@@ -96,6 +96,7 @@ A theme makes a PDF (`formats: ["pdf"]`) and a web page (`formats: ["html"]`) wi
   - `to` and `from`: the To and From lines of `memo` (From falls back on `author`); a list of names is joined with commas. A mapping is left out with an SMP-14 warning.
 - A theme ignores the keys it does not show. Its words ("Contents", "Revision history", "Page 3 of 4") follow the document's `lang`: French for `fr`, else English.
 - A theme setting the theme cannot use is ignored with an SMP-12 warning.
+- A profile's theme may show its logo, add its own Typst and CSS, and give each language its own header and footer: nothing to write in the Markdown for them. `render_profile_preview` with `part: "theme"` shows its pages.
 
 ## Front matter
 

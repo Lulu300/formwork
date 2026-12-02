@@ -8,7 +8,7 @@ use std::path::Path;
 use formwork_core::family::{PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
 use formwork_core::theme::Parts;
-use formwork_core::{Error, FamilyPackage, Output, Warning, message};
+use formwork_core::{Error, FamilyPackage, Output, ProfileFamily, Warning, message};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -36,6 +36,10 @@ pub struct BundleEntry {
     pub languages: Vec<String>,
     /// What it can produce: from Word templates, a theme, or both.
     pub parts: Parts,
+    /// Whether its theme carries custom Typst or CSS (theme API 1), which can change or
+    /// hide what a document shows: import it only from someone you trust.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub custom_theme: bool,
     /// When it was last saved, if known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
@@ -78,6 +82,9 @@ pub struct ImportedProfile {
     pub installed_as: Option<String>,
     /// What happened to it.
     pub outcome: ImportOutcome,
+    /// Whether its theme carries custom Typst or CSS, as [`BundleEntry::custom_theme`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub custom_theme: bool,
 }
 
 /// The outcome of importing one profile.
@@ -185,6 +192,7 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>
         entries.push(BundleEntry {
             languages: family.variants.keys().cloned().collect(),
             parts: family.parts(),
+            custom_theme: has_custom_theme(&family),
             status: if installed {
                 BundleStatus::Installed
             } else {
@@ -245,6 +253,7 @@ pub fn import_profiles(
         }
         imported.push(ImportedProfile {
             id,
+            custom_theme: has_custom_theme(&package.family),
             installed_as: write.then_some(package.family.id),
             outcome,
         });
@@ -253,6 +262,15 @@ pub fn import_profiles(
         value: imported,
         warnings,
     })
+}
+
+/// Whether the theme of `family` names custom Typst or CSS.
+fn has_custom_theme(family: &ProfileFamily) -> bool {
+    let custom = family
+        .theme
+        .as_ref()
+        .and_then(|theme| theme.custom.as_ref());
+    custom.is_some_and(|custom| custom.typst.is_some() || custom.css.is_some())
 }
 
 /// The first number `n` from 2 such that `<id>-<n>` is neither installed nor in the bundle.

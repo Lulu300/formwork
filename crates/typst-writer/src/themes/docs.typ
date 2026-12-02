@@ -17,7 +17,10 @@
     background: place(top + left, block(width: 100%, height: fw-bar, fill: doc.accent, inset: (x: 2.2cm), align(left + horizon, {
       set text(font: doc.fonts.headings, size: 0.85em, fill: white)
       grid(
-        columns: (1fr, auto),
+        columns: (auto, 1fr, auto),
+        align: horizon,
+        column-gutter: if doc.logo != none { 0.6em } else { 0pt },
+        fw-logo(doc, height: 0.7cm),
         if doc.title != none { strong(doc.title) },
         if bar-right != none { text(fill: white.transparentize(20%), bar-right) },
       )
@@ -47,6 +50,7 @@
 
   if doc.title != none or doc.info.len() > 0 {
     block(width: 100%, below: 1.8em, {
+      if doc.logo != none { block(below: 0.9em, fw-logo(doc)) }
       if doc.title != none {
         block(below: 0.6em, text(font: doc.fonts.headings, size: 2.3em, weight: "bold", doc.title))
       }

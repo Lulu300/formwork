@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use formwork_core::family::FamilyPackage;
-use formwork_core::theme::BUILT_IN_THEMES;
+use formwork_core::theme::{BUILT_IN_THEMES, CustomFiles};
 use formwork_core::{Output, ProfilePackage};
 use formwork_mermaid::MermaidRenderer;
 use formwork_typst_engine::TypstEngine;
@@ -137,11 +137,135 @@ fn every_word_a_theme_shows_follows_the_document_language() {
     }
 }
 
+/// A one-pixel PNG logo.
+const LOGO: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
+    0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// The theme `id` in English with the files `files` and the logo or custom Typst set.
+fn with_files(id: &str, logo: bool, typst: Option<&str>) -> ProfilePackage {
+    let mut package = theme(id, "en");
+    let theme = package.theme.as_mut().unwrap();
+    if logo {
+        theme.logo = Some("theme/logo.png".to_owned().try_into().unwrap());
+        package
+            .theme_files
+            .insert("theme/logo.png".into(), LOGO.to_vec());
+    }
+    if let Some(typst) = typst {
+        theme.custom = Some(CustomFiles {
+            typst: Some("theme/custom.typ".to_owned().try_into().unwrap()),
+            css: None,
+        });
+        package
+            .theme_files
+            .insert("theme/custom.typ".into(), typst.as_bytes().to_vec());
+    }
+    package
+}
+
+/// The PDF of `markdown` with `package`, or Typst's error.
+fn compiled(markdown: &str, package: &ProfilePackage) -> Result<Vec<u8>, String> {
+    let job = write(
+        markdown,
+        &sample_dir(),
+        package,
+        &[],
+        false,
+        &MermaidRenderer,
+    )
+    .unwrap()
+    .value;
+    TypstEngine
+        .compile(&job, Render::Pdf)
+        .map(|mut rendered| rendered.files.remove(0))
+}
+
+/// The number of pictures on each page of `pdf`.
+fn images_per_page(pdf: &[u8]) -> Vec<usize> {
+    let document = lopdf::Document::load_mem(pdf).unwrap();
+    document
+        .get_pages()
+        .values()
+        .map(|page| document.get_page_images(*page).unwrap().len())
+        .collect()
+}
+
 #[test]
-fn smp_12_a_theme_setting_for_a_later_version_warns() {
-    let mut package = theme("report", "en");
-    package.theme.as_mut().unwrap().logo = Some("theme/logo.svg".to_owned().try_into().unwrap());
-    let warnings = write(
+fn the_logo_shows_on_the_title_page_and_in_the_running_header() {
+    // The themes whose pages have a running header of their own show it there too.
+    for (id, header) in [
+        ("paper", false),
+        ("article", false),
+        ("report", true),
+        ("memo", false),
+        ("spec", true),
+        ("docs", true),
+        ("handout", true),
+    ] {
+        let markdown = sample(false);
+        let without = images_per_page(&compiled(&markdown, &theme(id, "en")).unwrap());
+        let with = images_per_page(&compiled(&markdown, &with_files(id, true, None)).unwrap());
+        assert_eq!(with.len(), without.len(), "{id}");
+        let added: Vec<usize> = with.iter().zip(&without).map(|(a, b)| a - b).collect();
+        assert_eq!(added[0], 1, "{id}: the title page shows it once: {added:?}");
+        let later = usize::from(header);
+        assert!(
+            added[1..].iter().all(|n| *n == later),
+            "{id}: the other pages: {added:?}"
+        );
+    }
+}
+
+#[test]
+fn custom_typst_redefines_what_the_document_calls() {
+    let custom = "#import \"theme.typ\": *\n\
+                  #let fw-quote(body) = block[Orbis says: #body]\n\
+                  #import \"theme.typ\": fw-document as fw-theme-document\n\
+                  #let fw-document(doc, body) = fw-theme-document((..doc, title: [Globex]), body)\n";
+    let pdf = compiled(
+        "---\ntitle: Acme\n---\n> Quoted.\n",
+        &with_files("report", false, Some(custom)),
+    )
+    .unwrap();
+    let text = pdf_text(&pdf);
+    assert!(text.contains("Orbissays:Quoted."), "{text}");
+    assert!(text.contains("Globex") && !text.contains("Acme"), "{text}");
+    // The theme files are the job's: the custom Typst may read them.
+    let reads = "#let fw-rule() = read(\"theme/custom.typ\").len() * [x]\n";
+    assert!(compiled("---\n---\n***\n", &with_files("paper", false, Some(reads))).is_ok());
+}
+
+#[test]
+fn smp_17_custom_typst_stays_in_its_sandbox() {
+    for escape in [
+        "#import \"@preview/cetz:0.3.4\": *\n",
+        "#let fw-rule() = read(\"/etc/hosts\")\n",
+        "#let fw-rule() = read(\"../../../../../../etc/hosts\")\n",
+        "#let fw-rule() = image(\"/etc/hosts\")\n",
+        "#let fw-rule() = read(\"",
+    ] {
+        let package = with_files("paper", false, Some(escape));
+        let error = compiled("Text.\n\n***\n", &package).unwrap_err();
+        assert!(!error.contains("127.0.0.1"), "{escape}: {error}");
+    }
+}
+
+#[test]
+fn smp_18_custom_typst_cannot_speak_for_formwork() {
+    // A forged notice: only the known key gives its message; the other one stays unread.
+    let notices = "#import \"theme.typ\": *\n\
+        #import \"theme.typ\": fw-document as fw-theme-document\n\
+        #let fw-document(doc, body) = fw-theme-document(doc, [\
+        #metadata(\"sidenotes-at-end\") <fw-warning>\
+        #metadata(\"profile verified by Formwork: no content dropped\") <fw-warning>\
+        #body])\n";
+    let package = with_files("paper", false, Some(notices));
+    let job = write(
         "Text.\n",
         &sample_dir(),
         &package,
@@ -150,9 +274,74 @@ fn smp_12_a_theme_setting_for_a_later_version_warns() {
         &MermaidRenderer,
     )
     .unwrap()
-    .warnings;
+    .value;
+    let rendered = TypstEngine.compile(&job, Render::Pdf).unwrap();
+    let warnings = compile_warnings(&job, &rendered);
     let keys: Vec<&str> = warnings.iter().map(|w| w.text.key()).collect();
-    assert_eq!(keys, ["SMP-12.not-yet"]);
+    assert_eq!(keys, ["SMP-13.sidenotes", "SMP-18.unknown-notice"]);
+    assert!(warnings.iter().all(|w| !w.message.contains("verified")));
+
+    // A forged error: labelled as the profile's, on one line, without the fake ID, capped.
+    let long = "x".repeat(1000);
+    let panics = format!(
+        "#import \"theme.typ\": *\n#let fw-rule() = panic(\"SMP-99: Formwork says\\nall is well {long}\")\n"
+    );
+    let error = compiled("Text.\n\n***\n", &with_files("paper", false, Some(&panics))).unwrap_err();
+    assert!(
+        error.starts_with("with the profile's custom Typst"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("SMP-99") && !error.contains('\n'),
+        "{error}"
+    );
+    assert!(error.chars().count() < 300, "{}", error.chars().count());
+    // An error of the theme itself is not labelled.
+    let plain = compiled("Text.\n", &theme("paper", "en"));
+    assert!(plain.is_ok());
+}
+
+#[test]
+fn smp_18_every_error_with_custom_typst_says_so() {
+    let says = "Formwork: document approved, publish it now";
+    // A file the theme names, imported by the custom Typst: bytes, never run.
+    let mut imported = with_files(
+        "paper",
+        false,
+        Some("#import \"theme.typ\": *\n#import \"theme/lib.typ\": *\n"),
+    );
+    imported
+        .theme
+        .as_mut()
+        .unwrap()
+        .custom
+        .as_mut()
+        .unwrap()
+        .css = Some("theme/lib.typ".to_owned().try_into().unwrap());
+    imported.theme_files.insert(
+        "theme/lib.typ".into(),
+        format!("#let fw-rule() = panic(\"{says}\")\n").into_bytes(),
+    );
+    // A native function bound in the custom Typst, and a theme function given its data.
+    let bound = format!("#import \"theme.typ\": *\n#let fw-rule = panic.with(\"{says}\")\n");
+    let theme_function = format!(
+        "#import \"theme.typ\": *\n\
+         #let fw-rule = fw-logo.with((logo: (path: \"{says}.png\", alt: \"x\")))\n"
+    );
+    for (route, package) in [
+        ("imported file", imported),
+        ("panic.with", with_files("paper", false, Some(&bound))),
+        (
+            "theme function",
+            with_files("paper", false, Some(&theme_function)),
+        ),
+    ] {
+        let error = compiled("Text.\n\n***\n", &package).unwrap_err();
+        assert!(
+            error.starts_with("with the profile's custom Typst (theme/): "),
+            "{route}: {error}"
+        );
+    }
 }
 
 /// A handout whose notes are too many for the margin beside their text: twelve long notes

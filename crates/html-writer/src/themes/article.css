@@ -3,6 +3,7 @@
    tables. Light only, as printed. */
 .fw-theme-article { --fw-ink: #111; --fw-muted: #444; --fw-rule: #111; --fw-leading: 1.5; --fw-measure: 44rem; }
 .fw-theme-article .fw-title { text-align: center; margin-bottom: 2.5em; }
+.fw-theme-article .fw-title .fw-logo { margin-left: auto; margin-right: auto; }
 .fw-theme-article .fw-title h1.title { font-weight: 400; font-size: 2em; }
 .fw-theme-article .fw-title .subtitle { color: var(--fw-ink); font-size: 1.3em; margin: 0.4em 0 1.2em; }
 .fw-theme-article .fw-info { justify-content: center; color: var(--fw-ink); font-size: 1.05em; }

@@ -106,6 +106,7 @@
     header: context if counter(page).get().first() > 1 {
       set text(size: 0.8em, tracking: 0.04em)
       box(width: 100% + fw-right - 1cm, align(right, {
+        if doc.logo != none { box(baseline: 20%, fw-logo(doc, height: 0.45cm)) + h(0.8em) }
         smallcaps(lower(if doc.header != none { doc.header } else { doc.title }))
         h(1em)
         counter(page).display()
@@ -129,6 +130,7 @@
 
   if doc.title != none or doc.info.len() > 0 {
     block(below: 1.6em, {
+      if doc.logo != none { block(below: 0.9em, fw-logo(doc)) }
       if doc.title != none { block(below: 0.35em, text(size: 2.3em, doc.title)) }
       if doc.subtitle != none { block(below: 1em, text(size: 1.4em, style: "italic", doc.subtitle)) }
       if doc.info.len() > 0 { text(size: 1.05em, style: "italic", fw-meta-line(doc)) }
