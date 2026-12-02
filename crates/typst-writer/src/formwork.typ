@@ -8,7 +8,7 @@
 // `date`, `version`, `status`, `summary` (the abstract, its paragraphs), `history`
 // (version, date, author and changes rows), `draft`, `accent`, `paper`, `size`,
 // `numbering`, `cover`, `toc-depth`, `header` and `footer` (the theme part's own, or
-// none), `code-colors` (background, text and label of dark code blocks, or none),
+// none), `logo` (the path and alt text of the profile's logo, or none), `code-colors` (background, text and label of dark code blocks, or none),
 // `fonts` (a family list per role: text, headings, code, math), `strings` (every word, in
 // the document's language) and `alert-colors`. A theme reads what it shows and leaves the
 // rest.
@@ -36,6 +36,11 @@
   show link: set text(fill: doc.accent)
   fw-settings.update(doc)
   body
+}
+
+// The profile's logo, `height` tall; nothing without one.
+#let fw-logo(doc, height: 1.1cm) = if doc.logo != none {
+  image(doc.logo.path, height: height, alt: doc.logo.alt)
 }
 
 // "Page 3 of 4", in the document's language.
@@ -94,8 +99,9 @@
 
 // The title block of `paper`: title, subtitle and the values on one line.
 #let fw-title-block(doc) = {
-  if doc.title == none and doc.info.len() == 0 { return }
+  if doc.title == none and doc.info.len() == 0 and doc.logo == none { return }
   block(width: 100%, below: 1.6em, {
+    if doc.logo != none { block(below: 0.9em, fw-logo(doc)) }
     if doc.title != none {
       block(below: 0.35em, text(font: doc.fonts.headings, size: 2.1em, weight: "bold", doc.title))
     }

@@ -1475,9 +1475,9 @@ fn a_variant_without_a_layout_report_still_shows_the_profile() {
 
 /// The theme commands (V4-D12): a theme profile without a Word template, the theme part
 /// of a profile, languages without a Word template, the part filter and the built-in
-/// themes. Conversions with a theme stop until the theme engine comes. Acme is made up.
+/// themes, and the conversions the output rules refuse. Acme is made up.
 #[test]
-fn theme_commands_edit_list_and_refuse_to_render() {
+fn theme_commands_edit_list_and_refuse_what_the_rules_refuse() {
     let home = Home::new();
     let run = |args: &[&str]| {
         let run = formwork(&home, args);
@@ -1589,8 +1589,6 @@ fn theme_commands_edit_list_and_refuse_to_render() {
         "{}",
         without.stderr
     );
-    let export = formwork(&home, &["profile", "theme", "export", "acme"]);
-    assert!(export.stderr.contains("theme engine"), "{}", export.stderr);
 
     // Conversions: the outputs are checked first.
     home.write("note.md", "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n");
@@ -1621,7 +1619,7 @@ fn theme_commands_edit_list_and_refuse_to_render() {
         ),
         (
             &["profile", "preview", "corp", "--part", "theme"],
-            "theme engine",
+            "has no theme",
         ),
     ] {
         home.write("spec.md", SPEC);
@@ -1754,4 +1752,113 @@ fn convert_to_html_writes_one_page() {
     // The existing page is never replaced silently.
     let again = formwork(&home, &["convert", "note.md", "--to", "html"]);
     assert_eq!(again.code, 1);
+}
+
+/// The theme files (S6): `profile theme export` writes the record and its files,
+/// `profile theme set --look` reads them back with a logo, the outputs show it, theme
+/// previews come from the cache the second time, and a theme-only language gets its first
+/// Word template. Acme is made up.
+#[test]
+fn theme_files_export_set_preview_and_a_first_word_template() {
+    let home = Home::new();
+    let run = |args: &[&str]| {
+        let run = formwork(&home, args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run
+    };
+    run(&[
+        "profile",
+        "new",
+        "--theme",
+        "report",
+        "--id",
+        "acme",
+        "--organization",
+        "Acme",
+        "--lang",
+        "fr,en",
+    ]);
+    let exported = run(&["profile", "theme", "export", "acme", "-o", "look"]);
+    assert_eq!(exported.stdout.lines().count(), 3, "{}", exported.stdout);
+    let look = home.work().join("look");
+    assert!(look.join("theme/custom.typ").is_file() && look.join("theme/custom.css").is_file());
+    let again = formwork(&home, &["profile", "theme", "export", "acme", "-o", "look"]);
+    assert_eq!(again.code, 1, "an existing file needs --force");
+
+    home.write(
+        "look/theme/logo.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"30\"><rect width=\"90\" height=\"30\" fill=\"#5E3A8C\"/></svg>",
+    );
+    let record = std::fs::read_to_string(look.join("theme.yaml")).unwrap();
+    home.write(
+        "look/theme.yaml",
+        format!("{record}logo: theme/logo.svg\nfooter: Acme\n"),
+    );
+    let set = run(&[
+        "profile",
+        "theme",
+        "set",
+        "acme",
+        "--look",
+        "look/theme.yaml",
+        "--json",
+    ]);
+    assert_eq!(set.json()["value"]["theme"]["logo"], "theme/logo.svg");
+    home.write("note.md", "---\nprofile: acme\ntitle: Bilan\n---\nTexte.\n");
+    run(&["convert", "note.md", "--to", "pdf,html"]);
+    let page = std::fs::read_to_string(home.work().join("note.html")).unwrap();
+    assert!(page.contains("<img class=\"fw-logo\" src=\"data:image/svg+xml;base64,"));
+
+    // Theme previews: rendered, then found in the cache, never in the package.
+    let first = run(&[
+        "profile", "preview", "acme", "--part", "theme", "--lang", "en", "--json",
+    ])
+    .json();
+    assert_eq!(first["value"]["engine"], "theme");
+    let files = first["value"]["files"].as_array().unwrap();
+    assert!(!files.is_empty());
+    let image = files[0].as_str().unwrap();
+    assert!(image.contains("/cache/previews/acme/theme/en/"), "{image}");
+    let again = run(&[
+        "profile", "preview", "acme", "--part", "theme", "--lang", "en", "--json",
+    ])
+    .json();
+    assert_eq!(
+        again["value"]["date"], first["value"]["date"],
+        "from the cache"
+    );
+    let copied = run(&[
+        "profile", "preview", "acme", "--part", "theme", "--lang", "en", "-o", "shots",
+    ]);
+    assert!(
+        copied.stdout.contains("acme-en-theme-1.png"),
+        "{}",
+        copied.stdout
+    );
+    assert!(home.work().join("shots/acme-en-theme-1.png").is_file());
+
+    // A theme-only language gets its first Word template.
+    home.write("acme-fr.docx", template());
+    let replaced = formwork(
+        &home,
+        &[
+            "profile",
+            "template",
+            "replace",
+            "acme",
+            "acme-fr.docx",
+            "--lang",
+            "fr",
+        ],
+    );
+    // The fields the template has no place for are disabled, each with a warning.
+    assert_eq!(replaced.code, 2, "{}", replaced.stderr);
+    assert!(
+        replaced.stderr.contains("TPL-20: field subtitle"),
+        "{}",
+        replaced.stderr
+    );
+    let listed = run(&["profile", "list", "--part", "word"]);
+    assert!(listed.stdout.contains("acme\t"), "{}", listed.stdout);
+    run(&["convert", "note.md", "--to", "docx"]);
 }

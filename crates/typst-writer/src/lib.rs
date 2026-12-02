@@ -16,7 +16,7 @@ use formwork_core::theme::{PageSize, TocShow};
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, Word};
-use formwork_docx::theme::theme_input;
+use formwork_docx::theme::{theme_assets, theme_input};
 
 /// The theme base: the `fw-*` functions the markup calls, in the look of `paper` (theme
 /// API 1, draft).
@@ -26,9 +26,15 @@ pub const LOOK: &str = include_str!("formwork.typ");
 pub const LOOK_FILE: &str = "formwork.typ";
 
 /// The path of the theme file among the files of a job: the base theme's Typst, which
-/// imports [`LOOK`] and redefines what it styles its own way. A profile's own Typst
-/// (`custom`, S6) will come after it.
+/// imports [`LOOK`] and redefines what it styles its own way.
 pub const THEME_FILE: &str = "theme.typ";
+
+/// The path of the profile's custom Typst among the files of a job (theme API 1): the
+/// main source imports it after [`THEME_FILE`], so that its definitions win.
+pub const CUSTOM_FILE: &str = "custom.typ";
+
+/// The name of the profile's logo among the files of a job, before its extension.
+const LOGO_NAME: &str = "logo";
 
 /// The code theme of the themes whose code blocks are dark, its colours filled from the
 /// manifest ([`look::CodeColours`]).
@@ -116,7 +122,12 @@ pub trait TypstCompiler {
 /// The Typst job of the Markdown document `markdown`, for the variant `package` and its
 /// theme part. Its text is read as for a DOCX ([`theme_input`]); local pictures are read
 /// from `base_dir`, and `diagrams` draws the Mermaid diagrams. Each element the PDF
-/// cannot show gives a warning: a comment (SMP-01), a remote picture (SMP-02).
+/// cannot show gives a warning: a comment (SMP-01), a remote picture (SMP-02), a theme
+/// file the profile lacks or a logo that cannot be shown (SMP-16).
+///
+/// The job holds the profile's logo, its custom Typst as [`CUSTOM_FILE`], imported after
+/// the theme, and every file of its `theme/` folder under its own path, so that the custom
+/// Typst can read them; nothing else of the package.
 pub fn write(
     markdown: &str,
     base_dir: &Path,
@@ -132,6 +143,9 @@ pub fn write(
     let theme = package.theme.clone().unwrap_or_default();
     let look = Look::of(&theme);
     warnings.extend(look.warnings(false));
+    let assets = theme_assets(package);
+    warnings.extend(assets.warnings);
+    let assets = assets.value;
     match look.toc_show {
         TocShow::Auto => {}
         TocShow::Always if !input.blocks.contains(&Block::Toc) => {
@@ -149,14 +163,34 @@ pub fn write(
         .iter()
         .find(|(id, _)| *id == look.manifest.id)
         .map_or(THEMES[0].1, |(_, typst)| typst);
-    let mut main = format!("#import {}: *\n\n", markup::string(THEME_FILE));
+    let mut main = format!("#import {}: *\n", markup::string(THEME_FILE));
+    if assets.typst.is_some() {
+        main += &format!("#import {}: *\n", markup::string(CUSTOM_FILE));
+    }
+    main += "\n";
     main += "#show: fw-document.with((\n";
     main += &format!("  lang: {},\n", markup::string(&lang));
     let front = Front::of(&input, look.manifest, &lang);
     warnings.extend(front.warnings.iter().cloned());
     let texts = look.page_texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
+    let logo = assets.logo.as_ref().map(|logo| {
+        let path = format!("{LOGO_NAME}.{}", logo.ext);
+        let alt = input.organization.as_deref().unwrap_or("Logo");
+        (path, alt)
+    });
     main += &document_settings(&front, &look, texts.value, &lang);
+    main += &format!(
+        "  logo: {},\n",
+        logo.as_ref().map_or_else(
+            || "none".to_owned(),
+            |(path, alt)| format!(
+                "(path: {}, alt: {})",
+                markup::string(path),
+                markup::string(alt)
+            )
+        )
+    );
     main += &format!("  fonts: {fonts},\n");
     main += "))\n\n";
     main += &body.markup;
@@ -173,6 +207,18 @@ pub fn write(
         files.push((CODE_DARK.0.to_owned(), code_theme.into_bytes()));
     }
     files.extend(body.files);
+    if let (Some(picture), Some((path, _))) = (&assets.logo, &logo) {
+        files.push((path.clone(), picture.data.clone()));
+    }
+    if let Some(typst) = assets.typst {
+        files.push((CUSTOM_FILE.to_owned(), typst.into_bytes()));
+    }
+    files.extend(
+        package
+            .theme_files
+            .iter()
+            .map(|(path, data)| (path.clone(), data.clone())),
+    );
     Ok(Output {
         value: TypstJob {
             main,

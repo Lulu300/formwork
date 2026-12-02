@@ -52,6 +52,7 @@ pub use formwork_docx::{Place, PlaceKind, PlacePart};
 pub use naming::output_name_preview;
 pub use previews::{
     PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, preview_files, render_preview,
+    render_theme_preview,
 };
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,
@@ -68,8 +69,8 @@ pub use templates::{
     template_places,
 };
 pub use themes::{
-    ProfileSummary, ThemeEdit, add_theme_variant, export_theme, new_theme_profile,
-    profile_summaries, read_theme, remove_theme, set_theme,
+    ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,
+    new_theme_profile, profile_summaries, read_theme, remove_theme, set_theme, set_theme_file,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{add_variant, remove_variant, set_default_lang};

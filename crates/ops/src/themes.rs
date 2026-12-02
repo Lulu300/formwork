@@ -2,19 +2,23 @@
 //! changing and removing the theme, languages without a Word template, and what each
 //! profile can produce. Rendering a theme comes with the theme engine.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use formwork_core::family::{
     FamilyPackage, UNDETERMINED, UnknownKeys, Variant, primary_subtag, theme_from_yaml,
+    theme_to_yaml,
 };
 use formwork_core::profile::{Field, ProfileStore};
-use formwork_core::theme::{Parts, Theme, ThemeId};
+use formwork_core::theme::{CustomFiles, Parts, THEME_FOLDER, Theme, ThemeFile, ThemeId};
 use formwork_core::{Error, Output, ProfileFamily, message};
 use indexmap::IndexMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::files::{ensure_absent, read_text};
-use crate::profiles::{FamilyInfo, edit_profile, ensure_new, non_blank, variant_key};
+use crate::files::{ensure_absent, folder_of, read, read_text, write};
+use crate::profiles::{
+    FamilyInfo, edit_profile, ensure_new, non_blank, saved_with_theme_warnings, variant_key,
+};
 
 /// The front matter keys a new theme profile has as fields, without a place: the theme
 /// shows those with a value on its cover.
@@ -45,21 +49,23 @@ pub fn profile_summaries(families: Vec<ProfileFamily>) -> Vec<ProfileSummary> {
         .collect()
 }
 
-/// Creates a profile with the theme part `theme` and no Word template (`profile new
+/// Creates a profile with the theme part `look` and no Word template (`profile new
 /// --theme`, MCP `save_profile` with `theme`), so format 3, with one language per `langs`
 /// (primary subtags), else `info.lang`, else `en`. Each language has the fields title,
 /// subtitle, author, date, version and status. An installed profile with the same id
 /// fails with [`Error::ProfileExists`] unless `force` is set; a tag that is not a language
-/// code with [`Error::Usage`]. Returns the saved family.
+/// code with [`Error::Usage`]. Returns the saved family, with SMP-04 for the theme
+/// settings this Formwork does not know and SMP-16 for the files the theme names that
+/// `look` lacks.
 pub fn new_theme_profile(
     store: &ProfileStore,
     id: &str,
     name: &str,
-    theme: Theme,
+    look: ThemeLook,
     info: &FamilyInfo,
     langs: &[String],
     force: bool,
-) -> Result<ProfileFamily, Error> {
+) -> Result<Output<ProfileFamily>, Error> {
     ensure_new(store, id, force)?;
     let mut keys = Vec::new();
     let asked = match langs {
@@ -92,90 +98,172 @@ pub fn new_theme_profile(
             output_name: None,
             default_lang: keys[0].clone(),
             modified: None,
-            theme: Some(theme),
+            theme: Some(look.theme),
             unknown: UnknownKeys::new(),
             variants,
         },
         templates: Default::default(),
         previews: Default::default(),
+        theme_files: look.files,
         unknown_files: Default::default(),
         warnings: Vec::new(),
     };
-    store.save(&package)
+    saved_with_theme_warnings(store, package)
 }
 
+/// A theme record with the files it names, as a theme YAML file and the folder beside it
+/// give them ([`read_theme`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThemeLook {
+    /// The theme record.
+    pub theme: Theme,
+    /// The files it names that were found, by path inside the package (`theme/logo.svg`).
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+impl From<Theme> for ThemeLook {
+    /// A record without files: those it names stay as installed.
+    fn from(theme: Theme) -> Self {
+        Self {
+            theme,
+            files: BTreeMap::new(),
+        }
+    }
+}
+
+/// The name of the theme record [`export_theme`] writes, which `profile theme set --look`
+/// reads back.
+pub const THEME_RECORD: &str = "theme.yaml";
+
 /// Reads a theme record from a YAML file, as `profile show` prints the value of `theme:`
-/// (`profile theme set --look`).
-pub fn read_theme(path: &Path) -> Result<Theme, Error> {
-    theme_from_yaml(&read_text(path)?)
+/// (`profile theme set --look`, MCP `save_profile` with a path), with the files it names
+/// (`logo: theme/logo.svg`) read from beside it (`<folder>/theme/logo.svg`) when they
+/// exist: a file it names that is not there stays as installed. A file that leads out of
+/// that folder, through a link, fails with [`Error::Usage`].
+pub fn read_theme(path: &Path) -> Result<ThemeLook, Error> {
+    let theme = theme_from_yaml(&read_text(path)?)?;
+    let folder = folder_of(path);
+    let root = folder.canonicalize()?;
+    let mut files = BTreeMap::new();
+    for file in theme.files() {
+        let candidate = folder.join(file.as_str());
+        let Ok(found) = candidate.canonicalize() else {
+            continue;
+        };
+        if !found.starts_with(&root) {
+            return Err(Error::Usage(message::usage_theme_file_outside(
+                file.as_str(),
+                folder.display(),
+            )));
+        }
+        if found.is_file() {
+            files.insert(file.as_str().to_owned(), read(&found)?);
+        }
+    }
+    Ok(ThemeLook { theme, files })
 }
 
 /// A change to the theme part of a profile.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThemeEdit {
-    /// Add the theme part or change it: `look` replaces the whole record, else the
-    /// installed one stays, else the part starts empty; `base` then sets the built-in theme
-    /// it starts from.
+    /// Add the theme part or change it: `look` replaces the whole record and the files it
+    /// gives, else the installed one stays, else the part starts empty; `base` then sets
+    /// the built-in theme it starts from.
     Set {
         /// The built-in theme the part starts from.
         base: Option<ThemeId>,
-        /// A whole theme record.
-        look: Option<Box<Theme>>,
+        /// A whole theme record, with the files it names.
+        look: Option<Box<ThemeLook>>,
     },
-    /// Remove the theme part and every language's override.
+    /// Remove the theme part, its files and every language's override.
     Remove,
+}
+
+impl ThemeEdit {
+    /// The theme part this edit leaves on a profile whose installed theme is `installed`
+    /// (none for a new profile), with the files it brings; `None` for [`ThemeEdit::Remove`].
+    /// The one rule of MCP `save_profile` and `profile theme set`, whether they create the
+    /// profile or edit it (WP-60 N8).
+    pub fn into_theme(self, installed: Option<&Theme>) -> Option<ThemeLook> {
+        let ThemeEdit::Set { base, look } = self else {
+            return None;
+        };
+        let mut look = look
+            .map(|look| *look)
+            .unwrap_or_else(|| installed.cloned().unwrap_or_default().into());
+        if base.is_some() {
+            look.theme.base = base;
+        }
+        Some(look)
+    }
 }
 
 /// Adds the theme part to the installed profile `id`, or changes it (`profile theme set`,
 /// MCP `save_profile` with `theme`), as [`ThemeEdit::Set`] says. Returns the saved family,
-/// with SMP-04 for the theme settings this Formwork does not know and PRF-05 for previews
-/// that cannot be read.
+/// with SMP-04 for the theme settings this Formwork does not know, SMP-16 for the files
+/// the theme names that the profile lacks, and PRF-05 for previews that cannot be read.
 pub fn set_theme(
     store: &ProfileStore,
     id: &str,
     base: Option<ThemeId>,
-    look: Option<Theme>,
+    look: Option<ThemeLook>,
 ) -> Result<Output<ProfileFamily>, Error> {
     let look = look.map(Box::new);
     edit_profile(store, id, None, None, Some(ThemeEdit::Set { base, look }))
 }
 
-/// Removes the theme part of the installed profile `id`, with the theme override of each
-/// language (`profile theme remove`, MCP `save_profile` with `theme: null`). A language
-/// without a Word template needs the theme: [`Error::Usage`] names them. Returns the saved
-/// family, with PRF-05 for previews that cannot be read.
+/// Removes the theme part of the installed profile `id`, with its files and the theme
+/// override of each language (`profile theme remove`, MCP `save_profile` with `theme:
+/// null`). A language without a Word template needs the theme: [`Error::Usage`] names
+/// them. Returns the saved family, with PRF-05 for previews that cannot be read.
 pub fn remove_theme(store: &ProfileStore, id: &str) -> Result<Output<ProfileFamily>, Error> {
     edit_profile(store, id, None, None, Some(ThemeEdit::Remove))
 }
 
-/// Applies `edit` to `package` in memory, as [`ThemeEdit`] says.
+/// Applies `edit` to `package` in memory, as [`ThemeEdit`] says. A new record keeps the
+/// installed theme files it still names or that no setting named (files a custom Typst
+/// may read), and drops those an installed setting named that the new record no longer
+/// does, such as a replaced logo.
 pub(crate) fn apply_theme(package: &mut FamilyPackage, edit: ThemeEdit) -> Result<(), Error> {
     let family = &mut package.family;
-    match edit {
-        ThemeEdit::Set { base, look } => {
-            let mut theme = look
-                .map(|look| *look)
-                .or_else(|| family.theme.clone())
-                .unwrap_or_default();
-            if base.is_some() {
-                theme.base = base;
-            }
-            family.theme = Some(theme);
+    if edit == ThemeEdit::Remove {
+        let theme_only: Vec<&str> = family
+            .variants
+            .iter()
+            .filter(|(_, variant)| variant.template.is_none())
+            .map(|(lang, _)| lang.as_str())
+            .collect();
+        if !theme_only.is_empty() {
+            return Err(Error::Usage(message::usage_theme_needs_templates(
+                &family.id,
+                theme_only.join(", "),
+            )));
         }
-        ThemeEdit::Remove => {
-            let theme_only: Vec<&str> = family
-                .variants
+    }
+    let installed = family.theme.take();
+    let look = edit.into_theme(installed.as_ref());
+    let named = |theme: Option<&Theme>| -> Vec<String> {
+        theme.map_or_else(Vec::new, |theme| {
+            theme
+                .files()
                 .iter()
-                .filter(|(_, variant)| variant.template.is_none())
-                .map(|(lang, _)| lang.as_str())
-                .collect();
-            if !theme_only.is_empty() {
-                return Err(Error::Usage(message::usage_theme_needs_templates(
-                    &family.id,
-                    theme_only.join(", "),
-                )));
-            }
-            family.theme = None;
+                .map(|f| f.as_str().to_owned())
+                .collect()
+        })
+    };
+    let still_named = named(look.as_ref().map(|look| &look.theme));
+    for file in named(installed.as_ref()) {
+        if !still_named.contains(&file) {
+            package.theme_files.remove(&file);
+        }
+    }
+    match look {
+        Some(look) => {
+            package.theme_files.extend(look.files);
+            family.theme = Some(look.theme);
+        }
+        None => {
+            package.theme_files.clear();
             for variant in family.variants.values_mut() {
                 variant.theme = None;
             }
@@ -184,14 +272,91 @@ pub(crate) fn apply_theme(package: &mut FamilyPackage, edit: ThemeEdit) -> Resul
     Ok(())
 }
 
-/// The starter files [`export_theme`] writes, theme API 1.
-const STARTER_FILES: [&str; 2] = ["custom.typ", "custom.css"];
+/// A file of the theme part that [`set_theme_file`] sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeSlot {
+    /// The logo: an SVG, PNG or JPEG picture, as `theme/logo.<ext>`.
+    Logo,
+    /// The custom Typst, as `theme/custom.typ`.
+    Typst,
+    /// The custom CSS, as `theme/custom.css`.
+    Css,
+}
 
-/// Writes starter `custom.typ` and `custom.css` files for the theme of the installed
-/// profile `id` into `folder` (`profile theme export`, theme API 1), and returns their
-/// paths. A profile without a theme fails with [`Error::Usage`], an existing file with
-/// [`Error::OutputExists`] unless `force` is set. The starter files come with the theme
-/// engine: for now the export then fails with [`Error::Unsupported`].
+/// Puts the file `source` into the theme part of the installed profile `id` as its logo,
+/// custom Typst or custom CSS (`slot`), replacing the one it had; `None` removes that
+/// setting and its file (the app's logo drop zone and its Advanced section). A logo that
+/// is not an SVG, PNG or JPEG picture fails with [`Error::Usage`], as does a profile
+/// without a theme. Returns the saved family, as [`set_theme`] does.
+pub fn set_theme_file(
+    store: &ProfileStore,
+    id: &str,
+    slot: ThemeSlot,
+    source: Option<&Path>,
+) -> Result<Output<ProfileFamily>, Error> {
+    let mut package = store.load(id)?;
+    let Some(mut theme) = package.family.theme.clone() else {
+        return Err(Error::Usage(message::usage_no_theme(id)));
+    };
+    let file = match source {
+        Some(source) => {
+            let data = read(source)?;
+            let name = match slot {
+                ThemeSlot::Logo => {
+                    let picture = formwork_docx::theme::theme_logo("logo", &data);
+                    let ext = picture
+                        .value
+                        .map(|picture| picture.ext)
+                        .ok_or_else(|| Error::Usage(message::usage_theme_logo(source.display())))?;
+                    format!("logo.{ext}")
+                }
+                ThemeSlot::Typst => "custom.typ".to_owned(),
+                ThemeSlot::Css => "custom.css".to_owned(),
+            };
+            let path = format!("{THEME_FOLDER}/{name}");
+            let file: ThemeFile = path.clone().try_into().map_err(Error::Profile)?;
+            Some((file, data))
+        }
+        None => None,
+    };
+    let named = file.as_ref().map(|(file, _)| file.clone());
+    let mut custom = theme.custom.clone().unwrap_or_default();
+    match slot {
+        ThemeSlot::Logo => theme.logo = named,
+        ThemeSlot::Typst => custom.typst = named,
+        ThemeSlot::Css => custom.css = named,
+    }
+    theme.custom = (custom != CustomFiles::default()).then_some(custom);
+    let look = ThemeLook {
+        theme,
+        files: file
+            .map(|(file, data)| (file.as_str().to_owned(), data))
+            .into_iter()
+            .collect(),
+    };
+    let edit = ThemeEdit::Set {
+        base: None,
+        look: Some(Box::new(look)),
+    };
+    apply_theme(&mut package, edit)?;
+    saved_with_theme_warnings(store, package)
+}
+
+/// The starter files [`export_theme`] writes when the profile has none of its own, theme
+/// API 1: their path inside the package and their text.
+const STARTER_FILES: [(&str, &str); 2] = [
+    ("theme/custom.typ", include_str!("starter/custom.typ")),
+    ("theme/custom.css", include_str!("starter/custom.css")),
+];
+
+/// Writes the theme part of the installed profile `id` into `folder` (`profile theme
+/// export`, theme API 1), and returns the paths written: [`THEME_RECORD`], the record
+/// with its `custom` files set, then its files under `theme/`: those of the profile, and
+/// the commented starters `theme/custom.typ` and `theme/custom.css` for a profile without
+/// custom files of its own. `profile theme set <id> --look <folder>/theme.yaml` reads it
+/// back. A profile without a theme fails with [`Error::Usage`], an existing file with
+/// [`Error::OutputExists`] unless `force` is set, before anything is written.
 pub fn export_theme(
     store: &ProfileStore,
     id: &str,
@@ -199,14 +364,42 @@ pub fn export_theme(
     force: bool,
 ) -> Result<Vec<PathBuf>, Error> {
     let package = store.load(id)?;
-    if package.family.theme.is_none() {
+    let Some(mut theme) = package.family.theme.clone() else {
         return Err(Error::Usage(message::usage_no_theme(id)));
+    };
+    let mut files = package.theme_files.clone();
+    let mut custom = theme.custom.clone().unwrap_or_default();
+    for (slot, (path, text)) in [&mut custom.typst, &mut custom.css]
+        .into_iter()
+        .zip(STARTER_FILES)
+    {
+        let named = slot.get_or_insert_with(|| {
+            path.to_owned()
+                .try_into()
+                .expect("a starter path is a theme file")
+        });
+        if !files.contains_key(named.as_str()) {
+            files.insert(
+                named.as_str().to_owned(),
+                text.replace("{id}", id).into_bytes(),
+            );
+        }
     }
-    for name in STARTER_FILES {
-        ensure_absent(&folder.join(name), force)?;
+    theme.custom = Some(custom);
+    let record = theme_to_yaml(&theme)?;
+    let mut written = vec![(folder.join(THEME_RECORD), record.into_bytes())];
+    written.extend(
+        files
+            .into_iter()
+            .map(|(path, data)| (folder.join(path), data)),
+    );
+    for (path, _) in &written {
+        ensure_absent(path, force)?;
     }
-    // The theme engine writes the starter files here.
-    Err(Error::Unsupported(message::unsupported_theme_engine()))
+    for (path, data) in &written {
+        write(path, data)?;
+    }
+    Ok(written.into_iter().map(|(path, _)| path).collect())
 }
 
 /// Adds the language `lang` without a Word template to the installed profile `id`

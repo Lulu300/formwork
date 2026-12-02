@@ -199,7 +199,7 @@ fn find_ignoring_case(base: &Path, relative: &str) -> Option<(PathBuf, bool)> {
 /// Turns image bytes into something Word shows: PNG, JPEG, GIF and BMP as is,
 /// WebP and TIFF as PNG, SVG with a PNG fallback. A failure is the IMG-04 warning
 /// naming the image `src`.
-fn convert(src: &str, bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, Text> {
+pub(crate) fn convert(src: &str, bytes: Vec<u8>, svg_hint: bool) -> Result<Picture, Text> {
     let undecodable = |e: image::ImageError| message::img_04_undecodable(src, e);
     match image::guess_format(&bytes) {
         Ok(

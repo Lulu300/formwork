@@ -617,8 +617,12 @@ fn english_texts_are_unchanged() {
             "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
         ),
         (
-            smp_12_not_yet("logo"),
-            "The theme setting `logo` is kept in the profile, but this Formwork cannot use it yet: it is ignored",
+            smp_16_missing("acme", "theme/logo.svg"),
+            "profile acme: the theme names theme/logo.svg, which the profile does not hold: that setting has no effect",
+        ),
+        (
+            smp_16_logo("theme/logo.gif", "not SVG, PNG or JPEG"),
+            "The theme logo theme/logo.gif cannot be shown (not SVG, PNG or JPEG): it is left out",
         ),
         (
             smp_12_light_only("report", "html.color_scheme: dark"),
@@ -635,6 +639,14 @@ fn english_texts_are_unchanged() {
         (
             usage_no_theme("orbis"),
             "profile orbis has no theme: it makes Word documents and their PDF; add a theme to the profile, or convert with a built-in theme instead of a profile",
+        ),
+        (
+            usage_theme_file_outside("theme/logo.svg", "/acme/look"),
+            "the theme file theme/logo.svg leads out of /acme/look: a theme reads its files only from the folder of its YAML file",
+        ),
+        (
+            usage_theme_logo("/acme/logo.gif"),
+            "/acme/logo.gif is not an SVG, PNG or JPEG picture: a theme logo must be one",
         ),
         (
             usage_theme_and_profile(),
@@ -783,6 +795,10 @@ fn english_texts_are_unchanged() {
         (
             tpl_16_restyle_and_numbering("heading 1", "99"),
             "sample paragraphs restyle heading 1 in generated documents (styles_from_samples); sample numbering 99 is not defined and is left out",
+        ),
+        (
+            tpl_20_no_place("status"),
+            "field status: the new Word template has no place for it; the field is disabled and keeps its settings",
         ),
         (
             tpl_20_lost("client", "cc:Client"),

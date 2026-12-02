@@ -33,6 +33,8 @@ hr { border: 0; border-top: 1px solid var(--fw-rule); margin: 2em 0; }
 .fw-topbar, .fw-sidebar { display: none; }
 .fw-title { margin: 0 0 2em; }
 .fw-kicker { display: none; }
+.fw-title .fw-logo { display: block; height: 3.2rem; width: auto; max-width: 60%; margin: 0 0 1.2em; }
+.fw-topbar .fw-logo { height: 30px; width: auto; }
 .fw-title h1.title { font-size: 2.4em; font-weight: 700; margin: 0; line-height: 1.2; }
 .fw-title .subtitle { font-size: 1.3em; color: var(--fw-muted); margin: 0.1em 0 0.4em; }
 .fw-info { display: flex; flex-wrap: wrap; color: var(--fw-muted); font-size: 0.875em; margin: 0.6em 0 0; }

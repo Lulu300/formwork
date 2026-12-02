@@ -435,6 +435,10 @@ pub struct ProfilePackage {
     pub theme: Option<Theme>,
     /// The variant makes its PDF from the theme by default (`theme: { pdf: default }`).
     pub pdf_from_theme: bool,
+    /// The theme files of the family by path inside the package (`theme/logo.svg`), which
+    /// the theme outputs read: the logo and the custom Typst and CSS. Empty without a
+    /// theme part.
+    pub theme_files: BTreeMap<String, Vec<u8>>,
     /// The family's organization, which a theme shows unless the document names its own
     /// (front matter `organization`).
     pub organization: Option<String>,

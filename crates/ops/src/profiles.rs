@@ -239,19 +239,20 @@ pub fn edit_profile(
     saved_with_theme_warnings(store, package)
 }
 
-/// Saves `package` and returns the family with the warnings of its load, the SMP-04 ones
-/// replaced by those of the theme as saved.
-fn saved_with_theme_warnings(
+/// Saves `package` and returns the family with the warnings of its load, the SMP-04 and
+/// SMP-16 ones replaced by those of the theme as saved.
+pub(crate) fn saved_with_theme_warnings(
     store: &ProfileStore,
     package: FamilyPackage,
 ) -> Result<Output<ProfileFamily>, Error> {
     let mut warnings: Vec<Warning> = package
         .warnings
         .iter()
-        .filter(|warning| warning.id != "SMP-04")
+        .filter(|warning| !["SMP-04", "SMP-16"].contains(&warning.id))
         .cloned()
         .collect();
     warnings.extend(package.family.theme_warnings());
+    warnings.extend(package.missing_theme_files());
     Ok(Output {
         value: store.save(&package)?,
         warnings,

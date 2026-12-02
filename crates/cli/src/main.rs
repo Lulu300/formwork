@@ -365,10 +365,12 @@ enum ProfileCommand {
         /// PDF engine. Default: the profile's, else auto.
         #[arg(long, value_enum)]
         pdf_engine: Option<Engine>,
-        /// The part to preview: word (default), or theme, which comes with the theme engine.
-        #[arg(long, value_enum)]
+        /// The part to preview: word (default), or theme, rendered at once and kept in
+        /// the cache, not in the profile.
+        #[arg(long, value_enum, conflicts_with = "pdf_engine")]
         part: Option<PartArg>,
-        /// Also write the images to this folder, as `<id>-<lang>-<n>.png`.
+        /// Also write the images to this folder, as `<id>-<lang>-<n>.png`
+        /// (`<id>-<lang>-theme-<n>.png` for the theme).
         #[arg(short, long, value_name = "FOLDER")]
         output: Option<PathBuf>,
         /// Overwrite existing images in the folder.
@@ -452,14 +454,17 @@ enum TemplateCommand {
 #[derive(Subcommand)]
 enum ProfileThemeCommand {
     /// Add the theme part, or change it: start it from a built-in theme, or take a whole
-    /// theme record from a YAML file, as `profile show` prints the value of `theme:`.
+    /// theme record from a YAML file, as `profile show` prints the value of `theme:` and
+    /// `profile theme export` writes it.
     Set {
         /// Profile id.
         id: String,
         /// Built-in theme the theme part starts from.
         #[arg(value_parser = theme_id)]
         base: Option<ThemeId>,
-        /// The theme record, which replaces the installed one.
+        /// The theme record, which replaces the installed one. The files it names (logo,
+        /// custom Typst and CSS, as theme/logo.svg) are read from beside it; one not there
+        /// stays as installed.
         #[arg(long, value_name = "FILE")]
         look: Option<PathBuf>,
     },
@@ -468,7 +473,10 @@ enum ProfileThemeCommand {
         /// Profile id.
         id: String,
     },
-    /// Write starter custom.typ and custom.css files for the theme, to extend it.
+    /// Write the theme to a folder, to edit it: theme.yaml, the profile's theme/ files,
+    /// and commented starters theme/custom.typ and theme/custom.css (theme API 1) when
+    /// the profile has none. `profile theme set <id> --look <folder>/theme.yaml` reads
+    /// it back.
     Export {
         /// Profile id.
         id: String,
@@ -707,9 +715,15 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                             .map(|lang| lang.trim().to_owned())
                             .collect();
                         let theme = formwork_ops::Theme::from_base(theme);
-                        plain(formwork_ops::new_theme_profile(
-                            &store, &id, &name, theme, &info, &langs, force,
-                        )?)
+                        formwork_ops::new_theme_profile(
+                            &store,
+                            &id,
+                            &name,
+                            theme.into(),
+                            &info,
+                            &langs,
+                            force,
+                        )?
                     }
                     (None, None) => unreachable!("clap requires --from or --theme"),
                 };
@@ -765,7 +779,26 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 force,
             } => {
                 if part == Some(PartArg::Theme) {
-                    return Err(Error::Unsupported(message::unsupported_theme_engine()));
+                    let home = formwork_ops::formwork_home();
+                    let helper = diagrams::helper();
+                    let mut rendered = formwork_ops::render_theme_preview(
+                        &store,
+                        &home,
+                        &id,
+                        lang.as_deref(),
+                        helper.as_deref(),
+                    )?;
+                    if let Some(folder) = output {
+                        rendered.value.files =
+                            copy_theme_previews(&id, &rendered.value, &folder, force)?;
+                    }
+                    return Ok(report(json, rendered, |preview| {
+                        preview
+                            .files
+                            .iter()
+                            .map(|file| format!("{}\n", file.display()))
+                            .collect()
+                    }));
                 }
                 // Nothing is rendered when the images cannot be written (SPEC §12).
                 if let Some(folder) = &output {
@@ -871,6 +904,28 @@ fn run_profile_theme(
         }
     };
     Ok(report(json, summary(saved), row))
+}
+
+/// Copies the theme preview images of `preview` to `folder` as
+/// `<id>-<lang>-theme-<n>.png`, and returns the copies. An existing file fails with
+/// [`Error::OutputExists`] unless `force` is set, before anything is copied.
+fn copy_theme_previews(
+    id: &str,
+    preview: &formwork_ops::Preview,
+    folder: &Path,
+    force: bool,
+) -> Result<Vec<PathBuf>, Error> {
+    let copies: Vec<PathBuf> = (1..=preview.files.len())
+        .map(|n| folder.join(format!("{id}-{}-theme-{n}.png", preview.lang)))
+        .collect();
+    if let Some(taken) = copies.iter().find(|copy| !force && copy.exists()) {
+        return Err(Error::OutputExists(taken.clone()));
+    }
+    std::fs::create_dir_all(folder)?;
+    for (file, copy) in preview.files.iter().zip(&copies) {
+        std::fs::copy(file, copy)?;
+    }
+    Ok(copies)
 }
 
 /// A saved family with what it can produce, as `profile list` prints it.

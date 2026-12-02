@@ -88,7 +88,7 @@ fn theme_part(package: &FamilyPackage) -> ThemePart {
             .values()
             .map(|variant| variant.theme.clone())
             .collect(),
-        package.unknown_files.clone(),
+        package.theme_files.clone(),
     )
 }
 
@@ -122,7 +122,7 @@ fn prf_06_a_theme_survives_import_edit_template_replace_and_export() {
     let home = Home::new();
     let store = home.store();
     let original = FamilyPackage::from_bytes(&acme_package(ACME_YAML)).unwrap();
-    assert!(original.family.theme.is_some() && !original.unknown_files.is_empty());
+    assert!(original.family.theme.is_some() && !original.theme_files.is_empty());
     assert_eq!(original.family.parts(), Parts::Both);
 
     // Import: Globex needs a later Formwork, so it is skipped with a warning; the rest goes
@@ -211,7 +211,7 @@ fn prf_06_a_theme_survives_import_edit_template_replace_and_export() {
     export_profiles(&store, Some(&["acme".to_owned()]), &out, false).unwrap();
     let exported = FamilyPackage::from_bytes(&fs::read(&out).unwrap()).unwrap();
     assert_eq!(theme_part(&exported), theme_part(&original));
-    assert_eq!(exported.unknown_files["theme/logo.svg"], LOGO);
+    assert_eq!(exported.theme_files["theme/logo.svg"], LOGO);
     let other = Home::new();
     import_profiles(&other.store(), &out, &BTreeMap::new()).unwrap();
     assert_eq!(

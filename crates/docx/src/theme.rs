@@ -11,6 +11,7 @@ use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramResult};
 use formwork_core::front_matter::FrontMatter;
 use formwork_core::message::{self, Language, Text};
 use formwork_core::profile::{Field, Target};
+use formwork_core::theme::ThemeFile;
 use formwork_core::{Error, Output, Profile, ProfilePackage, Warning};
 use percent_encoding::percent_decode_str;
 
@@ -361,6 +362,115 @@ pub fn load_picture(src: &str, base_dir: &Path) -> Output<Option<Picture>> {
             height: picture.height,
         })
     });
+    Output {
+        value: picture,
+        warnings,
+    }
+}
+
+/// The files of a theme part that both theme outputs use (theme API 1), read from the
+/// package: the logo and the custom Typst and CSS.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThemeAssets {
+    /// The logo, ready to show ([`theme_logo`]).
+    pub logo: Option<Picture>,
+    /// The custom Typst, run after the theme in the PDF.
+    pub typst: Option<String>,
+    /// The custom CSS, added after the theme's in the web page.
+    pub css: Option<String>,
+}
+
+/// The logo and custom files the theme part of `package` names. A file the package lacks
+/// is left out with an SMP-16 warning naming it, as is a logo that cannot be shown.
+pub fn theme_assets(package: &ProfilePackage) -> Output<ThemeAssets> {
+    let mut warnings = Vec::new();
+    let Some(theme) = &package.theme else {
+        return Output {
+            value: ThemeAssets::default(),
+            warnings,
+        };
+    };
+    let custom = theme.custom.as_ref();
+    let logo = named_file(package, theme.logo.as_ref(), &mut warnings);
+    let typst = named_file(
+        package,
+        custom.and_then(|c| c.typst.as_ref()),
+        &mut warnings,
+    );
+    let css = named_file(package, custom.and_then(|c| c.css.as_ref()), &mut warnings);
+    let text = |file: Option<(&str, &[u8])>| {
+        file.map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+    };
+    let mut assets = ThemeAssets {
+        logo: None,
+        typst: text(typst),
+        css: text(css),
+    };
+    if let Some((path, data)) = logo {
+        let read = theme_logo(path, data);
+        warnings.extend(read.warnings);
+        assets.logo = read.value;
+    }
+    Output {
+        value: assets,
+        warnings,
+    }
+}
+
+/// The path and bytes of the theme file `file` of `package`; one it lacks adds an SMP-16
+/// warning.
+fn named_file<'a>(
+    package: &'a ProfilePackage,
+    file: Option<&'a ThemeFile>,
+    warnings: &mut Vec<Warning>,
+) -> Option<(&'a str, &'a [u8])> {
+    let path = file?.as_str();
+    let data = package.theme_files.get(path);
+    if data.is_none() {
+        warnings.push(Warning::new(message::smp_16_missing(
+            &package.profile.id,
+            path,
+        )));
+    }
+    data.map(|data| (path, data.as_slice()))
+}
+
+/// The logo of a theme part, the package file `file` holding `data`, ready for a theme
+/// output: an SVG, a PNG or a JPEG. An SVG is redrawn self-contained with no folder to
+/// read from, so a picture it links to is left out with a warning (IMG-04). Any other
+/// format, or a file that cannot be read whole, gives `None` and an SMP-16 warning.
+pub fn theme_logo(file: &str, data: &[u8]) -> Output<Option<Picture>> {
+    let mut warnings = Vec::new();
+    let refused = |detail: String| Warning::new(message::smp_16_logo(file, detail));
+    let picture = match image::convert(file, data.to_vec(), false) {
+        Ok(picture) => match (picture.svg, picture.ext) {
+            (Some(svg), _) => {
+                self_contained(file, &svg, None, &mut warnings).map(|svg| (svg, "svg"))
+            }
+            // Decoded whole: a broken picture would make the theme PDF fail.
+            (None, ext @ ("png" | "jpeg")) => match ::image::load_from_memory(&picture.raster) {
+                Ok(_) => Some((picture.raster, ext)),
+                Err(e) => {
+                    warnings.push(refused(e.to_string()));
+                    None
+                }
+            },
+            (None, _) => {
+                warnings.push(refused("not SVG, PNG or JPEG".to_owned()));
+                None
+            }
+        }
+        .map(|(data, ext)| Picture {
+            data,
+            ext,
+            width: picture.width,
+            height: picture.height,
+        }),
+        Err(text) => {
+            warnings.push(refused(Warning::new(text).message));
+            None
+        }
+    };
     Output {
         value: picture,
         warnings,

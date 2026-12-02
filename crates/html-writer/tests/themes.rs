@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::ProfilePackage;
 use formwork_core::family::FamilyPackage;
-use formwork_core::theme::{BUILT_IN_THEMES, ColorScheme, HtmlSettings};
+use formwork_core::theme::{BUILT_IN_THEMES, ColorScheme, CustomFiles, HtmlSettings, VariantTheme};
 use formwork_html_fonts::ShippedFonts;
 use formwork_html_writer::{FontEmbedder, write};
 use formwork_mermaid::MermaidRenderer;
@@ -215,5 +215,108 @@ fn smp_14_15_lists_join_and_what_a_theme_cannot_show_warns() {
     assert!(
         html.contains("<p>First part.</p><p>Second part.</p>"),
         "{html}"
+    );
+}
+
+/// A small SVG logo.
+const LOGO: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"20\"><rect width=\"60\" height=\"20\" fill=\"#5E3A8C\"/></svg>";
+
+/// The theme `id` in English with an SVG logo and the custom CSS `css`, if any.
+fn with_files(id: &str, css: Option<&str>) -> ProfilePackage {
+    let mut package = theme(id, "en");
+    let theme = package.theme.as_mut().unwrap();
+    theme.logo = Some("theme/logo.svg".to_owned().try_into().unwrap());
+    package
+        .theme_files
+        .insert("theme/logo.svg".into(), LOGO.to_vec());
+    if let Some(css) = css {
+        theme.custom = Some(CustomFiles {
+            typst: None,
+            css: Some("theme/custom.css".to_owned().try_into().unwrap()),
+        });
+        package
+            .theme_files
+            .insert("theme/custom.css".into(), css.as_bytes().to_vec());
+    }
+    package
+}
+
+#[test]
+fn the_logo_shows_in_the_title_block_and_the_top_bar() {
+    for built_in in BUILT_IN_THEMES {
+        let (html, warnings) = page(
+            "---\ntitle: Bilan\norganization: Acme\n---\nText.\n",
+            &with_files(built_in.id, None),
+        );
+        assert!(warnings.is_empty(), "{}: {warnings:?}", built_in.id);
+        let logo = "<img class=\"fw-logo\" src=\"data:image/svg+xml;base64,";
+        let title = html.split("<header class=\"fw-title\">").nth(1).unwrap();
+        assert!(title.starts_with(logo), "{}: {title}", built_in.id);
+        assert!(html.contains("alt=\"Acme\">"), "{}", built_in.id);
+        // docs shows it in its top bar too.
+        let shown = html.matches(logo).count();
+        assert_eq!(
+            shown,
+            1 + usize::from(built_in.id == "docs"),
+            "{}",
+            built_in.id
+        );
+    }
+}
+
+#[test]
+fn custom_css_comes_last_and_never_leaves_its_style_element() {
+    let css = ".fw-title { color: rebeccapurple; }\n\
+               </style><script>alert(1)</script><style>\n\
+               @import url(https://example.com/x.css);\n\
+               body { background: url(file:///etc/hosts); }\n";
+    let (html, warnings) = page("Text.\n", &with_files("paper", Some(css)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let style = html
+        .split("<style>")
+        .nth(1)
+        .unwrap()
+        .split("</style>")
+        .next()
+        .unwrap();
+    // The theme's rules come first, the profile's last.
+    assert!(
+        style
+            .trim_end()
+            .ends_with("body { background: url(file:///etc/hosts); }"),
+        "{style}"
+    );
+    assert!(style.contains(".fw-title { color: rebeccapurple; }"));
+    assert!(style.contains("\\3c /style>\\3c script>"), "{style}");
+    assert_eq!(html.matches("<script").count(), 0);
+    assert_eq!(html.matches("</style>").count(), 1);
+    // The page still forbids every load from outside: the reader's browser refuses them.
+    assert!(html.contains("default-src 'none'; img-src data:; font-src data:;"));
+}
+
+#[test]
+fn each_language_takes_its_own_header_and_footer_else_the_family_ones() {
+    let mut family = FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en");
+    let theme = family.family.theme.as_mut().unwrap();
+    theme.header = Some("Acme · {title}".into());
+    theme.footer = Some("Acme · Diffusion interne".into());
+    let mut en = family.family.variants["en"].clone();
+    family.family.variants.insert("fr".into(), en.clone());
+    en.theme = Some(VariantTheme {
+        footer: Some("Acme · Internal".into()),
+        ..VariantTheme::default()
+    });
+    family.family.variants.insert("en".into(), en);
+    let markdown = "---\ntitle: Bilan\n---\nText.\n";
+    let (en, _) = page(markdown, &family.resolve(Some("en")).unwrap().value);
+    assert!(en.contains(">Acme · Bilan</p>"), "{en}");
+    assert!(
+        en.contains("<footer class=\"fw-footer\">Acme · Internal</footer>"),
+        "{en}"
+    );
+    let (fr, _) = page(markdown, &family.resolve(Some("fr")).unwrap().value);
+    assert!(
+        fr.contains("<footer class=\"fw-footer\">Acme · Diffusion interne</footer>"),
+        "{fr}"
     );
 }

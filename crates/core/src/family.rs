@@ -28,7 +28,7 @@ use crate::message;
 use crate::profile::{
     Body, BodyStart, Field, Options, PdfEngine, Profile, ProfilePackage, StyleRole, VersionTable,
 };
-use crate::theme::{Parts, Theme, ThemeId, ThemePdf, VariantTheme};
+use crate::theme::{Parts, THEME_FOLDER, Theme, ThemeId, ThemePdf, VariantTheme};
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
@@ -286,10 +286,13 @@ pub struct FamilyPackage {
     /// The preview images of the variants that have some, by variant key (D11). Written
     /// only for the variants of the family.
     pub previews: BTreeMap<String, Previews>,
-    /// Package entries this Formwork does not know, such as the `theme/` files of Formwork
-    /// 4.1, by path: kept as read and written after the previews. Everything except
-    /// `profile.yaml`, the templates the variants use and the `templates/` and `previews/`
-    /// folders, which Formwork manages.
+    /// The files of the theme part, by path inside the package (`theme/logo.svg`): the
+    /// logo, the custom Typst and CSS (theme API 1), and any other file under
+    /// [`THEME_FOLDER`]. Written after the previews; they count in the hash.
+    pub theme_files: BTreeMap<String, Vec<u8>>,
+    /// Package entries this Formwork does not know, by path: kept as read and written
+    /// after the theme files. Everything except `profile.yaml`, the templates the variants
+    /// use and the `templates/`, `previews/` and `theme/` folders, which Formwork manages.
     pub unknown_files: BTreeMap<String, Vec<u8>>,
     /// What reading the package left out: previews that cannot be read (PRF-05), entries
     /// with an unsafe path (PRF-07). Never written; empty for a package made in memory.
@@ -742,6 +745,12 @@ pub fn theme_from_yaml(yaml: &str) -> Result<Theme, Error> {
     Ok(theme)
 }
 
+/// A family `theme` record as YAML, as [`theme_from_yaml`] reads it back, unknown keys
+/// last.
+pub fn theme_to_yaml(theme: &Theme) -> Result<String, Error> {
+    serde_saphyr::to_string(theme).map_err(|e| Error::Profile(format!("theme: {e}")))
+}
+
 impl FamilyPackage {
     /// A package of one variant `lang`, e.g. a profile made from one template, stored
     /// under `profile.template`, else `templates/<lang>.docx`.
@@ -754,6 +763,7 @@ impl FamilyPackage {
             family: ProfileFamily::single(profile, lang),
             templates: BTreeMap::from([(path, template)]),
             previews: BTreeMap::new(),
+            theme_files: BTreeMap::new(),
             unknown_files: BTreeMap::new(),
             warnings: Vec::new(),
         }
@@ -763,11 +773,12 @@ impl FamilyPackage {
     /// family with one variant, in the language of its template ([`template_lang`]).
     /// Previews that cannot be read are left out, each with a PRF-05 warning in
     /// `warnings`, and each theme setting this Formwork does not know adds an SMP-04
-    /// warning. Entries this Formwork does not know are kept in `unknown_files`, among them
-    /// the `theme/` files, except those with an unsafe path or past [`MAX_UNKNOWN_BYTES`]
-    /// in all, left out with a PRF-07 warning. A known entry over [`MAX_ENTRY_BYTES`] is an
-    /// error. A later format fails with [`Error::Unsupported`] ([`needs_later_formwork`],
-    /// PRF-06).
+    /// warning. The entries under `theme/` go to `theme_files`, and those this Formwork
+    /// does not know to `unknown_files`, except those with an unsafe path or past
+    /// [`MAX_UNKNOWN_BYTES`] in all, left out with a PRF-07 warning; a file the theme names
+    /// that the package lacks adds an SMP-16 warning. A known entry over
+    /// [`MAX_ENTRY_BYTES`] is an error. A later format fails with [`Error::Unsupported`]
+    /// ([`needs_later_formwork`], PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
@@ -776,12 +787,13 @@ impl FamilyPackage {
         package.warnings.extend(package.family.theme_warnings());
         package.read_previews(&mut archive);
         package.read_unknown_files(&mut archive)?;
+        package.warnings.extend(package.missing_theme_files());
         Ok(package)
     }
 
     /// Writes a `.formwork-profile` zip in format 2, or 3 with a language without a Word
-    /// template: `profile.yaml`, each template, the previews of the family's variants, then
-    /// the entries this Formwork does not know.
+    /// template: `profile.yaml`, each template, the previews of the family's variants, the
+    /// theme files, then the entries this Formwork does not know.
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
         let yaml = self.yaml()?;
         let templates = self.used_templates()?;
@@ -797,6 +809,11 @@ impl FamilyPackage {
             .chain(templates.iter().map(|(path, data)| (*path, *data)))
             .chain(
                 previews
+                    .iter()
+                    .map(|(name, data)| (name.as_str(), data.as_slice())),
+            )
+            .chain(
+                self.theme_files
                     .iter()
                     .map(|(name, data)| (name.as_str(), data.as_slice())),
             )
@@ -820,9 +837,10 @@ impl FamilyPackage {
     }
 
     /// Lowercase hex SHA-256 of `profile.yaml`, as [`FamilyPackage::to_bytes`] writes it
-    /// but without `modified`, and of each template with its path. Other package entries,
-    /// such as the previews, do not count, so saving an unchanged family, or a format 1
-    /// package in format 2, keeps its hash.
+    /// but without `modified`, of each template with its path, then of each theme file
+    /// with its path, so that a new logo changes it. Other package entries, such as the
+    /// previews, do not count, so saving an unchanged family, or a format 1 package in
+    /// format 2, keeps its hash, and a package without theme files hashes as before 4.1.
     pub fn hash(&self) -> Result<String, Error> {
         let unstamped = ProfileFamily {
             modified: None,
@@ -830,7 +848,12 @@ impl FamilyPackage {
         };
         let mut hasher = Sha256::new();
         hasher.update(yaml_of(&unstamped)?.as_bytes());
-        for (path, data) in self.used_templates()? {
+        let templates = self.used_templates()?;
+        let theme_files = self
+            .theme_files
+            .iter()
+            .map(|(path, data)| (path.as_str(), data.as_slice()));
+        for (path, data) in templates.into_iter().chain(theme_files) {
             hasher.update(path.as_bytes());
             hasher.update([0]);
             hasher.update((data.len() as u64).to_le_bytes());
@@ -872,6 +895,10 @@ impl FamilyPackage {
                     .as_ref()
                     .map(|theme| theme.for_variant(variant)),
                 pdf_from_theme: variant.and_then(|theme| theme.pdf) == Some(ThemePdf::Default),
+                theme_files: match family.theme {
+                    Some(_) => self.theme_files.clone(),
+                    None => BTreeMap::new(),
+                },
                 organization: family.organization.clone(),
                 lang: key.to_owned(),
                 hash: self.hash()?,
@@ -902,6 +929,7 @@ impl FamilyPackage {
             },
             templates: BTreeMap::new(),
             previews: BTreeMap::new(),
+            theme_files: BTreeMap::new(),
             unknown_files: BTreeMap::new(),
             warnings: Vec::new(),
         }
@@ -943,6 +971,7 @@ impl FamilyPackage {
                     family,
                     templates,
                     previews: BTreeMap::new(),
+                    theme_files: BTreeMap::new(),
                     unknown_files: BTreeMap::new(),
                     warnings,
                 })
@@ -1019,10 +1048,11 @@ impl FamilyPackage {
         }
     }
 
-    /// Keeps the entries of `archive` that this Formwork does not know: all but
-    /// `profile.yaml`, the templates read, the `templates/` and `previews/` folders and the
-    /// folder entries. One with an unsafe path, or one that would take the kept entries past
-    /// [`MAX_UNKNOWN_BYTES`] in all, is left out with a PRF-07 warning.
+    /// Keeps the theme files of `archive` (under `theme/`) and the entries this Formwork
+    /// does not know: all but `profile.yaml`, the templates read, the `templates/` and
+    /// `previews/` folders and the folder entries. One with an unsafe path, or one that
+    /// would take the kept entries past [`MAX_UNKNOWN_BYTES`] in all, is left out with a
+    /// PRF-07 warning: Formwork 4.0 keeps the theme files within the same bound.
     fn read_unknown_files(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<(), Error> {
         let names: Vec<_> = archive
             .file_names()
@@ -1056,7 +1086,11 @@ impl FamilyPackage {
             match read_limited(archive, &name, room)? {
                 Some(data) => {
                     kept += data.len() as u64;
-                    self.unknown_files.insert(name, data);
+                    let files = match is_theme_file(&name) {
+                        true => &mut self.theme_files,
+                        false => &mut self.unknown_files,
+                    };
+                    files.insert(name, data);
                 }
                 None => {
                     let warning = message::prf_07_too_large(
@@ -1069,6 +1103,20 @@ impl FamilyPackage {
             }
         }
         Ok(())
+    }
+
+    /// One SMP-16 warning per file the theme names (logo, custom Typst and CSS) that the
+    /// package lacks: that setting has no effect.
+    pub fn missing_theme_files(&self) -> Vec<Warning> {
+        let Some(theme) = &self.family.theme else {
+            return Vec::new();
+        };
+        theme
+            .files()
+            .into_iter()
+            .filter(|file| !self.theme_files.contains_key(file.as_str()))
+            .map(|file| Warning::new(message::smp_16_missing(&self.family.id, file.as_str())))
+            .collect()
     }
 
     fn template_of(&self, path: &str) -> Result<&[u8], Error> {
@@ -1232,6 +1280,12 @@ fn is_safe_entry(name: &str) -> bool {
         && name
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+/// Whether the package entry `name` is a theme file: under [`THEME_FOLDER`].
+pub fn is_theme_file(name: &str) -> bool {
+    name.strip_prefix(THEME_FOLDER)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// `profile.yaml` for `family`, in its format ([`ProfileFamily::format_version`]).

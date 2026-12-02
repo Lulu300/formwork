@@ -396,6 +396,14 @@ catalog! {
         en: "profile {id} keeps its theme while it has languages without a Word template; remove them or give them a Word template first: {langs}",
         fr: "Le profil {id} garde son thème tant qu’il a des langues sans modèle Word ; retirez-les ou donnez-leur d’abord un modèle Word : {langs}",
     }
+    usage_theme_file_outside(file, folder) "usage.theme-file-outside" {
+        en: "the theme file {file} leads out of {folder}: a theme reads its files only from the folder of its YAML file",
+        fr: "Le fichier de thème {file} sort de {folder} : un thème ne lit ses fichiers que dans le dossier de son fichier YAML",
+    }
+    usage_theme_logo(path) "usage.theme-logo" {
+        en: "{path} is not an SVG, PNG or JPEG picture: a theme logo must be one",
+        fr: "{path} n’est pas une image SVG, PNG ou JPEG : un logo de thème doit en être une",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -830,9 +838,13 @@ catalog! {
         en: "Some margin notes of the PDF made from the theme did not fit beside their text: they are printed after it",
         fr: "Des notes en marge du PDF fait d’après le thème ne tenaient pas à côté de leur texte : elles sont imprimées après lui",
     }
-    smp_12_not_yet(setting) "SMP-12.not-yet" {
-        en: "The theme setting `{setting}` is kept in the profile, but this Formwork cannot use it yet: it is ignored",
-        fr: "Le réglage de thème `{setting}` est gardé dans le profil, mais cette version de Formwork ne sait pas encore s’en servir : il est ignoré",
+    smp_16_missing(id, file) "SMP-16.missing" {
+        en: "profile {id}: the theme names {file}, which the profile does not hold: that setting has no effect",
+        fr: "Profil {id} : le thème cite {file}, que le profil ne contient pas : ce réglage est sans effet",
+    }
+    smp_16_logo(file, detail) "SMP-16.logo" {
+        en: "The theme logo {file} cannot be shown ({detail}): it is left out",
+        fr: "Le logo du thème {file} ne peut pas être affiché ({detail}) : il est omis",
     }
     smp_12_light_only(theme, setting) "SMP-12.light-only" {
         en: "The theme {theme} has light colours only: `{setting}` is ignored in the web page",
@@ -933,6 +945,10 @@ catalog! {
     tpl_16_restyle_and_numbering(styles, numbering) "TPL-16.restyle-and-numbering" {
         en: "sample paragraphs restyle {styles} in generated documents (styles_from_samples); sample numbering {numbering} is not defined and is left out",
         fr: "Les paragraphes d’exemple changent les styles {styles} dans les documents générés (styles_from_samples) ; la numérotation d’exemple {numbering} n’est pas définie, elle est ignorée",
+    }
+    tpl_20_no_place(key) "TPL-20.no-place" {
+        en: "field {key}: the new Word template has no place for it; the field is disabled and keeps its settings",
+        fr: "Champ {key} : le nouveau modèle Word n’a pas d’emplacement pour lui ; le champ est désactivé et garde ses réglages",
     }
     tpl_20_lost(key, target) "TPL-20.lost" {
         en: "field {key}: the new template has no {target}; the field is disabled and keeps its target",

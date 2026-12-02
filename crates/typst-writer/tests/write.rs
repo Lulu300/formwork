@@ -7,9 +7,9 @@ use base64::engine::general_purpose::STANDARD;
 
 use formwork_core::diagram::NoRenderer;
 use formwork_core::family::FamilyPackage;
-use formwork_core::theme::{ThemeFonts, ThemeToc, TocShow};
+use formwork_core::theme::{CustomFiles, ThemeFonts, ThemeToc, TocShow, VariantTheme};
 use formwork_core::{Output, ProfilePackage};
-use formwork_typst_writer::{FontRequest, LOOK_FILE, THEME_FILE, TypstJob, write};
+use formwork_typst_writer::{CUSTOM_FILE, FontRequest, LOOK_FILE, THEME_FILE, TypstJob, write};
 
 fn paper() -> ProfilePackage {
     FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
@@ -349,4 +349,124 @@ fn img_04_a_nested_data_svg_is_drawn_without_its_own_links_and_says_so() {
     let encoded = STANDARD.encode(plain);
     let (_, warnings) = pictures.load("plain.svg", &format!("data:image/svg+xml;base64,{encoded}"));
     assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// `paper` with the theme files `files` and its `logo` and custom Typst set to the first
+/// and second when given.
+fn with_files(logo: Option<&str>, typst: Option<&str>, files: &[(&str, &[u8])]) -> ProfilePackage {
+    let mut package = paper();
+    let theme = package.theme.as_mut().unwrap();
+    theme.logo = logo.map(|path| path.to_owned().try_into().unwrap());
+    theme.custom = typst.map(|path| CustomFiles {
+        typst: Some(path.to_owned().try_into().unwrap()),
+        css: None,
+    });
+    for (path, data) in files {
+        package
+            .theme_files
+            .insert((*path).to_owned(), data.to_vec());
+    }
+    package
+}
+
+#[test]
+fn the_logo_custom_typst_and_theme_files_join_the_job() {
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"20\"><rect width=\"60\" height=\"20\"/></svg>";
+    let package = with_files(
+        Some("theme/logo.svg"),
+        Some("theme/custom.typ"),
+        &[
+            ("theme/logo.svg", svg),
+            ("theme/custom.typ", b"#import \"theme.typ\": *\n"),
+            ("theme/extra.txt", b"Orbis"),
+        ],
+    );
+    let (job, warnings) = job_with("---\norganization: Acme\n---\nText.\n", &package);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // The custom Typst comes after the theme, so that its definitions win.
+    assert!(
+        job.main
+            .starts_with("#import \"theme.typ\": *\n#import \"custom.typ\": *\n"),
+        "{}",
+        job.main
+    );
+    assert!(
+        job.main
+            .contains("logo: (path: \"logo.svg\", alt: \"Acme\")"),
+        "{}",
+        job.main
+    );
+    let files: Vec<&str> = job.files.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        files,
+        [
+            LOOK_FILE,
+            THEME_FILE,
+            "logo.svg",
+            CUSTOM_FILE,
+            "theme/custom.typ",
+            "theme/extra.txt",
+            "theme/logo.svg"
+        ]
+    );
+    // Without a logo, the dictionary says so, and nothing else joins the job.
+    let (job, _) = job_with("Text.\n", &paper());
+    assert!(job.main.contains("  logo: none,\n"), "{}", job.main);
+    assert!(!job.main.contains(CUSTOM_FILE));
+}
+
+#[test]
+fn smp_16_a_missing_file_or_a_bad_logo_is_left_out_with_a_warning() {
+    let missing = with_files(Some("theme/logo.svg"), Some("theme/custom.typ"), &[]);
+    let (job, warnings) = job_with("Text.\n", &missing);
+    assert_eq!(warnings, ["SMP-16", "SMP-16"]);
+    assert!(job.main.contains("logo: none") && !job.main.contains(CUSTOM_FILE));
+
+    let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
+    let (job, warnings) = job_with(
+        "Text.\n",
+        &with_files(Some("theme/logo.gif"), None, &[("theme/logo.gif", gif)]),
+    );
+    assert_eq!(warnings, ["SMP-16"]);
+    assert!(job.main.contains("logo: none"));
+
+    // An SVG logo is drawn self-contained: a picture it links to is left out (IMG-04).
+    let linked = b"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"10\" height=\"10\"><image href=\"/etc/hosts\" width=\"10\" height=\"10\"/><rect width=\"5\" height=\"5\"/></svg>";
+    let (job, warnings) = job_with(
+        "Text.\n",
+        &with_files(Some("theme/logo.svg"), None, &[("theme/logo.svg", linked)]),
+    );
+    assert_eq!(warnings, ["IMG-04"]);
+    let (_, logo) = job
+        .files
+        .iter()
+        .find(|(path, _)| path == "logo.svg")
+        .unwrap();
+    assert!(!String::from_utf8_lossy(logo).contains("/etc/hosts"));
+}
+
+#[test]
+fn each_language_takes_its_own_header_and_footer_else_the_family_ones() {
+    let mut family = FamilyPackage::of_built_in_theme("report".parse().unwrap(), "en");
+    let theme = family.family.theme.as_mut().unwrap();
+    theme.header = Some("Acme · {title}".into());
+    theme.footer = Some("Acme · Diffusion interne".into());
+    let mut en = family.family.variants["en"].clone();
+    family.family.variants.insert("fr".into(), en.clone());
+    en.theme = Some(VariantTheme {
+        footer: Some("Acme · Internal".into()),
+        ..VariantTheme::default()
+    });
+    family.family.variants.insert("en".into(), en);
+    let markdown = "---\ntitle: Bilan\n---\nText.\n";
+    let (en, _) = job_with(markdown, &family.resolve(Some("en")).unwrap().value);
+    assert!(en.main.contains("header: [Acme · Bilan]"), "{}", en.main);
+    assert!(en.main.contains("footer: [Acme · Internal]"), "{}", en.main);
+    let (fr, _) = job_with(markdown, &family.resolve(Some("fr")).unwrap().value);
+    assert!(fr.main.contains("header: [Acme · Bilan]"), "{}", fr.main);
+    assert!(
+        fr.main.contains("footer: [Acme · Diffusion interne]"),
+        "{}",
+        fr.main
+    );
 }

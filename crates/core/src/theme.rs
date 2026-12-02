@@ -1,8 +1,8 @@
 //! The theme part of a profile (SPEC §6.1, V4-D12): one look for every language of a
 //! family, from which Formwork makes a PDF and a web page without Word or LibreOffice.
 //! This module holds the `theme` records as `profile.yaml` stores them, the built-in
-//! themes, and what a family or a variant can produce ([`Parts`]). The renderers come
-//! with the theme engine.
+//! themes, and what a family or a variant can produce ([`Parts`]). The Typst and HTML
+//! writers render it; the package's `theme/` files hold its logo and custom files.
 
 use std::fmt;
 use std::str::FromStr;
@@ -469,6 +469,26 @@ impl Theme {
             || built_in_theme(DEFAULT_THEME).expect("the default theme is built in"),
             ThemeId::theme,
         )
+    }
+
+    /// The package files this theme names, each once: the logo, then the custom Typst and
+    /// CSS.
+    pub fn files(&self) -> Vec<&ThemeFile> {
+        let custom = self.custom.as_ref();
+        let mut files: Vec<&ThemeFile> = Vec::new();
+        for file in [
+            self.logo.as_ref(),
+            custom.and_then(|custom| custom.typst.as_ref()),
+            custom.and_then(|custom| custom.css.as_ref()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+        files
     }
 
     /// This theme as a language uses it: the variant's header and footer, when it gives
