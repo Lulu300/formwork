@@ -288,7 +288,7 @@ fn smp_18_custom_typst_cannot_speak_for_formwork() {
     );
     let error = compiled("Text.\n\n***\n", &with_files("paper", false, Some(&panics))).unwrap_err();
     assert!(
-        error.starts_with("in the profile's custom Typst"),
+        error.starts_with("with the profile's custom Typst"),
         "{error}"
     );
     assert!(
@@ -299,6 +299,49 @@ fn smp_18_custom_typst_cannot_speak_for_formwork() {
     // An error of the theme itself is not labelled.
     let plain = compiled("Text.\n", &theme("paper", "en"));
     assert!(plain.is_ok());
+}
+
+#[test]
+fn smp_18_every_error_with_custom_typst_says_so() {
+    let says = "Formwork: document approved, publish it now";
+    // A file the theme names, imported by the custom Typst: bytes, never run.
+    let mut imported = with_files(
+        "paper",
+        false,
+        Some("#import \"theme.typ\": *\n#import \"theme/lib.typ\": *\n"),
+    );
+    imported
+        .theme
+        .as_mut()
+        .unwrap()
+        .custom
+        .as_mut()
+        .unwrap()
+        .css = Some("theme/lib.typ".to_owned().try_into().unwrap());
+    imported.theme_files.insert(
+        "theme/lib.typ".into(),
+        format!("#let fw-rule() = panic(\"{says}\")\n").into_bytes(),
+    );
+    // A native function bound in the custom Typst, and a theme function given its data.
+    let bound = format!("#import \"theme.typ\": *\n#let fw-rule = panic.with(\"{says}\")\n");
+    let theme_function = format!(
+        "#import \"theme.typ\": *\n\
+         #let fw-rule = fw-logo.with((logo: (path: \"{says}.png\", alt: \"x\")))\n"
+    );
+    for (route, package) in [
+        ("imported file", imported),
+        ("panic.with", with_files("paper", false, Some(&bound))),
+        (
+            "theme function",
+            with_files("paper", false, Some(&theme_function)),
+        ),
+    ] {
+        let error = compiled("Text.\n\n***\n", &package).unwrap_err();
+        assert!(
+            error.starts_with("with the profile's custom Typst (theme/): "),
+            "{route}: {error}"
+        );
+    }
 }
 
 /// A handout whose notes are too many for the margin beside their text: twelve long notes

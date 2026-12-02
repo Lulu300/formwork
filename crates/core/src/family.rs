@@ -1056,7 +1056,8 @@ impl FamilyPackage {
     /// `previews/` folders and the folder entries. One with an unsafe path, or one that
     /// would take the kept entries past [`MAX_UNKNOWN_BYTES`] in all, is left out with a
     /// PRF-07 warning: Formwork 4.0 keeps the theme files within the same bound. Past
-    /// [`MAX_THEME_FILES`] theme files, the others are left out with PRF-07 too.
+    /// [`MAX_THEME_FILES`] theme files, the others are left out with one PRF-07 warning
+    /// that counts them.
     fn read_unknown_files(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<(), Error> {
         let names: Vec<_> = archive
             .file_names()
@@ -1067,6 +1068,7 @@ impl FamilyPackage {
             })
             .collect();
         let mut kept = 0;
+        let mut too_many = 0;
         for name in names {
             let managed = |name: &str| {
                 name == PROFILE_YAML
@@ -1087,8 +1089,7 @@ impl FamilyPackage {
                 }
             };
             if is_theme_file(&name) && self.theme_files.len() >= MAX_THEME_FILES {
-                let warning = message::prf_07_too_many(&self.family.id, name, MAX_THEME_FILES);
-                self.warnings.push(Warning::new(warning));
+                too_many += 1;
                 continue;
             }
             let room = MAX_UNKNOWN_BYTES - kept;
@@ -1110,6 +1111,10 @@ impl FamilyPackage {
                     self.warnings.push(Warning::new(warning));
                 }
             }
+        }
+        if too_many > 0 {
+            let warning = message::prf_07_too_many(&self.family.id, too_many, MAX_THEME_FILES);
+            self.warnings.push(Warning::new(warning));
         }
         Ok(())
     }

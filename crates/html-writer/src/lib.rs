@@ -100,7 +100,7 @@ pub fn write(
         .with_overrides(&input.front_matter.formwork);
     let look = Look::of(&theme);
     warnings.extend(look.warnings(true));
-    let assets = theme_assets(package)?;
+    let assets = theme_assets(package);
     warnings.extend(assets.warnings);
     let assets = assets.value;
     let (tag, lang) = theme_look::language(&input, package);

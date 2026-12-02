@@ -625,10 +625,6 @@ fn english_texts_are_unchanged() {
             "profile acme: the theme names theme/logo.svg, which the profile does not hold: that setting has no effect",
         ),
         (
-            smp_16_not_utf8("theme/extra.typ"),
-            "The theme file theme/extra.typ is not UTF-8 text: the custom Typst cannot read it",
-        ),
-        (
             smp_16_logo("theme/logo.gif", "not SVG, PNG or JPEG"),
             "The theme logo theme/logo.gif cannot be shown (not SVG, PNG or JPEG): it is left out",
         ),
@@ -693,8 +689,8 @@ fn english_texts_are_unchanged() {
             "profile acme: the file ../logo.svg in its package has an unsafe path and is left out",
         ),
         (
-            prf_07_too_many("acme", "theme/x.svg", 256),
-            "profile acme: theme/x.svg is left out: a profile keeps at most 256 theme files",
+            prf_07_too_many("acme", 3, 256),
+            "profile acme: 3 theme files are left out: a profile keeps at most 256",
         ),
         (
             prf_07_too_large("acme", "theme/huge.bin", 64),

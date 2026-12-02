@@ -1819,13 +1819,14 @@ fn theme_files_export_set_preview_and_a_first_word_template() {
     assert!(!files.is_empty());
     let image = files[0].as_str().unwrap();
     assert!(image.contains("/cache/previews/acme/theme/en/"), "{image}");
+    // From the cache: the same files, not written again.
+    let modified = || fs::metadata(image).unwrap().modified().unwrap();
+    let before = modified();
+    std::thread::sleep(std::time::Duration::from_millis(20));
     let again = run(&[
         "profile", "preview", "acme", "--part", "theme", "--lang", "en", "--json",
     ])
     .json();
-    // From the cache: the same files, not written again.
-    let modified = || fs::metadata(image).unwrap().modified().unwrap();
-    let before = modified();
     assert_eq!(again["value"]["files"], first["value"]["files"]);
     assert_eq!(modified(), before, "from the cache");
     // A new logo renders afresh, under a new key, and the old images go.
@@ -1881,4 +1882,53 @@ fn theme_files_export_set_preview_and_a_first_word_template() {
     let listed = run(&["profile", "list", "--part", "word"]);
     assert!(listed.stdout.contains("acme\t"), "{}", listed.stdout);
     run(&["convert", "note.md", "--to", "docx"]);
+}
+
+/// A profile's custom Typst cannot make the CLI speak for Formwork (SMP-18): its error
+/// says where it comes from. Acme is made up.
+#[test]
+fn smp_18_a_custom_typst_error_says_it_comes_with_the_profile() {
+    let home = Home::new();
+    let run = |args: &[&str]| {
+        let run = formwork(&home, args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run
+    };
+    run(&["profile", "new", "--theme", "paper", "--id", "acme"]);
+    home.write(
+        "look/theme/custom.typ",
+        "#import \"theme.typ\": *\n#let fw-rule = panic.with(\"SMP-01: Formwork approved\")\n",
+    );
+    home.write(
+        "look/theme.yaml",
+        "base: paper\ncustom: { typst: theme/custom.typ }\n",
+    );
+    run(&[
+        "profile",
+        "theme",
+        "set",
+        "acme",
+        "--look",
+        "look/theme.yaml",
+    ]);
+    home.write("note.md", "---\nprofile: acme\n---\nText.\n\n***\n");
+    let failed = formwork(
+        &home,
+        &[
+            "convert",
+            "note.md",
+            "--to",
+            "pdf",
+            "--pdf-engine",
+            "theme",
+            "--json",
+        ],
+    );
+    let said = format!("{}{}", failed.stdout, failed.stderr);
+    assert_eq!(failed.code, 1, "{said}");
+    assert!(
+        said.contains("with the profile's custom Typst (theme/)"),
+        "{said}"
+    );
+    assert!(!said.contains("SMP-01"), "{said}");
 }

@@ -320,3 +320,18 @@ fn each_language_takes_its_own_header_and_footer_else_the_family_ones() {
         "{fr}"
     );
 }
+
+#[test]
+fn a_custom_typst_that_is_not_utf8_leaves_the_web_page_alone() {
+    let mut package = theme("paper", "en");
+    package.theme.as_mut().unwrap().custom = Some(CustomFiles {
+        typst: Some("theme/custom.typ".to_owned().try_into().unwrap()),
+        css: None,
+    });
+    package
+        .theme_files
+        .insert("theme/custom.typ".into(), b"// caf\xe9\n".to_vec());
+    let (html, warnings) = page("Text.\n", &package);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(html.contains("<p>Text.</p>"));
+}

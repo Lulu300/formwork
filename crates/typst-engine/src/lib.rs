@@ -10,7 +10,9 @@
 mod fonts;
 mod world;
 
-use formwork_typst_writer::{CUSTOM_FILE, Render, Rendered, TypstCompiler, TypstJob, neutral};
+use formwork_typst_writer::{
+    CUSTOM_TYPST, Render, Rendered, TypstCompiler, TypstJob, has_custom_typst, neutral,
+};
 use typst::diag::{SourceDiagnostic, Warned};
 use typst::foundations::{Datetime, Label, Selector, Smart, Value};
 use typst::introspection::{Introspector, MetadataElem};
@@ -160,27 +162,9 @@ fn explain(errors: &[SourceDiagnostic], job: &TypstJob) -> String {
         text += &format!(" (and {} more errors)", errors.len() - 1);
     }
     let text = neutral(&text);
-    match from_custom(first, job) {
-        true => format!("{CUSTOM_ERROR}: {text}"),
+    // Custom Typst can put its own text into any error, wherever Typst places it.
+    match has_custom_typst(job) {
+        true => format!("{CUSTOM_TYPST}: {text}"),
         false => text,
     }
-}
-
-/// What an error raised from the profile's custom Typst starts with (SMP-18).
-const CUSTOM_ERROR: &str = "in the profile's custom Typst (theme/), not in Formwork";
-
-/// Whether `error` was raised in the profile's custom Typst, or in a theme function it
-/// called.
-fn from_custom(error: &SourceDiagnostic, job: &TypstJob) -> bool {
-    if !job.files.iter().any(|(path, _)| path == CUSTOM_FILE) {
-        return false;
-    }
-    let Ok(custom) = crate::world::id(CUSTOM_FILE) else {
-        return false;
-    };
-    error.span.id() == Some(custom)
-        || error
-            .trace
-            .iter()
-            .any(|point| point.span.id() == Some(custom))
 }

@@ -766,9 +766,9 @@ catalog! {
         en: "profile {id}: the file {name} in its package has an unsafe path and is left out",
         fr: "Profil {id} : le fichier {name} de son paquet a un chemin non sûr et est ignoré",
     }
-    prf_07_too_many(id, name, limit) "PRF-07.too-many" {
-        en: "profile {id}: {name} is left out: a profile keeps at most {limit} theme files",
-        fr: "Profil {id} : {name} est omis : un profil garde au plus {limit} fichiers de thème",
+    prf_07_too_many(id, count, limit) "PRF-07.too-many" {
+        en: "profile {id}: {count} theme files are left out: a profile keeps at most {limit}",
+        fr: "Profil {id} : {count} fichiers de thème sont omis : un profil en garde au plus {limit}",
     }
     prf_07_too_large(id, name, limit) "PRF-07.too-large" {
         en: "profile {id}: the file {name} in its package is left out, as the files this Formwork does not know would take more than {limit} MB",
@@ -857,10 +857,6 @@ catalog! {
     smp_16_missing(id, file) "SMP-16.missing" {
         en: "profile {id}: the theme names {file}, which the profile does not hold: that setting has no effect",
         fr: "Profil {id} : le thème cite {file}, que le profil ne contient pas : ce réglage est sans effet",
-    }
-    smp_16_not_utf8(file) "SMP-16.not-utf8" {
-        en: "The theme file {file} is not UTF-8 text: the custom Typst cannot read it",
-        fr: "Le fichier de thème {file} n’est pas un texte UTF-8 : le Typst personnalisé ne peut pas le lire",
     }
     smp_16_logo(file, detail) "SMP-16.logo" {
         en: "The theme logo {file} cannot be shown ({detail}): it is left out",

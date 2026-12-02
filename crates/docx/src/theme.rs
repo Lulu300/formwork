@@ -374,22 +374,22 @@ pub fn load_picture(src: &str, base_dir: &Path) -> Output<Option<Picture>> {
 pub struct ThemeAssets {
     /// The logo, ready to show ([`theme_logo`]).
     pub logo: Option<Picture>,
-    /// The custom Typst, run after the theme in the PDF.
-    pub typst: Option<String>,
+    /// The custom Typst, run after the theme in the PDF, as the package holds it: the
+    /// Typst writer checks that it is UTF-8, which the web page does not need.
+    pub typst: Option<Vec<u8>>,
     /// The custom CSS, added after the theme's in the web page.
     pub css: Option<String>,
 }
 
 /// The logo and custom files the theme part of `package` names. A file the package lacks
-/// is left out with an SMP-16 warning naming it, as is a logo that cannot be shown. A
-/// custom Typst file that is not UTF-8 fails with [`Error::Usage`] naming it.
-pub fn theme_assets(package: &ProfilePackage) -> Result<Output<ThemeAssets>, Error> {
+/// is left out with an SMP-16 warning naming it, as is a logo that cannot be shown.
+pub fn theme_assets(package: &ProfilePackage) -> Output<ThemeAssets> {
     let mut warnings = Vec::new();
     let Some(theme) = &package.theme else {
-        return Ok(Output {
+        return Output {
             value: ThemeAssets::default(),
             warnings,
-        });
+        };
     };
     let custom = theme.custom.as_ref();
     let logo = named_file(package, theme.logo.as_ref(), &mut warnings);
@@ -402,16 +402,9 @@ pub fn theme_assets(package: &ProfilePackage) -> Result<Output<ThemeAssets>, Err
     let text = |file: Option<(&str, &[u8])>| {
         file.map(|(_, data)| String::from_utf8_lossy(data).into_owned())
     };
-    let typst = match typst {
-        Some((path, data)) => Some(
-            String::from_utf8(data.to_vec())
-                .map_err(|_| Error::Usage(message::usage_theme_not_utf8(path)))?,
-        ),
-        None => None,
-    };
     let mut assets = ThemeAssets {
         logo: None,
-        typst,
+        typst: typst.map(|(_, data)| data.to_vec()),
         css: text(css),
     };
     if let Some((path, data)) = logo {
@@ -419,10 +412,10 @@ pub fn theme_assets(package: &ProfilePackage) -> Result<Output<ThemeAssets>, Err
         warnings.extend(read.warnings);
         assets.logo = read.value;
     }
-    Ok(Output {
+    Output {
         value: assets,
         warnings,
-    })
+    }
 }
 
 /// The path and bytes of the theme file `file` of `package`; one it lacks adds an SMP-16

@@ -472,7 +472,7 @@ fn each_language_takes_its_own_header_and_footer_else_the_family_ones() {
 }
 
 #[test]
-fn a_typst_theme_file_that_is_not_utf8_is_refused_or_left_out() {
+fn a_typst_theme_file_that_is_not_utf8_is_refused_or_kept_as_bytes() {
     // The named custom Typst: a clear error, before anything is compiled.
     let latin1 = with_files(
         None,
@@ -489,7 +489,7 @@ fn a_typst_theme_file_that_is_not_utf8_is_refused_or_left_out() {
     )
     .unwrap_err();
     assert_eq!(error.text().key(), "usage.theme-not-utf8");
-    // Another named `.typ` file (here the CSS slot): left out with a warning.
+    // Another named `.typ` file (here the CSS slot) is bytes only, never a source.
     let mut odd = paper();
     odd.theme.as_mut().unwrap().custom = Some(CustomFiles {
         typst: None,
@@ -498,6 +498,6 @@ fn a_typst_theme_file_that_is_not_utf8_is_refused_or_left_out() {
     odd.theme_files
         .insert("theme/style.typ".into(), b"\xff\xfe".to_vec());
     let (job, warnings) = job_with("Text.\n", &odd);
-    assert_eq!(warnings, ["SMP-16"]);
-    assert!(job.files.iter().all(|(path, _)| path != "theme/style.typ"));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(job.files.iter().any(|(path, _)| path == "theme/style.typ"));
 }

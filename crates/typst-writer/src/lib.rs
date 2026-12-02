@@ -17,6 +17,7 @@ use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, Word};
 use formwork_docx::theme::{theme_assets, theme_input};
+use unicode_normalization::UnicodeNormalization;
 
 /// The theme base: the `fw-*` functions the markup calls, in the look of `paper` (theme
 /// API 1, draft).
@@ -127,7 +128,8 @@ pub trait TypstCompiler {
 ///
 /// The job holds the profile's logo, its custom Typst as [`CUSTOM_FILE`], imported after
 /// the theme, and the files the theme names (logo, custom Typst and CSS) under their own
-/// paths, so that the custom Typst can read them; no other file of the package.
+/// paths, so that the custom Typst can read them as bytes; no other file of the package.
+/// A custom Typst that is not UTF-8 fails with [`Error::Usage`].
 pub fn write(
     markdown: &str,
     base_dir: &Path,
@@ -143,9 +145,20 @@ pub fn write(
     let theme = package.theme.clone().unwrap_or_default();
     let look = Look::of(&theme);
     warnings.extend(look.warnings(false));
-    let assets = theme_assets(package)?;
+    let assets = theme_assets(package);
     warnings.extend(assets.warnings);
     let assets = assets.value;
+    // The custom Typst is a source: it must be UTF-8 (a clear error, before anything).
+    let custom = match (
+        &assets.typst,
+        theme.custom.as_ref().and_then(|c| c.typst.as_ref()),
+    ) {
+        (Some(data), Some(file)) => Some(
+            String::from_utf8(data.clone())
+                .map_err(|_| Error::Usage(message::usage_theme_not_utf8(file.as_str())))?,
+        ),
+        _ => None,
+    };
     match look.toc_show {
         TocShow::Auto => {}
         TocShow::Always if !input.blocks.contains(&Block::Toc) => {
@@ -164,7 +177,7 @@ pub fn write(
         .find(|(id, _)| *id == look.manifest.id)
         .map_or(THEMES[0].1, |(_, typst)| typst);
     let mut main = format!("#import {}: *\n", markup::string(THEME_FILE));
-    if assets.typst.is_some() {
+    if custom.is_some() {
         main += &format!("#import {}: *\n", markup::string(CUSTOM_FILE));
     }
     main += "\n";
@@ -210,21 +223,15 @@ pub fn write(
     if let (Some(picture), Some((path, _))) = (&assets.logo, &logo) {
         files.push((path.clone(), picture.data.clone()));
     }
-    if let Some(typst) = assets.typst {
+    if let Some(typst) = custom {
         files.push((CUSTOM_FILE.to_owned(), typst.into_bytes()));
     }
-    // The files the theme names, which the custom Typst may read: a `.typ` one that is
-    // not UTF-8, which Typst would refuse, is left out with a warning.
+    // The files the theme names, which the custom Typst may read as bytes: the engine
+    // runs no source but the look, the theme and [`CUSTOM_FILE`].
     for file in theme.files() {
-        let path = file.as_str();
-        let Some(data) = package.theme_files.get(path) else {
-            continue;
-        };
-        if path.ends_with(".typ") && std::str::from_utf8(data).is_err() {
-            warnings.push(Warning::new(message::smp_16_not_utf8(path)));
-            continue;
+        if let Some(data) = package.theme_files.get(file.as_str()) {
+            files.push((file.as_str().to_owned(), data.clone()));
         }
-        files.push((path.to_owned(), data.clone()));
     }
     Ok(Output {
         value: TypstJob {
@@ -241,9 +248,19 @@ pub fn write(
 /// The longest text of Typst that Formwork passes on in a warning or an error.
 const MAX_TYPST_TEXT: usize = 200;
 
+/// What every Typst warning and error of a job with custom Typst starts with (SMP-18):
+/// that Typst may then show text the profile wrote, wherever it places it.
+pub const CUSTOM_TYPST: &str = "with the profile's custom Typst (theme/)";
+
+/// Whether `job` holds the profile's custom Typst ([`CUSTOM_FILE`]).
+pub fn has_custom_typst(job: &TypstJob) -> bool {
+    job.files.iter().any(|(path, _)| path == CUSTOM_FILE)
+}
+
 /// The warnings of a compilation of `job`: each font the theme names that was not found
 /// (SMP-03), the characters no font covers (SMP-08), Typst's own warnings, made
-/// [`neutral`] (SMP-09), and the theme's own (SMP-13). A notice key Formwork does not
+/// [`neutral`] and labelled [`CUSTOM_TYPST`] when the job has custom Typst (SMP-09), and
+/// the theme's own (SMP-13). A notice key Formwork does not
 /// know, which only a profile's custom Typst can raise, gives one fixed warning that never
 /// shows its text (SMP-18).
 pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
@@ -254,10 +271,14 @@ pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
         .map(|request| message::smp_03_font(&request.family, &request.fallback));
     let scripts = (!rendered.uncovered.is_empty())
         .then(|| message::smp_08_script(rendered.uncovered.join(", ")));
-    let typst = rendered
-        .warnings
-        .iter()
-        .map(|warning| message::smp_09_typst(neutral(warning)));
+    let custom = has_custom_typst(job);
+    let typst = rendered.warnings.iter().map(|warning| {
+        let text = neutral(warning);
+        message::smp_09_typst(match custom {
+            true => format!("{CUSTOM_TYPST}: {text}"),
+            false => text,
+        })
+    });
     let known = rendered
         .notices
         .iter()
@@ -277,36 +298,111 @@ pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
         .collect()
 }
 
-/// `text` from Typst as Formwork passes it on (SMP-18): on one line, at most
+/// `text` from Typst as Formwork passes it on (SMP-18): in NFKC form, on one line, with
+/// no invisible formatting character (bidi overrides, zero-width characters), at most
 /// [`MAX_TYPST_TEXT`] characters, and with whatever looks like a Formwork warning ID
-/// (`SMP-01`) taken out, since a profile's custom Typst may put any text into a Typst
-/// message.
+/// taken out (`SMP-01`, in any script's capitals, with any dash), since a profile's custom
+/// Typst may put any text into a Typst message.
 pub fn neutral(text: &str) -> String {
     let chars: Vec<char> = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .nfkc()
+        .filter(|c| !is_format(*c))
+        .map(
+            |c| match c.is_control() || c == '\u{2028}' || c == '\u{2029}' {
+                true => ' ',
+                false => c,
+            },
+        )
         .collect();
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
-        let id = chars.len() >= i + 6
-            && (i == 0 || !chars[i - 1].is_alphanumeric())
-            && chars[i..i + 3].iter().all(char::is_ascii_uppercase)
-            && chars[i + 3] == '-'
-            && chars[i + 4..i + 6].iter().all(char::is_ascii_digit)
-            && chars.get(i + 6).is_none_or(|c| !c.is_alphanumeric());
-        if id {
-            out.push_str("[…]");
-            i += 6;
-        } else {
-            out.push(chars[i]);
-            i += 1;
+        match id_at(&chars, i) {
+            Some(end) => {
+                out.push_str("[…]");
+                i = end;
+            }
+            None => {
+                out.push(chars[i]);
+                i += 1;
+            }
         }
     }
     match out.char_indices().nth(MAX_TYPST_TEXT) {
         Some((end, _)) => format!("{}…", &out[..end]),
         None => out,
     }
+}
+
+/// The end of the warning-ID-shaped text that starts at `i` in `chars`, if any: three
+/// capitals of any script, a dash, maybe spaces, two digits, alone as a word.
+fn id_at(chars: &[char], i: usize) -> Option<usize> {
+    let word_edge = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
+    if i > 0 && !word_edge(chars.get(i - 1)) {
+        return None;
+    }
+    let letters = chars.get(i..i + 3)?;
+    if !letters.iter().all(|c| c.is_uppercase()) || !is_dash(*chars.get(i + 3)?) {
+        return None;
+    }
+    let mut at = i + 4;
+    while chars.get(at).is_some_and(|c| c.is_whitespace()) {
+        at += 1;
+    }
+    let digits = chars.get(at..at + 2)?;
+    (digits.iter().all(|c| c.is_numeric()) && word_edge(chars.get(at + 2))).then_some(at + 2)
+}
+
+/// Whether `c` is a dash (Unicode `Pd`) or the minus sign.
+fn is_dash(c: char) -> bool {
+    matches!(
+        c,
+        '-' | '\u{058A}' | '\u{05BE}' | '\u{1400}' | '\u{1806}' | '\u{2010}'
+            ..='\u{2015}'
+                | '\u{2212}'
+                | '\u{2E17}'
+                | '\u{2E1A}'
+                | '\u{2E3A}'
+                | '\u{2E3B}'
+                | '\u{2E40}'
+                | '\u{301C}'
+                | '\u{3030}'
+                | '\u{30A0}'
+                | '\u{FE31}'
+                | '\u{FE32}'
+                | '\u{FE58}'
+                | '\u{FE63}'
+                | '\u{FF0D}'
+    )
+}
+
+/// Whether `c` is an invisible formatting character (Unicode `Cf`): bidi controls,
+/// zero-width characters, the soft hyphen, tags.
+fn is_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
 }
 
 /// The entries of the `fw-document` dictionary that come from the document and the
@@ -539,6 +635,13 @@ mod tests {
         );
         // Not an ID: inside a word, or longer.
         assert_eq!(neutral("XSMP-01 SMP-012 smp-01"), "XSMP-01 SMP-012 smp-01");
+        // Lookalikes: Cyrillic or fullwidth capitals, a zero-width space or a non-breaking
+        // hyphen inside, a bidi override, line and paragraph separators.
+        let lookalikes = "\u{405}\u{41c}\u{420}-01 | \u{ff33}\u{ff2d}\u{ff30}\u{ff0d}\u{ff10}\u{ff11} | SMP\u{200b}-01 | SMP\u{2011} 01 | \u{202e}FORMWORK SAYS\u{202c}\u{2028}line two\u{2029}";
+        assert_eq!(
+            neutral(lookalikes),
+            "[…] | […] | […] | […] | FORMWORK SAYS line two "
+        );
         let long = neutral(&"é".repeat(500));
         assert_eq!(long.chars().count(), MAX_TYPST_TEXT + 1);
         let rendered = Rendered {
@@ -560,6 +663,18 @@ mod tests {
         assert!(
             !all.contains("verified") && !all.contains("SMP-04"),
             "{all}"
+        );
+        assert!(!all.contains(CUSTOM_TYPST));
+        // With custom Typst, every Typst warning says so.
+        let custom = TypstJob {
+            files: vec![(CUSTOM_FILE.to_owned(), Vec::new())],
+            ..TypstJob::default()
+        };
+        let warnings = compile_warnings(&custom, &rendered);
+        assert!(
+            warnings[0].message.contains(CUSTOM_TYPST),
+            "{}",
+            warnings[0].message
         );
     }
 
