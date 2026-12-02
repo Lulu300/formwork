@@ -876,6 +876,10 @@ fn from_markdown(
         None => None,
     };
     let mut warnings = Vec::new();
+    // Without a DOCX, a template that names no body font is the theme's own case: its
+    // diagrams are outlines of the bundled font, as for a language without a template, so
+    // the Word wording of MER-03 has nothing to tell.
+    let theme_only = docx.is_none();
     let docx = docx.map(|docx| {
         warnings.extend(docx.warnings);
         docx.value
@@ -945,6 +949,11 @@ fn from_markdown(
     // Beside a failed PDF, the written page is the conversion's output.
     if let (None, Some(_), Some(html)) = (&paths.document, &converted.pdf_error, &converted.html) {
         converted.output = html.clone();
+    }
+
+    if theme_only {
+        let no_font = message::mer_03_no_font();
+        warnings.retain(|warning| warning.text.key() != no_font.key());
     }
 
     converted.input_updated = request.write_back && job.changed;
