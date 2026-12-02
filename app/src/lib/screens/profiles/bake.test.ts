@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
-import { bakePlan, bakeRows, changeRule, changeText, NO_RULES, type Rules, withRules } from "./bake";
+import { bakePlan, bakeRows, changeLines, changeRule, NO_RULES, type Rules, withRules } from "./bake";
 
 const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string | number>) =>
   translate(lang, key, params);
@@ -87,15 +87,26 @@ describe("bake plan", () => {
   });
 });
 
-describe("change texts", () => {
-  it("name the styles as Word shows them, in the UI language", () => {
-    const style: api.BakeChange = { kind: "style", style: "heading 1", property: "page_break_before", on: true };
-    expect(changeText(style, "fr", tr("fr"))).toBe("Titre 1 : saut de page avant, Oui");
-    expect(changeText(style, "en", tr("en"))).toBe("Heading 1: page break before, Yes");
-    expect(changeText({ kind: "doc_defaults", on: false }, "fr", tr("fr"))).toBe(
+describe("change lines", () => {
+  it("name the styles as Word shows them, and share a line for the same change", () => {
+    const style = (name: string, on = false): api.BakeChange & { kind: "style" } => ({
+      kind: "style",
+      style: name,
+      property: "keep_with_next",
+      on,
+    });
+    const fr = tr("fr");
+    expect(changeLines([style("heading 1"), style("heading 2"), style("Quote", true)], "fr", fr)).toEqual([
+      "Titre 1, Titre 2 : lié au suivant, Non",
+      "Citation : lié au suivant, Oui",
+    ]);
+    const breaks: api.BakeChange & { kind: "style" } = { ...style("heading 1", true), property: "page_break_before" };
+    expect(changeLines([breaks], "en", tr("en"))).toEqual(["Heading 1: page break before, Yes"]);
+    expect(changeLines([{ kind: "doc_defaults", on: false }], "fr", fr)).toEqual([
       "Paramètres par défaut du document : contrôle des veuves et orphelines, Non",
-    );
-    expect(changeText({ kind: "toc_style", style: "TOC 4" }, "fr", tr("fr"))).toBe("Style TM 4 ajouté");
-    expect(changeText({ kind: "toc_levels", levels: 4 }, "en", tr("en"))).toBe("Table of contents: levels 1 to 4");
+    ]);
+    expect(
+      changeLines([{ kind: "toc_levels", levels: 4 }, { kind: "toc_style", style: "TOC 4" }], "fr", fr),
+    ).toEqual(["Table des matières : niveaux 1 à 4", "Style TM 4 ajouté"]);
   });
 });

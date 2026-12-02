@@ -17,7 +17,7 @@
   import Modal from "$lib/ui/Modal.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import { bakePlan, bakeRows, changeText, REASONS, RULE_NAMES, type Rules } from "./bake";
+  import { bakePlan, bakeRows, changeLines, REASONS, RULE_NAMES, type Rules } from "./bake";
   import { styleName } from "./layout";
   import type { ProfileEditor } from "./profile-editor.svelte";
 
@@ -123,8 +123,8 @@
           />
           <span class="text">
             <span>{t(RULE_NAMES[row.rule])}</span>
-            {#each row.changes as change, index (index)}
-              <small>{changeText(change, language, t)}</small>
+            {#each changeLines(row.changes, language, t) as line, index (index)}
+              <small>{line}</small>
             {:else}
               <small>{t("bake.already")}</small>
             {/each}

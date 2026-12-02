@@ -157,23 +157,48 @@ export function bakePlan(
   };
 }
 
-/** A template change as a line of the window, styles named as Word shows them in `lang`. */
-export function changeText(change: RuleChange, lang: Language, t: Translate): string {
+/**
+ * The template changes of a rule as lines of the window, styles named as Word shows them
+ * in `lang`: the styles that get the same property and value share one line.
+ */
+export function changeLines(changes: RuleChange[], lang: Language, t: Translate): string[] {
   const value = (on: boolean) => t(on ? "layout.yes" : "layout.no");
-  switch (change.kind) {
-    case "style":
-      return t("bake.styleChange", {
-        style: styleName(change.style, lang),
-        property: t(PROPERTIES[change.property]),
-        value: value(change.on),
-      });
-    case "doc_defaults":
-      return t("bake.defaultsChange", { property: t("bake.widows"), value: value(change.on) });
-    case "toc_levels":
-      return t("bake.tocChange", { count: change.levels });
-    case "toc_style":
-      return t("bake.tocStyle", { style: styleName(change.style, lang) });
-    case "page_numbers":
-      return t("bake.pageNumbersChange");
+  const lines: string[] = [];
+  const styles = new Map<string, { property: api.StyleProperty; on: boolean; names: string[] }>();
+  for (const change of changes) {
+    switch (change.kind) {
+      case "style": {
+        const key = `${change.property}:${change.on}`;
+        const group = styles.get(key) ?? { property: change.property, on: change.on, names: [] };
+        group.names.push(styleName(change.style, lang));
+        if (!styles.has(key)) {
+          styles.set(key, group);
+          lines.push(key);
+        }
+        break;
+      }
+      case "doc_defaults":
+        lines.push(t("bake.defaultsChange", { property: t("bake.widows"), value: value(change.on) }));
+        break;
+      case "toc_levels":
+        lines.push(t("bake.tocChange", { count: change.levels }));
+        break;
+      case "toc_style":
+        lines.push(t("bake.tocStyle", { style: styleName(change.style, lang) }));
+        break;
+      case "page_numbers":
+        lines.push(t("bake.pageNumbersChange"));
+        break;
+    }
   }
+  // Each style group takes the place of its first change.
+  return lines.map((line) => {
+    const group = styles.get(line);
+    if (!group) return line;
+    return t("bake.styleChange", {
+      style: group.names.join(", "),
+      property: t(PROPERTIES[group.property]),
+      value: value(group.on),
+    });
+  });
 }
