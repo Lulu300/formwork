@@ -6,12 +6,17 @@
 //! `corp.docx` (placeholders and a body marker), `plain.docx` (a plain Word file),
 //! `no-styles.docx` (no styles part) and `first-heading.docx` (the body starts at the
 //! first heading), then `no-styles-output.docx` and `first-heading-output.docx`, a
-//! document converted with a profile made from each of the last two.
+//! document converted with a profile made from each of the last two. Last, `baked.docx`,
+//! the built-in template with layout rules baked in (L5), and `baked-output.docx`, a
+//! document converted once the bake is installed.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use formwork_ops::{ConvertRequest, FamilyInfo, ProfileStore, convert, new_profile};
+use formwork_ops::{
+    BakeRequest, ConvertRequest, DEFAULT_PROFILE_ID, FamilyInfo, ProfileStore, bake_template,
+    convert, new_profile,
+};
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -31,6 +36,47 @@ fn main() {
     for name in ["no-styles", "first-heading"] {
         convert_with(&store, &folder, name);
     }
+    bake(&store, &folder);
+}
+
+/// Bakes layout rules into the built-in template: `<folder>/baked.docx`, then installs the
+/// bake and converts a short document into `<folder>/baked-output.docx`.
+fn bake(store: &ProfileStore, folder: &Path) {
+    let mut package = store
+        .load(DEFAULT_PROFILE_ID)
+        .expect("the built-in profile");
+    let rules = serde_json::json!({
+        "headings": { "page_break_before": [1], "keep_with_next": true },
+        "widow_control": true,
+        "toc_levels": 4
+    });
+    for variant in package.family.variants.values_mut() {
+        variant.layout = serde_json::from_value(rules.clone()).expect("layout rules");
+        variant.page_numbers =
+            serde_json::from_value(serde_json::json!({ "enabled": true })).expect("numbers");
+    }
+    store.save(&package).expect("install the rules");
+    let output = Some(folder.join("baked.docx"));
+    let fixed = BakeRequest {
+        output,
+        ..BakeRequest::default()
+    };
+    bake_template(store, DEFAULT_PROFILE_ID, &fixed).expect("bake to a file");
+    bake_template(store, DEFAULT_PROFILE_ID, &BakeRequest::default()).expect("bake");
+    let input = folder.join("baked.md");
+    fs::write(
+        &input,
+        "---\ntitle: Baked\ntoc: true\n---\n\n# One\n\nText.\n\n## Two\n\n#### Four\n\n# Five\n\nEnd.\n",
+    )
+    .expect("write the Markdown");
+    let request = ConvertRequest {
+        input,
+        output: Some(folder.join("baked-output.docx")),
+        profile: Some(DEFAULT_PROFILE_ID.to_owned()),
+        allow_missing: true,
+        ..ConvertRequest::default()
+    };
+    convert(store, &request).expect("convert with the baked template");
 }
 
 /// Converts a short document with a profile made from `<folder>/<name>.docx`, into
