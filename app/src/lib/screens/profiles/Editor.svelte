@@ -63,11 +63,7 @@
   let leaving = false;
 
   const title = $derived(editor.isNew ? editor.family.name || t("editor.newTitle") : editor.family.name);
-  const subtitle = $derived(
-    editor.isNew
-      ? t("editor.draft")
-      : profileDetails(editor.family, editor.id),
-  );
+  const subtitle = $derived(profileDetails(editor.family, editor.id));
   const counts = $derived(fieldCounts(editor.variant?.fields ?? {}));
   /** A section of the rail; `short` labels a narrow rail when the label is too long for it. */
   interface RailSection {
@@ -194,7 +190,11 @@
       <span class="slash" aria-hidden="true">/</span>
       <h2>{title}</h2>
     </nav>
-    <span class="subtitle">{subtitle}</span>
+    {#if editor.isNew}
+      <span class="draft">{t("editor.draft")}</span>
+    {:else}
+      <span class="subtitle">{subtitle}</span>
+    {/if}
     <div class="buttons">
       {#if narrow}
         <span class="preview-toggle">
@@ -363,6 +363,16 @@
     font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .draft {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 9px;
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-size: 11px;
+    font-weight: 600;
   }
 
   .subtitle {

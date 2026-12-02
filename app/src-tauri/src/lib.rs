@@ -108,11 +108,16 @@ pub fn run() {
     let home = formwork_core::home::formwork_home();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        // The window shows the preview images of the Formwork folder in use, which
-        // `FORMWORK_HOME` may move out of the static asset scope.
+        // The window shows the preview images and the theme files of the Formwork folder
+        // in use, which `FORMWORK_HOME` may move out of the static asset scope.
         .setup({
             let previews = home.join("cache").join("previews");
-            move |app| Ok(app.asset_protocol_scope().allow_directory(previews, true)?)
+            let theme_files = themes::theme_files(&home);
+            move |app| {
+                let scope = app.asset_protocol_scope();
+                scope.allow_directory(previews, true)?;
+                Ok(scope.allow_directory(theme_files, true)?)
+            }
         })
         .manage(formwork_ops::profile_store())
         .manage(SettingsFile::in_folder(&home))

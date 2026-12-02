@@ -240,7 +240,7 @@
         maxlength="7"
         aria-label={t("appearance.accentHex")}
         aria-invalid={typed !== null && !isAccent(typed)}
-        value={typed ?? accent}
+        value={typed ?? accent.toUpperCase()}
         oninput={(event) => typeAccent(event.currentTarget.value.trim())}
         onblur={() => (typed = null)}
       />

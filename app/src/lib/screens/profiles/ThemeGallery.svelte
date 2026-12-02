@@ -1,6 +1,8 @@
 <!-- The gallery of the 7 built-in themes (V4-D11): the first page of each, its name and,
      with `purposes`, what it is for. The chosen one has a tick. -->
 <script lang="ts">
+  import type * as api from "$lib/api";
+  import { isMessageKey } from "$lib/i18n";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -19,6 +21,12 @@
   let { selected, onselect, purposes = false, label }: Props = $props();
 
   $effect(() => loadCatalog(uiLanguage()));
+
+  /** What a theme is for, in a few words that fit under its page; the whole purpose is its tooltip. */
+  function shortPurpose(theme: api.CatalogTheme): string {
+    const key = `gallery.${theme.id}`;
+    return isMessageKey(key) ? t(key) : theme.purpose;
+  }
 </script>
 
 <div class="gallery" class:big={purposes} role="radiogroup" aria-label={label}>
@@ -43,7 +51,7 @@
         {#if on}<span class="tick"><Icon name="check" size={12} /></span>{/if}
       </span>
       <b>{theme.name}</b>
-      {#if purposes}<span class="purpose">{theme.purpose}</span>{/if}
+      {#if purposes}<span class="purpose">{shortPurpose(theme)}</span>{/if}
     </button>
   {:else}
     <p class="loading">{t("appearance.loadingThemes")}</p>

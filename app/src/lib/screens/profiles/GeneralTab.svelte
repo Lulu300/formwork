@@ -415,6 +415,7 @@
       {#each editor.languages as lang (lang)}
         {@const rendering = editor.id !== null && renderOf(editor.id, lang)?.status === "running"}
         {@const hasTemplate = editor.isNew || !!family.variants[lang]?.template}
+        {@const templateLabel = editor.blank ? t("editor.blankTemplate") : hasTemplate ? templateName(lang) : t("parts.noWord")}
         <li>
           <span class="code">{lang.toUpperCase()}</span>
           {#if editor.isNew}
@@ -435,8 +436,8 @@
               {t("editor.makeDefault")}
             </button>
           {/if}
-          <span class="file" class:none={!hasTemplate}>
-            <Icon name="file" size={15} /><code>{editor.blank ? t("editor.blankTemplate") : hasTemplate ? templateName(lang) : t("parts.noWord")}</code>
+          <span class="file" class:none={!hasTemplate} title={templateLabel}>
+            <Icon name="file" size={15} /><code>{templateLabel}</code>
           </span>
           {#if rendering}
             <span class="making"><Spinner label={t("preview.making")} />{t("preview.making")}</span>
@@ -721,12 +722,13 @@
     cursor: pointer;
   }
 
+  /* Room for a name before the buttons, which go to the next line in a narrow window. */
   .file {
     display: inline-flex;
-    flex: 1;
+    flex: 1 1 9rem;
     align-items: center;
     gap: 6px;
-    min-width: 0;
+    min-width: 9rem;
     color: var(--jade);
   }
 

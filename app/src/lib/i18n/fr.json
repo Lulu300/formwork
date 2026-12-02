@@ -862,5 +862,12 @@
   "parts.removeThemeText": "Le profil garde ses modèles Word. Son thème, son logo, ses fichiers personnalisés et l’en-tête et le pied de page de chaque langue sont retirés : il ne produira plus le PDF du thème ni la page web.",
   "parts.removeThemeConfirm": "Retirer le thème",
   "import.customTheme": "Typst ou CSS personnalisé",
-  "import.customThemeNote": "Un profil de ce fichier a un thème avec du Typst ou du CSS personnalisé, qui peut changer ou masquer ce qu’un document affiche. Importez-le seulement s’il vient de quelqu’un de confiance."
+  "import.customThemeNote": "Un profil de ce fichier a un thème avec du Typst ou du CSS personnalisé, qui peut changer ou masquer ce qu’un document affiche. Importez-le seulement s’il vient de quelqu’un de confiance.",
+  "gallery.paper": "Notes, README",
+  "gallery.article": "Articles, mémoires",
+  "gallery.report": "Rapports",
+  "gallery.memo": "Notes internes",
+  "gallery.spec": "Normes, procédures",
+  "gallery.docs": "Manuels en ligne",
+  "gallery.handout": "Fiches, essais"
 }

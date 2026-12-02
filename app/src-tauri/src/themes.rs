@@ -128,7 +128,24 @@ pub fn save_theme_profile(
     force: Option<bool>,
 ) -> Result<Output<ProfileFamily>, CommandError> {
     let family = ui.value(crate::profiles::parsed_family(family))?;
+    ui.output(install_theme_profile(
+        &store,
+        family,
+        force.unwrap_or(false),
+    ))
+}
+
+/// [`save_theme_profile`] in one write: the profile is made and edited in a store of its
+/// own, then installed, so a failure leaves the user's profiles as they were.
+fn install_theme_profile(
+    store: &ProfileStore,
+    family: ProfileFamily,
+    force: bool,
+) -> Result<Output<ProfileFamily>, Error> {
     let id = family.id.clone();
+    if !force && store.is_installed(&id)? {
+        return Err(Error::ProfileExists(id));
+    }
     let info = FamilyInfo {
         organization: family.organization.clone(),
         kind: family.kind.clone(),
@@ -136,21 +153,14 @@ pub fn save_theme_profile(
     };
     let look = ThemeLook::from(family.theme.clone().unwrap_or_default());
     let langs: Vec<String> = family.variants.keys().cloned().collect();
-    ui.output(formwork_ops::new_theme_profile(
-        &store,
-        &id,
-        &family.name,
-        look,
-        &info,
-        &langs,
-        force.unwrap_or(false),
-    ))?;
-    ui.output(formwork_ops::save_mapping(
-        &store,
-        &id,
-        Mapping::Family(family),
-        None,
-    ))
+    let work = scratch()?;
+    let draft = ProfileStore::new(work.path());
+    let made =
+        formwork_ops::new_theme_profile(&draft, &id, &family.name, look, &info, &langs, true)?;
+    let mut saved = formwork_ops::save_mapping(&draft, &id, Mapping::Family(family), None)?;
+    store.install(&draft.load(&id)?)?;
+    saved.warnings.splice(0..0, made.warnings);
+    Ok(saved)
 }
 
 /// Adds a theme part that starts from the built-in theme `base` to an installed profile, or
@@ -249,6 +259,11 @@ pub fn theme_preview(
 
 /// [`theme_preview`]: `family` installed in a store of its own, with the files of the
 /// installed profile of its id, then rendered.
+///
+/// The pages of an installed profile go to its cache folder; those of a profile not
+/// installed (a new one, the gallery's) go under [`theme_files`], which stands for the
+/// Formwork folder there, so that a read of the Word previews, which clears the cache of
+/// the profiles not installed, keeps them.
 fn render_draft(
     store: Option<&ProfileStore>,
     home: &Path,
@@ -256,9 +271,31 @@ fn render_draft(
     family: ProfileFamily,
     lang: &str,
 ) -> Result<Output<Preview>, Error> {
+    let installed = match store {
+        Some(store) => store.is_installed(&family.id)?,
+        None => false,
+    };
+    let renders = if installed {
+        home.to_path_buf()
+    } else {
+        theme_files(home)
+    };
     let work = scratch()?;
     let id = draft_store(store, family, work.path())?;
-    formwork_ops::render_theme_preview(&ProfileStore::new(work.path()), home, &id, Some(lang), cli)
+    formwork_ops::render_theme_preview(
+        &ProfileStore::new(work.path()),
+        &renders,
+        &id,
+        Some(lang),
+        cli,
+    )
+}
+
+/// The folder of the theme files the app writes for the window, beside the preview cache
+/// (`cache/theme-files/`): the web pages, the logos and the pages of the profiles not
+/// installed. A read of the Word previews never clears it.
+pub fn theme_files(home: &Path) -> PathBuf {
+    home.join("cache").join("theme-files")
 }
 
 /// The first theme page of each built-in theme in the language `lang`, by theme id, for
@@ -283,7 +320,7 @@ pub fn theme_gallery(
 }
 
 /// The web page of the sample document of the variant `lang` of `family`, the profile as
-/// edited, written under `cache/previews/<id>/page/` in the Formwork folder for the window's
+/// edited, written under `cache/theme-files/<id>/page/` in the Formwork folder for the window's
 /// sandboxed frame. The page may load nothing: its fonts and pictures are inside it, and a
 /// policy at its top refuses scripts and any other request.
 #[tauri::command(async)]
@@ -310,14 +347,18 @@ fn web_page(
 ) -> Result<Output<PathBuf>, Error> {
     let work = scratch()?;
     let id = draft_store(Some(store), family, work.path())?;
-    let page =
-        formwork_ops::render_theme_page(&ProfileStore::new(work.path()), &id, Some(lang), cli)?;
-    let out = home
-        .join("cache")
-        .join("previews")
+    let drafts = ProfileStore::new(work.path());
+    let page = formwork_ops::render_theme_page(&drafts, &id, Some(lang), cli)?;
+    // Named after the language the page was made in, never the text the window sent.
+    let family = drafts.load(&id)?.family;
+    let key = family
+        .variant_for(lang)
+        .unwrap_or(&family.default_lang)
+        .to_owned();
+    let out = theme_files(home)
         .join(&id)
         .join("page")
-        .join(format!("{lang}.html"));
+        .join(format!("{key}.html"));
     if let Some(folder) = out.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -329,7 +370,7 @@ fn web_page(
 }
 
 /// The logo of the theme of the installed profile `id`, written under
-/// `cache/previews/<id>/logo/` in the Formwork folder for the window to show; `None` when
+/// `cache/theme-files/<id>/logo/` in the Formwork folder for the window to show; `None` when
 /// the theme has no logo.
 #[tauri::command(async)]
 pub fn theme_logo(
@@ -355,7 +396,7 @@ fn logo_file(store: &ProfileStore, home: &Path, id: &str) -> Result<Option<PathB
     let Some(data) = package.theme_files.get(logo.as_str()) else {
         return Ok(None);
     };
-    let folder = home.join("cache").join("previews").join(id).join("logo");
+    let folder = theme_files(home).join(id).join("logo");
     // One logo at a time: a replaced one goes.
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;

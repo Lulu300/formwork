@@ -2153,7 +2153,10 @@ fn the_cli_renders_the_theme_of_a_draft_and_its_closed_web_page() {
         .invoke("theme_preview", json!({ "family": family, "lang": "fr" }))
         .expect("pages");
     let first = PathBuf::from(preview["value"]["files"][0].as_str().expect("a page"));
-    assert!(first.starts_with(app.home.root().join("cache").join("previews")));
+    // A profile not installed renders beside the preview cache, which a Word preview
+    // read clears of the profiles not installed.
+    let theme_files = app.home.root().join("cache").join("theme-files");
+    assert!(first.starts_with(&theme_files), "{first:?}");
     assert!(fs::read(&first).expect("PNG").starts_with(b"\x89PNG"));
 
     let page = app
@@ -2168,6 +2171,24 @@ fn the_cli_renders_the_theme_of_a_draft_and_its_closed_web_page() {
         .invoke("theme_gallery", json!({ "lang": "en" }))
         .expect("gallery");
     assert_eq!(gallery.as_array().expect("pages").len(), 7);
+
+    // A Word preview read keeps the theme files.
+    app.invoke("profile_previews", json!({ "id": CORP, "lang": "en" }))
+        .expect("Word previews");
+    assert!(first.is_file());
+    let thumb = PathBuf::from(gallery[0][1].as_str().expect("a page"));
+    assert!(thumb.is_file());
+
+    // A language the window crafted names no file outside the cache: the page is named
+    // after the variant it resolves to.
+    let crafted = "fr-/../../../../../probe-escaped";
+    let page = app
+        .invoke("theme_page", json!({ "family": family, "lang": crafted }))
+        .expect("web page");
+    let path = PathBuf::from(page["value"].as_str().expect("path"));
+    assert!(path.starts_with(&theme_files), "{path:?}");
+    assert_eq!(path.file_name().expect("name"), "fr.html");
+    assert!(!app.home.root().join("probe-escaped.html").exists());
 }
 
 #[test]
@@ -2253,6 +2274,6 @@ fn the_logo_of_a_theme_is_a_file_the_window_shows() {
         .invoke("theme_logo", json!({ "id": CORP }))
         .expect("logo");
     let file = PathBuf::from(shown.as_str().expect("path"));
-    assert!(file.starts_with(app.home.root().join("cache").join("previews")));
+    assert!(file.starts_with(app.home.root().join("cache").join("theme-files")));
     assert_eq!(fs::read(file).expect("logo"), pixel_png());
 }

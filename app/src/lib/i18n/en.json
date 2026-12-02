@@ -862,5 +862,12 @@
   "parts.removeThemeText": "The profile keeps its Word templates. Its theme, logo, custom files and the header and footer of each language are removed: it will no longer make the theme PDF or the web page.",
   "parts.removeThemeConfirm": "Remove the theme",
   "import.customTheme": "Custom Typst or CSS",
-  "import.customThemeNote": "A profile of this file has a theme with custom Typst or CSS, which can change or hide what a document shows. Import it only if it comes from someone you trust."
+  "import.customThemeNote": "A profile of this file has a theme with custom Typst or CSS, which can change or hide what a document shows. Import it only if it comes from someone you trust.",
+  "gallery.paper": "Notes, READMEs",
+  "gallery.article": "Papers, essays",
+  "gallery.report": "Reports",
+  "gallery.memo": "Internal notes",
+  "gallery.spec": "Standards, procedures",
+  "gallery.docs": "Online manuals",
+  "gallery.handout": "Handouts, essays"
 }
