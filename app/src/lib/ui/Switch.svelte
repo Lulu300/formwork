@@ -41,7 +41,10 @@
 </div>
 
 <style>
+  /* Positioned, so that a label read by screen readers only (`sr-only`) stays inside the
+     row and never stretches the page around a scrolling area. */
   .switch-row {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;

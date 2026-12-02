@@ -4,7 +4,10 @@ import type * as api from "$lib/api";
 import {
   folderHolding,
   documentDate,
+  folderFormats,
+  folderParts,
   folderProfile,
+  languageTag,
   formatName,
   openOptions,
   formatList,
@@ -511,5 +514,41 @@ describe("profileLabel", () => {
     const family = { name: "Rapport", organization: "Acme Industries", kind: "Note" } as api.ProfileFamily;
     expect(profileLabel(family, "acme")).toEqual({ name: "Rapport", title: "Acme Industries — Rapport" });
     expect(profileLabel(undefined, "gone")).toEqual({ name: "gone", title: "gone" });
+  });
+});
+
+describe("languages and formats of the home page", () => {
+  it("tag a conversion's language, and leave out one that is not known", () => {
+    expect(languageTag("fr")).toBe("FR");
+    expect(languageTag("und")).toBeNull();
+    expect(languageTag("")).toBeNull();
+  });
+
+  it("name in a pinned folder's header only the formats its profile or theme can make", () => {
+    const word: api.Variant = { template: "templates/fr.docx", body: null, fields: {}, options: {} };
+    const themeOnly: api.Variant = { body: null, fields: {}, options: {} };
+    const notes: api.ProfileFamily = {
+      id: "orbis-notes",
+      name: "Notes",
+      default_lang: "en",
+      variants: { en: themeOnly },
+      theme: {},
+    };
+    const report: api.ProfileFamily = {
+      id: "acme-report",
+      name: "Rapport",
+      default_lang: "fr",
+      variants: { fr: word, es: themeOnly },
+      theme: { base: "report" },
+    };
+    expect(folderParts({ id: "paper", lang: null, theme: true }, undefined)).toBe("theme");
+    expect(folderParts({ id: "orbis-notes", lang: null }, notes)).toBe("theme");
+    expect(folderParts({ id: "acme-report", lang: "es" }, report)).toBe("theme");
+    expect(folderParts({ id: "acme-report", lang: null }, report)).toBe("word+theme");
+    expect(folderParts(null, undefined)).toBe("word");
+    const settings: Format[] = ["docx", "pdf"];
+    expect(folderFormats(settings, "theme")).toEqual(["pdf"]);
+    expect(folderFormats(settings, "word+theme")).toEqual(["docx", "pdf"]);
+    expect(folderFormats(["docx"], "theme")).toEqual(["pdf"]);
   });
 });

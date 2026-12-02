@@ -12,7 +12,9 @@ import {
   folderOf,
   formValues,
   inputFormat,
+  isWebPage,
   keptNames,
+  makesThemeOutput,
   missingFields,
   newestOnly,
   outcomeOf,
@@ -21,6 +23,7 @@ import {
   outputTarget,
   pdfChoice,
   pdfFailure,
+  pdfSourceKey,
   retryEngine,
   themeKey,
   prefill,
@@ -28,6 +31,7 @@ import {
   rerunFolder,
   resultFiles,
   switchValues,
+  usedFields,
   toggleOutput,
   toggleWanted,
   wantedOutputs,
@@ -167,6 +171,18 @@ describe("PDF source (V4-D12)", () => {
   });
 });
 
+describe("PDF source key", () => {
+  it("changes with the profile, the language and what the language can produce", () => {
+    const es = { id: "acme", lang: "es" };
+    expect(pdfSourceKey(es, "theme", true)).not.toBe(pdfSourceKey(es, "word+theme", true));
+    expect(pdfSourceKey(es, "theme", true)).toBe(pdfSourceKey({ ...es }, "theme", true));
+    expect(pdfSourceKey(es, "theme", false)).not.toBe(pdfSourceKey(es, "theme", true));
+    expect(pdfSourceKey({ id: "paper", lang: "fr", theme: true }, "theme", true)).not.toBe(
+      pdfSourceKey({ id: "paper", lang: "fr" }, "theme", true),
+    );
+  });
+});
+
 describe("output folder", () => {
   it("writes next to the input without a Settings folder", () => {
     expect(outputTarget(null, null)).toEqual({});
@@ -246,7 +262,7 @@ describe("result files", () => {
 });
 
 function field(key: string, extra: Partial<FormField> = {}): FormField {
-  return { key, required: false, value: null, format: null, default: null, options: [], ...extra };
+  return { key, required: false, value: null, format: null, default: null, options: [], word: true, ...extra };
 }
 
 describe("output type", () => {
@@ -293,6 +309,21 @@ describe("required fields", () => {
       title: "Typed",
       version: "1.2",
     });
+  });
+});
+
+describe("fields of theme outputs (WP-56 §1)", () => {
+  const fields = [field("title", { word: false, required: true }), field("client")];
+
+  it("are used only when the conversion makes a theme output", () => {
+    const pdf = { document: false, pdf: true, html: false };
+    expect(makesThemeOutput(pdf, "theme")).toBe(true);
+    expect(makesThemeOutput(pdf, "word")).toBe(false);
+    expect(makesThemeOutput({ document: true, pdf: false, html: true }, "word")).toBe(true);
+    expect(usedFields(fields, true)).toEqual(fields);
+    expect(usedFields(fields, false).map((f) => f.key)).toEqual(["client"]);
+    // A Word output does not ask for a field it never writes.
+    expect(missingFields(usedFields(fields, false), {})).toEqual([]);
   });
 });
 
@@ -380,6 +411,14 @@ describe("existing outputs", () => {
       { to: ["md"], on_existing: "replace" },
       { to: ["pdf"], on_existing: "keep_both" },
     ]);
+  });
+});
+
+describe("written beside a failed PDF", () => {
+  it("is a web page for an HTML file, else the document", () => {
+    expect(isWebPage("/w/rapport.html")).toBe(true);
+    expect(isWebPage("/w/page.HTM")).toBe(true);
+    expect(isWebPage("/w/rapport.docx")).toBe(false);
   });
 });
 

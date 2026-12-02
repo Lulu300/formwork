@@ -18,6 +18,7 @@
   import FormatTag from "./FormatTag.svelte";
   import {
     conversionFormatName,
+    languageTag,
     openTargets,
     pdfRetry,
     profileLabel,
@@ -51,7 +52,8 @@
     const profile = conversion.theme
       ? themeLabel(conversion.theme)
       : profileLabel(findProfile(conversion.profile), conversion.profile);
-    const rest = ` · ${conversion.lang.toUpperCase()} · ${when}`;
+    const lang = languageTag(conversion.lang);
+    const rest = lang ? ` · ${lang} · ${when}` : ` · ${when}`;
     return { lead: profile.name, rest, title: profile.title + rest };
   }
 

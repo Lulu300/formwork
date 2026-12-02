@@ -112,6 +112,28 @@ export function toggleWanted(wanted: Outputs, allowed: Outputs, box: keyof Outpu
   return { document: pick("document"), pdf: pick("pdf"), html: pick("html") };
 }
 
+/** Whether the conversion of `outputs` makes a theme output: the web page, or a PDF from the theme. */
+export function makesThemeOutput(outputs: Outputs, source: PdfSource): boolean {
+  return outputs.html || (outputs.pdf && source === "theme");
+}
+
+/**
+ * The form fields a conversion uses (WP-56 §1): every field when it makes a theme output,
+ * else only those that fill the Word document.
+ */
+export function usedFields(fields: FormField[], theme: boolean): FormField[] {
+  return theme ? fields : fields.filter((field) => field.word);
+}
+
+/**
+ * What the PDF source of the work screen was set for: the profile or built-in theme, the
+ * language and what that language can produce. When it changes, the source goes back to
+ * its default; `known` is false until the profile list is read.
+ */
+export function pdfSourceKey(profile: { id: string; lang: string; theme?: boolean }, parts: Parts, known: boolean): string {
+  return `${profile.theme ? "theme:" : ""}${profile.id}/${profile.lang}/${parts}${known ? "" : "?"}`;
+}
+
 /** The formats the conversion writes for `outputs`: the document first, then the PDF, then the web page. */
 export function outputFormats(input: DocumentFormat, outputs: Outputs): Format[] {
   const formats: Format[] = [];
@@ -352,6 +374,9 @@ const extensionOf = (path: string) => {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 };
+
+/** Whether `path` names a web page, which a theme partial result writes beside its failed PDF. */
+export const isWebPage = (path: string) => ["html", "htm"].includes(extensionOf(path));
 
 /**
  * The names the existing outputs get when both are kept: among `names`, the outputs

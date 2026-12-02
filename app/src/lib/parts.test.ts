@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProfileFamily, Variant } from "./api";
-import { familyParts, filterByParts, partsMatch, themeBase, variantParts } from "./parts";
+import { familyParts, filterByParts, partsMatch, themeBase, variantParts, wordLanguages } from "./parts";
 
 const word: Variant = { template: "templates/fr.docx", body: null, fields: {}, options: {} };
 const themeOnly: Variant = { body: null, fields: {}, options: {} };
@@ -20,6 +20,11 @@ describe("parts (V4-D12)", () => {
     expect(familyParts(wordOnly)).toBe("word");
     expect(familyParts(both)).toBe("word+theme");
     expect(familyParts(notes)).toBe("theme");
+  });
+
+  it("list the languages with a Word template, none for a theme-only profile", () => {
+    expect(wordLanguages(both)).toEqual(["fr"]);
+    expect(wordLanguages(notes)).toEqual([]);
   });
 
   it("of a language: a language without a Word template has the theme only", () => {

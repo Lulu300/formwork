@@ -21,10 +21,16 @@ export function partsOf(word: boolean, theme: boolean): Parts {
   return theme ? "theme" : "word";
 }
 
+/** The languages of a profile that have a Word template, in profile order. */
+export function wordLanguages(family: api.ProfileFamily): string[] {
+  return Object.entries(family.variants)
+    .filter(([, variant]) => variant.template !== undefined)
+    .map(([lang]) => lang);
+}
+
 /** What a profile can produce: Word when one of its languages has a Word template, a theme when it has one. */
 export function familyParts(family: api.ProfileFamily): Parts {
-  const word = Object.values(family.variants).some((variant) => variant.template !== undefined);
-  return partsOf(word, family.theme !== undefined);
+  return partsOf(wordLanguages(family).length > 0, family.theme !== undefined);
 }
 
 /** What the language `lang` of a profile can produce: its Word template, the profile's theme, or both. */

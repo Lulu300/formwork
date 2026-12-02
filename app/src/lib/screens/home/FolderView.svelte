@@ -18,7 +18,7 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import FileDetail from "./FileDetail.svelte";
   import FormatTag from "./FormatTag.svelte";
-  import { formatName, profileLabel, shortWhen, statusText, statusTone } from "./home";
+  import { folderFormats, folderParts, formatName, profileLabel, shortWhen, statusText, statusTone } from "./home";
   import { FolderTree, type TreeRow } from "./tree.svelte";
   import { homeView } from "./view.svelte";
 
@@ -63,9 +63,14 @@
     return profile.theme ? themeLabel(profile.id) : profileLabel(findProfile(profile.id), profile.id);
   });
 
+  /** What the folder's profile or theme can make: the header names only those formats. */
+  const parts = $derived(folderParts(profile, findProfile(profile?.id ?? defaultProfileId())));
+
   /** The output line of the header: the formats, then where they go. */
   function outputLine(): string {
-    const formats = appSettings.settings.default_formats.map((format) => formatName(format, uiLanguage())).join(" + ");
+    const formats = folderFormats(appSettings.settings.default_formats, parts)
+      .map((format) => formatName(format, uiLanguage()))
+      .join(" + ");
     const general = appSettings.settings.output_folder;
     const where =
       folder.output.kind === "folder"
