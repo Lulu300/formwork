@@ -500,8 +500,10 @@
       currentTheme={work.changing && session?.profile.theme ? session.profile.id : null}
       onpick={(id, lang) =>
         useProfile({ id, lang, reason: preselected?.id === id && !preselected.theme ? preselected.reason : "picked" })}
-      onpicktheme={(id) =>
-        useProfile({ id, lang: "", theme: true, reason: preselected?.theme && preselected.id === id ? preselected.reason : "picked" })}
+      onpicktheme={inputFormat(file.path) === "md"
+        ? (id) =>
+            useProfile({ id, lang: "", theme: true, reason: preselected?.theme && preselected.id === id ? preselected.reason : "picked" })
+        : undefined}
       onclose={closePicker}
       onchangefile={pickFile}
     />
