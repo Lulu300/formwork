@@ -592,19 +592,18 @@ fn html_is_safe(html: &str) -> Result<(), String> {
 }
 
 /// The words of the text and code spans of a Markdown document: runs of three letters or
-/// digits or more that hold a letter. None when its front matter cannot be read.
+/// digits or more that hold a letter. Empty when its front matter cannot be read.
 fn words(markdown: &str) -> BTreeSet<String> {
     let Ok(parsed) = formwork_core::front_matter::parse(markdown) else {
         return BTreeSet::new();
     };
     let model = format!("{:?}", formwork_docx::parse_markdown(parsed.value.1).value);
     let spans = regex::Regex::new(r#"(?:Text|Code)\("((?:[^"\\]|\\.)*)"\)"#).expect("regex");
+    // Debug escapes (`\u{301}`, `\n`) split words, as the characters they stand for do.
+    let escape = regex::Regex::new(r"\\(u\{[0-9a-f]+\}|.)").expect("regex");
     let mut words = BTreeSet::new();
     for span in spans.captures_iter(&model) {
-        // Debug escapes (`\u{301}`, `\n`) split words, as the characters they stand for do.
-        let text = regex::Regex::new(r"\\(u\{[0-9a-f]+\}|.)")
-            .expect("regex")
-            .replace_all(&span[1], " ");
+        let text = escape.replace_all(&span[1], " ");
         for word in text.split(|c: char| !c.is_alphanumeric()) {
             if word.chars().count() >= 3 && word.chars().any(char::is_alphabetic) {
                 words.insert(word.to_owned());
