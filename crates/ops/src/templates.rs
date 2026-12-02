@@ -292,7 +292,7 @@ pub struct BakeOutcome {
     #[serde(flatten)]
     pub bake: BakeReport,
     /// What became of the fields once the baked template is installed; `None` for a dry
-    /// run or an `output` file. A bake leaves the fields' places as they are, so every
+    /// run, an `output` file, or a bake that changes nothing. A bake leaves the fields' places as they are, so every
     /// field is found.
     pub fields: Option<TemplateReport>,
     /// The file written for `output`.
@@ -305,7 +305,8 @@ pub struct BakeOutcome {
 /// the profile (LAY-09). With `dry_run`, only reports. With `output`, writes the baked
 /// template there and installs nothing. Otherwise the baked template replaces the
 /// variant's through the replace-template path, and the rules it now follows leave the
-/// variant's `layout` and `page_numbers`, since detection sees them in the template.
+/// variant's `layout` and `page_numbers`, since detection sees them in the template. A bake
+/// that changes neither the template nor the variant installs nothing.
 pub fn bake_template(
     store: &ProfileStore,
     id: &str,
@@ -329,7 +330,8 @@ pub fn bake_template(
         fields: None,
         output: None,
     };
-    if request.dry_run || request.output.is_some() {
+    let unchanged = outcome.bake.changes.is_empty() && outcome.bake.removed.is_empty();
+    if request.dry_run || request.output.is_some() || unchanged {
         warnings.splice(0..0, std::mem::take(&mut package.warnings));
         if let (Some(out), false) = (&request.output, request.dry_run) {
             ensure_absent(out, request.force)?;

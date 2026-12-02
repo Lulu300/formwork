@@ -79,7 +79,7 @@ pub(super) const PPR_ORDER: &[&str] = &[
 ];
 
 /// Children of `w:rPr`, in schema order.
-const RPR_ORDER: &[&str] = &[
+pub(super) const RPR_ORDER: &[&str] = &[
     "w:rStyle",
     "w:rFonts",
     "w:b",

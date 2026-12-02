@@ -653,6 +653,10 @@ fn english_texts_are_unchanged() {
             "profile acme keeps its theme while it has languages without a Word template; remove them or give them a Word template first: es",
         ),
         (
+            usage_align_unknown_style("Code Char", "fr", "heading 3, Quote"),
+            "cannot align the language of Code Char: the styles to align with fr are those of the template in another proofing language, except code styles and styles that are not proofed: heading 3, Quote",
+        ),
+        (
             prf_09_theme_engine("acme", "fr"),
             "profile acme: options.pdf_engine of its fr variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         ),

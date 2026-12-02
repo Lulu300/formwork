@@ -45,6 +45,11 @@ fn styles(extra: &str) -> String {
 /// `cover_break: false` leaves out the break after the cover and the TOC, so the body may
 /// start on the cover page.
 fn acme(cover_break: bool, extra_styles: &str) -> Vec<u8> {
+    acme_with_footer(cover_break, extra_styles, &p("Acme"))
+}
+
+/// [`acme`] with `footer` as the content of its footer.
+fn acme_with_footer(cover_break: bool, extra_styles: &str, footer_content: &str) -> Vec<u8> {
     let toc = format!(
         "<w:p>{}</w:p>",
         field(r#" TOC \o "1-2" \h \z \u "#, &super::run("Entry"))
@@ -57,7 +62,7 @@ fn acme(cover_break: bool, extra_styles: &str) -> Vec<u8> {
     let bytes = template(
         &body,
         &reference("footer", "default", "footer1"),
-        &[("footer1", footer(&p("Acme")))],
+        &[("footer1", footer(footer_content))],
         "",
     );
     let mut package = Package::open(&bytes).unwrap();
@@ -250,27 +255,62 @@ fn lay_09_lay_11_the_table_rules_and_the_rules_still_needed_stay_in_the_profile(
     assert_eq!(report.kept.len(), 3);
 }
 
-/// Styles in other languages: an English heading style, a code style, a no-proof style
-/// and a style based on it, and a Dutch quote.
-const OTHER_LANGUAGES: &str = r#"<w:style w:type="paragraph" w:styleId="Titre3"><w:name w:val="heading 3"/><w:rPr><w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:lang w:val="en-US"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Verbatim"><w:name w:val="Verbatim"/><w:rPr><w:noProof/><w:lang w:val="en-US"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Listing"><w:name w:val="Listing"/><w:basedOn w:val="Verbatim"/><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:rPr><w:lang w:val="nl-NL"/></w:rPr></w:style>"#;
-
 #[test]
-fn lay_10_styles_in_another_language_are_listed_and_aligned_on_request() {
-    let template = acme(true, OTHER_LANGUAGES);
-    let language = |style: &str, lang: &str, aligned: bool| StyleLanguage {
+fn lay_06_a_page_number_that_shares_its_line_stays_in_the_profile() {
+    let shared = format!(
+        "<w:p>{}<w:r><w:tab/></w:r>{}{}</w:p>",
+        super::run("Acme"),
+        super::run("Page "),
+        field(" PAGE ", &super::run("1"))
+    );
+    let template = acme_with_footer(true, "", &shared);
+    let profile = with_rules(
+        serde_json::json!({}),
+        serde_json::json!({ "format": "of_total" }),
+    );
+    let output = bake_template(&template, &profile, "fr", &[]).unwrap();
+    let ids: Vec<&str> = output.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["LAY-06"]);
+    let report = output.value.report;
+    assert_eq!(report.changes, []);
+    assert!(
+        report
+            .kept
+            .contains(&kept(LayoutKey::PageNumbers, KeptReason::NotApplied))
+    );
+    assert_eq!(report.page_numbers, profile.page_numbers);
+}
+
+/// Styles in other languages: an English heading style, a code style, a no-proof style
+/// and a style based on it, and a Dutch quote with two styles based on it, one of them the
+/// profile's code style with no language of its own.
+const OTHER_LANGUAGES: &str = r#"<w:style w:type="paragraph" w:styleId="Titre3"><w:name w:val="heading 3"/><w:rPr><w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:lang w:val="en-US"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Verbatim"><w:name w:val="Verbatim"/><w:rPr><w:noProof/><w:lang w:val="en-US"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Listing"><w:name w:val="Listing"/><w:basedOn w:val="Verbatim"/><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:rPr><w:lang w:val="nl-NL"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="QuoteChild"><w:name w:val="Quote Child"/><w:basedOn w:val="Quote"/></w:style><w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Quote"/><w:pPr><w:spacing w:after="0"/></w:pPr></w:style>"#;
+
+/// A style in another language than French, as the report lists it.
+fn language(style: &str, lang: &str, aligned: bool) -> StyleLanguage {
+    StyleLanguage {
         style: style.into(),
         lang: lang.into(),
         to: "fr-FR".into(),
         aligned,
+        inherited: Vec::new(),
+        kept: Vec::new(),
+    }
+}
+
+#[test]
+fn lay_10_styles_in_another_language_are_listed_and_aligned_on_request() {
+    let template = acme(true, OTHER_LANGUAGES);
+    let quote = |aligned| StyleLanguage {
+        inherited: vec!["Quote Child".into()],
+        kept: vec!["Code Block".into()],
+        ..language("Quote", "nl-NL", aligned)
     };
     // Code and no-proof styles are never proposed; nothing changes unasked.
     let report = baked(&template, &profile()).report;
     assert_eq!(
         report.languages,
-        [
-            language("heading 3", "en-US", false),
-            language("Quote", "nl-NL", false)
-        ]
+        [language("heading 3", "en-US", false), quote(false)]
     );
     assert_eq!(report.changes, []);
 
@@ -294,7 +334,8 @@ fn lay_10_styles_in_another_language_are_listed_and_aligned_on_request() {
 
     // A code style cannot be asked for.
     let error = bake_template(&template, &profile(), "fr", &["Code Char".into()]).unwrap_err();
-    assert!(matches!(&error, Error::Profile(message) if message.contains("heading 3, Quote")));
+    assert!(matches!(&error, Error::Usage(_)), "{error:?}");
+    assert!(error.to_string().contains("heading 3, Quote"), "{error}");
     // In an English variant, the French `Normal` and the Dutch quote are the other ones.
     let report = bake_template(&template, &profile(), "en", &[])
         .unwrap()
@@ -306,6 +347,35 @@ fn lay_10_styles_in_another_language_are_listed_and_aligned_on_request() {
         .map(|l| (l.style.as_str(), l.to.as_str()))
         .collect();
     assert_eq!(styles, [("Normal", "en-US"), ("Quote", "en-US")]);
+}
+
+#[test]
+fn lay_10_a_code_style_based_on_an_aligned_style_keeps_its_language() {
+    let template = acme(true, OTHER_LANGUAGES);
+    let output = bake_template(&template, &profile(), "fr", &["Quote".into()]).unwrap();
+    let report = output.value.report;
+    assert_eq!(
+        report.changes,
+        [
+            BakeChange::LanguageKept {
+                style: "Code Block".into(),
+                lang: "nl-NL".into()
+            },
+            BakeChange::Language {
+                style: "Quote".into(),
+                from: "nl-NL".into(),
+                to: "fr-FR".into()
+            }
+        ]
+    );
+    let styles = part_of(&output.value.template, STYLES);
+    assert!(style_xml(&styles, "Quote").contains(r#"<w:lang w:val="fr-FR"/>"#));
+    // The code style gets its language written in its run properties, after its paragraph
+    // properties; the other style inherits the new one.
+    assert!(style_xml(&styles, "CodeBlock").contains(
+        r#"<w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:lang w:val="nl-NL"/></w:rPr>"#
+    ));
+    assert!(!style_xml(&styles, "QuoteChild").contains("w:lang"));
 }
 
 #[test]

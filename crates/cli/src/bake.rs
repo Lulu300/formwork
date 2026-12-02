@@ -83,10 +83,17 @@ fn text(outcome: &BakeOutcome, dry_run: bool) -> String {
         .iter()
         .filter(|style| !style.aligned)
         .map(|style| {
-            format!(
+            let mut line = format!(
                 "  {:?}: {} (would become {})",
                 style.style, style.lang, style.to
-            )
+            );
+            if !style.inherited.is_empty() {
+                line.push_str(&format!("; also aligns {}", style.inherited.join(", ")));
+            }
+            if !style.kept.is_empty() {
+                line.push_str(&format!("; {} keep their language", style.kept.join(", ")));
+            }
+            line
         })
         .collect();
     if !other.is_empty() {
@@ -104,6 +111,8 @@ fn text(outcome: &BakeOutcome, dry_run: bool) -> String {
             fields.lost.len(),
             fields.new.len()
         ));
+    } else {
+        lines.push("Nothing to install.".to_owned());
     }
     lines.push(String::new());
     lines.join("\n")
@@ -135,6 +144,9 @@ fn change_text(change: &BakeChange) -> String {
         BakeChange::Language { style, from, to } => {
             format!("style {style:?}: language {from} → {to}")
         }
+        BakeChange::LanguageKept { style, lang } => {
+            format!("style {style:?}: keeps its language {lang}")
+        }
     }
 }
 
@@ -162,10 +174,13 @@ fn reason(reason: KeptReason) -> &'static str {
         KeptReason::DependsOnDocument => {
             "whether the first page is a cover depends on the document (LAY-07)"
         }
-        KeptReason::NotApplied => "the template's page number cannot change; see the warning",
+        KeptReason::NotApplied => {
+            "the template's page number cannot be changed; the warning says why"
+        }
         KeptReason::StillNeeded => {
-            "a conversion would still change the template's styles without it (learned \
-             samples, copied or missing heading styles)"
+            "the template, as a conversion reads it, still differs from what the rule asks \
+             (formatting learned from its samples, styles it lacks or copies), so a \
+             conversion without the rule would change"
         }
     }
 }

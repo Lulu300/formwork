@@ -153,3 +153,16 @@ fn the_app_bakes_the_rules_as_edited() {
         Err(Error::Profile(_))
     ));
 }
+
+#[test]
+fn a_bake_that_changes_nothing_installs_nothing() {
+    // Only the table width, which stays in the profile.
+    let home = Home::new();
+    let store = home.store();
+    let file = home.root().join("profiles/corp.formwork-profile");
+    let saved = fs::read(&file).unwrap();
+    let baked = bake_template(&store, CORP, &BakeRequest::default()).unwrap();
+    assert_eq!(baked.value.bake.changes, []);
+    assert_eq!(baked.value.fields, None);
+    assert_eq!(fs::read(&file).unwrap(), saved, "nothing is installed");
+}

@@ -10,13 +10,16 @@ use std::ops::Range;
 
 use formwork_core::family::{UNDETERMINED, primary_subtag};
 use formwork_core::layout::{HEADING_LEVELS, Layout, PageNumbers};
-use formwork_core::{Error, Output, Profile, Warning};
+use formwork_core::{Error, Output, Profile, Warning, message};
 use serde::Serialize;
 
 use super::convert::prepare;
-use super::layout::{self, KEEP_LINES, KEEP_NEXT, PAGE_BREAK, StyleChanges, WIDOW_CONTROL};
+use super::layout::{
+    self, KEEP_LINES, KEEP_NEXT, PAGE_BREAK, StyleChanges, WIDOW_CONTROL, set_inner,
+};
+use super::learn::{RPR_ORDER, STYLE_ORDER, children, merge};
 use super::props::{full_tag, lang_element, proofing_tags, related_part, text_part};
-use super::xml::{Edit, parse, splice};
+use super::xml::{Edit, Element, parse, splice};
 use super::{locate_body, page_numbers, start_heading_ids, toc};
 use crate::model::Block;
 use crate::package::{Package, REL_STYLES};
@@ -81,6 +84,14 @@ pub enum BakeChange {
     },
     /// The footers of the body section show the variant's page numbers (LAY-06 to LAY-08).
     PageNumbers,
+    /// The current language written on a code or no-proof style, so that it keeps it when
+    /// the style it is based on is aligned (LAY-10).
+    LanguageKept {
+        /// The style name as the template stores it.
+        style: String,
+        /// Its language, e.g. `en-US`.
+        lang: String,
+    },
     /// The proofing language of a style, aligned with the variant's (V4-D4).
     Language {
         /// The style name as the template stores it.
@@ -169,6 +180,12 @@ pub struct StyleLanguage {
     pub to: String,
     /// Whether this bake aligns it.
     pub aligned: bool,
+    /// The styles that inherit its language through `w:basedOn`, which aligning it aligns
+    /// too, by stored name.
+    pub inherited: Vec<String>,
+    /// The code and no-proof styles that inherit its language: aligning it writes their
+    /// current language on them, so that they keep it.
+    pub kept: Vec<String>,
 }
 
 /// Every rule, in the order the report lists them.
@@ -479,15 +496,17 @@ fn redundant(baked: &[u8], profile: &Profile, lang: &str, rule: LayoutKey) -> Re
 /// The styles of `docx` whose own proofing language is not `lang`'s (V4-D4): never a code
 /// style of `profile` or a style based on one, nor a style that turns proofing off
 /// (`w:noProof`), itself or through `w:basedOn` (LAY-10). Each one named in `align`, by
-/// name or id, takes the variant's language with a region, as TPL-14 writes it. A name
-/// in `align` that is not listed fails. Returns the list and the changes made.
+/// name or id, takes the variant's language with a region, as TPL-14 writes it, and so do
+/// the styles that inherit its language through `w:basedOn`; a code or no-proof style
+/// among them gets its current language written on itself, so that it keeps it. A name in
+/// `align` that is not listed fails. Returns the list and the changes made.
 fn align_languages(
     docx: &mut Package,
     profile: &Profile,
     lang: &str,
     align: &[String],
 ) -> Result<(Vec<StyleLanguage>, Vec<BakeChange>), Error> {
-    let mut listed = Vec::new();
+    let mut listed: Vec<(String, StyleLanguage)> = Vec::new();
     let mut changes = Vec::new();
     let primary = primary_subtag(lang);
     if let Some((part, xml)) = related_part(docx, REL_STYLES)?
@@ -497,27 +516,70 @@ fn align_languages(
         let styles = Styles::read(docx, profile)?;
         let element = root.child("w:styles");
         let to = element.and_then(|styles| full_tag(&primary, &proofing_tags(styles, &xml)));
-        let mut edits: Vec<Edit> = Vec::new();
-        for style in element
+        let all: Vec<&Element> = element
             .into_iter()
             .flat_map(|styles| styles.children_named("w:style"))
-        {
+            .collect();
+        // Each style's own language element and value, by id.
+        let mut own: HashMap<String, (&Element, String)> = HashMap::new();
+        for style in &all {
+            let id = style.attr(&xml, "w:styleId");
+            let old = style.child("w:rPr").and_then(|rpr| rpr.child("w:lang"));
+            if let (Some(id), Some(old)) = (id, old)
+                && let Some(value) = old.attr(&xml, "w:val")
+            {
+                own.insert(id, (old, value));
+            }
+        }
+        // The style whose own language a style shows: the nearest of its chain with one.
+        let source = |id: &str| {
+            styles
+                .based_on_chain(id)
+                .find(|link| own.contains_key(*link))
+                .map(str::to_owned)
+        };
+        let keeps = |id: &str| {
+            matches!(styles.role(Some(id)), Role::CodeBlock | Role::CodeChar)
+                || no_proof(&styles, id)
+        };
+        let mut edits: Vec<Edit> = Vec::new();
+        for style in &all {
             let (Some(id), Some(to)) = (style.attr(&xml, "w:styleId"), to.as_ref()) else {
                 continue;
             };
-            let Some(old) = style.child("w:rPr").and_then(|rpr| rpr.child("w:lang")) else {
+            let Some((old, from)) = own.get(&id) else {
                 continue;
             };
-            let Some(from) = old.attr(&xml, "w:val") else {
-                continue;
-            };
-            let code = matches!(styles.role(Some(&id)), Role::CodeBlock | Role::CodeChar);
-            if primary_subtag(&from) == primary || code || no_proof(&styles, &id) {
+            if primary_subtag(from) == primary || keeps(&id) {
                 continue;
             }
             let name = styles.stored_name(&id).unwrap_or(&id).to_owned();
-            let named = |asked: &String| asked.eq_ignore_ascii_case(&name) || *asked == id;
-            let aligned = align.iter().any(named);
+            let aligned = align
+                .iter()
+                .any(|asked| asked.eq_ignore_ascii_case(&name) || *asked == id);
+            let mut inherited = Vec::new();
+            let mut kept = Vec::new();
+            for heir in &all {
+                let Some(heir_id) = heir.attr(&xml, "w:styleId") else {
+                    continue;
+                };
+                if heir_id == id || source(&heir_id).as_deref() != Some(id.as_str()) {
+                    continue;
+                }
+                let heir_name = styles.stored_name(&heir_id).unwrap_or(&heir_id).to_owned();
+                if !keeps(&heir_id) {
+                    inherited.push(heir_name);
+                    continue;
+                }
+                if aligned {
+                    edits.push(pinned_language(heir, &xml, from));
+                    changes.push(BakeChange::LanguageKept {
+                        style: heir_name.clone(),
+                        lang: from.clone(),
+                    });
+                }
+                kept.push(heir_name);
+            }
             if aligned {
                 edits.push((old.span.clone(), lang_element(&xml, Some(old), to)));
                 changes.push(BakeChange::Language {
@@ -530,9 +592,11 @@ fn align_languages(
                 id,
                 StyleLanguage {
                     style: name,
-                    lang: from,
+                    lang: from.clone(),
                     to: to.clone(),
                     aligned,
+                    inherited,
+                    kept,
                 },
             ));
         }
@@ -543,29 +607,45 @@ fn align_languages(
     let unknown: Vec<&str> = align
         .iter()
         .filter(|asked| {
-            !listed.iter().any(|(id, style): &(String, StyleLanguage)| {
-                asked.eq_ignore_ascii_case(&style.style) || *asked == id
-            })
+            !listed
+                .iter()
+                .any(|(id, style)| asked.eq_ignore_ascii_case(&style.style) || *asked == id)
         })
         .map(String::as_str)
         .collect();
     if !unknown.is_empty() {
         let candidates: Vec<&str> = listed.iter().map(|(_, s)| s.style.as_str()).collect();
-        return Err(Error::Profile(format!(
-            "--align-language: no style in another language than {lang} is named {}; \
-             the styles to align are: {}",
+        let candidates = if candidates.is_empty() {
+            "-".to_owned()
+        } else {
+            candidates.join(", ")
+        };
+        return Err(Error::Usage(message::usage_align_unknown_style(
             unknown.join(", "),
-            if candidates.is_empty() {
-                "none".to_owned()
-            } else {
-                candidates.join(", ")
-            }
+            lang,
+            candidates,
         )));
     }
     Ok((
         listed.into_iter().map(|(_, style)| style).collect(),
         changes,
     ))
+}
+
+/// The edit that writes the language `lang` on the style `style` itself, in its run
+/// properties, so that it keeps it when the style it is based on changes language.
+fn pinned_language(style: &Element, xml: &str, lang: &str) -> Edit {
+    let pin = ("w:lang".to_owned(), lang_element(xml, None, lang));
+    let current = style
+        .child("w:rPr")
+        .map_or_else(Vec::new, |rpr| children(rpr, xml));
+    let rpr = format!("<w:rPr>{}</w:rPr>", merge(current, &[pin], RPR_ORDER));
+    let inner = merge(
+        children(style, xml),
+        &[("w:rPr".to_owned(), rpr)],
+        STYLE_ORDER,
+    );
+    set_inner(style, xml, inner)
 }
 
 /// Whether text in the style `id` is never proofed (`w:noProof`, the nearest style of its
