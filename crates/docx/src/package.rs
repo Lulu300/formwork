@@ -52,6 +52,14 @@ pub struct Relationship {
 /// An open DOCX (or DOCM) package held in memory.
 ///
 /// Part names have no leading slash, e.g. `word/document.xml`.
+/// The UTF-8 byte order mark.
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// Whether a part holds XML: `.xml` parts and `.rels` relationships.
+fn is_xml(name: &str) -> bool {
+    name.ends_with(".xml") || name.ends_with(".rels")
+}
+
 #[derive(Debug, Clone)]
 pub struct Package {
     /// Parts in archive order: name and uncompressed bytes.
@@ -59,7 +67,8 @@ pub struct Package {
 }
 
 impl Package {
-    /// Opens a package from the bytes of a `.docx` or `.docm` file.
+    /// Opens a package from the bytes of a `.docx` or `.docm` file. A UTF-8 byte order
+    /// mark at the start of an XML part is dropped (ENC-01).
     ///
     /// A legacy `.doc` file fails with [`Error::Unsupported`] (WRD-10); anything
     /// else that is not an Office package fails with [`Error::Docx`].
@@ -76,7 +85,13 @@ impl Package {
             }
             let mut data = Vec::new();
             file.read_to_end(&mut data)?;
-            parts.push((file.name().map_err(zip_err)?.into_owned(), data));
+            let name = file.name().map_err(zip_err)?.into_owned();
+            // A byte order mark is optional in XML, and the XML reader's positions do not
+            // count it, so every edit would land three bytes early (ENC-01).
+            if is_xml(&name) && data.starts_with(UTF8_BOM) {
+                data.drain(..UTF8_BOM.len());
+            }
+            parts.push((name, data));
         }
         let package = Self { parts };
         if package.part(CONTENT_TYPES).is_none() {
@@ -85,7 +100,8 @@ impl Package {
         Ok(package)
     }
 
-    /// Serializes the package. Untouched parts keep their exact bytes.
+    /// Serializes the package. Untouched parts keep their exact bytes, apart from a byte
+    /// order mark dropped when opened.
     pub fn save(&self) -> Result<Vec<u8>, Error> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default()

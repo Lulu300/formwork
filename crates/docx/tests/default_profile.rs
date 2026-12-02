@@ -942,3 +942,58 @@ fn a_conversion_fills_the_template() {
     );
     assert!(part("word/header1.xml").contains("My Title"));
 }
+
+/// ENC-01: a template whose XML parts start with a byte order mark (some tools write one)
+/// is inspected and filled exactly as the same template without it. 4.0.0 placed every
+/// edit three bytes early in such a template: it broke the XML, or panicked inside a
+/// multi-byte character.
+#[test]
+fn enc_01_a_template_with_byte_order_marks_converts_as_one_without() {
+    let package = ProfileStore::new(profile_dir().join("none"))
+        .load("default")
+        .expect("built-in default")
+        .resolve(None)
+        .expect("default variant")
+        .value;
+    let with_bom = common::edit_parts(&package.template, |name, xml| {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            // A no-break space, as in "Version\u{a0}:", lands where a shifted edit splits it.
+            format!(
+                "\u{feff}{}",
+                xml.replace(
+                    "</w:body>",
+                    "<w:p><w:r><w:t>Version\u{a0}: 1</w:t></w:r></w:p></w:body>"
+                )
+            )
+        } else {
+            xml
+        }
+    });
+    let plain = common::edit_parts(&package.template, |_, xml| {
+        xml.replace(
+            "</w:body>",
+            "<w:p><w:r><w:t>Version\u{a0}: 1</w:t></w:r></w:p></w:body>",
+        )
+    });
+    let proposed = |template: &[u8]| inspect(template).expect("inspect").value;
+    assert_eq!(proposed(&with_bom), proposed(&plain));
+    let convert = |template: Vec<u8>| {
+        let mut package = package.clone();
+        package.template = template;
+        let markdown = "---\ntitle: Acme report\n---\n# Scope\n\nCafé, déjà vu\u{a0}!\n";
+        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+            .expect("MD to DOCX")
+            .value
+    };
+    let document = |docx: Vec<u8>| {
+        let mut archive = zip::ZipArchive::new(Cursor::new(docx)).expect("zip");
+        let mut text = String::new();
+        archive
+            .by_name("word/document.xml")
+            .expect("document")
+            .read_to_string(&mut text)
+            .expect("UTF-8 part");
+        text
+    };
+    assert_eq!(document(convert(with_bom)), document(convert(plain)));
+}

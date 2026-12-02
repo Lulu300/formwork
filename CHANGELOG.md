@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.0.1] - unreleased
+
+### Fixed
+
+- A Word template whose XML parts start with a byte order mark (some tools save them so) no longer breaks Formwork: replacing such a template made the app quit or gave a profile whose previews and conversions failed, because every edit landed three bytes early. Formwork now drops the mark when it opens a DOCX or a template.
+
 ## [4.0.0] - 2026-11-29
 
 ### Added
