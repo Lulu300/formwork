@@ -53,7 +53,8 @@ enum Tier {
     /// as they are: most of them cannot pair (TXT-01).
     Minimal,
     /// As `Minimal`, plus a backslash before each `*`, `_` or `~` run of the text
-    /// that could open or close emphasis, and before each `$` (MTH-01).
+    /// that could open or close emphasis, and before each `$`, and a character reference
+    /// for a letter or a digit against a formula (MTH-01).
     Delimiters,
     /// `<em>`, `<strong>` and `<del>` tags, `<url>` autolinks.
     Html,
@@ -804,6 +805,10 @@ fn escape(pieces: &[Piece], context: Context, tier: Tier) -> String {
     let backticks = chars.iter().filter(|x| x.c == '`').count();
     let mut out = String::new();
     for (index, x) in chars.iter().enumerate() {
+        if tier != Tier::Minimal && x.text && touches_formula(&chars, index) {
+            out.push_str(&format!("&#{};", u32::from(x.c)));
+            continue;
+        }
         let escape = x.text
             && (marked[index]
                 || (tier == Tier::Escaped && x.c.is_ascii_punctuation())
@@ -841,6 +846,19 @@ fn needs_escape(chars: &[Char], index: usize, backticks: usize, tier: Tier) -> b
         // Web and e-mail addresses stay readable, even if they read back as autolinks (LNK-09).
         _ => false,
     }
+}
+
+/// Whether the text character at `index` is a letter or a digit right against the `$` of
+/// a formula, which would make the formula text (MTH-01). A backslash cannot escape it, so
+/// it is written as a character reference. The emitter writes no other syntax that starts
+/// or ends with `$`.
+fn touches_formula(chars: &[Char], index: usize) -> bool {
+    let formula_edge = |i: Option<usize>| {
+        i.and_then(|i| chars.get(i))
+            .is_some_and(|x| !x.text && x.c == '$')
+    };
+    chars[index].c.is_alphanumeric()
+        && (formula_edge(index.checked_sub(1)) || formula_edge(Some(index + 1)))
 }
 
 /// Whether the run of `*`, `_` or `~` around `index` can open or close emphasis.
@@ -1243,6 +1261,18 @@ mod tests {
         assert_eq!(para(vec![t("text $x$ here")]), "text \\$x\\$ here\n");
         assert_eq!(para(vec![t("a "), Inline::Math("x^2".into())]), "a $x^2$\n");
         assert_eq!(md(vec![Block::Math("x".into())]), "$$\nx\n$$\n");
+        let amounts = "Montants en M$. Le total : 12 217 M$, soit 5$/mois.";
+        assert_eq!(para(vec![t(amounts)]), format!("{amounts}\n"));
+        // A letter or a digit against a formula would make it text.
+        let n = || Inline::Math("n".into());
+        assert_eq!(
+            para(vec![t("the "), n(), t("th row")]),
+            "the $n$&#116;h row\n"
+        );
+        assert_eq!(
+            para(vec![t("2"), n(), t(" and "), n(), t("-th")]),
+            "&#50;$n$ and $n$-th\n"
+        );
     }
 
     #[test]
