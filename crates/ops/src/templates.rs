@@ -1,17 +1,17 @@
 //! The template of a variant: its places, the fields it suggests, what it already does
-//! for each layout rule, and replacing it with a report of the fields found, lost and new
-//! (SPEC §10, V3 D10, TPL-20).
+//! for each layout rule, replacing it with a report of the fields found, lost and new
+//! (SPEC §10, V3 D10, TPL-20), and baking the variant's layout rules into it (L5).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use formwork_core::layout::LayoutReport;
+use formwork_core::layout::{Layout, LayoutReport, PageNumbers};
 use formwork_core::profile::{Field, ProfileStore, Target};
 use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
-use formwork_docx::Place;
+use formwork_docx::{BakeReport, Place};
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::files::read;
+use crate::files::{ensure_absent, read, write};
 use crate::profiles::{template_path, variant_key, variant_template};
 
 /// A place of a variant's template, with the fields that write there.
@@ -148,10 +148,51 @@ pub fn replace_template(
     file: &Path,
     dry_run: bool,
 ) -> Result<Output<TemplateReport>, Error> {
-    let mut package = store.load(id)?;
+    let package = store.load(id)?;
     let key = variant_key(&package.family, lang)?;
-    let (mut profile, old) = variant_template(&package, &key)?;
+    let (profile, old) = variant_template(&package, &key)?;
     let new = read(file)?;
+    let path = template_path(&key, file);
+    let change = TemplateChange {
+        key: &key,
+        profile,
+        old: &old,
+        new,
+        path,
+    };
+    install_template(store, package, change, dry_run)
+}
+
+/// A new template for the variant `key` of a package, with the variant's settings to save
+/// with it.
+struct TemplateChange<'a> {
+    key: &'a str,
+    /// The variant's settings: its fields take their places in the new template.
+    profile: Profile,
+    /// The variant's current template.
+    old: &'a [u8],
+    /// The new template.
+    new: Vec<u8>,
+    /// Its file name inside the package.
+    path: String,
+}
+
+/// The replace-template path shared by [`replace_template`] and [`bake_template`]: what
+/// became of the fields, then, unless `dry_run`, the new template installed with its
+/// missing styles (TPL-15), lost fields disabled (TPL-20) and previews dropped (D11).
+fn install_template(
+    store: &ProfileStore,
+    mut package: FamilyPackage,
+    change: TemplateChange,
+    dry_run: bool,
+) -> Result<Output<TemplateReport>, Error> {
+    let TemplateChange {
+        key,
+        mut profile,
+        old,
+        new,
+        path,
+    } = change;
     let targeted: Vec<(String, Target)> = profile
         .fields
         .iter()
@@ -165,7 +206,7 @@ pub fn replace_template(
         .filter(|field| !field.disabled)
         .filter_map(|field| field.target.clone())
         .collect();
-    let matched = formwork_docx::match_targets(&old, &new, &targets, &filled)?;
+    let matched = formwork_docx::match_targets(old, &new, &targets, &filled)?;
     let mut report = TemplateReport::default();
     for ((key, target), found) in targeted.into_iter().zip(matched) {
         let field = profile.fields.get_mut(&key).expect("a key of the mapping");
@@ -204,12 +245,11 @@ pub fn replace_template(
         );
         let styled = formwork_docx::add_missing_styles(&new, &profile)?;
         warnings.extend(styled.warnings);
-        let path = template_path(&key, file);
         package.templates.insert(path.clone(), styled.value);
         // The images show the old template (D11).
-        package.previews.remove(&key);
+        package.previews.remove(key);
         package.family.set_profile(
-            &key,
+            key,
             Profile {
                 template: Some(path),
                 ..profile
@@ -219,6 +259,103 @@ pub fn replace_template(
     }
     Ok(Output {
         value: report,
+        warnings,
+    })
+}
+
+/// What [`bake_template`] does.
+#[derive(Debug, Clone, Default)]
+pub struct BakeRequest {
+    /// The variant's language; `None`: the default variant.
+    pub lang: Option<String>,
+    /// Report the changes, change nothing.
+    pub dry_run: bool,
+    /// Write the baked template to this file and install nothing: a fixed template for
+    /// its owner.
+    pub output: Option<PathBuf>,
+    /// Overwrite an existing `output`.
+    pub force: bool,
+    /// The styles in another proofing language to align with the variant's (V4-D4), by
+    /// name or id.
+    pub align_language: Vec<String>,
+    /// The variant's layout rules as edited, baked instead of the installed ones, so the
+    /// app bakes what its editor shows; `None`: as installed.
+    pub layout: Option<Layout>,
+    /// The variant's page numbers as edited; `None`: as installed.
+    pub page_numbers: Option<PageNumbers>,
+}
+
+/// What [`bake_template`] did.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BakeOutcome {
+    /// The changes to the template and to the variant's rules.
+    #[serde(flatten)]
+    pub bake: BakeReport,
+    /// What became of the fields once the baked template is installed; `None` for a dry
+    /// run or an `output` file. A bake leaves the fields' places as they are, so every
+    /// field is found.
+    pub fields: Option<TemplateReport>,
+    /// The file written for `output`.
+    pub output: Option<PathBuf>,
+}
+
+/// Bakes the layout rules of a variant of the installed profile `id` into its template
+/// (L5, SPEC §10): the style and settings rules, the TOC depth and the page numbers, and
+/// the styles in another language that `align_language` names. The table rules stay in
+/// the profile (LAY-09). With `dry_run`, only reports. With `output`, writes the baked
+/// template there and installs nothing. Otherwise the baked template replaces the
+/// variant's through the replace-template path, and the rules it now follows leave the
+/// variant's `layout` and `page_numbers`, since detection sees them in the template.
+pub fn bake_template(
+    store: &ProfileStore,
+    id: &str,
+    request: &BakeRequest,
+) -> Result<Output<BakeOutcome>, Error> {
+    let mut package = store.load(id)?;
+    let key = variant_key(&package.family, request.lang.as_deref())?;
+    let (mut profile, old) = variant_template(&package, &key)?;
+    if let Some(layout) = &request.layout {
+        profile.layout = layout.clone();
+    }
+    if let Some(numbers) = &request.page_numbers {
+        profile.page_numbers = numbers.clone();
+    }
+    let Output {
+        value: baked,
+        mut warnings,
+    } = formwork_docx::bake_template(&old, &profile, &key, &request.align_language)?;
+    let mut outcome = BakeOutcome {
+        bake: baked.report,
+        fields: None,
+        output: None,
+    };
+    if request.dry_run || request.output.is_some() {
+        warnings.splice(0..0, std::mem::take(&mut package.warnings));
+        if let (Some(out), false) = (&request.output, request.dry_run) {
+            ensure_absent(out, request.force)?;
+            write(out, &baked.template)?;
+            outcome.output = Some(out.clone());
+        }
+        return Ok(Output {
+            value: outcome,
+            warnings,
+        });
+    }
+    let path = profile.template.clone().expect("a variant with a template");
+    profile.layout = outcome.bake.layout.clone();
+    profile.page_numbers = outcome.bake.page_numbers.clone();
+    let change = TemplateChange {
+        key: &key,
+        profile,
+        old: &old,
+        new: baked.template,
+        path,
+    };
+    let installed = install_template(store, package, change, false)?;
+    outcome.fields = Some(installed.value);
+    warnings.splice(0..0, installed.warnings);
+    Ok(Output {
+        value: outcome,
         warnings,
     })
 }

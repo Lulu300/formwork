@@ -51,8 +51,9 @@ pub struct Relationship {
 
 /// An open DOCX (or DOCM) package held in memory.
 ///
-/// Part names have no leading slash, e.g. `word/document.xml`.
-#[derive(Debug, Clone)]
+/// Part names have no leading slash, e.g. `word/document.xml`. Two packages are equal when
+/// they hold the same parts with the same bytes, in the same order.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Package {
     /// Parts in archive order: name and uncompressed bytes.
     parts: Vec<(String, Vec<u8>)>,

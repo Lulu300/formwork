@@ -1,0 +1,363 @@
+//! Tests of the bake (L5, LAY-09, LAY-10): the layout rules a template can carry, written
+//! into it, the rules that stay in the profile, the language alignment, and a conversion
+//! with the baked template that gives the same document. All content is made up.
+
+use formwork_core::layout::{PageNumberPart, PageNumberPosition, PageNumbers, TemplatePageFormat};
+use formwork_core::{Error, Profile};
+
+use super::page_numbers::{
+    MARKER, PAGE_BREAK, convert_markdown, detected, footer, profile, reference, template,
+};
+use super::{NAMESPACES, field, p, part, style_xml};
+use crate::package::Package;
+use crate::{BakeChange, BakeReport, Baked, KeptReason, KeptRule, LayoutKey, StyleProperty};
+use crate::{StyleLanguage, bake_template};
+
+const STYLES: &str = "word/styles.xml";
+const MARKDOWN: &str =
+    "# Introduction\n\nText.\n\n## Scope\n\nMore text.\n\n### Details\n\nLast.\n";
+
+/// The styles of the bake template: `Normal` in French, `heading 1` and `heading 2` based
+/// on it, `toc 1`, a footer style, and `extra` styles.
+fn styles(extra: &str) -> String {
+    let style = |attrs: &str, id: &str, name: &str, inner: &str| {
+        format!(
+            r#"<w:style w:type="paragraph"{attrs} w:styleId="{id}"><w:name w:val="{name}"/>{inner}</w:style>"#
+        )
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {NAMESPACES}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault></w:docDefaults>{}{}{}{}{}{extra}</w:styles>"#,
+        style(
+            r#" w:default="1""#,
+            "Normal",
+            "Normal",
+            r#"<w:rPr><w:lang w:val="fr-FR"/></w:rPr>"#
+        ),
+        style("", "Titre1", "heading 1", r#"<w:basedOn w:val="Normal"/>"#),
+        style("", "Titre2", "heading 2", r#"<w:basedOn w:val="Titre1"/>"#),
+        style("", "TM1", "toc 1", ""),
+        style("", "Pieddepage", "footer", r#"<w:basedOn w:val="Normal"/>"#),
+    )
+}
+
+/// A template with a cover, a page break, a TOC of two levels, a page break, then the
+/// body marker; its body section shows a footer with a fixed text and no page number.
+/// `cover_break: false` leaves out the break after the cover and the TOC, so the body may
+/// start on the cover page.
+fn acme(cover_break: bool, extra_styles: &str) -> Vec<u8> {
+    let toc = format!(
+        "<w:p>{}</w:p>",
+        field(r#" TOC \o "1-2" \h \z \u "#, &super::run("Entry"))
+    );
+    let body = if cover_break {
+        format!("{}{PAGE_BREAK}{toc}{PAGE_BREAK}{MARKER}", p("Acme report"))
+    } else {
+        format!("{}{MARKER}", p("Acme report"))
+    };
+    let bytes = template(
+        &body,
+        &reference("footer", "default", "footer1"),
+        &[("footer1", footer(&p("Acme")))],
+        "",
+    );
+    let mut package = Package::open(&bytes).unwrap();
+    package.set_part(STYLES, styles(extra_styles).into_bytes());
+    package.save().unwrap()
+}
+
+/// The profile of the bake template with the `layout` and `page_numbers` records.
+fn with_rules(layout: serde_json::Value, numbers: serde_json::Value) -> Profile {
+    Profile {
+        layout: serde_json::from_value(layout).unwrap(),
+        page_numbers: serde_json::from_value(numbers).unwrap(),
+        ..profile()
+    }
+}
+
+/// The bake of `template` with `profile`, in French, with no warning.
+fn baked(template: &[u8], profile: &Profile) -> Baked {
+    let output = bake_template(template, profile, "fr", &[]).unwrap();
+    assert_eq!(output.warnings, []);
+    output.value
+}
+
+fn kept(rule: LayoutKey, reason: KeptReason) -> KeptRule {
+    KeptRule { rule, reason }
+}
+
+fn style(style: &str, property: StyleProperty, on: bool) -> BakeChange {
+    BakeChange::Style {
+        style: style.into(),
+        property,
+        on,
+    }
+}
+
+/// The text of a part of `template`.
+fn part_of(template: &[u8], name: &str) -> String {
+    part(&Package::open(template).unwrap(), name)
+}
+
+#[test]
+fn lay_bake_writes_the_style_and_settings_rules_into_the_template() {
+    let profile = with_rules(
+        serde_json::json!({
+            "headings": { "page_break_before": [1], "keep_with_next": true },
+            "widow_control": false
+        }),
+        serde_json::json!({}),
+    );
+    let Baked { template, report } = baked(&acme(true, ""), &profile);
+    assert_eq!(
+        report.changes,
+        [
+            style("heading 1", StyleProperty::PageBreakBefore, true),
+            style("heading 1", StyleProperty::KeepWithNext, true),
+            style("heading 1", StyleProperty::KeepLines, true),
+            // Based on `heading 1`, it would inherit the break (LAY-03).
+            style("heading 2", StyleProperty::PageBreakBefore, false),
+            BakeChange::DocDefaults { on: false },
+        ]
+    );
+    let styles = part_of(&template, STYLES);
+    assert!(
+        style_xml(&styles, "Titre1")
+            .contains("<w:pPr><w:keepNext/><w:keepLines/><w:pageBreakBefore/></w:pPr>")
+    );
+    assert!(style_xml(&styles, "Titre2").contains(r#"<w:pageBreakBefore w:val="0"/>"#));
+    assert!(
+        styles
+            .contains(r#"<w:pPrDefault><w:pPr><w:widowControl w:val="0"/></w:pPr></w:pPrDefault>"#)
+    );
+    // The template now does it all: the rules leave the profile; the table width stays.
+    assert_eq!(
+        report.removed,
+        [
+            LayoutKey::PageBreakBefore,
+            LayoutKey::KeepWithNext,
+            LayoutKey::WidowControl
+        ]
+    );
+    assert_eq!(
+        report.kept,
+        [kept(LayoutKey::TableWidth, KeptReason::Tables)]
+    );
+    assert!(report.layout.is_unset());
+    assert!(report.languages.is_empty());
+}
+
+#[test]
+fn lay_bake_writes_the_toc_depth_and_its_styles() {
+    let profile = with_rules(
+        serde_json::json!({ "toc_levels": 3 }),
+        serde_json::json!({}),
+    );
+    let Baked { template, report } = baked(&acme(true, ""), &profile);
+    assert_eq!(
+        report.changes,
+        [
+            BakeChange::TocLevels { levels: 3 },
+            BakeChange::TocStyle {
+                style: "TOC 2".into()
+            },
+            BakeChange::TocStyle {
+                style: "TOC 3".into()
+            },
+        ]
+    );
+    assert!(part_of(&template, "word/document.xml").contains(r#"TOC \o &quot;1-3&quot; \h"#));
+    assert_eq!(report.removed, [LayoutKey::TocLevels]);
+    assert_eq!(report.layout.toc_levels, None);
+
+    // Without a template TOC, the depth shapes Formwork's own TOC: it stays.
+    let report = baked(&acme(false, ""), &profile).report;
+    assert_eq!(report.changes, []);
+    assert!(
+        report
+            .kept
+            .contains(&kept(LayoutKey::TocLevels, KeptReason::NoTemplateToc))
+    );
+}
+
+#[test]
+fn lay_bake_writes_the_page_numbers_into_the_footer() {
+    let profile = with_rules(
+        serde_json::json!({}),
+        serde_json::json!({ "enabled": true, "format": "of_total", "position": "center" }),
+    );
+    let Baked { template, report } = baked(&acme(true, ""), &profile);
+    assert_eq!(report.changes, [BakeChange::PageNumbers]);
+    assert_eq!(report.removed, [LayoutKey::PageNumbers]);
+    assert_eq!(report.page_numbers, PageNumbers::default());
+    let shown = detected(&template).unwrap();
+    assert_eq!(
+        (shown.part, shown.format, shown.position, shown.alone),
+        (
+            PageNumberPart::Footer,
+            TemplatePageFormat::OfTotal,
+            PageNumberPosition::Center,
+            true
+        )
+    );
+    // The cover keeps a first page of its own, without the number (LAY-07).
+    assert!(part_of(&template, "word/document.xml").contains("<w:titlePg/>"));
+
+    // A cover with no break after it: whether page 1 is a cover depends on the document.
+    let report = baked(&acme(false, ""), &profile).report;
+    assert_eq!(report.changes, []);
+    assert_eq!(
+        report.kept,
+        [
+            kept(LayoutKey::TableWidth, KeptReason::Tables),
+            kept(LayoutKey::PageNumbers, KeptReason::DependsOnDocument)
+        ]
+    );
+    assert!(!report.page_numbers.is_unset());
+}
+
+#[test]
+fn lay_09_the_table_rules_and_the_rules_still_needed_stay_in_the_profile() {
+    let profile = with_rules(
+        serde_json::json!({
+            "tables": { "width": "page", "split_rows": false },
+            "headings": { "keep_with_next": false }
+        }),
+        serde_json::json!({}),
+    );
+    let report = baked(&acme(true, ""), &profile).report;
+    // The heading styles it lacks get Formwork's own, which keep with next (TPL-15).
+    assert_eq!(
+        report.kept,
+        [
+            kept(LayoutKey::TableWidth, KeptReason::Tables),
+            kept(LayoutKey::SplitRows, KeptReason::Tables),
+            kept(LayoutKey::KeepWithNext, KeptReason::StillNeeded),
+        ]
+    );
+    assert_eq!(report.removed, []);
+    assert_eq!(report.layout, profile.layout);
+    // Turned off, nothing is baked.
+    let mut off = profile.clone();
+    off.layout.enabled = false;
+    let report = baked(&acme(true, ""), &off).report;
+    assert_eq!(report.changes, []);
+    assert!(
+        report
+            .kept
+            .iter()
+            .all(|rule| rule.reason == KeptReason::TurnedOff)
+    );
+    assert_eq!(report.kept.len(), 3);
+}
+
+/// Styles in other languages: an English heading style, a code style, a no-proof style
+/// and a style based on it, and a Dutch quote.
+const OTHER_LANGUAGES: &str = r#"<w:style w:type="paragraph" w:styleId="Titre3"><w:name w:val="heading 3"/><w:rPr><w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr></w:style><w:style w:type="character" w:styleId="CodeChar"><w:name w:val="Code Char"/><w:rPr><w:lang w:val="en-US"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Verbatim"><w:name w:val="Verbatim"/><w:rPr><w:noProof/><w:lang w:val="en-US"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Listing"><w:name w:val="Listing"/><w:basedOn w:val="Verbatim"/><w:rPr><w:lang w:val="de-DE"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:rPr><w:lang w:val="nl-NL"/></w:rPr></w:style>"#;
+
+#[test]
+fn lay_10_styles_in_another_language_are_listed_and_aligned_on_request() {
+    let template = acme(true, OTHER_LANGUAGES);
+    let language = |style: &str, lang: &str, aligned: bool| StyleLanguage {
+        style: style.into(),
+        lang: lang.into(),
+        to: "fr-FR".into(),
+        aligned,
+    };
+    // Code and no-proof styles are never proposed; nothing changes unasked.
+    let report = baked(&template, &profile()).report;
+    assert_eq!(
+        report.languages,
+        [
+            language("heading 3", "en-US", false),
+            language("Quote", "nl-NL", false)
+        ]
+    );
+    assert_eq!(report.changes, []);
+
+    let output = bake_template(&template, &profile(), "fr", &["Heading 3".into()]).unwrap();
+    let BakeReport {
+        changes, languages, ..
+    } = output.value.report;
+    assert_eq!(
+        changes,
+        [BakeChange::Language {
+            style: "heading 3".into(),
+            from: "en-US".into(),
+            to: "fr-FR".into()
+        }]
+    );
+    assert_eq!(languages[0], language("heading 3", "en-US", true));
+    let styles = part_of(&output.value.template, STYLES);
+    // The East Asian language stays.
+    assert!(style_xml(&styles, "Titre3").contains(r#"<w:lang w:val="fr-FR" w:eastAsia="ja-JP"/>"#));
+    assert!(style_xml(&styles, "Quote").contains(r#"<w:lang w:val="nl-NL"/>"#));
+
+    // A code style cannot be asked for.
+    let error = bake_template(&template, &profile(), "fr", &["Code Char".into()]).unwrap_err();
+    assert!(matches!(&error, Error::Profile(message) if message.contains("heading 3, Quote")));
+    // In an English variant, the French `Normal` and the Dutch quote are the other ones.
+    let report = bake_template(&template, &profile(), "en", &[])
+        .unwrap()
+        .value
+        .report;
+    let styles: Vec<(&str, &str)> = report
+        .languages
+        .iter()
+        .map(|l| (l.style.as_str(), l.to.as_str()))
+        .collect();
+    assert_eq!(styles, [("Normal", "en-US"), ("Quote", "en-US")]);
+}
+
+#[test]
+fn a_conversion_with_the_baked_template_gives_the_same_document() {
+    let profile = with_rules(
+        serde_json::json!({
+            "headings": { "page_break_before": [1], "keep_with_next": true },
+            "widow_control": true,
+            "toc_levels": 3,
+            "tables": { "split_rows": false }
+        }),
+        serde_json::json!({ "enabled": true, "format": "page_of_total" }),
+    );
+    let template = acme(true, "");
+    let Baked {
+        template: baked_template,
+        report,
+    } = baked(&template, &profile);
+    assert_eq!(
+        report.removed.len(),
+        5,
+        "every rule but the table ones leaves the profile: {report:?}"
+    );
+    let after = Profile {
+        layout: report.layout.clone(),
+        page_numbers: report.page_numbers.clone(),
+        ..profile.clone()
+    };
+    let (before, warned) = convert_markdown(template, profile, "fr", MARKDOWN);
+    let (now, warnings) = convert_markdown(baked_template, after, "fr", MARKDOWN);
+    // The TOC styles the bake added are no longer missing (TPL-15).
+    assert!(warnings.len() < warned.len());
+    assert!(warnings.iter().all(|warning| warned.contains(warning)));
+    let names: Vec<String> = before
+        .part_names()
+        .filter(|name| name.starts_with("word/") && name.ends_with(".xml"))
+        .map(str::to_owned)
+        .collect();
+    assert!(names.iter().any(|name| name.starts_with("word/footer")));
+    for name in names {
+        let [now, before] = [&now, &before].map(|output| in_any_order(&part(output, &name)));
+        assert_eq!(now, before, "{name} differs");
+    }
+}
+
+/// The text of a part, its style definitions in name order: the bake adds the TOC styles
+/// to the template, before the styles a conversion adds.
+fn in_any_order(xml: &str) -> Vec<String> {
+    let mut pieces: Vec<String> = xml
+        .split("<w:style ")
+        .map(|piece| piece.trim_end_matches("</w:styles>").to_owned())
+        .collect();
+    pieces[1..].sort();
+    pieces
+}

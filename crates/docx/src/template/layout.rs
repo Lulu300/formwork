@@ -1,6 +1,7 @@
-//! The style and settings layout rules, written into the output's styles part (V4-D3):
-//! heading page breaks, keep with next and widow control. The table rules and the TOC
-//! depth go into the body and the TOC Formwork writes (`write.rs`, `toc.rs`).
+//! The style and settings layout rules, written into the output's styles part (V4-D3), or
+//! into the template by a bake (`bake.rs`): heading page breaks, keep with next and widow
+//! control. The table rules and the TOC depth go into the body and the TOC Formwork writes
+//! (`write.rs`, `toc.rs`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -16,16 +17,48 @@ use crate::package::{Package, REL_STYLES};
 use crate::read::{Styles, on_off};
 use crate::write::{HEADINGS, StyleKey, body_style_or_base, style_id, visit_blocks};
 
-const PAGE_BREAK: &str = "w:pageBreakBefore";
-const KEEP_NEXT: &str = "w:keepNext";
-const KEEP_LINES: &str = "w:keepLines";
-const WIDOW_CONTROL: &str = "w:widowControl";
+pub(crate) const PAGE_BREAK: &str = "w:pageBreakBefore";
+pub(crate) const KEEP_NEXT: &str = "w:keepNext";
+pub(crate) const KEEP_LINES: &str = "w:keepLines";
+pub(crate) const WIDOW_CONTROL: &str = "w:widowControl";
 /// Children of `w:docDefaults`, in schema order.
 const DEFAULTS_ORDER: &[&str] = &["w:rPrDefault", "w:pPrDefault"];
 
 /// Writes the heading and widow rules of `profile`'s layout into the styles of `package`,
 /// after style learning and the deep headings (TPL-16, HDG-08), so the page break after
-/// the TOC sees them (TPL-18). The rules go on styles, never on paragraphs (LAY-01).
+/// the TOC sees them (TPL-18). The rules go on styles, never on paragraphs (LAY-01). See
+/// [`plan`] for what changes.
+pub(crate) fn apply(
+    package: &mut Package,
+    profile: &Profile,
+    blocks: &[Block],
+) -> Result<Vec<Warning>, Error> {
+    let mut warnings = Vec::new();
+    let changes = plan(package, profile, blocks, &mut warnings)?;
+    write(package, &changes)?;
+    Ok(warnings)
+}
+
+/// The changes the heading and widow rules of `profile`'s layout make to the styles of
+/// `package`, which a conversion writes into the output and a bake into the template
+/// (L5). Nothing changes when they are all as the template.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct StyleChanges {
+    /// The paragraph properties each style gets, by style id, with the value each one
+    /// asks for: `w:pageBreakBefore`, `w:keepNext`, `w:keepLines` or `w:widowControl`.
+    pub styles: BTreeMap<String, Vec<(&'static str, bool)>>,
+    /// The widow control the document defaults get.
+    pub widow_control: Option<bool>,
+}
+
+impl StyleChanges {
+    /// Whether the rules change nothing: the template already does what they ask (LAY-05).
+    pub fn is_empty(&self) -> bool {
+        self.styles.is_empty() && self.widow_control.is_none()
+    }
+}
+
+/// The changes `profile`'s heading and widow rules make to the styles of `package`:
 ///
 /// - Each heading style gets the value its rule asks for, explicitly, `w:val="0"` for off,
 ///   unless it already has it, itself or through `w:basedOn` (LAY-05). Base styles come
@@ -35,15 +68,15 @@ const DEFAULTS_ORDER: &[&str] = &["w:rPrDefault", "w:pPrDefault"];
 ///   the other value, itself or through `w:basedOn`. When the template lacks the body
 ///   style, the style it will be added on (`Normal`) gets it instead.
 /// - The heading styles of the levels `blocks` use are added first when the template lacks
-///   them (TPL-15), so the rules reach them.
-pub(crate) fn apply(
+///   them (TPL-15), so the rules reach them; their warnings go to `warnings`.
+pub(crate) fn plan(
     package: &mut Package,
     profile: &Profile,
     blocks: &[Block],
-) -> Result<Vec<Warning>, Error> {
+    warnings: &mut Vec<Warning>,
+) -> Result<StyleChanges, Error> {
     let rules = profile.layout.rules();
-    let mut warnings = Vec::new();
-    let mut wanted: Vec<(String, &str, bool)> = Vec::new();
+    let mut wanted: Vec<(String, &'static str, bool)> = Vec::new();
     if rules
         .page_break_before
         .iter()
@@ -60,7 +93,7 @@ pub(crate) fn apply(
         for level in 1..=HEADING_LEVELS {
             let id = if used.contains(&level) {
                 let key = StyleKey::Role(HEADINGS[level - 1]);
-                Some(style_id(package, profile, key, &mut warnings)?)
+                Some(style_id(package, profile, key, warnings)?)
             } else {
                 package.find_style_id(&heading_name(profile, level))?
             };
@@ -83,7 +116,7 @@ pub(crate) fn apply(
     }
     let widows = value(rules.widow_control);
     if wanted.is_empty() && widows.is_none() {
-        return Ok(warnings);
+        return Ok(StyleChanges::default());
     }
 
     let read = Styles::read(package, profile)?;
@@ -94,11 +127,11 @@ pub(crate) fn apply(
             pending.set(&id, name, on);
         }
     }
-    let mut defaults = None;
+    let mut widow_control = None;
     if let Some(on) = widows {
         // Word and the specification disagree on a missing value: write it.
         if pending.value(None, WIDOW_CONTROL) != Some(on) {
-            defaults = Some(property(WIDOW_CONTROL, on));
+            widow_control = Some(on);
             pending.defaults.insert(WIDOW_CONTROL, on);
         }
         // A body style the template lacks will be added based on this one.
@@ -108,29 +141,43 @@ pub(crate) fn apply(
             pending.set(&body, WIDOW_CONTROL, on);
         }
     }
+    Ok(StyleChanges {
+        styles: pending.changes,
+        widow_control,
+    })
+}
 
+/// Writes `changes` into the styles part of `package`.
+pub(crate) fn write(package: &mut Package, changes: &StyleChanges) -> Result<(), Error> {
+    if changes.is_empty() {
+        return Ok(());
+    }
     let Some((part, xml)) = related_part(package, REL_STYLES)? else {
-        return Ok(warnings);
+        return Ok(());
     };
     let root = parse(&xml)?;
     let Some(styles) = root.child("w:styles") else {
-        return Ok(warnings);
+        return Ok(());
     };
     let mut edits: Vec<Edit> = Vec::new();
     for style in styles.children_named("w:style") {
         let id = style.attr(&xml, "w:styleId").unwrap_or_default();
-        if let Some(properties) = pending.changes.get(&id) {
-            let inner = with_properties(style, &xml, STYLE_ORDER, properties);
+        if let Some(values) = changes.styles.get(&id) {
+            let properties: Vec<Property> = values
+                .iter()
+                .map(|(name, on)| property(name, *on))
+                .collect();
+            let inner = with_properties(style, &xml, STYLE_ORDER, &properties);
             edits.push(set_inner(style, &xml, inner));
         }
     }
-    if let Some(property) = defaults {
-        edits.push(defaults_edit(styles, &xml, property));
+    if let Some(on) = changes.widow_control {
+        edits.push(defaults_edit(styles, &xml, property(WIDOW_CONTROL, on)));
     }
     if !edits.is_empty() {
         package.set_part(&part, splice(&xml, edits).into_bytes());
     }
-    Ok(warnings)
+    Ok(())
 }
 
 /// The value a rule asks for; `None` leaves the template as it is.
@@ -161,8 +208,8 @@ struct Pending<'a> {
     values: HashMap<(String, &'static str), bool>,
     /// Values set in the document defaults.
     defaults: HashMap<&'static str, bool>,
-    /// The properties to write, by style id.
-    changes: BTreeMap<String, Vec<Property>>,
+    /// The properties to write, by style id, with their values.
+    changes: BTreeMap<String, Vec<(&'static str, bool)>>,
 }
 
 impl<'a> Pending<'a> {
@@ -203,7 +250,7 @@ impl<'a> Pending<'a> {
         self.changes
             .entry(id.to_owned())
             .or_default()
-            .push(property(name, on));
+            .push((name, on));
     }
 }
 

@@ -329,23 +329,8 @@ pub(crate) fn set_language(
     let Some(styles) = root.child("w:styles") else {
         return Ok(());
     };
-    let lang_of = |rpr: Option<&Element>| rpr?.child("w:lang")?.attr(&xml, "w:val");
-    let normal = styles.children_named("w:style").find(|style| {
-        style.attr(&xml, "w:type").as_deref() == Some("paragraph")
-            && matches!(
-                style.attr(&xml, "w:default").as_deref(),
-                Some("1" | "true" | "on")
-            )
-    });
-    let normal_lang = lang_of(normal.and_then(|n| n.child("w:rPr")));
-    let default_lang = lang_of(
-        styles
-            .child("w:docDefaults")
-            .and_then(|d| d.child("w:rPrDefault"))
-            .and_then(|d| d.child("w:rPr")),
-    );
-    let proofing = normal_lang.clone().or_else(|| default_lang.clone());
-    let template: Vec<String> = [normal_lang, default_lang].into_iter().flatten().collect();
+    let template = proofing_tags(styles, &xml);
+    let proofing = template.first().cloned();
     let wanted = match asked {
         Some(lang) => lang.to_owned(),
         None => {
@@ -386,6 +371,27 @@ pub(crate) fn set_language(
     Ok(())
 }
 
+/// The proofing languages of the styles part `styles`: the `w:lang` of `Normal`, then of
+/// the document defaults, each when set. The first one is the template's proofing language.
+pub(super) fn proofing_tags(styles: &Element, xml: &str) -> Vec<String> {
+    let lang_of = |rpr: Option<&Element>| rpr?.child("w:lang")?.attr(xml, "w:val");
+    let normal = styles.children_named("w:style").find(|style| {
+        style.attr(xml, "w:type").as_deref() == Some("paragraph")
+            && matches!(
+                style.attr(xml, "w:default").as_deref(),
+                Some("1" | "true" | "on")
+            )
+    });
+    let normal_lang = lang_of(normal.and_then(|n| n.child("w:rPr")));
+    let default_lang = lang_of(
+        styles
+            .child("w:docDefaults")
+            .and_then(|d| d.child("w:rPrDefault"))
+            .and_then(|d| d.child("w:rPr")),
+    );
+    [normal_lang, default_lang].into_iter().flatten().collect()
+}
+
 /// The usual region of common languages Word proofs: the EU languages, Norwegian
 /// Bokmål, Japanese, Chinese and Arabic.
 const REGIONS: [(&str, &str); 28] = [
@@ -423,7 +429,7 @@ const REGIONS: [(&str, &str); 28] = [
 /// A tag with a region stays; a bare subtag takes the first of the `template` tags in
 /// that language (`en` → `en-GB`), else its usual region. `None` for a bare subtag with
 /// no known region.
-fn full_tag(lang: &str, template: &[String]) -> Option<String> {
+pub(super) fn full_tag(lang: &str, template: &[String]) -> Option<String> {
     if lang.contains(['-', '_']) {
         return Some(lang.to_owned());
     }
@@ -442,7 +448,7 @@ fn full_tag(lang: &str, template: &[String]) -> Option<String> {
 
 /// A `w:lang` element for `lang`, keeping the East Asian and complex script languages of
 /// the `old` one.
-fn lang_element(xml: &str, old: Option<&Element>, lang: &str) -> String {
+pub(super) fn lang_element(xml: &str, old: Option<&Element>, lang: &str) -> String {
     let keep: String = ["w:eastAsia", "w:bidi"]
         .iter()
         .filter_map(|key| {
