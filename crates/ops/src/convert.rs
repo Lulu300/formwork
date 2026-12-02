@@ -292,6 +292,9 @@ pub struct DocumentChoice {
     /// `theme` with `formwork: pdf: theme`, `word` with `formwork: pdf: word` or a
     /// `pdf_engine`. Markdown only.
     pub pdf: Option<Part>,
+    /// The Word engine its front matter names (`formwork: pdf_engine`: `auto`, `word` or
+    /// `libreoffice`), which a PDF from Word uses. Markdown only.
+    pub pdf_engine: Option<PdfEngine>,
 }
 
 /// What `input` asks of its conversion: the profile it names, and for Markdown the
@@ -306,6 +309,10 @@ pub fn document_choice(input: &Path) -> Result<DocumentChoice, Error> {
                 None => front_matter.pdf,
             };
             Ok(DocumentChoice {
+                pdf_engine: front_matter
+                    .formwork
+                    .pdf_engine
+                    .filter(|engine| *engine != PdfEngine::Theme),
                 profile: front_matter.profile,
                 theme: front_matter.theme,
                 pdf,

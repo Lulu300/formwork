@@ -76,8 +76,8 @@ export function openFromHome(path: string): Promise<void> {
  * Converts a file of the home page again ("Convert again"), where the output of the pinned
  * folder holding it is the default one.
  */
-export function reconvertFromHome(conversion: api.Conversion): void {
-  reconvertFile(conversion, homeOptions(conversion.input));
+export function reconvertFromHome(conversion: api.Conversion): Promise<void> {
+  return reconvertFile(conversion, homeOptions(conversion.input));
 }
 
 /** The profile a pinned folder gives its files; `null` for the default profile. */

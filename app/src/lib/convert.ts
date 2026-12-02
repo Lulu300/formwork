@@ -16,6 +16,7 @@ import type {
   PdfMaker,
   ProfileFamily,
   Variant,
+  WordEngine,
 } from "./api";
 import { type Parts, hasTheme, hasWord } from "./parts";
 
@@ -149,19 +150,34 @@ export function themeKey(variant: Variant | undefined, asked: PdfSource | null):
  * screen shows is what runs: `theme` for a PDF from the theme. For a PDF from Word, the
  * Settings engine when the user chose one; else nothing, so that the document's and the
  * profile's `pdf_engine` apply as in 4.0, unless a theme key (`themeKey`) would then win:
- * against it, the variant's engine, else `auto` (Word, else LibreOffice), never the theme.
+ * against it, the document's Word engine, else the variant's, else `auto` (Word, else
+ * LibreOffice), never the theme.
  */
 export function pdfChoice(
   source: PdfSource,
   settingsEngine: PdfEngine | null,
   theme: boolean,
   variant?: Variant,
+  documentEngine?: WordEngine | null,
 ): PdfChoice | undefined {
   if (source === "theme") return "theme";
   if (settingsEngine) return settingsEngine;
   if (!theme) return undefined;
   const own = variant?.options.pdf_engine;
-  return own === "word" || own === "libreoffice" ? own : "auto";
+  return documentEngine ?? (own === "word" || own === "libreoffice" || own === "auto" ? own : "auto");
+}
+
+/**
+ * The engine a PDF from Word is made with again ("Retry the PDF"): the Settings engine,
+ * else the first Word engine `known` (the one the conversion used or was asked of), never
+ * the theme; `undefined` lets the DOCX and its profile decide, as in 4.0.
+ */
+export function retryEngine(
+  settingsEngine: PdfEngine | null,
+  ...known: (PdfChoice | PdfMaker | undefined | null)[]
+): WordEngine | undefined {
+  if (settingsEngine) return settingsEngine;
+  return known.find((engine): engine is WordEngine => !!engine && engine !== "theme");
 }
 
 /** The PDF source of a conversion from the engine that made its PDF, or was to; `undefined` when unknown. */

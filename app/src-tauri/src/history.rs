@@ -256,7 +256,8 @@ fn asked_formats(converted: &Converted) -> Vec<Format> {
 
 /// Adds a PDF exported apart (the second step of a conversion, or "Retry the PDF") by
 /// `engine` to the newest conversion whose document or input is `source` (see
-/// [`Entry::has_source`]); an earlier PDF failure of that conversion is over.
+/// [`Entry::has_source`]); an earlier PDF failure of that conversion is over, and the
+/// values kept for its retry go.
 pub fn record_pdf(
     home: &Path,
     source: &Path,
@@ -267,6 +268,9 @@ pub fn record_pdf(
         entry.pdf = Some(pdf.to_path_buf());
         entry.pdf_engine = engine.map(str::to_owned);
         entry.pdf_error = None;
+        // No PDF waits for a retry any more: the typed values leave the history.
+        entry.values.clear();
+        entry.allow_missing = false;
     })
 }
 
@@ -716,6 +720,7 @@ mod tests {
         let entry = &read(home.path())[0];
         assert_eq!(entry.pdf.as_deref(), Some(pdf.as_path()));
         assert_eq!(entry.pdf_error, None);
+        assert!(entry.values.is_empty() && !entry.allow_missing);
         assert_eq!(Recent::from(entry.clone()).existing, vec![html, pdf]);
 
         // A Word document with a web page beside it records the three formats.

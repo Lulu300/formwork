@@ -21,6 +21,7 @@ import {
   outputTarget,
   pdfChoice,
   pdfFailure,
+  retryEngine,
   themeKey,
   prefill,
   profileStamp,
@@ -133,6 +134,19 @@ describe("PDF source (V4-D12)", () => {
     const office: Variant = { body: null, fields: {}, options: { pdf_engine: "libreoffice" } };
     expect(pdfChoice("word", null, themeKey(office, null), office)).toBeUndefined();
     expect(pdfChoice("word", null, themeKey(office, "word"), office)).toBeUndefined();
+  });
+
+  it("against a theme key, takes the document's Word engine first", () => {
+    const office: Variant = { body: null, fields: {}, options: { pdf_engine: "word" } };
+    expect(pdfChoice("word", null, true, office, "libreoffice")).toBe("libreoffice");
+    expect(pdfChoice("word", "word", true, office, "libreoffice")).toBe("word");
+  });
+
+  it("retries a PDF from Word with the Settings engine, else the engine it used, never the theme", () => {
+    expect(retryEngine("word", "libreoffice")).toBe("word");
+    expect(retryEngine(null, "libreoffice", "auto")).toBe("libreoffice");
+    expect(retryEngine(null, undefined, "auto")).toBe("auto");
+    expect(retryEngine(null, "theme", undefined)).toBeUndefined();
   });
 
   it("against a theme key, keeps the variant's engine, else auto, so Word never turns into the theme", () => {

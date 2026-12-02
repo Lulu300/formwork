@@ -4,7 +4,7 @@
 // is retried from here (`retryPdf`, `pdfRetries`).
 
 import * as api from "./api";
-import { type ExistingAnswer, fileName, pdfFailure } from "./convert";
+import { type ExistingAnswer, fileName, pdfFailure, retryEngine } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { closePdfFailure, showPdfFailure } from "./pdf-failure.svelte";
 import { type PdfRetry, retryPdfWith } from "./screens/home/home";
@@ -74,10 +74,11 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
   if (pdfRetries.running) return;
   pdfRetries.running = retry.docx;
   const { pdf_engine, on_existing } = appSettings.settings;
-  const settingsEngine = pdf_engine ?? undefined;
+  // The Settings engine, else the one the conversion used or was asked of: never the theme.
+  const wordEngine = retryEngine(pdf_engine, retry.engine);
   const request: api.ConvertRequest = retry.theme
     ? { ...retry.theme, to: ["pdf"], pdf_engine: "theme" }
-    : { input: retry.docx, to: ["pdf"], pdf_engine: settingsEngine, output_dir: retry.outputDir };
+    : { input: retry.docx, to: ["pdf"], pdf_engine: wordEngine, output_dir: retry.outputDir };
   try {
     const exported = await retryPdfWith(on_existing, {
       existing: () => api.existingOutputs(request),
@@ -93,7 +94,7 @@ export async function retryPdf(retry: PdfRetry): Promise<void> {
       exportPdf: (onExisting) =>
         retry.theme
           ? api.exportThemePdf({ ...request, on_existing: onExisting })
-          : api.exportPdf(retry.docx, settingsEngine, onExisting, retry.outputDir),
+          : api.exportPdf(retry.docx, wordEngine, onExisting, retry.outputDir),
     });
     if (!exported) return;
     closePdfFailure(retry.document);

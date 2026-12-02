@@ -466,8 +466,11 @@ export type PdfEngine = "word" | "libreoffice";
 /** What made a PDF: an engine, or the theme (`formwork_ops::Converted::pdf_engine`). */
 export type PdfMaker = PdfEngine | "theme";
 
+/** An engine that makes a PDF from Word: `auto` is Word, else LibreOffice. */
+export type WordEngine = PdfEngine | "auto";
+
 /** The PDF engine a conversion asks for (`formwork_core::profile::PdfEngine`): `theme` makes the PDF from the theme. */
-export type PdfChoice = PdfEngine | "auto" | "theme";
+export type PdfChoice = WordEngine | "theme";
 
 /** What to convert (`formwork_ops::ConvertRequest`). Omitted parts take the ops defaults. */
 export interface ConvertRequest {
@@ -747,6 +750,8 @@ export interface DocumentChoice {
   theme: string | null;
   /** Where its front matter asks the PDF to come from (`formwork: pdf`, `pdf_engine`); Markdown only. */
   pdf: "word" | "theme" | null;
+  /** The Word engine its front matter names (`formwork: pdf_engine`); Markdown only. */
+  pdf_engine: WordEngine | null;
 }
 
 /** The profile, built-in theme and PDF source a document asks for. */
@@ -782,7 +787,7 @@ export const existingOutputs = (request: ConvertRequest) =>
  * Exports the PDF of a DOCX of the last conversion (D18): next to it, or in `outputDir`
  * under the same name.
  */
-export const exportPdf = (docx: string, engine?: PdfEngine, onExisting?: OnExisting, outputDir?: string) =>
+export const exportPdf = (docx: string, engine?: WordEngine, onExisting?: OnExisting, outputDir?: string) =>
   invoke<Output<Converted>>("export_pdf", { docx, engine, onExisting, outputDir });
 
 /** The files `convert` would write for `request`: the document, then the PDF, then the web page. */

@@ -39,6 +39,7 @@
     outputFormats,
     outputTarget,
     pdfChoice,
+    retryEngine,
     themeKey,
     pdfFailure,
     profileStamp,
@@ -194,7 +195,13 @@
           input,
           to: outputFormats(format, outputs),
           pdf_engine: markdown
-            ? pdfChoice(source, settings.pdf_engine, themeKey(variant, session.file.pdfAsked), variant)
+            ? pdfChoice(
+                source,
+                settings.pdf_engine,
+                themeKey(variant, session.file.pdfAsked),
+                variant,
+                session.file.pdfEngine,
+              )
             : (settings.pdf_engine ?? undefined),
           ...(session.profile.theme
             ? { theme: session.profile.id }
@@ -394,7 +401,12 @@
         // The source the conversion used or attempted, else the one it asked for.
         (document.value.pdf_engine ?? asked.pdf_engine) === "theme"
           ? await api.exportThemePdf({ ...asked, output: withExtension(document.value.output, "pdf"), on_existing: onExisting })
-          : await api.exportPdf(docx, settings.pdf_engine ?? undefined, onExisting, outputDir);
+          : await api.exportPdf(
+              docx,
+              retryEngine(settings.pdf_engine, document.value.pdf_engine, asked.pdf_engine),
+              onExisting,
+              outputDir,
+            );
       return withPdf(document, pdf);
     } catch (e) {
       return withPdf(document, pdfFailure(api.commandError(e)));

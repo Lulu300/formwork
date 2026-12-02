@@ -375,7 +375,7 @@ fn the_document_names_its_profile_theme_and_pdf_source_or_none() {
         .expect("Markdown");
     assert_eq!(
         choice,
-        json!({ "profile": CORP, "theme": null, "pdf": null })
+        json!({ "profile": CORP, "theme": null, "pdf": null, "pdf_engine": null })
     );
     let themed = app.home.write(
         "themed.md",
@@ -829,6 +829,44 @@ fn the_theme_outputs_of_the_app_equal_the_clis() {
         .invoke("recent_files", json!({ "limit": 1 }))
         .expect("recent files");
     assert_eq!(recent[0]["pdf_engine"], "theme");
+}
+
+#[test]
+fn a_pdf_from_word_against_the_documents_theme_names_its_engine_and_stays_off_the_theme() {
+    // The verifier's "Convert again" case: the document asks for the theme PDF, the user
+    // chose "from Word", and the variant names LibreOffice, so nothing reaches Word. The
+    // app reads the document's choice again and sends the variant's engine, which the
+    // result reports; without an engine, the document's theme would win.
+    let app = TestApp::new();
+    let store = ProfileStore::in_home(app.home.root());
+    let mut package = store.load(CORP).expect("corp");
+    for variant in package.family.variants.values_mut() {
+        variant.options.pdf_engine = Some(formwork_ops::PdfEngine::Libreoffice);
+    }
+    store.save(&package).expect("LibreOffice for corp");
+    formwork_ops::set_theme(&store, CORP, None, None).expect("theme part");
+    let input = app.home.write(
+        "spec.md",
+        "---\ntitle: Spec\nprofile: corp\nformwork:\n  pdf: theme\n---\n# Scope\n\nBody.\n",
+    );
+    let choice = app
+        .invoke("document_choice", json!({ "input": input }))
+        .expect("choice");
+    assert_eq!(choice["pdf"], "theme");
+
+    let base = json!({ "input": input, "to": ["docx", "pdf"], "on_existing": "replace" });
+    let mut word = base.clone();
+    word["pdf_engine"] = json!("libreoffice");
+    let done = app.convert(word).expect("conversion");
+    assert_eq!(done["value"]["pdf_engine"], "libreoffice", "{done}");
+    let recent = app
+        .invoke("recent_files", json!({ "limit": 1 }))
+        .expect("recent files");
+    assert_eq!(recent[0]["pdf_engine"], "libreoffice");
+
+    // Without an engine the document's theme makes the PDF (it fails here: no CLI).
+    let implicit = app.convert(base).expect("partial result");
+    assert_eq!(implicit["value"]["pdf_engine"], "theme");
 }
 
 #[test]

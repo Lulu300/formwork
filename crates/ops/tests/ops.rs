@@ -14,7 +14,7 @@ use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{
     BumpRequest, ConvertRequest, Converted, DocumentChoice, Error, FamilyInfo, FolderChange,
-    FolderMode, Format, ImportChoice, ImportOutcome, Mapping, OnConflict, Output, Part,
+    FolderMode, Format, ImportChoice, ImportOutcome, Mapping, OnConflict, Output, Part, PdfEngine,
     ProfileFilter, add_variant, bump_version, check_file, convert, document_choice,
     document_profile, export_profile, export_template, form, import_profiles, inspect_template,
     list_profiles, new_profile, output_paths, profile_name, remove_profile, save_blank_profile,
@@ -1043,7 +1043,9 @@ fn document_choice_tells_the_theme_and_the_pdf_source_the_front_matter_asks_for(
         "office.md",
         "---\nformwork:\n  pdf_engine: libreoffice\n---\nBody\n",
     );
-    assert_eq!(document_choice(&office).unwrap().pdf, Some(Part::Word));
+    let office = document_choice(&office).unwrap();
+    assert_eq!(office.pdf, Some(Part::Word));
+    assert_eq!(office.pdf_engine, Some(PdfEngine::Libreoffice));
     let plain = home.write("plain.md", "Body\n");
     assert_eq!(document_choice(&plain).unwrap(), DocumentChoice::default());
 }

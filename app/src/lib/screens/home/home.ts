@@ -120,6 +120,8 @@ export interface PdfRetry {
   theme?: api.ConvertRequest;
   /** For a theme PDF, the Markdown changed since the conversion: the PDF follows the new text. */
   changed?: boolean;
+  /** For a PDF from Word, the engine the conversion used or was asked of. */
+  engine?: api.PdfMaker | "auto";
 }
 
 /** What "Retry the PDF" from the home page needs from the app, so its steps can be tested. */
@@ -177,9 +179,10 @@ export function pdfRetry(conversion: api.Conversion | null): PdfRetry | null {
     return { docx: input, input, document, theme, changed: conversion.status === "modified" };
   }
   if (inputFormat(input) === "docx") {
-    return conversion.status === "missing" ? null : { docx: input, outputDir: folderOf(document), input, document };
+    const engine = conversion.pdf_engine;
+    return conversion.status === "missing" ? null : { docx: input, outputDir: folderOf(document), input, document, engine };
   }
-  return conversion.existing.includes(document) ? { docx: document, input, document } : null;
+  return conversion.existing.includes(document) ? { docx: document, input, document, engine: conversion.pdf_engine } : null;
 }
 
 /**

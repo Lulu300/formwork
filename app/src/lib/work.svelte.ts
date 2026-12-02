@@ -29,6 +29,8 @@ export interface OpenedFile {
   namedTheme: string | null;
   /** Where the file's front matter asks its PDF to come from (`formwork: pdf`). */
   pdfAsked: PdfSource | null;
+  /** The Word engine the file's front matter names (`formwork: pdf_engine`). */
+  pdfEngine: api.WordEngine | null;
   /** The language the file states or seems to be in. */
   detected: api.DetectedLanguage | null;
   folderProfile?: OpenOptions["folderProfile"];
@@ -106,6 +108,7 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
     named: choice?.profile ?? null,
     namedTheme: choice?.theme ?? null,
     pdfAsked: choice?.pdf ?? null,
+    pdfEngine: choice?.pdf_engine ?? null,
     detected,
     folderProfile: options.folderProfile,
     folderOutput: options.folderOutput,
@@ -116,13 +119,18 @@ export async function openFile(path: string, options: OpenOptions = {}): Promise
 
 /**
  * Converts a file again as it was last converted (the home page's "Convert again"): the
- * work screen opens with its profile, variant, formats and output, and converts at once
- * through the same steps as the Convert button, existing-file question included. The
- * options give the pinned folder's output, the default one of the work screen.
+ * work screen opens with its profile, variant, formats, PDF source and output, and
+ * converts at once through the same steps as the Convert button, existing-file question
+ * included. The document's PDF choices are read again, so that a PDF from Word stays from
+ * Word against its `formwork: pdf: theme`. The options give the pinned folder's output,
+ * the default one of the work screen.
  */
-export function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): void {
+export async function reconvertFile(conversion: api.Conversion, options: OpenOptions = {}): Promise<void> {
   nav.showTab("convert");
   opening += 1;
+  const mine = opening;
+  const choice = await api.documentChoice(conversion.input).catch(() => null);
+  if (mine !== opening) return;
   sessions += 1;
   work.session = {
     id: sessions,
@@ -130,7 +138,8 @@ export function reconvertFile(conversion: api.Conversion, options: OpenOptions =
       path: conversion.input,
       named: null,
       namedTheme: null,
-      pdfAsked: null,
+      pdfAsked: choice?.pdf ?? null,
+      pdfEngine: choice?.pdf_engine ?? null,
       detected: null,
       folderOutput: options.folderOutput,
     },
