@@ -162,6 +162,7 @@ mod tests {
             html: Some(HtmlSettings {
                 color_scheme: Some(ColorScheme::Light),
                 fonts: None,
+                ..HtmlSettings::default()
             }),
             ..Theme::default()
         };

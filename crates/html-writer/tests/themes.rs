@@ -156,6 +156,7 @@ fn smp_12_dark_colours_on_a_light_only_theme_warn() {
     package.theme.as_mut().unwrap().html = Some(HtmlSettings {
         color_scheme: Some(ColorScheme::Dark),
         fonts: None,
+        ..HtmlSettings::default()
     });
     let (html, warnings) = page("Text.\n", &package);
     assert_eq!(warnings, ["SMP-12.light-only"]);
@@ -233,6 +234,7 @@ fn with_files(id: &str, css: Option<&str>) -> ProfilePackage {
         theme.custom = Some(CustomFiles {
             typst: None,
             css: Some("theme/custom.css".to_owned().try_into().unwrap()),
+            ..CustomFiles::default()
         });
         package
             .theme_files
@@ -327,6 +329,7 @@ fn a_custom_typst_that_is_not_utf8_leaves_the_web_page_alone() {
     package.theme.as_mut().unwrap().custom = Some(CustomFiles {
         typst: Some("theme/custom.typ".to_owned().try_into().unwrap()),
         css: None,
+        ..CustomFiles::default()
     });
     package
         .theme_files

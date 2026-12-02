@@ -328,7 +328,7 @@ impl From<ThemeFile> for String {
 }
 
 /// The font families of a theme; unset ones are the base theme's.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeFonts {
     /// The body text.
@@ -340,10 +340,14 @@ pub struct ThemeFonts {
     /// Code spans and blocks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// Keys of the record this Formwork does not know, kept as read and written last
+    /// (SMP-04).
+    #[serde(flatten, skip_deserializing)]
+    pub unknown: UnknownKeys,
 }
 
 /// The table of contents of a theme.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeToc {
     /// When it shows; [`TocShow::Auto`] when unset.
@@ -352,6 +356,10 @@ pub struct ThemeToc {
     /// How many heading levels it lists, 1 to [`MAX_THEME_TOC_DEPTH`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<ThemeTocDepth>,
+    /// Keys of the record this Formwork does not know, kept as read and written last
+    /// (SMP-04).
+    #[serde(flatten, skip_deserializing)]
+    pub unknown: UnknownKeys,
 }
 
 /// When a theme shows its table of contents.
@@ -409,7 +417,7 @@ pub enum PageSize {
 }
 
 /// Settings of the web page a theme makes.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HtmlSettings {
     /// Light or dark colours; [`ColorScheme::Auto`] follows the reader's system.
@@ -418,6 +426,10 @@ pub struct HtmlSettings {
     /// Whether the fonts travel inside the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fonts: Option<HtmlFonts>,
+    /// Keys of the record this Formwork does not know, kept as read and written last
+    /// (SMP-04).
+    #[serde(flatten, skip_deserializing)]
+    pub unknown: UnknownKeys,
 }
 
 /// The colours of a web page.
@@ -443,7 +455,7 @@ pub enum HtmlFonts {
 }
 
 /// Files of the package that extend a theme (theme API 1).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CustomFiles {
     /// Typst code run after the theme, for the PDF.
@@ -452,6 +464,10 @@ pub struct CustomFiles {
     /// CSS added after the theme's, for the web page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub css: Option<ThemeFile>,
+    /// Keys of the record this Formwork does not know, kept as read and written last
+    /// (SMP-04).
+    #[serde(flatten, skip_deserializing)]
+    pub unknown: UnknownKeys,
 }
 
 impl VariantTheme {
@@ -479,8 +495,29 @@ impl Theme {
     pub fn over(mut self, installed: Option<&Theme>) -> Theme {
         if let Some(installed) = installed {
             self.unknown = merge_unknown_keys(installed.unknown.clone(), self.unknown);
+            self.fonts = record_over(self.fonts, installed.fonts.as_ref());
+            self.toc = record_over(self.toc, installed.toc.as_ref());
+            self.html = record_over(self.html, installed.html.as_ref());
+            self.custom = record_over(self.custom, installed.custom.as_ref());
         }
         self
+    }
+
+    /// The keys of this record this Formwork does not know, then those of its nested
+    /// records as `record.key` (`html.sidebar`): what the SMP-04 warnings name.
+    pub fn unknown_keys(&self) -> Vec<String> {
+        let nested = [
+            ("fonts", self.fonts.as_ref().map(|record| &record.unknown)),
+            ("toc", self.toc.as_ref().map(|record| &record.unknown)),
+            ("html", self.html.as_ref().map(|record| &record.unknown)),
+            ("custom", self.custom.as_ref().map(|record| &record.unknown)),
+        ];
+        let mut keys: Vec<String> = self.unknown.keys().cloned().collect();
+        for (name, unknown) in nested {
+            let unknown = unknown.into_iter().flat_map(UnknownKeys::keys);
+            keys.extend(unknown.map(|key| format!("{name}.{key}")));
+        }
+        keys
     }
 
     /// A theme part that starts from the built-in theme `base`, every setting unset.
@@ -533,6 +570,42 @@ impl Theme {
         }
         theme
     }
+}
+
+/// A record nested in the family `theme` record (`fonts`, `toc`, `html`, `custom`), which
+/// keeps the keys this Formwork does not know as the theme record does (SMP-04).
+pub(crate) trait ThemeRecord: Default + Clone {
+    /// Its keys this Formwork does not know.
+    fn unknown(&mut self) -> &mut UnknownKeys;
+}
+
+macro_rules! theme_records {
+    ($($record:ty),*) => {
+        $(impl ThemeRecord for $record {
+            fn unknown(&mut self) -> &mut UnknownKeys {
+                &mut self.unknown
+            }
+        })*
+    };
+}
+
+theme_records!(ThemeFonts, ThemeToc, HtmlSettings, CustomFiles);
+
+/// The nested record `edited` over the `installed` one: the installed keys this Formwork
+/// does not know stay unless the edit gives them, in a record of their own when the edit
+/// removed it.
+fn record_over<T: ThemeRecord>(edited: Option<T>, installed: Option<&T>) -> Option<T> {
+    let kept = installed
+        .cloned()
+        .map(|mut record| std::mem::take(record.unknown()))
+        .unwrap_or_default();
+    if kept.is_empty() {
+        return edited;
+    }
+    let mut record = edited.unwrap_or_default();
+    let given = std::mem::take(record.unknown());
+    *record.unknown() = merge_unknown_keys(kept, given);
+    Some(record)
 }
 
 /// What a family or a variant can produce (V4-D12): Word documents and their PDF from its
