@@ -1,5 +1,6 @@
 <!-- An in-app window on a native modal <dialog>: a header with the title and ✕, a content
-     that scrolls, and a footer with the buttons. Escape and ✕ close it; the focus stays
+     that grows with its text up to the window height and then scrolls, and a footer with
+     the buttons. Escape and ✕ close it; the focus stays
      inside while it is open and comes back where it was. A window of a tab or section not
      on screen opens when it shows. -->
 <script lang="ts" module>
@@ -179,9 +180,12 @@
     white-space: nowrap;
   }
 
+  /* The content takes its own height, up to what the window leaves, then scrolls as a
+     whole. Its basis is its content: with `flex: 1` (a 0 % basis), a webview that resolves
+     the basis against the dialog's open height made it a strip of one line (FIX-27). */
   .body {
     display: flex;
-    flex: 1;
+    flex: 0 1 auto;
     flex-direction: column;
     gap: 10px;
     min-height: 0;

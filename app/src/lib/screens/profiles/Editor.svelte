@@ -8,8 +8,8 @@
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { fieldCounts, profileDetails } from "$lib/profiles";
-  import { type RenderState, renderOf, renders } from "$lib/profiles.svelte";
+  import { type RenderFailure, fieldCounts, profileDetails } from "$lib/profiles";
+  import { renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
@@ -77,13 +77,20 @@
       : editor.languages.filter((lang) => renderOf(editor.id ?? "", lang)?.status === "running"),
   );
   /** The failures whose window the user closed; a new failure is a new state. */
-  let dismissed = $state.raw<RenderState[]>([]);
-  /** The first failed preview of this profile, until the user closes its window. */
-  const failed = $derived(
-    [...renders].find(
-      ([key, state]) => state.status === "failed" && key.startsWith(`${editor.id}/`) && !dismissed.includes(state),
-    ),
-  );
+  let dismissed = $state.raw<RenderFailure[]>([]);
+  /**
+   * The first failed preview of this profile, until the user closes its window. Its window
+   * stays open while the preview is made again, until it is made or fails anew.
+   */
+  const failed = $derived.by(() => {
+    for (const [key, state] of renders) {
+      const failure = state.status === "failed" ? state : state.retrying;
+      if (key.startsWith(`${editor.id}/`) && failure && !dismissed.includes(failure)) {
+        return { lang: key.slice(key.lastIndexOf("/") + 1), failure, retrying: state.status === "running" };
+      }
+    }
+    return undefined;
+  });
 
   $effect(() =>
     nav.block(async () => {
@@ -212,6 +219,23 @@
         </div>
       {/if}
       {#if error}<Banner tone="error">{error}</Banner>{/if}
+      {#if editor.replaced && editor.replaced.disabled.length > 0}
+        {@const { lang, disabled } = editor.replaced}
+        <Banner tone="warn">
+          {plural(disabled.length, "editor.replacedOne", "editor.replacedOther", {
+            lang: lang.toUpperCase(),
+            names: disabled.join(", "),
+          })}
+          {#snippet action()}
+            <span class="replaced-actions">
+              {#if section !== "fields"}
+                <Button size="small" onclick={() => (section = "fields")}>{t("editor.replacedPlace")}</Button>
+              {/if}
+              <IconButton icon="close" size="small" label={t("dialog.close")} onclick={() => (editor.replaced = null)} />
+            </span>
+          {/snippet}
+        </Banner>
+      {/if}
       <WarningList warnings={editor.warnings} />
       {#if editor.missing}
         <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
@@ -236,13 +260,15 @@
 {/if}
 
 {#if failed}
-  {@const [key, state] = failed}
+  {@const { lang, failure, retrying } = failed}
   <PreviewFailed
-    lang={key.slice(key.lastIndexOf("/") + 1)}
-    message={state.status === "failed" ? state.message : ""}
-    detail={state.status === "failed" ? state.detail : undefined}
+    {lang}
+    message={failure.message}
+    detail={failure.detail}
+    {retrying}
+    again={failure.again === true}
     id={editor.id ?? ""}
-    onclose={() => (dismissed = [...dismissed, state])}
+    onclose={() => (dismissed = [...dismissed, failure])}
   />
 {/if}
 
@@ -397,6 +423,14 @@
     border-bottom: 1px solid var(--rule);
     background: var(--jade-tint);
     font-size: 12.5px;
+  }
+
+  /* The way to the fields the replace disabled, and closing the note. */
+  .replaced-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
   }
 
   .banner p {

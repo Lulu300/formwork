@@ -1435,7 +1435,7 @@ fn a_variant_without_a_layout_report_still_shows_the_profile() {
     assert_eq!(shown.code, 0, "{}", shown.stderr);
     assert!(
         shown.stdout.contains(
-            "\n# Layout of the en variant: invalid DOCX: the template has no table of contents"
+            "\n# Layout of the en variant: the Word template has no table of contents, but the profile starts the body after it"
         ),
         "{}",
         shown.stdout

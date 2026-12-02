@@ -468,3 +468,24 @@ export const PROFILE_EXTENSIONS = ["formwork-profile", "formwork-profiles"];
 export function patternKeys(pattern: string): string[] {
   return [...pattern.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]);
 }
+
+/**
+ * A failed preview render (D11): the engine's message, its technical detail apart, and
+ * whether it made a failed preview again and failed the same way.
+ */
+export interface RenderFailure {
+  status: "failed";
+  message: string;
+  detail?: string;
+  again?: boolean;
+}
+
+/**
+ * The failure of a render with the engine's `message` and `detail`. When the render made
+ * the failed preview `before` again, `again` says whether it failed the same way, so the
+ * failure window can say that retrying will not help.
+ */
+export function renderFailure(message: string, detail: string | undefined, before?: RenderFailure): RenderFailure {
+  const again = before !== undefined && before.message === message && before.detail === detail;
+  return { status: "failed", message, detail, again };
+}
