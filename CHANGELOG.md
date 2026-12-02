@@ -23,6 +23,12 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
 - Memory: a document with a Mermaid diagram or an SVG picture no longer reads every installed font into memory while it converts (about 460 MB, in the app too); the font files are mapped instead.
 
+## [4.0.1] - 2026-12-03
+
+### Fixed
+
+- A Word template whose XML parts start with a byte order mark (some tools save them so) no longer breaks Formwork: replacing such a template made the app quit or gave a profile whose previews and conversions failed, because every edit landed three bytes early. Formwork now drops the mark when it opens a DOCX or a template.
+
 ## [4.0.0] - 2026-11-29
 
 ### Added

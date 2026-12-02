@@ -5,7 +5,7 @@ members = ["crates/core", "crates/docx", "crates/fonts", "crates/html-writer", "
 default-members = ["crates/core", "crates/docx", "crates/fonts", "crates/html-writer", "crates/html-fonts", "crates/math", "crates/mermaid", "crates/pdf", "crates/typst-writer", "crates/typst-engine", "crates/ops", "crates/cli"]
 
 [workspace.package]
-version = "4.0.0"
+version = "4.0.1"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
