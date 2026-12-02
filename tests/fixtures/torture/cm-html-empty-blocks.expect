@@ -1,0 +1,5 @@
+# HTML blocks without text: nothing to show in Word, one HTM-01 each.
+warnings: HTM-01
+pdf-warnings: HTM-01
+html-warnings: HTM-01
+back: cm-html-empty-blocks.back.md

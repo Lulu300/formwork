@@ -1,0 +1,4 @@
+tx-crlf.md -text
+tx-mixed-eol.md -text
+tx-cr-only.md -text
+tx-mixed-eol.back.md -text

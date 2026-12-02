@@ -1,0 +1,4 @@
+# Alert types GitHub does not know (QUO-04).
+warnings: QUO-04
+pdf-warnings: QUO-04
+html-warnings: QUO-04

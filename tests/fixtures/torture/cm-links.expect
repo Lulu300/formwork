@@ -1,0 +1,5 @@
+# Every link form; a relative Markdown link (LNK-08); `<c>` in link text is HTML (HTM-01).
+warnings: HTM-01 LNK-08
+check: HTM-01 LNK-08
+pdf-warnings: HTM-01
+html-warnings: HTM-01

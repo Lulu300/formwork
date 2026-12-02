@@ -1,0 +1,2 @@
+# An alert in a list item is not restored yet (QUO-02, QUO-05, documented).
+known: back QUO-02 the alert comes back after the list, with QUO-02 and QUO-05 warnings

@@ -1,0 +1,3 @@
+# ATX and setext headings, closing sequences, trailing hashes, duplicates (LNK-03).
+# The torture template numbers headings 1 to 3 only.
+warnings@torture: HDG-08

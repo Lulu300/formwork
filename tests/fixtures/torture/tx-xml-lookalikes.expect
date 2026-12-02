@@ -1,0 +1,4 @@
+# Text that looks like Word field codes or XML; `<w:p>` and the like are HTML (HTM-01).
+warnings: HTM-01
+pdf-warnings: HTM-01
+html-warnings: HTM-01

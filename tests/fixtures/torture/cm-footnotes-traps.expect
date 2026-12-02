@@ -1,0 +1,4 @@
+# A footnote cycle (FTN-01), an unused definition (FTN-02), a missing one.
+warnings: FTN-01 FTN-02
+pdf-warnings: FTN-01 FTN-02
+html-warnings: FTN-01 FTN-02

@@ -1,0 +1,4 @@
+# A list 45 levels deep: the theme PDF fails with Typst's message (SMP-10).
+warnings: LST-03
+check:
+pdf-error: maximum show rule depth exceeded

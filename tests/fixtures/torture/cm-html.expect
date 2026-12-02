@@ -1,0 +1,5 @@
+# Supported inline tags, unsupported ones (HTM-01), entities, HTML blocks, comments,
+# a merged-cell table (TBL-09) and a script block.
+warnings: HTM-01
+pdf-warnings: HTM-01 SMP-01
+html-warnings: HTM-01

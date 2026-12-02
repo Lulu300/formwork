@@ -1,0 +1,2 @@
+# A BOM at the start (ENC-01) goes; one inside the text stays.
+back: tx-bom.back.md

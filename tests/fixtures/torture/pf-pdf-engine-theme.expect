@@ -1,0 +1,5 @@
+# `pdf_engine: theme` in the front matter is ignored and left out (FMT-10).
+warnings: FMT-10
+pdf-warnings: FMT-10
+html-warnings: FMT-10
+back: pf-pdf-engine-theme.back.md

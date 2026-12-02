@@ -1,0 +1,4 @@
+# Alignment, inline content, escaped pipes, empty and extra cells (TBL-08), wide tables.
+warnings: TBL-08
+pdf-warnings: TBL-08
+html-warnings: TBL-08

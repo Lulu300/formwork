@@ -1,0 +1,4 @@
+# A mapping and a nested list where the themes expect text (SMP-14).
+theme: memo
+pdf-warnings: SMP-14
+html-warnings: SMP-14

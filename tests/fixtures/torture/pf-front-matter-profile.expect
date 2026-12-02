@@ -1,0 +1,3 @@
+# The front matter names a profile, and a built-in theme is asked for (SMP-05).
+pdf-warnings: SMP-05
+html-warnings: SMP-05
