@@ -35,7 +35,8 @@
   import LanguageDialog from "./LanguageDialog.svelte";
   import ReplaceDialog from "./ReplaceDialog.svelte";
   import SuggestInput from "./SuggestInput.svelte";
-  import { baseOf, DEFAULT_BASE, type TemplateChoice } from "./theme";
+  import { DEFAULT_THEME } from "$lib/parts";
+  import { baseOf, type TemplateChoice } from "./theme";
   import { themes } from "./theme-catalog.svelte";
   import ThemeGallery from "./ThemeGallery.svelte";
 
@@ -333,7 +334,7 @@
           class:on
           role="radio"
           aria-checked={on}
-          onclick={() => attempt(() => editor.startFrom(start.value, DEFAULT_BASE, uiLanguage()))}
+          onclick={() => attempt(() => editor.startFrom(start.value, DEFAULT_THEME, uiLanguage()))}
         >
           <span class="part-icon" class:theme={start.value === "theme"}>
             <Icon name={start.value === "word" ? "file" : "palette"} size={16} />
@@ -348,7 +349,7 @@
     <section class="block">
       <h3>{t("start.themeHeading")} <span class="hint">{t("start.themeHeadingHint")}</span></h3>
       <ThemeGallery
-        selected={theme.base ?? DEFAULT_BASE}
+        selected={theme.base ?? DEFAULT_THEME}
         onselect={(id) => editor.setBase(id)}
         purposes
         label={t("start.themeHeading")}

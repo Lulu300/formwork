@@ -3,10 +3,8 @@
 // summary of unsaved theme changes.
 
 import type * as api from "$lib/api";
+import { DEFAULT_THEME } from "$lib/parts";
 import type { SelectOption } from "$lib/ui/Select.svelte";
-
-/** The built-in theme a theme part starts from when it names none. */
-export const DEFAULT_BASE = "paper";
 
 /** The accent swatches offered besides the base theme's own colour. */
 export const ACCENTS = ["#5E3A8C", "#1E5B4A", "#7A1F3D", "#B5541C", "#4F3F9A", "#2A353D"];
@@ -18,8 +16,8 @@ export const MAX_TOC_DEPTH = 6;
 export const isAccent = (text: string) => /^#[0-9a-f]{6}$/i.test(text);
 
 /** The built-in theme `part` starts from, as the catalog describes it. */
-export function baseOf(part: api.ThemePart | undefined, catalog: api.ThemeCatalog | null): api.CatalogTheme | undefined {
-  const id = part?.base ?? DEFAULT_BASE;
+export function baseOf(part: api.ThemeRecord | undefined, catalog: api.ThemeCatalog | null): api.CatalogTheme | undefined {
+  const id = part?.base ?? DEFAULT_THEME;
   return catalog?.themes.find((theme) => theme.id === id);
 }
 
@@ -75,8 +73,8 @@ export function setText(family: api.ProfileFamily, lang: string, which: ThemeTex
 }
 
 /** `part` without the records that set nothing, as the profile stores it. */
-export function pruned(part: api.ThemePart): api.ThemePart {
-  const out: api.ThemePart = { ...part };
+export function pruned(part: api.ThemeRecord): api.ThemeRecord {
+  const out: api.ThemeRecord = { ...part };
   for (const key of ["fonts", "toc", "html", "custom"] as const) {
     const record = out[key];
     if (record && Object.values(record).every((value) => value === undefined)) delete out[key];

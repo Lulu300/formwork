@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
-import { hasOutputs, profileParts } from "$lib/profiles";
+import { familyParts, partsMatch } from "$lib/parts";
 import { clearedTexts, fontOptions, pruned, setText, swatches, textOf, themeChanges } from "./theme";
 
 /** A profile with a French and an English variant and a theme. Acme is made up. */
@@ -19,20 +19,20 @@ function acme(): api.ProfileFamily {
 describe("what a profile produces", () => {
   it("comes from its templates and its theme", () => {
     const both = acme();
-    expect(profileParts(both)).toBe("word+theme");
+    expect(familyParts(both)).toBe("word+theme");
     const word = { ...acme(), theme: undefined };
-    expect(profileParts(word)).toBe("word");
+    expect(familyParts(word)).toBe("word");
     const theme = acme();
     for (const variant of Object.values(theme.variants)) delete variant.template;
-    expect(profileParts(theme)).toBe("theme");
+    expect(familyParts(theme)).toBe("theme");
   });
 
   it("filters the lists, a profile with both parts in each", () => {
     const word = { ...acme(), theme: undefined };
-    expect(hasOutputs(acme(), "word")).toBe(true);
-    expect(hasOutputs(acme(), "theme")).toBe(true);
-    expect(hasOutputs(word, "theme")).toBe(false);
-    expect(hasOutputs(word, "all")).toBe(true);
+    expect(partsMatch(familyParts(acme()), "word")).toBe(true);
+    expect(partsMatch(familyParts(acme()), "theme")).toBe(true);
+    expect(partsMatch(familyParts(word), "theme")).toBe(false);
+    expect(partsMatch(familyParts(word), "all")).toBe(true);
   });
 });
 

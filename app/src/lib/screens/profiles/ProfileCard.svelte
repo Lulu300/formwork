@@ -4,11 +4,12 @@
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { profileDetails, profileParts } from "$lib/profiles";
+  import PartsChip from "$lib/components/PartsChip.svelte";
+  import { familyParts } from "$lib/parts";
+  import { profileDetails } from "$lib/profiles";
   import { renderOf } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import LangPills from "$lib/ui/LangPills.svelte";
-  import PartsChip from "./PartsChip.svelte";
   import ProfileCover from "./ProfileCover.svelte";
 
   interface Props {
@@ -23,13 +24,13 @@
   const languages = $derived(Object.keys(profile.variants));
   const rendering = $derived(languages.filter((lang) => renderOf(profile.id, lang)?.status === "running"));
   const details = $derived(profileDetails(profile));
-  const parts = $derived(profileParts(profile));
+  const parts = $derived(familyParts(profile));
 </script>
 
 <article class="card" aria-label={profile.name}>
   <div class="cover">
     <ProfileCover id={profile.id} lang={profile.default_lang} name={profile.name} />
-    <PartsChip {parts} onCover />
+    <span class="parts"><PartsChip {parts} /></span>
     <div class="actions">
       <button type="button" onclick={onpreview}><Icon name="eye" size={14} />{t("profiles.preview")}</button>
       <button type="button" onclick={onedit}><Icon name="pencil" size={14} />{t("profiles.edit")}</button>
@@ -53,6 +54,17 @@
   .cover {
     position: relative;
     margin-bottom: 8px;
+  }
+
+  /* What the profile produces, over the page's top left corner. */
+  .parts {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 1;
+    display: flex;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
   }
 
   .actions {

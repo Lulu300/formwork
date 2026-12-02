@@ -3,9 +3,9 @@
      Appearance. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
+  import { DEFAULT_THEME } from "$lib/parts";
   import Button from "$lib/ui/Button.svelte";
   import Modal from "$lib/ui/Modal.svelte";
-  import { DEFAULT_BASE } from "./theme";
   import ThemeGallery from "./ThemeGallery.svelte";
 
   interface Props {
@@ -18,7 +18,7 @@
   let { name, onadd, onclose }: Props = $props();
 
   let open = $state(true);
-  let base = $state(DEFAULT_BASE);
+  let base = $state(DEFAULT_THEME);
 </script>
 
 <Modal bind:open title={t("addTheme.title")} subtitle={name} width="large" {onclose}>

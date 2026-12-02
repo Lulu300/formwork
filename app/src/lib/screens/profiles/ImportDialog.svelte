@@ -7,6 +7,7 @@
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
+  import PartsChip from "$lib/components/PartsChip.svelte";
   import { importChoices, importCount } from "$lib/profiles";
   import { noteWarnings, reloadProfiles, renderMissingPreviews } from "$lib/profiles.svelte";
   import Badge from "$lib/ui/Badge.svelte";
@@ -16,7 +17,6 @@
   import Modal from "$lib/ui/Modal.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import PartsChip from "./PartsChip.svelte";
   import { plural } from "./shared";
 
   interface Props {

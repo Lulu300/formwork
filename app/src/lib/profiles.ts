@@ -89,25 +89,6 @@ export function groupProfiles(profiles: api.ProfileFamily[], by: GroupBy): Profi
     .toSorted((a, b) => (a.name === null ? 1 : b.name === null ? -1 : byName(a.name, b.name)));
 }
 
-// What a profile produces (V4-D12)
-
-/** What a profile can produce: Word documents when a language has a Word template, a PDF and a web page when it has a theme. */
-export function profileParts(profile: Pick<api.ProfileFamily, "theme" | "variants">): api.Parts {
-  const word = Object.values(profile.variants).some((variant) => variant.template);
-  if (!profile.theme) return "word";
-  return word ? "word+theme" : "theme";
-}
-
-/** The "Outputs" filter of the profile lists: every profile, or those with Word templates, or with a theme. */
-export type OutputsFilter = "all" | "word" | "theme";
-
-/** Whether `profile` has the part the filter asks for. */
-export function hasOutputs(profile: Pick<api.ProfileFamily, "theme" | "variants">, filter: OutputsFilter): boolean {
-  if (filter === "all") return true;
-  const parts = profileParts(profile);
-  return parts === "word+theme" || parts === filter;
-}
-
 /** Each language of the profiles with how many profiles have it, most used first. */
 export function languageCounts(profiles: api.ProfileFamily[]): { lang: string; count: number }[] {
   const counts = new Map<string, number>();

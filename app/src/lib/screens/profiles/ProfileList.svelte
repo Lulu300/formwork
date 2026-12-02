@@ -2,7 +2,7 @@
      "Outputs" filter (V4-D12), a language filter, "Import…" and "New profile". The
      organization of the top bar narrows it (07-02); a filter on outputs says so in a
      banner. A profile file dropped here is imported. What it shows stays for the session
-     (`listView`, `outputs`), across a visit to the editor too. -->
+     (`listView`), across a visit to the editor too. -->
 <script lang="ts">
   import * as api from "$lib/api";
   import OrganizationBanner from "$lib/components/OrganizationBanner.svelte";
@@ -10,7 +10,7 @@
   import { nav } from "$lib/nav.svelte";
   import { groupProfiles, languageCounts, languageName } from "$lib/profiles";
   import { shownProfiles } from "$lib/organization.svelte";
-  import { importProfileFile, importProfiles, outputs, profileList } from "$lib/profiles.svelte";
+  import { importProfileFile, importProfiles, profileList } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -110,14 +110,14 @@
         bind:value={listView.groupBy}
         labelledby="group-by"
       />
-      <span class="caption" id="outputs-filter">{t("profiles.outputs")}</span>
+      <span class="caption" id="outputs-filter">{t("parts.filter")}</span>
       <SegmentedControl
         options={[
-          { value: "all", label: t("profiles.outputsAll") },
+          { value: "all", label: t("parts.all") },
           { value: "word", label: t("parts.word") },
           { value: "theme", label: t("parts.theme") },
         ]}
-        bind:value={outputs.filter}
+        bind:value={listView.outputs}
         labelledby="outputs-filter"
       />
       <span class="spacer"></span>
@@ -133,13 +133,13 @@
     </div>
 
     <OrganizationBanner />
-    {#if outputs.filter !== "all"}
+    {#if listView.outputs !== "all"}
       <div class="banner" role="status">
         <Icon name="info" size={15} />
         <span>
-          {bannerBefore}<b>{t(outputs.filter === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
+          {bannerBefore}<b>{t(listView.outputs === "theme" ? "profiles.aTheme" : "profiles.wordTemplates")}</b>{bannerAfter}
         </span>
-        <button type="button" class="link" onclick={() => (outputs.filter = "all")}>{t("profiles.showAll")}</button>
+        <button type="button" class="link" onclick={() => (listView.outputs = "all")}>{t("profiles.showAll")}</button>
       </div>
     {/if}
     {#if error}<Banner tone="error">{error}</Banner>{/if}

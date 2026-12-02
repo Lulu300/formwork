@@ -17,7 +17,6 @@ import {
   copyRow,
   type FieldRow,
   fileStem,
-  profileParts,
   toField,
   toFields,
   toRows,
@@ -32,6 +31,7 @@ import {
 } from "$lib/profiles.svelte";
 import { t } from "$lib/i18n/current.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
+import { familyParts, type Parts } from "$lib/parts";
 import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
 import { clearedTexts, pruned, themeChanges } from "./theme";
@@ -112,10 +112,10 @@ export class ProfileEditor {
   }
 
   /** What the profile produces: a new one started from a theme has the theme only. */
-  get parts(): api.Parts {
+  get parts(): Parts {
     if (this.isNew && this.start === "theme") return "theme";
     if (this.isNew) return "word";
-    return profileParts(this.family);
+    return familyParts(this.family);
   }
 
   /** The profile has Word templates, or a new one starts from one. */
@@ -438,7 +438,7 @@ export class ProfileEditor {
     }
     if (this.template) {
       const lang = this.lang;
-      const { variants, default_lang: _lang, modified: _modified, organization, kind, ...data } = edited;
+      const { variants, default_lang: _lang, modified: _modified, theme: _theme, organization, kind, ...data } = edited;
       const profile: api.Profile = { ...data, id, ...variants[lang] };
       const info: api.FamilyInfo = { organization, kind, lang };
       const file = this.template.file;

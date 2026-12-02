@@ -10,6 +10,7 @@
 
   import * as api from "$lib/api";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
+  import { DEFAULT_THEME } from "$lib/parts";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
@@ -68,7 +69,7 @@
    * Sets one setting of the theme part, or unsets it when it is back at `fallback`, the
    * base theme's value: it then follows the base.
    */
-  function set<K extends keyof api.ThemePart>(key: K, value: api.ThemePart[K], fallback?: api.ThemePart[K]) {
+  function set<K extends keyof api.ThemeRecord>(key: K, value: api.ThemeRecord[K], fallback?: api.ThemeRecord[K]) {
     if (!part) return;
     if (value === undefined || value === fallback) delete part[key];
     else part[key] = value;
@@ -196,7 +197,7 @@
 {:else}
   <div class="rule stack">
     {@render about(t("appearance.base"), t("appearance.baseHint"))}
-    <ThemeGallery selected={part.base ?? "paper"} onselect={(id) => editor.setBase(id)} label={t("appearance.base")} />
+    <ThemeGallery selected={part.base ?? DEFAULT_THEME} onselect={(id) => editor.setBase(id)} label={t("appearance.base")} />
   </div>
 
   <div class="rule">

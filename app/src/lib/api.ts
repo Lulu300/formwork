@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DarkVariant, Theme } from "./appearance";
 import type { Format } from "./convert";
 import type { Language } from "./i18n";
+import type { Parts } from "./parts";
 
 /**
  * The default value of a field (D8), used only when the document has no value: a fixed
@@ -261,7 +262,7 @@ export interface Variant {
   typography?: Typography;
   layout?: Layout;
   page_numbers?: PageNumbers;
-  /** This language's header and footer text for the theme, instead of the family's. */
+  /** This language's theme override (`formwork_core::theme::VariantTheme`); `pdf: "default"` makes its PDF come from the theme. */
   theme?: VariantTheme;
 }
 
@@ -281,7 +282,7 @@ export type HtmlFonts = "embed" | "system";
  * The theme part of a profile (`formwork_core::theme::Theme`, V4-D12): one look for every
  * language. A setting left out takes the value of the built-in theme `base`.
  */
-export interface ThemePart {
+export interface ThemeRecord {
   /** The built-in theme it starts from, e.g. `report`; `paper` when absent. */
   base?: string;
   /** `#RRGGBB`. */
@@ -301,16 +302,14 @@ export interface ThemePart {
   custom?: { typst?: string; css?: string };
 }
 
-/** The theme settings of one language (`formwork_core::theme::VariantTheme`). */
+/** The `theme` override of a variant (`formwork_core::theme::VariantTheme`): what differs in that language. */
 export interface VariantTheme {
   header?: string;
   footer?: string;
-  /** `default`: this language's PDF comes from the theme. */
+  /** `default`: the PDF of this language comes from the theme unless the conversion asks for another engine. */
   pdf?: "default";
+  [setting: string]: unknown;
 }
-
-/** What a profile can produce (`formwork_core::theme::Parts`): from Word templates, a theme, or both. */
-export type Parts = "word" | "theme" | "word+theme";
 
 /** A profile: a family of language variants (`formwork_core::family::ProfileFamily`, D5). */
 export interface ProfileFamily {
@@ -325,7 +324,7 @@ export interface ProfileFamily {
   /** Last save, UTC; absent in files saved before 3.0.0. */
   modified?: string;
   /** The theme part; absent for a profile with Word templates only. */
-  theme?: ThemePart;
+  theme?: ThemeRecord;
   /** By language code, e.g. `fr`, in `profile.yaml` order. */
   variants: Record<string, Variant>;
 }
