@@ -48,7 +48,10 @@ pub use formwork_core::warning::Location;
 pub use formwork_core::{
     Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
 };
-pub use formwork_docx::{Place, PlaceKind, PlacePart};
+pub use formwork_docx::{
+    BakeChange, BakeReport, KeptReason, KeptRule, LayoutKey, Place, PlaceKind, PlacePart,
+    StyleLanguage, StyleProperty,
+};
 pub use naming::output_name_preview;
 pub use previews::{
     PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, export_theme_previews,
@@ -64,9 +67,9 @@ pub use summary::{
     DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
 pub use templates::{
-    ProfilePlace, ReplacedField, TemplateReport, places_used_by, profile_places,
-    profile_suggestions, replace_template, suggested_fields, template_file_layout, template_layout,
-    template_places,
+    BakeOutcome, BakeRequest, ProfilePlace, ReplacedField, TemplateReport, bake_template,
+    places_used_by, profile_places, profile_suggestions, replace_template, suggested_fields,
+    template_file_layout, template_layout, template_places,
 };
 pub use themes::{
     ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,

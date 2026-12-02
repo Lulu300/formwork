@@ -259,7 +259,7 @@ formwork profile preview acme --part theme -o shots/       # acme-fr-theme-1.png
 
 ### Theme API 1
 
-For what the settings cannot do, a theme part can carry its own Typst for the PDF and its own CSS for the web page, `custom: { typst: theme/custom.typ, css: theme/custom.css }`. `profile theme export` writes commented starters of both. Custom Typst and CSS can change or hide what a document shows, so use them only from profiles you trust: `profile import` marks such profiles `custom-theme`, and Their own notices are never shown, and when a profile has custom Typst, every Typst warning or error of its PDF says it comes "with the profile's custom Typst", with no text that could pass for a Formwork warning ID (SMP-18).
+For what the settings cannot do, a theme part can carry its own Typst for the PDF and its own CSS for the web page, `custom: { typst: theme/custom.typ, css: theme/custom.css }`. `profile theme export` writes commented starters of both. Custom Typst and CSS can change or hide what a document shows, so use them only from profiles you trust: `profile import` marks such profiles `custom-theme`. Formwork never shows a notice that custom Typst raises. When a profile has custom Typst, every Typst warning or error of its PDF says it comes "with the profile's custom Typst", and its text holds nothing shaped like a Formwork warning ID (SMP-18).
 
 - **Typst.** Formwork imports `custom.typ` after the theme, so what it defines replaces the theme's. It starts with `#import "theme.typ": *`. It may redefine the functions the document calls: `fw-document(doc, body)` (the whole page set-up and title block), `fw-toc()`, `fw-alert(kind, body)`, `fw-quote(body)`, `fw-code(lang, code)`, `fw-rule()`, `fw-task(done)`, `fw-tasks(..items)`, `fw-image(path, width:, height:, alt:)`, `fw-figure(…)`, `fw-diagram(…)`, `fw-note(body)` and `fw-table(columns, header-rows, header, ..cells)`. Helpers it may call: `fw-setup`, `fw-logo(doc, height:)`, `fw-string(key)`, `fw-settings`, `fw-muted`, `fw-joined`, `fw-meta-line`, `fw-info-grid`, `fw-history-table`, `fw-page-of`, `fw-page-slash`. The tokens are the keys of the `doc` dictionary `fw-document` receives: `lang`, `title`, `subtitle`, `organization`, `kind`, `info`, `authors`, `date`, `version`, `summary`, `status`, `history`, `draft`, `accent`, `paper`, `size`, `numbering`, `cover`, `toc-depth`, `header`, `footer`, `logo`, `strings`, `alert-colors`, `code-colors` and `fonts`. To change a token for the whole document, wrap the theme's `fw-document`:
 
@@ -396,6 +396,7 @@ formwork profile variant add corp --lang de --copy en
 formwork profile variant default corp --lang en
 formwork profile variant remove corp --lang de
 formwork profile template replace corp new-template.docx --lang fr --dry-run
+formwork profile template bake corp --lang fr --dry-run
 formwork profile save corp --mapping corp.yaml
 formwork profile save corp --mapping fr-fields.yaml --lang fr
 ```
@@ -404,6 +405,7 @@ formwork profile save corp --mapping fr-fields.yaml --lang fr
 - `variant default` makes a variant the one used when no language is asked for.
 - `variant remove` removes a variant. The last one cannot be removed. When the default variant goes, the first remaining one becomes the default, with a PRF-04 warning.
 - `template replace` gives a variant (`--lang`, else the default one) a new template and prints a report as YAML: the fields `found` in the new template, the fields `lost` (they are disabled and keep their target, so you can fix them) and the `new` places, which become suggestions. `--dry-run` prints the report and saves nothing. The variant's preview images are removed, since they show the old template.
+- `template bake` writes the variant's layout rules into its template (see [Layout](#layout)).
 - `save` saves an edited `profile.yaml` over an installed profile and keeps its templates. The file is either a whole profile, as `profile show` prints it (a variant it leaves out stays as it is), or the settings of one variant (`body`, `fields`, `version_table`, `styles`, `options`, `typography`, `layout`), saved to `--lang`, else to the default variant. Settings of one variant need only the parts that change: a part left out keeps its installed value, so `typography:` with its rules alone changes only the typography, and `layout:` alone only the layout. A part is saved whole: `layout:` with one rule leaves the variant with that rule only. `version_table: null` removes the version table; any other part set to null or left empty (`fields:`) keeps its installed value, while an empty map (`fields: {}`) clears it. A file that sets no part is an error. Settings of one variant need no `id`, `name` or `template`, so a 2.0 `profile.yaml` can be saved as it is.
 
 The `variant` commands print the profile as `profile list` does, `save` prints its id, and `template replace` its report.
@@ -464,7 +466,7 @@ See [Where profiles live](#where-profiles-live).
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 17 tools call the same code as the commands above:
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 18 tools call the same code as the commands above:
 
 | Tool | Same as |
 |---|---|
@@ -480,6 +482,7 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 | `save_profile` | `profile new` with a `template`; `profile save` without one |
 | `add_variant`, `remove_variant` | `profile variant add`, `profile variant remove` |
 | `replace_template` | `profile template replace`, with `dry_run` |
+| `bake_template` | `profile template bake`, with `dry_run`, `output`, `force` and `align_language` |
 | `render_profile_preview` | `profile preview` without `-o` |
 | `export_profiles` | `profile export`; without `ids`, every installed profile |
 | `import_profiles` | `profile import`, with a `choices` entry (`replace`, `keep_both` or `skip`) for each installed id; `dry_run` lists the profiles of the file, new or installed, with both modification dates |
@@ -868,6 +871,20 @@ page_numbers:              # in a variant, next to layout
 `page_of_total` reads "Page 3 sur 12" in a French variant. A template without a number gets one at the end of the footer of the body pages, as "Page 3 of 12" on the right unless you choose otherwise. A number alone on its line is rewritten in the format and position you choose, or removed. The cover never gets a number: Formwork keeps the template's different first page, numbers only the body's section when the cover has its own, and gives a cover in the body's section a first page without the number. The pages after the cover still count it, so the first numbered page shows 2.
 
 The report says what the template shows (`page_numbers` line). When its number has its own text, such as "Pg. 3 – Acme", a format you choose replaces that text, with a LAY-08 warning. When the number shares its line with other content, such as "Acme confidential ⇥ Page 3", Formwork leaves the line as it is and warns (LAY-06). `--layout off` and `enabled: false` in `layout` skip the page numbers too. Formwork 4.0 keeps `page_numbers:` when it saves the profile, and converts without it.
+
+**Baking the rules into the template** (4.1). The rules live in the profile, so only Formwork's outputs follow them. To give them to everyone who writes with the template in Word, bake them into it:
+
+```sh
+formwork profile template bake corp --lang fr --dry-run    # print the changes
+formwork profile template bake corp --lang fr              # install the baked template
+formwork profile template bake corp -o corp-fixed.docx     # a fixed copy for the template's owner
+```
+
+The heading page breaks, keep with next and widow control go into the template's styles, the TOC depth into its table of contents, and the page numbers into its footers. The rules the template then follows leave the profile, since the report now sees them in the template, and the documents you convert stay the same. Some rules stay in the profile, and the command says why: the table rules always (no part of a template carries them, LAY-09), a TOC depth when the template has no TOC, page numbers when whether the first page is a cover depends on the document, and a rule the template still contradicts as a conversion sees it, for example through the look learned from its sample paragraphs or a heading style it lacks. Without `-o`, the template is replaced as `template replace` does it, and the previews are made again. `-o` writes the fixed template and changes nothing else; it never overwrites a file without `--force`.
+
+The command also lists the styles whose spell-check language differs from the variant's, such as English headings in a French template. Formwork never changes them on its own: some templates set another language on purpose. Add `--align-language "heading 1"` for each style to align. Code styles and styles that turn spell-checking off are never listed (LAY-10).
+
+In the app, "Intégrer au modèle…" in the Layout tab shows the same lists with a box for each, saves a copy of the current template first unless you untick it, and can export the fixed template. The result is a draft until you click Save.
 
 ## Warnings
 

@@ -5,6 +5,7 @@
 //! [`look`] holds a second template whose look comes from direct formatting, and
 //! [`headings`] one whose headings are numbered by their styles.
 
+mod bake;
 mod binding;
 mod first_heading;
 mod headings;

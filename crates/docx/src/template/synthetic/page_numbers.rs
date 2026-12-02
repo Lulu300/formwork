@@ -19,9 +19,9 @@ use crate::{docx_to_markdown, markdown_to_docx, template_layout};
 const MAIN: &str = "word/document.xml";
 const MARKDOWN: &str = "Some text.\n";
 /// The marker the generated body replaces.
-const MARKER: &str = "<w:p><w:r><w:t>{{body}}</w:t></w:r></w:p>";
+pub(super) const MARKER: &str = "<w:p><w:r><w:t>{{body}}</w:t></w:r></w:p>";
 /// A paragraph with a page break.
-const PAGE_BREAK: &str = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
+pub(super) const PAGE_BREAK: &str = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
 /// A page size, the end of every section's properties.
 const PAGE_SIZE: &str = r#"<w:pgSz w:w="11906" w:h="16838"/>"#;
 
@@ -75,7 +75,7 @@ fn part_xml(root: &str, content: &str) -> String {
     )
 }
 
-fn footer(content: &str) -> String {
+pub(super) fn footer(content: &str) -> String {
     part_xml("w:ftr", content)
 }
 
@@ -83,7 +83,12 @@ fn footer(content: &str) -> String {
 /// `section` (before its page size). Each of `parts` is a header (`word/header…`) or a
 /// footer linked from the main document; `@name` in `body` and `section` stands for the
 /// relationship id of the part `word/name.xml`. `settings` is the settings part content.
-fn template(body: &str, section: &str, parts: &[(&str, String)], settings: &str) -> Vec<u8> {
+pub(super) fn template(
+    body: &str,
+    section: &str,
+    parts: &[(&str, String)],
+    settings: &str,
+) -> Vec<u8> {
     // `w:titlePg` comes after the page size in the section properties.
     let title = if section.contains("<w:titlePg/>") {
         "<w:titlePg/>"
@@ -131,7 +136,7 @@ fn template(body: &str, section: &str, parts: &[(&str, String)], settings: &str)
 }
 
 /// A reference to the `kind` part `name` for `page` type pages.
-fn reference(kind: &str, page: &str, name: &str) -> String {
+pub(super) fn reference(kind: &str, page: &str, name: &str) -> String {
     format!(r#"<w:{kind}Reference w:type="{page}" r:id="@{name}"/>"#)
 }
 
@@ -146,7 +151,7 @@ fn with_footer(content: &str) -> Vec<u8> {
     )
 }
 
-fn profile() -> Profile {
+pub(super) fn profile() -> Profile {
     Profile {
         id: "numbers".into(),
         name: "Numbers".into(),
@@ -166,7 +171,7 @@ fn profile() -> Profile {
 }
 
 /// What the template shows.
-fn detected(template: &[u8]) -> Option<TemplatePageNumber> {
+pub(super) fn detected(template: &[u8]) -> Option<TemplatePageNumber> {
     template_layout(template, &profile()).unwrap().page_numbers
 }
 
@@ -184,7 +189,7 @@ fn convert_with(
 
 /// The output of `template` for `markdown` with `profile`, in the language `lang`, and
 /// its warnings.
-fn convert_markdown(
+pub(super) fn convert_markdown(
     template: Vec<u8>,
     profile: Profile,
     lang: &str,

@@ -3,11 +3,13 @@
      says what the template already does, marks a choice that changes nothing as such
      without disabling it, and the heading page breaks warn when they also reach the cover
      (LAY-02). The page numbers group sets the variant's `page_numbers` record, which the
-     same switch turns off. -->
+     same switch turns off. "Bake into the template…" writes the rules into the variant's
+     Word template (L5). -->
 <script lang="ts">
   import * as api from "$lib/api";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import Badge from "$lib/ui/Badge.svelte";
+  import Button from "$lib/ui/Button.svelte";
   import ChoiceChip from "$lib/ui/ChoiceChip.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
@@ -43,6 +45,7 @@
     toPageRows,
     toRows,
   } from "./layout";
+  import BakeDialog from "./BakeDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import { plural } from "./shared";
   import VariantSwitch from "./VariantSwitch.svelte";
@@ -53,6 +56,9 @@
   }
 
   let { editor, attempt }: Props = $props();
+
+  /** The language whose rules the bake window is about; `null` while it is closed. */
+  let baking = $state<string | null>(null);
 
   /** What the template of the variant shown already does; `null` until read. */
   let report = $state<api.LayoutReport | null>(null);
@@ -339,6 +345,17 @@
       <Switch checked={tocBreak} onchange={setTocBreak}><span class="sr-only">{t("layout.tocBreak")}</span></Switch>
     </div>
   </div>
+
+  {#if editor.id !== null && variant.template}
+    <div class="rule bake">
+      <span class="hint">{t("bake.openHint")}</span>
+      <Button size="small" onclick={() => (baking = editor.lang)}>{t("bake.open")}</Button>
+    </div>
+  {/if}
+{/if}
+
+{#if baking !== null}
+  <BakeDialog {editor} lang={baking} {report} {attempt} onclose={() => (baking = null)} />
 {/if}
 
 <style>
@@ -513,6 +530,10 @@
   .warning :global(svg) {
     margin-top: 1px;
     color: var(--warn);
+  }
+
+  .bake {
+    border-bottom: 0;
   }
 
   /* Very large windows: two columns of rules. */

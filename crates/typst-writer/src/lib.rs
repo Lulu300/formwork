@@ -18,6 +18,7 @@ use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, Word};
 use formwork_docx::theme::{theme_assets, theme_input};
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 /// The theme base: the `fw-*` functions the markup calls, in the look of `paper` (theme
 /// API 1, draft).
@@ -299,14 +300,15 @@ pub fn compile_warnings(job: &TypstJob, rendered: &Rendered) -> Vec<Warning> {
 }
 
 /// `text` from Typst as Formwork passes it on (SMP-18): in NFKC form, on one line, with
-/// no invisible formatting character (bidi overrides, zero-width characters), at most
+/// no invisible formatting character (bidi overrides, zero-width characters) nor
+/// combining mark, at most
 /// [`MAX_TYPST_TEXT`] characters, and with whatever looks like a Formwork warning ID
 /// taken out (`SMP-01`, in any script's capitals, with any dash), since a profile's custom
 /// Typst may put any text into a Typst message.
 pub fn neutral(text: &str) -> String {
     let chars: Vec<char> = text
         .nfkc()
-        .filter(|c| !is_format(*c))
+        .filter(|c| !is_format(*c) && !is_combining_mark(*c))
         .map(
             |c| match c.is_control() || c == '\u{2028}' || c == '\u{2029}' {
                 true => ' ',
@@ -335,22 +337,34 @@ pub fn neutral(text: &str) -> String {
 }
 
 /// The end of the warning-ID-shaped text that starts at `i` in `chars`, if any: three
-/// capitals of any script, a dash, maybe spaces, two digits, alone as a word.
+/// capitals of any script, a dash, `_` or `~` with spaces around it or not, then two
+/// digits (or `O` and `l` standing for them), alone as a word.
 fn id_at(chars: &[char], i: usize) -> Option<usize> {
     let word_edge = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
     if i > 0 && !word_edge(chars.get(i - 1)) {
         return None;
     }
     let letters = chars.get(i..i + 3)?;
-    if !letters.iter().all(|c| c.is_uppercase()) || !is_dash(*chars.get(i + 3)?) {
+    if !letters.iter().all(|c| c.is_uppercase()) {
         return None;
     }
-    let mut at = i + 4;
-    while chars.get(at).is_some_and(|c| c.is_whitespace()) {
-        at += 1;
+    let spaces = |mut at: usize| {
+        while chars.get(at).is_some_and(|c| c.is_whitespace()) {
+            at += 1;
+        }
+        at
+    };
+    let separator = spaces(i + 3);
+    if !chars
+        .get(separator)
+        .is_some_and(|c| is_dash(*c) || matches!(c, '_' | '~'))
+    {
+        return None;
     }
+    let at = spaces(separator + 1);
     let digits = chars.get(at..at + 2)?;
-    (digits.iter().all(|c| c.is_numeric()) && word_edge(chars.get(at + 2))).then_some(at + 2)
+    let digit = |c: &char| c.is_numeric() || matches!(c, 'O' | 'l');
+    (digits.iter().all(digit) && word_edge(chars.get(at + 2))).then_some(at + 2)
 }
 
 /// Whether `c` is a dash (Unicode `Pd`) or the minus sign.
@@ -641,6 +655,12 @@ mod tests {
         assert_eq!(
             neutral(lookalikes),
             "[…] | […] | […] | […] | FORMWORK SAYS line two "
+        );
+        // A combining mark between the letters, a space before the dash, `_` or `~`, and
+        // O or l for the digits.
+        assert_eq!(
+            neutral("S\u{353}MP-01 SMP -01 SMP_01 PRF~07 SMP-O1 SMP-0l SMP - 01"),
+            "[…] […] […] […] […] […] […]"
         );
         let long = neutral(&"é".repeat(500));
         assert_eq!(long.chars().count(), MAX_TYPST_TEXT + 1);

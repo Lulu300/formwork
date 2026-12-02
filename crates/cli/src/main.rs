@@ -3,6 +3,7 @@
 //!
 //! Every command calls `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 
+mod bake;
 mod diagrams;
 mod mcp;
 mod theme_pdf;
@@ -449,6 +450,10 @@ enum TemplateCommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Write the variant's layout rules that a template can carry into its template (heading
+    /// page breaks, keep with next, widow control, TOC depth, page numbers); they then leave
+    /// the profile. The table rules stay. Lists the styles in another proofing language.
+    Bake(bake::BakeArgs),
 }
 
 #[derive(Subcommand)]
@@ -682,6 +687,9 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     formwork_ops::replace_template(&store, &id, lang.as_deref(), &file, dry_run)?;
                 report(json, replaced, yaml)
             }
+            ProfileCommand::Template {
+                command: TemplateCommand::Bake(args),
+            } => bake::run(&store, args, json)?,
             ProfileCommand::New {
                 from,
                 theme,

@@ -92,6 +92,7 @@ async fn lists_the_tools_with_schemas() {
         names,
         [
             "add_variant",
+            "bake_template",
             "bump_version",
             "check_markdown",
             "convert_docx",
@@ -763,7 +764,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(17),
+        Some(18),
         "{tools}"
     );
 
@@ -890,6 +891,62 @@ async fn replaces_a_template_with_a_report() {
         shown["profile"]["variants"]["en"]["fields"]["version"]["disabled"],
         true
     );
+}
+
+#[tokio::test]
+async fn bakes_the_layout_rules_into_the_template() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let mapping = json!({ "layout": { "widow_control": false } });
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "corp", "mapping": mapping }),
+    )
+    .await;
+    let dry = ok(
+        &client,
+        "bake_template",
+        json!({ "id": "corp", "dry_run": true }),
+    )
+    .await;
+    assert_eq!(
+        dry["changes"],
+        json!([{ "kind": "doc_defaults", "on": false }])
+    );
+    assert_eq!(dry["removed"], json!(["widow_control"]));
+    assert_eq!(
+        dry["kept"][0],
+        json!({ "rule": "table_width", "reason": "tables" })
+    );
+    assert_eq!(dry["fields"], Value::Null);
+
+    let out = home.work().join("fixed.docx");
+    let written = ok(
+        &client,
+        "bake_template",
+        json!({ "id": "corp", "output": path(&out) }),
+    )
+    .await;
+    assert_eq!(written["output"], path(&out));
+    assert!(out.is_file());
+    let again = json!({ "id": "corp", "output": path(&out) });
+    assert!(
+        error(&client, "bake_template", again)
+            .await
+            .contains("force")
+    );
+    let relative = json!({ "id": "corp", "output": "fixed.docx" });
+    assert!(
+        error(&client, "bake_template", relative)
+            .await
+            .contains("relative")
+    );
+
+    let installed = ok(&client, "bake_template", json!({ "id": "corp" })).await;
+    assert_eq!(installed["fields"]["lost"], json!([]));
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    assert!(shown["profile"]["variants"]["en"]["layout"].is_null());
 }
 
 #[tokio::test]
@@ -1405,7 +1462,7 @@ async fn the_guide_covers_every_layout_key() {
     }
 }
 
-/// The theme arguments (V4-D12): still 17 tools, with `html`, the `theme` engine, a
+/// The theme arguments (V4-D12): 18 tools since the bake (L5), with `html`, the `theme` engine, a
 /// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
 /// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
 /// Acme is made up.
@@ -1414,7 +1471,7 @@ async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;
     let tools = client.list_all_tools().await.expect("tools");
-    assert_eq!(tools.len(), 17);
+    assert_eq!(tools.len(), 18);
     let schema = |name: &str| {
         let tool = tools.iter().find(|t| t.name == name).expect(name);
         Value::Object(tool.input_schema.as_ref().clone()).to_string()
