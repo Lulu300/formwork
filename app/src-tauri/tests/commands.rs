@@ -2377,7 +2377,7 @@ fn a_profile_started_from_a_theme_is_saved_as_edited() {
     let stored = app.home.store().load("acme-notes").expect("installed");
     let theme = stored.family.theme.expect("theme part");
     assert_eq!(theme.base.expect("base").as_str(), "report");
-    assert_eq!(theme.accent.expect("accent").as_str(), "#7A1F3D");
+    assert_eq!(theme.accent.as_ref().expect("accent").as_str(), "#7A1F3D");
     assert_eq!(stored.family.organization.as_deref(), Some("Acme"));
     let en = stored.family.variants["en"]
         .theme
@@ -2459,6 +2459,13 @@ fn without_its_cli_a_theme_preview_fails_with_a_message() {
         .invoke("theme_preview", json!({ "family": family, "lang": "en" }))
         .expect_err("no CLI");
     assert!(message(&failed).contains("Typst"), "{failed}");
+    // Before a name is typed, a new profile has no id: it renders as a draft all the same.
+    let mut unnamed = family;
+    unnamed["id"] = json!("");
+    let failed = app
+        .invoke("theme_preview", json!({ "family": unnamed, "lang": "en" }))
+        .expect_err("no CLI");
+    assert!(message(&failed).contains("Typst"), "{failed}");
 }
 
 #[test]
@@ -2520,7 +2527,10 @@ fn the_cli_renders_the_theme_of_a_draft_and_its_closed_web_page() {
 fn a_save_from_the_window_keeps_unknown_theme_keys_and_clears_an_emptied_override() {
     let app = TestApp::new();
     let store = app.home.store();
-    let theme = formwork_ops::theme_from_yaml("base: report\nwatermark: draft\n").expect("theme");
+    let theme = formwork_ops::theme_from_yaml(
+        "base: report\nwatermark: draft\nhtml: { color_scheme: dark, future_html: 3 }\n",
+    )
+    .expect("theme");
     formwork_ops::set_theme(&store, CORP, None, Some(theme.into())).expect("theme set");
     let mut package = store.load(CORP).expect("installed");
     package.family.variants["en"].theme =
@@ -2547,8 +2557,10 @@ fn a_save_from_the_window_keeps_unknown_theme_keys_and_clears_an_emptied_overrid
 
     let stored = store.load(CORP).expect("installed").family;
     let theme = stored.theme.expect("theme");
-    assert_eq!(theme.accent.expect("accent").as_str(), "#7A1F3D");
+    assert_eq!(theme.accent.as_ref().expect("accent").as_str(), "#7A1F3D");
     assert!(theme.unknown.contains_key("watermark"));
+    // A key nested in a record survives too (SMP-04).
+    assert_eq!(theme.unknown_keys(), ["watermark", "html.future_html"]);
     assert_eq!(stored.variants["en"].theme, None);
 }
 

@@ -360,6 +360,7 @@ fn with_files(logo: Option<&str>, typst: Option<&str>, files: &[(&str, &[u8])]) 
     theme.custom = typst.map(|path| CustomFiles {
         typst: Some(path.to_owned().try_into().unwrap()),
         css: None,
+        ..CustomFiles::default()
     });
     for (path, data) in files {
         package
@@ -494,6 +495,7 @@ fn a_typst_theme_file_that_is_not_utf8_is_refused_or_kept_as_bytes() {
     odd.theme.as_mut().unwrap().custom = Some(CustomFiles {
         typst: None,
         css: Some("theme/style.typ".to_owned().try_into().unwrap()),
+        ..CustomFiles::default()
     });
     odd.theme_files
         .insert("theme/style.typ".into(), b"\xff\xfe".to_vec());

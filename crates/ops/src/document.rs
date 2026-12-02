@@ -5,8 +5,9 @@ use std::path::Path;
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message;
 use formwork_core::profile::DefaultDates;
+use formwork_core::profile::{ProfilePackage, ProfileStore};
 use formwork_core::version::{self, Bump};
-use formwork_core::{Error, Output, Profile, Warning, profile::ProfileStore};
+use formwork_core::{Error, Output, Profile, Warning};
 use serde::{Deserialize, Serialize};
 
 use crate::files::{format_of, read_text, write};
@@ -17,7 +18,8 @@ use crate::{Format, chosen_profile, chosen_variant};
 pub struct Form {
     /// Id of the profile whose fields are listed.
     pub profile: String,
-    /// The enabled fields of the profile, in profile order.
+    /// The enabled fields of the profile, in profile order: those with a `target`, and
+    /// with a theme the others too, which only theme outputs use (WP-56 §1).
     pub fields: Vec<FormField>,
 }
 
@@ -37,6 +39,9 @@ pub struct FormField {
     pub default: Option<String>,
     /// Allowed values of a checkbox group, in template order; empty for free text.
     pub options: Vec<String>,
+    /// The field fills a place of the Word document (it has a `target`). One without
+    /// reaches only the theme PDF and the web page, so a form for Word outputs leaves it out.
+    pub word: bool,
 }
 
 /// What one version bump records (SPEC §10, `formwork version bump`).
@@ -58,7 +63,9 @@ const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 ///
 /// The profile is `profile`, else the front matter `profile`, else the default one; its
 /// variant is `lang`, else the front matter `lang`, else the profile's default.
-/// Disabled fields are left out. A non-Markdown input is [`Error::Unsupported`].
+/// Disabled fields are left out, and so are the fields without a `target` unless the
+/// variant has a theme, whose outputs use them (WP-56 §1). A non-Markdown input is
+/// [`Error::Unsupported`].
 pub fn form(
     store: &ProfileStore,
     input: &Path,
@@ -72,12 +79,14 @@ pub fn form(
     }
     let markdown = read_text(input)?;
     let (front_matter, _) = front_matter::parse(&markdown)?.value;
-    let profile = document_variant(store, profile, lang, &front_matter)?;
+    let package = document_package(store, profile, lang, &front_matter)?;
+    let themed = package.theme.is_some();
+    let profile = package.profile;
     let dates = default_dates(input);
     let fields = profile
         .fields
         .iter()
-        .filter(|(_, field)| !field.disabled && field.target.is_some())
+        .filter(|(_, field)| !field.disabled && (themed || field.target.is_some()))
         .map(|(key, field)| FormField {
             key: key.clone(),
             required: field.required,
@@ -85,6 +94,7 @@ pub fn form(
             format: field.format.clone(),
             default: field.default.as_ref().and_then(|d| d.value(&dates)),
             options: field.options.clone(),
+            word: field.target.is_some(),
         })
         .collect();
     Ok(Form {
@@ -203,19 +213,26 @@ fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<St
         .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string()))
 }
 
-/// The profile variant a Markdown document converts with: `explicit`, else its front
-/// matter `profile`, else the default profile; the variant is `lang`, else its front
-/// matter `lang`. A PRF-03 fallback is not reported here: the conversion reports it.
+/// The profile settings of the variant a Markdown document converts with
+/// ([`document_package`]).
 fn document_variant(
     store: &ProfileStore,
     explicit: Option<&str>,
     lang: Option<&str>,
     front_matter: &FrontMatter,
 ) -> Result<Profile, Error> {
+    Ok(document_package(store, explicit, lang, front_matter)?.profile)
+}
+
+/// The profile variant a Markdown document converts with: `explicit`, else its front
+/// matter `profile`, else the default profile; the variant is `lang`, else its front
+/// matter `lang`. A PRF-03 fallback is not reported here: the conversion reports it.
+fn document_package(
+    store: &ProfileStore,
+    explicit: Option<&str>,
+    lang: Option<&str>,
+    front_matter: &FrontMatter,
+) -> Result<ProfilePackage, Error> {
     let package = store.load(chosen_profile(explicit, front_matter.profile.as_deref()))?;
-    Ok(
-        chosen_variant(&package, lang, front_matter.lang.as_deref())?
-            .value
-            .profile,
-    )
+    Ok(chosen_variant(&package, lang, front_matter.lang.as_deref())?.value)
 }

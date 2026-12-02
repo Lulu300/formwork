@@ -907,6 +907,7 @@ mod tests {
             toc: Some(ThemeToc {
                 show: Some(TocShow::Never),
                 depth: None,
+                ..ThemeToc::default()
             }),
             ..Theme::from_base("paper".parse().unwrap())
         };
@@ -929,6 +930,7 @@ mod tests {
             html: Some(HtmlSettings {
                 color_scheme: Some(ColorScheme::Dark),
                 fonts: None,
+                ..HtmlSettings::default()
             }),
             logo: Some("theme/logo.svg".to_owned().try_into().unwrap()),
             ..Theme::from_base("report".parse().unwrap())

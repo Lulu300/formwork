@@ -22,6 +22,15 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The installed programs no longer hold the folder paths of the machine that built them, which named its user account: panic messages show `/cargo/…`, `/rustup/…` or `/formwork/…` instead, and each package script fails if a home folder path remains.
 - Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
 - Memory: a document with a Mermaid diagram or an SVG picture no longer reads every installed font into memory while it converts (about 460 MB, in the app too); the font files are mapped instead.
+- App: the Apparence tab of the profile editor no longer makes the whole window scroll, which pushed the top bars out of view.
+- App: a built-in theme converts in the language the picker shows (detected or stated), with that language's typography and theme words, and the recent files no longer tag such a conversion `UND`.
+- App: a profile made from a theme shows its fields (title, author…) on the work screen, and their values reach the theme PDF and the web page; a Word output still asks only for the fields the template holds.
+- App: the preview of a new theme profile shows before a name is typed.
+- Unknown keys inside the nested records of a profile theme (`html`, `fonts`, `toc`, `custom`) are kept through a save, with an SMP-04 warning, as the theme's own unknown keys are.
+- App: deleting a theme-only profile no longer counts Word templates it does not have.
+- App: a pinned folder's header names only the formats its profile or theme can make.
+- App: the PDF source of the work screen goes back to its default when the language's outputs change, e.g. once a Word template is added to it.
+- Theme outputs without a Word document no longer warn that the template names no body font (MER-03), and the window of a failed theme PDF names the web page written beside it as a web page.
 
 ## [4.0.1] - 2026-12-03
 

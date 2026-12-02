@@ -6,6 +6,7 @@ import * as api from "./api";
 import { ENGINE_NAMES, type Format, type PdfSource, fileName, inputFormat, sourceOf } from "./convert";
 import { t } from "./i18n/current.svelte";
 import { nav } from "./nav.svelte";
+import { knownLanguage } from "./profiles";
 import type { PreselectReason } from "./screens/picker/picker";
 import { showToast } from "./ui/toasts.svelte";
 
@@ -41,7 +42,7 @@ export interface OpenedFile {
 export interface WorkProfile {
   /** The profile id, or with `theme` the id of a built-in theme. */
   id: string;
-  /** The variant language; empty with a built-in theme, which takes the document's. */
+  /** The variant language; with a built-in theme, the document's as found, empty when unknown. */
   lang: string;
   /** `picked` once the user chose it in the picker. */
   reason: PreselectReason | "picked";
@@ -144,7 +145,7 @@ export async function reconvertFile(conversion: api.Conversion, options: OpenOpt
       folderOutput: options.folderOutput,
     },
     profile: conversion.theme
-      ? { id: conversion.theme, lang: "", reason: "picked", theme: true }
+      ? { id: conversion.theme, lang: knownLanguage(conversion.lang), reason: "picked", theme: true }
       : { id: conversion.profile, lang: conversion.lang, reason: "picked" },
     rerun: { formats: conversion.formats, output: conversion.output, pdfSource: sourceOf(conversion.pdf_engine) },
   };

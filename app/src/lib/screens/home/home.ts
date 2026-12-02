@@ -8,14 +8,19 @@ import {
   type ExistingChoice,
   type Format,
   type OpenOptions,
+  allowedOnly,
+  allowedOutputs,
   existingByKind,
   fileName,
   folderOf,
   inputFormat,
+  outputFormats,
+  wantedOutputs,
   withExtension,
 } from "$lib/convert";
 import { type MessageKey, pickLanguage, translate } from "$lib/i18n";
-import { profileTitle } from "$lib/profiles";
+import { type Parts, familyParts, variantParts } from "$lib/parts";
+import { knownLanguage, profileTitle } from "$lib/profiles";
 
 /** A UI string by key, with its values, so it follows the UI language. */
 export interface Text {
@@ -255,6 +260,31 @@ export function dayAndTime(time: number, language: string): { date: string; time
     date: when.toLocaleDateString(language, { day: "2-digit", month: "2-digit" }),
     time: when.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" }),
   };
+}
+
+/**
+ * What a pinned folder's files can be converted to: a built-in theme's outputs, else those
+ * of `family`, the folder's profile (or the default one), in its language when the pin
+ * names one; Word when the profile is not installed.
+ */
+export function folderParts(profile: api.FolderProfile | null, family: api.ProfileFamily | undefined): Parts {
+  if (profile?.theme) return "theme";
+  if (!family) return "word";
+  return profile?.lang && family.variants[profile.lang] ? variantParts(family, profile.lang) : familyParts(family);
+}
+
+/**
+ * The formats a pinned folder's header names: the Settings `formats` that its profile or
+ * theme can make (`parts`), as the work screen keeps them.
+ */
+export function folderFormats(formats: Format[], parts: Parts): Format[] {
+  return outputFormats("md", allowedOnly(wantedOutputs(formats), allowedOutputs("md", parts)));
+}
+
+/** The language of a conversion as the recent list tags it, e.g. `FR`; `null` when it is not known. */
+export function languageTag(lang: string): string | null {
+  const known = knownLanguage(lang);
+  return known ? known.toUpperCase() : null;
 }
 
 /**

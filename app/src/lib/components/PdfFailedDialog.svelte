@@ -1,10 +1,10 @@
-<!-- The window of a partial result (08-02, D18): the document was written, the PDF was not.
-     It shows the engine's error with its technical detail, which can be copied, and
-     "Retry the PDF". -->
+<!-- The window of a partial result (08-02, D18): the document or the web page was written,
+     the PDF was not. It shows the engine's error with its technical detail, which can be
+     copied, and "Retry the PDF". -->
 <script lang="ts">
   import type { PdfError } from "$lib/api";
   import TechnicalDetail from "$lib/components/TechnicalDetail.svelte";
-  import { fileName, folderOf } from "$lib/convert";
+  import { fileName, folderOf, isWebPage } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -13,7 +13,7 @@
 
   interface Props {
     input: string;
-    /** The document written. */
+    /** The document, or with a theme the web page, written. */
     document: string;
     failure: PdfError;
     retrying: boolean;
@@ -38,7 +38,7 @@
   <div class="row ok">
     <Icon name="done" size={16} />
     <span>
-      <b>{t("work.documentWritten")}</b>
+      <b>{t(isWebPage(written) ? "work.pageWritten" : "work.documentWritten")}</b>
       <small>{fileName(written)} · {fileName(folderOf(written))}</small>
     </span>
   </div>

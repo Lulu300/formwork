@@ -32,6 +32,7 @@
     formValues,
     keptNames,
     inputFormat,
+    makesThemeOutput,
     missingFields,
     newestOnly,
     outcomeOf,
@@ -39,6 +40,7 @@
     outputFormats,
     outputTarget,
     pdfChoice,
+    pdfSourceKey,
     retryEngine,
     themeKey,
     pdfFailure,
@@ -47,6 +49,7 @@
     resultFiles,
     switchValues,
     toggleWanted,
+    usedFields,
     wantedOutputs,
     withExtension,
     withPdf,
@@ -93,7 +96,7 @@
   const settings = $derived(appSettings.settings);
   /** The PDF source chosen with "from Word / Theme", for a variant with both parts. */
   let pdfSource = $state<PdfSource>("word");
-  /** The profile variant the PDF source was set for, so that a new one starts from its default. */
+  /** The profile variant and its outputs the PDF source was set for, so that new ones start from their default. */
   let sourceFor = "";
   const session = $derived(work.session);
   const input = $derived(session?.file.path ?? null);
@@ -155,10 +158,12 @@
   const baseFolder = $derived(folderOutputDir(session?.file.folderOutput, settings.output_folder));
   const folder = $derived(chosenFolder ?? baseFolder ?? (input ? folderOf(input) : ""));
   const outputs = $derived(allowedOnly(wanted, allowed));
-  const missing = $derived(form ? missingFields(form.fields, values) : []);
+  /** The fields of the form the outputs use: those without a Word place only for a theme output. */
+  const fields = $derived(form ? usedFields(form.fields, makesThemeOutput(outputs, source)) : []);
+  const missing = $derived(missingFields(fields, values));
   const labels = $derived(
     Object.fromEntries(
-      (form?.fields ?? []).map((field) => [
+      fields.map((field) => [
         field.key,
         family?.variants[session?.profile.lang ?? ""]?.fields[field.key]?.label || fieldLabel(field.key),
       ]),
@@ -204,9 +209,9 @@
               )
             : (settings.pdf_engine ?? undefined),
           ...(session.profile.theme
-            ? { theme: session.profile.id }
+            ? { theme: session.profile.id, lang: session.profile.lang || undefined }
             : { profile: session.profile.id, lang: session.profile.lang }),
-          values: markdown && form ? formValues(form.fields, values) : undefined,
+          values: markdown && form ? formValues(fields, values) : undefined,
           write_back: markdown && form !== null && writeBack,
           on_existing: settings.on_existing,
           ...outputTarget(chosenFolder, baseFolder),
@@ -236,10 +241,10 @@
         if (outcome?.status === "partial") closePdfFailure(outcome.result.value.output);
         outcome = null;
       }
-      // A new profile or language starts from its PDF source; "Convert again" keeps its own.
-      // Until the profile list is read, the variant is unknown: its source comes once it is.
-      const known = current.profile.theme || family ? "" : "?";
-      const key = `${current.profile.theme ? "theme:" : ""}${current.profile.id}/${current.profile.lang}${known}`;
+      // A new profile or language, or new outputs for it (a Word template added meanwhile),
+      // starts from its PDF source; "Convert again" keeps its own. Until the profile list
+      // is read, the variant is unknown: its source comes once it is.
+      const key = pdfSourceKey(current.profile, parts, Boolean(current.profile.theme || family));
       if (key !== sourceFor) {
         sourceFor = key;
         const rerunSource = current.id !== rerunDone ? current.rerun?.pdfSource : undefined;
@@ -518,7 +523,12 @@
         useProfile({ id, lang, reason: preselected?.id === id && !preselected.theme ? preselected.reason : "picked" })}
       onpicktheme={inputFormat(file.path) === "md"
         ? (id) =>
-            useProfile({ id, lang: "", theme: true, reason: preselected?.theme && preselected.id === id ? preselected.reason : "picked" })
+            useProfile({
+              id,
+              lang: file.detected?.lang ?? "",
+              theme: true,
+              reason: preselected?.theme && preselected.id === id ? preselected.reason : "picked",
+            })
         : undefined}
       onclose={closePicker}
       onchangefile={pickFile}
@@ -560,7 +570,7 @@
         </section>
       {:else if format === "md"}
         {#if form}
-          <FieldsSection {input} fields={form.fields} {labels} bind:values {missing} bind:writeBack />
+          <FieldsSection {input} {fields} {labels} bind:values {missing} bind:writeBack />
         {:else if loadError}
           <Banner tone="error">{loadError}</Banner>
         {/if}

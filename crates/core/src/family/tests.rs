@@ -1091,6 +1091,48 @@ fn smp_04_an_unknown_theme_setting_is_kept_with_a_warning() {
     assert_eq!(again.family, package.family);
 }
 
+/// Each record nested in the family theme keeps its unknown keys through a read, a save,
+/// `theme_from_yaml` and an edit that drops them or the whole record, with an SMP-04 each.
+#[test]
+fn smp_04_the_nested_theme_records_keep_their_unknown_keys() {
+    let yaml = THEME_YAML
+        .replace("code: IBM Plex Mono }", "code: IBM Plex Mono, math: STIX }")
+        .replace("depth: 2 }", "depth: 2, title: false }")
+        .replace("fonts: embed }", "fonts: embed, future_html: 3 }")
+        .replace(
+            "css: theme/custom.css }",
+            "css: theme/custom.css, js: theme/a.js }",
+        );
+    let package = FamilyPackage::from_bytes(&theme_zip(&yaml)).unwrap();
+    let nested = ["fonts.math", "toc.title", "html.future_html", "custom.js"];
+    let warnings: Vec<_> = package.warnings.iter().map(|w| w.text.clone()).collect();
+    let expected: Vec<_> = nested
+        .iter()
+        .map(|key| message::smp_04_unknown_key("acme-rapport", key))
+        .collect();
+    assert_eq!(warnings, expected);
+    let theme = package.family.theme.clone().unwrap();
+    assert_eq!(theme.unknown_keys(), nested);
+    assert_eq!(
+        theme.html.as_ref().unwrap().unknown["future_html"],
+        YamlValue::Integer(3)
+    );
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again.family, package.family);
+    let alone = theme_from_yaml(&theme_to_yaml(&theme).unwrap()).unwrap();
+    assert_eq!(alone, theme);
+
+    // A front end that reads the record as JSON drops the keys: the edit keeps them, and
+    // a record it removed comes back with them only.
+    let mut edited: Theme = serde_json::from_value(serde_json::to_value(&theme).unwrap()).unwrap();
+    assert!(edited.unknown_keys().is_empty());
+    edited.html = None;
+    let kept = edited.over(Some(&theme));
+    assert_eq!(kept.unknown_keys(), nested);
+    assert_eq!(kept.html.unwrap().color_scheme, None);
+    assert_eq!(kept.toc.unwrap().depth, theme.toc.unwrap().depth);
+}
+
 #[test]
 fn an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     let package = FamilyPackage::from_bytes(&theme_zip(THEME_YAML)).unwrap();

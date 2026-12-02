@@ -122,3 +122,61 @@ fn mer_02_check_draws_the_diagrams_and_reports_the_same_refusals() {
         "check writes nothing"
     );
 }
+
+/// The MER-03 keys of a JSON result.
+fn font_keys(json: &Value) -> Vec<String> {
+    json["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|w| w["key"].as_str().unwrap_or_default().to_owned())
+        .filter(|key| key.starts_with("MER-03"))
+        .collect()
+}
+
+#[test]
+fn mer_03_theme_outputs_alone_say_nothing_of_a_template_without_a_body_font() {
+    let home = Home::new();
+    let store = home.store();
+    let mut profile = common::default_profile();
+    profile.id = "acme".into();
+    let package = formwork_core::FamilyPackage::single(
+        profile,
+        "en".into(),
+        common::template_without_styles(),
+    );
+    store.save(&package).unwrap();
+    formwork_ops::set_theme(
+        &store,
+        "acme",
+        None,
+        Some(formwork_ops::Theme::default().into()),
+    )
+    .unwrap();
+    home.write("orders.md", DOCUMENT);
+    let (_, json) = formwork(
+        &home,
+        &[
+            "convert",
+            "orders.md",
+            "--profile",
+            "acme",
+            "--to",
+            "docx,html",
+        ],
+    );
+    assert_eq!(font_keys(&json), ["MER-03.no-font"], "{json}");
+    let (_, json) = formwork(
+        &home,
+        &[
+            "convert",
+            "orders.md",
+            "--profile",
+            "acme",
+            "--to",
+            "html",
+            "--force",
+        ],
+    );
+    assert!(font_keys(&json).is_empty(), "{json}");
+}

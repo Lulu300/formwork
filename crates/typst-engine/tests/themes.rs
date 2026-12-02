@@ -160,6 +160,7 @@ fn with_files(id: &str, logo: bool, typst: Option<&str>) -> ProfilePackage {
         theme.custom = Some(CustomFiles {
             typst: Some("theme/custom.typ".to_owned().try_into().unwrap()),
             css: None,
+            ..CustomFiles::default()
         });
         package
             .theme_files

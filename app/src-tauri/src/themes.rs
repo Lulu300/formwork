@@ -271,9 +271,10 @@ fn render_draft(
     family: ProfileFamily,
     lang: &str,
 ) -> Result<Output<Preview>, Error> {
+    // A draft has no id until a name is typed: it is never installed.
     let installed = match store {
-        Some(store) => store.is_installed(&family.id)?,
-        None => false,
+        Some(store) if !is_draft(&family) => store.is_installed(&family.id)?,
+        _ => false,
     };
     let renders = if installed {
         home.to_path_buf()
@@ -425,7 +426,7 @@ fn draft_store(
     mut family: ProfileFamily,
     folder: &Path,
 ) -> Result<String, Error> {
-    if family.id.trim().is_empty() {
+    if is_draft(&family) {
         family.id = DRAFT_ID.to_owned();
     }
     let mut package = match store.map(|store| store.load(&family.id)) {
@@ -444,6 +445,12 @@ fn draft_store(
     package.family = family;
     ProfileStore::new(folder).install(&package)?;
     Ok(package.family.id)
+}
+
+/// Whether `family` is a new profile with no id yet, before a name is typed: it is made
+/// under [`DRAFT_ID`].
+fn is_draft(family: &ProfileFamily) -> bool {
+    family.id.trim().is_empty()
 }
 
 /// `page` with a policy at the top of its head that refuses scripts and every request: the

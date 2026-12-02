@@ -28,7 +28,10 @@ use crate::message;
 use crate::profile::{
     Body, BodyStart, Field, Options, PdfEngine, Profile, ProfilePackage, StyleRole, VersionTable,
 };
-use crate::theme::{Parts, THEME_FOLDER, Theme, ThemeId, ThemePdf, VariantTheme};
+use crate::theme::{
+    CustomFiles, HtmlSettings, Parts, THEME_FOLDER, Theme, ThemeFonts, ThemeId, ThemePdf,
+    ThemeRecord, ThemeToc, VariantTheme,
+};
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
@@ -186,9 +189,10 @@ impl Variant {
 
 /// The keys of a `profile.yaml` record that this Formwork does not read, with their values,
 /// in file order: what a later Formwork added (V4 F0). Loading, editing and saving keep
-/// them, and they count in the profile hash. Only the family and the variants keep them;
-/// inside the records this Formwork reads (`body`, `fields`, `options`…), an unknown key is
-/// ignored and dropped on save, as before.
+/// them, and they count in the profile hash. Only the family, the variants and the `theme`
+/// records (with the records nested in the family's) keep them; inside the other records
+/// this Formwork reads (`body`, `fields`, `options`…), an unknown key is ignored and dropped
+/// on save, as before.
 pub type UnknownKeys = IndexMap<String, YamlValue>;
 
 /// A YAML value kept as read, to be written back. A value reads back the same, but the
@@ -361,6 +365,10 @@ impl Previews {
 /// An edited `profile.yaml`, to save over an installed profile (`formwork profile save`,
 /// MCP `save_profile`).
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a mapping is read once per save; boxing the family would change a public type"
+)]
 pub enum Mapping {
     /// The settings of one variant. Family keys in the file (`id`, `name`, `output_name`…)
     /// are ignored, since a variant mapping changes only that variant.
@@ -606,15 +614,15 @@ impl ProfileFamily {
     /// One SMP-04 warning per theme setting this Formwork does not know, in the family's
     /// theme and in each variant's override: they are kept, but have no effect.
     pub fn theme_warnings(&self) -> Vec<Warning> {
-        let family = self.theme.iter().flat_map(|theme| theme.unknown.keys());
+        let family = self.theme.iter().flat_map(Theme::unknown_keys);
         let variants = self
             .variants
             .values()
             .filter_map(|variant| variant.theme.as_ref())
-            .flat_map(|theme| theme.unknown.keys());
+            .flat_map(|theme| theme.unknown.keys().cloned());
         family
             .chain(variants)
-            .map(|key| Warning::new(message::smp_04_unknown_key(&self.id, key)))
+            .map(|key| Warning::new(message::smp_04_unknown_key(&self.id, &key)))
             .collect()
     }
 
@@ -748,9 +756,9 @@ fn refuse_theme_engine(options: &Options, lang: Option<&str>) -> Result<(), Erro
 pub fn theme_from_yaml(yaml: &str) -> Result<Theme, Error> {
     let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("theme: {e}"));
     let mut theme: Theme = serde_saphyr::from_str(yaml).map_err(parse_error)?;
-    theme.unknown = serde_saphyr::from_str::<Unknown<Theme>>(yaml)
+    serde_saphyr::from_str::<ThemeUnknown>(yaml)
         .map_err(parse_error)?
-        .keys;
+        .keep_in(&mut theme);
     Ok(theme)
 }
 
@@ -1208,7 +1216,7 @@ fn read_family(yaml: &[u8]) -> Result<ProfileFamily, serde_saphyr::Error> {
     #[derive(Deserialize)]
     struct Themes {
         #[serde(default)]
-        theme: Option<Unknown<Theme>>,
+        theme: Option<ThemeUnknown>,
         variants: IndexMap<String, VariantThemes>,
     }
     /// The unknown keys of a variant's theme override.
@@ -1226,7 +1234,7 @@ fn read_family(yaml: &[u8]) -> Result<ProfileFamily, serde_saphyr::Error> {
     }
     let themes = serde_saphyr::from_slice::<Themes>(yaml)?;
     if let (Some(theme), Some(unknown)) = (family.theme.as_mut(), themes.theme) {
-        theme.unknown = unknown.keys;
+        unknown.keep_in(theme);
     }
     for (lang, records) in themes.variants {
         let theme = family
@@ -1238,6 +1246,39 @@ fn read_family(yaml: &[u8]) -> Result<ProfileFamily, serde_saphyr::Error> {
         }
     }
     Ok(family)
+}
+
+/// The keys of a family `theme` mapping this Formwork does not know: its own, and those of
+/// the records nested in it (SMP-04).
+#[derive(Deserialize)]
+struct ThemeUnknown {
+    #[serde(flatten)]
+    keys: Unknown<Theme>,
+    #[serde(default)]
+    fonts: Option<Unknown<ThemeFonts>>,
+    #[serde(default)]
+    toc: Option<Unknown<ThemeToc>>,
+    #[serde(default)]
+    html: Option<Unknown<HtmlSettings>>,
+    #[serde(default)]
+    custom: Option<Unknown<CustomFiles>>,
+}
+
+impl ThemeUnknown {
+    /// Puts the keys into `theme`, read from the same mapping.
+    fn keep_in(self, theme: &mut Theme) {
+        /// Puts the keys of one nested record into it.
+        fn nested<T: ThemeRecord>(record: &mut Option<T>, unknown: Option<Unknown<T>>) {
+            if let (Some(record), Some(unknown)) = (record.as_mut(), unknown) {
+                *record.unknown() = unknown.keys;
+            }
+        }
+        theme.unknown = self.keys.keys;
+        nested(&mut theme.fonts, self.fonts);
+        nested(&mut theme.toc, self.toc);
+        nested(&mut theme.html, self.html);
+        nested(&mut theme.custom, self.custom);
+    }
 }
 
 /// The keys of a YAML mapping that the derived `Deserialize` of `T` does not read, with

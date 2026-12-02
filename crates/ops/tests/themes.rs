@@ -706,3 +706,45 @@ fn n7_theme_previews_of_a_removed_language_or_theme_go() {
     formwork_ops::preview_files(&store, home.root(), CORP, None).unwrap();
     assert!(!corp.exists(), "no theme part");
 }
+
+/// A theme profile's form lists its fields, which have no target, and their values reach
+/// the web page (WP-56 §1); a Word profile's form keeps only the fields with a target.
+#[test]
+fn a_theme_profile_form_lists_its_fields_and_their_values_reach_the_page() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    let input = home.write("rapport.md", "---\nprofile: acme\n---\nTexte.\n");
+    let form = formwork_ops::form(&store, &input, None, None).unwrap();
+    let keys: Vec<_> = form
+        .fields
+        .iter()
+        .map(|f| (f.key.as_str(), f.word))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("title", false),
+            ("subtitle", false),
+            ("author", false),
+            ("date", false),
+            ("version", false),
+            ("status", false)
+        ]
+    );
+    let page = ConvertRequest {
+        values: [("title".to_owned(), "Bilan Orbis".to_owned())].into(),
+        write_back: false,
+        ..request(input, &[Format::Html])
+    };
+    let converted = convert(&store, &page).unwrap().value;
+    let html = std::fs::read_to_string(converted.html.unwrap()).unwrap();
+    assert!(
+        html.contains("<h1 class=\"title\">Bilan Orbis</h1>"),
+        "{html:.400}"
+    );
+
+    let word = home.write("note.md", "---\nprofile: corp\n---\nBody\n");
+    let form = formwork_ops::form(&store, &word, None, None).unwrap();
+    assert!(form.fields.iter().all(|field| field.word));
+}

@@ -446,6 +446,8 @@ export interface FormField {
   format: string | null;
   default: string | null;
   options: string[];
+  /** The field fills a place of the Word document; one without reaches only the theme outputs. */
+  word: boolean;
 }
 
 /** The metadata form of a Markdown file (`formwork_ops::Form`). */

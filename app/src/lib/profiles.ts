@@ -110,6 +110,11 @@ export function usedValues(profiles: api.ProfileFamily[], by: GroupBy): string[]
 /** The languages a profile can be added, with month and day names in Formwork (D9). */
 export const LANGUAGES = ["fr", "en", "de", "es", "it", "nl", "pt"];
 
+/** `lang`, or empty for `und`, the code of a document whose language is not known. */
+export function knownLanguage(lang: string): string {
+  return lang === "und" ? "" : lang;
+}
+
 /**
  * The name of a language, e.g. `Deutsch` for `de`: in itself and capitalized for a list of
  * languages, or as a sentence of the language `within` writes it (`allemand` in French).
