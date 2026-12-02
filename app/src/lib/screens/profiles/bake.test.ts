@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
 import { type Language, type MessageKey, translate } from "$lib/i18n";
-import { bakePlan, bakeRows, changeLines, changeRule, NO_RULES, type Rules, withRules } from "./bake";
+import { bakePlan, bakeRows, changeLines, changeRule, warningsOf, windowDraft, NO_RULES, type Rules, withRules } from "./bake";
 
 const tr = (lang: Language) => (key: MessageKey, params?: Record<string, string | number>) =>
   translate(lang, key, params);
@@ -84,6 +84,34 @@ describe("bake plan", () => {
     expect(back.layout.tables).toEqual({ split_rows: false });
     // The source is never changed.
     expect(draft.layout.widow_control).toBe(true);
+  });
+});
+
+describe("window draft", () => {
+  it("adds the rules and styles of a pending bake that the variant no longer sets", () => {
+    const pending: api.BakeRequest = { ...draft, align: ["Quote"] };
+    // After the first confirm, the variant keeps the table rule and a later edit.
+    const current: Rules = { layout: { tables: { split_rows: false }, widow_control: false }, pageNumbers: {} };
+    const started = windowDraft(current, pending);
+    expect(started.align).toEqual(["Quote"]);
+    expect(started.rules.layout).toEqual({
+      tables: { split_rows: false },
+      headings: { page_break_before: [1], keep_with_next: true },
+      // The later edit wins.
+      widow_control: false,
+    });
+    expect(started.rules.pageNumbers).toEqual({ enabled: true });
+    expect(windowDraft(current, undefined)).toEqual({ rules: current, align: [] });
+  });
+});
+
+describe("warnings", () => {
+  it("go with the page numbers, or before the rules", () => {
+    const warning = (id: string) => ({ id, message: id, location: null });
+    const all = [warning("LAY-08"), warning("TPL-15"), warning("LAY-06")];
+    expect(warningsOf(all, "page_numbers").map((w) => w.id)).toEqual(["LAY-08", "LAY-06"]);
+    expect(warningsOf(all, null).map((w) => w.id)).toEqual(["TPL-15"]);
+    expect(warningsOf(all, "widow_control")).toEqual([]);
   });
 });
 

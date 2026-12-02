@@ -692,7 +692,7 @@
   "bake.nothing": "No rule of this language can go into its template.",
   "bake.already": "The template already does it.",
   "bake.leaves": "Leaves the profile.",
-  "bake.alsoKept": "Also stays in the profile: the template still overrides it for some headings.",
+  "bake.alsoKept": "Also stays in the profile: the template, as a conversion reads it, still differs from it.",
   "bake.kept": "Stay in the profile",
   "bake.languages": "Styles in another language",
   "bake.languagesHint": "Spell-checked in another language than {lang}. Some are on purpose, such as a quote or a bilingual abstract: tick only the ones to align.",
@@ -718,6 +718,9 @@
   "bake.reasonNoToc": "The template has no table of contents: the rule shapes the one Formwork writes.",
   "bake.reasonOff": "The rules of this language are turned off.",
   "bake.reasonCover": "Whether the first page is a cover depends on each document.",
-  "bake.reasonNotApplied": "The template's page number shares its line: Formwork leaves it as it is.",
-  "bake.reasonStillNeeded": "The template still overrides it for some headings (sample formatting, heading styles it lacks): the rule keeps your documents the same."
+  "bake.reasonNotApplied": "The template's page number cannot be changed: the warning says why.",
+  "bake.reasonStillNeeded": "The template, as a conversion reads it, still differs from what the rule asks (formatting learned from its sample paragraphs, styles it lacks or copies): the rule keeps your documents the same.",
+  "bake.dropped": "The bake into the {lang} template waiting for Save is dropped: its template changed.",
+  "bake.also": "Also aligns: {names}",
+  "bake.keepLanguage": "Keep their language: {names}"
 }

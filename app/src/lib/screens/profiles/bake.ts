@@ -67,7 +67,7 @@ const PROPERTIES: Record<api.StyleProperty, MessageKey> = {
   widow_control: "bake.widows",
 };
 
-/** The rule a template change comes from; `null` for a language alignment, which is no rule. */
+/** The rule a template change comes from; `null` for a language change, which is no rule. */
 export function changeRule(change: api.BakeChange): api.LayoutKey | null {
   switch (change.kind) {
     case "style":
@@ -80,12 +80,13 @@ export function changeRule(change: api.BakeChange): api.LayoutKey | null {
     case "page_numbers":
       return "page_numbers";
     case "language":
+    case "language_kept":
       return null;
   }
 }
 
-/** A template change that comes from a rule: all but a language alignment. */
-export type RuleChange = Exclude<api.BakeChange, { kind: "language" }>;
+/** A template change that comes from a rule: all but the language changes. */
+export type RuleChange = Exclude<api.BakeChange, { kind: "language" | "language_kept" }>;
 
 /** A rule the window offers to bake: its template changes, and whether it leaves the profile. */
 export interface BakeRow {
@@ -102,7 +103,7 @@ export interface BakeRow {
 export function bakeRows(outcome: api.BakeOutcome): BakeRow[] {
   return RULES.flatMap((rule) => {
     const changes = outcome.changes.filter(
-      (change): change is RuleChange => change.kind !== "language" && changeRule(change) === rule,
+      (change): change is RuleChange => changeRule(change) === rule,
     );
     const removed = outcome.removed.includes(rule);
     return changes.length > 0 || removed ? [{ rule, changes, removed }] : [];
@@ -136,6 +137,38 @@ export function withRules(rules: Rules, from: Rules, keys: api.LayoutKey[]): Rul
     else delete layout[group];
   }
   return { layout: layout as api.Layout, pageNumbers };
+}
+
+/** The warnings of the page numbers: a number that cannot change, or a text that goes. */
+const PAGE_WARNINGS = ["LAY-06", "LAY-07", "LAY-08"];
+
+/**
+ * The warnings of a dry run that the window shows with the rule `rule`: those of the page
+ * numbers with `page_numbers`, the others with `null`, before the rules.
+ */
+export function warningsOf(warnings: api.Warning[], rule: api.LayoutKey | null): api.Warning[] {
+  const page = (warning: api.Warning) => PAGE_WARNINGS.includes(warning.id);
+  if (rule === "page_numbers") return warnings.filter(page);
+  return rule === null ? warnings.filter((warning) => !page(warning)) : [];
+}
+
+/** Whether `rules` set the rule `key`. */
+function isSet(rules: Rules, key: api.LayoutKey): boolean {
+  const only = withRules(NO_RULES, rules, [key]);
+  return Object.keys(only.layout).length > 0 || Object.keys(only.pageNumbers).length > 0;
+}
+
+/**
+ * The rules a bake window starts from: the variant's rules as edited, and, when a bake of
+ * that language is pending, the rules it bakes that the variant no longer sets, with the
+ * styles it aligns. Confirming again then replaces the pending bake with one that holds
+ * both, so a reopened window never loses what the first one took.
+ */
+export function windowDraft(current: Rules, pending: api.BakeRequest | undefined): { rules: Rules; align: string[] } {
+  if (!pending) return { rules: withRules(NO_RULES, current, RULES), align: [] };
+  const baked: Rules = { layout: pending.layout, pageNumbers: pending.pageNumbers };
+  const restored = RULES.filter((key) => !isSet(current, key) && isSet(baked, key));
+  return { rules: withRules(withRules(NO_RULES, current, RULES), baked, restored), align: [...pending.align] };
 }
 
 /**

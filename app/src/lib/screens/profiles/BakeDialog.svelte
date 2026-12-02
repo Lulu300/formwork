@@ -1,9 +1,11 @@
 <!-- "Bake into the template…" of the Layout tab (L5): the rules of the language shown that
-     its Word template can carry, each with its template changes and a box, the rules that
-     stay in the profile and why (LAY-09), and the styles spell-checked in another language,
-     each with a box left empty (V4-D4). Confirming saves a copy of the current template
-     first (on by default) and makes the bake a draft until Save; "Export the fixed
-     template…" writes it to a file at once and changes nothing else. -->
+     its Word template can carry, each with its template changes, its warnings and a box,
+     the rules that stay in the profile and why (LAY-09), and the styles spell-checked in
+     another language, each with a box left empty and the styles that follow it (V4-D4). It
+     starts from the rules as edited plus a pending bake, so confirming again keeps the
+     first one. Confirming saves a copy of the current template first (on by default) and
+     makes the bake a draft until Save; "Export the fixed template…" writes it to a file at
+     once and changes nothing else. -->
 <script lang="ts">
   import { save } from "@tauri-apps/plugin-dialog";
   import { untrack } from "svelte";
@@ -17,40 +19,43 @@
   import Modal from "$lib/ui/Modal.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import { bakePlan, bakeRows, changeLines, REASONS, RULE_NAMES, type Rules } from "./bake";
-  import { styleName } from "./layout";
+  import { bakePlan, bakeRows, changeLines, REASONS, RULE_NAMES, warningsOf } from "./bake";
+  import { coverReached, styleName, toRows } from "./layout";
   import type { ProfileEditor } from "./profile-editor.svelte";
 
   interface Props {
     editor: ProfileEditor;
     /** The language whose template the rules go into. */
     lang: string;
+    /** What its template already does, for the cover note (LAY-02); `null` when unread. */
+    report: api.LayoutReport | null;
     attempt: (action: () => Promise<unknown>) => Promise<void>;
     onclose: () => void;
   }
 
-  let { editor, lang, attempt, onclose }: Props = $props();
+  let { editor, lang, report, attempt, onclose }: Props = $props();
 
   let open = $state(true);
   let outcome = $state<api.BakeOutcome | null>(null);
+  let warnings = $state<api.Warning[]>([]);
   let failure = $state<string | null>(null);
   /** The rules left out, unticked. */
   let excluded = $state<api.LayoutKey[]>([]);
-  /** The styles to align, ticked. */
-  let align = $state<string[]>([]);
+
   let copyFirst = $state(true);
   let busy = $state(false);
 
   const language = $derived(uiLanguage());
-  // The rules as the editor shows them when the window opens: the window is about them.
-  const { draft, id, extension } = untrack(() => {
-    const variant = editor.family.variants[lang];
-    const draft: Rules = {
-      layout: $state.snapshot(variant?.layout) ?? {},
-      pageNumbers: $state.snapshot(variant?.page_numbers) ?? {},
-    };
-    return { draft, id: editor.id ?? "", extension: variant?.template.endsWith(".dotx") ? "dotx" : "docx" };
+  // The rules as the editor shows them when the window opens, with those of a pending
+  // bake: the window is about them.
+  const { draft, pending, id, extension } = untrack(() => {
+    const { rules, align } = editor.bakeDraft(lang);
+    const template = editor.family.variants[lang]?.template ?? "";
+    return { draft: rules, pending: align, id: editor.id ?? "", extension: template.endsWith(".dotx") ? "dotx" : "docx" };
   });
+  /** The styles to align, ticked; those of a pending bake at first. */
+  let align = $state<string[]>(pending);
+  const cover = $derived(coverReached(toRows(draft.layout), report));
   const rows = $derived(outcome ? bakeRows(outcome) : []);
   const kept = $derived(outcome?.kept ?? []);
   const plan = $derived(outcome && bakePlan(draft, outcome, excluded, align));
@@ -61,7 +66,7 @@
       .bakeTemplate(id, lang, { ...draft, align: [] }, { dryRun: true })
       .then((dry) => {
         outcome = dry.value;
-        noteWarnings(dry.warnings);
+        warnings = dry.warnings;
       })
       .catch((e) => (failure = api.commandError(e).message));
   });
@@ -105,6 +110,12 @@
     });
 </script>
 
+{#snippet warned(list: api.Warning[])}
+  {#each list as warning, index (index)}
+    <p class="warning"><Icon name="warn" size={14} /><span>{warning.message}</span></p>
+  {/each}
+{/snippet}
+
 <Modal bind:open title={t("bake.title", { lang: lang.toUpperCase() })} width="wide" {onclose}>
   <p>{t("bake.intro")}</p>
   {#if failure}
@@ -112,6 +123,7 @@
   {:else if !outcome}
     <p class="note loading"><Spinner label={t("bake.loading")} />{t("bake.loading")}</p>
   {:else}
+    {@render warned(warningsOf(warnings, null))}
     <section>
       <h4>{t("bake.rules")}</h4>
       {#each rows as row (row.rule)}
@@ -131,6 +143,14 @@
             <small class="outcome" class:kept={!row.removed}>
               {row.removed ? t("bake.leaves") : t("bake.alsoKept")}
             </small>
+            {#if row.rule === "page_break_before"}
+              {#each cover as paragraph (paragraph)}
+                <small class="cover">
+                  {t("layout.cover", { text: paragraph.text, style: styleName(paragraph.style, language) })}
+                </small>
+              {/each}
+            {/if}
+            {@render warned(warningsOf(warnings, row.rule))}
           </span>
         </label>
       {:else}
@@ -147,6 +167,7 @@
             <span class="text">
               <span>{t(RULE_NAMES[rule.rule])}</span>
               <small>{t(REASONS[rule.reason])}</small>
+              {@render warned(warningsOf(warnings, rule.rule))}
             </span>
           </div>
         {/each}
@@ -167,6 +188,12 @@
             <span class="text">
               <span>{styleName(style.style, language)}</span>
               <small>{t("bake.languageRow", { lang: style.lang, to: style.to })}</small>
+              {#if style.inherited.length > 0}
+                <small>{t("bake.also", { names: style.inherited.map((name) => styleName(name, language)).join(", ") })}</small>
+              {/if}
+              {#if style.kept.length > 0}
+                <small>{t("bake.keepLanguage", { names: style.kept.map((name) => styleName(name, language)).join(", ") })}</small>
+              {/if}
             </span>
           </label>
         {/each}
@@ -250,6 +277,28 @@
   }
 
   .outcome.kept {
+    color: var(--warn);
+  }
+
+  .cover {
+    color: var(--head);
+  }
+
+  .warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: var(--radius);
+    background: var(--warn-soft);
+    color: var(--head);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .warning :global(svg) {
+    flex: none;
+    margin-top: 1px;
     color: var(--warn);
   }
 

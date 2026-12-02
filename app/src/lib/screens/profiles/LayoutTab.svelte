@@ -355,7 +355,7 @@
 {/if}
 
 {#if baking !== null}
-  <BakeDialog {editor} lang={baking} {attempt} onclose={() => (baking = null)} />
+  <BakeDialog {editor} lang={baking} {report} {attempt} onclose={() => (baking = null)} />
 {/if}
 
 <style>

@@ -202,6 +202,8 @@ export type BakeChange =
   | { kind: "toc_levels"; levels: number }
   | { kind: "toc_style"; style: string }
   | { kind: "page_numbers" }
+  /** A code or no-proof style keeps its language when the style it is based on is aligned. */
+  | { kind: "language_kept"; style: string; lang: string }
   | { kind: "language"; style: string; from: string; to: string };
 
 /** A style whose proofing language differs from the variant's (`formwork_docx::StyleLanguage`, V4-D4). */
@@ -212,6 +214,10 @@ export interface StyleLanguage {
   /** The variant's language aligning it gives, e.g. `fr-FR`. */
   to: string;
   aligned: boolean;
+  /** The styles that inherit its language through `basedOn`, which aligning it aligns too. */
+  inherited: string[];
+  /** The code and no-proof styles among them, which keep their language. */
+  kept: string[];
 }
 
 /** What baking a variant's layout rules into its template does (`formwork_ops::BakeOutcome`, L5). */

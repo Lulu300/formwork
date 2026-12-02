@@ -27,7 +27,9 @@ import {
   renderInBackground,
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
-import type { Rules } from "./bake";
+import { t } from "$lib/i18n/current.svelte";
+import { showToast } from "$lib/ui/toasts.svelte";
+import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
 
 /** The template file of a profile not installed yet. */
@@ -282,8 +284,30 @@ export class ProfileEditor {
   }
 
   /**
+   * The rules and aligned styles a bake window of the variant `lang` starts from: the
+   * variant's rules as edited, plus those a pending bake already takes from it (L5).
+   */
+  bakeDraft(lang: string): { rules: Rules; align: string[] } {
+    const variant = this.family.variants[lang];
+    const current: Rules = {
+      layout: $state.snapshot(variant?.layout) ?? {},
+      pageNumbers: $state.snapshot(variant?.page_numbers) ?? {},
+    };
+    return windowDraft(current, $state.snapshot(this.bakes[lang]) as api.BakeRequest | undefined);
+  }
+
+  /** Drops the pending bake of the variant `lang`, with a message when there was one. */
+  private dropBake(lang: string): void {
+    if (!(lang in this.bakes)) return;
+    const { [lang]: _dropped, ...rest } = this.bakes;
+    this.bakes = rest;
+    showToast({ message: t("bake.dropped", { lang: lang.toUpperCase() }) });
+  }
+
+  /**
    * Takes a bake of the variant `lang` into the draft (L5): it is made at Save, and the
-   * variant's rules become `after`, those the bake leaves in the profile.
+   * variant's rules become `after`, those the bake leaves in the profile. A bake of a
+   * window started from `bakeDraft` holds the pending one, so it replaces it.
    */
   bake(lang: string, request: api.BakeRequest, after: Rules): void {
     const variant = this.family.variants[lang];
@@ -335,6 +359,7 @@ export class ProfileEditor {
   async removeLanguage(lang: string): Promise<void> {
     if (this.id === null) return;
     const removed = await api.removeVariant(this.id, lang);
+    this.dropBake(lang);
     this.warnings = removed.warnings;
     const { [lang]: _gone, ...rows } = this.rows;
     this.rows = rows;
@@ -356,6 +381,8 @@ export class ProfileEditor {
     }
     const replaced = await api.replaceTemplate(this.id, lang, file);
     this.warnings = replaced.warnings;
+    // It was made for the old template.
+    this.dropBake(lang);
     const report = replaced.value;
     const rows = (this.rows[lang] ?? []).map((row) => {
       const found = report.found.find((field) => field.key === row.origKey);
