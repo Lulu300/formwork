@@ -160,7 +160,7 @@ $$
 
 **Syntax.** `$…$` is a formula inside the text. `$$…$$` alone in its paragraph, or a code block tagged `math`, is a formula on its own line. There is no space after the opening `$` and none before the closing one.
 
-**Prices are not formulas.** `It costs $5 and $10.` stays text. One case still reads as a formula, `from $10 to 20$`: write `\$10` there.
+**Prices are not formulas.** `It costs $5 and $10.` stays text, and so do amounts with the currency after the number: `Montants en M$. Le total est de 12 217 M$.`, `5$/mois`, `US$5`, `(7 $), soit 5 k$`. A `$` right after a letter or a digit, or right before `.`, `,`, `;`, `:`, `!`, `?`, `)`, `]` or `»`, never opens a formula, and a `$` right before a letter or a digit never closes one: write `the $n$-th row`, not `the $n$th row`. Two cases still read as a formula, `from $10 to 20$` and `$5, or 3 M$`. Write `\$` to force a dollar sign: `from \$10 to 20$`.
 
 **What works.** Fractions, roots, sub- and superscripts, Greek letters, operators and relations, sums, products, integrals, limits, function names (`\sin`, `\log`, `\operatorname`), brackets that grow (`\left( … \right)`), matrices (`pmatrix`, `bmatrix`, `vmatrix`), `cases`, `aligned` and `gathered`, `\binom`, `\text`, accents (`\hat`, `\vec`, `\overline`, `\underbrace`), `\mathbf`, `\mathbb`, `\mathcal`, `\mathrm` and `\boxed`. `\displaystyle` is ignored, and `\\` in a formula on its own line starts a new line.
 

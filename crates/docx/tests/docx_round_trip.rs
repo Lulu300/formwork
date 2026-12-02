@@ -299,6 +299,47 @@ const FORMULAS: &str = "# Energy $E = mc^2$\n\n\
     $$\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$\n\n\
     Refused $\\foo{x}$ stays.\n\nA note[^1].\n\n[^1]: Holds for $\\binom{n}{k}$.\n";
 
+/// MTH-01: amounts such as `12 217 M$` stay text in Word, next to real formulas, and the
+/// corpus comes back as written, also from a plain Word file (no metadata).
+#[test]
+fn mth_01_amounts_stay_text_in_word_and_come_back_as_written() {
+    let package = profile_package();
+    let source = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/mth/MTH-01-currencies/input.md"),
+    )
+    .expect("corpus");
+    let docx = markdown_to_docx(&source, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
+    let math = |warnings: &[formwork_core::Warning]| {
+        warnings
+            .iter()
+            .any(|w| w.id.starts_with("MTH") || w.id == "INL-04")
+    };
+    assert!(!math(&docx.warnings), "{:?}", docx.warnings);
+    let mut xml = String::new();
+    zip::ZipArchive::new(Cursor::new(docx.value.clone()))
+        .expect("zip")
+        .by_name("word/document.xml")
+        .expect("document")
+        .read_to_string(&mut xml)
+        .expect("UTF-8 part");
+    let first = paragraph(&xml, "Montants en M$. Le mat");
+    assert!(
+        !xml[first].contains("<m:oMath"),
+        "the sentence became a formula"
+    );
+    assert!(xml.contains("12 217 M$ sur 5 ans."));
+    // C = n·p, m, x, y, x, r and a + b; g is in a footnote.
+    assert_eq!(equations_in(&xml).len(), 7);
+    for docx in [docx.value.clone(), plain(&docx.value)] {
+        let back =
+            docx_to_markdown(&docx, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+        assert_eq!(back.value.markdown, source);
+        assert!(!math(&back.warnings), "{:?}", back.warnings);
+    }
+}
+
 /// MTH-02: an unchanged document comes back byte for byte, its formulas as written. A
 /// plain Word file of it (no metadata) reads every equation as LaTeX that gives it
 /// again: converted once more, it reads the same, with no warning.
