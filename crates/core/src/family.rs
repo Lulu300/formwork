@@ -23,7 +23,9 @@ use zip::write::SimpleFileOptions;
 use crate::Error;
 use crate::layout::Layout;
 use crate::message;
-use crate::profile::{Body, Field, Options, Profile, ProfilePackage, StyleRole, VersionTable};
+use crate::profile::{
+    Body, Field, OptionAliases, Options, Profile, ProfilePackage, StyleRole, VersionTable,
+};
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
 
@@ -128,6 +130,9 @@ pub struct Variant {
     /// Layout rules set for this variant; unset rules leave the template as it is (V4).
     #[serde(default, skip_serializing_if = "Layout::is_unset")]
     pub layout: Layout,
+    /// The option labels of other languages of the `choice:` fields (TPL-22).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub option_aliases: OptionAliases,
     /// Variant keys this Formwork does not know, such as the `theme` override of Formwork
     /// 4.1, kept as read and written last.
     #[serde(flatten, skip_deserializing)]
@@ -338,6 +343,8 @@ pub struct VariantSettings {
     pub typography: Option<Typography>,
     /// Layout rules.
     pub layout: Option<Layout>,
+    /// The option labels of other languages of the `choice:` fields.
+    pub option_aliases: Option<OptionAliases>,
     /// Keys this Formwork does not know, from a whole family read by [`Mapping::from_yaml`]:
     /// each replaces the installed key of that name.
     #[serde(skip)]
@@ -368,6 +375,7 @@ impl VariantSettings {
             options: self.options.unwrap_or(installed.options),
             typography: self.typography.unwrap_or(installed.typography),
             layout: self.layout.unwrap_or(installed.layout),
+            option_aliases: self.option_aliases.unwrap_or(installed.option_aliases),
         }
     }
 
@@ -388,6 +396,7 @@ impl From<Variant> for VariantSettings {
             options: Some(variant.options),
             typography: Some(variant.typography),
             layout: Some(variant.layout),
+            option_aliases: Some(variant.option_aliases),
             unknown: variant.unknown,
         }
     }
@@ -454,6 +463,7 @@ impl ProfileFamily {
             options: variant.options,
             typography: variant.typography,
             layout: variant.layout,
+            option_aliases: variant.option_aliases,
         })
     }
 
@@ -477,6 +487,7 @@ impl ProfileFamily {
             options,
             typography,
             layout,
+            option_aliases,
             ..
         } = profile;
         self.name = name;
@@ -497,6 +508,7 @@ impl ProfileFamily {
                 options,
                 typography,
                 layout,
+                option_aliases,
                 unknown,
             },
         );

@@ -56,7 +56,16 @@ pub struct Profile {
     /// Layout rules set for this variant; unset rules leave the template as it is (V4).
     #[serde(default, skip_serializing_if = "Layout::is_unset")]
     pub layout: Layout,
+    /// The option labels of other languages of the `choice:` fields (TPL-22).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub option_aliases: OptionAliases,
 }
+
+/// The option labels of other languages of the `choice:` fields of a variant, by field
+/// key: each label maps to the option at the same position (`Limitée` → `Restricted`), so
+/// a value in either language checks the same box (TPL-22). A variant key since Formwork
+/// 4.0.4: older versions keep it as a key they do not know (PRF-06).
+pub type OptionAliases = IndexMap<String, IndexMap<String, String>>;
 
 /// Body location settings (`body:` in `profile.yaml`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

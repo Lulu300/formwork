@@ -334,7 +334,9 @@ enum ProfileCommand {
 
 #[derive(Subcommand)]
 enum VariantCommand {
-    /// Add a language variant: a copy of another variant, with its own template.
+    /// Add a language variant: a copy of another variant, with its own template. With
+    /// --template, the fields follow it: matched at the same position (TPL-22) or disabled
+    /// (TPL-20).
     Add {
         /// Profile id.
         id: String,
@@ -368,8 +370,8 @@ enum VariantCommand {
 
 #[derive(Subcommand)]
 enum TemplateCommand {
-    /// Give a variant a new template, and report the fields found, lost (now disabled)
-    /// and new (suggested).
+    /// Give a variant a new template, and report the fields found, matched at the same
+    /// position (TPL-22), lost (now disabled) and new (suggested).
     Replace {
         /// Profile id.
         id: String,

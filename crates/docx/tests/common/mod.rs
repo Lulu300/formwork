@@ -99,6 +99,7 @@ pub fn profile(id: &str, name: &str, start: BodyStart) -> Profile {
         options: Default::default(),
         typography: Default::default(),
         layout: Default::default(),
+        option_aliases: Default::default(),
     }
 }
 
@@ -140,6 +141,79 @@ pub fn minimal_docx(body_xml: &str) -> Vec<u8> {
         zip.write_all(content.as_bytes()).expect("zip write");
     }
     zip.finish().expect("zip finish").into_inner()
+}
+
+/// The texts of the synthetic Acme template in one language (TPL-22): the same document
+/// in French and English, paragraph for paragraph, with a title, a version line, a name
+/// and a date in a table, and a checkbox group with its label. All content is made up.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub struct Acme {
+    pub title: &'static str,
+    pub version: &'static str,
+    pub name_label: &'static str,
+    pub name: &'static str,
+    pub date: &'static str,
+    pub access: &'static str,
+    pub options: [&'static str; 4],
+}
+
+/// The French Acme template.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub const ACME_FR: Acme = Acme {
+    title: "TITRE",
+    version: "Version : x.yz",
+    name_label: "Nom et rôle",
+    name: "Prénom NOM et rôle",
+    date: "JJ/MM/AAAA",
+    access: "Accessibilité :",
+    options: ["Libre", "Groupe", "Limitée", "Confidentielle"],
+};
+
+/// The English Acme template: [`ACME_FR`] translated.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub const ACME_EN: Acme = Acme {
+    title: "TITLE",
+    version: "Version: x.yz",
+    name_label: "Name and title",
+    name: "First Name LAST NAME and Title",
+    date: "YYYY-MM-DD",
+    access: "Access level:",
+    options: ["Public", "Internal", "Restricted", "Confidential"],
+};
+
+/// The body of the Acme template with `texts`, `before` (paragraphs) at its start: the
+/// title in the `Title` style, the version line, a table of a name and a date under
+/// their labels, the checkbox group (the first box checked), then the `{{body}}` marker.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn acme_body(texts: &Acme, before: &str) -> String {
+    let p = |text: &str| format!(r#"<w:p><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#);
+    let cell = |text: &str| format!("<w:tc>{}</w:tc>", p(text));
+    let boxes: String = texts
+        .options
+        .iter()
+        .enumerate()
+        .map(|(i, option)| {
+            let mark = if i == 0 { "[X]" } else { "[ ]" };
+            format!(r#"<w:r><w:t xml:space="preserve"> {mark} {option}</w:t></w:r>"#)
+        })
+        .collect();
+    format!(
+        r#"{before}<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>{title}</w:t></w:r></w:p>{version}<w:tbl><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>{label}{date_label}</w:tr><w:tr>{name}{date}</w:tr></w:tbl><w:p><w:r><w:t xml:space="preserve">{access}</w:t></w:r>{boxes}</w:p>{marker}"#,
+        title = texts.title,
+        version = p(texts.version),
+        label = cell(texts.name_label),
+        date_label = cell("Date"),
+        name = cell(texts.name),
+        date = cell(texts.date),
+        access = texts.access,
+        marker = p("{{body}}"),
+    )
+}
+
+/// The Acme template with `texts` ([`acme_body`]).
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn acme(texts: &Acme) -> Vec<u8> {
+    minimal_docx(&acme_body(texts, ""))
 }
 
 /// Sorted subfolders of `dir`; none when `dir` does not exist.

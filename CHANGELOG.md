@@ -2,6 +2,19 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.0.4] - unreleased
+
+### Added
+
+- A language added with its own template, or a template replaced by the same document translated, keeps its fields: a field whose text the new template lacks (`TITLE` for `TITRE`, `YYYY-MM-DD` for `JJ/MM/AAAA`, a checkbox group with other labels) takes the place at the same position, with a TPL-22 warning that names both places, instead of being disabled and suggested again (`title-2`). A date takes the format of its new placeholder; a checkbox group takes its new options in order, with the default at the same position. The replace report (`profile template replace`, MCP `replace_template`, its dry run) lists these fields under `matched`.
+- Checkbox options in either language: the options of the other language are kept as `option_aliases` in the variant, so one Markdown file converts in both languages (`accessibilite: Limitée` checks “Restricted” in the English document). Formwork 4.0.2 and earlier read such a profile and keep the key.
+- App: after adding a language or replacing a template, the editor lists the fields matched by position, each with “Undo” (back to disabled), and the fields still disabled. A suggested field offers “Associate with…” (“Associer à…”) to move a disabled field, or another field of the same kind, to its place instead of adding a new one.
+- Detection of the English placeholders `YYYY-MM-DD`, `YYYY-MM`, `First Name LAST NAME and Title` and `First name Last name`, as their French forms are, and of dates with the month as a word, `JJ mois AAAA` and `DD Month YYYY` (any case for the month word), which show the month in words (`dd MMMM yyyy`). Each date placeholder is its own field, keyed by its label (`Date d'applicabilité` → `date-applicabilite`).
+
+### Changed
+
+- Adding a language with its own template disables the fields whose place the template lacks, with a TPL-20 warning, as replacing a template does.
+
 ## [4.0.3] - unreleased
 
 ### Fixed

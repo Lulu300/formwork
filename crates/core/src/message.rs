@@ -851,6 +851,10 @@ catalog! {
         en: "the new template of the {lang} variant has no Heading 1 paragraph, but the profile starts the body at the first one: previews and conversions fail until you choose another template or change where the body starts",
         fr: "Le nouveau modèle de la variante {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
     }
+    tpl_22_matched(key, old, new) "TPL-22.matched" {
+        en: "field {key}: the new template has no {old}; the field now writes at the same place, {new}",
+        fr: "Champ {key} : le nouveau modèle n’a pas {old} ; le champ écrit maintenant au même endroit, {new}",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",

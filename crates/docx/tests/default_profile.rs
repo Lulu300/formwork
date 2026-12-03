@@ -532,6 +532,7 @@ fn blank_profile() -> Profile {
         options: Default::default(),
         typography: Default::default(),
         layout: Default::default(),
+        option_aliases: Default::default(),
     }
 }
 

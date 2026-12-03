@@ -134,9 +134,16 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     .fields
                     .get(&field.key)
                     .map_or(&[][..], |f| f.options.as_slice());
+                // A label of another language names the option at its position (TPL-22).
+                let value = cx
+                    .profile
+                    .option_aliases
+                    .get(&field.key)
+                    .and_then(|aliases| aliases.iter().find(|(a, _)| same_text(a, &field.text)))
+                    .map_or(field.text.as_str(), |(_, option)| option.as_str());
                 let mut unknown = false;
                 let found = each_part(package, &parts, |_, xml| {
-                    fill_choice(xml, label, &field.text, options, &mut unknown)
+                    fill_choice(xml, label, value, options, &mut unknown)
                 })?;
                 if unknown {
                     warnings.push(Warning::new(message::tpl_06_not_an_option(

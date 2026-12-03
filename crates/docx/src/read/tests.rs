@@ -153,6 +153,7 @@ fn profile() -> Profile {
         options: Options::default(),
         typography: Default::default(),
         layout: Default::default(),
+        option_aliases: Default::default(),
     }
 }
 

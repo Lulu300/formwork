@@ -79,6 +79,7 @@ fn profile_for(start: BodyStart) -> Profile {
         options: Default::default(),
         typography: Default::default(),
         layout: Default::default(),
+        option_aliases: Default::default(),
     }
 }
 
