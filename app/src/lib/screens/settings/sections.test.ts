@@ -14,14 +14,15 @@ describe("sectionForKey", () => {
   it("steps through the sections with the arrows and wraps around", () => {
     expect(sectionForKey("appearance", "ArrowDown")).toBe("home");
     expect(sectionForKey("home", "ArrowRight")).toBe("conversion");
-    expect(sectionForKey("advanced", "ArrowDown")).toBe("appearance");
-    expect(sectionForKey("appearance", "ArrowUp")).toBe("advanced");
+    expect(sectionForKey("advanced", "ArrowDown")).toBe("cli");
+    expect(sectionForKey("cli", "ArrowDown")).toBe("appearance");
+    expect(sectionForKey("appearance", "ArrowUp")).toBe("cli");
     expect(sectionForKey("conversion", "ArrowLeft")).toBe("home");
   });
 
   it("goes to the ends with Home and End, and ignores other keys", () => {
     expect(sectionForKey("conversion", "Home")).toBe("appearance");
-    expect(sectionForKey("home", "End")).toBe("advanced");
+    expect(sectionForKey("home", "End")).toBe("cli");
     expect(sectionForKey("home", "Enter")).toBeNull();
     expect(sectionForKey("home", "a")).toBeNull();
   });

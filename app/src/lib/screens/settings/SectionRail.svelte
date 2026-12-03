@@ -1,6 +1,6 @@
-<!-- The rail of the Settings screen: one tab per section, an icon and a name, with a short
-     summary from the large layout (1440) up. The arrow keys, Home and End move between
-     the sections and show them. -->
+<!-- The rail of the Settings screen: one tab per section, an icon and a name (a shorter one
+     below the large layout for a long name), with a short summary from the large layout
+     (1440) up. The arrow keys, Home and End move between the sections and show them. -->
 <script lang="ts">
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
@@ -15,11 +15,12 @@
 
   let { section = $bindable(), panel }: Props = $props();
 
-  const NAMES: Record<Section, { name: MessageKey; summary: MessageKey }> = {
+  const NAMES: Record<Section, { name: MessageKey; short?: MessageKey; summary: MessageKey }> = {
     appearance: { name: "settings.appearance", summary: "settings.appearanceSummary" },
     home: { name: "settings.home", summary: "settings.homeSummary" },
     conversion: { name: "settings.conversion", summary: "settings.conversionSummary" },
     advanced: { name: "settings.advanced", summary: "settings.advancedSummary" },
+    cli: { name: "settings.cli", short: "settings.cliShort", summary: "settings.cliSummary" },
   };
 
   /** The icons of the design, on a 20 × 20 grid. */
@@ -29,6 +30,7 @@
     conversion: "M3.5 7h11.5l-3-3M16.5 13H5l3 3",
     advanced:
       "M4 5.5h6M14 5.5h2M4 10h2M10 10h6M4 14.5h8M12 3.7a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM8 8.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM14 12.7a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z",
+    cli: "M4 4h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM6.5 8l2 2-2 2M10.5 12.5h3",
   };
 
   let tabs = $state<Partial<Record<Section, HTMLButtonElement>>>({});
@@ -61,7 +63,12 @@
           {#if id === "appearance"}<path class="half" d="M10 3a7 7 0 0 1 0 14z" />{/if}
         </svg>
         <span class="text">
-          <span class="name">{t(NAMES[id].name)}</span>
+          {#if NAMES[id].short}
+            <span class="name short">{t(NAMES[id].short)}</span>
+            <span class="name long">{t(NAMES[id].name)}</span>
+          {:else}
+            <span class="name">{t(NAMES[id].name)}</span>
+          {/if}
           <span class="summary">{t(NAMES[id].summary)}</span>
         </span>
       </button>
@@ -146,7 +153,8 @@
     color: var(--jade);
   }
 
-  .summary {
+  .summary,
+  .long {
     display: none;
   }
 
@@ -179,6 +187,14 @@
 
     .name {
       font-size: 13.5px;
+    }
+
+    .long {
+      display: inline;
+    }
+
+    .short {
+      display: none;
     }
 
     .summary {

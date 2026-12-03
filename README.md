@@ -152,6 +152,8 @@ claude mcp add formwork -- /usr/local/bin/formwork mcp
 }
 ```
 
+The app shows these setups with the path of your computer filled in, ready to copy, in Settings → Command line and AI.
+
 You can then ask: "Write a specification of the billing module and give it to me as a Word document with the `corp` profile." Paths given to the tools must be absolute.
 
 ## Upgrading from 3.0

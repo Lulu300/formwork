@@ -1,0 +1,131 @@
+// The pure rules of Settings › Command line and AI: the CLI the app found, the basic
+// commands, the setup of each AI agent with the real path filled in, and the text an agent
+// can follow to set itself up. The section only shows and copies these texts: it never
+// edits an agent's configuration.
+
+import { invoke } from "@tauri-apps/api/core";
+
+import type { Language, MessageKey } from "$lib/i18n";
+
+/** The `formwork` CLI installed with the app (the `command_line` command). */
+export interface CommandLine {
+  /** The CLI to name in commands and agent settings; `null` when the OS cannot say. */
+  path: string | null;
+  /** What `formwork --version` printed; `null` when the CLI is missing or does not answer. */
+  version: string | null;
+  /** macOS only: `/usr/local/bin/formwork` is missing, so a terminal does not find `formwork`. */
+  link_missing: boolean;
+  /** `macos`, `windows` or `linux`. */
+  os: string;
+}
+
+/** Looks up the CLI installed with the app and whether it answers. */
+export const commandLine = () => invoke<CommandLine>("command_line");
+
+/** The link the macOS installer makes to the CLI inside the app. */
+export const MACOS_LINK = "/usr/local/bin/formwork";
+
+/** The page of the repository that documents every command and the MCP server. */
+export const GUIDE_URL = "https://<forgejo-host>/Lulu300/formwork/src/branch/main/docs/GUIDE.md";
+
+/** Stands for the CLI path when the OS cannot say where the app is. */
+const UNKNOWN_PATH = "<path to formwork>";
+
+/** A basic command and what it does. */
+export interface BasicCommand {
+  command: string;
+  hint: MessageKey;
+}
+
+/** The commands an app user starts with, each with one line on what it does. */
+export function basicCommands(lang: Language): BasicCommand[] {
+  const file = lang === "fr" ? "rapport" : "report";
+  return [
+    { command: `formwork convert ${file}.md --profile <id>`, hint: "settings.cliConvertHint" },
+    { command: `formwork convert ${file}.docx --to md`, hint: "settings.cliBackHint" },
+    { command: `formwork check ${file}.md`, hint: "settings.cliCheckHint" },
+    { command: "formwork profile list", hint: "settings.cliListHint" },
+    // WP-71: `formwork new` goes here once it is merged.
+    { command: "formwork --help", hint: "settings.cliHelpHint" },
+  ];
+}
+
+/** What a terminal state of the CLI calls for: nothing, its missing link, or a reinstall. */
+export function cliState(found: CommandLine): "ready" | "link" | "missing" {
+  if (!found.path || !found.version) return "missing";
+  return found.link_missing ? "link" : "ready";
+}
+
+/** `path` as one shell word: quoted when it holds a space or a shell character. */
+export function shellWord(path: string, os: string): string {
+  if (/^[\w@%+=:,./\\-]+$/.test(path)) return path;
+  return os === "windows" ? `"${path}"` : `'${path.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The setup of each AI agent for the CLI at `path`. */
+export interface AgentSetups {
+  /** The command that adds the server to Claude Code. */
+  claudeCode: string;
+  /** The block of `claude_desktop_config.json`. */
+  claudeDesktop: string;
+  /** Where `claude_desktop_config.json` is on this OS. */
+  claudeDesktopFile: string;
+  /** The block of Codex's `config.toml`. */
+  codex: string;
+  /** Where Codex's `config.toml` is on this OS. */
+  codexFile: string;
+}
+
+/** The setups of Claude Code, Claude Desktop and Codex, with the real CLI path filled in. */
+export function agentSetups(found: CommandLine): AgentSetups {
+  const path = found.path ?? UNKNOWN_PATH;
+  const windows = found.os === "windows";
+  // A JSON string is also a TOML basic string: both escape `\` and `"` the same way.
+  const quoted = JSON.stringify(path);
+  return {
+    claudeCode: `claude mcp add formwork -- ${shellWord(path, found.os)} mcp`,
+    claudeDesktop: JSON.stringify(
+      { mcpServers: { formwork: { command: path, args: ["mcp"] } } },
+      null,
+      2,
+    ),
+    claudeDesktopFile: windows
+      ? "%APPDATA%\\Claude\\claude_desktop_config.json"
+      : found.os === "macos"
+        ? "~/Library/Application Support/Claude/claude_desktop_config.json"
+        : "~/.config/Claude/claude_desktop_config.json",
+    codex: `[mcp_servers.formwork]\ncommand = ${quoted}\nargs = ["mcp"]`,
+    codexFile: windows ? "%USERPROFILE%\\.codex\\config.toml" : "~/.codex/config.toml",
+  };
+}
+
+/**
+ * The English text an AI agent can follow as is to connect itself to Formwork's MCP
+ * server: what Formwork is, where its CLI is, the setup of each agent, and how to use it.
+ */
+export function agentInstructions(found: CommandLine): string {
+  const path = found.path ?? UNKNOWN_PATH;
+  const setups = agentSetups(found);
+  const indent = (text: string) => text.replaceAll("\n", "\n   ");
+  return [
+    "Formwork is installed on this computer. It converts Markdown to Word documents that " +
+      "follow company templates, and Word documents back to Markdown, offline. It has a " +
+      "command line (CLI) and an MCP server for AI agents.",
+    "",
+    `The Formwork CLI is: ${path}`,
+    `Run \`${shellWord(path, found.os)} --help\` to list its commands.`,
+    "",
+    "Add the Formwork MCP server to your own configuration, in the part for the agent you " +
+      "are, and keep the servers already there:",
+    `- Claude Code: run \`${setups.claudeCode}\``,
+    `- Claude Desktop: in ${setups.claudeDesktopFile}, merge this, then ask the user to restart Claude Desktop:`,
+    `   ${indent(setups.claudeDesktop)}`,
+    `- Codex: in ${setups.codexFile}, add:`,
+    `   ${indent(setups.codex)}`,
+    "",
+    "When you use Formwork:",
+    "- Give every tool absolute paths.",
+    "- Read the resource formwork://guide before you write Markdown for Formwork.",
+    "- Run check_markdown before convert_markdown.",
+  ].join("\n");
+}

@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  type CommandLine,
+  agentInstructions,
+  agentSetups,
+  basicCommands,
+  cliState,
+  shellWord,
+} from "./agents";
+
+const MAC: CommandLine = {
+  path: "/usr/local/bin/formwork",
+  version: "formwork 4.0.4",
+  link_missing: false,
+  os: "macos",
+};
+const WINDOWS: CommandLine = {
+  path: "C:\\Users\\Jean Dupont\\AppData\\Local\\Formwork\\bin\\formwork.exe",
+  version: "formwork 4.0.4",
+  link_missing: false,
+  os: "windows",
+};
+const LINUX: CommandLine = { path: "/usr/bin/formwork", version: "formwork 4.0.4", link_missing: false, os: "linux" };
+
+describe("cliState", () => {
+  it("is ready when the CLI answers, and asks for the link on macOS when it is missing", () => {
+    expect(cliState(MAC)).toBe("ready");
+    expect(cliState({ ...MAC, path: "/Applications/Formwork.app/Contents/MacOS/formwork", link_missing: true })).toBe(
+      "link",
+    );
+  });
+
+  it("is missing when the CLI does not answer or cannot be found", () => {
+    expect(cliState({ ...LINUX, version: null })).toBe("missing");
+    expect(cliState({ ...LINUX, path: null, version: null })).toBe("missing");
+    // A CLI that does not answer needs a reinstall, link or not.
+    expect(cliState({ ...MAC, version: null, link_missing: true })).toBe("missing");
+  });
+});
+
+describe("shellWord", () => {
+  it("leaves a plain path alone and quotes one with spaces for the OS's shell", () => {
+    expect(shellWord("/usr/bin/formwork", "linux")).toBe("/usr/bin/formwork");
+    expect(shellWord("C:\\Formwork\\bin\\formwork.exe", "windows")).toBe("C:\\Formwork\\bin\\formwork.exe");
+    expect(shellWord("/Users/jo/My Apps/formwork", "macos")).toBe("'/Users/jo/My Apps/formwork'");
+    expect(shellWord("/home/o'neil/formwork", "linux")).toBe("'/home/o'\\''neil/formwork'");
+    expect(shellWord(WINDOWS.path!, "windows")).toBe(`"${WINDOWS.path}"`);
+  });
+});
+
+describe("agentSetups", () => {
+  it("fills the macOS path in each agent's setup", () => {
+    const setups = agentSetups(MAC);
+    expect(setups.claudeCode).toBe("claude mcp add formwork -- /usr/local/bin/formwork mcp");
+    expect(JSON.parse(setups.claudeDesktop)).toEqual({
+      mcpServers: { formwork: { command: "/usr/local/bin/formwork", args: ["mcp"] } },
+    });
+    expect(setups.claudeDesktopFile).toBe("~/Library/Application Support/Claude/claude_desktop_config.json");
+    expect(setups.codex).toBe('[mcp_servers.formwork]\ncommand = "/usr/local/bin/formwork"\nargs = ["mcp"]');
+    expect(setups.codexFile).toBe("~/.codex/config.toml");
+  });
+
+  it("escapes a Windows path in JSON and TOML, and quotes it in the command", () => {
+    const setups = agentSetups(WINDOWS);
+    expect(setups.claudeCode).toBe(`claude mcp add formwork -- "${WINDOWS.path}" mcp`);
+    expect(JSON.parse(setups.claudeDesktop).mcpServers.formwork.command).toBe(WINDOWS.path);
+    expect(setups.codex).toContain(
+      'command = "C:\\\\Users\\\\Jean Dupont\\\\AppData\\\\Local\\\\Formwork\\\\bin\\\\formwork.exe"',
+    );
+    expect(setups.claudeDesktopFile).toBe("%APPDATA%\\Claude\\claude_desktop_config.json");
+    expect(setups.codexFile).toBe("%USERPROFILE%\\.codex\\config.toml");
+  });
+
+  it("names the Linux path and config folders", () => {
+    const setups = agentSetups(LINUX);
+    expect(setups.claudeCode).toBe("claude mcp add formwork -- /usr/bin/formwork mcp");
+    expect(setups.claudeDesktopFile).toBe("~/.config/Claude/claude_desktop_config.json");
+  });
+
+  it("shows a placeholder when the OS cannot say where the CLI is", () => {
+    const setups = agentSetups({ path: null, version: null, link_missing: false, os: "linux" });
+    expect(setups.claudeCode).toBe("claude mcp add formwork -- '<path to formwork>' mcp");
+  });
+});
+
+describe("agentInstructions", () => {
+  it("gives an agent the CLI path, the setup of each agent and how to use the tools", () => {
+    const text = agentInstructions(MAC);
+    expect(text).toContain("The Formwork CLI is: /usr/local/bin/formwork");
+    expect(text).toContain("Claude Code: run `claude mcp add formwork -- /usr/local/bin/formwork mcp`");
+    expect(text).toContain('"command": "/usr/local/bin/formwork"');
+    expect(text).toContain("~/Library/Application Support/Claude/claude_desktop_config.json");
+    expect(text).toContain('[mcp_servers.formwork]\n   command = "/usr/local/bin/formwork"\n   args = ["mcp"]');
+    expect(text).toContain("absolute paths");
+    expect(text).toContain("formwork://guide");
+  });
+
+  it("uses the Windows path and files on Windows", () => {
+    const text = agentInstructions(WINDOWS);
+    expect(text).toContain(`The Formwork CLI is: ${WINDOWS.path}`);
+    expect(text).toContain("%USERPROFILE%\\.codex\\config.toml");
+    expect(text).not.toContain("/usr/local/bin");
+  });
+});
+
+describe("basicCommands", () => {
+  it("lists the commands an app user starts with, ending with the help", () => {
+    const commands = basicCommands("fr").map((item) => item.command);
+    expect(commands).toEqual([
+      "formwork convert rapport.md --profile <id>",
+      "formwork convert rapport.docx --to md",
+      "formwork check rapport.md",
+      "formwork profile list",
+      "formwork --help",
+    ]);
+    expect(basicCommands("en")[0].command).toBe("formwork convert report.md --profile <id>");
+  });
+});
