@@ -6,10 +6,10 @@ mod common;
 use std::fs;
 
 use common::{Home, docx_with_body};
-use formwork_core::FamilyPackage;
 use formwork_core::profile::{
-    BodyStart, Field, FieldDefault, HistoryColumn, HistoryOrder, Target, VersionTable,
+    BodyStart, DateDefault, Field, FieldDefault, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
+use formwork_core::{FamilyPackage, Profile};
 use formwork_ops::{ConvertRequest, Error, check_file, convert, document_starter, new_document};
 
 const ACME: &str = "acme-note";
@@ -40,6 +40,7 @@ fn acme_template() -> Vec<u8> {
         p("Date d’applicabilité : JJ/MM/AAAA"),
         p("Émis le XX juin 2026"),
         p("Revue : [REVUE]"),
+        p("Échéance : [ECHEANCE]"),
         p("Version : x.yz"),
         p("Accessibilité : [X] Libre [ ] Groupe [ ] Limitée"),
         p("Confidentiel : [ ] Oui [ ] Non"),
@@ -67,9 +68,14 @@ fn choice(label: &str) -> Option<Target> {
 }
 
 /// Installs [`ACME`]: a French variant and an English copy, with text, two date fields
-/// of different formats, a free-text date, a version, two checkbox groups, a disabled
-/// field and a version table.
+/// of different formats, a free-text date, a date with a conversion default, a version,
+/// two checkbox groups, a disabled field and a version table.
 fn install_acme(home: &Home) {
+    install_acme_with(home, |_| {});
+}
+
+/// Installs [`ACME`] after `edit` changed its profile.
+fn install_acme_with(home: &Home, edit: impl Fn(&mut Profile)) {
     let mut profile = common::default_profile();
     profile.id = ACME.into();
     profile.name = "Acme note".into();
@@ -117,6 +123,18 @@ fn install_acme(home: &Home) {
                 target: text("[REVUE]"),
                 format: Some(String::new()),
                 label: Some("Revue".into()),
+                ..Field::default()
+            },
+        ),
+        (
+            "due",
+            Field {
+                target: text("[ECHEANCE]"),
+                format: Some("dd/MM/yyyy".into()),
+                default: Some(FieldDefault::Date {
+                    date: DateDefault::Conversion,
+                }),
+                label: Some("Échéance".into()),
                 ..Field::default()
             },
         ),
@@ -170,6 +188,7 @@ fn install_acme(home: &Home) {
         date_format: Some("MM/yyyy".into()),
         order: HistoryOrder::OldestFirst,
     });
+    edit(&mut profile);
     let mut package = FamilyPackage::single(profile.clone(), "fr".into(), acme_template());
     package.family.organization = Some("Acme".into());
     package.family.set_profile("en", profile);
@@ -198,8 +217,10 @@ client: Client
 applicable: TODAY
 # Émis le (facultatif). Dates : 2026-12-31, 31 décembre 2026, 31/12/2026, 31.12.2026
 date: TODAY
-# Revue (facultatif). Texte libre : écrit tel quel
-review: TODAY
+# Revue (facultatif). Texte libre : aucune mise en forme de date
+review: Revue
+# Échéance (facultatif). Dates : 2026-12-31, 31/12/2026, 31.12.2026, 31 décembre 2026. Sans cette ligne, la date de la conversion. Retirez le `#` pour donner une date
+# due: TODAY
 # Version (facultatif). La version de l’entrée la plus récente de l’historique
 version: "1.01"
 # Accessibilité (facultatif). Au choix : Libre, Groupe, Limitée
@@ -236,10 +257,11 @@ fn the_starter_lists_every_field_with_a_comment_in_the_variant_language() {
     for line in [
         "lang: en\n",
         "# Titre du document (required)\n",
-        "# Émis le (optional). Dates: 2026-12-31, 31 December 2026, December 31, 2026\n",
-        "# Revue (optional). Free text: written as typed\n",
+        "# Émis le (optional). Dates: 2026-12-31, 31 December 2026, December 31, 2026, December 31 2026, 31 Dec 2026\n",
+        "# Revue (optional). Free text: no date formatting\n",
+        "Without this line, the date of the conversion. Remove the `#` to give a date\n# due: TODAY\n",
         "# Accessibilité (optional). One of: Libre, Groupe, Limitée\n",
-        "#   date: day of the version. Dates: 2026-12-31, 12/2026, 31 December 2026, December 31, 2026\n",
+        "#   date: day of the version. Dates: 2026-12-31, 12/2026, 31 December 2026, December 31, 2026, December 31 2026, 31 Dec 2026\n",
         "    changes: Updates\n",
         "Write your document here",
     ] {
@@ -293,7 +315,35 @@ fn new_document_refuses_to_overwrite_unless_forced() {
     new_document(&home.store(), &path, ACME, None, true).unwrap();
     assert!(fs::read_to_string(&path).unwrap().contains("lang: fr\n"));
     let refused = new_document(&home.store(), &home.work().join("a.docx"), ACME, None, true);
-    assert!(matches!(refused, Err(Error::Unsupported(_))));
+    match refused {
+        Err(Error::Unsupported(message)) => assert_eq!(message.key(), "unsupported.starter"),
+        other => panic!("expected Unsupported, got {other:?}"),
+    }
+}
+
+#[test]
+fn without_a_version_table_the_starter_gives_the_first_version() {
+    let home = Home::new();
+    install_acme_with(&home, |profile| profile.version_table = None);
+    let fr = starter(&home, "fr");
+    assert!(
+        fr.contains(
+            "# Version (facultatif). numéro de la version, entre guillemets\nversion: \"1.00\"\n"
+        ),
+        "{fr}"
+    );
+    assert!(!fr.contains("history"), "{fr}");
+}
+
+#[test]
+fn the_history_comment_says_when_the_table_shows_the_newest_version_first() {
+    let home = Home::new();
+    install_acme_with(&home, |profile| {
+        if let Some(table) = &mut profile.version_table {
+            table.order = HistoryOrder::NewestFirst;
+        }
+    });
+    assert!(starter(&home, "en").contains("# The document's table shows them newest first.\n"));
 }
 
 #[test]

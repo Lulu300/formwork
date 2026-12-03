@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use formwork_core::family::{PREVIEW_PAGES, PREVIEW_RECORD, PreviewRecord, Previews, UNDETERMINED};
-use formwork_core::front_matter::{field_date_format, is_free_text};
+use formwork_core::front_matter::field_date_format;
 use formwork_core::message;
 use formwork_core::profile::{DEFAULT_PROFILE_ID, Field, FieldDefault, PdfEngine, ProfileStore};
 use formwork_core::version::{Bump, bump};
@@ -288,9 +288,9 @@ pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Res
 }
 
 /// The sample value of the field `key` of `profile`, the version aside
-/// ([`record_first_version`]): `today` (ISO) for a date, free-text ones included, the
-/// default or first option for a choice, else the field label, else a readable form of its
-/// key in the language of `words`.
+/// ([`record_first_version`]): `today` (ISO) for a date, the default or first option for
+/// a choice, else the field label, else a readable form of its key in the language of
+/// `words` (free-text date fields included).
 pub(crate) fn sample_value(
     profile: &Profile,
     key: &str,
@@ -301,7 +301,7 @@ pub(crate) fn sample_value(
     let source = field.source.as_deref().unwrap_or(key);
     let no_front_matter = FrontMatter::default();
     let date = field_date_format(profile, &no_front_matter, field, source);
-    if date.is_some() || is_free_text(field) {
+    if date.is_some() {
         today.to_owned()
     } else if let Some(first) = field.options.first() {
         match &field.default {

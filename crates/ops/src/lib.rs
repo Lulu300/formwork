@@ -55,7 +55,7 @@ pub use profiles::{
     remove_all_profiles, remove_profile, save_blank_profile, save_mapping, save_profile,
     set_profiles_dir, template_language,
 };
-pub use starter::{document_starter, new_document};
+pub use starter::{document_starter, new_document, write_starter};
 pub use summary::{
     DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
