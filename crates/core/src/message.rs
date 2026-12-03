@@ -427,9 +427,9 @@ catalog! {
         en: "no month names for language {lang}; English used",
         fr: "Pas de noms de mois pour la langue {lang} ; l’anglais est utilisé",
     }
-    fmt_07_bad_date(date, format) "FMT-07.bad-date" {
-        en: "date {date} cannot be shown as {format}; kept as written",
-        fr: "La date {date} ne peut pas s’afficher au format {format} ; elle est gardée telle quelle",
+    fmt_07_bad_date(date, format, forms) "FMT-07.bad-date" {
+        en: "date {date} cannot be read or shown as {format}; kept as written. Write it as one of: {forms}",
+        fr: "La date {date} ne peut pas être lue ni affichée au format {format} ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
     }
     fmt_08_toml() "FMT-08.toml" {
         en: "TOML front matter (+++) is not supported; kept as body",

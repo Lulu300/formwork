@@ -10,7 +10,8 @@ use crate::{Error, Output, Warning};
 /// The YAML block at the top of a Markdown document.
 ///
 /// Reserved keys are typed fields. Text values stay strings exactly as written,
-/// so `version: 1.10` stays `"1.10"` (FMT-01). Dates stay ISO `YYYY-MM-DD` strings.
+/// so `version: 1.10` stays `"1.10"` (FMT-01). Dates stay as written: ISO `YYYY-MM-DD`,
+/// or a form [`read_date`] accepts (FMT-07).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrontMatter {
     /// Document title.
@@ -19,7 +20,7 @@ pub struct FrontMatter {
     pub subtitle: Option<String>,
     /// Authors. YAML accepts a single string or a list (FMT-06).
     pub author: Vec<String>,
-    /// Document date, ISO `YYYY-MM-DD`.
+    /// Document date, as written: ISO `YYYY-MM-DD` or a form [`read_date`] accepts.
     pub date: Option<String>,
     /// Document version, e.g. `1.2`. Always emitted quoted (FMT-01).
     pub version: Option<String>,
@@ -44,7 +45,7 @@ pub struct FrontMatter {
 pub struct HistoryEntry {
     /// Version string, e.g. `1.0`.
     pub version: String,
-    /// Date of the version, ISO `YYYY-MM-DD`.
+    /// Date of the version, as written: ISO `YYYY-MM-DD` or a form [`read_date`] accepts.
     pub date: String,
     /// Author of the change.
     pub author: Option<String>,
@@ -954,19 +955,28 @@ pub fn is_date_format(format: &str) -> bool {
 
 /// The date format a field shows its `source` key with, or `None` when it shows no date:
 /// its own date `format`, else for the `date` key the document or profile `date_format`.
+/// A free-text field ([`is_free_text`]) shows none: its value is shown as written.
 pub fn field_date_format<'a>(
     profile: &'a Profile,
     front_matter: &'a FrontMatter,
     field: &'a Field,
     source: &str,
 ) -> Option<&'a str> {
-    let format = field.format.as_deref();
-    match source {
-        "date" => format
-            .or(front_matter.formwork.date_format.as_deref())
+    match (field.format.as_deref(), source) {
+        (Some(format), _) => Some(format).filter(|f| is_date_format(f)),
+        (None, "date") => front_matter
+            .formwork
+            .date_format
+            .as_deref()
             .or(profile.options.date_format.as_deref()),
-        _ => format.filter(|f| is_date_format(f)),
+        (None, _) => None,
     }
+}
+
+/// A free-text field: its `format` is empty (`format: ""`), so its value is shown exactly
+/// as written, never read as a date, even for the `date` key (FMT-07).
+pub fn is_free_text(field: &Field) -> bool {
+    field.format.as_deref().is_some_and(|f| f.trim().is_empty())
 }
 
 fn format_date_value(
@@ -989,12 +999,14 @@ pub fn date_lang<'a>(document: Option<&'a str>, variant: &'a str) -> Option<&'a 
     document.or_else(|| date_names(Some(variant)).map(|_| variant))
 }
 
-/// Formats an ISO `YYYY-MM-DD` date with a format such as `dd/MM/yyyy` or `EEEE d MMMM
-/// yyyy`, month and day names following the language tag `lang` (FMT-07, TPL-05, D9).
+/// Formats a date with a format such as `dd/MM/yyyy` or `EEEE d MMMM yyyy`, month and day
+/// names following the language tag `lang` (FMT-07, TPL-05, D9). The date may be written
+/// in any form [`read_date`] accepts, ISO `YYYY-MM-DD` among them.
 ///
 /// A language without names falls back to English, and a date or format that cannot be
-/// used gives the date as written; both raise an FMT-07 warning.
-pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String> {
+/// used gives the date as written; both raise an FMT-07 warning, the second one naming
+/// the forms that work ([`date_forms`]).
+pub fn format_date(date: &str, format: &str, lang: Option<&str>) -> Output<String> {
     let mut warnings = Vec::new();
     let names = date_names(lang);
     let uses_names = date_parts(format)
@@ -1003,17 +1015,72 @@ pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String
     if names.is_none() && uses_names {
         warnings.push(Warning::new(message::fmt_07_no_months(format!("{lang:?}"))));
     }
-    let value = match apply_date_format(iso, format, names.unwrap_or(&NAMES[0].1)) {
-        Some(date) => date,
+    let names = names.unwrap_or(&NAMES[0].1);
+    let shown =
+        read_date(date, format, lang).and_then(|iso| apply_date_format(&iso, format, names));
+    let value = match shown {
+        Some(shown) => shown,
         None => {
             warnings.push(Warning::new(message::fmt_07_bad_date(
-                format!("{iso:?}"),
+                format!("{date:?}"),
                 format!("{format:?}"),
+                date_forms(format, lang).join(", "),
             )));
-            iso.to_string()
+            date.to_string()
         }
     };
     Output { value, warnings }
+}
+
+/// Reads a date as people write it to ISO `YYYY-MM-DD` (FMT-07): ISO, the display `format`
+/// of its field, or a form usual in the language `lang` (the document `lang`, else the
+/// variant language; `None` is English): `03/12/2026`, `3/12/2026`, `03.12.2026` and
+/// `3 décembre 2026` in French, `3 December 2026` and `December 3, 2026` in English,
+/// `d MMMM yyyy` in the other languages with month names. English has no numeric form:
+/// `03/12/2026` could be either day. `None` when `text` is none of these or not a real
+/// date, such as `31/02/2026`.
+pub fn read_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
+    input_formats(format, lang)
+        .into_iter()
+        .find_map(|form| parse_date(text, form, lang))
+}
+
+/// The forms [`read_date`] accepts for a field shown as `format`, each written with the
+/// same day, e.g. `2026-12-31`, `31/12/2026`, `31 décembre 2026`; for messages and help.
+pub fn date_forms(format: &str, lang: Option<&str>) -> Vec<String> {
+    /// A day whose day and month cannot be swapped.
+    const EXAMPLE: &str = "2026-12-31";
+    let names = date_names(lang).unwrap_or(&NAMES[0].1);
+    let mut forms: Vec<String> = Vec::new();
+    for form in input_formats(format, lang) {
+        if let Some(example) = apply_date_format(EXAMPLE, form, names)
+            && !forms.contains(&example)
+        {
+            forms.push(example);
+        }
+    }
+    forms
+}
+
+/// The formats [`read_date`] tries, in order: ISO, the field `format`, then the usual
+/// forms of the language `lang`.
+fn input_formats<'a>(format: &'a str, lang: Option<&str>) -> Vec<&'a str> {
+    let usual: &[&str] = match lang.map_or("en", primary_subtag) {
+        primary if primary.eq_ignore_ascii_case("fr") => {
+            &["dd/MM/yyyy", "dd.MM.yyyy", "d MMMM yyyy"]
+        }
+        primary if primary.eq_ignore_ascii_case("en") => &["d MMMM yyyy", "MMMM d, yyyy"],
+        _ if date_names(lang).is_some() => &["d MMMM yyyy"],
+        _ => &[],
+    };
+    let mut formats = vec!["yyyy-MM-dd", format.trim()];
+    formats.extend(usual);
+    formats
+}
+
+/// The primary subtag of a language tag: `fr` for `fr-FR`.
+fn primary_subtag(tag: &str) -> &str {
+    tag.split(['-', '_']).next().unwrap_or("")
 }
 
 /// Month and weekday names of one language, as written in dates.
@@ -1249,7 +1316,7 @@ const NAMES: [(&str, DateNames); 7] = [
 /// Month and day names for a language tag such as `fr-FR`; `None` when Formwork has no
 /// names for it. A missing tag means English.
 fn date_names(lang: Option<&str>) -> Option<&'static DateNames> {
-    let primary = lang.map_or("en", |tag| tag.split(['-', '_']).next().unwrap_or(""));
+    let primary = lang.map_or("en", primary_subtag);
     NAMES
         .iter()
         .find(|(code, _)| code.eq_ignore_ascii_case(primary))
@@ -2124,6 +2191,117 @@ mod tests {
         let out = format_date("soon", "dd/MM/yyyy", None);
         assert_eq!(out.value, "soon");
         assert_eq!(out.warnings[0].id, "FMT-07");
+    }
+
+    #[test]
+    fn fmt_07_dates_are_read_in_every_accepted_form() {
+        let fr = Some("fr-FR");
+        let en = Some("en");
+        for (written, format, lang) in [
+            ("2026-12-03", "dd/MM/yyyy", fr),
+            ("03/12/2026", "d MMMM yyyy", fr),
+            ("3/12/2026", "d MMMM yyyy", fr),
+            ("03.12.2026", "d MMMM yyyy", fr),
+            ("3 décembre 2026", "dd/MM/yyyy", fr),
+            ("3 Décembre 2026", "MM/yy", fr),
+            ("3 December 2026", "dd/MM/yyyy", en),
+            ("December 3, 2026", "d MMMM yyyy", en),
+            ("3 December 2026", "d MMMM yyyy", None),
+            ("3 Dezember 2026", "dd.MM.yyyy", Some("de")),
+            ("3 diciembre 2026", "dd/MM/yyyy", Some("es-ES")),
+            // The field's own display format, whatever it is, English included.
+            ("03/12/2026", "dd/MM/yyyy", en),
+            ("12-03-2026", "MM-dd-yyyy", fr),
+            ("jeudi 3 décembre 2026", "EEEE d MMMM yyyy", fr),
+        ] {
+            assert_eq!(
+                read_date(written, format, lang).as_deref(),
+                Some("2026-12-03"),
+                "{written} as {format} in {lang:?}"
+            );
+        }
+        // A month-only format reads as the first of the month.
+        assert_eq!(
+            read_date("12/2026", "MM/yyyy", fr).as_deref(),
+            Some("2026-12-01")
+        );
+    }
+
+    #[test]
+    fn fmt_07_an_ambiguous_or_impossible_date_is_kept_with_the_accepted_forms() {
+        // English has no numeric form: 03/12/2026 could be the 3rd of December or March 12.
+        let out = format_date("03/12/2026", "d MMMM yyyy", Some("en-GB"));
+        assert_eq!(out.value, "03/12/2026");
+        assert_eq!(out.warnings.len(), 1);
+        let text = &out.warnings[0].message;
+        assert!(
+            text.contains("2026-12-31, 31 December 2026, December 31, 2026"),
+            "{text}"
+        );
+        // A day beyond the month is no date, in any form.
+        for (written, lang) in [("31/02/2026", "fr"), ("2026-02-31", "fr")] {
+            let out = format_date(written, "dd/MM/yyyy", Some(lang));
+            assert_eq!(out.value, written);
+            assert_eq!(out.warnings[0].id, "FMT-07");
+            let text = &out.warnings[0].message;
+            assert!(
+                text.contains("2026-12-31, 31/12/2026, 31.12.2026, 31 décembre 2026"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn fmt_07_date_forms_name_iso_the_field_format_and_the_language_forms() {
+        assert_eq!(
+            date_forms("MM/yy", Some("fr")),
+            [
+                "2026-12-31",
+                "12/26",
+                "31/12/2026",
+                "31.12.2026",
+                "31 décembre 2026"
+            ]
+        );
+        assert_eq!(
+            date_forms("d MMMM yyyy", Some("de-DE")),
+            ["2026-12-31", "31 Dezember 2026"]
+        );
+        assert_eq!(
+            date_forms("dd/MM/yyyy", Some("ja")),
+            ["2026-12-31", "31/12/2026"]
+        );
+    }
+
+    #[test]
+    fn fmt_07_fields_accept_natural_dates() {
+        assert_eq!(
+            date_text("d MMMM yyyy", "fr-FR", "03/12/2026"),
+            "3 décembre 2026"
+        );
+        assert_eq!(
+            date_text("dd/MM/yyyy", "fr", "3 décembre 2026"),
+            "03/12/2026"
+        );
+        assert_eq!(date_text("MM/yyyy", "en", "December 3, 2026"), "12/2026");
+    }
+
+    #[test]
+    fn fmt_07_a_free_text_field_keeps_its_value_as_written() {
+        let free = profile(vec![
+            ("date", field("d", |f| f.format = Some(String::new()))),
+            ("due", field("u", |f| f.format = Some(String::new()))),
+        ]);
+        let mut fm = FrontMatter {
+            date: Some("fin 2026".into()),
+            custom: vec![("due".into(), text("2026-12-03"))],
+            ..FrontMatter::default()
+        };
+        fm.formwork.date_format = Some("dd/MM/yyyy".into());
+        let out = resolved(&free, &fm, &[]).unwrap();
+        assert_eq!(texts(&out), ["fin 2026", "2026-12-03"]);
+        assert!(out.warnings.is_empty());
+        assert!(is_free_text(&free.fields["due"]));
     }
 
     #[test]

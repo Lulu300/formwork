@@ -311,8 +311,12 @@ fn english_texts_are_unchanged() {
             r#"no month names for language Some("xx"); English used"#,
         ),
         (
-            fmt_07_bad_date(r#""2026-13-01""#, r#""DD/MM/YYYY""#),
-            r#"date "2026-13-01" cannot be shown as "DD/MM/YYYY"; kept as written"#,
+            fmt_07_bad_date(
+                r#""2026-13-01""#,
+                r#""dd/MM/yyyy""#,
+                "2026-12-31, 31/12/2026",
+            ),
+            r#"date "2026-13-01" cannot be read or shown as "dd/MM/yyyy"; kept as written. Write it as one of: 2026-12-31, 31/12/2026"#,
         ),
         (
             fmt_08_toml(),
