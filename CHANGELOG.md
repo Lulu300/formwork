@@ -2,6 +2,14 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.0.4] - unreleased
+
+### Added
+
+- Dates as you write them: a date field, `date` and the dates of `history` accept, besides ISO, the field's own display format (`03/12/2026` for `dd/MM/yyyy`) and the usual forms of the document's language: `03/12/2026`, `3/12/2026`, `03.12.2026` and `3 décembre 2026` in French, `3 December 2026` and `December 3, 2026` in English, the day, month name and year in the other languages. A date Formwork cannot read keeps its FMT-07 warning, which now lists the forms that work; English never reads `03/12/2026`, which could be either day.
+- Free-text date fields: "Free text (no date formatting)" in a field's date formats (`format: ""`) shows the value exactly as written, without a warning.
+- A Markdown starter for a profile and a language: `formwork new <file.md> --profile <id> [--lang <lang>]`, MCP `document_starter` (returns the text, and writes it to a file when asked) and "New Markdown document" in the app's profile editor and Convert screen. Its front matter lists every field with a sample value and a comment saying how to fill it, and a `history` list with two sample entries when the template has a version table; it converts without a warning.
+
 ## [4.0.3] - 2026-12-03
 
 ### Fixed
