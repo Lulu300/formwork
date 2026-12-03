@@ -1459,3 +1459,48 @@ fn a_variant_without_a_layout_report_still_shows_the_profile() {
     assert!(error.contains("table of contents"), "{error}");
     assert!(json["value"]["layout_errors"].get("de").is_none());
 }
+
+#[test]
+fn new_writes_a_starter_that_converts_and_overwrites_only_with_force() {
+    let home = Home::new();
+    let written = formwork(&home, &["new", "doc.md", "--profile", "corp"]);
+    assert_eq!((written.code, written.stderr.as_str()), (0, ""));
+    assert!(written.stdout.ends_with("doc.md\n"), "{}", written.stdout);
+    let starter = std::fs::read_to_string(home.work().join("doc.md")).unwrap();
+    for line in [
+        "lang: en\n",
+        "profile: corp\n",
+        "# Title (required)\n",
+        "access: Internal\n",
+    ] {
+        assert!(starter.contains(line), "{line:?} in {starter}");
+    }
+    assert_eq!(formwork(&home, &["check", "doc.md"]).code, 0);
+    // The small corp template lacks a `Heading 1` style: that warning is the template's.
+    let converted = formwork(&home, &["convert", "doc.md"]);
+    let stderr = converted.stderr.as_str();
+    assert_eq!(converted.code, 2, "{stderr}");
+    assert!(
+        stderr.lines().all(|line| line.starts_with("TPL-15")),
+        "{stderr}"
+    );
+
+    let again = formwork(
+        &home,
+        &["new", "doc.md", "--profile", "corp", "--lang", "fr"],
+    );
+    assert_eq!(again.code, 1);
+    assert!(
+        again
+            .stderr
+            .contains("already exists (use --force to overwrite)"),
+        "{}",
+        again.stderr
+    );
+    let forced = formwork(
+        &home,
+        &["new", "doc.md", "--profile", "corp", "--force", "--json"],
+    );
+    assert_eq!(forced.code, 0);
+    assert!(forced.json()["value"].as_str().unwrap().ends_with("doc.md"));
+}
