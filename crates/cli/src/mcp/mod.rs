@@ -738,10 +738,9 @@ impl Formwork {
         let mut result = serde_json::json!({ "markdown": value });
         if let Some(path) = args.path {
             let force = args.force.unwrap_or(false);
-            let written =
-                formwork_ops::new_document(&store, &absolute(&path)?, &args.profile, lang, force)
-                    .map_err(message_without_on_existing)?;
-            result["path"] = serde_json::json!(written.value);
+            let written = formwork_ops::write_starter(&absolute(&path)?, &value, force)
+                .map_err(message_without_on_existing)?;
+            result["path"] = serde_json::json!(written);
         }
         Ok(reply(
             None,

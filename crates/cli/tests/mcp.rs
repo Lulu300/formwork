@@ -546,6 +546,9 @@ async fn document_starter_returns_the_markdown_and_writes_it_when_asked() {
     )
     .await;
     assert!(relative.contains("absolute"), "{relative}");
+    let docx = json!({ "profile": "corp", "path": path(&home.work().join("a.docx")) });
+    let docx = error(&client, "document_starter", docx).await;
+    assert!(docx.contains("give a .md path"), "{docx}");
 }
 
 #[tokio::test]

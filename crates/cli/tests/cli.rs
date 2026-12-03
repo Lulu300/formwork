@@ -1503,4 +1503,7 @@ fn new_writes_a_starter_that_converts_and_overwrites_only_with_force() {
     );
     assert_eq!(forced.code, 0);
     assert!(forced.json()["value"].as_str().unwrap().ends_with("doc.md"));
+    let docx = formwork(&home, &["new", "doc.docx", "--profile", "corp"]);
+    assert_eq!(docx.code, 1);
+    assert!(docx.stderr.contains("give a .md path"), "{}", docx.stderr);
 }
