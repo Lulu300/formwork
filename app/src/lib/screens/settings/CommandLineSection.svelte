@@ -11,15 +11,15 @@
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Card from "$lib/ui/Card.svelte";
+  import { CopyFeedback } from "$lib/ui/copy.svelte";
   import {
     type CommandLine,
-    GUIDE_URL,
-    MACOS_LINK,
     agentInstructions,
     agentSetups,
     basicCommands,
     cliState,
     commandLine,
+    unknownCommandLine,
   } from "./agents";
   import CopyBlock from "./CopyBlock.svelte";
 
@@ -33,13 +33,11 @@
   /** The CLI found; `null` while looking, `"failed"` when the look-up failed. */
   let found = $state<CommandLine | "failed" | null>(null);
   let looked = false;
-  let copied = $state(false);
+  const instructions = new CopyFeedback();
 
   /** Without an answer from the app, the setups still show, with a placeholder path. */
   const shown = $derived<CommandLine>(
-    found && found !== "failed"
-      ? found
-      : { path: null, version: null, link_missing: false, os: "" },
+    found && found !== "failed" ? found : unknownCommandLine(navigator.userAgent),
   );
   const status = $derived(found && found !== "failed" ? cliState(found) : null);
   const setups = $derived(agentSetups(shown));
@@ -51,19 +49,12 @@
       untrack(() => commandLine().then((value) => (found = value), () => (found = "failed")));
     }
   });
-
-  async function copyInstructions() {
-    copied = await navigator.clipboard.writeText(agentInstructions(shown)).then(
-      () => true,
-      () => false,
-    );
-    setTimeout(() => (copied = false), 2500);
-  }
 </script>
 
 <Card title={t("settings.cliWhatHeading")}>
   <div class="text">
     <p>{t("settings.cliWhat")}</p>
+    <p>{t("settings.cliTerminal")}</p>
     <p>{t("settings.cliMcp")}</p>
     <p class="muted">{t("settings.cliOffline")}</p>
   </div>
@@ -89,12 +80,14 @@
     {#if status === "missing"}
       <div class="notice">
         <Banner tone="warn">
-          {t(found.os === "macos" ? "settings.cliMissingMac" : "settings.cliMissing", { link: MACOS_LINK })}
+          {found.link
+            ? t("settings.cliMissingMac", { link: found.link })
+            : t("settings.cliMissing")}
         </Banner>
       </div>
     {:else if status === "link"}
       <div class="notice">
-        <Banner tone="warn">{t("settings.cliLinkMissing", { link: MACOS_LINK })}</Banner>
+        <Banner tone="warn">{t("settings.cliLinkMissing", { link: found.link ?? "" })}</Banner>
       </div>
     {/if}
   {/if}
@@ -114,13 +107,13 @@
 </div>
 
 <div class="full">
-  <Card title={t("settings.cliAgentsHeading")} note={t("settings.cliAgentsNote")}>
+  <Card title={t("settings.cliAgentsHeading")} note={shown.path ? t("settings.cliAgentsNote") : undefined}>
     <div class="instructions">
-      <Button variant="primary" onclick={copyInstructions}>
-        {t(copied ? "settings.cliInstructionsCopied" : "settings.cliInstructions")}
+      <Button variant="primary" onclick={() => instructions.copyText(agentInstructions(shown))}>
+        {t(instructions.copied ? "settings.cliInstructionsCopied" : "settings.cliInstructions")}
       </Button>
       <span class="hint">{t("settings.cliInstructionsHint")}</span>
-      <span class="sr-only" role="status">{copied ? t("settings.cliInstructionsCopied") : ""}</span>
+      <span class="sr-only" role="status">{instructions.copied ? t("settings.cliInstructionsCopied") : ""}</span>
     </div>
     <div class="agents">
       <section>
@@ -139,10 +132,7 @@
         <CopyBlock text={setups.codex} label="Codex" />
       </section>
     </div>
-    <div class="guide">
-      <p class="hint">{t("settings.cliGuide")}</p>
-      <CopyBlock text={GUIDE_URL} label={t("settings.cliGuideLabel")} />
-    </div>
+    <p class="more hint">{t("settings.cliMore")}</p>
   </Card>
 </div>
 
@@ -225,8 +215,8 @@
     font-weight: 600;
   }
 
-  .guide {
-    margin-top: 14px;
+  .more {
+    margin: 14px 0 0;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
   }

@@ -2,6 +2,7 @@
      wrapped to the card, with a button that copies it. Copying only fills the clipboard. -->
 <script lang="ts">
   import { t } from "$lib/i18n/current.svelte";
+  import { CopyFeedback } from "$lib/ui/copy.svelte";
 
   interface Props {
     text: string;
@@ -11,25 +12,15 @@
 
   let { text, label }: Props = $props();
 
-  let copied = $state(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  async function copy() {
-    copied = await navigator.clipboard.writeText(text).then(
-      () => true,
-      () => false,
-    );
-    clearTimeout(timer);
-    timer = setTimeout(() => (copied = false), 2000);
-  }
+  const feedback = new CopyFeedback();
 </script>
 
 <div class="block">
   <pre>{text}</pre>
-  <button type="button" class="copy" aria-label={t("settings.cliCopyLabel", { what: label })} onclick={copy}>
-    {t(copied ? "settings.cliCopied" : "settings.cliCopy")}
+  <button type="button" class="copy" aria-label={t("settings.cliCopyLabel", { what: label })} onclick={() => feedback.copyText(text)}>
+    {t(feedback.copied ? "settings.cliCopied" : "settings.cliCopy")}
   </button>
-  <span class="sr-only" role="status">{copied ? t("settings.cliCopiedStatus", { what: label }) : ""}</span>
+  <span class="sr-only" role="status">{feedback.copied ? t("settings.cliCopiedStatus", { what: label }) : ""}</span>
 </div>
 
 <style>
@@ -56,7 +47,7 @@
     font-size: 12px;
     line-height: 1.45;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     user-select: text;
     -webkit-user-select: text;
   }

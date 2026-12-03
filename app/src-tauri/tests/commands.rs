@@ -844,6 +844,12 @@ fn the_command_line_names_a_missing_cli_without_a_version() {
     assert!(path.ends_with("no-formwork"), "{path}");
     assert_eq!(found["version"], Value::Null);
     assert_eq!(found["link_missing"], cfg!(target_os = "macos"));
+    let link = if cfg!(target_os = "macos") {
+        json!("/usr/local/bin/formwork")
+    } else {
+        Value::Null
+    };
+    assert_eq!(found["link"], link);
     assert_eq!(found["os"], std::env::consts::OS);
 }
 

@@ -203,6 +203,21 @@ pub fn cli_beside(exe: &Path) -> Option<PathBuf> {
     })
 }
 
+/// A command that runs the `formwork` CLI at `cli` from the app or a script. On Windows it
+/// opens no console window, which a GUI app would otherwise flash on each run.
+pub fn cli_command(cli: &Path) -> Command {
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut command = Command::new(cli);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// `CREATE_NO_WINDOW`, from the Windows process creation flags.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a
 /// renderer that refuses every diagram, which then stays code with a warning (MER-02).
 pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
@@ -243,7 +258,7 @@ impl CliRenderer {
     fn spawn(&self) -> io::Result<Child> {
         let mut attempt = 0;
         loop {
-            let started = Command::new(&self.cli)
+            let started = cli_command(&self.cli)
                 .arg(HELPER_COMMAND)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

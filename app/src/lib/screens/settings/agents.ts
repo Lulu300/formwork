@@ -13,7 +13,9 @@ export interface CommandLine {
   path: string | null;
   /** What `formwork --version` printed; `null` when the CLI is missing or does not answer. */
   version: string | null;
-  /** macOS only: `/usr/local/bin/formwork` is missing, so a terminal does not find `formwork`. */
+  /** macOS only: the link the installer makes on the terminal's `PATH`; `null` elsewhere. */
+  link: string | null;
+  /** The link is missing or leads to another copy, so a terminal does not find this CLI. */
   link_missing: boolean;
   /** `macos`, `windows` or `linux`. */
   os: string;
@@ -22,11 +24,14 @@ export interface CommandLine {
 /** Looks up the CLI installed with the app and whether it answers. */
 export const commandLine = () => invoke<CommandLine>("command_line");
 
-/** The link the macOS installer makes to the CLI inside the app. */
-export const MACOS_LINK = "/usr/local/bin/formwork";
-
-/** The page of the repository that documents every command and the MCP server. */
-export const GUIDE_URL = "https://<forgejo-host>/Lulu300/formwork/src/branch/main/docs/GUIDE.md";
+/**
+ * What the window knows when the look-up fails: no path, and the OS its user agent names,
+ * so that the setups still name the right files.
+ */
+export function unknownCommandLine(userAgent: string): CommandLine {
+  const os = /Windows/.test(userAgent) ? "windows" : /Macintosh|Mac OS X/.test(userAgent) ? "macos" : "linux";
+  return { path: null, version: null, link: null, link_missing: false, os };
+}
 
 /** Stands for the CLI path when the OS cannot say where the app is. */
 const UNKNOWN_PATH = "<path to formwork>";
@@ -83,12 +88,18 @@ export function agentSetups(found: CommandLine): AgentSetups {
   // A JSON string is also a TOML basic string: both escape `\` and `"` the same way.
   const quoted = JSON.stringify(path);
   return {
-    claudeCode: `claude mcp add formwork -- ${shellWord(path, found.os)} mcp`,
-    claudeDesktop: JSON.stringify(
-      { mcpServers: { formwork: { command: path, args: ["mcp"] } } },
-      null,
-      2,
-    ),
+    // User scope: the server is there in every folder, not only the one the terminal is in.
+    claudeCode: `claude mcp add --scope user formwork -- ${shellWord(path, found.os)} mcp`,
+    claudeDesktop: [
+      "{",
+      '  "mcpServers": {',
+      '    "formwork": {',
+      `      "command": ${quoted},`,
+      '      "args": ["mcp"]',
+      "    }",
+      "  }",
+      "}",
+    ].join("\n"),
     claudeDesktopFile: windows
       ? "%APPDATA%\\Claude\\claude_desktop_config.json"
       : found.os === "macos"
@@ -117,10 +128,12 @@ export function agentInstructions(found: CommandLine): string {
     "",
     "Add the Formwork MCP server to your own configuration, in the part for the agent you " +
       "are, and keep the servers already there:",
-    `- Claude Code: run \`${setups.claudeCode}\``,
-    `- Claude Desktop: in ${setups.claudeDesktopFile}, merge this, then ask the user to restart Claude Desktop:`,
+    `- Claude Code: run \`${setups.claudeCode}\`. The server shows up in a new Claude Code session.`,
+    `- Claude Desktop: in ${setups.claudeDesktopFile}, merge this into "mcpServers" and keep ` +
+      "the other entries, then ask the user to restart Claude Desktop. If you cannot edit " +
+      "that file, give this block to the user:",
     `   ${indent(setups.claudeDesktop)}`,
-    `- Codex: in ${setups.codexFile}, add:`,
+    `- Codex: in ${setups.codexFile}, add this table, or replace the existing [mcp_servers.formwork] table:`,
     `   ${indent(setups.codex)}`,
     "",
     "When you use Formwork:",

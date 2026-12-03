@@ -136,7 +136,7 @@ The MCP server lets an agent convert files, check Markdown, read a file's summar
 **Claude Code**
 
 ```sh
-claude mcp add formwork -- /usr/local/bin/formwork mcp
+claude mcp add --scope user formwork -- /usr/local/bin/formwork mcp
 ```
 
 **Claude Desktop.** Add this to `claude_desktop_config.json`, then restart the app:

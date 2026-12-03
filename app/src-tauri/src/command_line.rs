@@ -4,10 +4,11 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use formwork_ops::diagram::cli_command;
 use serde::Serialize;
 use tauri::State;
 
@@ -29,8 +30,10 @@ pub struct CommandLine {
     /// What `<path> --version` printed, e.g. `formwork 4.0.4`; `None` when the CLI is
     /// missing or does not answer.
     pub version: Option<String>,
-    /// macOS only: the installer's link is missing or leads elsewhere, so a terminal does
-    /// not find `formwork`.
+    /// macOS only: the link the installer makes on the terminal's `PATH`; `None` elsewhere.
+    pub link: Option<PathBuf>,
+    /// The link is missing or leads to another copy, so a terminal does not find this CLI
+    /// as `formwork`.
     pub link_missing: bool,
     /// The OS, as Rust names it: `macos`, `windows` or `linux`.
     pub os: &'static str,
@@ -52,6 +55,7 @@ fn find(cli: Option<&Path>, link: Option<&Path>) -> CommandLine {
     let path = linked.or(cli).map(Path::to_path_buf);
     CommandLine {
         version: path.as_deref().and_then(version),
+        link: link.map(Path::to_path_buf),
         link_missing: link.is_some() && linked.is_none(),
         path,
         os: std::env::consts::OS,
@@ -60,7 +64,7 @@ fn find(cli: Option<&Path>, link: Option<&Path>) -> CommandLine {
 
 /// What `cli --version` prints when it succeeds within [`VERSION_TIMEOUT`].
 fn version(cli: &Path) -> Option<String> {
-    let mut child = Command::new(cli)
+    let mut child = cli_command(cli)
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -127,6 +131,7 @@ mod tests {
         let found = find(Some(&cli), Some(&link));
         assert_eq!(found.path.as_deref(), Some(cli.as_path()));
         assert!(found.link_missing);
+        assert_eq!(found.link.as_deref(), Some(link.as_path()));
 
         // A CLI that fails, or is missing, has no version; the missing one is still named.
         let failing = script(dir.path(), "failing", "exit 1");
@@ -138,6 +143,7 @@ mod tests {
         assert!(found.link_missing);
 
         // Without a CLI, nothing is named.
-        assert_eq!(find(None, None).path, None);
+        let found = find(None, None);
+        assert_eq!((found.path, found.link), (None, None));
     }
 }
