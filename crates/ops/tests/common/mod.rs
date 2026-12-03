@@ -297,3 +297,8 @@ pub fn pixel_png() -> Vec<u8> {
         .join("../../tests/fixtures/img/IMG-02-native-size/pixel.png");
     fs::read(path).expect("fixture image")
 }
+
+/// A small DOCX with `body_xml` (WordprocessingML paragraphs and tables) as its body.
+pub fn docx_with_body(body_xml: &str) -> Vec<u8> {
+    docx::minimal_docx(body_xml)
+}
