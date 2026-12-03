@@ -208,7 +208,7 @@ export function toField(row: FieldRow): api.ProfileField {
   if (row.format === FREE_TEXT) field.format = "";
   else if (row.format.trim()) field.format = row.format.trim();
   if (row.defaultKind === "fixed" && row.defaultValue.trim()) field.default = row.defaultValue.trim();
-  if (row.defaultKind === "conversion" || row.defaultKind === "file") {
+  if ((row.defaultKind === "conversion" || row.defaultKind === "file") && row.format !== FREE_TEXT) {
     field.default = { date: row.defaultKind };
   }
   if (row.options.length > 0 && targetKind(row.target) === "choice") field.options = row.options;
@@ -287,8 +287,9 @@ export const VERSION_FORMATS = [
 ];
 
 /**
- * The format of a row whose date is free text, shown exactly as written: stored as an empty
- * `format` (SPEC §6.2). It keeps the row a date row, so its format can change back.
+ * The format of a row whose date is free text, shown as written without date formatting:
+ * stored as an empty `format` (SPEC §6.2). It keeps the row a date row, so its format can
+ * change back. Such a row has no date default.
  */
 export const FREE_TEXT = "free-text";
 

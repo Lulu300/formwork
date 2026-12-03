@@ -463,7 +463,8 @@
             onchange={changeProfile}
             onvariant={useVariant}
             onzoom={() => (zooming = true)}
-            onstarter={() => attempt(() => newMarkdownDocument(family.id, session.profile.lang))}
+            onstarter={() =>
+              attempt(() => newMarkdownDocument(family.id, session.profile.lang, folderOf(input)))}
           />
         {:else}
           <div class="gone">

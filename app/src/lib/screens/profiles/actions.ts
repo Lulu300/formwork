@@ -30,13 +30,15 @@ export async function exportProfileFile(profile: api.ProfileFamily): Promise<voi
 
 /**
  * Asks where to save a Markdown starter for the profile `id` in the language `lang` and
- * writes it (SPEC §6.2). The save dialog already asks before replacing a file. A message
- * names the file, with its warnings, and offers to show it in its folder. A failure
- * rejects with the command error.
+ * writes it (SPEC §6.2). The save dialog opens in `folder` when given, e.g. the folder of
+ * the open file, and already asks before replacing a file. A message names the file, with
+ * its warnings, and offers to show it in its folder. A failure rejects with the command
+ * error.
  */
-export async function newMarkdownDocument(id: string, lang: string): Promise<void> {
+export async function newMarkdownDocument(id: string, lang: string, folder?: string): Promise<void> {
+  const name = `${id}-${lang}.md`;
   const out = await save({
-    defaultPath: `${id}-${lang}.md`,
+    defaultPath: folder ? `${folder}${folder.includes("\\") ? "\\" : "/"}${name}` : name,
     filters: [{ name: t("starter.filter"), extensions: ["md"] }],
   });
   if (!out) return;

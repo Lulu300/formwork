@@ -182,6 +182,11 @@ describe("free-text dates", () => {
     });
     expect(toFields([{ ...row, format: "" }])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA" } } });
   });
+
+  it("have no date default: free text is not a date", () => {
+    const [row] = toRows({ due: { target: "text:[DUE]", format: "", default: { date: "conversion" } } });
+    expect(toFields([row])).toEqual({ fields: { due: { target: "text:[DUE]", format: "" } } });
+  });
 });
 
 describe("keys from labels", () => {

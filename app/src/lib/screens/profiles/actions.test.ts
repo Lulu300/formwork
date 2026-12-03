@@ -32,6 +32,14 @@ describe("a new Markdown document", () => {
     expect(api.revealPath).toHaveBeenCalledWith("/docs/note.md");
   });
 
+  it("opens the save dialog in the folder of the open file", async () => {
+    vi.mocked(save).mockResolvedValue(null);
+    await newMarkdownDocument("acme-note", "fr", "/docs/notes");
+    expect(vi.mocked(save).mock.calls[0][0]).toMatchObject({ defaultPath: "/docs/notes/acme-note-fr.md" });
+    await newMarkdownDocument("acme-note", "fr", "C:\\Docs");
+    expect(vi.mocked(save).mock.calls[1][0]).toMatchObject({ defaultPath: "C:\\Docs\\acme-note-fr.md" });
+  });
+
   it("lists the warnings, and writes nothing when the dialog is cancelled", async () => {
     vi.mocked(save).mockResolvedValue("/docs/note.md");
     const warning = { id: "PRF-03", message: "no de variant", location: null };

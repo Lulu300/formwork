@@ -57,7 +57,7 @@
             label: examples[format] ?? format,
             hint: fromLdml(format),
           })),
-          { value: FREE_TEXT, label: t("fields.freeText") },
+          { value: FREE_TEXT, label: t("fields.freeText"), hint: t("fields.freeTextOption") },
           { value: CUSTOM, label: t("fields.customFormat") },
         ],
   );
@@ -72,8 +72,11 @@
     { value: "fixed", label: t("fields.defaultFixed") },
     { value: "none", label: t("fields.defaultNone") },
   ]);
+  const freeText = $derived(kind === "date" && row.format === FREE_TEXT);
+  /** A free-text `date` shows empty in Formwork 4.0.3 and earlier (SPEC §6.2). */
+  const readsDate = $derived((row.base.source ?? row.key) === "date");
   const yaml = $derived(
-    kind === "date"
+    kind === "date" && !freeText
       ? `${row.key}: ${today()}`
       : kind === "version"
         ? `${row.key}: "1.2"`
@@ -96,6 +99,8 @@
   function chooseFormat(format: string) {
     if (format === CUSTOM) customFormat = true;
     else row.format = format;
+    // A free-text value is not a date: a date default would show ISO as written.
+    if (format === FREE_TEXT && row.defaultKind !== "fixed") row.defaultKind = "none";
   }
 </script>
 
@@ -139,15 +144,18 @@
       <p class="hint">
         {kind === "version"
           ? t("fields.versionHint")
-          : row.format === FREE_TEXT
+          : freeText
             ? t("fields.freeTextHint")
             : t("fields.monthsHint", { language: languageInText(lang) })}
       </p>
+      {#if freeText && readsDate}
+        <p class="hint">{t("fields.freeTextOlder")}</p>
+      {/if}
     {/if}
 
     <span class="caption" id="{id}-value">{t("fields.value")}</span>
     <p class="hint">{t("fields.valueHint")}</p>
-    {#if kind === "date"}
+    {#if kind === "date" && !freeText}
       <div class="select">
         <Select
           options={DATE_DEFAULTS}
@@ -157,14 +165,14 @@
         />
       </div>
     {/if}
-    {#if kind !== "date" || row.defaultKind === "fixed"}
+    {#if kind !== "date" || freeText || row.defaultKind === "fixed"}
       <input
         type="text"
         aria-labelledby="{id}-value"
         placeholder={t("fields.defaultPlaceholder")}
         bind:value={row.defaultValue}
         oninput={() => {
-          if (kind !== "date") row.defaultKind = row.defaultValue.trim() ? "fixed" : "none";
+          if (kind !== "date" || freeText) row.defaultKind = row.defaultValue.trim() ? "fixed" : "none";
         }}
       />
     {/if}
