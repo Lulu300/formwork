@@ -6,6 +6,7 @@
   import {
     DATE_FORMATS,
     type DefaultKind,
+    FREE_TEXT,
     type FieldRow,
     type FieldState,
     VERSION_FORMATS,
@@ -43,7 +44,9 @@
 
   const kind = $derived(formatKind(row));
   const dateFormats = $derived(
-    DATE_FORMATS.includes(row.format) || !row.format ? DATE_FORMATS : [...DATE_FORMATS, row.format],
+    DATE_FORMATS.includes(row.format) || !row.format || row.format === FREE_TEXT
+      ? DATE_FORMATS
+      : [...DATE_FORMATS, row.format],
   );
   const formatOptions = $derived<SelectOption[]>(
     kind === "version"
@@ -54,6 +57,7 @@
             label: examples[format] ?? format,
             hint: fromLdml(format),
           })),
+          { value: FREE_TEXT, label: t("fields.freeText") },
           { value: CUSTOM, label: t("fields.customFormat") },
         ],
   );
@@ -135,7 +139,9 @@
       <p class="hint">
         {kind === "version"
           ? t("fields.versionHint")
-          : t("fields.monthsHint", { language: languageInText(lang) })}
+          : row.format === FREE_TEXT
+            ? t("fields.freeTextHint")
+            : t("fields.monthsHint", { language: languageInText(lang) })}
       </p>
     {/if}
 
@@ -174,7 +180,7 @@
 
 {#if customFormat}
   <DateFormatDialog
-    format={row.format}
+    format={row.format === FREE_TEXT ? "" : row.format}
     {lang}
     field={row.label.trim() || fieldLabel(row.key)}
     onuse={(format) => (row.format = format)}

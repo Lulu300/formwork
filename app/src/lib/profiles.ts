@@ -172,7 +172,7 @@ function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
     label: field.label ?? "",
     target: field.target ?? "",
     state: field.disabled ? "disabled" : field.required ? "required" : "optional",
-    format: field.format ?? "",
+    format: field.format === "" ? FREE_TEXT : (field.format ?? ""),
     defaultKind:
       fallback === undefined ? "none" : typeof fallback === "string" ? "fixed" : fallback.date,
     defaultValue: typeof fallback === "string" ? fallback : "",
@@ -205,7 +205,8 @@ export function toField(row: FieldRow): api.ProfileField {
   if (row.target.trim()) field.target = row.target.trim();
   if (row.state === "required") field.required = true;
   if (row.state === "disabled") field.disabled = true;
-  if (row.format.trim()) field.format = row.format.trim();
+  if (row.format === FREE_TEXT) field.format = "";
+  else if (row.format.trim()) field.format = row.format.trim();
   if (row.defaultKind === "fixed" && row.defaultValue.trim()) field.default = row.defaultValue.trim();
   if (row.defaultKind === "conversion" || row.defaultKind === "file") {
     field.default = { date: row.defaultKind };
@@ -284,6 +285,12 @@ export const VERSION_FORMATS = [
   { format: "x.yz", first: "1.00" },
   { format: "x.y.z", first: "1.0.0" },
 ];
+
+/**
+ * The format of a row whose date is free text, shown exactly as written: stored as an empty
+ * `format` (SPEC §6.2). It keeps the row a date row, so its format can change back.
+ */
+export const FREE_TEXT = "free-text";
 
 /** The date formats the editor offers before "Custom…", in LDML letters. */
 export const DATE_FORMATS = ["dd/MM/yyyy", "d MMMM yyyy", "d MMM yyyy", "MM/yy", "yyyy-MM-dd"];

@@ -1922,3 +1922,38 @@ fn a_pdf_exported_apart_joins_its_conversion_in_the_history() {
     assert_eq!(recent["pdf"], exported["value"]["pdf"]);
     assert_eq!(recent["existing"], json!([docx, exported["value"]["pdf"]]));
 }
+
+#[test]
+fn a_new_markdown_document_is_written_for_the_profile_and_language() {
+    let app = TestApp::new();
+    let out = app.home.work().join("corp-en.md");
+    let written = app
+        .invoke(
+            "new_document",
+            json!({ "id": CORP, "lang": "en", "out": out }),
+        )
+        .expect("starter");
+    assert_eq!(written["value"], json!(out));
+    assert_eq!(written["warnings"], json!([]));
+    let text = fs::read_to_string(&out).unwrap();
+    assert!(
+        text.contains("profile: corp\n# Title (required)\n"),
+        "{text}"
+    );
+
+    // A language the profile lacks gives its default one, with a warning in the UI language.
+    let other = app
+        .invoke(
+            "new_document",
+            json!({ "id": CORP, "lang": "de", "out": out }),
+        )
+        .expect("starter");
+    assert_eq!(warning_ids(&other["warnings"]), ["PRF-03"]);
+    let missing = app
+        .invoke(
+            "new_document",
+            json!({ "id": "nope", "lang": "en", "out": out }),
+        )
+        .unwrap_err();
+    assert!(message(&missing).contains("nope"), "{missing}");
+}

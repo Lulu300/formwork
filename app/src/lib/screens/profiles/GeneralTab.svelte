@@ -25,7 +25,7 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import { exportProfileFile } from "./actions";
+  import { exportProfileFile, newMarkdownDocument } from "./actions";
   import DeleteDialog from "./DeleteDialog.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
@@ -158,6 +158,12 @@
       await reloadProfiles();
       showToast({ message: t("delete.done", { name: family.name }) });
       onremoved();
+    });
+
+  /** Writes a Markdown starter of the installed profile in `lang`. */
+  const newDocument = (lang: string) =>
+    attempt(async () => {
+      if (editor.id !== null) await newMarkdownDocument(editor.id, lang);
     });
 
   /** The name a language's template is shown with. */
@@ -313,7 +319,25 @@
     {#if editor.isNew}
       <p class="hint">{t("editor.languagesAfterSave")}</p>
     {:else}
-      <div><Button size="small" onclick={addLanguage}><Icon name="plus" size={13} />{t("editor.addLanguage")}</Button></div>
+      <div class="language-actions">
+        <Button size="small" onclick={addLanguage}><Icon name="plus" size={13} />{t("editor.addLanguage")}</Button>
+        {#if editor.languages.length === 1}
+          <Button size="small" onclick={() => newDocument(editor.languages[0])}>
+            <Icon name="file" size={13} />{t("starter.new")}
+          </Button>
+        {:else}
+          <Menu
+            heading={t("starter.new")}
+            items={editor.languages.map((lang) => ({
+              label: languageName(lang),
+              hint: lang.toUpperCase(),
+              onselect: () => newDocument(lang),
+            }))}
+          >
+            {#snippet trigger()}<span class="new-document"><Icon name="file" size={13} />{t("starter.new")}</span>{/snippet}
+          </Menu>
+        {/if}
+      </div>
     {/if}
   {/if}
 </section>
@@ -435,6 +459,19 @@
   .pattern :global(.menu-button) {
     position: absolute;
     right: 4px;
+  }
+
+  .language-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .new-document {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .add-field {

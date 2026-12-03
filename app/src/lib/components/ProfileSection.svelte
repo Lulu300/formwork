@@ -1,6 +1,7 @@
 <!-- 02 Profile, in the source card of the work screen: a small cover (a click shows the
      template pages large), the profile name over its organization and kind, with "Change",
-     which opens the picker, and the language switch of a profile with several variants. -->
+     which opens the picker, the language switch of a profile with several variants, and
+     "New Markdown document", a starter for that profile and language. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
@@ -21,9 +22,11 @@
     onchange: () => void;
     onvariant: (lang: string) => void;
     onzoom: () => void;
+    /** Writes a Markdown starter of the profile in `lang`. */
+    onstarter: () => void;
   }
 
-  let { profile, lang, reason, notes, disabled, onchange, onvariant, onzoom }: Props = $props();
+  let { profile, lang, reason, notes, disabled, onchange, onvariant, onzoom, onstarter }: Props = $props();
 
   const REASONS: Partial<Record<WorkProfile["reason"], MessageKey>> = {
     file: "work.fromFile",
@@ -68,6 +71,9 @@
       />
     {/if}
   </div>
+  <button type="button" class="starter" title={t("starter.newHint")} {disabled} onclick={onstarter}>
+    {t("starter.new")}
+  </button>
   {#each notes as note, index (index)}
     <p class="note">{note}</p>
   {/each}
@@ -155,6 +161,22 @@
     color: var(--link);
     font-size: 12.5px;
     font-weight: 600;
+  }
+
+  .starter {
+    margin: 6px 0 0 42px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .starter:disabled {
+    color: var(--muted);
+    cursor: default;
   }
 
   .note {

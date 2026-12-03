@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "./api";
 import {
+  FREE_TEXT,
   changes,
   filterProfiles,
   formatKind,
@@ -166,6 +167,20 @@ describe("field rows", () => {
     expect([kind("x", "x.yz"), kind("x", "MM/yy"), kind("version"), kind("date"), kind("x")]).toEqual(
       ["version", "date", "version", "date", null],
     );
+  });
+});
+
+describe("free-text dates", () => {
+  it("keep a free-text field a date row and store an empty format", () => {
+    const [row] = toRows({ applicable: { target: "text:JJ/MM/AAAA", format: "" } });
+    expect(row.format).toBe(FREE_TEXT);
+    expect(formatKind(row)).toBe("date");
+    expect(toFields([row])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA", format: "" } } });
+    // Switching back to a date format, or to none, is an ordinary format.
+    expect(toFields([{ ...row, format: "dd/MM/yyyy" }])).toEqual({
+      fields: { applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" } },
+    });
+    expect(toFields([{ ...row, format: "" }])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA" } } });
   });
 });
 

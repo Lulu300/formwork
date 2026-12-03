@@ -203,6 +203,8 @@
   "fields.versionHint": "Later versions are kept as they are written.",
   "fields.monthsHint": "Months written in {language}, the language of this variant.",
   "fields.customFormat": "Custom…",
+  "fields.freeText": "Free text (no date formatting)",
+  "fields.freeTextHint": "The value is shown exactly as written in the document, never read as a date.",
   "fields.value": "Default value",
   "fields.valueHint": "Used when the document has no value.",
   "fields.defaultConversion": "Conversion date",
@@ -669,5 +671,9 @@
   "work.revealExplorer": "Show in Explorer",
   "work.revealFolder": "Show in folder",
   "work.unsupported": "{name} is not supported",
-  "work.unsupportedHint": "Formwork converts .md and .docx files"
+  "work.unsupportedHint": "Formwork converts .md and .docx files",
+  "starter.new": "New Markdown document",
+  "starter.newHint": "A Markdown file ready to fill for this profile: every field with a sample value and how to fill it.",
+  "starter.filter": "Markdown",
+  "starter.written": "“{name}” written: fill in its front matter, then convert it."
 }

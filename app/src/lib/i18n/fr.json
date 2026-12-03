@@ -203,6 +203,8 @@
   "fields.versionHint": "Les versions suivantes sont reprises telles qu’elles sont écrites.",
   "fields.monthsHint": "Mois écrits en {language}, la langue de cette variante.",
   "fields.customFormat": "Personnalisé…",
+  "fields.freeText": "Texte libre (pas de mise en forme)",
+  "fields.freeTextHint": "La valeur s’affiche telle qu’écrite dans le document, sans être lue comme une date.",
   "fields.value": "Valeur par défaut",
   "fields.valueHint": "Utilisée si le document n’a pas de valeur.",
   "fields.defaultConversion": "Date de la conversion",
@@ -669,5 +671,9 @@
   "work.revealExplorer": "Afficher dans l’Explorateur",
   "work.revealFolder": "Afficher dans le dossier",
   "work.unsupported": "{name} n’est pas pris en charge",
-  "work.unsupportedHint": "Formwork convertit les fichiers .md et .docx"
+  "work.unsupportedHint": "Formwork convertit les fichiers .md et .docx",
+  "starter.new": "Nouveau document Markdown",
+  "starter.newHint": "Un fichier Markdown prêt à remplir pour ce profil : chaque champ avec un exemple et la façon de le remplir.",
+  "starter.filter": "Markdown",
+  "starter.written": "« {name} » enregistré : remplissez son en-tête YAML, puis convertissez-le."
 }
