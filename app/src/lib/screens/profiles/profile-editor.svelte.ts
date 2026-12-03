@@ -30,7 +30,7 @@ import {
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
 import { type EditorChange, layoutChanges } from "./layout";
-import { addedReport, type ReplaceSummary, replaceSummary } from "./replace";
+import { type ReplaceSummary, replaceSummary } from "./replace";
 
 /** The template file of a profile not installed yet. */
 export interface NewTemplate {
@@ -294,22 +294,20 @@ export class ProfileEditor {
   async addLanguage(lang: string, template?: string, labels: Record<string, string> = {}): Promise<void> {
     if (this.id === null) return;
     const from = this.lang;
-    const { fields: before = {}, option_aliases: aliases } = this.saved.variants[from] ?? {};
+    const before = this.saved.variants[from]?.fields ?? {};
     const added = await api.addVariant(this.id, lang, from, template);
     this.warnings = added.warnings;
-    const stored = added.value;
+    const { family: stored, report } = added.value;
     const fields = stored.variants[lang]?.fields ?? {};
-    const rows = template ? toRows(fields) : clone(this.rows[from] ?? []).map(copyRow);
-    if (template) this.remember(toRows(before), aliases);
+    const rows = report ? toRows(fields) : clone(this.rows[from] ?? []).map(copyRow);
+    // Undoing a match gives back the copied field, with none of the aliases the match gave.
+    if (report) this.remember(toRows(before), {});
     this.sync(stored, { [lang]: rows });
     const variant = this.family.variants[lang];
     const source = this.family.variants[from];
     if (variant && source) this.family.variants[lang] = { ...clone(source), template: variant.template };
-    this.takeAliases(stored, [lang, from]);
-    if (template) {
-      const report = { value: addedReport(before, fields), warnings: added.warnings };
-      this.replaced = replaceSummary(lang, report, labels, "added");
-    }
+    this.takeFollowed(stored, lang);
+    if (report) this.replaced = replaceSummary(lang, { value: report, warnings: added.warnings }, labels, "added");
     this.lang = lang;
     await reloadProfiles();
     renderInBackground(this.id, lang);
@@ -362,7 +360,7 @@ export class ProfileEditor {
         return has(report.lost, row.origKey) ? { ...row, state: "disabled" as const } : row;
       });
       this.sync(stored, { [lang]: rows });
-      this.takeAliases(stored, [lang]);
+      this.takeFollowed(stored, lang);
     }
     renderInBackground(this.id, lang);
     return report;
@@ -382,12 +380,13 @@ export class ProfileEditor {
     this.aliasesBefore = clone(aliases ?? {});
   }
 
-  /** The draft variants `langs` take the installed option aliases, which a new template changed. */
-  private takeAliases(stored: api.ProfileFamily, langs: string[]) {
-    for (const lang of langs) {
-      const variant = this.family.variants[lang];
-      if (variant) variant.option_aliases = clone(stored.variants[lang]?.option_aliases ?? {});
-    }
+  /** The draft variant `lang` takes what a new template changed in the installed one: its option aliases and version table. */
+  private takeFollowed(stored: api.ProfileFamily, lang: string) {
+    const variant = this.family.variants[lang];
+    const installed = stored.variants[lang];
+    if (!variant || !installed) return;
+    variant.option_aliases = clone(installed.option_aliases ?? {});
+    variant.version_table = clone(installed.version_table);
   }
 
   /**

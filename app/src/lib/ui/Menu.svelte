@@ -15,9 +15,10 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { type Snippet, tick } from "svelte";
 
   import { moveIndex } from "./listbox";
+  import { menuPlacement } from "./menu";
 
   interface Props {
     items: MenuItem[];
@@ -39,14 +40,21 @@
   const noteId = `${menuId}-note`;
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
+  let menu = $state<HTMLDivElement>();
   let entries = $state<HTMLButtonElement[]>([]);
+  /** Where the open menu sits ([`menuPlacement`]). */
+  let placement = $state<{ up: boolean; maxHeight: number | null }>({ up: false, maxHeight: null });
 
   const enabled = $derived(items.map((item) => !item.disabled));
 
-  function show(at: number) {
+  async function show(at: number) {
     open = true;
-    // The items exist once the menu is drawn.
-    requestAnimationFrame(() => entries[at]?.focus());
+    // The items exist once the menu is drawn; it is placed before the focus scrolls to them.
+    await tick();
+    if (button && menu) {
+      placement = menuPlacement(button.getBoundingClientRect(), menu.scrollHeight, window.innerHeight);
+    }
+    entries[at]?.focus();
   }
 
   function close(refocus: boolean) {
@@ -102,7 +110,16 @@
   >
     {@render trigger()}
   </button>
-  <div id={menuId} class="menu {align}" role="menu" hidden={!open} aria-describedby={note ? noteId : undefined}>
+  <div
+    bind:this={menu}
+    id={menuId}
+    class="menu {align}"
+    class:up={placement.up}
+    style:max-height={placement.maxHeight === null ? undefined : `${placement.maxHeight}px`}
+    role="menu"
+    hidden={!open}
+    aria-describedby={note ? noteId : undefined}
+  >
     {#if heading}<p class="heading" aria-hidden="true">{heading}</p>{/if}
     {#if note}<p class="note" id={noteId}>{note}</p>{/if}
     {#each items as item, index (item.label)}
@@ -161,6 +178,7 @@
     min-width: 100%;
     width: max-content;
     max-width: 320px;
+    overflow-y: auto;
     padding: 5px;
     border-radius: 10px;
     background: var(--menu-bg);
@@ -169,6 +187,11 @@
 
   .menu[hidden] {
     display: none;
+  }
+
+  .up {
+    top: auto;
+    bottom: calc(100% + 5px);
   }
 
   .left {

@@ -526,9 +526,16 @@ export const saveNewProfile = (profile: Profile, file: string, info: FamilyInfo,
 export const saveProfile = (family: ProfileFamily) =>
   invoke<Output<ProfileFamily>>("save_profile", { family });
 
+/** What adding a language did (`formwork_ops::AddedVariant`). */
+export interface AddedVariant {
+  family: ProfileFamily;
+  /** With a template of its own: what became of the fields copied (TPL-22, TPL-20). */
+  report?: TemplateReport;
+}
+
 /** Adds a language: a copy of the variant `copyFrom`, with the template `template` when given. */
 export const addVariant = (id: string, lang: string, copyFrom: string, template?: string) =>
-  invoke<Output<ProfileFamily>>("add_variant", { id, lang, copyFrom, template });
+  invoke<Output<AddedVariant>>("add_variant", { id, lang, copyFrom, template });
 
 /** Removes a language; the last one cannot be removed (PRF-04 when the default goes). */
 export const removeVariant = (id: string, lang: string) =>

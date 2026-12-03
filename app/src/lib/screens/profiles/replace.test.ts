@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
-import { addedReport, replaceSummary } from "./replace";
+import { replaceSummary } from "./replace";
 
 const warning = (id: string, message: string): api.Warning => ({ id, message, location: null });
 
@@ -45,31 +45,5 @@ describe("replace summary", () => {
 
   it("says nothing when every field is found and the body start is there", () => {
     expect(replaceSummary("fr", replaced([], [warning("TPL-15", "style added")]), {})).toBeNull();
-  });
-});
-
-describe("a language added with its own template", () => {
-  it("tpl_22 reads the matched and disabled fields from the copied variant", () => {
-    const source: Record<string, api.ProfileField> = {
-      title: { target: "text:TITRE" },
-      version: { target: "text:x.yz" },
-      date: { target: "text:JJ/MM/AAAA" },
-      status: { target: "text:STATUT", disabled: true },
-    };
-    const added: Record<string, api.ProfileField> = {
-      title: { target: "text:TITLE" },
-      version: { target: "text:x.yz" },
-      date: { target: "text:JJ/MM/AAAA", disabled: true },
-      status: { target: "text:STATUT", disabled: true },
-    };
-    expect(addedReport(source, added)).toEqual({
-      found: [
-        { key: "version", target: "text:x.yz" },
-        { key: "status", target: "text:STATUT" },
-      ],
-      matched: [{ key: "title", target: "text:TITLE", moved_from: "text:TITRE" }],
-      lost: [{ key: "date", target: "text:JJ/MM/AAAA" }],
-      new: {},
-    });
   });
 });

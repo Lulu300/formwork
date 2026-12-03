@@ -190,6 +190,8 @@ describe("fields across languages", () => {
     });
     expect(aliasOptions(aliases, "access", PUBLIC, LIBRE)).toEqual({ access: { Public: "Libre", Internal: "Groupe", Restricted: "Limitée" } });
     expect(aliasOptions(aliases, "access", PUBLIC, ["A"])).toBe(aliases);
+    // A label that is one of the new options, at another position, is no alias.
+    expect(aliasOptions({}, "access", ["Libre", "Public"], ["Public", "Internal"])).toEqual({ access: { Libre: "Public" } });
   });
 
   it("tpl_22 associate a disabled field with a suggested place", () => {
@@ -215,6 +217,11 @@ describe("fields across languages", () => {
       "yyyy-MM-dd",
       "optional",
     ]);
+  });
+
+  it("keeps a date shown as free text when associated", () => {
+    const [free] = toRows({ date: { target: "text:JJ/MM/AAAA", format: "" } });
+    expect(associateRow(free, { target: "text:YYYY-MM-DD", format: "yyyy-MM-dd" }).row.format).toBe("");
   });
 });
 

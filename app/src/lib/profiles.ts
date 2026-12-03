@@ -251,8 +251,8 @@ export function uniqueKey(base: string, taken: string[]): string {
 /**
  * `aliases` where the options `from` of the field `key` name the options `to` at the
  * same position, and its aliases of `from` name `to` (TPL-22), as the engine records them
- * for a matched check box group. A label that is its own option needs no alias. Lists of
- * different lengths change nothing.
+ * for a matched check box group. A label that is one of the options `to` needs no alias:
+ * the option wins. Lists of different lengths change nothing.
  */
 export function aliasOptions(
   aliases: api.OptionAliases,
@@ -268,7 +268,7 @@ export function aliasOptions(
     }),
   );
   from.forEach((option, at) => (entry[option] = to[at] ?? option));
-  const kept = Object.entries(entry).filter(([alias, option]) => alias !== option);
+  const kept = Object.entries(entry).filter(([alias]) => !to.includes(alias));
   const { [key]: _old, ...others } = aliases;
   return kept.length > 0 ? { ...others, [key]: Object.fromEntries(kept) } : others;
 }
@@ -286,7 +286,8 @@ export type OptionsMapping = "mapped" | "differ" | null;
 export function associateRow(row: FieldRow, field: api.ProfileField): { row: FieldRow; options: OptionsMapping } {
   const state: FieldState = row.state !== "disabled" ? row.state : row.base.required ? "required" : "optional";
   const moved: FieldRow = { ...row, target: field.target ?? "", state };
-  if (field.format && formatKind(row) !== "version") moved.format = field.format;
+  // A date shown as free text (an empty format) stays so.
+  if (field.format && formatKind(row) !== "version" && row.base.format !== "") moved.format = field.format;
   const options = field.options ?? [];
   if (options.length === 0 || targetKind(moved.target) !== "choice") return { row: moved, options: null };
   moved.options = options;

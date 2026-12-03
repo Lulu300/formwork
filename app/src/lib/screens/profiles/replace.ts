@@ -53,24 +53,3 @@ export function replaceSummary(
   const any = matched.length > 0 || disabled.length > 0 || bodyStart.length > 0;
   return any ? { lang, action, matched, disabled, bodyStart } : null;
 }
-
-/**
- * What adding a language with its own template did to the fields copied from the variant
- * `source`, as a replace report: the fields whose target changed were matched at the same
- * position, the ones disabled since were lost.
- */
-export function addedReport(
-  source: Record<string, api.ProfileField>,
-  added: Record<string, api.ProfileField>,
-): api.TemplateReport {
-  const report: api.TemplateReport = { found: [], matched: [], lost: [], new: {} };
-  for (const [key, field] of Object.entries(added)) {
-    const before = source[key];
-    if (!before?.target || !field.target) continue;
-    if (field.disabled && !before.disabled) report.lost.push({ key, target: field.target });
-    else if (field.target !== before.target) {
-      report.matched.push({ key, target: field.target, moved_from: before.target });
-    } else report.found.push({ key, target: field.target });
-  }
-  return report;
-}
