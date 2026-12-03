@@ -125,6 +125,10 @@ fn english_texts_are_unchanged() {
             "unsupported input: /w/a.txt: expected a .md or .docx file",
         ),
         (
+            starter_not_markdown("/w/a.docx"),
+            "cannot write a starter to /w/a.docx: the starter is a Markdown file, give a .md path",
+        ),
+        (
             unsupported_form("/w/a.docx"),
             "unsupported input: /w/a.docx: the metadata form needs a Markdown file",
         ),
@@ -317,6 +321,10 @@ fn english_texts_are_unchanged() {
                 "2026-12-31, 31/12/2026",
             ),
             r#"date "2026-13-01" cannot be read or shown as "dd/MM/yyyy"; kept as written. Write it as one of: 2026-12-31, 31/12/2026"#,
+        ),
+        (
+            fmt_07_ambiguous_date(r#""03/12/2026""#, "2026-12-31, 31 December 2026"),
+            r#"date "03/12/2026" is ambiguous: its day and month could be swapped; kept as written. Write it as one of: 2026-12-31, 31 December 2026"#,
         ),
         (
             fmt_08_toml(),

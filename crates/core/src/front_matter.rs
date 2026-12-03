@@ -1021,11 +1021,12 @@ pub fn format_date(date: &str, format: &str, lang: Option<&str>) -> Output<Strin
     let value = match shown {
         Some(shown) => shown,
         None => {
-            warnings.push(Warning::new(message::fmt_07_bad_date(
-                format!("{date:?}"),
-                format!("{format:?}"),
-                date_forms(format, lang).join(", "),
-            )));
+            let forms = date_forms(format, lang).join(", ");
+            warnings.push(Warning::new(if is_ambiguous(date, lang) {
+                message::fmt_07_ambiguous_date(format!("{date:?}"), forms)
+            } else {
+                message::fmt_07_bad_date(format!("{date:?}"), format!("{format:?}"), forms)
+            }));
             date.to_string()
         }
     };
@@ -1034,15 +1035,37 @@ pub fn format_date(date: &str, format: &str, lang: Option<&str>) -> Output<Strin
 
 /// Reads a date as people write it to ISO `YYYY-MM-DD` (FMT-07): ISO, the display `format`
 /// of its field, or a form usual in the language `lang` (the document `lang`, else the
-/// variant language; `None` is English): `03/12/2026`, `3/12/2026`, `03.12.2026` and
-/// `3 décembre 2026` in French, `3 December 2026` and `December 3, 2026` in English,
-/// `d MMMM yyyy` in the other languages with month names. English has no numeric form:
-/// `03/12/2026` could be either day. `None` when `text` is none of these or not a real
-/// date, such as `31/02/2026`.
+/// variant language; `None` is English): `03/12/2026`, `3/12/2026`, `03.12.2026`,
+/// `3 décembre 2026` and `1er décembre 2026` in French; `3 December 2026`,
+/// `December 3, 2026`, `December 3 2026` and `3 Dec 2026` in English; `03.12.2026` and
+/// `3. Dezember 2026` in German; `3 de diciembre de 2026` in Spanish; `d MMMM yyyy` in
+/// every language with month names. English has no numeric form: `03/12/2026` could be
+/// either day. `None` when `text` is none of these or not a real date, such as
+/// `31/02/2026`.
 pub fn read_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
+    let text = match lang.map(primary_subtag) {
+        Some(primary) if primary.eq_ignore_ascii_case("fr") => first_of_month(text),
+        _ => text.to_owned(),
+    };
     input_formats(format, lang)
         .into_iter()
-        .find_map(|form| parse_date(text, form, lang))
+        .find_map(|form| parse_date(&text, form, lang))
+}
+
+/// `text` with the French ordinal `1er` (the first of the month) written `1`.
+fn first_of_month(text: &str) -> String {
+    text.split_whitespace()
+        .map(|word| if word == "1er" { "1" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether `date` is an English numeric date, which reads with day and month either way.
+fn is_ambiguous(date: &str, lang: Option<&str>) -> bool {
+    lang.map_or("en", primary_subtag).eq_ignore_ascii_case("en")
+        && ["dd/MM/yyyy", "MM/dd/yyyy"]
+            .iter()
+            .any(|form| parse_date(date, form, lang).is_some())
 }
 
 /// The forms [`read_date`] accepts for a field shown as `format`, each written with the
@@ -1069,7 +1092,13 @@ fn input_formats<'a>(format: &'a str, lang: Option<&str>) -> Vec<&'a str> {
         primary if primary.eq_ignore_ascii_case("fr") => {
             &["dd/MM/yyyy", "dd.MM.yyyy", "d MMMM yyyy"]
         }
-        primary if primary.eq_ignore_ascii_case("en") => &["d MMMM yyyy", "MMMM d, yyyy"],
+        primary if primary.eq_ignore_ascii_case("en") => {
+            &["d MMMM yyyy", "MMMM d, yyyy", "MMMM d yyyy", "d MMM yyyy"]
+        }
+        primary if primary.eq_ignore_ascii_case("de") => {
+            &["dd.MM.yyyy", "d. MMMM yyyy", "d MMMM yyyy"]
+        }
+        primary if primary.eq_ignore_ascii_case("es") => &["d 'de' MMMM 'de' yyyy", "d MMMM yyyy"],
         _ if date_names(lang).is_some() => &["d MMMM yyyy"],
         _ => &[],
     };
@@ -1441,11 +1470,21 @@ enum DatePart {
     Literal(char),
 }
 
-/// The pieces of a date format, in order. Format letters are `d`, `M`, `y` and `E`.
+/// The pieces of a date format, in order. Format letters are `d`, `M`, `y` and `E`; text
+/// between single quotes is literal, as in `d 'de' MMMM`.
 fn date_parts(format: &str) -> Vec<DatePart> {
     let mut parts = Vec::new();
     let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
+        if c == '\'' {
+            parts.extend(
+                chars
+                    .by_ref()
+                    .take_while(|&c| c != '\'')
+                    .map(DatePart::Literal),
+            );
+            continue;
+        }
         if !matches!(c, 'd' | 'M' | 'y' | 'E') {
             parts.push(DatePart::Literal(c));
             continue;
@@ -2212,12 +2251,26 @@ mod tests {
             // The field's own display format, whatever it is, English included.
             ("03/12/2026", "dd/MM/yyyy", en),
             ("12-03-2026", "MM-dd-yyyy", fr),
+            ("Le 3 décembre 2026", "'Le' d MMMM yyyy", fr),
             ("jeudi 3 décembre 2026", "EEEE d MMMM yyyy", fr),
+            ("December 3 2026", "dd/MM/yyyy", en),
+            ("3 Dec 2026", "dd/MM/yyyy", en),
+            ("03.12.2026", "d MMMM yyyy", Some("de-DE")),
+            ("3. Dezember 2026", "d MMMM yyyy", Some("de")),
+            ("3 de diciembre de 2026", "d MMMM yyyy", Some("es")),
         ] {
             assert_eq!(
                 read_date(written, format, lang).as_deref(),
                 Some("2026-12-03"),
                 "{written} as {format} in {lang:?}"
+            );
+        }
+        // The French ordinal of the first of the month.
+        for written in ["1er décembre 2026", "mardi 1er décembre 2026"] {
+            assert_eq!(
+                read_date(written, "EEEE d MMMM yyyy", fr).as_deref(),
+                Some("2026-12-01"),
+                "{written}"
             );
         }
         // A month-only format reads as the first of the month.
@@ -2234,6 +2287,7 @@ mod tests {
         assert_eq!(out.value, "03/12/2026");
         assert_eq!(out.warnings.len(), 1);
         let text = &out.warnings[0].message;
+        assert!(text.contains("could be swapped"), "{text}");
         assert!(
             text.contains("2026-12-31, 31 December 2026, December 31, 2026"),
             "{text}"
@@ -2265,7 +2319,21 @@ mod tests {
         );
         assert_eq!(
             date_forms("d MMMM yyyy", Some("de-DE")),
-            ["2026-12-31", "31 Dezember 2026"]
+            [
+                "2026-12-31",
+                "31 Dezember 2026",
+                "31.12.2026",
+                "31. Dezember 2026"
+            ]
+        );
+        assert_eq!(
+            date_forms("dd/MM/yyyy", Some("es")),
+            [
+                "2026-12-31",
+                "31/12/2026",
+                "31 de diciembre de 2026",
+                "31 diciembre 2026"
+            ]
         );
         assert_eq!(
             date_forms("dd/MM/yyyy", Some("ja")),

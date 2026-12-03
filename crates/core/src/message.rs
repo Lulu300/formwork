@@ -231,6 +231,10 @@ catalog! {
         en: "unsupported input: {path}: expected a .md or .docx file",
         fr: "Fichier non pris en charge : {path} ; choisissez un fichier .md ou .docx",
     }
+    starter_not_markdown(path) "unsupported.starter" {
+        en: "cannot write a starter to {path}: the starter is a Markdown file, give a .md path",
+        fr: "Impossible d’écrire le nouveau document dans {path} : c’est un fichier Markdown, donnez un chemin .md",
+    }
     unsupported_form(path) "unsupported.form" {
         en: "unsupported input: {path}: the metadata form needs a Markdown file",
         fr: "Fichier non pris en charge : {path} ; les champs du document demandent un fichier Markdown",
@@ -430,6 +434,10 @@ catalog! {
     fmt_07_bad_date(date, format, forms) "FMT-07.bad-date" {
         en: "date {date} cannot be read or shown as {format}; kept as written. Write it as one of: {forms}",
         fr: "La date {date} ne peut pas être lue ni affichée au format {format} ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
+    }
+    fmt_07_ambiguous_date(date, forms) "FMT-07.ambiguous-date" {
+        en: "date {date} is ambiguous: its day and month could be swapped; kept as written. Write it as one of: {forms}",
+        fr: "La date {date} est ambiguë : son jour et son mois peuvent être inversés ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
     }
     fmt_08_toml() "FMT-08.toml" {
         en: "TOML front matter (+++) is not supported; kept as body",
