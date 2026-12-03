@@ -16,7 +16,7 @@ mod docx;
 
 /// The synthetic Acme pair of templates, French and English (TPL-22).
 #[allow(unused_imports, reason = "each test binary uses a different part")]
-pub use docx::{ACME_EN, ACME_FR, acme, acme_body, minimal_docx};
+pub use docx::{ACME_EN, ACME_FR, Acme, acme, acme_body, minimal_docx};
 
 /// Profile id with fields, a version format and an output name pattern.
 pub const CORP: &str = "corp";

@@ -134,11 +134,14 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     .fields
                     .get(&field.key)
                     .map_or(&[][..], |f| f.options.as_slice());
-                // A label of another language names the option at its position (TPL-22).
+                // A label of another language names the option at its position (TPL-22),
+                // unless it is one of the variant's own options.
+                let own = options.iter().any(|o| same_text(o, &field.text));
                 let value = cx
                     .profile
                     .option_aliases
                     .get(&field.key)
+                    .filter(|_| !own)
                     .and_then(|aliases| aliases.iter().find(|(a, _)| same_text(a, &field.text)))
                     .map_or(field.text.as_str(), |(_, option)| option.as_str());
                 let mut unknown = false;

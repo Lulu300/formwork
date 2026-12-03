@@ -467,6 +467,46 @@ impl ProfileFamily {
         })
     }
 
+    /// The option aliases the variant `lang` converts with (TPL-22): its own, then, for each
+    /// checkbox field that another variant has with as many options, that variant's
+    /// options and aliases, each naming the option at the same position. A value in any
+    /// language then checks the same box. A label that is one of the variant's own
+    /// options is no alias: the option wins.
+    pub fn shared_aliases(&self, lang: &str) -> OptionAliases {
+        let Some(variant) = self.variants.get(lang) else {
+            return OptionAliases::default();
+        };
+        let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+        let mut aliases = variant.option_aliases.clone();
+        for (key, field) in &variant.fields {
+            let own = &field.options;
+            if own.is_empty() {
+                continue;
+            }
+            let entry = aliases.entry(key.clone()).or_default();
+            for (_, other) in self.variants.iter().filter(|(l, _)| *l != lang) {
+                let Some(theirs) = other.fields.get(key).map(|f| &f.options) else {
+                    continue;
+                };
+                if theirs.len() != own.len() {
+                    continue;
+                }
+                let labels = theirs.iter().cloned().zip(own.iter().cloned());
+                let their_aliases = other.option_aliases.get(key).into_iter().flatten();
+                let named = their_aliases.filter_map(|(alias, option)| {
+                    let at = theirs.iter().position(|o| o == option)?;
+                    Some((alias.clone(), own[at].clone()))
+                });
+                for (alias, option) in labels.chain(named) {
+                    entry.entry(alias).or_insert(option);
+                }
+            }
+            entry.retain(|alias, _| !own.iter().any(|option| same(option, alias)));
+        }
+        aliases.retain(|_, entry| !entry.is_empty());
+        aliases
+    }
+
     /// The default variant merged with the family data.
     pub fn default_profile(&self) -> Result<Profile, Error> {
         self.profile(&self.default_lang)
@@ -665,9 +705,10 @@ impl FamilyPackage {
         Ok(format!("{:x}", hasher.finalize()))
     }
 
-    /// The variant for the language tag `lang`, else the default one, with its template:
-    /// what the engine converts with. A `lang` the family lacks falls back to the default
-    /// variant with a PRF-03 warning naming both languages.
+    /// The variant for the language tag `lang`, else the default one, with its template and
+    /// the option aliases of every variant ([`ProfileFamily::shared_aliases`]): what the
+    /// engine converts with. A `lang` the family lacks falls back to the default variant
+    /// with a PRF-03 warning naming both languages.
     pub fn resolve(&self, lang: Option<&str>) -> Result<Output<ProfilePackage>, Error> {
         let family = &self.family;
         let mut warnings = Vec::new();
@@ -683,7 +724,8 @@ impl FamilyPackage {
             }
             None => &family.default_lang,
         };
-        let profile = family.profile(key).ok_or_else(|| family.no_default())?;
+        let mut profile = family.profile(key).ok_or_else(|| family.no_default())?;
+        profile.option_aliases = family.shared_aliases(key);
         let template = self.template_of(&profile.template)?.to_vec();
         Ok(Output {
             value: ProfilePackage {

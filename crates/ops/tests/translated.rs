@@ -8,7 +8,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use common::{ACME_EN, ACME_FR, Home, acme, acme_body, minimal_docx};
+use common::{ACME_EN, ACME_FR, Acme, Home, acme, acme_body, minimal_docx};
 use formwork_core::profile::{FieldDefault, Target};
 use formwork_ops::{
     ConvertRequest, FamilyInfo, ProfileStore, add_variant, convert, new_profile,
@@ -24,8 +24,13 @@ fn target(text: &str) -> Target {
 /// Installs the French Acme profile as `inspect` proposes it, the access level
 /// `Limitée` by default.
 fn install_french(home: &Home) -> ProfileStore {
+    install(home, &ACME_FR)
+}
+
+/// Installs the Acme profile in French with `texts`, its third option by default.
+fn install(home: &Home, texts: &Acme) -> ProfileStore {
     let store = home.store();
-    let file = home.write("acme-fr.docx", acme(&ACME_FR));
+    let file = home.write("acme-fr.docx", acme(texts));
     let info = FamilyInfo {
         lang: Some("fr".into()),
         ..FamilyInfo::default()
@@ -33,7 +38,7 @@ fn install_french(home: &Home) -> ProfileStore {
     new_profile(&store, &file, ACME, "Acme", &info, false).unwrap();
     let mut package = store.load(ACME).unwrap();
     package.family.variants["fr"].fields["accessibilite"].default =
-        Some(FieldDefault::Fixed("Limitée".into()));
+        Some(FieldDefault::Fixed(texts.options[2].into()));
     store.save(&package).unwrap();
     store
 }
@@ -66,7 +71,16 @@ fn tpl_22_a_translated_language_keeps_every_field() {
         "{}",
         added.warnings[0].message
     );
-    let family = added.value;
+    let report = added.value.report.unwrap();
+    let keys = |fields: &[formwork_ops::ReplacedField]| -> Vec<String> {
+        fields.iter().map(|f| f.key.clone()).collect()
+    };
+    assert_eq!(
+        keys(&report.matched),
+        ["title", "nom-et-role", "date", "accessibilite"]
+    );
+    assert_eq!(keys(&report.found), ["version"]);
+    let family = added.value.family;
     let en = &family.variants["en"].fields;
     let fr = &family.variants["fr"].fields;
     // The same keys, names, kinds and defaults; the places of the English template.
@@ -88,18 +102,36 @@ fn tpl_22_a_translated_language_keeps_every_field() {
         access.default,
         Some(FieldDefault::Fixed("Restricted".into()))
     );
-    // Each language names the options of the other.
+    // The new variant keeps the labels it had as aliases; converting, each language
+    // names the options of the other.
     let pairs = |from: &[&str], to: &[&str]| -> Vec<(String, String)> {
         strings(from).into_iter().zip(strings(to)).collect()
     };
-    let aliases = |lang: &str| -> Vec<(String, String)> {
-        family.variants[lang].option_aliases["accessibilite"]
+    let stored = |lang: &str| family.variants[lang].option_aliases.clone();
+    assert_eq!(
+        stored("en")["accessibilite"]
+            .clone()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        pairs(&ACME_FR.options, &ACME_EN.options)
+    );
+    assert!(stored("fr").is_empty());
+    let package = store.load(ACME).unwrap();
+    let resolved = |lang: &str| -> Vec<(String, String)> {
+        let profile = package.resolve(Some(lang)).unwrap().value.profile;
+        profile.option_aliases["accessibilite"]
             .clone()
             .into_iter()
             .collect()
     };
-    assert_eq!(aliases("en"), pairs(&ACME_FR.options, &ACME_EN.options));
-    assert_eq!(aliases("fr"), pairs(&ACME_EN.options, &ACME_FR.options));
+    assert_eq!(resolved("en"), pairs(&ACME_FR.options, &ACME_EN.options));
+    assert_eq!(resolved("fr"), pairs(&ACME_EN.options, &ACME_FR.options));
+    // The version table follows the English template.
+    let table = |lang: &str| family.variants[lang].version_table.clone().unwrap();
+    assert_eq!(table("en").header, strings(&ACME_EN.history));
+    assert_eq!(table("en").date_format.as_deref(), Some("yyyy-MM"));
+    assert_eq!(table("fr").header, strings(&ACME_FR.history));
+    assert_eq!(table("fr").date_format.as_deref(), Some("MM/yyyy"));
     // No place comes back as a new suggested field.
     let suggested = profile_suggestions(&store, ACME).unwrap();
     assert!(suggested["en"].is_empty(), "{:?}", suggested["en"]);
@@ -171,7 +203,7 @@ fn tpl_20_a_template_of_another_structure_loses_the_fields_as_before() {
     let other = home.write("other.docx", minimal_docx(&acme_body(&ACME_EN, before)));
     let added = add_variant(&store, ACME, "en", Some("fr"), Some(&other)).unwrap();
     assert_eq!(ids(&added.warnings), ["TPL-20"; 4], "{:?}", added.warnings);
-    let en = &added.value.variants["en"];
+    let en = &added.value.family.variants["en"];
     let disabled: Vec<&str> = en
         .fields
         .iter()
@@ -181,7 +213,7 @@ fn tpl_20_a_template_of_another_structure_loses_the_fields_as_before() {
     assert_eq!(disabled, ["title", "nom-et-role", "date", "accessibilite"]);
     assert_eq!(en.fields["title"].target, Some(target("text:TITRE")));
     assert!(en.option_aliases.is_empty());
-    assert!(added.value.variants["fr"].option_aliases.is_empty());
+    assert!(added.value.family.variants["fr"].option_aliases.is_empty());
 
     let replaced = replace_template(&store, ACME, Some("fr"), &other, true).unwrap();
     assert!(replaced.value.matched.is_empty());
@@ -202,26 +234,35 @@ fn docx_text(path: &Path) -> String {
         .into_owned()
 }
 
+/// Converts a Markdown file of the Acme profile with `access` in the language `lang`:
+/// the text of the document and the warning ids.
+fn convert_acme(
+    home: &Home,
+    store: &ProfileStore,
+    access: &str,
+    lang: &str,
+) -> (String, Vec<&'static str>) {
+    let markdown = format!(
+        "---\nprofile: acme\ntitle: Annual plan\nversion: \"1.00\"\nnom-et-role: Ada Martin, editor\ndate: 2026-12-03\naccessibilite: {access}\nhistory:\n  - {{ version: \"1.00\", date: 2026-11-15, author: Ada Martin, changes: First issue }}\n---\n\nBody.\n"
+    );
+    let input = home.write(&format!("{lang}-{access}.md"), markdown);
+    let request = ConvertRequest {
+        input,
+        lang: Some(lang.into()),
+        ..ConvertRequest::default()
+    };
+    let done = convert(store, &request).unwrap();
+    let ids = done.warnings.iter().map(|w| w.id).collect();
+    (docx_text(&done.value.output), ids)
+}
+
 #[test]
 fn tpl_22_one_markdown_file_converts_in_both_languages() {
     let home = Home::new();
     let store = install_french(&home);
     let english = home.write("acme-en.docx", acme(&ACME_EN));
     add_variant(&store, ACME, "en", Some("fr"), Some(&english)).unwrap();
-    let converted = |access: &str, lang: &str| -> (String, Vec<&'static str>) {
-        let markdown = format!(
-            "---\nprofile: acme\ntitle: Annual plan\nversion: \"1.00\"\nnom-et-role: Ada Martin, editor\ndate: 2026-12-03\naccessibilite: {access}\n---\n\nBody.\n"
-        );
-        let input = home.write(&format!("{lang}-{access}.md"), markdown);
-        let request = ConvertRequest {
-            input,
-            lang: Some(lang.into()),
-            ..ConvertRequest::default()
-        };
-        let done = convert(&store, &request).unwrap();
-        let ids = done.warnings.iter().map(|w| w.id).collect();
-        (docx_text(&done.value.output), ids)
-    };
+    let converted = |access: &str, lang: &str| convert_acme(&home, &store, access, lang);
 
     // A French value in the English document, and the other way round.
     let (en, warnings) = converted("Limitée", "en");
@@ -229,6 +270,7 @@ fn tpl_22_one_markdown_file_converts_in_both_languages() {
     assert!(en.contains("Annual plan") && !en.contains("TITLE"), "{en}");
     assert!(en.contains("Ada Martin, editor"), "{en}");
     assert!(en.contains("2026-12-03"), "{en}");
+    assert!(en.contains("2026-11") && en.contains("First issue"), "{en}");
     assert!(
         en.contains("[ ] Public [ ] Internal [X] Restricted [ ] Confidential"),
         "{en}"
@@ -236,6 +278,7 @@ fn tpl_22_one_markdown_file_converts_in_both_languages() {
     let (fr, warnings) = converted("Restricted", "fr");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(fr.contains("03/12/2026"), "{fr}");
+    assert!(fr.contains("11/2026") && fr.contains("First issue"), "{fr}");
     assert!(
         fr.contains("[ ] Libre [ ] Groupe [X] Limitée [ ] Confidentielle"),
         "{fr}"
@@ -245,4 +288,85 @@ fn tpl_22_one_markdown_file_converts_in_both_languages() {
     assert!(en.contains("[X] Internal"), "{en}");
     let (fr, _) = converted("Groupe", "fr");
     assert!(fr.contains("[X] Groupe"), "{fr}");
+}
+
+#[test]
+fn tpl_22_an_own_option_wins_over_an_alias() {
+    // `Public` is an option in both languages, at another position.
+    let home = Home::new();
+    let french = Acme {
+        options: ["Libre", "Public", "Interne", "Secret"],
+        ..ACME_FR
+    };
+    let english = Acme {
+        options: ["Public", "Internal", "Private", "Secret"],
+        ..ACME_EN
+    };
+    let store = install(&home, &french);
+    let file = home.write("acme-en.docx", acme(&english));
+    add_variant(&store, ACME, "en", Some("fr"), Some(&file)).unwrap();
+    let (en, warnings) = convert_acme(&home, &store, "Public", "en");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(en.contains("[X] Public [ ] Internal"), "{en}");
+    let (fr, warnings) = convert_acme(&home, &store, "Public", "fr");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(fr.contains("[ ] Libre [X] Public"), "{fr}");
+    // A label of the other language only still names the option at its position.
+    let (fr, _) = convert_acme(&home, &store, "Internal", "fr");
+    assert!(fr.contains("[ ] Libre [X] Public"), "{fr}");
+}
+
+#[test]
+fn tpl_22_a_value_in_any_language_checks_the_same_box_in_every_language() {
+    let home = Home::new();
+    let store = install_french(&home);
+    let german = Acme {
+        access: "Zugang:",
+        options: ["Offen", "Gruppe", "Eingeschränkt", "Vertraulich"],
+        ..ACME_EN
+    };
+    for (lang, texts) in [("en", &ACME_EN), ("de", &german)] {
+        let file = home.write(&format!("acme-{lang}.docx"), acme(texts));
+        add_variant(&store, ACME, lang, Some("fr"), Some(&file)).unwrap();
+    }
+    for (value, lang, checked) in [
+        ("Eingeschränkt", "en", "[X] Restricted"),
+        ("Restricted", "de", "[X] Eingeschränkt"),
+        ("Limitée", "de", "[X] Eingeschränkt"),
+    ] {
+        let (text, warnings) = convert_acme(&home, &store, value, lang);
+        assert!(warnings.is_empty(), "{value} in {lang}: {warnings:?}");
+        assert!(text.contains(checked), "{value} in {lang}: {text}");
+    }
+    // The English template replaced with other labels: they work in French too.
+    let renamed = Acme {
+        access: "Access:",
+        options: ["Open", "Team", "Limited", "Secret"],
+        ..ACME_EN
+    };
+    let file = home.write("acme-en2.docx", acme(&renamed));
+    replace_template(&store, ACME, Some("en"), &file, false).unwrap();
+    for (value, lang, checked) in [
+        ("Limited", "fr", "[X] Limitée"),
+        ("Restricted", "en", "[X] Limited"),
+        ("Limited", "de", "[X] Eingeschränkt"),
+    ] {
+        let (text, warnings) = convert_acme(&home, &store, value, lang);
+        assert!(warnings.is_empty(), "{value} in {lang}: {warnings:?}");
+        assert!(text.contains(checked), "{value} in {lang}: {text}");
+    }
+}
+
+#[test]
+fn tpl_22_a_free_text_date_stays_free_text() {
+    let home = Home::new();
+    let store = install_french(&home);
+    let mut package = store.load(ACME).unwrap();
+    package.family.variants["fr"].fields["date"].format = Some(String::new());
+    store.save(&package).unwrap();
+    let file = home.write("acme-en.docx", acme(&ACME_EN));
+    let added = add_variant(&store, ACME, "en", Some("fr"), Some(&file)).unwrap();
+    let date = &added.value.family.variants["en"].fields["date"];
+    assert_eq!(date.target, Some(target("text:YYYY-MM-DD")));
+    assert_eq!(date.format.as_deref(), Some(""));
 }

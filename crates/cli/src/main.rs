@@ -664,7 +664,14 @@ fn run_variant(
             lang,
             copy,
             template,
-        } => formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?,
+        } => {
+            let added =
+                formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?;
+            Output {
+                value: added.value.family,
+                warnings: added.warnings,
+            }
+        }
         VariantCommand::Remove { id, lang } => formwork_ops::remove_variant(store, &id, &lang)?,
         VariantCommand::Default { id, lang } => formwork_ops::set_default_lang(store, &id, &lang)?,
     };

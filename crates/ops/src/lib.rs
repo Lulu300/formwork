@@ -63,7 +63,7 @@ pub use templates::{
     template_places,
 };
 pub use typography::{typeset_sample, typography_defaults};
-pub use variants::{add_variant, remove_variant, set_default_lang};
+pub use variants::{AddedVariant, add_variant, remove_variant, set_default_lang};
 
 /// A document format Formwork converts to or from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

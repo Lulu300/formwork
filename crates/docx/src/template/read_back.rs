@@ -466,7 +466,7 @@ fn label_of(
 ) -> String {
     if above {
         cell_above(root, xml, paragraphs[index].element.span.start)
-            .map(|(label, _)| label)
+            .map(|(label, ..)| label)
             .unwrap_or_default()
     } else {
         label(paragraphs, index, 0)

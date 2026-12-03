@@ -248,3 +248,94 @@ fn tpl_05_a_month_in_words_is_a_date_of_its_own_in_both_languages() {
         ]
     );
 }
+
+/// A paragraph of `text` in the paragraph style `style`.
+fn styled(style: &str, text: &str) -> String {
+    format!(
+        r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
+    )
+}
+
+/// A table of rows of cells, each cell a paragraph `(style, text)`.
+fn table(rows: &[&[(&str, &str)]]) -> String {
+    let rows: String = rows
+        .iter()
+        .map(|cells| {
+            let cells: String = cells
+                .iter()
+                .map(|(style, text)| format!("<w:tc>{}</w:tc>", styled(style, text)))
+                .collect();
+            format!("<w:tr>{cells}</w:tr>")
+        })
+        .collect();
+    format!("<w:tbl>{rows}</w:tbl>")
+}
+
+#[test]
+fn tpl_05_a_value_under_a_value_takes_the_label_on_its_left() {
+    // A label/value block, then a signature table whose header row names each column.
+    let block = table(&[
+        &[("Label", "Groupe"), ("Value", "Achats")],
+        &[("Label", "Date d'applicabilité"), ("Value", "JJ mois AAAA")],
+    ]);
+    let signatures = table(&[
+        &[("Value", "Rédigé par"), ("Value", "Vérifié par")],
+        &[("Value", "Prénom NOM"), ("Value", "Prénom NOM")],
+    ]);
+    let docx = minimal_docx(&format!(
+        "{block}{signatures}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>"
+    ));
+    let proposal = inspect(&docx).unwrap().value;
+    let keys: Vec<(&str, String)> = proposal
+        .fields
+        .iter()
+        .map(|(key, field)| (key.as_str(), field.target.as_ref().unwrap().to_string()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("date-applicabilite", "text:JJ mois AAAA".into()),
+            ("redige-par", "text:Prénom NOM#1".into()),
+            ("verifie-par", "text:Prénom NOM#2".into()),
+        ]
+    );
+}
+
+#[test]
+fn tpl_22_a_fixed_text_outside_tables_is_not_matched_by_position() {
+    let french = minimal_docx(&format!(
+        "{}{}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>",
+        styled("Normal", "Direction Achats"),
+        styled("Title", "TITRE")
+    ));
+    let english = minimal_docx(&format!(
+        "{}{}{}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>",
+        styled("Normal", "Draft copy"),
+        styled("Normal", "Procurement"),
+        styled("Title", "TITLE")
+    ));
+    let targets = [target("text:Direction Achats")];
+    let found = match_targets(&french, &english, &targets, &targets).unwrap();
+    assert_eq!(found, [None]);
+}
+
+#[test]
+fn tpl_22_a_target_found_at_its_position_is_no_match() {
+    // The new template has one more `x.yz`, and other words around the first.
+    let old = minimal_docx(&format!(
+        "{}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>",
+        styled("Normal", "Version : x.yz")
+    ));
+    let new = minimal_docx(&format!(
+        "{}{}<w:p><w:r><w:t>{{{{body}}}}</w:t></w:r></w:p>",
+        styled("Normal", "Edition: x.yz"),
+        styled("Normal", "Revision x.yz")
+    ));
+    let targets = [target("text:x.yz#1")];
+    let found = match_targets(&old, &new, &targets, &targets).unwrap();
+    let [Some(found)] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(found.target, target("text:x.yz#1"));
+    assert!(!found.by_position);
+}

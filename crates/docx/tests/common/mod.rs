@@ -145,7 +145,8 @@ pub fn minimal_docx(body_xml: &str) -> Vec<u8> {
 
 /// The texts of the synthetic Acme template in one language (TPL-22): the same document
 /// in French and English, paragraph for paragraph, with a title, a version line, a name
-/// and a date in a table, and a checkbox group with its label. All content is made up.
+/// and a date in a table, a checkbox group with its label, and a version table with a
+/// sample row. All content is made up.
 #[allow(dead_code, reason = "unused by some test binaries")]
 pub struct Acme {
     pub title: &'static str,
@@ -155,6 +156,8 @@ pub struct Acme {
     pub date: &'static str,
     pub access: &'static str,
     pub options: [&'static str; 4],
+    pub history: [&'static str; 3],
+    pub sample: [&'static str; 3],
 }
 
 /// The French Acme template.
@@ -167,6 +170,8 @@ pub const ACME_FR: Acme = Acme {
     date: "JJ/MM/AAAA",
     access: "Accessibilité :",
     options: ["Libre", "Groupe", "Limitée", "Confidentielle"],
+    history: ["Version", "Date", "Description des modifications"],
+    sample: ["1.00", "01/2026", "Création"],
 };
 
 /// The English Acme template: [`ACME_FR`] translated.
@@ -179,11 +184,14 @@ pub const ACME_EN: Acme = Acme {
     date: "YYYY-MM-DD",
     access: "Access level:",
     options: ["Public", "Internal", "Restricted", "Confidential"],
+    history: ["Version", "Date", "Description of changes"],
+    sample: ["1.00", "2026-01", "Creation"],
 };
 
 /// The body of the Acme template with `texts`, `before` (paragraphs) at its start: the
 /// title in the `Title` style, the version line, a table of a name and a date under
-/// their labels, the checkbox group (the first box checked), then the `{{body}}` marker.
+/// their labels, the checkbox group (the first box checked), the version table, then the
+/// `{{body}}` marker.
 #[allow(dead_code, reason = "unused by some test binaries")]
 pub fn acme_body(texts: &Acme, before: &str) -> String {
     let p = |text: &str| format!(r#"<w:p><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#);
@@ -197,8 +205,14 @@ pub fn acme_body(texts: &Acme, before: &str) -> String {
             format!(r#"<w:r><w:t xml:space="preserve"> {mark} {option}</w:t></w:r>"#)
         })
         .collect();
+    let row = |cells: &[&str]| {
+        format!(
+            "<w:tr>{}</w:tr>",
+            cells.iter().map(|c| cell(c)).collect::<String>()
+        )
+    };
     format!(
-        r#"{before}<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>{title}</w:t></w:r></w:p>{version}<w:tbl><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>{label}{date_label}</w:tr><w:tr>{name}{date}</w:tr></w:tbl><w:p><w:r><w:t xml:space="preserve">{access}</w:t></w:r>{boxes}</w:p>{marker}"#,
+        r#"{before}<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>{title}</w:t></w:r></w:p>{version}<w:tbl><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>{label}{date_label}</w:tr><w:tr>{name}{date}</w:tr></w:tbl><w:p><w:r><w:t xml:space="preserve">{access}</w:t></w:r>{boxes}</w:p><w:tbl>{history}{sample}</w:tbl>{marker}"#,
         title = texts.title,
         version = p(texts.version),
         label = cell(texts.name_label),
@@ -206,6 +220,8 @@ pub fn acme_body(texts: &Acme, before: &str) -> String {
         name = cell(texts.name),
         date = cell(texts.date),
         access = texts.access,
+        history = row(&texts.history),
+        sample = row(&texts.sample),
         marker = p("{{body}}"),
     )
 }

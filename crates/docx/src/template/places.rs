@@ -146,7 +146,8 @@ impl MatchedTarget {
 /// A `text:` or `choice:` target the new template lacks is then looked for at the same
 /// position ([`Position`]): a text of the same kind ([`TextKind`]), or a checkbox group
 /// with as many boxes, that no other target reaches. It is found only when there is
-/// exactly one such place for each place of the target.
+/// exactly one such place for each place of the target. A text of no placeholder kind
+/// ([`TextKind::Other`]) is looked for only in table cells.
 pub(crate) fn match_targets(
     old: &[u8],
     new: &[u8],
@@ -199,7 +200,14 @@ pub(crate) fn match_targets(
                 texts: &texts,
                 used: &used,
             };
-            at.matched(target)
+            // The same target is no match: it was found, only not at its old occurrence.
+            at.matched(target).map(|matched| {
+                if matched.target == *target {
+                    MatchedTarget::same(matched.target)
+                } else {
+                    matched
+                }
+            })
         }) else {
             matched.push(None);
             continue;
@@ -260,6 +268,11 @@ impl Positions<'_> {
         let mut places = Vec::new();
         for (part, index, _) in olds {
             let at = self.old.position(part, index)?;
+            // A fixed text outside a table is too easily another one: one paragraph more
+            // before it shifts its rank onto a neighbour.
+            if kind == TextKind::Other && at.cell.is_none() {
+                return None;
+            }
             let fitting = |place: &Place| {
                 matches!(place.kind, PlaceKind::Placeholder | PlaceKind::Text)
                     && TextKind::of(&place.text) == kind

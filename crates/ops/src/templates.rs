@@ -158,11 +158,11 @@ pub fn replace_template(
     let key = variant_key(&package.family, lang)?;
     let (mut profile, old) = variant_template(&package, &key)?;
     let new = read(file)?;
-    let mut report = follow_template(&mut profile, &old, &new)?;
     let Output {
         value: proposal,
         warnings: inspected,
     } = formwork_docx::inspect(&new)?;
+    let mut report = follow_template(&mut profile, &old, &new, &proposal)?;
     let mut warnings = std::mem::take(&mut package.warnings);
     warnings.extend(inspected);
     // The profile keeps its body start: the user decides how to fix it (TPL-21).
@@ -192,7 +192,8 @@ pub fn replace_template(
 }
 
 /// Makes the fields of `profile`, made for the template `old`, follow the template `new`,
-/// and reports what became of them; the report lists no new field.
+/// whose inspection is `proposal`, and reports what became of them; the report lists no
+/// new field.
 ///
 /// A field whose target `new` has is found, at its new occurrence for a moved `text:…#n`.
 /// A field whose place `new` has at the same position is matched (TPL-22): it takes that
@@ -200,11 +201,14 @@ pub fn replace_template(
 /// order; the default follows its position, and the old options become aliases of the
 /// new ones ([`OptionAliases`]), so a value in either language checks the same box. Any
 /// other field with a target is lost: it becomes disabled and keeps its target (TPL-20).
+/// The version table follows too ([`follow_version_table`]).
 pub(crate) fn follow_template(
     profile: &mut Profile,
     old: &[u8],
     new: &[u8],
+    proposal: &Profile,
 ) -> Result<TemplateReport, Error> {
+    follow_version_table(profile, proposal);
     let targeted: Vec<(String, Target)> = profile
         .fields
         .iter()
@@ -246,13 +250,39 @@ pub(crate) fn follow_template(
     Ok(report)
 }
 
+/// Makes the version table of `profile` follow a new template whose inspection,
+/// `proposal`, finds one with another header, as a translated template has: it takes
+/// that header, its columns and, when its sample rows show one, its date format, so that
+/// the history is still written (TPL-07). The row order stays.
+fn follow_version_table(profile: &mut Profile, proposal: &Profile) {
+    let (Some(table), Some(found)) = (&mut profile.version_table, &proposal.version_table) else {
+        return;
+    };
+    let same = |a: &String, b: &String| a.trim().to_lowercase() == b.trim().to_lowercase();
+    if table.header.len() == found.header.len()
+        && table
+            .header
+            .iter()
+            .zip(&found.header)
+            .all(|(a, b)| same(a, b))
+    {
+        return;
+    }
+    table.header = found.header.clone();
+    table.columns = found.columns.clone();
+    if found.date_format.is_some() {
+        table.date_format = found.date_format.clone();
+    }
+}
+
 /// Moves the field `key` of `profile` to the place `found` at the same position in a new
 /// template (TPL-22): its target, the date format of the new text, and the options of a
-/// checkbox group mapped by position, with its default and its aliases.
+/// checkbox group mapped by position, with its default and its aliases. A date shown as
+/// free text (an empty format) stays so.
 fn retarget(profile: &mut Profile, key: &str, found: MatchedTarget) {
     let field = &mut profile.fields[key];
     field.target = Some(found.target);
-    if found.format.is_some() {
+    if found.format.is_some() && field.format.as_deref() != Some("") {
         field.format = found.format;
     }
     if found.options.is_empty() {
@@ -276,14 +306,10 @@ fn retarget(profile: &mut Profile, key: &str, found: MatchedTarget) {
 }
 
 /// Records the options `from` of the field `key` as aliases of the options `to` at the
-/// same position, and points its aliases of `from` at `to` (TPL-22). A label that is its
-/// own option needs no alias. Lists of different lengths have no positions in common.
-pub(crate) fn alias_options(
-    aliases: &mut OptionAliases,
-    key: &str,
-    from: &[String],
-    to: &[String],
-) {
+/// same position, and points its aliases of `from` at `to` (TPL-22). A label that is one
+/// of the options `to` needs no alias: the option wins. Lists of different lengths have no
+/// positions in common.
+fn alias_options(aliases: &mut OptionAliases, key: &str, from: &[String], to: &[String]) {
     if from.len() != to.len() {
         return;
     }
@@ -294,7 +320,7 @@ pub(crate) fn alias_options(
         }
     }
     entry.extend(from.iter().cloned().zip(to.iter().cloned()));
-    entry.retain(|alias, option| alias != option);
+    entry.retain(|alias, _| !to.contains(alias));
     if entry.is_empty() {
         aliases.shift_remove(key);
     }

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::profile::Field;
 use formwork_ops::{
-    BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile, LayoutReport, Mapping, Output,
-    PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore, TemplateReport,
-    Typography,
+    AddedVariant, BundleEntry, Error, FamilyInfo, ImportChoice, ImportedProfile, LayoutReport,
+    Mapping, Output, PdfEngine, Preview, Profile, ProfileFamily, ProfilePlace, ProfileStore,
+    TemplateReport, Typography,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -184,7 +184,8 @@ pub fn save_profile(
 }
 
 /// Adds the language `lang` to an installed profile: a copy of the variant `copy_from`
-/// (else the default one), with the template `template` when given.
+/// (else the default one), with the template `template` when given, and then the report
+/// of what became of its fields (TPL-22, TPL-20).
 #[tauri::command(async)]
 pub fn add_variant(
     ui: State<'_, UiLanguage>,
@@ -193,7 +194,7 @@ pub fn add_variant(
     lang: String,
     copy_from: Option<String>,
     template: Option<PathBuf>,
-) -> Result<Output<ProfileFamily>, CommandError> {
+) -> Result<Output<AddedVariant>, CommandError> {
     ui.output(formwork_ops::add_variant(
         &store,
         &id,

@@ -529,6 +529,10 @@ impl Formwork {
             template.as_deref(),
         )
         .map_err(message)?;
+        let saved = Output {
+            value: saved.value.family,
+            warnings: saved.warnings,
+        };
         Ok(reply(Some("profile"), saved))
     }
 
