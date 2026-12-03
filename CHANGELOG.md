@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.0.3] - unreleased
+
+### Fixed
+
+- A `.docx` made from a `.dotx` template now opens in Word: it kept the template's type, so Word called it corrupt, while LibreOffice opened it. The template kept in the profile is still the file as given.
+
 ## [4.0.2] - 2026-12-02
 
 ### Fixed
