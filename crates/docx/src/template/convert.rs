@@ -206,6 +206,8 @@ pub(crate) fn markdown_to_docx(
         set_hyphenation(&mut docx, typographer.hyphenation())?;
     }
     crate::reuse::add_block_hashes(&mut docx, profile, base_dir, typographer.as_ref())?;
+    // The output is a document, also when the template is a `.dotx` (WRD-10).
+    docx.declare_document()?;
     Ok(Output {
         value: docx.save()?,
         warnings,

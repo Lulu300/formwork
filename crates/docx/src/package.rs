@@ -15,6 +15,12 @@ use sha2::{Digest, Sha256};
 
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 const ROOT_RELS: &str = "_rels/.rels";
+/// Content type of the main part of a Word document (`.docx`).
+const DOCUMENT_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+/// Content type of the main part of a Word template (`.dotx`).
+const TEMPLATE_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml";
 /// Magic bytes of an OLE2 container, i.e. a legacy `.doc` file (WRD-10).
 const OLE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
 /// Namespace of `ds:datastoreItem`, the properties of a custom XML part.
@@ -211,6 +217,36 @@ impl Package {
             .next()
             .map(|r| r.target)
             .ok_or_else(|| Error::Docx("no main document relationship".into()))
+    }
+
+    /// Declares the main part a document when it is declared a template, as in a `.dotx`,
+    /// so that Word opens the output as a `.docx` (WRD-10). Only that `Override` of
+    /// `[Content_Types].xml` changes; any other type, a macro-enabled one included, stays.
+    pub fn declare_document(&mut self) -> Result<(), Error> {
+        let part_name = format!("/{}", self.main_document()?);
+        let xml = self
+            .part_str(CONTENT_TYPES)
+            .ok_or_else(|| Error::Docx(format!("{CONTENT_TYPES} is not UTF-8")))?;
+        let mut reader = Reader::from_str(xml);
+        loop {
+            let start = usize::try_from(reader.buffer_position()).map_err(xml_err)?;
+            match reader.read_event().map_err(xml_err)? {
+                Event::Empty(e) | Event::Start(e)
+                    if e.local_name().as_ref() == "Override"
+                        && attr_value(&e, "PartName")?
+                            .is_some_and(|name| name.eq_ignore_ascii_case(&part_name))
+                        && attr_value(&e, "ContentType")?.as_deref() == Some(TEMPLATE_MAIN) =>
+                {
+                    let end = usize::try_from(reader.buffer_position()).map_err(xml_err)?;
+                    let element = xml[start..end].replacen(TEMPLATE_MAIN, DOCUMENT_MAIN, 1);
+                    let edited = format!("{}{element}{}", &xml[..start], &xml[end..]);
+                    self.set_part(CONTENT_TYPES, edited.into_bytes());
+                    return Ok(());
+                }
+                Event::Eof => return Ok(()),
+                _ => {}
+            }
+        }
     }
 
     /// Target of the first relationship of the main document with this type.
@@ -773,6 +809,27 @@ mod tests {
         ));
         assert!(xml.contains(r#"<w:lvlOverride w:ilvl="2"><w:startOverride w:val="1"/>"#));
         assert!(pkg.add_numbering_instance_at(9, 0, 1).is_err());
+    }
+
+    #[test]
+    fn template_main_part_is_declared_a_document() {
+        let types = |main: &str| {
+            format!(
+                r#"<Types xmlns="x"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/styles.xml" ContentType="s"/>
+<Override PartName="/word/document.xml" ContentType="{main}"/></Types>"#
+            )
+        };
+        let mut pkg = Package::open(&sample()).unwrap();
+        pkg.set_part(CONTENT_TYPES, types(TEMPLATE_MAIN).into_bytes());
+        pkg.declare_document().unwrap();
+        assert_eq!(pkg.part_str(CONTENT_TYPES).unwrap(), types(DOCUMENT_MAIN));
+        // A document, or a type out of scope such as a macro-enabled template, stays.
+        let macro_template = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml";
+        for main in [DOCUMENT_MAIN, macro_template] {
+            pkg.set_part(CONTENT_TYPES, types(main).into_bytes());
+            pkg.declare_document().unwrap();
+            assert_eq!(pkg.part_str(CONTENT_TYPES).unwrap(), types(main));
+        }
     }
 
     #[test]

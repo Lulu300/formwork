@@ -4,9 +4,10 @@
 //!
 //! Usage: `cargo run -p formwork-ops --example templates -- <folder>`. It writes
 //! `corp.docx` (placeholders and a body marker), `plain.docx` (a plain Word file),
-//! `no-styles.docx` (no styles part) and `first-heading.docx` (the body starts at the
-//! first heading), then `no-styles-output.docx` and `first-heading-output.docx`, a
-//! document converted with a profile made from each of the last two.
+//! `no-styles.docx` (no styles part), `first-heading.docx` (the body starts at the
+//! first heading) and `dotx.dotx` (a `.dotx` template, WRD-10), then
+//! `no-styles-output.docx`, `first-heading-output.docx` and `dotx-output.docx`, a
+//! document converted with a profile made from each of the last three.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -24,27 +25,26 @@ fn main() {
         ("plain.docx", common::plain_docx()),
         ("no-styles.docx", common::template_without_styles()),
         ("first-heading.docx", common::template_with_first_heading()),
+        ("dotx.dotx", common::dotx_template()),
     ] {
         fs::write(folder.join(name), bytes).expect("write the template");
     }
     let store = ProfileStore::new(folder.join("profiles"));
-    for name in ["no-styles", "first-heading"] {
-        convert_with(&store, &folder, name);
+    for template in ["no-styles.docx", "first-heading.docx", "dotx.dotx"] {
+        convert_with(&store, &folder, template);
     }
 }
 
-/// Converts a short document with a profile made from `<folder>/<name>.docx`, into
-/// `<folder>/<name>-output.docx`.
-fn convert_with(store: &ProfileStore, folder: &Path, name: &str) {
-    new_profile(
-        store,
-        &folder.join(format!("{name}.docx")),
-        name,
-        name,
-        &FamilyInfo::default(),
-        false,
-    )
-    .expect("make the profile");
+/// Converts a short document with a profile made from `<folder>/<template>`, into
+/// `<folder>/<name>-output.docx`, `<name>` being the template name without extension.
+fn convert_with(store: &ProfileStore, folder: &Path, template: &str) {
+    let template = folder.join(template);
+    let name = template
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("template name");
+    new_profile(store, &template, name, name, &FamilyInfo::default(), false)
+        .expect("make the profile");
     let input = folder.join(format!("{name}.md"));
     fs::write(
         &input,

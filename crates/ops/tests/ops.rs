@@ -7,8 +7,9 @@ use std::fs;
 use std::path::Path;
 
 use common::{
-    CORP, Home, installed, pixel_png, plain_docx, reviewed_docx, template,
-    template_with_first_heading, template_without_styles,
+    CORP, DOCUMENT_MAIN, Home, TEMPLATE_MAIN, dotx_template, installed, main_content_type,
+    pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
+    template_without_styles,
 };
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
@@ -1141,6 +1142,53 @@ fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there()
     .unwrap();
     assert!(document.contains("Cover line") && document.contains("Hi"));
     assert!(!document.contains("Sample"));
+}
+
+#[test]
+fn a_dotx_template_gives_a_document_and_stays_as_given() {
+    let home = Home::new();
+    let store = home.store();
+    let given = dotx_template();
+    let dotx = home.write("company.dotx", &given);
+    let none = FamilyInfo::default();
+    new_profile(&store, &dotx, "company", "Company", &none, false).unwrap();
+    let variant = installed(&store, "company");
+    assert_eq!(
+        variant.template, given,
+        "the stored template is the file as given"
+    );
+    assert_eq!(main_content_type(&variant.template), TEMPLATE_MAIN);
+
+    // A conversion declares the output a document, or Word refuses it (WRD-10).
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Spec\nprofile: company\n---\n\nBody text\n",
+    );
+    let mut to_docx = request(&input);
+    to_docx.output = Some(home.work().join("doc.docx"));
+    converted(&home, &to_docx);
+    let output = fs::read(home.work().join("doc.docx")).unwrap();
+    assert_eq!(main_content_type(&output), DOCUMENT_MAIN);
+
+    // The preview sample goes through the same call as `render_preview`.
+    let sample = formwork_docx::markdown_to_docx(
+        "---\ntitle: Sample\n---\n\nText\n",
+        &home.work(),
+        &variant,
+        &[],
+        true,
+        None,
+        &formwork_core::diagram::NoRenderer,
+    )
+    .unwrap();
+    assert_eq!(main_content_type(&sample.value), DOCUMENT_MAIN);
+
+    let mut back = request(&home.work().join("doc.docx"));
+    back.output = Some(home.work().join("back.md"));
+    converted(&home, &back);
+    let markdown = fs::read_to_string(home.work().join("back.md")).unwrap();
+    assert!(markdown.contains("title: Spec") && markdown.contains("Body text"));
+    assert_eq!(installed(&store, "company").template, given);
 }
 
 #[test]
