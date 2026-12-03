@@ -57,6 +57,9 @@
 
   /** The text shown for a field: its label, else the usual name of its key. */
   const label = (key: string, text: string) => text.trim() || fieldLabel(key);
+  /** The label of each field of the variant `lang`, by key, for the note after a new template. */
+  const labelsOf = (lang: string) =>
+    Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]));
 
   // The live example of the output name, computed by the engine with clean names (D16).
   $effect(() => {
@@ -334,14 +337,14 @@
     {file}
     detected={adding.detected}
     taken={editor.languages}
-    onadd={(lang) => attempt(() => editor.addLanguage(lang, file))}
+    onadd={(lang) => attempt(() => editor.addLanguage(lang, file, labelsOf(editor.lang)))}
     onclose={() => (adding = null)}
   />
 {/if}
 
 {#if replacing}
   {@const { lang, file, dryRun } = replacing}
-  {@const labels = Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]))}
+  {@const labels = labelsOf(lang)}
   <ReplaceDialog
     {lang}
     {file}

@@ -22,6 +22,7 @@
   import LayoutTab from "./LayoutTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
   import { plural } from "./shared";
+  import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
   import TypographyTab from "./TypographyTab.svelte";
   import UnsavedDialog from "./UnsavedDialog.svelte";
@@ -219,23 +220,7 @@
         </div>
       {/if}
       {#if error}<Banner tone="error">{error}</Banner>{/if}
-      {#if editor.replaced && editor.replaced.disabled.length > 0}
-        {@const { lang, disabled } = editor.replaced}
-        <Banner tone="warn">
-          {plural(disabled.length, "editor.replacedOne", "editor.replacedOther", {
-            lang: lang.toUpperCase(),
-            names: disabled.join(", "),
-          })}
-          {#snippet action()}
-            <span class="replaced-actions">
-              {#if section !== "fields"}
-                <Button size="small" onclick={() => (section = "fields")}>{t("editor.replacedPlace")}</Button>
-              {/if}
-              <IconButton icon="close" size="small" label={t("dialog.close")} onclick={() => (editor.replaced = null)} />
-            </span>
-          {/snippet}
-        </Banner>
-      {/if}
+      <TemplateNote {editor} toFields={section === "fields" ? null : () => (section = "fields")} />
       <WarningList warnings={editor.warnings} />
       {#if editor.missing}
         <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
@@ -423,14 +408,6 @@
     border-bottom: 1px solid var(--rule);
     background: var(--jade-tint);
     font-size: 12.5px;
-  }
-
-  /* The way to the fields the replace disabled, and closing the note. */
-  .replaced-actions {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
   }
 
   .banner p {

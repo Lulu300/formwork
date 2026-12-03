@@ -1,7 +1,7 @@
 <!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
-     the old one found before anything changes: the fields found, the ones lost (they will
-     be disabled), the new texts (suggested), and a body start the new template lacks
-     (TPL-21). -->
+     the old one found before anything changes: the fields found, the ones matched at the
+     same position (TPL-22), the ones lost (they will be disabled), the new texts
+     (suggested), and a body start the new template lacks (TPL-21). -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { fileName } from "$lib/convert";
@@ -44,6 +44,19 @@
     <Icon name="check" />
     <span>{plural(report.found.length, "replace.foundOne", "replace.foundOther")}</span>
   </div>
+  {#if report.matched.length > 0}
+    <div class="item done">
+      <Icon name="check" />
+      <div>
+        <span>
+          {plural(report.matched.length, "replace.matchedOne", "replace.matchedOther", {
+            names: summary?.matched.map((field) => field.label).join(", ") ?? "",
+          })}
+        </span>
+        <small>{t("replace.matchedHint")}</small>
+      </div>
+    </div>
+  {/if}
   {#if report.lost.length > 0}
     <div class="item lost">
       <Icon name="warn" />
