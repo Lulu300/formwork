@@ -1327,6 +1327,45 @@ fn profile_import_flags_decide_only_for_installed_profiles() {
     assert_eq!(import("--force").stdout, "corp\nextra\n");
 }
 
+/// TXT-12: control characters in front matter values and link targets become U+FFFD in
+/// every part (properties, bound fields, headers, relationships), so each one stays
+/// well-formed, with one warning that lists each character once.
+#[test]
+fn txt_12_control_characters_of_fields_and_links_keep_every_part_well_formed() {
+    let home = Home::new();
+    home.write(
+        "ctl.md",
+        "---\ntitle: \"A\\x01B\\x0bC\"\nauthor: \"S\\x02\"\n---\n\n# Head\n\n\
+         [Body](https://example.com/a&#1;b).\n",
+    );
+    // Exit 2: written, with warnings.
+    let run = formwork(&home, &["convert", "ctl.md", "--to", "docx"]);
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let listed: Vec<_> = run
+        .stderr
+        .lines()
+        .filter(|l| l.starts_with("TXT-12"))
+        .collect();
+    assert_eq!(listed.len(), 1, "{}", run.stderr);
+    assert!(
+        listed[0].ends_with("U+0001, U+0002, U+000B"),
+        "{}",
+        listed[0]
+    );
+    let xml_char = |c: char| (c >= ' ' || matches!(c, '\t' | '\n' | '\r')) && c != '\u{FFFE}';
+    for (name, data) in docx_parts(&home.work().join("ctl.docx")) {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            let text = String::from_utf8(data).expect("UTF-8 part");
+            assert!(
+                text.chars().all(xml_char),
+                "{name} holds a character XML forbids"
+            );
+        }
+    }
+    let back = formwork(&home, &["convert", "ctl.docx", "-o", "back.md"]);
+    assert_ne!(back.code, 1, "{}", back.stderr);
+}
+
 /// The parts of a DOCX file, by name.
 fn docx_parts(docx: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut archive = zip::ZipArchive::new(fs::File::open(docx).unwrap()).unwrap();
@@ -2021,8 +2060,16 @@ fn new_writes_a_starter_that_converts_and_overwrites_only_with_force() {
     ] {
         assert!(starter.contains(line), "{line:?} in {starter}");
     }
-    assert_eq!(formwork(&home, &["check", "doc.md"]).code, 0);
-    // The small corp template lacks a `Heading 1` style: that warning is the template's.
+    // The small corp template lacks a `Heading 1` style: that warning is the template's,
+    // and the check reports what the conversion warns.
+    let checked = formwork(&home, &["check", "doc.md"]);
+    assert_eq!(checked.code, 2, "{}", checked.stderr);
+    assert!(
+        checked
+            .stderr
+            .lines()
+            .all(|line| line.starts_with("TPL-15"))
+    );
     let converted = formwork(&home, &["convert", "doc.md"]);
     let stderr = converted.stderr.as_str();
     assert_eq!(converted.code, 2, "{stderr}");

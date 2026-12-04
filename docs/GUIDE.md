@@ -511,7 +511,7 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 | `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`["docx"]`, `["pdf"]` or both), `pdf_engine`, `on_existing`, `force`, `typography` and `layout` (`false` skips those rules). |
 | `convert_docx` | `convert` of a `.docx` file. Takes `lang`, `formats` (`["md"]`, `["pdf"]` or both), `pdf_engine`, `on_existing` and `force`; returns the `images` and the `review` file too. |
 | `document_info` | `info` |
-| `check_markdown` | `check`, on a file or a Markdown string |
+| `check_markdown` | `check`, on a file or a Markdown string (a string has no folder: its local images are not checked) |
 | `bump_version` | `version bump` |
 | `document_starter` | `new`; returns the text, and with an absolute `path` also writes it |
 | `inspect_template` | `inspect`, with `layout_report` |

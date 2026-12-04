@@ -374,6 +374,14 @@ impl Reader<'_> {
             if role == Role::Rule || bordered {
                 out.push(Item::Block(Block::ThematicBreak));
             }
+            // An empty `#` written by Formwork comes back (HDG-06); in another document an
+            // empty heading paragraph is only spacing.
+            if let (Role::Heading(level), Some(_)) = (role, self.metadata) {
+                out.push(Item::Block(Block::Heading {
+                    level: level.min(6),
+                    content,
+                }));
+            }
             self.separated = is_separator(ppr);
             return;
         }
@@ -418,9 +426,10 @@ impl Reader<'_> {
     /// The list a paragraph belongs to, from its numbering or its list style (LST-03).
     pub(super) fn list_of(&self, role: Role, ppr: Option<&Node>) -> Option<ListRef> {
         let direct = ppr.and_then(|n| n.child("w:numPr"));
-        // A quote paragraph with its own numbering is a list item of the open quote (QUO-02).
+        // A quote paragraph with its own numbering is a list item of the open quote, also
+        // of a quote in a list item (QUO-02).
         let quote_item = role == Role::Quote
-            && !self.open_quotes.is_empty()
+            && !(self.open_quotes.is_empty() && self.open_list_quotes.is_empty())
             && direct.is_some_and(|n| n.child("w:numId").is_some());
         if !quote_item && !matches!(role, Role::Body | Role::ListBullet | Role::ListNumber) {
             return None;
@@ -827,7 +836,8 @@ impl Reader<'_> {
                                 leaf: Leaf::PageBreak,
                             },
                         );
-                    } else if self.in_code {
+                    } else if self.in_code || hidden {
+                        // A comment over several lines is one hidden run (HTM-02).
                         text.push('\n');
                     } else {
                         flush(self, &mut text);

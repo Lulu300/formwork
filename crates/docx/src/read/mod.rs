@@ -217,6 +217,8 @@ struct Reader<'a> {
     toc_here: bool,
     /// Bookmark ids of the Formwork quotes open at this point of the body (QUO-02).
     open_quotes: HashSet<String>,
+    /// Ids of the quote and alert bookmarks of list items open at this point (QUO-02).
+    open_list_quotes: HashSet<String>,
     /// The Formwork code bookmark whose range is open: its id and block index (COD-02).
     open_code: Option<(String, usize)>,
     /// Blocks found inside text boxes, placed after the paragraph that holds them (WRD-03).
@@ -297,6 +299,7 @@ impl<'a> Reader<'a> {
             in_heading: false,
             toc_here: false,
             open_quotes: HashSet::new(),
+            open_list_quotes: HashSet::new(),
             open_code: None,
             pending: Vec::new(),
             separated: false,
@@ -404,8 +407,8 @@ impl<'a> Reader<'a> {
     }
 
     /// The quote bound a bookmark element marks, if it bounds a Formwork quote (QUO-02)
-    /// or alert (QUO-05). A quote inside a list item is not restored: its bookmark only
-    /// raises a warning.
+    /// or alert (QUO-05). A quote inside a list item is not restored: its bookmark raises
+    /// a warning, and only tells its list items apart.
     fn quote_bound(&mut self, bookmark: &Node) -> Option<Item> {
         let id = bookmark.attr("w:id")?.to_owned();
         let name = bookmark.attr("w:name").unwrap_or_default();
@@ -419,9 +422,14 @@ impl<'a> Reader<'a> {
             }
             "w:bookmarkStart" if name.starts_with(LIST_QUOTE_BOOKMARK) => {
                 self.warn(message::quo_02_in_list());
+                self.open_list_quotes.insert(id);
                 None
             }
             "w:bookmarkEnd" if self.open_quotes.remove(&id) => Some(Item::QuoteEnd(id)),
+            "w:bookmarkEnd" => {
+                self.open_list_quotes.remove(&id);
+                None
+            }
             _ => None,
         }
     }
@@ -465,7 +473,21 @@ impl<'a> Reader<'a> {
             }
             let role = first.role;
             run.insert(0, first);
-            if run[0].list.is_some() {
+            if run[0].list.is_some() && role == Role::Quote && !in_quote {
+                // The list of a quote in a list item, read apart (QUO-02, LST-06). Its
+                // items sit one level below the item that held the quote.
+                let base = run
+                    .iter()
+                    .filter_map(|p| p.list.as_ref())
+                    .map(|l| l.level)
+                    .min();
+                for list in run.iter_mut().filter_map(|p| p.list.as_mut()) {
+                    list.level -= base.unwrap_or(0);
+                }
+                let mut lists = Vec::new();
+                self.lists(run, &mut lists);
+                blocks.push(Block::Quote(lists));
+            } else if run[0].list.is_some() {
                 self.lists(run, &mut blocks);
             } else if role == Role::CodeBlock {
                 let lines: Vec<_> = run.iter().map(|p| p.content.clone()).collect();
@@ -734,12 +756,14 @@ fn has_nested_quote(items: &[Item]) -> bool {
 /// A paragraph that starts a bookmarked code block, or follows a code separator, starts
 /// a new group (COD-02, COD-12).
 /// Inside a quote range, an indented quote paragraph continues a list item (QUO-02);
-/// elsewhere it is a quote of its own.
+/// elsewhere it is a quote of its own, and so are the list items of a quote in a list
+/// item.
 fn continues(first: &Para, next: &Para, in_quote: bool) -> bool {
     if first.list.is_some() {
         let role = matches!(next.role, Role::Body | Role::CodeBlock)
             || (in_quote && next.role == Role::Quote);
-        next.list.is_some() || (next.indent > 0 && role)
+        let same_quote = in_quote || (first.role == Role::Quote) == (next.role == Role::Quote);
+        (next.list.is_some() && same_quote) || (next.indent > 0 && role)
     } else {
         next.list.is_none() && next.role == first.role && !next.code_start
     }

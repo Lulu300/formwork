@@ -4,6 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
+use formwork_core::front_matter::lone_cr_as_lf;
 use formwork_core::{Error, message};
 
 use crate::Format;
@@ -13,9 +14,11 @@ pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Error> {
     fs::read(path).map_err(|e| named(e, path))
 }
 
-/// Reads a UTF-8 text file (ENC-01).
+/// Reads a UTF-8 text file (ENC-01), a lone CR read as LF (ENC-02).
 pub(crate) fn read_text(path: &Path) -> Result<String, Error> {
-    fs::read_to_string(path).map_err(|e| named(e, path))
+    fs::read_to_string(path)
+        .map(lone_cr_as_lf)
+        .map_err(|e| named(e, path))
 }
 
 /// Writes a file, creating its folder when needed.

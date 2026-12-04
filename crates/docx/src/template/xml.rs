@@ -5,8 +5,10 @@ use std::ops::Range;
 
 use formwork_core::Error;
 use quick_xml::Reader;
-use quick_xml::escape::{escape, unescape};
+use quick_xml::escape::unescape;
 use quick_xml::events::Event;
+
+use crate::write::xml::esc;
 
 /// Character standing for a checkbox content control in [`Paragraph::text`].
 pub(crate) const CONTROL_MARK: char = '\u{FFFC}';
@@ -171,7 +173,7 @@ pub(crate) fn collapse(text: &str) -> String {
 
 /// A `w:t` element holding `text`, spaces kept.
 pub(crate) fn text_element(text: &str) -> String {
-    format!(r#"<w:t xml:space="preserve">{}</w:t>"#, escape(text))
+    format!(r#"<w:t xml:space="preserve">{}</w:t>"#, esc(text))
 }
 
 /// A run with optional raw `w:rPr` and the text.
@@ -214,9 +216,9 @@ pub(crate) fn loosen_row_height(row: &Element, xml: &str) -> Option<Edit> {
     if height.attr(xml, "w:hRule").as_deref() != Some("exact") {
         return None;
     }
-    let value = height.attr(xml, "w:val").map_or_else(String::new, |v| {
-        format!(r#" w:val="{}""#, escape(v.as_str()))
-    });
+    let value = height
+        .attr(xml, "w:val")
+        .map_or_else(String::new, |v| format!(r#" w:val="{}""#, esc(v.as_str())));
     Some((
         height.span.clone(),
         format!(r#"<w:trHeight{value} w:hRule="atLeast"/>"#),

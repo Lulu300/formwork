@@ -25,6 +25,7 @@ use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
 use crate::typography::{Typographer, set_hyphenation};
+use crate::write::xml::take_replaced;
 use crate::write::{
     BOOKMARK_ID, ensure_styles_part, max_bookmark_id, text_with_math, visit_blocks, write_body,
 };
@@ -50,6 +51,8 @@ pub(crate) fn markdown_to_docx(
     diagrams: &dyn DiagramRenderer,
     now: SystemTime,
 ) -> Result<Output<Vec<u8>>, Error> {
+    // What an earlier writing on this thread replaced is not this document's (TXT-12).
+    take_replaced();
     let Output {
         value: document,
         mut warnings,
@@ -89,7 +92,7 @@ pub(crate) fn markdown_to_docx(
         numbered_headings,
     } = prepared.value;
     if options.strip_heading_numbers.unwrap_or(numbered_headings) {
-        strip_heading_numbers(&mut blocks);
+        warnings.extend(strip_heading_numbers(&mut blocks));
     }
     warnings.extend(super::layout::apply(&mut docx, profile, &blocks)?);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
@@ -215,6 +218,8 @@ pub(crate) fn markdown_to_docx(
     )?;
     // The output is a document, also when the template is a `.dotx` (WRD-10).
     docx.declare_document()?;
+    // Every part is written: the body, the fields, the properties and the TOC.
+    warnings.extend(take_replaced());
     Ok(Output {
         value: docx.save()?,
         warnings,
@@ -513,19 +518,24 @@ fn formula_fields(
 }
 
 /// Removes manual numbers such as `1.2` from heading starts, since the template numbers
-/// headings itself (HDG-04).
-fn strip_heading_numbers(blocks: &mut [Block]) {
+/// headings itself, with a warning for each (HDG-04).
+fn strip_heading_numbers(blocks: &mut [Block]) -> Vec<Warning> {
+    let mut warnings = Vec::new();
     for block in blocks {
         if let Block::Heading { content, .. } = block
             && let Some(Inline::Text(text)) = content.first_mut()
             && has_manual_number(text)
         {
-            *text = text
+            let heading = text
                 .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
                 .trim_start()
                 .to_owned();
+            let number = text[..text.len() - heading.len()].trim_end();
+            warnings.push(Warning::new(message::hdg_04_stripped(number, &heading)));
+            *text = heading;
         }
     }
+    warnings
 }
 
 fn has_toc(document: &str) -> Result<bool, Error> {
@@ -616,7 +626,12 @@ mod tests {
     #[test]
     fn hdg_04_manual_heading_numbers_are_stripped() {
         let mut blocks = parse_markdown("## 1.2 Scope\n\n# 2024 plan\n\n## 1.2.\n").value;
-        strip_heading_numbers(&mut blocks);
+        let warnings = strip_heading_numbers(&mut blocks);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].message,
+            "The manual number `1.2` is removed from the heading `Scope`; the template numbers headings itself"
+        );
         let texts: Vec<String> = blocks
             .iter()
             .map(|b| match b {

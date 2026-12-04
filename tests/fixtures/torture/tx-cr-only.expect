@@ -1,2 +1,2 @@
-# Old Mac line endings (CR only): CommonMark reads them as line endings.
-known: convert ENC-02 the front matter is not found, so the conversion fails: "missing required fields: title"
+# Old Mac line endings (CR only): read as LF, so the Markdown comes back with LF (ENC-02).
+back: tx-cr-only.back.md

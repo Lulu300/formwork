@@ -1,5 +1,1 @@
 # YAML anchors, aliases and a merge key in custom keys.
-known: convert FMT-01 the conversion fails: "invalid front matter: unsupported YAML construct: Alias(1)"
-known: check FMT-01 the check fails the same way
-known: pdf FMT-01 the theme PDF fails the same way
-known: html FMT-01 the web page fails the same way

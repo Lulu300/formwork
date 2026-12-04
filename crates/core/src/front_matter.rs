@@ -1,6 +1,8 @@
 //! Front matter of a Markdown document and field value resolution (SPEC §6.2).
 
-use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrInput};
+use std::collections::{HashMap, HashSet};
+
+use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, ScalarStyle, StrInput};
 
 use crate::message;
 use crate::profile::{DefaultDates, Field, FieldDefault, Options, Profile, Target};
@@ -511,6 +513,24 @@ fn is_comment(line: &str) -> bool {
     line.trim_start().starts_with('#')
 }
 
+/// `text` with each lone CR, the line ending of classic Mac OS, as LF; CRLF stays
+/// (ENC-02). CommonMark reads a lone CR as a line ending, but the front matter and the
+/// source blocks are found by LF, so a Markdown file is read through this.
+pub fn lone_cr_as_lf(text: String) -> String {
+    if !text.contains('\r') {
+        return text;
+    }
+    let mut lines = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' if chars.peek() != Some(&'\n') => lines.push('\n'),
+            c => lines.push(c),
+        }
+    }
+    lines
+}
+
 /// The line ending `text` uses: `\r\n` when it holds one, else `\n` (ENC-02).
 pub fn line_ending(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
@@ -556,61 +576,159 @@ fn bad(message: impl std::fmt::Display) -> Error {
 }
 
 /// Reads the first YAML document as a tree whose scalars keep their source text (FMT-01).
+///
+/// Aliases and merge keys (`<<: *base`) are resolved, and a plain null (`~`, `null` or
+/// nothing) reads as an empty scalar: no value (FMT-01).
 fn read_document(yaml: &str) -> Result<Option<Value>, Error> {
     // serde-saphyr's default features turn comment events on; front matter has no use for them.
     let mut options = ParserOptions::default();
     options.set_emit_comments(false);
-    let mut events = Parser::new_from_str_with_options(yaml, options);
+    let mut reader = Reader {
+        events: Parser::new_from_str_with_options(yaml, options),
+        anchors: HashMap::new(),
+        nodes: 0,
+    };
     loop {
-        match next_event(&mut events)? {
+        match reader.next()? {
             Some(Event::StreamStart | Event::DocumentStart(..)) => {}
             None | Some(Event::StreamEnd) => return Ok(None),
-            Some(first) => return read_node(first, &mut events).map(Some),
+            Some(first) => return reader.node(first).map(Some),
         }
     }
 }
 
-type Events<'a> = Parser<'a, StrInput<'a>>;
+/// The most nodes a front matter may hold once its aliases are expanded. A real one holds a
+/// few dozen; the budget stops nested aliases from growing exponentially (FMT-01).
+const MAX_NODES: usize = 10_000;
 
-fn next_event<'a>(events: &mut Events<'a>) -> Result<Option<Event<'a>>, Error> {
-    events
-        .next()
-        .map(|item| item.map(|(event, _)| event).map_err(bad))
-        .transpose()
+/// The YAML events of a front matter, with the values of the anchors met so far.
+struct Reader<'a> {
+    events: Parser<'a, StrInput<'a>>,
+    /// Each anchor's value and its number of nodes.
+    anchors: HashMap<usize, (Value, usize)>,
+    /// The nodes built so far, each alias counting as many as its value holds.
+    nodes: usize,
 }
 
-/// Like [`next_event`], but the stream must not end here.
-fn expect_event<'a>(events: &mut Events<'a>) -> Result<Event<'a>, Error> {
-    next_event(events)?.ok_or_else(|| bad("unexpected end of front matter"))
-}
+impl<'a> Reader<'a> {
+    fn next(&mut self) -> Result<Option<Event<'a>>, Error> {
+        self.events
+            .next()
+            .map(|item| item.map(|(event, _)| event).map_err(bad))
+            .transpose()
+    }
 
-fn read_node<'a>(first: Event<'a>, events: &mut Events<'a>) -> Result<Value, Error> {
-    match first {
-        Event::Scalar(text, ..) => Ok(Value::Scalar(text.into_owned())),
-        Event::SequenceStart(..) => {
-            let mut items = Vec::new();
-            loop {
-                match expect_event(events)? {
-                    Event::SequenceEnd => return Ok(Value::List(items)),
-                    event => items.push(read_node(event, events)?),
+    /// Like [`Reader::next`], but the stream must not end here.
+    fn expect(&mut self) -> Result<Event<'a>, Error> {
+        self.next()?
+            .ok_or_else(|| bad("unexpected end of front matter"))
+    }
+
+    /// Counts `nodes` more nodes against [`MAX_NODES`].
+    fn count(&mut self, nodes: usize) -> Result<(), Error> {
+        self.nodes += nodes;
+        if self.nodes > MAX_NODES {
+            return Err(bad(format!(
+                "FMT-01: the YAML aliases expand to more than {MAX_NODES} values"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The node `first` starts, an alias replaced by the value of its anchor.
+    fn node(&mut self, first: Event<'a>) -> Result<Value, Error> {
+        let start = self.nodes;
+        if let Event::Alias(anchor) = first {
+            let size = self
+                .anchors
+                .get(&anchor)
+                .map(|(_, size)| *size)
+                .ok_or_else(|| bad("a YAML alias names no anchor"))?;
+            // Count before cloning, so the budget bounds the expansion.
+            self.count(size)?;
+            return Ok(self.anchors[&anchor].0.clone());
+        }
+        self.count(1)?;
+        let (value, anchor) = match first {
+            Event::Scalar(text, style, anchor, tag) => {
+                let null = style == ScalarStyle::Plain
+                    && tag.is_none()
+                    && matches!(text.as_ref(), "" | "~" | "null" | "Null" | "NULL");
+                let text = if null {
+                    String::new()
+                } else {
+                    text.into_owned()
+                };
+                (Value::Scalar(text), anchor)
+            }
+            Event::SequenceStart(_, anchor, _) => {
+                let mut items = Vec::new();
+                loop {
+                    match self.expect()? {
+                        Event::SequenceEnd => break,
+                        event => items.push(self.node(event)?),
+                    }
                 }
+                (Value::List(items), anchor)
             }
+            Event::MappingStart(_, anchor, _) => (self.mapping()?, anchor),
+            other => return Err(bad(format!("unsupported YAML construct: {other:?}"))),
+        };
+        if anchor != 0 {
+            self.anchors
+                .insert(anchor, (value.clone(), self.nodes - start));
         }
-        Event::MappingStart(..) => {
-            let mut entries = Vec::new();
-            loop {
-                let key = match expect_event(events)? {
-                    Event::MappingEnd => return Ok(Value::Map(entries)),
-                    event => read_node(event, events)?,
-                };
-                let Value::Scalar(key) = key else {
-                    return Err(bad("mapping keys must be scalars"));
-                };
-                let first = expect_event(events)?;
-                entries.push((key, read_node(first, events)?));
-            }
+        Ok(value)
+    }
+
+    /// The entries of a mapping, up to its end. A merge key `<<` brings in, at its place,
+    /// the entries of the mapping it names, or of each mapping of a list, the first one
+    /// winning, unless the mapping sets them itself.
+    fn mapping(&mut self) -> Result<Value, Error> {
+        let mut entries = Vec::new();
+        loop {
+            let key = match self.expect()? {
+                Event::MappingEnd => break,
+                Event::Scalar(text, ScalarStyle::Plain, 0, None) if text == "<<" => {
+                    let first = self.expect()?;
+                    let merged = match self.node(first)? {
+                        Value::Map(merged) => merged,
+                        Value::List(maps) => maps
+                            .into_iter()
+                            .map(|map| match map {
+                                Value::Map(merged) => Ok(merged),
+                                _ => Err(bad("a merge key `<<` takes mappings")),
+                            })
+                            .collect::<Result<Vec<_>, _>>()?
+                            .concat(),
+                        Value::Scalar(_) => return Err(bad("a merge key `<<` takes mappings")),
+                    };
+                    entries.extend(merged.into_iter().map(|(key, value)| (key, value, true)));
+                    continue;
+                }
+                event => match self.node(event)? {
+                    Value::Scalar(key) => key,
+                    _ => return Err(bad("mapping keys must be scalars")),
+                },
+            };
+            let first = self.expect()?;
+            entries.push((key, self.node(first)?, false));
         }
-        other => Err(bad(format!("unsupported YAML construct: {other:?}"))),
+        let own: HashSet<String> = entries
+            .iter()
+            .filter(|(_, _, merged)| !merged)
+            .map(|(key, _, _)| key.clone())
+            .collect();
+        let mut taken = HashSet::new();
+        Ok(Value::Map(
+            entries
+                .into_iter()
+                .filter(|(key, _, merged)| {
+                    !merged || (!own.contains(key) && taken.insert(key.clone()))
+                })
+                .map(|(key, value, _)| (key, value))
+                .collect(),
+        ))
     }
 }
 
@@ -1003,7 +1121,7 @@ fn write_map(entries: &[(String, Value)], indent: usize, out: &mut String) {
         let key = quote_if_needed(key);
         match value {
             Value::Scalar(text) => {
-                out.push_str(&format!("{pad}{key}: {}\n", quote_if_needed(text)));
+                out.push_str(&format!("{pad}{key}:{}\n", spaced(text)));
             }
             Value::List(items) if items.is_empty() => out.push_str(&format!("{pad}{key}: []\n")),
             Value::Map(items) if items.is_empty() => out.push_str(&format!("{pad}{key}: {{}}\n")),
@@ -1024,7 +1142,7 @@ fn write_list(items: &[Value], indent: usize, out: &mut String) {
     let pad = " ".repeat(indent);
     for item in items {
         match item {
-            Value::Scalar(text) => out.push_str(&format!("{pad}- {}\n", quote_if_needed(text))),
+            Value::Scalar(text) => out.push_str(&format!("{pad}-{}\n", spaced(text))),
             Value::List(inner) if inner.is_empty() => out.push_str(&format!("{pad}- []\n")),
             Value::Map(inner) if inner.is_empty() => out.push_str(&format!("{pad}- {{}}\n")),
             nested => {
@@ -1038,6 +1156,15 @@ fn write_list(items: &[Value], indent: usize, out: &mut String) {
                 out.push_str(&format!("{pad}- {}", &block[indent + 2..]));
             }
         }
+    }
+}
+
+/// A custom scalar after its `key:` or `-`: a space and the value, or nothing for no
+/// value, so that a YAML null comes back as a null, not as a string (FMT-01).
+fn spaced(text: &str) -> String {
+    match text {
+        "" => String::new(),
+        text => format!(" {}", quote_if_needed(text)),
     }
 }
 
@@ -1159,7 +1286,8 @@ fn author_separator<'a>(profile: &'a Profile, fm: &'a FrontMatter) -> &'a str {
         .unwrap_or(", ")
 }
 
-/// The non-empty text of a front matter key, lists joined with `separator` (FMT-06).
+/// The non-empty text of a front matter key, lists joined with `separator` without their
+/// empty items (FMT-06).
 fn text_of(fm: &FrontMatter, key: &str, separator: &str) -> Option<String> {
     let text = match key {
         "title" => fm.title.clone(),
@@ -1177,7 +1305,7 @@ fn text_of(fm: &FrontMatter, key: &str, separator: &str) -> Option<String> {
                 items
                     .iter()
                     .filter_map(|item| match item {
-                        Value::Scalar(text) => Some(text.as_str()),
+                        Value::Scalar(text) if !text.trim().is_empty() => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -1813,7 +1941,6 @@ mod tests {
                 ("star".to_string(), text("*bold*")),
                 ("quoted".to_string(), text("\"hi\" there")),
                 ("answer".to_string(), text("no")),
-                ("empty".to_string(), text("")),
             ],
             ..FrontMatter::default()
         };
@@ -1825,8 +1952,22 @@ mod tests {
         assert!(rendered.contains("star: \"*bold*\"\n"));
         assert!(rendered.contains("quoted: \"\\\"hi\\\" there\"\n"));
         assert!(rendered.contains("answer: \"no\"\n"));
-        assert!(rendered.contains("empty: \"\"\n"));
         assert_eq!(parsed(&format!("{rendered}body")).value.0, fm);
+    }
+
+    #[test]
+    fn fmt_01_no_value_is_written_as_a_yaml_null() {
+        let fm = FrontMatter {
+            custom: vec![
+                ("empty".to_string(), text("")),
+                (
+                    "items".to_string(),
+                    Value::List(vec![text("a"), text(""), text("b")]),
+                ),
+            ],
+            ..FrontMatter::default()
+        };
+        assert_eq!(fm.render(), "---\nempty:\nitems:\n  - a\n  -\n  - b\n---\n");
     }
 
     #[test]
@@ -1836,6 +1977,82 @@ mod tests {
         assert_eq!(out.value.1, "Body\n");
         assert_eq!(out.warnings.len(), 1);
         assert_eq!(out.warnings[0].id, "FMT-03");
+    }
+
+    #[test]
+    fn enc_02_a_lone_cr_reads_as_lf() {
+        let read = lone_cr_as_lf("---\rtitle: A\r---\r\rBody\r\nCRLF\r".to_string());
+        assert_eq!(read, "---\ntitle: A\n---\n\nBody\r\nCRLF\n");
+        assert_eq!(parsed(&read).value.0.title.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn fmt_01_anchors_aliases_and_merge_keys_are_resolved() {
+        let yaml = "---\nbase: &b\n  owner: Acme\n  region: EMEA\n\
+                    more: &m {tier: 1, owner: Other}\n\
+                    project:\n  name: Globex\n  <<: [*b, *m]\n  region: APAC\n\
+                    reviewer: &r Marie\napprover: *r\n---\n";
+        let (fm, _) = parsed(yaml).value;
+        let map = |entries: &[(&str, &str)]| {
+            Value::Map(
+                entries
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), text(v)))
+                    .collect(),
+            )
+        };
+        assert_eq!(
+            fm.custom[2].1,
+            map(&[
+                ("name", "Globex"),
+                ("owner", "Acme"),
+                ("tier", "1"),
+                ("region", "APAC")
+            ])
+        );
+        assert_eq!(fm.custom[4], ("approver".to_string(), text("Marie")));
+        let quoted = parsed("---\n\"<<\": a\n---\n").value.0;
+        assert_eq!(quoted.custom, [("<<".to_string(), text("a"))]);
+    }
+
+    #[test]
+    fn fmt_01_nested_aliases_fail_fast_past_the_budget() {
+        // "Billion laughs": eight levels of ten aliases would expand to 10^8 scalars.
+        let mut yaml = String::from("---\nl0: &l0 [a, a, a, a, a, a, a, a, a, a]\n");
+        for level in 1..8 {
+            let items = vec![format!("*l{}", level - 1); 10].join(", ");
+            yaml.push_str(&format!("l{level}: &l{level} [{items}]\n"));
+        }
+        yaml.push_str("---\n");
+        let started = std::time::Instant::now();
+        let error = parse(&yaml).expect_err("the expansion is refused");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(error.to_string().contains("FMT-01"), "{error}");
+        // A front matter within the budget still loads.
+        let small = "---\nl0: &l0 [a, a]\nl1: [*l0, *l0]\n---\n";
+        assert!(parse(small).is_ok());
+    }
+
+    #[test]
+    fn fmt_01_plain_nulls_are_no_value() {
+        let yaml = "---\nempty:\nnothing: null\ntilde: ~\nlist: [a, null]\nquoted: \"null\"\n---\n";
+        let (fm, _) = parsed(yaml).value;
+        let values: Vec<_> = fm.custom.iter().map(|(_, value)| value.clone()).collect();
+        assert_eq!(
+            values,
+            [
+                text(""),
+                text(""),
+                text(""),
+                Value::List(vec![text("a"), text("")]),
+                text("null")
+            ]
+        );
+        // Only the list and the quoted string hold a text.
+        let values = fm.values();
+        assert_eq!(values[0], ("list".to_string(), "a".to_string()));
+        assert_eq!(values[1].0, "quoted");
+        assert_eq!(values.len(), 2);
     }
 
     #[test]
@@ -2135,6 +2352,40 @@ mod tests {
         );
         assert!(out.warnings.is_empty());
         assert_eq!(updated(source, |_| {}).value, source);
+    }
+
+    /// DOCX → MD gives the front matter back as written: quotes, flow lists, block
+    /// scalars and key order stay, and only the keys Word changed are patched (FMT-11).
+    #[test]
+    fn fmt_11_every_yaml_style_stays_when_other_keys_change() {
+        let source = include_str!("../../../tests/fixtures/torture/fm-all-keys.md");
+        assert_eq!(updated(source, |_| {}).value, source);
+        let out = updated(source, |fm| {
+            fm.status = Some("Validé".into());
+            fm.title = Some("Rapport : v2".into());
+            fm.history[1].changes = Some("Revu".into());
+            fm.history.push(entry("1.11", "Ajout"));
+        });
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        let changed: Vec<_> = out
+            .value
+            .lines()
+            .filter(|line| !source.lines().any(|s| s == *line))
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                "title: \"Rapport : v2\"",
+                "status: Validé",
+                "    changes: Revu",
+                "  - version: \"1.11\"",
+                "    date: 2026-11-04",
+                "    author: Ann",
+                "    changes: Ajout",
+            ],
+            "{}",
+            out.value
+        );
     }
 
     #[test]

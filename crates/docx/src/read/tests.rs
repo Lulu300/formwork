@@ -391,6 +391,16 @@ fn txt_11_empty_paragraphs_are_dropped() {
 // ---- Headings ----
 
 #[test]
+fn hdg_06_empty_headings_of_a_formwork_document_come_back() {
+    let body = [ps("Titre1", ""), ps("Titre2", &r(" "))].concat();
+    let metadata = EmbeddedMetadata::default();
+    let (out, _) = read_with(&body, Some(&metadata));
+    assert_eq!(emit_markdown(&out.value).value, "#\n\n##\n");
+    // Elsewhere an empty heading paragraph is only spacing.
+    assert_eq!(md(&body), "");
+}
+
+#[test]
 fn hdg_01_heading_7_becomes_level_6() {
     let out = read(&ps("Heading7", &r("Deep")));
     assert_eq!(
@@ -772,6 +782,32 @@ fn quo_02_quote_bookmarks_keep_lists_and_code_inside_the_quote() {
     assert_eq!(
         out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
         ["QUO-01"]
+    );
+}
+
+#[test]
+fn lst_06_a_task_in_a_quote_of_a_list_item_keeps_its_box() {
+    let task = |id: u32, extra: &str, checked: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="4"/></w:numPr></w:pPr>{extra}<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="{checked}"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>☐</w:t></w:r></w:sdtContent></w:sdt>{}{}</w:p>"#,
+            r(" task"),
+            if id == 0 { mark_end(1) } else { String::new() },
+        )
+    };
+    let body = [
+        li(1, 0, "item"),
+        task(1, &mark_start(1, "_FormworkListQuote1"), "0"),
+        task(0, "", "1"),
+    ]
+    .concat();
+    let out = read(&body);
+    assert_eq!(
+        emit_markdown(&out.value).value,
+        "- item\n\n> - [ ] task\n> - [x] task\n"
+    );
+    assert_eq!(
+        out.warnings.iter().map(|w| w.id).collect::<Vec<_>>(),
+        ["QUO-02"]
     );
 }
 
@@ -1211,6 +1247,15 @@ fn htm_02_inline_comments_are_restored() {
         md(&p(&format!("{}{hidden}{}", r("a "), r(" b")))),
         "a <!-- c --> b\n"
     );
+}
+
+#[test]
+fn htm_02_a_comment_over_several_lines_is_one_comment() {
+    let hidden =
+        r#"<w:r><w:rPr><w:vanish/></w:rPr><w:t>&lt;!--one</w:t><w:br/><w:t>two--&gt;</w:t></w:r>"#;
+    let out = read(&p(hidden));
+    assert_eq!(out.value, vec![Block::Comment("one\ntwo".into())]);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
 }
 
 #[test]

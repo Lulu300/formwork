@@ -29,11 +29,14 @@ impl ImagePlacer {
         let name = markdown_path
             .file_stem()
             .map_or_else(|| "document".into(), |s| s.to_string_lossy());
+        // A bare file name lies in the current folder: the image search walks it, which
+        // finds an image whose name differs only by case on any file system (IMG-10).
+        let folder = match markdown_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
         Self {
-            folder: markdown_path
-                .parent()
-                .unwrap_or(Path::new(""))
-                .to_path_buf(),
+            folder: folder.to_path_buf(),
             assets: PathBuf::from(format!("{name}_assets")),
             manifest,
             placed: HashMap::new(),
@@ -186,4 +189,23 @@ fn suffixed(path: &Path, n: u32) -> PathBuf {
         None => format!("{stem}-{n}"),
     };
     path.with_file_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn img_10_a_bare_file_name_searches_the_current_folder() {
+        // An empty folder cannot be walked, so a case mismatch was missed on Linux and a
+        // second copy of the image written.
+        assert_eq!(
+            ImagePlacer::new(Path::new("doc.md"), Vec::new()).folder,
+            Path::new(".")
+        );
+        assert_eq!(
+            ImagePlacer::new(Path::new("a/doc.md"), Vec::new()).folder,
+            Path::new("a")
+        );
+    }
 }

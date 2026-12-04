@@ -324,8 +324,13 @@ impl Writer<'_> {
         }
     }
 
-    /// A link: `#slug` to its heading (LNK-01), anything else to its address.
+    /// A link: `#slug` to its heading (LNK-01), anything else to its address. A link
+    /// without an address gives its text, as in the DOCX (LNK-04).
     fn link(&mut self, out: &mut String, url: &str, content: &[Inline]) {
+        if url.is_empty() {
+            self.inlines(out, content);
+            return;
+        }
         let target = match url.strip_prefix('#') {
             Some(slug) => match self.input.heading_of(slug) {
                 Some(index) => format!("<fw-h{}>", index + 1),

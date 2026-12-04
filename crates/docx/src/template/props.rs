@@ -7,10 +7,10 @@ use formwork_core::family::{UNDETERMINED, primary_subtag};
 use formwork_core::front_matter::read_date;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, FrontMatter, Profile, Warning, message};
-use quick_xml::escape::escape;
 
 use super::xml::{Edit, Element, field_kind, fields, parse, run_with_text, splice};
 use crate::package::{Package, REL_BASE, REL_STYLES};
+use crate::write::xml::esc;
 
 const REL_CORE: &str =
     "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
@@ -199,7 +199,7 @@ fn set_core(package: &mut Package, values: &[(&str, Option<String>)]) -> Result<
             } else {
                 ""
             };
-            format!("<{element}{kind}>{}</{element}>", escape(v.as_str()))
+            format!("<{element}{kind}>{}</{element}>", esc(v.as_str()))
         });
         match (properties.child(element), new) {
             (Some(old), new) => edits.push((old.span.clone(), new.unwrap_or_default())),
@@ -279,7 +279,7 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
         .children
         .first()
         .ok_or_else(|| Error::Docx(format!("{part} has no root element")))?;
-    let text = format!("<vt:lpwstr>{}</vt:lpwstr>", escape(value));
+    let text = format!("<vt:lpwstr>{}</vt:lpwstr>", esc(value));
     let existing = properties
         .children_named("property")
         .find(|p| p.attr(&xml, "name").as_deref() == Some(name));
@@ -295,7 +295,7 @@ fn set_custom(package: &mut Package, name: &str, value: &str) -> Result<(), Erro
             let at = properties.inner.end;
             let property = format!(
                 r#"<property fmtid="{CUSTOM_FMTID}" pid="{pid}" name="{}">{text}</property>"#,
-                escape(name)
+                esc(name)
             );
             (at..at, property)
         }
@@ -452,10 +452,10 @@ pub(super) fn lang_element(xml: &str, old: Option<&Element>, lang: &str) -> Stri
         .iter()
         .filter_map(|key| {
             let value = old?.attr(xml, key)?;
-            Some(format!(r#" {key}="{}""#, escape(value.as_str())))
+            Some(format!(r#" {key}="{}""#, esc(value.as_str())))
         })
         .collect();
-    format!(r#"<w:lang w:val="{}"{keep}/>"#, escape(lang))
+    format!(r#"<w:lang w:val="{}"{keep}/>"#, esc(lang))
 }
 
 /// The edit that sets `lang` in the default run properties of the `w:styles` element.

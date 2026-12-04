@@ -1,2 +1,4 @@
-# C0 control characters, noncharacters and private use characters.
-known: back TXT-12 C0 control characters come back as U+FFFD, without a warning
+# C0 control characters, noncharacters and private use characters. Those a Word document
+# cannot hold become U+FFFD, with one warning (TXT-12). Source reuse gives them back
+# unchanged.
+warnings: TXT-12

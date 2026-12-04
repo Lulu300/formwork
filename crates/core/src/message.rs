@@ -524,9 +524,9 @@ catalog! {
         en: "Heading {level} was written as a level 6 heading",
         fr: "Le titre de niveau {level} a été écrit en titre de niveau 6",
     }
-    hdg_04_manual_number() "HDG-04.manual-number" {
-        en: "Heading starts with a manual number; the template numbers headings itself",
-        fr: "Le titre commence par un numéro saisi à la main ; le modèle numérote lui-même les titres",
+    hdg_04_stripped(number, heading) "HDG-04.stripped" {
+        en: "The manual number `{number}` is removed from the heading `{heading}`; the template numbers headings itself",
+        fr: "Le numéro saisi à la main `{number}` est retiré du titre `{heading}` ; le modèle numérote lui-même les titres",
     }
     hdg_08_numbered(name, model, level) "HDG-08.numbered" {
         en: "{name} takes the look of {model} and level {level} of its numbering",
@@ -596,10 +596,6 @@ catalog! {
         en: "Image `{src}` is not embedded because it cannot be decoded; its alt text is kept: {error}",
         fr: "L’image `{src}` n’est pas intégrée, car elle ne peut pas être décodée ; son texte de remplacement est gardé : {error}",
     }
-    img_08_remote(url) "IMG-08.remote" {
-        en: "Remote image is not fetched: {url}",
-        fr: "L’image distante n’est pas téléchargée : {url}",
-    }
     img_08_remote_alt(src) "IMG-08.remote-alt" {
         en: "Remote image `{src}` is not fetched; its alt text is kept",
         fr: "L’image distante `{src}` n’est pas téléchargée ; son texte de remplacement est gardé",
@@ -664,17 +660,21 @@ catalog! {
         en: "a link to the bookmark `{anchor}` is not a heading link; kept as text",
         fr: "Un lien vers le signet `{anchor}` ne mène pas à un titre ; il est gardé en texte",
     }
-    lnk_08_markdown_link(url) "LNK-08.markdown-link" {
-        en: "Link to another Markdown file stays relative: {url}",
-        fr: "Le lien vers un autre fichier Markdown reste relatif : {url}",
-    }
     lnk_08_relative(url) "LNK-08.relative" {
         en: "Link `{url}` points to another Markdown file; it is kept as a relative link",
         fr: "Le lien `{url}` mène à un autre fichier Markdown ; il est gardé en lien relatif",
     }
+    lnk_10_script_link(scheme) "LNK-10.script-link" {
+        en: "A `{scheme}:` link could run code; its text is kept without the link",
+        fr: "Un lien `{scheme}:` pourrait exécuter du code ; son texte est gardé sans le lien",
+    }
     lst_03_too_deep() "LST-03.too-deep" {
         en: "Lists nested deeper than 9 levels are shown at level 9",
         fr: "Les listes imbriquées sur plus de 9 niveaux sont affichées au niveau 9",
+    }
+    lst_04_read_apart() "LST-04.read-apart" {
+        en: "tables and headings that Word kept outside their list item come back after the list",
+        fr: "Des tableaux et des titres que Word a gardés hors de leur élément de liste reviennent après la liste",
     }
     lst_07_typed() "LST-07.typed" {
         en: "a list typed by hand was converted to a real list",
@@ -1035,6 +1035,10 @@ catalog! {
     txt_09_symbol() "TXT-09.symbol" {
         en: "a symbol character without a Unicode equivalent was dropped",
         fr: "Un caractère de symbole sans équivalent Unicode a été supprimé",
+    }
+    txt_12_replaced(chars) "TXT-12.replaced" {
+        en: "Characters a Word document cannot hold are replaced by U+FFFD: {chars}",
+        fr: "Des caractères qu’un document Word ne peut pas contenir sont remplacés par U+FFFD : {chars}",
     }
     wrd_03_text_box() "WRD-03.text-box" {
         en: "text box content was moved into the text as paragraphs",

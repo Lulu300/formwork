@@ -63,6 +63,14 @@ fn headings_get_labels_that_internal_links_target() {
 }
 
 #[test]
+fn lnk_04_10_a_link_without_address_or_running_code_gives_its_text() {
+    let (markup, warnings) = body("A [nothing]() and a [script](javascript:alert(1)).\n");
+    assert!(!markup.contains("#link"), "{markup}");
+    assert!(markup.contains("A nothing and a script\\."), "{markup}");
+    assert_eq!(warnings, ["LNK-10"]);
+}
+
+#[test]
 fn every_inline_has_its_markup() {
     let (markup, _) = body(
         "*a* **b** ~~c~~ <u>d</u> H<sub>2</sub> x<sup>2</sup> `e` [f](https://acme.example)\\\nnext[^n]\n\n[^n]: Note.\n",
