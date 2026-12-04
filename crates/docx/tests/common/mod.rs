@@ -8,6 +8,8 @@ use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
 use formwork_core::profile::{Body, BodyStart, Profile};
 use formwork_docx::{emit_markdown, parse_markdown};
 
+pub mod controls;
+
 /// One fixture folder: `tests/fixtures/<category>/<ID>-<slug>/`.
 #[allow(dead_code, reason = "unused by some test binaries")]
 pub struct Fixture {

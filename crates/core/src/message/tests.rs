@@ -877,6 +877,22 @@ fn english_texts_are_unchanged() {
             r#"the test document does not come back the same from the Word file: line 4 reads "" instead of "Body""#,
         ),
         (
+            tpl_24_not_proposed("items"),
+            "content control items holds other controls or is a repeating section; no field is proposed for it",
+        ),
+        (
+            tpl_24_not_filled("items"),
+            "content control items holds other controls or is a repeating section; it is left as it is, since text there would break the document",
+        ),
+        (
+            tpl_25_not_in_list(r#""Banana""#, "status"),
+            r#""Banana" is not an item of the drop-down list status; it is written anyway"#,
+        ),
+        (
+            tpl_26_date_language("issued", "fr-FR", "en"),
+            "date control issued is set to the language fr-FR, not to the variant's en: dates picked in Word follow fr-FR",
+        ),
+        (
             tpl_22_matched("title", "text:TITRE", "text:TITLE"),
             "field title: the new template has no text:TITRE; the field now writes at the same place, text:TITLE",
         ),

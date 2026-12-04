@@ -1,12 +1,15 @@
 //! Checkbox groups next to a label: legacy `[ ]` / `[X]` text, often the result of an
-//! `AUTOTEXTLIST` field, and checkbox content controls (TPL-06).
+//! `AUTOTEXTLIST` field, and checkbox content controls (TPL-06). A group may be marked
+//! `formwork:<key>`: a container control around its boxes, or each box tagged (TPL-27).
 
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::xml::{CONTROL_MARK, Edit, Element, Paragraph, Replacement, text_element};
+use super::xml::{
+    CONTROL_MARK, Edit, Element, Paragraph, Replacement, control_mark, is_checkbox, text_element,
+};
 
 /// A legacy box, or the mark of a checkbox content control.
 static BOX: LazyLock<Regex> =
@@ -15,10 +18,13 @@ static BOX: LazyLock<Regex> =
 /// Boxes next to one label, in a paragraph or a table row.
 #[derive(Debug)]
 pub(crate) struct Group<'a> {
-    /// The label before the first box, without a trailing colon.
+    /// The label before the first box, without a trailing colon. A marked group without
+    /// one takes its field key.
     pub label: String,
     /// The boxes, in order.
     pub options: Vec<Choice<'a>>,
+    /// The field key the group is marked with, and the control that carries the mark.
+    pub mark: Option<(String, &'a Element)>,
 }
 
 /// One box of a [`Group`] and the text after it.
@@ -29,6 +35,8 @@ pub(crate) struct Choice<'a> {
     /// The box is checked.
     pub checked: bool,
     mark: Mark<'a>,
+    /// The `formwork:<key>` mark of the box, or of a control around it.
+    field: Option<(String, &'a Element)>,
 }
 
 #[derive(Debug)]
@@ -65,6 +73,41 @@ pub(crate) fn has_box(text: &str) -> bool {
     BOX.is_match(text)
 }
 
+/// Whether a content control holds checkboxes, legacy text or controls: the mark of a
+/// checkbox group (TPL-27), no place for text.
+pub(crate) fn holds_boxes(sdt: &Element, xml: &str) -> bool {
+    sdt.child("w:sdtContent").is_some_and(|content| {
+        content
+            .descendants()
+            .into_iter()
+            .any(|e| e.name == "w:sdt" && is_checkbox(e))
+            || has_box(&content.plain_text(xml))
+    })
+}
+
+/// The groups a `choice:` field fills and reads (TPL-06, TPL-27): those marked with its
+/// `key`, else those next to its `label` that no other field marks.
+pub(crate) fn find<'a>(groups: Vec<Group<'a>>, key: &str, label: &str) -> Vec<Group<'a>> {
+    fn marked<'g>(group: &'g Group) -> Option<&'g str> {
+        group.mark.as_ref().map(|(mark, _)| mark.as_str())
+    }
+    if groups.iter().any(|group| marked(group) == Some(key)) {
+        return groups
+            .into_iter()
+            .filter(|group| marked(group) == Some(key))
+            .collect();
+    }
+    groups
+        .into_iter()
+        .filter(|group| marked(group).is_none() && same_text(&group.label, label))
+        .collect()
+}
+
+/// Equal once trimmed, ignoring case.
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
 /// The checkbox groups of a part. A group is a table row, or a paragraph outside tables.
 pub(crate) fn groups<'a>(paragraphs: &[Paragraph<'a>], xml: &str) -> Vec<Group<'a>> {
     let mut groups = Vec::new();
@@ -85,9 +128,11 @@ pub(crate) fn groups<'a>(paragraphs: &[Paragraph<'a>], xml: &str) -> Vec<Group<'
 fn tokenize<'a>(index: usize, paragraph: &Paragraph<'a>, xml: &str, tokens: &mut Vec<Token<'a>>) {
     let mut at = 0;
     let mut controls = paragraph.controls.iter();
+    let marked = |sdt: &'a Element| Some((control_mark(sdt, xml)?, sdt));
     for found in BOX.find_iter(&paragraph.text) {
         tokens.push(Token::Text(paragraph.text[at..found.start()].to_owned()));
         at = found.end();
+        let around = paragraph.control_at(found.start()).and_then(marked);
         let choice = if found.as_str().starts_with(CONTROL_MARK) {
             let Some((_, sdt)) = controls.next() else {
                 continue;
@@ -96,6 +141,7 @@ fn tokenize<'a>(index: usize, paragraph: &Paragraph<'a>, xml: &str, tokens: &mut
                 label: String::new(),
                 checked: control_checked(sdt, xml),
                 mark: Mark::Control(sdt),
+                field: marked(sdt).or(around),
             }
         } else {
             Choice {
@@ -105,6 +151,7 @@ fn tokenize<'a>(index: usize, paragraph: &Paragraph<'a>, xml: &str, tokens: &mut
                     paragraph: index,
                     range: found.range(),
                 },
+                field: around,
             }
         };
         tokens.push(Token::Box(choice));
@@ -132,13 +179,18 @@ fn group_of(tokens: Vec<Token<'_>>) -> Option<Group<'_>> {
     }
     let last = options.last_mut()?;
     last.label = first_line(&after);
+    let mark = options.iter().find_map(|o| o.field.clone());
     let label = label
         .lines()
         .map(str::trim)
-        .rfind(|line| !line.is_empty())?
-        .trim_end_matches([':', ' ', '\u{a0}'])
-        .to_owned();
-    Some(Group { label, options })
+        .rfind(|line| !line.is_empty())
+        .map(|line| line.trim_end_matches([':', ' ', '\u{a0}']).to_owned())
+        .or_else(|| mark.as_ref().map(|(key, _)| key.clone()))?;
+    Some(Group {
+        label,
+        options,
+        mark,
+    })
 }
 
 fn first_line(text: &str) -> String {

@@ -1502,6 +1502,8 @@ struct DateNames {
     short_months: [&'static str; 12],
     /// `EEEE`: Monday first.
     weekdays: [&'static str; 7],
+    /// `EEE`: Monday first.
+    short_weekdays: [&'static str; 7],
 }
 
 /// The names of each language Formwork writes dates in, by primary subtag; English first.
@@ -1535,6 +1537,7 @@ const NAMES: [(&str, DateNames); 7] = [
                 "Saturday",
                 "Sunday",
             ],
+            short_weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         },
     ),
     (
@@ -1561,6 +1564,7 @@ const NAMES: [(&str, DateNames); 7] = [
             weekdays: [
                 "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
             ],
+            short_weekdays: ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."],
         },
     ),
     (
@@ -1593,6 +1597,7 @@ const NAMES: [(&str, DateNames); 7] = [
                 "Samstag",
                 "Sonntag",
             ],
+            short_weekdays: ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."],
         },
     ),
     (
@@ -1625,6 +1630,7 @@ const NAMES: [(&str, DateNames); 7] = [
                 "sábado",
                 "domingo",
             ],
+            short_weekdays: ["lun.", "mar.", "mié.", "jue.", "vie.", "sáb.", "dom."],
         },
     ),
     (
@@ -1656,6 +1662,7 @@ const NAMES: [(&str, DateNames); 7] = [
                 "sabato",
                 "domenica",
             ],
+            short_weekdays: ["lun", "mar", "mer", "gio", "ven", "sab", "dom"],
         },
     ),
     (
@@ -1688,6 +1695,7 @@ const NAMES: [(&str, DateNames); 7] = [
                 "zaterdag",
                 "zondag",
             ],
+            short_weekdays: ["ma", "di", "wo", "do", "vr", "za", "zo"],
         },
     ),
     (
@@ -1720,6 +1728,7 @@ const NAMES: [(&str, DateNames); 7] = [
                 "sábado",
                 "domingo",
             ],
+            short_weekdays: ["seg.", "ter.", "qua.", "qui.", "sex.", "sáb.", "dom."],
         },
     ),
 ];
@@ -1734,9 +1743,9 @@ fn date_names(lang: Option<&str>) -> Option<&'static DateNames> {
         .map(|(_, names)| names)
 }
 
-/// Formats an ISO `YYYY-MM-DD` date with `d`, `dd`, `MM`, `MMM`, `MMMM`, `yy`, `yyyy` and
-/// `EEEE`. Other characters are copied. `None` when the date is not a real ISO date or the
-/// format has an unsupported letter run.
+/// Formats an ISO `YYYY-MM-DD` date with `d`, `dd`, `M`, `MM`, `MMM`, `MMMM`, `yy`, `yyyy`,
+/// `EEE` and `EEEE` ([`date_parts`]). Other characters are copied. `None` when the date is
+/// not a real ISO date or the format has an unsupported letter run.
 fn apply_date_format(iso: &str, format: &str, names: &DateNames) -> Option<String> {
     let mut parts = iso.split('-');
     let year: u32 = parts.next()?.parse().ok().filter(|_| iso.len() == 10)?;
@@ -1751,11 +1760,13 @@ fn apply_date_format(iso: &str, format: &str, names: &DateNames) -> Option<Strin
             DatePart::Literal(c) => out.push(c),
             DatePart::Run('d', 1) => out.push_str(&day.to_string()),
             DatePart::Run('d', 2) => out.push_str(&format!("{day:02}")),
+            DatePart::Run('M', 1) => out.push_str(&month.to_string()),
             DatePart::Run('M', 2) => out.push_str(&format!("{month:02}")),
             DatePart::Run('M', 3) => out.push_str(names.short_months[month_index]),
             DatePart::Run('M', 4) => out.push_str(names.months[month_index]),
             DatePart::Run('y', 2) => out.push_str(&format!("{:02}", year % 100)),
             DatePart::Run('y', 4) => out.push_str(&format!("{year:04}")),
+            DatePart::Run('E', 1..=3) => out.push_str(names.short_weekdays[weekday]),
             DatePart::Run('E', 4) => out.push_str(names.weekdays[weekday]),
             DatePart::Run(..) => return None,
         }
@@ -1788,9 +1799,12 @@ fn parse_with(text: &str, format: &str, names: &DateNames) -> Option<String> {
             DatePart::Literal(c) if c.is_whitespace() => rest = rest.trim_start(),
             DatePart::Literal(c) => rest = rest.strip_prefix(c)?,
             DatePart::Run('d', 1 | 2) => day = Some(digits(&mut rest, 1, 2)?),
-            DatePart::Run('M', 2) => month = Some(digits(&mut rest, 1, 2)?),
+            DatePart::Run('M', 1 | 2) => month = Some(digits(&mut rest, 1, 2)?),
             DatePart::Run('M', 3) => month = Some(name(&mut rest, &names.short_months)? + 1),
             DatePart::Run('M', 4) => month = Some(name(&mut rest, &names.months)? + 1),
+            DatePart::Run('E', 1..=3) => {
+                weekday_read = Some(name(&mut rest, &names.short_weekdays)?);
+            }
             DatePart::Run('E', 4) => weekday_read = Some(name(&mut rest, &names.weekdays)?),
             DatePart::Run('y', 2) => year = Some(2000 + digits(&mut rest, 2, 2)?),
             DatePart::Run('y', 4) => year = Some(digits(&mut rest, 4, 4)?),
@@ -1847,13 +1861,67 @@ fn name(rest: &mut &str, names: &[&str]) -> Option<u32> {
 }
 
 /// One piece of a date format: a run of a format letter such as `MMMM`, or another character.
+#[derive(Clone, Copy)]
 enum DatePart {
     Run(char, usize),
     Literal(char),
 }
 
+/// The LDML date format of a Word date picker format (`w:dateFormat`), as a field takes it
+/// from a template's date control (TPL-05): `ddd` and `dddd` (weekday names) become `EEE`
+/// and `EEEE`, `y` and `yy` become `yy`, a longer year `yyyy`; `d`, `M`, `MMM`, `MMMM` and
+/// literal text are the same in both. `M/d/yyyy` stays `M/d/yyyy`, `dddd d MMMM yyyy`
+/// gives `EEEE d MMMM yyyy`. Word's time letters (`H`, `h`, `m`, `s`) are kept as text.
+pub fn word_to_ldml(format: &str) -> String {
+    write_date_format(date_parts(format).into_iter().map(|part| match part {
+        DatePart::Run('y', 1 | 2) => DatePart::Run('y', 2),
+        DatePart::Run('y', _) => DatePart::Run('y', 4),
+        other => other,
+    }))
+}
+
+/// The Word date picker format (`w:dateFormat`) of an LDML date format, the reverse of
+/// [`word_to_ldml`]: `EEEE` gives `dddd`, a shorter weekday `ddd`.
+pub fn ldml_to_word(format: &str) -> String {
+    write_date_format(date_parts(format).into_iter().map(|part| match part {
+        DatePart::Run('E', 4..) => DatePart::Run('d', 4),
+        DatePart::Run('E', _) => DatePart::Run('d', 3),
+        other => other,
+    }))
+}
+
+/// A date format written from its pieces: letter text between single quotes, so that it
+/// reads back as the same pieces.
+fn write_date_format(parts: impl Iterator<Item = DatePart>) -> String {
+    let mut out = String::new();
+    let mut quoted = String::new();
+    let flush = |out: &mut String, quoted: &mut String| {
+        if !quoted.is_empty() {
+            out.push_str(&format!("'{quoted}'"));
+            quoted.clear();
+        }
+    };
+    for part in parts {
+        match part {
+            DatePart::Literal(c) if c.is_alphabetic() => quoted.push(c),
+            DatePart::Literal(c) => {
+                flush(&mut out, &mut quoted);
+                out.push(c);
+            }
+            DatePart::Run(letter, len) => {
+                flush(&mut out, &mut quoted);
+                out.extend(std::iter::repeat_n(letter, len));
+            }
+        }
+    }
+    flush(&mut out, &mut quoted);
+    out
+}
+
 /// The pieces of a date format, in order. Format letters are `d`, `M`, `y` and `E`; text
-/// between single quotes is literal, as in `d 'de' MMMM`.
+/// between single quotes is literal, as in `d 'de' MMMM`. Word's weekday letters `ddd`
+/// and `dddd`, which LDML lacks, read as `EEE` and `EEEE`, so a format copied from a Word
+/// date control works too.
 fn date_parts(format: &str) -> Vec<DatePart> {
     let mut parts = Vec::new();
     let mut chars = format.chars().peekable();
@@ -1875,7 +1943,11 @@ fn date_parts(format: &str) -> Vec<DatePart> {
         while chars.next_if_eq(&c).is_some() {
             run += 1;
         }
-        parts.push(DatePart::Run(c, run));
+        parts.push(match (c, run) {
+            ('d', 3) => DatePart::Run('E', 3),
+            ('d', 4..) => DatePart::Run('E', 4),
+            _ => DatePart::Run(c, run),
+        });
     }
     parts
 }
@@ -3177,6 +3249,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fmt_07_word_date_formats_format_and_parse() {
+        let (en, fr) = (Some("en"), Some("fr"));
+        assert_eq!(word_to_ldml("M/d/yyyy"), "M/d/yyyy");
+        assert_eq!(word_to_ldml("dddd d MMMM yyyy"), "EEEE d MMMM yyyy");
+        assert_eq!(word_to_ldml("ddd d MMM yy"), "EEE d MMM yy");
+        assert_eq!(word_to_ldml("d/M/y"), "d/M/yy");
+        assert_eq!(
+            word_to_ldml("d 'de' MMMM 'de' yyyy"),
+            "d 'de' MMMM 'de' yyyy"
+        );
+        for (word, ldml) in [
+            ("dddd d MMMM yyyy", "EEEE d MMMM yyyy"),
+            ("M/d/yyyy", "M/d/yyyy"),
+            ("ddd dd/MM/yyyy", "EEE dd/MM/yyyy"),
+            ("d 'de' MMMM 'de' yyyy", "d 'de' MMMM 'de' yyyy"),
+        ] {
+            assert_eq!(word_to_ldml(word), ldml);
+            assert_eq!(ldml_to_word(ldml), word);
+        }
+        let cases = [
+            ("M/d/yyyy", en, "3/4/2026"),
+            ("dddd d MMMM yyyy", fr, "mercredi 4 mars 2026"),
+            ("dddd d MMMM yyyy", en, "Wednesday 4 March 2026"),
+            ("ddd d MMM yyyy", fr, "mer. 4 mars 2026"),
+            ("ddd, MMM d, yyyy", en, "Wed, Mar 4, 2026"),
+        ];
+        for (word, lang, shown) in cases {
+            // As a field takes it from the control, and as the control holds it.
+            for format in [word_to_ldml(word), word.to_owned()] {
+                let out = format_date("2026-03-04", &format, lang);
+                assert_eq!(out.value, shown, "{format}");
+                assert_eq!(out.warnings, []);
+                assert_eq!(
+                    read_date(shown, &format, lang).as_deref(),
+                    Some("2026-03-04")
+                );
+            }
+        }
+        assert_eq!(parse_date("jeu. 4 mars 2026", "EEE d MMM yyyy", fr), None);
     }
 
     #[test]

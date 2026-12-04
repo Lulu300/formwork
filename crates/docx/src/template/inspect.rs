@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use formwork_core::front_matter::parse_date;
+use formwork_core::front_matter::{parse_date, word_to_ldml};
 use formwork_core::profile::{
     Body, BodyStart, Field, HistoryColumn, HistoryOrder, Target, VersionTable,
 };
@@ -11,10 +11,12 @@ use formwork_core::slug::slug;
 use formwork_core::{Error, Output, Profile, Warning, message};
 use regex::Regex;
 
-use super::fill::{find_placeholders, text_parts};
+use super::checkbox::holds_boxes;
+use super::fill::{find_placeholders, text_parts, warn_once};
 use super::learn::{Learned, learn_styles};
 use super::xml::{
-    Element, Paragraph, collapse, control_name, fields, is_checkbox, paragraphs, parse,
+    ControlKind, Element, Paragraph, collapse, control_alias, control_name, fields, is_checkbox,
+    is_container, marked_key, paragraphs, parse,
 };
 use super::{
     BODY_TAG, BODY_TEXT, body_range, checkbox, heading_1_ids, headings, is_heading_1, marker,
@@ -164,7 +166,8 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
     let texts: Vec<&str> = scanned.iter().map(|part| part.xml.as_str()).collect();
 
     for (part, root) in scanned.iter().zip(&roots) {
-        add_controls(&mut profile, root, &part.xml, |e| part.keeps(e.span.start));
+        let kept = |e: &Element| part.keeps(e.span.start);
+        add_controls(&mut profile, root, &part.xml, kept, &mut warnings);
     }
     for (part, root) in scanned.iter().zip(&roots) {
         add_properties(&mut profile, root, &part.xml, |e| part.keeps(e.span.start));
@@ -200,9 +203,18 @@ fn has_target(profile: &Profile, target: &Target) -> bool {
         .any(|f| f.target.as_ref() == Some(target))
 }
 
-/// Step 1: content controls with a tag or title, where `kept` accepts them. Date controls
-/// give their format.
-fn add_controls(profile: &mut Profile, root: &Element, xml: &str, kept: impl Fn(&Element) -> bool) {
+/// Step 1: content controls with a tag or title, where `kept` accepts them. A control
+/// tagged `formwork:<key>` gives the key `<key>` (TPL-27), and Word's settings become the
+/// field's: the title its `label`, a date control's format its `format` (in LDML), the
+/// items of a list its `options`. A control around checkboxes marks their group (step 4);
+/// a repeating section or a control holding other controls is no field (TPL-24).
+fn add_controls(
+    profile: &mut Profile,
+    root: &Element,
+    xml: &str,
+    kept: impl Fn(&Element) -> bool,
+    warnings: &mut Vec<Warning>,
+) {
     for sdt in root
         .descendants()
         .into_iter()
@@ -212,18 +224,29 @@ fn add_controls(profile: &mut Profile, root: &Element, xml: &str, kept: impl Fn(
             continue;
         };
         let target = Target::ContentControl(name.clone());
-        if is_checkbox(sdt) || name == BODY_TAG || has_target(profile, &target) {
+        if is_checkbox(sdt)
+            || name == BODY_TAG
+            || has_target(profile, &target)
+            || holds_boxes(sdt, xml)
+        {
             continue;
         }
-        let format = sdt
-            .child("w:sdtPr")
-            .and_then(|pr| pr.child("w:date"))
-            .and_then(|date| date.child_val(xml, "w:dateFormat"));
+        if is_container(sdt, xml) {
+            warn_once(warnings, Warning::new(message::tpl_24_not_proposed(&name)));
+            continue;
+        }
+        let kind = ControlKind::of(sdt, xml);
+        let format = match &kind {
+            ControlKind::Date { format, .. } => format.as_deref().map(word_to_ldml),
+            _ => None,
+        };
         profile.add_field(
-            key_of(&name),
+            marked_key(&name).unwrap_or_else(|| key_of(&name)),
             Field {
                 target: Some(target),
                 format,
+                options: kind.items().to_vec(),
+                label: control_alias(sdt, xml),
                 ..Field::default()
             },
         );
@@ -286,12 +309,10 @@ fn add_placeholders(
     let mut found: Vec<Found> = Vec::new();
     for (part, paragraphs) in parts.iter().enumerate() {
         for (index, paragraph) in paragraphs.iter().enumerate() {
-            if paragraph.scope.control {
-                continue;
-            }
             for m in PLACEHOLDER.find_iter(&paragraph.text) {
                 let placeholder = m.as_str();
-                if placeholder == BODY_TEXT {
+                // Text inside a tagged control is the control's sample (TPL-27).
+                if placeholder == BODY_TEXT || paragraph.control_at(m.start()).is_some() {
                     continue;
                 }
                 let (key, format, name) = classify(placeholder, || {
@@ -361,7 +382,11 @@ fn classify(
         .strip_prefix("{{")
         .and_then(|p| p.strip_suffix("}}"))
     {
-        return (key_of(inner), None, None);
+        return (
+            marked_key(inner).unwrap_or_else(|| key_of(inner)),
+            None,
+            None,
+        );
     }
     if matches!(placeholder, "TITRE" | "TITLE") {
         return ("title".into(), None, None);
@@ -578,13 +603,18 @@ fn clean_label(text: &str) -> String {
     words[words.len().saturating_sub(4)..].join(" ")
 }
 
-/// Step 4: checkbox groups next to a label (TPL-06).
+/// Step 4: checkbox groups next to a label (TPL-06). A group marked `formwork:<key>`
+/// gives the key `<key>`, and the mark's title its label (TPL-27).
 fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
     for group in checkbox::groups(paragraphs, xml) {
         let target = Target::Choice(group.label.clone());
         if has_target(profile, &target) {
             continue;
         }
+        let alias = group
+            .mark
+            .as_ref()
+            .and_then(|(_, sdt)| control_alias(sdt, xml));
         let mut checked = group.options.iter().filter(|o| o.checked);
         let default = match (checked.next(), checked.next()) {
             (Some(one), None) => Some(one.label.as_str().into()),
@@ -594,10 +624,14 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
             target: Some(target),
             options: group.options.iter().map(|o| o.label.clone()).collect(),
             default,
-            label: label_of(&group.label),
+            label: alias.or_else(|| label_of(&group.label)),
             ..Field::default()
         };
-        profile.add_field(key_of(&group.label), field);
+        let key = match &group.mark {
+            Some((key, _)) => key.clone(),
+            None => key_of(&group.label),
+        };
+        profile.add_field(key, field);
     }
 }
 

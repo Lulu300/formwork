@@ -17,7 +17,7 @@ use formwork_core::profile::Target;
 use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
-use super::fill::{same_text, text_parts};
+use super::fill::{holds_no_text, text_parts};
 use super::inspect::{cell_above, label};
 use super::xml::{Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse};
 use super::{checkbox, props, toc, version_table};
@@ -443,20 +443,18 @@ impl<'a> Document<'a> {
                 for (_, xml) in &self.parts {
                     let root = parse(xml)?;
                     let paragraphs = paragraphs(&root, xml);
-                    readings.extend(
-                        checkbox::groups(&paragraphs, xml)
-                            .into_iter()
-                            .filter(|group| same_text(&group.label, label))
-                            .map(|group| {
-                                let checked: Vec<String> = group
-                                    .options
-                                    .into_iter()
-                                    .filter(|o| o.checked)
-                                    .map(|o| o.label)
-                                    .collect();
-                                Ok(checked.join("\n"))
-                            }),
-                    );
+                    let groups = checkbox::groups(&paragraphs, xml);
+                    readings.extend(checkbox::find(groups, &record.key, label).into_iter().map(
+                        |group| {
+                            let checked: Vec<String> = group
+                                .options
+                                .into_iter()
+                                .filter(|o| o.checked)
+                                .map(|o| o.label)
+                                .collect();
+                            Ok(checked.join("\n"))
+                        },
+                    ));
                 }
                 if readings.is_empty() {
                     readings = not_found();
@@ -495,12 +493,16 @@ impl<'a> Document<'a> {
     }
 }
 
-/// The text of every content control tagged or titled `name` in a part. A control that
-/// shows its placeholder is empty; paragraphs are joined with line breaks.
+/// The text of every content control tagged or titled `name` in a part, but those that
+/// filling leaves as they are (TPL-24). A control that shows its placeholder is empty;
+/// paragraphs are joined with line breaks.
 fn control_texts(xml: &str, name: &str) -> Result<Vec<String>, Error> {
     let root = parse(xml)?;
     let controls = root.descendants().into_iter().filter(|sdt| {
-        sdt.name == "w:sdt" && !is_checkbox(sdt) && control_name(sdt, xml).as_deref() == Some(name)
+        sdt.name == "w:sdt"
+            && !is_checkbox(sdt)
+            && control_name(sdt, xml).as_deref() == Some(name)
+            && !holds_no_text(sdt, xml)
     });
     Ok(controls
         .map(|sdt| {

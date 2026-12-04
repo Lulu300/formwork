@@ -1044,6 +1044,22 @@ catalog! {
         en: "the test document does not come back the same from the Word file: line {line} reads {found} instead of {expected}",
         fr: "Le document de test ne revient pas à l’identique du fichier Word : la ligne {line} donne {found} au lieu de {expected}",
     }
+    tpl_24_not_proposed(name) "TPL-24.not-proposed" {
+        en: "content control {name} holds other controls or is a repeating section; no field is proposed for it",
+        fr: "Le contrôle de contenu {name} contient d’autres contrôles ou est une section répétée ; aucun champ n’est proposé pour lui",
+    }
+    tpl_24_not_filled(name) "TPL-24.not-filled" {
+        en: "content control {name} holds other controls or is a repeating section; it is left as it is, since text there would break the document",
+        fr: "Le contrôle de contenu {name} contient d’autres contrôles ou est une section répétée ; il reste tel quel, car du texte à cet endroit casserait le document",
+    }
+    tpl_25_not_in_list(value, name) "TPL-25.not-in-list" {
+        en: "{value} is not an item of the drop-down list {name}; it is written anyway",
+        fr: "{value} n’est pas un choix de la liste déroulante {name} ; la valeur est écrite quand même",
+    }
+    tpl_26_date_language(name, lid, lang) "TPL-26.date-language" {
+        en: "date control {name} is set to the language {lid}, not to the variant's {lang}: dates picked in Word follow {lid}",
+        fr: "Le contrôle de date {name} est réglé sur la langue {lid}, pas sur celle de la variante ({lang}) : les dates choisies dans Word suivent {lid}",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",

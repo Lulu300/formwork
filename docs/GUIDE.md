@@ -800,12 +800,14 @@ The keys of each variant:
 
   | Target | Meaning |
   |---|---|
-  | `cc:<tag>` | A Word content control with this tag or title. |
+  | `cc:<tag>` | A Word content control with this tag or title. Tag a control `formwork:<key>` to mark it for the field `<key>`. |
   | `prop:<name>` | A document property. |
   | `text:<placeholder>` | The placeholder text, found in the body, headers and footers. `#2` after it picks the second occurrence. A label next to it, like `Version :`, stays. |
-  | `choice:<label>` | A group of checkboxes next to a label. The option that matches the value is checked. |
+  | `choice:<label>` | A group of checkboxes next to a label. The option that matches the value is checked. A group marked `formwork:<key>` (a control around its boxes, or each box tagged) is found by its mark first. |
 
   `formwork profile places corp` lists the places of a template, with the fields using each one.
+
+  To mark a field in the template yourself, put it in a Word content control tagged `formwork:<key>` (Developer tab), or type `{{formwork:<key>}}` where the value goes (`Version : {{formwork:version}}`), in LibreOffice too. `inspect` then gives the field the key `<key>`, and takes the control's settings: its title as the `label`, a date picker's format as the `format`, the choices of a drop-down list as the `options`. A drop-down list also takes a value that is not one of its choices, with a TPL-25 warning, and a date picker set to another language than the variant's warns (TPL-26). Repeating sections and controls that hold other controls are not fields (TPL-24).
 - **`source`** reads another front matter key. Without it, the field reads the key of the same name.
 - **`format`** sets the date format (see [Date formats](#date-formats)). A version is shown exactly as written; its format (`x.y`, `x.yz` or `x.y.z`) only shapes the first version of a document (`1.0`, `1.00`, `1.0.0`).
 - **`default`** is the value used when the document has none: a fixed text (`default: Limitée`), or for a date field the day of the conversion (`default: {date: conversion}`) or the day the input file was last changed (`default: {date: file}`). A value in the document, in `--set` or in the app's form always wins.
@@ -828,14 +830,16 @@ A date `format` uses these letters; other characters are copied as they are.
 |---|---|---|
 | `d` | day | `5` |
 | `dd` | day, two digits | `05` |
+| `M` | month | `3` |
 | `MM` | month, two digits | `11` |
 | `MMM` | short month name | `nov.` |
 | `MMMM` | month name | `novembre` |
 | `yy` | year, two digits | `26` |
 | `yyyy` | year | `2026` |
+| `EEE` | short day name | `jeu.` |
 | `EEEE` | day name | `jeudi` |
 
-Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above. An empty format (`format: ""`, "Free text" in the app) shows the value as written: see [Dates](#dates).
+Word's date picker letters work too: `ddd` and `dddd` are the short and full day names. Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above. An empty format (`format: ""`, "Free text" in the app) shows the value as written: see [Dates](#dates).
 
 ### Previews
 

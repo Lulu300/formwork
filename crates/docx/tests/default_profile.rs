@@ -551,6 +551,11 @@ fn profile_of(template: &[u8]) -> Profile {
         .get_mut("title")
         .expect("title field")
         .required = true;
+    // Its keys are all reserved: the app names them in its own language, not with the
+    // English titles of the controls (TPL-27).
+    for field in profile.fields.values_mut() {
+        field.label = None;
+    }
     profile
 }
 
