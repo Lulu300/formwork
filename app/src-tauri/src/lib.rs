@@ -5,6 +5,7 @@
 //! outputs and refuses overwrites exactly like the CLI and the MCP server. Only the
 //! settings, the conversion history and the pinned folders are the app's own.
 
+mod command_line;
 mod commands;
 mod history;
 mod json_file;
@@ -63,6 +64,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         commands::save_settings,
         commands::detect_pdf_engines,
         commands::app_version,
+        command_line::command_line,
         commands::export_settings,
         commands::import_settings,
         commands::reset_settings,

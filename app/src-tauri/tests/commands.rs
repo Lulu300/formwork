@@ -836,6 +836,24 @@ fn the_app_version_is_the_crate_version() {
 }
 
 #[test]
+fn the_command_line_names_a_missing_cli_without_a_version() {
+    let app = TestApp::with_cli(|home| Some(home.root().join("no-formwork")));
+    let found = app.invoke("command_line", json!({})).expect("command line");
+    // On macOS the installer's link leads to another CLI than this one, if any.
+    let path = found["path"].as_str().expect("path");
+    assert!(path.ends_with("no-formwork"), "{path}");
+    assert_eq!(found["version"], Value::Null);
+    assert_eq!(found["link_missing"], cfg!(target_os = "macos"));
+    let link = if cfg!(target_os = "macos") {
+        json!("/usr/local/bin/formwork")
+    } else {
+        Value::Null
+    };
+    assert_eq!(found["link"], link);
+    assert_eq!(found["os"], std::env::consts::OS);
+}
+
+#[test]
 fn a_default_profile_that_is_gone_falls_back_to_default() {
     let app = TestApp::new();
     let file = app.home.root().join("settings.json");

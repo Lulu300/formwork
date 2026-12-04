@@ -7,6 +7,7 @@
   import { fileName, folderOf } from "$lib/convert";
   import { t } from "$lib/i18n/current.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import { CopyFeedback } from "$lib/ui/copy.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
@@ -24,14 +25,7 @@
   let { input, document: written, failure, retrying, onretry, onclose }: Props = $props();
 
   let open = $state(true);
-  let copied = $state(false);
-
-  async function copy() {
-    await navigator.clipboard.writeText(failure.detail).then(
-      () => (copied = true),
-      () => (copied = false),
-    );
-  }
+  const detailCopy = new CopyFeedback();
 </script>
 
 <Modal bind:open title={t("work.failedTitle")} subtitle={fileName(input)} {onclose}>
@@ -53,8 +47,8 @@
     <TechnicalDetail detail={failure.detail} />
   {/if}
   {#snippet footer()}
-    <button type="button" class="link" onclick={copy}>
-      {t(copied ? "work.copied" : "work.copyDetail")}
+    <button type="button" class="link" onclick={() => detailCopy.copyText(failure.detail)}>
+      {t(detailCopy.copied ? "work.copied" : "work.copyDetail")}
     </button>
     <span class="spacer"></span>
     <Button onclick={() => (open = false)}>{t("dialog.close")}</Button>
