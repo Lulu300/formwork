@@ -175,6 +175,8 @@ What follows:
 
 ## 3. Decisions for the user
 
+Answered on 2026-12-04 (see `docs/work/V4.md`): D1, D3, D4 and D5 as recommended; **D2: keep the unmarked original in the profile** (`originals/<lang>.docx`).
+
 1. **D1 Target form of a marked field.** `cc:formwork:<key>` for text, date and list fields, while checkbox groups keep `choice:<label>` and are found by their mark first. *Recommended:* yes. It needs no new profile key, 4.0.x still converts, and matching becomes exact by tag.
 2. **D2 Keep the unmarked original in the profile?** *Recommended:* no permanent copy.
    - Keep the previous template only until the user accepts a replace (the WP-68 pattern).
