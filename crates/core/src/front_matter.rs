@@ -11,7 +11,8 @@ use crate::{Error, Output, Warning};
 /// The YAML block at the top of a Markdown document.
 ///
 /// Reserved keys are typed fields. Text values stay strings exactly as written,
-/// so `version: 1.10` stays `"1.10"` (FMT-01). Dates stay ISO `YYYY-MM-DD` strings.
+/// so `version: 1.10` stays `"1.10"` (FMT-01). Dates stay as written: ISO `YYYY-MM-DD`,
+/// or a form [`read_date`] accepts (FMT-07).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrontMatter {
     /// Document title.
@@ -20,7 +21,7 @@ pub struct FrontMatter {
     pub subtitle: Option<String>,
     /// Authors. YAML accepts a single string or a list (FMT-06).
     pub author: Vec<String>,
-    /// Document date, ISO `YYYY-MM-DD`.
+    /// Document date, as written: ISO `YYYY-MM-DD` or a form [`read_date`] accepts.
     pub date: Option<String>,
     /// Document version, e.g. `1.2`. Always emitted quoted (FMT-01).
     pub version: Option<String>,
@@ -53,7 +54,7 @@ pub struct FrontMatter {
 pub struct HistoryEntry {
     /// Version string, e.g. `1.0`.
     pub version: String,
-    /// Date of the version, ISO `YYYY-MM-DD`.
+    /// Date of the version, as written: ISO `YYYY-MM-DD` or a form [`read_date`] accepts.
     pub date: String,
     /// Author of the change.
     pub author: Option<String>,
@@ -144,7 +145,8 @@ pub fn parse(markdown: &str) -> Result<Output<(FrontMatter, &str)>, Error> {
 /// Only the top-level keys whose value changes are rewritten. A changed key gets new value
 /// lines, keeping its end-of-line comment when the old and new values fit on one line. A
 /// new key goes at the end. New `history` entries follow the last one, in its flow
-/// (`- { … }`) or block style, and a new `history` is written in flow style. Every other
+/// (`- { … }`) or block style, an edited one is rewritten in that style, a removed one
+/// loses its lines, and a new `history` is written in flow style. Every other
 /// line, comments and line endings included, stays byte for byte, and so does the body.
 /// When the layout cannot be patched safely, e.g. a `history` written as a flow sequence,
 /// the whole front matter is rendered again with an FMT-09 warning.
@@ -306,9 +308,15 @@ fn trailing_comment(line: &str) -> Option<&str> {
     Some(&line[line[..at].trim_end().len()..])
 }
 
-/// The `history` value lines `lines` with the entries that `new` adds after `old`, in
-/// the style and indentation of the last entry. `None` when `new` changes `old` or the
-/// entries are not a block sequence.
+/// The `history` value lines `lines` rewritten from `old` to `new` entries (FMT-09).
+///
+/// Blank and comment lines above an entry go with it. An entry of `old` that `new` keeps
+/// keeps its lines. An entry with the version of one that `new` drops, else in its place
+/// between the same kept neighbours, is that entry edited: only its changed keys are
+/// rewritten, and its comments and blank lines stay. A dropped entry leaves its comment
+/// lines. Any other entry is written in the style and indentation of the last one
+/// (entries added or moved, e.g. from the version table, WRD-11). `None` when the entries
+/// are not a block sequence.
 fn history_patch(
     lines: &[&str],
     old: &[HistoryEntry],
@@ -318,31 +326,189 @@ fn history_patch(
     if old.is_empty() {
         return Some(with_eol(&history_block(new, true), eol));
     }
-    let added = new.strip_prefix(old)?;
     let (key_line, rest) = lines.split_first()?;
+    if new.is_empty() {
+        // The key goes, its comment lines stay.
+        return Some(
+            rest.iter()
+                .filter(|line| is_comment(line))
+                .copied()
+                .collect(),
+        );
+    }
     let inline = key_line.trim_end().split_once(':')?.1.trim_start();
     if !(inline.is_empty() || inline.starts_with('#')) {
         return None;
     }
-    let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
     let dash = indent(rest.iter().find(|line| !is_gap(line))?);
-    let items: Vec<&str> = rest
-        .iter()
-        .filter(|line| indent(line) == dash && line[dash..].starts_with('-'))
-        .copied()
+    let starts: Vec<usize> = (0..rest.len())
+        .filter(|&i| indent(rest[i]) == dash && rest[i][dash..].starts_with('-'))
         .collect();
-    let last = items.last()?;
-    if items.len() != old.len() {
+    if starts.len() != old.len() {
         return None;
     }
-    let after_dash = last[dash + 1..].trim_end();
-    let flow = after_dash.trim_start().starts_with('{');
-    let keys = dash + 1 + after_dash.len() - after_dash.trim_start_matches(' ').len();
-    let mut out = lines.concat();
-    for entry in added {
-        out.push_str(&with_eol(&history_entry(entry, flow, dash, keys), eol));
+    let style = EntryStyle::of(rest[*starts.last()?], dash);
+    // The lines of each old entry, and the blank and comment lines above it.
+    let ends: Vec<usize> = (0..old.len())
+        .map(|n| {
+            let next = starts.get(n + 1).map_or(rest.len(), |&e| e);
+            (starts[n]..next)
+                .rev()
+                .find(|&i| !is_gap(rest[i]))
+                .map_or(starts[n] + 1, |i| i + 1)
+        })
+        .collect();
+    let above = |n: usize| &rest[if n == 0 { starts[0] } else { ends[n - 1] }..starts[n]];
+    let span = |n: usize| &rest[starts[n]..ends[n]];
+
+    // The old entry each new one keeps, then the one it edits.
+    let mut used = vec![false; old.len()];
+    let mut kept = vec![None; new.len()];
+    for (k, entry) in new.iter().enumerate() {
+        kept[k] = (0..old.len()).find(|&n| !used[n] && old[n] == *entry);
+        if let Some(n) = kept[k] {
+            used[n] = true;
+        }
+    }
+    let mut source = kept.clone();
+    for k in 0..new.len() {
+        if source[k].is_some() {
+            continue;
+        }
+        let after = kept[..k].iter().rev().find_map(|n| *n);
+        let before = kept[k + 1..].iter().find_map(|n| *n);
+        let same_version = (0..old.len()).find(|&n| !used[n] && old[n].version == new[k].version);
+        source[k] = same_version.or_else(|| {
+            (0..old.len())
+                .find(|&n| !used[n] && after.is_none_or(|a| n > a) && before.is_none_or(|b| n < b))
+        });
+        if let Some(n) = source[k] {
+            used[n] = true;
+        }
+    }
+
+    let mut out = format!("{key_line}{}", rest[..starts[0]].concat());
+    let mut dropped: Vec<usize> = (0..old.len()).filter(|&n| !used[n]).collect();
+    let mut drop_before = |n: usize, out: &mut String| {
+        for d in dropped.extract_if(.., |d| *d < n) {
+            let lines = above(d).iter().chain(span(d));
+            out.extend(lines.filter(|line| is_comment(line)).copied());
+        }
+    };
+    for (k, entry) in new.iter().enumerate() {
+        match (kept[k], source[k]) {
+            (Some(n), _) => {
+                drop_before(n, &mut out);
+                out.push_str(&above(n).concat());
+                out.push_str(&span(n).concat());
+            }
+            (None, Some(n)) => {
+                drop_before(n, &mut out);
+                out.push_str(&above(n).concat());
+                let own = EntryStyle::of(rest[starts[n]], dash);
+                out.push_str(&edited_entry(span(n), entry, &own, eol));
+            }
+            (None, None) => out.push_str(&with_eol(&history_entry(entry, &style), eol)),
+        }
+    }
+    drop_before(old.len(), &mut out);
+    Some(out)
+}
+
+/// How the entries of a `history` list are written: flow (`- { … }`) or block, with the
+/// dash at `dash` spaces and the keys of a block entry at `keys` spaces.
+struct EntryStyle {
+    flow: bool,
+    dash: usize,
+    keys: usize,
+}
+
+impl EntryStyle {
+    /// The style of the entry whose first line, with its dash at `dash` spaces, is `line`.
+    fn of(line: &str, dash: usize) -> Self {
+        let after_dash = line[dash + 1..].trim_end();
+        EntryStyle {
+            flow: after_dash.trim_start().starts_with('{'),
+            dash,
+            keys: dash + 1 + after_dash.len() - after_dash.trim_start_matches(' ').len(),
+        }
+    }
+}
+
+/// The lines of a `history` entry rewritten as `entry`: each key line whose value changed
+/// is replaced, keeping its end-of-line comment, a key now empty goes, and a new key is
+/// added after the others. Comment and blank lines stay. An entry whose keys cannot be
+/// told apart line by line is written again whole, followed by its comment lines.
+fn edited_entry(lines: &[&str], entry: &HistoryEntry, style: &EntryStyle, eol: &str) -> String {
+    let patched = if style.flow {
+        (lines.len() == 1).then(|| replaced(lines, &history_entry(entry, style), eol))
+    } else {
+        patched_block_entry(lines, entry, style, eol)
+    };
+    patched.unwrap_or_else(|| {
+        let comments = lines[1..].iter().filter(|line| is_comment(line)).copied();
+        with_eol(&history_entry(entry, style), eol) + &comments.collect::<String>()
+    })
+}
+
+/// The block entry `lines` patched to `entry` key by key, as [`edited_entry`] says.
+/// `None` when a value spans several lines or the first key would go.
+fn patched_block_entry(
+    lines: &[&str],
+    entry: &HistoryEntry,
+    style: &EntryStyle,
+    eol: &str,
+) -> Option<String> {
+    let mut fields = entry_fields(entry, false);
+    let mut out = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if is_gap(line) {
+            out.push_str(line);
+            continue;
+        }
+        let start = if i == 0 {
+            let after = &line[style.dash + 1..];
+            style.dash + 1 + after.len() - after.trim_start().len()
+        } else if indent(line) == style.keys {
+            style.keys
+        } else {
+            return None;
+        };
+        let content = line[start..].trim_end();
+        let key = top_level_key(content)?;
+        match fields.iter().position(|(name, _)| *name == key) {
+            Some(at) => {
+                let (_, field) = fields.remove(at);
+                if read_document(&field).ok() == read_document(content).ok() {
+                    out.push_str(line);
+                } else {
+                    out.push_str(&line[..start]);
+                    out.push_str(&replaced(&[content], &format!("{field}\n"), eol));
+                }
+            }
+            // Gone from the entry: its line goes, unless it carries the dash.
+            None if ["version", "date", "author", "changes"].contains(&key.as_str()) => {
+                if i == 0 {
+                    return None;
+                }
+            }
+            None => out.push_str(line),
+        }
+    }
+    for (_, field) in fields {
+        out.push_str(&format!("{}{field}{eol}", " ".repeat(style.keys)));
     }
     Some(out)
+}
+
+/// The number of spaces that start `line`.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// A comment line.
+fn is_comment(line: &str) -> bool {
+    line.trim_start().starts_with('#')
 }
 
 /// The line ending `text` uses: `\r\n` when it holds one, else `\n` (ENC-02).
@@ -535,7 +701,7 @@ struct FormworkBlock {
 
 /// Reads `formwork:`: the typed [`Options`], through YAML written back, the theme and the
 /// PDF part. Unknown keys are dropped with a warning (FMT-05). A `pdf_engine` that asks for
-/// the theme (`theme`, or `typst` as 4.0 spelled it) is dropped with a warning (FMT-10):
+/// the theme (`theme`, or `typst` as 4.0 spelled it) is dropped with a warning (FMT-12):
 /// Formwork 4.0 cannot read `theme` there, and the document asks with `pdf: theme`.
 fn formwork_block(value: Value, warnings: &mut Vec<Warning>) -> Result<FormworkBlock, Error> {
     let Value::Map(mut entries) = value else {
@@ -560,7 +726,7 @@ fn formwork_block(value: Value, warnings: &mut Vec<Warning>) -> Result<FormworkB
         Value::Scalar(engine)
             if key == "pdf_engine" && ["theme", "typst"].contains(&engine.as_str()) =>
         {
-            warnings.push(Warning::new(message::fmt_10_theme_engine(engine)));
+            warnings.push(Warning::new(message::fmt_12_theme_engine(engine)));
             false
         }
         _ => true,
@@ -739,11 +905,7 @@ impl FrontMatter {
     ) -> Result<bool, Error> {
         let mut changed = false;
         for (key, value) in values {
-            let key = profile
-                .fields
-                .get(key)
-                .and_then(|field| field.source.as_deref())
-                .unwrap_or(key);
+            let key = profile.source_of(key);
             if value.trim().is_empty() || self.text(key, profile).as_deref() == Some(value) {
                 continue;
             }
@@ -780,16 +942,39 @@ impl FrontMatter {
 
 /// `history:` with its entries, in flow style (`- { … }`) or block style.
 fn history_block(entries: &[HistoryEntry], flow: bool) -> String {
+    let style = EntryStyle {
+        flow,
+        dash: 2,
+        keys: 4,
+    };
     let mut yaml = "history:\n".to_string();
     for entry in entries {
-        yaml.push_str(&history_entry(entry, flow, 2, 4));
+        yaml.push_str(&history_entry(entry, &style));
     }
     yaml
 }
 
-/// One `history` entry with its dash at `dash` spaces: a flow mapping on one line, or a
-/// block mapping whose keys start at `keys` spaces.
-fn history_entry(entry: &HistoryEntry, flow: bool, dash: usize, keys: usize) -> String {
+/// One `history` entry in `style`: a flow mapping on one line, or a block mapping.
+fn history_entry(entry: &HistoryEntry, style: &EntryStyle) -> String {
+    let fields: Vec<String> = entry_fields(entry, style.flow)
+        .into_iter()
+        .map(|(_, field)| field)
+        .collect();
+    let pad = " ".repeat(style.dash);
+    if style.flow {
+        return format!("{pad}- {{ {} }}\n", fields.join(", "));
+    }
+    let gap = " ".repeat(style.keys.saturating_sub(style.dash + 1).max(1));
+    let mut yaml = format!("{pad}-{gap}{}\n", fields[0]);
+    for field in &fields[1..] {
+        yaml.push_str(&format!("{}{field}\n", " ".repeat(style.keys)));
+    }
+    yaml
+}
+
+/// The `key: value` text of each key an entry has, in order, quoted for a flow mapping
+/// when `flow`.
+fn entry_fields(entry: &HistoryEntry, flow: bool) -> Vec<(&'static str, String)> {
     // Commas and brackets end a plain scalar inside a flow mapping.
     let value = |text: &str| {
         if flow && text.contains([',', '[', ']', '{', '}']) {
@@ -799,31 +984,16 @@ fn history_entry(entry: &HistoryEntry, flow: bool, dash: usize, keys: usize) -> 
         }
     };
     let mut fields = vec![
-        format!("version: {}", quote(&entry.version)),
-        format!("date: {}", value(&entry.date)),
+        ("version", format!("version: {}", quote(&entry.version))),
+        ("date", format!("date: {}", value(&entry.date))),
     ];
-    fields.extend(
-        entry
-            .author
-            .as_deref()
-            .map(|a| format!("author: {}", value(a))),
-    );
-    fields.extend(
-        entry
-            .changes
-            .as_deref()
-            .map(|c| format!("changes: {}", value(c))),
-    );
-    let pad = " ".repeat(dash);
-    if flow {
-        return format!("{pad}- {{ {} }}\n", fields.join(", "));
+    if let Some(author) = &entry.author {
+        fields.push(("author", format!("author: {}", value(author))));
     }
-    let gap = " ".repeat(keys.saturating_sub(dash + 1).max(1));
-    let mut yaml = format!("{pad}-{gap}{}\n", fields[0]);
-    for field in &fields[1..] {
-        yaml.push_str(&format!("{}{field}\n", " ".repeat(keys)));
+    if let Some(changes) = &entry.changes {
+        fields.push(("changes", format!("changes: {}", value(changes))));
     }
-    yaml
+    fields
 }
 
 /// Writes `entries` as a YAML block mapping indented by `indent` spaces.
@@ -937,7 +1107,7 @@ pub fn resolve_fields(
         let (false, Some(target)) = (field.disabled, &field.target) else {
             continue;
         };
-        let source = field.source.as_deref().unwrap_or(key);
+        let source = field.source_or(key);
         let value = explicit
             .iter()
             .find(|(explicit_key, _)| explicit_key == key)
@@ -1026,19 +1196,28 @@ pub fn is_date_format(format: &str) -> bool {
 
 /// The date format a field shows its `source` key with, or `None` when it shows no date:
 /// its own date `format`, else for the `date` key the document or profile `date_format`.
+/// A free-text field ([`is_free_text`]) shows none: its value is shown as written.
 pub fn field_date_format<'a>(
     profile: &'a Profile,
     front_matter: &'a FrontMatter,
     field: &'a Field,
     source: &str,
 ) -> Option<&'a str> {
-    let format = field.format.as_deref();
-    match source {
-        "date" => format
-            .or(front_matter.formwork.date_format.as_deref())
+    match (field.format.as_deref(), source) {
+        (Some(format), _) => Some(format).filter(|f| is_date_format(f)),
+        (None, "date") => front_matter
+            .formwork
+            .date_format
+            .as_deref()
             .or(profile.options.date_format.as_deref()),
-        _ => format.filter(|f| is_date_format(f)),
+        (None, _) => None,
     }
+}
+
+/// A free-text field: its `format` is empty (`format: ""`), so its value is shown exactly
+/// as written, never read as a date, even for the `date` key (FMT-07).
+pub fn is_free_text(field: &Field) -> bool {
+    field.format.as_deref().is_some_and(|f| f.trim().is_empty())
 }
 
 fn format_date_value(
@@ -1061,12 +1240,14 @@ pub fn date_lang<'a>(document: Option<&'a str>, variant: &'a str) -> Option<&'a 
     document.or_else(|| date_names(Some(variant)).map(|_| variant))
 }
 
-/// Formats an ISO `YYYY-MM-DD` date with a format such as `dd/MM/yyyy` or `EEEE d MMMM
-/// yyyy`, month and day names following the language tag `lang` (FMT-07, TPL-05, D9).
+/// Formats a date with a format such as `dd/MM/yyyy` or `EEEE d MMMM yyyy`, month and day
+/// names following the language tag `lang` (FMT-07, TPL-05, D9). The date may be written
+/// in any form [`read_date`] accepts, ISO `YYYY-MM-DD` among them.
 ///
 /// A language without names falls back to English, and a date or format that cannot be
-/// used gives the date as written; both raise an FMT-07 warning.
-pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String> {
+/// used gives the date as written; both raise an FMT-07 warning, the second one naming
+/// the forms that work ([`date_forms`]).
+pub fn format_date(date: &str, format: &str, lang: Option<&str>) -> Output<String> {
     let mut warnings = Vec::new();
     let names = date_names(lang);
     let uses_names = date_parts(format)
@@ -1075,17 +1256,114 @@ pub fn format_date(iso: &str, format: &str, lang: Option<&str>) -> Output<String
     if names.is_none() && uses_names {
         warnings.push(Warning::new(message::fmt_07_no_months(format!("{lang:?}"))));
     }
-    let value = match apply_date_format(iso, format, names.unwrap_or(&NAMES[0].1)) {
-        Some(date) => date,
+    let names = names.unwrap_or(&NAMES[0].1);
+    let shown =
+        read_date(date, format, lang).and_then(|iso| apply_date_format(&iso, format, names));
+    let value = match shown {
+        Some(shown) => shown,
         None => {
-            warnings.push(Warning::new(message::fmt_07_bad_date(
-                format!("{iso:?}"),
-                format!("{format:?}"),
-            )));
-            iso.to_string()
+            let forms = date_forms(format, lang).join(", ");
+            warnings.push(Warning::new(if is_ambiguous(date, lang) {
+                message::fmt_07_ambiguous_date(format!("{date:?}"), forms)
+            } else {
+                message::fmt_07_bad_date(format!("{date:?}"), format!("{format:?}"), forms)
+            }));
+            date.to_string()
         }
     };
     Output { value, warnings }
+}
+
+/// Reads a date as people write it to ISO `YYYY-MM-DD` (FMT-07): ISO, the display `format`
+/// of its field, or a form usual in the language `lang` (the document `lang`, else the
+/// variant language; `None` is English): `03/12/2026`, `3/12/2026`, `03.12.2026`,
+/// `3 décembre 2026` and `1er décembre 2026` in French; `3 December 2026`,
+/// `December 3, 2026`, `December 3 2026` and `3 Dec 2026` in English; `03.12.2026` and
+/// `3. Dezember 2026` in German; `3 de diciembre de 2026` in Spanish; `d MMMM yyyy` in
+/// every language with month names. English reads a numeric date only when day and
+/// month cannot be swapped: `15/01/2026` is the 15th of January, `03/12/2026` could be
+/// either day. `None` when `text` is none of these or not a real date, such as
+/// `31/02/2026`.
+pub fn read_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
+    let text = match lang.map(primary_subtag) {
+        Some(primary) if primary.eq_ignore_ascii_case("fr") => first_of_month(text),
+        _ => text.to_owned(),
+    };
+    input_formats(format, lang)
+        .into_iter()
+        .find_map(|form| parse_date(&text, form, lang))
+        .or_else(|| unambiguous_numeric(&text, lang))
+}
+
+/// An English `dd/MM/yyyy` date whose day is above 12, so that it cannot be read the
+/// other way round, as ISO.
+fn unambiguous_numeric(date: &str, lang: Option<&str>) -> Option<String> {
+    let english = lang.map_or("en", primary_subtag).eq_ignore_ascii_case("en");
+    if !english || parse_date(date, "MM/dd/yyyy", lang).is_some() {
+        return None;
+    }
+    parse_date(date, "dd/MM/yyyy", lang)
+}
+
+/// `text` with the French ordinal `1er` (the first of the month) written `1`.
+fn first_of_month(text: &str) -> String {
+    text.split_whitespace()
+        .map(|word| if word == "1er" { "1" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether `date` is an English numeric date that reads with day and month either way,
+/// both 12 or less.
+fn is_ambiguous(date: &str, lang: Option<&str>) -> bool {
+    lang.map_or("en", primary_subtag).eq_ignore_ascii_case("en")
+        && ["dd/MM/yyyy", "MM/dd/yyyy"]
+            .iter()
+            .all(|form| parse_date(date, form, lang).is_some())
+}
+
+/// The forms [`read_date`] accepts for a field shown as `format`, each written with the
+/// same day, e.g. `2026-12-31`, `31/12/2026`, `31 décembre 2026`; for messages and help.
+pub fn date_forms(format: &str, lang: Option<&str>) -> Vec<String> {
+    /// A day whose day and month cannot be swapped.
+    const EXAMPLE: &str = "2026-12-31";
+    let names = date_names(lang).unwrap_or(&NAMES[0].1);
+    let mut forms: Vec<String> = Vec::new();
+    for form in input_formats(format, lang) {
+        if let Some(example) = apply_date_format(EXAMPLE, form, names)
+            && !forms.contains(&example)
+        {
+            forms.push(example);
+        }
+    }
+    forms
+}
+
+/// The formats [`read_date`] tries, in order: ISO, the field `format`, then the usual
+/// forms of the language `lang`.
+fn input_formats<'a>(format: &'a str, lang: Option<&str>) -> Vec<&'a str> {
+    let usual: &[&str] = match lang.map_or("en", primary_subtag) {
+        primary if primary.eq_ignore_ascii_case("fr") => {
+            &["dd/MM/yyyy", "dd.MM.yyyy", "d MMMM yyyy"]
+        }
+        primary if primary.eq_ignore_ascii_case("en") => {
+            &["d MMMM yyyy", "MMMM d, yyyy", "MMMM d yyyy", "d MMM yyyy"]
+        }
+        primary if primary.eq_ignore_ascii_case("de") => {
+            &["dd.MM.yyyy", "d. MMMM yyyy", "d MMMM yyyy"]
+        }
+        primary if primary.eq_ignore_ascii_case("es") => &["d 'de' MMMM 'de' yyyy", "d MMMM yyyy"],
+        _ if date_names(lang).is_some() => &["d MMMM yyyy"],
+        _ => &[],
+    };
+    let mut formats = vec!["yyyy-MM-dd", format.trim()];
+    formats.extend(usual);
+    formats
+}
+
+/// The primary subtag of a language tag: `fr` for `fr-FR`.
+fn primary_subtag(tag: &str) -> &str {
+    tag.split(['-', '_']).next().unwrap_or("")
 }
 
 /// Month and weekday names of one language, as written in dates.
@@ -1321,7 +1599,7 @@ const NAMES: [(&str, DateNames); 7] = [
 /// Month and day names for a language tag such as `fr-FR`; `None` when Formwork has no
 /// names for it. A missing tag means English.
 fn date_names(lang: Option<&str>) -> Option<&'static DateNames> {
-    let primary = lang.map_or("en", |tag| tag.split(['-', '_']).next().unwrap_or(""));
+    let primary = lang.map_or("en", primary_subtag);
     NAMES
         .iter()
         .find(|(code, _)| code.eq_ignore_ascii_case(primary))
@@ -1446,11 +1724,21 @@ enum DatePart {
     Literal(char),
 }
 
-/// The pieces of a date format, in order. Format letters are `d`, `M`, `y` and `E`.
+/// The pieces of a date format, in order. Format letters are `d`, `M`, `y` and `E`; text
+/// between single quotes is literal, as in `d 'de' MMMM`.
 fn date_parts(format: &str) -> Vec<DatePart> {
     let mut parts = Vec::new();
     let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
+        if c == '\'' {
+            parts.extend(
+                chars
+                    .by_ref()
+                    .take_while(|&c| c != '\'')
+                    .map(DatePart::Literal),
+            );
+            continue;
+        }
         if !matches!(c, 'd' | 'M' | 'y' | 'E') {
             parts.push(DatePart::Literal(c));
             continue;
@@ -1707,12 +1995,12 @@ mod tests {
 
     /// Formwork 4.0 cannot read `pdf_engine: theme`: a document asks with `pdf: theme`.
     #[test]
-    fn fmt_10_a_theme_pdf_engine_is_dropped_with_a_warning() {
+    fn fmt_12_a_theme_pdf_engine_is_dropped_with_a_warning() {
         for engine in ["theme", "typst"] {
             let markdown = format!("---\nformwork:\n  pdf_engine: {engine}\n  math: false\n---\n");
             let out = parsed(&markdown);
             assert_eq!(out.warnings.len(), 1, "{engine}");
-            assert_eq!(out.warnings[0].text, message::fmt_10_theme_engine(engine));
+            assert_eq!(out.warnings[0].text, message::fmt_12_theme_engine(engine));
             let fm = &out.value.0;
             assert_eq!((fm.formwork.pdf_engine, fm.pdf), (None, None));
             assert_eq!(fm.formwork.math, Some(false));
@@ -1882,6 +2170,72 @@ mod tests {
         assert!(out.warnings.is_empty());
     }
 
+    /// History rows edited, removed or added in Word (WRD-11): each entry kept keeps its
+    /// lines, comments included; the others follow the style of the last entry.
+    #[test]
+    fn wrd_11_update_patches_edited_and_removed_history_entries_in_their_style() {
+        let flow = "---\nhistory:\n  - { version: \"1.0\", date: 2026-09-01 }  # first\n  # second\n  - { version: \"1.1\", date: 2026-10-01 }\n  - {version: \"1.2\", date: 2026-11-01}\nnote: x\n---\n";
+        let out = updated(flow, |fm| {
+            fm.history.remove(0);
+            fm.history[0].changes = Some("Fix".into());
+            fm.history.push(entry("1.3", "New"));
+        });
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n  # second\n  - { version: \"1.1\", date: 2026-10-01, changes: Fix }\n  - {version: \"1.2\", date: 2026-11-01}\n  - { version: \"1.3\", date: 2026-11-04, author: Ann, changes: New }\nnote: x\n---\n"
+        );
+        assert!(out.warnings.is_empty());
+        let block = "---\nhistory:\n- version: \"1.0\"\n  date: 2026-09-01\n- version: \"1.1\"\n  date: 2026-10-01\n---\n";
+        let out = updated(block, |fm| fm.history.reverse());
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n- version: \"1.1\"\n  date: 2026-10-01\n- version: \"1.0\"\n  date: 2026-09-01\n---\n"
+        );
+        // Every entry removed removes the key.
+        let out = updated(block, |fm| fm.history.clear());
+        assert_eq!(out.value, "---\n---\n");
+        assert!(out.warnings.is_empty());
+    }
+
+    #[test]
+    fn fmt_09_history_comments_stay_when_entries_are_edited_removed_or_added() {
+        let source = "---\nhistory:\n  - version: \"1.0\"\n    date: 2026-09-01 # kickoff\n    # internal\n    changes: First\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n";
+        // Edited: only the changed key line is rewritten, comments and blank lines stay.
+        let out = updated(source, |fm| {
+            fm.history[0].date = "2026-09-02".into();
+            fm.history[0].changes = None;
+            fm.history[0].author = Some("Ann".into());
+        });
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n  - version: \"1.0\"\n    date: 2026-09-02 # kickoff\n    # internal\n    author: Ann\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n"
+        );
+        assert!(out.warnings.is_empty());
+        // A new version in its place is the same entry edited.
+        let out = updated(source, |fm| fm.history[0].version = "1.0.1".into());
+        assert!(out.value.contains("  - version: \"1.0.1\"\n    date: 2026-09-01 # kickoff\n    # internal\n    changes: First\n\n  # reviewed by the client\n"), "{}", out.value);
+        // Removed: its comment lines stay.
+        let out = updated(source, |fm| {
+            fm.history.remove(0);
+        });
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n    # internal\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n"
+        );
+        // Added: the entries around it keep their lines, the comment above the next one too.
+        let out = updated(source, |fm| fm.history.insert(1, entry("1.0.5", "Patch")));
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n  - version: \"1.0\"\n    date: 2026-09-01 # kickoff\n    # internal\n    changes: First\n  - version: \"1.0.5\"\n    date: 2026-11-04\n    author: Ann\n    changes: Patch\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n"
+        );
+        // Every entry removed: the comments stay without the key.
+        let out = updated(source, |fm| fm.history.clear());
+        assert_eq!(
+            out.value,
+            "---\n    # internal\n  # reviewed by the client\n---\n"
+        );
+    }
+
     #[test]
     fn update_keeps_crlf_line_endings() {
         let source = "---\r\ntitle: Old\r\nhistory:\r\n  - version: \"1.0\"\r\n    date: 2026-09-01\r\n---\r\nBody\r\n";
@@ -1938,6 +2292,7 @@ mod tests {
             typography: Default::default(),
             layout: Default::default(),
             page_numbers: Default::default(),
+            option_aliases: Default::default(),
         }
     }
 
@@ -2241,6 +2596,157 @@ mod tests {
         let out = format_date("soon", "dd/MM/yyyy", None);
         assert_eq!(out.value, "soon");
         assert_eq!(out.warnings[0].id, "FMT-07");
+    }
+
+    #[test]
+    fn fmt_07_dates_are_read_in_every_accepted_form() {
+        let fr = Some("fr-FR");
+        let en = Some("en");
+        for (written, format, lang) in [
+            ("2026-12-03", "dd/MM/yyyy", fr),
+            ("03/12/2026", "d MMMM yyyy", fr),
+            ("3/12/2026", "d MMMM yyyy", fr),
+            ("03.12.2026", "d MMMM yyyy", fr),
+            ("3 décembre 2026", "dd/MM/yyyy", fr),
+            ("3 Décembre 2026", "MM/yy", fr),
+            ("3 December 2026", "dd/MM/yyyy", en),
+            ("December 3, 2026", "d MMMM yyyy", en),
+            ("3 December 2026", "d MMMM yyyy", None),
+            ("3 Dezember 2026", "dd.MM.yyyy", Some("de")),
+            ("3 diciembre 2026", "dd/MM/yyyy", Some("es-ES")),
+            // The field's own display format, whatever it is, English included.
+            ("03/12/2026", "dd/MM/yyyy", en),
+            ("12-03-2026", "MM-dd-yyyy", fr),
+            ("Le 3 décembre 2026", "'Le' d MMMM yyyy", fr),
+            ("jeudi 3 décembre 2026", "EEEE d MMMM yyyy", fr),
+            ("December 3 2026", "dd/MM/yyyy", en),
+            ("3 Dec 2026", "dd/MM/yyyy", en),
+            ("03.12.2026", "d MMMM yyyy", Some("de-DE")),
+            ("3. Dezember 2026", "d MMMM yyyy", Some("de")),
+            ("3 de diciembre de 2026", "d MMMM yyyy", Some("es")),
+        ] {
+            assert_eq!(
+                read_date(written, format, lang).as_deref(),
+                Some("2026-12-03"),
+                "{written} as {format} in {lang:?}"
+            );
+        }
+        // The French ordinal of the first of the month.
+        for written in ["1er décembre 2026", "mardi 1er décembre 2026"] {
+            assert_eq!(
+                read_date(written, "EEEE d MMMM yyyy", fr).as_deref(),
+                Some("2026-12-01"),
+                "{written}"
+            );
+        }
+        // A month-only format reads as the first of the month.
+        assert_eq!(
+            read_date("12/2026", "MM/yyyy", fr).as_deref(),
+            Some("2026-12-01")
+        );
+    }
+
+    #[test]
+    fn fmt_07_an_ambiguous_or_impossible_date_is_kept_with_the_accepted_forms() {
+        // In English, 03/12/2026 could be the 3rd of December or March 12.
+        let out = format_date("03/12/2026", "d MMMM yyyy", Some("en-GB"));
+        assert_eq!(out.value, "03/12/2026");
+        assert_eq!(out.warnings.len(), 1);
+        let text = &out.warnings[0].message;
+        assert!(text.contains("could be swapped"), "{text}");
+        assert!(
+            text.contains("2026-12-31, 31 December 2026, December 31, 2026"),
+            "{text}"
+        );
+        // A day above 12 cannot be a month: the date reads day first.
+        let out = format_date("15/01/2027", "d MMMM yyyy", Some("en"));
+        assert_eq!(
+            (out.value.as_str(), out.warnings),
+            ("15 January 2027", vec![])
+        );
+        // Month first is not an English form, and not ambiguous either.
+        let out = format_date("01/15/2027", "d MMMM yyyy", Some("en"));
+        assert_eq!(out.value, "01/15/2027");
+        let text = &out.warnings[0].message;
+        assert!(!text.contains("could be swapped"), "{text}");
+        // A day beyond the month is no date, in any form.
+        for (written, lang) in [("31/02/2026", "fr"), ("2026-02-31", "fr")] {
+            let out = format_date(written, "dd/MM/yyyy", Some(lang));
+            assert_eq!(out.value, written);
+            assert_eq!(out.warnings[0].id, "FMT-07");
+            let text = &out.warnings[0].message;
+            assert!(
+                text.contains("2026-12-31, 31/12/2026, 31.12.2026, 31 décembre 2026"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn fmt_07_date_forms_name_iso_the_field_format_and_the_language_forms() {
+        assert_eq!(
+            date_forms("MM/yy", Some("fr")),
+            [
+                "2026-12-31",
+                "12/26",
+                "31/12/2026",
+                "31.12.2026",
+                "31 décembre 2026"
+            ]
+        );
+        assert_eq!(
+            date_forms("d MMMM yyyy", Some("de-DE")),
+            [
+                "2026-12-31",
+                "31 Dezember 2026",
+                "31.12.2026",
+                "31. Dezember 2026"
+            ]
+        );
+        assert_eq!(
+            date_forms("dd/MM/yyyy", Some("es")),
+            [
+                "2026-12-31",
+                "31/12/2026",
+                "31 de diciembre de 2026",
+                "31 diciembre 2026"
+            ]
+        );
+        assert_eq!(
+            date_forms("dd/MM/yyyy", Some("ja")),
+            ["2026-12-31", "31/12/2026"]
+        );
+    }
+
+    #[test]
+    fn fmt_07_fields_accept_natural_dates() {
+        assert_eq!(
+            date_text("d MMMM yyyy", "fr-FR", "03/12/2026"),
+            "3 décembre 2026"
+        );
+        assert_eq!(
+            date_text("dd/MM/yyyy", "fr", "3 décembre 2026"),
+            "03/12/2026"
+        );
+        assert_eq!(date_text("MM/yyyy", "en", "December 3, 2026"), "12/2026");
+    }
+
+    #[test]
+    fn fmt_07_a_free_text_field_keeps_its_value_as_written() {
+        let free = profile(vec![
+            ("date", field("d", |f| f.format = Some(String::new()))),
+            ("due", field("u", |f| f.format = Some(String::new()))),
+        ]);
+        let mut fm = FrontMatter {
+            date: Some("fin 2026".into()),
+            custom: vec![("due".into(), text("2026-12-03"))],
+            ..FrontMatter::default()
+        };
+        fm.formwork.date_format = Some("dd/MM/yyyy".into());
+        let out = resolved(&free, &fm, &[]).unwrap();
+        assert_eq!(texts(&out), ["fin 2026", "2026-12-03"]);
+        assert!(out.warnings.is_empty());
+        assert!(is_free_text(&free.fields["due"]));
     }
 
     #[test]

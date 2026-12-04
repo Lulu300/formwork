@@ -177,7 +177,7 @@ function row(key: string, field: api.ProfileField, added: boolean): FieldRow {
     label: field.label ?? "",
     target: field.target ?? "",
     state: field.disabled ? "disabled" : field.required ? "required" : "optional",
-    format: field.format ?? "",
+    format: field.format === "" ? FREE_TEXT : (field.format ?? ""),
     defaultKind:
       fallback === undefined ? "none" : typeof fallback === "string" ? "fixed" : fallback.date,
     defaultValue: typeof fallback === "string" ? fallback : "",
@@ -210,9 +210,10 @@ export function toField(row: FieldRow): api.ProfileField {
   if (row.target.trim()) field.target = row.target.trim();
   if (row.state === "required") field.required = true;
   if (row.state === "disabled") field.disabled = true;
-  if (row.format.trim()) field.format = row.format.trim();
+  if (row.format === FREE_TEXT) field.format = "";
+  else if (row.format.trim()) field.format = row.format.trim();
   if (row.defaultKind === "fixed" && row.defaultValue.trim()) field.default = row.defaultValue.trim();
-  if (row.defaultKind === "conversion" || row.defaultKind === "file") {
+  if ((row.defaultKind === "conversion" || row.defaultKind === "file") && row.format !== FREE_TEXT) {
     field.default = { date: row.defaultKind };
   }
   if (row.options.length > 0 && targetKind(row.target) === "choice") field.options = row.options;
@@ -255,6 +256,55 @@ export function uniqueKey(base: string, taken: string[]): string {
   return `${base}-${n}`;
 }
 
+/**
+ * `aliases` where the options `from` of the field `key` name the options `to` at the
+ * same position, and its aliases of `from` name `to` (TPL-22), as the engine records them
+ * for a matched check box group. A label that is one of the options `to` needs no alias:
+ * the option wins. Lists of different lengths change nothing.
+ */
+export function aliasOptions(
+  aliases: api.OptionAliases,
+  key: string,
+  from: string[],
+  to: string[],
+): api.OptionAliases {
+  if (from.length !== to.length) return aliases;
+  const entry = Object.fromEntries(
+    Object.entries(aliases[key] ?? {}).map(([alias, option]) => {
+      const at = from.indexOf(option);
+      return [alias, at < 0 ? option : to[at]];
+    }),
+  );
+  from.forEach((option, at) => (entry[option] = to[at] ?? option));
+  const kept = Object.entries(entry).filter(([alias]) => !to.includes(alias));
+  const { [key]: _old, ...others } = aliases;
+  return kept.length > 0 ? { ...others, [key]: Object.fromEntries(kept) } : others;
+}
+
+/** How a check box field took the options of its new place: by position, or not, since the counts differ. */
+export type OptionsMapping = "mapped" | "differ" | null;
+
+/**
+ * `row` moved to the place of the suggested `field` ("Associer à…", TPL-22), as a match by
+ * position moves it: enabled again with its key, label and default, the place, a date
+ * format of the place, and for a check box group its options. Options map by position,
+ * the default with them, when both lists are as long (`mapped`); else the row takes the
+ * new options and keeps its default (`differ`).
+ */
+export function associateRow(row: FieldRow, field: api.ProfileField): { row: FieldRow; options: OptionsMapping } {
+  const state: FieldState = row.state !== "disabled" ? row.state : row.base.required ? "required" : "optional";
+  const moved: FieldRow = { ...row, target: field.target ?? "", state };
+  // A date shown as free text (an empty format) stays so.
+  if (field.format && formatKind(row) !== "version" && row.base.format !== "") moved.format = field.format;
+  const options = field.options ?? [];
+  if (options.length === 0 || targetKind(moved.target) !== "choice") return { row: moved, options: null };
+  moved.options = options;
+  if (row.options.length !== options.length) return { row: moved, options: row.options.length > 0 ? "differ" : null };
+  const at = row.defaultKind === "fixed" ? row.options.indexOf(row.defaultValue) : -1;
+  if (at >= 0) moved.defaultValue = options[at] ?? row.defaultValue;
+  return { row: moved, options: "mapped" };
+}
+
 /** The kind of place a target names, by its prefix. */
 export type TargetKind = "cc" | "prop" | "text" | "choice";
 
@@ -291,6 +341,13 @@ export const VERSION_FORMATS = [
   { format: "x.yz", first: "1.00" },
   { format: "x.y.z", first: "1.0.0" },
 ];
+
+/**
+ * The format of a row whose date is free text, shown as written without date formatting:
+ * stored as an empty `format` (SPEC §6.2). It keeps the row a date row, so its format can
+ * change back. Such a row has no date default.
+ */
+export const FREE_TEXT = "free-text";
 
 /** The date formats the editor offers before "Custom…", in LDML letters. */
 export const DATE_FORMATS = ["dd/MM/yyyy", "d MMMM yyyy", "d MMM yyyy", "MM/yy", "yyyy-MM-dd"];
@@ -474,4 +531,25 @@ export const PROFILE_EXTENSIONS = ["formwork-profile", "formwork-profiles"];
 /** The keys a file name pattern uses, in order: `{title}-V{version}` → `title`, `version`. */
 export function patternKeys(pattern: string): string[] {
   return [...pattern.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]);
+}
+
+/**
+ * A failed preview render (D11): the engine's message, its technical detail apart, and
+ * whether it made a failed preview again and failed the same way.
+ */
+export interface RenderFailure {
+  status: "failed";
+  message: string;
+  detail?: string;
+  again?: boolean;
+}
+
+/**
+ * The failure of a render with the engine's `message` and `detail`. When the render made
+ * the failed preview `before` again, `again` says whether it failed the same way, so the
+ * failure window can say that retrying will not help.
+ */
+export function renderFailure(message: string, detail: string | undefined, before?: RenderFailure): RenderFailure {
+  const again = before !== undefined && before.message === message && before.detail === detail;
+  return { status: "failed", message, detail, again };
 }

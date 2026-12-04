@@ -154,7 +154,8 @@ fn the_theme_part_is_added_changed_and_removed() {
     // A copy of that language has no Word template either.
     let copied = add_variant(&store, CORP, "pt", Some("es"), None)
         .unwrap()
-        .value;
+        .value
+        .family;
     assert_eq!(copied.variants["pt"].template, None);
     formwork_ops::remove_variant(&store, CORP, "pt").unwrap();
     formwork_ops::remove_variant(&store, CORP, "es").unwrap();

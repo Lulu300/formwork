@@ -26,7 +26,8 @@ use crate::Error;
 use crate::layout::{Layout, PageNumbers};
 use crate::message;
 use crate::profile::{
-    Body, BodyStart, Field, Options, PdfEngine, Profile, ProfilePackage, StyleRole, VersionTable,
+    Body, BodyStart, Field, OptionAliases, Options, PdfEngine, Profile, ProfilePackage, StyleRole,
+    VersionTable,
 };
 use crate::theme::{
     CustomFiles, HtmlSettings, Parts, THEME_FOLDER, Theme, ThemeFonts, ThemeId, ThemePdf,
@@ -162,6 +163,9 @@ pub struct Variant {
     /// whether its PDF comes from the theme. Only in a family with a theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<VariantTheme>,
+    /// The option labels of other languages of the `choice:` fields (TPL-22).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub option_aliases: OptionAliases,
     /// Variant keys this Formwork does not know, kept as read and written last (PRF-06).
     #[serde(flatten, skip_deserializing)]
     pub unknown: UnknownKeys,
@@ -182,6 +186,7 @@ impl Variant {
             layout: Layout::default(),
             page_numbers: PageNumbers::default(),
             theme: None,
+            option_aliases: OptionAliases::new(),
             unknown: UnknownKeys::new(),
         }
     }
@@ -406,6 +411,8 @@ pub struct VariantSettings {
     /// that sets nothing (`theme: {}`, [`VariantTheme::over`]).
     #[serde(default, deserialize_with = "present")]
     pub theme: Option<Option<VariantTheme>>,
+    /// The option labels of other languages of the `choice:` fields.
+    pub option_aliases: Option<OptionAliases>,
     /// Keys this Formwork does not know, from a whole family read by [`Mapping::from_yaml`]:
     /// each replaces the installed key of that name.
     #[serde(skip)]
@@ -442,6 +449,7 @@ impl VariantSettings {
                 Some(None) => None,
                 None => installed.theme,
             },
+            option_aliases: self.option_aliases.unwrap_or(installed.option_aliases),
         }
     }
 
@@ -465,6 +473,7 @@ impl From<Variant> for VariantSettings {
             layout: Some(variant.layout),
             page_numbers: Some(variant.page_numbers),
             theme: variant.theme.map(Some),
+            option_aliases: Some(variant.option_aliases),
             unknown: variant.unknown,
         }
     }
@@ -533,7 +542,50 @@ impl ProfileFamily {
             typography: variant.typography,
             layout: variant.layout,
             page_numbers: variant.page_numbers,
+            option_aliases: variant.option_aliases,
         })
+    }
+
+    /// The option aliases the variant `lang` converts with (TPL-22): its own, then, for each
+    /// checkbox field that another variant has with as many options, that variant's
+    /// options and aliases, each naming the option at the same position. A value in any
+    /// language then checks the same box. A label that is one of the variant's own
+    /// options is no alias: the option wins. Aliases name the boxes of Word templates: a
+    /// language without one has none, and gives none to the others.
+    pub fn shared_aliases(&self, lang: &str) -> OptionAliases {
+        let Some(variant) = self.variants.get(lang).filter(|v| v.template.is_some()) else {
+            return OptionAliases::default();
+        };
+        let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+        let mut aliases = variant.option_aliases.clone();
+        for (key, field) in &variant.fields {
+            let own = &field.options;
+            if own.is_empty() {
+                continue;
+            }
+            let entry = aliases.entry(key.clone()).or_default();
+            let others = self.variants.iter().filter(|(l, _)| *l != lang);
+            for (_, other) in others.filter(|(_, other)| other.template.is_some()) {
+                let Some(theirs) = other.fields.get(key).map(|f| &f.options) else {
+                    continue;
+                };
+                if theirs.len() != own.len() {
+                    continue;
+                }
+                let labels = theirs.iter().cloned().zip(own.iter().cloned());
+                let their_aliases = other.option_aliases.get(key).into_iter().flatten();
+                let named = their_aliases.filter_map(|(alias, option)| {
+                    let at = theirs.iter().position(|o| o == option)?;
+                    Some((alias.clone(), own[at].clone()))
+                });
+                for (alias, option) in labels.chain(named) {
+                    entry.entry(alias).or_insert(option);
+                }
+            }
+            entry.retain(|alias, _| !own.iter().any(|option| same(option, alias)));
+        }
+        aliases.retain(|_, entry| !entry.is_empty());
+        aliases
     }
 
     /// The default variant merged with the family data.
@@ -558,6 +610,7 @@ impl ProfileFamily {
             typography,
             layout,
             page_numbers,
+            option_aliases,
             ..
         } = profile;
         self.name = name;
@@ -581,6 +634,7 @@ impl ProfileFamily {
                 layout,
                 page_numbers,
                 theme,
+                option_aliases,
                 unknown,
             },
         );
@@ -914,8 +968,9 @@ impl FamilyPackage {
     }
 
     /// The variant for the language tag `lang`, else the default one, with its Word
-    /// template and its theme: what the engines convert with. A `lang` the family lacks
-    /// falls back to the default variant with a PRF-03 warning naming both languages.
+    /// template, its theme and the option aliases of every variant
+    /// ([`ProfileFamily::shared_aliases`]): what the engines convert with. A `lang` the family
+    /// lacks falls back to the default variant with a PRF-03 warning naming both languages.
     pub fn resolve(&self, lang: Option<&str>) -> Result<Output<ProfilePackage>, Error> {
         let family = &self.family;
         let mut warnings = Vec::new();
@@ -931,7 +986,8 @@ impl FamilyPackage {
             }
             None => &family.default_lang,
         };
-        let profile = family.profile(key).ok_or_else(|| family.no_default())?;
+        let mut profile = family.profile(key).ok_or_else(|| family.no_default())?;
+        profile.option_aliases = family.shared_aliases(key);
         let template = match &profile.template {
             Some(path) => Some(self.template_of(path)?.to_vec()),
             None => None,

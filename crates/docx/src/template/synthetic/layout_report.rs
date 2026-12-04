@@ -80,6 +80,7 @@ fn profile_for(start: BodyStart) -> Profile {
         typography: Default::default(),
         layout: Default::default(),
         page_numbers: Default::default(),
+        option_aliases: Default::default(),
     }
 }
 

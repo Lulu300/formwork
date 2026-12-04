@@ -10,8 +10,8 @@
   import type { MessageKey } from "$lib/i18n";
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { fieldCounts, profileDetails } from "$lib/profiles";
-  import { type RenderState, renderOf, renders } from "$lib/profiles.svelte";
+  import { type RenderFailure, fieldCounts, profileDetails } from "$lib/profiles";
+  import { renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
@@ -26,6 +26,7 @@
   import LayoutTab from "./LayoutTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
   import { plural } from "./shared";
+  import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
   import { loadCatalog } from "./theme-catalog.svelte";
   import ThemePreview from "./ThemePreview.svelte";
@@ -120,13 +121,20 @@
       : editor.languages.filter((lang) => renderOf(editor.id ?? "", lang)?.status === "running"),
   );
   /** The failures whose window the user closed; a new failure is a new state. */
-  let dismissed = $state.raw<RenderState[]>([]);
-  /** The first failed preview of this profile, until the user closes its window. */
-  const failed = $derived(
-    [...renders].find(
-      ([key, state]) => state.status === "failed" && key.startsWith(`${editor.id}/`) && !dismissed.includes(state),
-    ),
-  );
+  let dismissed = $state.raw<RenderFailure[]>([]);
+  /**
+   * The first failed preview of this profile, until the user closes its window. Its window
+   * stays open while the preview is made again, until it is made or fails anew.
+   */
+  const failed = $derived.by(() => {
+    for (const [key, state] of renders) {
+      const failure = state.status === "failed" ? state : state.retrying;
+      if (key.startsWith(`${editor.id}/`) && failure && !dismissed.includes(failure)) {
+        return { lang: key.slice(key.lastIndexOf("/") + 1), failure, retrying: state.status === "running" };
+      }
+    }
+    return undefined;
+  });
 
   $effect(() =>
     nav.block(async () => {
@@ -266,6 +274,7 @@
         </div>
       {/if}
       {#if error}<Banner tone="error">{error}</Banner>{/if}
+      <TemplateNote {editor} toFields={section === "fields" ? null : () => (section = "fields")} />
       <WarningList warnings={editor.warnings} />
       {#if editor.missing}
         <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
@@ -309,13 +318,15 @@
 {/if}
 
 {#if failed}
-  {@const [key, state] = failed}
+  {@const { lang, failure, retrying } = failed}
   <PreviewFailed
-    lang={key.slice(key.lastIndexOf("/") + 1)}
-    message={state.status === "failed" ? state.message : ""}
-    detail={state.status === "failed" ? state.detail : undefined}
+    {lang}
+    message={failure.message}
+    detail={failure.detail}
+    {retrying}
+    again={failure.again === true}
     id={editor.id ?? ""}
-    onclose={() => (dismissed = [...dismissed, state])}
+    onclose={() => (dismissed = [...dismissed, failure])}
   />
 {/if}
 

@@ -338,3 +338,20 @@ fn a_custom_typst_that_is_not_utf8_leaves_the_web_page_alone() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(html.contains("<p>Text.</p>"));
 }
+
+/// The web page shows the version the Word document shows: the higher of `version` and
+/// the highest `history` version, with the same warning (FMT-10); a leading `# Heading`
+/// gives the title, as for Word (HDG-05).
+#[test]
+fn fmt_10_the_page_shows_the_higher_version_and_the_heading_title() {
+    let markdown = "---\nversion: \"1.1\"\nhistory:\n  - version: \"1.2\"\n    date: 2026-12-01\n---\n# Bilan\n\nText.\n";
+    let (html, warnings) = page(markdown, &theme("docs", "en"));
+    assert_eq!(warnings, ["FMT-10.version-differs"]);
+    let top_bar = html.split("<header class=\"fw-topbar\">").nth(1).unwrap();
+    let top_bar = top_bar.split("</header>").next().unwrap();
+    assert!(
+        top_bar.contains("Bilan") && top_bar.contains("1.2"),
+        "{top_bar}"
+    );
+    assert!(!top_bar.contains("1.1"), "{top_bar}");
+}

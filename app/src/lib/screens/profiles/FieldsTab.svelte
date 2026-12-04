@@ -1,6 +1,7 @@
 <!-- The Fields tab of the editor (05-02, 05-06 to 05-08): the fields of the chosen variant
      with their label and key, place, format and state; one row opens to edit it. Below,
-     the fields the template suggests; "Add a field" opens a window (08-12). -->
+     the fields the template suggests, to add or to give to a field already there
+     ("Associer à…", TPL-22); "Add a field" opens a window (08-12). -->
 <script lang="ts">
   import { tick } from "svelte";
 
@@ -21,6 +22,8 @@
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import Menu from "$lib/ui/Menu.svelte";
+  import { showToast } from "$lib/ui/toasts.svelte";
   import AddFieldDialog from "./AddFieldDialog.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
   import FieldEditor from "./FieldEditor.svelte";
@@ -117,16 +120,38 @@
     return kind === "text" ? `« ${targetName(row.target)} »` : targetName(row.target);
   }
 
-  /** Adds a row as optional, then scrolls to it, opens it and highlights it (08-12). */
+  /** Adds a row as optional, then shows it (08-12). */
   async function addRow(row: FieldRow) {
     editor.rows[lang] = [...rows, row];
-    opened = row.uid;
-    highlighted = row.uid;
+    await show(row.uid);
+  }
+
+  /** Scrolls to a row, opens it and highlights it for a moment. */
+  async function show(uid: number) {
+    opened = uid;
+    highlighted = uid;
     await tick();
-    list?.querySelector(`[data-row="${row.uid}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    list?.querySelector(`[data-row="${uid}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
     setTimeout(() => {
-      if (highlighted === row.uid) highlighted = null;
+      if (highlighted === uid) highlighted = null;
     }, 1200);
+  }
+
+  /** The fields that can take a suggested place: the disabled ones, then the others of its kind. */
+  function candidates(field: api.ProfileField): FieldRow[] {
+    const kind = targetKind(field.target ?? "");
+    const disabled = rows.filter((row) => row.state === "disabled");
+    const same = rows.filter((row) => row.state !== "disabled" && targetKind(row.target) === kind);
+    return [...disabled, ...same];
+  }
+
+  /** Gives the place of the suggested `field` to `row` (TPL-22), then shows it. */
+  async function associate(row: FieldRow, field: api.ProfileField) {
+    if (editor.associate(row.uid, field) === "differ") {
+      const counts = { old: row.options.length, new: field.options?.length ?? 0 };
+      showToast({ message: t("fields.associateOptions", { name: label(row), ...counts }) });
+    }
+    await show(row.uid);
   }
 
   function removeRow(uid: number) {
@@ -217,6 +242,20 @@
           </span>
           <span class="state">
             <Badge>{t("fields.suggestedBadge")}</Badge>
+            {#if candidates(field).length > 0}
+              <Menu
+                heading={t("fields.associateHeading")}
+                note={t("fields.associateNote")}
+                items={candidates(field).map((row) => ({
+                  label: label(row),
+                  hint: row.state === "disabled" ? t("fields.disabled") : placeText(row),
+                  onselect: () => void associate(row, field),
+                }))}
+                align="right"
+              >
+                {#snippet trigger()}{t("fields.associate")}{/snippet}
+              </Menu>
+            {/if}
             <Button size="small" onclick={() => addRow(newRow(uniqueKey(key, taken()), field))}>
               <Icon name="plus" size={13} />{t("fields.use")}
             </Button>

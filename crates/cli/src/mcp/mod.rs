@@ -455,6 +455,19 @@ struct RenderProfilePreviewArgs {
     part: Option<PartName>,
 }
 
+/// Arguments of `document_starter`.
+#[derive(Deserialize, JsonSchema)]
+struct DocumentStarterArgs {
+    /// Profile id, e.g. one of `list_profiles`.
+    profile: String,
+    /// Language of the profile variant, e.g. `fr`. Default: the profile's default language.
+    lang: Option<String>,
+    /// Absolute path of a `.md` file to also write the starter to.
+    path: Option<String>,
+    /// Overwrite the file at `path` when it exists.
+    force: Option<bool>,
+}
+
 /// Arguments of `bump_version`.
 #[derive(Deserialize, JsonSchema)]
 struct BumpVersionArgs {
@@ -610,7 +623,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one; with no_template, a language the profile's theme alone serves. Returns the saved profile."
+        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one; with no_template, a language the profile's theme alone serves. With a template, the fields of a copied Word variant follow it: a field whose text it lacks takes the place at the same position (TPL-22 warning naming both targets), else it becomes disabled (TPL-20). Returns the saved profile."
     )]
     fn add_variant(
         &self,
@@ -632,6 +645,10 @@ impl Formwork {
                     copy_from,
                     template.as_deref(),
                 )
+                .map(|added| Output {
+                    value: added.value.family,
+                    warnings: added.warnings,
+                })
             }
         }
         .map_err(message)?;
@@ -676,7 +693,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). With dry_run, only reports."
+        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), matched (a target the new template lacks, found at the same position, as in a translated template; moved_from is the old target, TPL-22), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). With dry_run, only reports."
     )]
     fn replace_template(
         &self,
@@ -896,6 +913,33 @@ impl Formwork {
         )
         .map_err(message)?;
         Ok(reply(None, rendered))
+    }
+
+    #[tool(
+        description = "Start a document for a profile: returns markdown, a Markdown file ready to fill for the profile variant (lang, else the default one). Its front matter names the profile and language and lists every field of the variant with a sample value that converts without a warning, each under a comment giving the field's name, whether it is required, and the accepted date forms, the options or free text; a variant with a version table gets a history list with two sample entries and a comment on each key. Replace the sample values and the body, keep the keys. With path (absolute, .md), also writes the file and returns path; an existing file is replaced only with force."
+    )]
+    fn document_starter(
+        &self,
+        Parameters(args): Parameters<DocumentStarterArgs>,
+    ) -> Result<CallToolResult, String> {
+        let store = profile_store();
+        let lang = args.lang.as_deref();
+        let Output { value, warnings } =
+            formwork_ops::document_starter(&store, &args.profile, lang).map_err(message)?;
+        let mut result = serde_json::json!({ "markdown": value });
+        if let Some(path) = args.path {
+            let force = args.force.unwrap_or(false);
+            let written = formwork_ops::write_starter(&absolute(&path)?, &value, force)
+                .map_err(message_without_on_existing)?;
+            result["path"] = serde_json::json!(written);
+        }
+        Ok(reply(
+            None,
+            Output {
+                value: result,
+                warnings,
+            },
+        ))
     }
 
     #[tool(

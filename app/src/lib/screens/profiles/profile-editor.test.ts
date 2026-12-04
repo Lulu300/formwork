@@ -119,7 +119,7 @@ describe("a bake waiting for Save", () => {
   it("is dropped with a message when its template is replaced", async () => {
     const editor = new ProfileEditor("acme");
     confirm(editor, []);
-    const report: api.TemplateReport = { found: [], lost: [], new: {} };
+    const report: api.TemplateReport = { found: [], matched: [], lost: [], new: {} };
     vi.mocked(api.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
     await editor.replaceTemplate("fr", "/w/new.docx");
     expect(editor.bakes).toEqual({});
@@ -255,7 +255,7 @@ describe("the theme part", () => {
     added.theme = { base: "report" };
     added.variants.es = { body: null, fields: {}, options: {} };
     vi.mocked(api.addThemeVariant).mockResolvedValue({ value: added, warnings: [] });
-    await editor.addLanguage("es", undefined, true);
+    await editor.addLanguage("es", undefined, {}, true);
     expect(api.addThemeVariant).toHaveBeenCalledWith("acme", "es", "fr");
     expect(editor.family.variants.es.template).toBeUndefined();
     expect(editor.wordLanguages).toEqual(["fr"]);

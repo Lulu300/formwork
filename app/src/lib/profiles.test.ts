@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type * as api from "./api";
 import {
+  aliasOptions,
+  associateRow,
+  FREE_TEXT,
   changes,
   filterProfiles,
   formatKind,
@@ -16,6 +19,7 @@ import {
   patternKeys,
   profileDetails,
   profileTitle,
+  renderFailure,
   setOn,
   targetName,
   toFields,
@@ -168,6 +172,79 @@ describe("field rows", () => {
   });
 });
 
+describe("fields across languages", () => {
+  const LIBRE = ["Libre", "Groupe", "Limitée"];
+  const PUBLIC = ["Public", "Internal", "Restricted"];
+
+  it("tpl_22 names the options of the other language by position", () => {
+    const aliases = aliasOptions({}, "access", LIBRE, PUBLIC);
+    expect(aliases).toEqual({ access: { Libre: "Public", Groupe: "Internal", Limitée: "Restricted" } });
+    // A third language: the aliases follow the options, and a label that is its own option goes.
+    const german = ["Frei", "Gruppe", "Begrenzt"];
+    expect(aliasOptions(aliases, "access", PUBLIC, german).access).toEqual({
+      Libre: "Frei",
+      Groupe: "Gruppe",
+      Limitée: "Begrenzt",
+      Public: "Frei",
+      Internal: "Gruppe",
+      Restricted: "Begrenzt",
+    });
+    expect(aliasOptions(aliases, "access", PUBLIC, LIBRE)).toEqual({ access: { Public: "Libre", Internal: "Groupe", Restricted: "Limitée" } });
+    expect(aliasOptions(aliases, "access", PUBLIC, ["A"])).toBe(aliases);
+    // A label that is one of the new options, at another position, is no alias.
+    expect(aliasOptions({}, "access", ["Libre", "Public"], ["Public", "Internal"])).toEqual({ access: { Libre: "Public" } });
+  });
+
+  it("tpl_22 associate a disabled field with a suggested place", () => {
+    const [access, date] = toRows({
+      access: { target: "choice:Accessibilité", options: LIBRE, default: "Limitée", required: true, disabled: true },
+      date: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" },
+    });
+    const moved = associateRow(access, { target: "choice:Access level", options: PUBLIC, default: "Public" });
+    expect(moved.options).toBe("mapped");
+    expect([moved.row.target, moved.row.state, moved.row.defaultValue, moved.row.options]).toEqual([
+      "choice:Access level",
+      "required",
+      "Restricted",
+      PUBLIC,
+    ]);
+    expect([moved.row.uid, moved.row.key]).toEqual([access.uid, "access"]);
+    const fewer = associateRow(access, { target: "choice:Access level", options: ["Open", "Closed"] });
+    expect([fewer.options, fewer.row.options, fewer.row.defaultValue]).toEqual(["differ", ["Open", "Closed"], "Limitée"]);
+    const dated = associateRow(date, { target: "text:YYYY-MM-DD", format: "yyyy-MM-dd" });
+    expect([dated.options, dated.row.target, dated.row.format, dated.row.state]).toEqual([
+      null,
+      "text:YYYY-MM-DD",
+      "yyyy-MM-dd",
+      "optional",
+    ]);
+  });
+
+  it("keeps a date shown as free text when associated", () => {
+    const [free] = toRows({ date: { target: "text:JJ/MM/AAAA", format: "" } });
+    expect(associateRow(free, { target: "text:YYYY-MM-DD", format: "yyyy-MM-dd" }).row.format).toBe(FREE_TEXT);
+  });
+});
+
+describe("free-text dates", () => {
+  it("keep a free-text field a date row and store an empty format", () => {
+    const [row] = toRows({ applicable: { target: "text:JJ/MM/AAAA", format: "" } });
+    expect(row.format).toBe(FREE_TEXT);
+    expect(formatKind(row)).toBe("date");
+    expect(toFields([row])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA", format: "" } } });
+    // Switching back to a date format, or to none, is an ordinary format.
+    expect(toFields([{ ...row, format: "dd/MM/yyyy" }])).toEqual({
+      fields: { applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" } },
+    });
+    expect(toFields([{ ...row, format: "" }])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA" } } });
+  });
+
+  it("have no date default: free text is not a date", () => {
+    const [row] = toRows({ due: { target: "text:[DUE]", format: "", default: { date: "conversion" } } });
+    expect(toFields([row])).toEqual({ fields: { due: { target: "text:[DUE]", format: "" } } });
+  });
+});
+
 describe("keys from labels", () => {
   it("take the next free number when the key is taken", () => {
     expect(uniqueKey("date", ["title"])).toBe("date");
@@ -284,5 +361,15 @@ describe("profile labels", () => {
     expect(profileDetails(acme)).toBe("Acme · Rapport");
     expect(profileDetails({ kind: "Note" }, null, "memo")).toBe("Note · memo");
     expect(profileDetails({})).toBe("");
+  });
+});
+
+describe("render failure", () => {
+  it("says a retry failed again only when the error is the same", () => {
+    const first = renderFailure("No table of contents", "after-toc");
+    expect(first.again).toBe(false);
+    expect(renderFailure("No table of contents", "after-toc", first).again).toBe(true);
+    expect(renderFailure("No table of contents", "other detail", first).again).toBe(false);
+    expect(renderFailure("LibreOffice timed out", undefined, first).again).toBe(false);
   });
 });

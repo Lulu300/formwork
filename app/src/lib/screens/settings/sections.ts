@@ -6,7 +6,7 @@ import type * as api from "$lib/api";
 import type { Format } from "$lib/convert";
 
 /** The sections of the Settings rail, in order. */
-export const SECTIONS = ["appearance", "home", "conversion", "advanced"] as const;
+export const SECTIONS = ["appearance", "home", "conversion", "advanced", "cli"] as const;
 
 /** A section of the Settings screen. */
 export type Section = (typeof SECTIONS)[number];

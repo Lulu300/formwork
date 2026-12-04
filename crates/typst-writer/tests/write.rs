@@ -503,3 +503,15 @@ fn a_typst_theme_file_that_is_not_utf8_is_refused_or_kept_as_bytes() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(job.files.iter().any(|(path, _)| path == "theme/style.typ"));
 }
+
+/// The theme PDF shows the version the Word document shows: the higher of `version` and
+/// the highest `history` version, with the same warning (FMT-10); a leading `# Heading`
+/// gives the title, as for Word (HDG-05).
+#[test]
+fn fmt_10_the_pdf_shows_the_higher_version_and_the_heading_title() {
+    let markdown = "---\nversion: \"1.1\"\nhistory:\n  - version: \"1.2\"\n    date: 2026-12-01\n---\n# Bilan\n\nText.\n";
+    let (job, warnings) = job_with(markdown, &paper());
+    assert!(job.main.contains(r"version: [1\.2]"), "{}", job.main);
+    assert!(job.main.contains("title: [Bilan]"), "{}", job.main);
+    assert_eq!(warnings, ["FMT-10"]);
+}

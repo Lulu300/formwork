@@ -161,7 +161,7 @@ export function defaultPdfSource(parts: Parts, variant?: Variant, asked?: PdfSou
  * Whether a key of the document or the variant would make the PDF from the theme when the
  * conversion names no engine: the document's `formwork: pdf: theme`, or the variant's
  * `theme: { pdf: default }` unless the document's `formwork: pdf: word` sets it aside. No
- * other key can (PRF-09, FMT-10).
+ * other key can (PRF-09, FMT-12).
  */
 export function themeKey(variant: Variant | undefined, asked: PdfSource | null): boolean {
   return asked === "theme" || (asked !== "word" && variant?.theme?.pdf === "default");
@@ -297,13 +297,19 @@ export function missingFields(fields: FormField[], values: Record<string, string
     .map((field) => field.key);
 }
 
-/** The form values to show for `fields`: what the user typed for the same key, else the document value. */
+/**
+ * The form values to show for `fields`: what the user typed for the same key, else the
+ * document value. A choice keeps only one of its own options: an option of another
+ * variant gives way to the document value, which ops gives in this variant's options.
+ */
 export function prefill(
   fields: FormField[],
   typed: Record<string, string> = {},
 ): Record<string, string> {
+  const kept = (field: FormField, value: string | undefined): value is string =>
+    !!value?.trim() && (field.options.length === 0 || field.options.includes(value));
   return Object.fromEntries(
-    fields.map((field) => [field.key, typed[field.key]?.trim() ? typed[field.key] : (field.value ?? "")]),
+    fields.map((field) => [field.key, kept(field, typed[field.key]) ? typed[field.key] : (field.value ?? "")]),
   );
 }
 
@@ -315,9 +321,18 @@ export function switchValues(fields: FormField[], values: Record<string, string>
   return { ...values, ...prefill(fields, values) };
 }
 
-/** The values a conversion sends: those of the form's fields only. */
+/**
+ * The values a conversion sends: those of the form's fields that differ from what the form
+ * showed for the document. Left as shown, the title the heading gives, the version the cover
+ * shows and a choice shown in this variant's language are not sent, so the write-back leaves
+ * the front matter as written (HDG-05, FMT-10, TPL-22).
+ */
 export function formValues(fields: FormField[], values: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(fields.map((field) => [field.key, values[field.key] ?? ""]));
+  return Object.fromEntries(
+    fields
+      .filter((field) => (values[field.key] ?? "") !== (field.value ?? ""))
+      .map((field) => [field.key, values[field.key] ?? ""]),
+  );
 }
 
 /** How many fields are filled: with a value, typed or from the document, or with a profile default. */

@@ -112,6 +112,26 @@ fn convert_sets_values_and_writes_them_back() {
     assert!(bad.stderr.contains("KEY=VALUE"), "{}", bad.stderr);
 }
 
+/// `--set version=…` equal to the version the cover shows, the highest `history` one, is
+/// written back all the same (FMT-10).
+#[test]
+fn fmt_10_a_version_set_to_the_shown_one_is_written_back() {
+    let home = Home::new();
+    let source = "---\ntitle: Spec\nversion: \"1.00\"\nprofile: corp\nhistory:\n  - { version: \"1.00\", date: 2026-11-02 }\n  - { version: \"1.01\", date: 2026-11-04 }\n---\n\nBody\n";
+    let input = home.write("wb.md", source);
+    let run = formwork(
+        &home,
+        &["convert", "wb.md", "--set", "version=1.01", "--write-back"],
+    );
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert!(!run.stderr.contains("FMT-10"), "{}", run.stderr);
+    let text = fs::read_to_string(input).unwrap();
+    assert_eq!(
+        text,
+        source.replace("version: \"1.00\"\nprofile", "version: \"1.01\"\nprofile")
+    );
+}
+
 #[test]
 fn missing_required_fields_exit_with_1() {
     let home = Home::new();
@@ -451,9 +471,9 @@ fn a_basic_conversion_with_the_built_in_default_exits_with_0() {
     assert_eq!(run.stderr, "");
     let back = formwork(&home, &["convert", "notes.docx", "-o", "back.md"]);
     assert_eq!(back.code, 0, "{}", back.stderr);
+    // The title goes back to the heading it came from.
     let text = fs::read_to_string(home.work().join("back.md")).unwrap();
-    assert!(text.starts_with("---\ntitle: Notes\n"), "{text}");
-    assert!(text.ends_with("---\n\nBody\n"), "{text}");
+    assert_eq!(text, "# Notes\n\nBody\n");
 }
 
 #[test]
@@ -1501,7 +1521,7 @@ fn a_variant_without_a_layout_report_still_shows_the_profile() {
     assert_eq!(shown.code, 0, "{}", shown.stderr);
     assert!(
         shown.stdout.contains(
-            "\n# Layout of the en variant: invalid DOCX: the template has no table of contents"
+            "\n# Layout of the en variant: the Word template has no table of contents, but the profile starts the body after it"
         ),
         "{}",
         shown.stdout
@@ -1984,4 +2004,52 @@ fn smp_18_a_custom_typst_error_says_it_comes_with_the_profile() {
         "{said}"
     );
     assert!(!said.contains("SMP-01"), "{said}");
+}
+
+#[test]
+fn new_writes_a_starter_that_converts_and_overwrites_only_with_force() {
+    let home = Home::new();
+    let written = formwork(&home, &["new", "doc.md", "--profile", "corp"]);
+    assert_eq!((written.code, written.stderr.as_str()), (0, ""));
+    assert!(written.stdout.ends_with("doc.md\n"), "{}", written.stdout);
+    let starter = std::fs::read_to_string(home.work().join("doc.md")).unwrap();
+    for line in [
+        "lang: en\n",
+        "profile: corp\n",
+        "# Title (required)\n",
+        "access: Internal\n",
+    ] {
+        assert!(starter.contains(line), "{line:?} in {starter}");
+    }
+    assert_eq!(formwork(&home, &["check", "doc.md"]).code, 0);
+    // The small corp template lacks a `Heading 1` style: that warning is the template's.
+    let converted = formwork(&home, &["convert", "doc.md"]);
+    let stderr = converted.stderr.as_str();
+    assert_eq!(converted.code, 2, "{stderr}");
+    assert!(
+        stderr.lines().all(|line| line.starts_with("TPL-15")),
+        "{stderr}"
+    );
+
+    let again = formwork(
+        &home,
+        &["new", "doc.md", "--profile", "corp", "--lang", "fr"],
+    );
+    assert_eq!(again.code, 1);
+    assert!(
+        again
+            .stderr
+            .contains("already exists (use --force to overwrite)"),
+        "{}",
+        again.stderr
+    );
+    let forced = formwork(
+        &home,
+        &["new", "doc.md", "--profile", "corp", "--force", "--json"],
+    );
+    assert_eq!(forced.code, 0);
+    assert!(forced.json()["value"].as_str().unwrap().ends_with("doc.md"));
+    let docx = formwork(&home, &["new", "doc.docx", "--profile", "corp"]);
+    assert_eq!(docx.code, 1);
+    assert!(docx.stderr.contains("give a .md path"), "{}", docx.stderr);
 }

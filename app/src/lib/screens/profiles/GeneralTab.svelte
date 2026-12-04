@@ -26,7 +26,7 @@
   import Spinner from "$lib/ui/Spinner.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
-  import { exportProfileFile } from "./actions";
+  import { exportProfileFile, newMarkdownDocument } from "./actions";
   import AddLanguageDialog from "./AddLanguageDialog.svelte";
   import AddThemeDialog from "./AddThemeDialog.svelte";
   import DeleteDialog from "./DeleteDialog.svelte";
@@ -54,7 +54,12 @@
   const family = $derived(editor.family);
   let example = $state<string | null>(null);
   let adding = $state<{ file: string; detected: string } | null>(null);
-  let replacing = $state<{ lang: string; file: string; report: api.TemplateReport; first: boolean } | null>(null);
+  let replacing = $state<{
+    lang: string;
+    file: string;
+    dryRun: api.Output<api.TemplateReport>;
+    first: boolean;
+  } | null>(null);
   let deleting = $state(false);
   /** The window that adds a language to a profile with a theme is open. */
   let addingLanguage = $state(false);
@@ -79,6 +84,9 @@
 
   /** The text shown for a field: its label, else the usual name of its key. */
   const label = (key: string, text: string) => text.trim() || fieldLabel(key);
+  /** The label of each field of the variant `lang`, by key, for the note after a new template. */
+  const labelsOf = (lang: string) =>
+    Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]));
 
   // The live example of the output name, computed by the engine with clean names (D16).
   $effect(() => {
@@ -147,8 +155,8 @@
   const addThemedLanguage = (lang: string, template: TemplateChoice) =>
     attempt(() =>
       template.kind === "file"
-        ? editor.addLanguage(lang, template.file)
-        : editor.addLanguage(lang, undefined, template.kind === "none"),
+        ? editor.addLanguage(lang, template.file, labelsOf(editor.lang))
+        : editor.addLanguage(lang, undefined, {}, template.kind === "none"),
     );
 
   const removeTheme = () =>
@@ -169,8 +177,8 @@
         await editor.chooseTemplate(file);
         return;
       }
-      const report = await api.replaceTemplate(editor.id, lang, file, true);
-      replacing = { lang, file, report: report.value, first: !family.variants[lang]?.template };
+      const dryRun = await api.replaceTemplate(editor.id, lang, file, true);
+      replacing = { lang, file, dryRun, first: !family.variants[lang]?.template };
     });
 
   const removeLanguage = (lang: string) =>
@@ -203,6 +211,12 @@
       await reloadProfiles();
       showToast({ message: t("delete.done", { name: family.name }) });
       onremoved();
+    });
+
+  /** Writes a Markdown starter of the installed profile in `lang`. */
+  const newDocument = (lang: string) =>
+    attempt(async () => {
+      if (editor.id !== null) await newMarkdownDocument(editor.id, lang);
     });
 
   /** The name a language's template is shown with. */
@@ -470,7 +484,25 @@
     {#if editor.isNew}
       <p class="hint">{t("editor.languagesAfterSave")}</p>
     {:else}
-      <div><Button size="small" onclick={addLanguage}><Icon name="plus" size={13} />{t("editor.addLanguage")}</Button></div>
+      <div class="language-actions">
+        <Button size="small" onclick={addLanguage}><Icon name="plus" size={13} />{t("editor.addLanguage")}</Button>
+        {#if editor.languages.length === 1}
+          <Button size="small" onclick={() => newDocument(editor.languages[0])}>
+            <Icon name="file" size={13} />{t("starter.new")}
+          </Button>
+        {:else}
+          <Menu
+            heading={t("starter.new")}
+            items={editor.languages.map((lang) => ({
+              label: languageName(lang),
+              hint: lang.toUpperCase(),
+              onselect: () => newDocument(lang),
+            }))}
+          >
+            {#snippet trigger()}<span class="new-document"><Icon name="file" size={13} />{t("starter.new")}</span>{/snippet}
+          </Menu>
+        {/if}
+      </div>
     {/if}
   {/if}
 </section>
@@ -532,7 +564,7 @@
     {file}
     detected={adding.detected}
     taken={editor.languages}
-    onadd={(lang) => attempt(() => editor.addLanguage(lang, file))}
+    onadd={(lang) => attempt(() => editor.addLanguage(lang, file, labelsOf(editor.lang)))}
     onclose={() => (adding = null)}
   />
 {/if}
@@ -558,14 +590,15 @@
 {/if}
 
 {#if replacing}
-  {@const { lang, file, report, first } = replacing}
+  {@const { lang, file, dryRun, first } = replacing}
+  {@const labels = labelsOf(lang)}
   <ReplaceDialog
     {lang}
     {file}
-    {report}
+    {dryRun}
     {first}
-    labels={Object.fromEntries((editor.rows[lang] ?? []).map((row) => [row.key, label(row.key, row.label)]))}
-    onconfirm={() => attempt(() => editor.replaceTemplate(lang, file))}
+    {labels}
+    onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
     onclose={() => (replacing = null)}
   />
 {/if}
@@ -653,6 +686,19 @@
   .pattern :global(.menu-button) {
     position: absolute;
     right: 4px;
+  }
+
+  .language-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .new-document {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .add-field {

@@ -14,6 +14,10 @@ use tempfile::TempDir;
 #[path = "../../../docx/tests/common/mod.rs"]
 mod docx;
 
+/// The synthetic Acme pair of templates, French and English (TPL-22).
+#[allow(unused_imports, reason = "each test binary uses a different part")]
+pub use docx::{ACME_EN, ACME_FR, Acme, acme, acme_body, minimal_docx};
+
 /// Profile id with fields, a version format and an output name pattern.
 pub const CORP: &str = "corp";
 
@@ -211,6 +215,42 @@ pub fn template_without_styles() -> Vec<u8> {
     })
 }
 
+/// Content type of the main part of a Word document.
+pub const DOCUMENT_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+/// Content type of the main part of a Word template.
+pub const TEMPLATE_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml";
+
+/// [`template`] as a real `.dotx`: its main part declared a template (WRD-10).
+pub fn dotx_template() -> Vec<u8> {
+    rewrite_parts(template(), |name, data| {
+        Some(match name {
+            "[Content_Types].xml" => data.replace(DOCUMENT_MAIN, TEMPLATE_MAIN),
+            _ => data,
+        })
+    })
+}
+
+/// The content type `[Content_Types].xml` gives the main part `/word/document.xml`.
+pub fn main_content_type(docx: &[u8]) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx)).expect("DOCX");
+    let mut types = String::new();
+    std::io::Read::read_to_string(
+        &mut archive
+            .by_name("[Content_Types].xml")
+            .expect("content types"),
+        &mut types,
+    )
+    .expect("text part");
+    let at = types
+        .find(r#"PartName="/word/document.xml""#)
+        .expect("main part override");
+    let rest = &types[at..];
+    let start = rest.find(r#"ContentType=""#).expect("content type") + r#"ContentType=""#.len();
+    rest[start..start + rest[start..].find('"').expect("closing quote")].to_owned()
+}
+
 /// A template with a cover line, then sample content that starts at a `Heading 1`
 /// paragraph: no marker, no table of contents (TPL-09).
 pub fn template_with_first_heading() -> Vec<u8> {
@@ -260,4 +300,9 @@ pub fn pixel_png() -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/img/IMG-02-native-size/pixel.png");
     fs::read(path).expect("fixture image")
+}
+
+/// A small DOCX with `body_xml` (WordprocessingML paragraphs and tables) as its body.
+pub fn docx_with_body(body_xml: &str) -> Vec<u8> {
+    docx::minimal_docx(body_xml)
 }

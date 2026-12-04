@@ -1470,3 +1470,125 @@ fn an_edited_theme_keeps_the_installed_keys_this_formwork_does_not_know() {
     assert_eq!(edited.base, None);
     assert!(edited.unknown.contains_key("watermark"));
 }
+
+/// [`FAMILY_YAML`] whose English variant names the French options of its access level.
+const ALIASES_YAML: &str = r#"format_version: 2
+id: corp
+name: Corporate document
+default_lang: fr
+variants:
+  fr:
+    template: templates/fr.docx
+    body:
+      start: marker
+    fields:
+      access:
+        target: choice:Accessibilité
+        options:
+        - Libre
+        - Limitée
+    styles: {}
+    options: {}
+  en:
+    template: templates/en.docx
+    body:
+      start: marker
+    fields:
+      access:
+        target: choice:Access level
+        options:
+        - Public
+        - Restricted
+    styles: {}
+    options: {}
+    option_aliases:
+      access:
+        Libre: Public
+        Limitée: Restricted
+"#;
+
+fn aliases_package() -> FamilyPackage {
+    FamilyPackage::from_bytes(&zip_of(&[
+        ("profile.yaml", ALIASES_YAML.as_bytes()),
+        ("templates/fr.docx", &docx_in("fr-FR")),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]))
+    .unwrap()
+}
+
+/// The option aliases read, write back as they were and reach the profile (TPL-22).
+#[test]
+fn tpl_22_option_aliases_round_trip() {
+    let package = aliases_package();
+    let en = &package.family.variants["en"];
+    assert_eq!(en.option_aliases["access"]["Limitée"], "Restricted");
+    assert!(en.unknown.is_empty());
+    assert!(package.family.variants["fr"].option_aliases.is_empty());
+    assert_eq!(package.yaml().unwrap(), ALIASES_YAML);
+    let resolved = package.resolve(Some("en")).unwrap().value;
+    assert_eq!(resolved.profile.option_aliases, en.option_aliases);
+    // A variant mapping without them keeps them; one with them replaces them.
+    let settings = |yaml: &str| match Mapping::from_yaml(yaml).unwrap() {
+        Mapping::Variant(settings) => settings,
+        Mapping::Family(_) => panic!("{yaml} is one variant"),
+    };
+    let kept = settings("body: {start: marker}\n").apply(en);
+    assert_eq!(kept.option_aliases, en.option_aliases);
+    let replaced = settings("option_aliases: {access: {Libre: Public}}\n").apply(en);
+    assert_eq!(replaced.option_aliases["access"].len(), 1);
+    // Without aliases a variant is written as before.
+    assert!(!family_package().yaml().unwrap().contains("option_aliases"));
+}
+
+/// Formwork 4.0.2 does not know `option_aliases`: it reads the profile, converts without
+/// the aliases and keeps them as a variant key it does not know (PRF-06).
+#[test]
+fn tpl_22_a_profile_with_option_aliases_reads_in_formwork_4_0_2() {
+    /// `Variant` as Formwork 4.0.2 declares it.
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Variant402 {
+        template: String,
+        body: Body,
+        #[serde(default)]
+        fields: IndexMap<String, Field>,
+        #[serde(default)]
+        version_table: Option<VersionTable>,
+        #[serde(default)]
+        styles: BTreeMap<StyleRole, String>,
+        #[serde(default)]
+        options: Options,
+        #[serde(default)]
+        typography: Typography,
+        #[serde(default)]
+        layout: Layout,
+    }
+    /// The variants of a family and their unknown keys, as Formwork 4.0.2 reads them.
+    #[derive(Deserialize)]
+    struct Family402 {
+        variants: IndexMap<String, Variant402>,
+    }
+    #[derive(Deserialize)]
+    struct Unknowns402 {
+        variants: IndexMap<String, Unknown<Variant402>>,
+    }
+    let old: Family402 = serde_saphyr::from_str(ALIASES_YAML).unwrap();
+    let new = &aliases_package().family.variants["en"];
+    let en = &old.variants["en"];
+    assert_eq!(
+        (Some(&en.template), &en.fields),
+        (new.template.as_ref(), &new.fields)
+    );
+    let unknown = serde_saphyr::from_str::<Unknowns402>(ALIASES_YAML).unwrap();
+    let kept = &unknown.variants["en"].keys;
+    assert_eq!(kept.keys().collect::<Vec<_>>(), ["option_aliases"]);
+    let YamlValue::Map(fields) = &kept["option_aliases"] else {
+        panic!("{kept:?}");
+    };
+    assert_eq!(
+        fields["access"],
+        YamlValue::Map(IndexMap::from([
+            ("Libre".into(), YamlValue::Text("Public".into())),
+            ("Limitée".into(), YamlValue::Text("Restricted".into())),
+        ]))
+    );
+}

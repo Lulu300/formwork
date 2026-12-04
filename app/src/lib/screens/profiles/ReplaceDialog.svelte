@@ -1,8 +1,9 @@
 <!-- Replacing a variant's Word template (08-09, D10): what comparing the new template with
-     the old one found before anything changes: the fields found, the ones lost (they will
-     be disabled) and the new texts (suggested). The first Word template of a language that
-     had the theme only (`first`, V4-D12) lists instead the fields it has no place for,
-     which will be disabled. -->
+     the old one found before anything changes: the fields found, the ones matched at the
+     same position (TPL-22), the ones lost (they will be disabled), the new texts
+     (suggested), and a body start the new template lacks (TPL-21). The first Word
+     template of a language that had the theme only (`first`, V4-D12) lists instead the
+     fields it has no place for, which will be disabled. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { fileName } from "$lib/convert";
@@ -11,12 +12,14 @@
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
+  import { replaceSummary } from "./replace";
   import { plural } from "./shared";
 
   interface Props {
     lang: string;
     file: string;
-    report: api.TemplateReport;
+    /** What the dry run of the replace found, with its warnings. */
+    dryRun: api.Output<api.TemplateReport>;
     /** The label of each field, by key. */
     labels: Record<string, string>;
     /** The language has no Word template yet: this is its first. */
@@ -25,9 +28,11 @@
     onclose: () => void;
   }
 
-  let { lang, file, report, labels, first = false, onconfirm, onclose }: Props = $props();
+  let { lang, file, dryRun, labels, first = false, onconfirm, onclose }: Props = $props();
 
   let open = $state(true);
+  const report = $derived(dryRun.value);
+  const summary = $derived(replaceSummary(lang, dryRun, labels));
   const newTexts = $derived(Object.values(report.new).map((field) => `« ${targetName(field.target ?? "")} »`));
   const lostNames = $derived(report.lost.map((field) => labels[field.key] ?? field.key).join(", "));
   const disabled = $derived(report.disabled ?? []);
@@ -45,11 +50,28 @@
     <Icon name="check" />
     <span>{plural(report.found.length, "replace.foundOne", "replace.foundOther")}</span>
   </div>
+  {#if report.matched.length > 0}
+    <div class="item done">
+      <Icon name="check" />
+      <div>
+        <span>
+          {plural(report.matched.length, "replace.matchedOne", "replace.matchedOther", {
+            names: summary?.matched.map((field) => field.label).join(", ") ?? "",
+          })}
+        </span>
+        <small>{t("replace.matchedHint")}</small>
+      </div>
+    </div>
+  {/if}
   {#if report.lost.length > 0}
     <div class="item lost">
       <Icon name="warn" />
       <div>
-        <span>{plural(report.lost.length, "replace.lostOne", "replace.lostOther", { names: lostNames })}</span>
+        <span>
+          {plural(report.lost.length, "replace.lostOne", "replace.lostOther", {
+            names: lostNames,
+          })}
+        </span>
         <small>
           {report.lost.map((field) => field.target).join(" · ")} · {t("replace.lostHint")}
         </small>
@@ -69,6 +91,12 @@
       </div>
     </div>
   {/if}
+  {#each summary?.bodyStart ?? [] as missing, index (index)}
+    <div class="item lost">
+      <Icon name="warn" />
+      <span>{missing}</span>
+    </div>
+  {/each}
   {#if newTexts.length > 0}
     <div class="item new">
       <Icon name="plus" />
@@ -78,7 +106,10 @@
       </div>
     </div>
   {/if}
-  <p class="note">{t("replace.preview")}</p>
+  <!-- The preview would fail without the body start (TPL-21). -->
+  {#if !summary?.bodyStart.length}
+    <p class="note">{t("replace.preview")}</p>
+  {/if}
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
     <Button

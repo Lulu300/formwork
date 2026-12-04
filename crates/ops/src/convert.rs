@@ -173,7 +173,8 @@ impl From<&Error> for PdfError {
 ///   the variant language it records (else its embedded front matter `lang`), else the
 ///   profile's default language. The document's language counts only for a profile with
 ///   several variants; a language the profile lacks gives its default variant and a
-///   PRF-03 warning.
+///   PRF-03 warning. A Word template that lacks where the variant's `body.start` puts the
+///   body is an [`Error::Usage`] that names the variant's language (TPL-21).
 /// - **Outputs of a Markdown file** (SPEC §12), checked before anything is written. By
 ///   default DOCX when the variant has a Word template, else PDF. DOCX needs a Word
 ///   template; the web page needs a theme. One PDF: from the Word template (exported with
@@ -727,6 +728,11 @@ fn markdown_job(
     let mut package = chosen.value;
     warnings.extend(chosen.warnings);
     front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
+    // A title the leading heading gives (HDG-05).
+    let heading_title = match front_matter.title {
+        Some(_) => None,
+        None => formwork_docx::document_title(markdown, &package.profile.options)?,
+    };
     let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
     let default = match package.template {
         Some(_) => Format::Docx,
@@ -738,12 +744,13 @@ fn markdown_job(
     let output = match &request.output {
         Some(output) => output.clone(),
         None => {
-            let name = docx_name(
-                &package.profile,
-                &front_matter,
-                &request.input,
-                &mut warnings,
-            );
+            // Named with the title and the version the conversion uses (HDG-05, FMT-10).
+            let titled = FrontMatter {
+                title: front_matter.title.clone().or(heading_title),
+                version: formwork_core::version::shown_version(&front_matter).0,
+                ..front_matter.clone()
+            };
+            let name = docx_name(&package.profile, &titled, &request.input, &mut warnings);
             let folder = match &request.output_dir {
                 Some(folder) => folder,
                 None => folder_of(&request.input),
@@ -844,15 +851,25 @@ fn from_markdown(
     };
     let word_pdf = matches!(job.pdf, Some(PdfSource::Word(_)));
     let docx = if paths.document.is_some() || word_pdf {
-        Some(formwork_docx::markdown_to_docx(
-            &markdown,
-            folder_of(&request.input),
-            &job.package,
-            &explicit_values(request),
-            request.allow_missing,
-            request.lang.as_deref(),
-            &renderer,
-        )?)
+        Some(
+            formwork_docx::markdown_to_docx(
+                &markdown,
+                folder_of(&request.input),
+                &job.package,
+                &explicit_values(request),
+                request.allow_missing,
+                request.lang.as_deref(),
+                &renderer,
+            )
+            .map_err(|error| {
+                let package = &job.package;
+                formwork_docx::with_body_start_lang(
+                    error,
+                    package.profile.body.start,
+                    &package.lang,
+                )
+            })?,
+        )
     } else {
         None
     };

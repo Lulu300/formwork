@@ -1,7 +1,8 @@
 <!-- The home page of the Convert tab (01-01 to 01-08): the folder column on the side the
      settings choose, then one card with the drop zone and the recent files, or with a
      pinned folder. A dropped or chosen Markdown or Word file opens through `openFile`; a
-     dropped folder is pinned; another file gets a message. The lists are read again when
+     dropped folder is pinned; another file gets a message. "New Markdown document" picks a
+     profile and writes a starter (SPEC §6.2). The lists are read again when
      the window gets the focus and when the Convert tab is shown again. -->
 <script lang="ts">
   import { open as chooseFile } from "@tauri-apps/plugin-dialog";
@@ -15,12 +16,15 @@
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { openFromHome, pinned, reloadPinned } from "$lib/pinned.svelte";
+  import PickerScreen from "$lib/screens/picker/PickerScreen.svelte";
+  import { newMarkdownDocument } from "$lib/screens/profiles/actions";
   import { showFailure } from "$lib/screens/settings/save.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DropZone from "$lib/ui/DropZone.svelte";
   import { windowOpen } from "$lib/ui/Modal.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
+  import { pickerHooks } from "$lib/work.svelte";
   import FolderColumn from "./FolderColumn.svelte";
   import FolderView from "./FolderView.svelte";
   import MissingDialog from "./MissingDialog.svelte";
@@ -134,6 +138,22 @@
     if (path) pinOrShow(path);
   }
 
+  /** Picks a profile and a language, then writes a Markdown starter, in the pinned folder shown if any. */
+  function startDocument() {
+    const into = folder?.path;
+    nav.openOverlay(PickerScreen, {
+      mode: "starter" as const,
+      mostUsed: pickerHooks.mostUsed(),
+      onpick: (id: string, lang: string) => {
+        nav.closeOverlay();
+        newMarkdownDocument(id, lang, into).catch((e) =>
+          showToast({ tone: "error", message: api.commandError(e).message }),
+        );
+      },
+      onclose: () => nav.closeOverlay(),
+    });
+  }
+
   function openRecent(conversion: api.Conversion) {
     if (conversion.status === "missing") {
       missingPath = conversion.input;
@@ -156,6 +176,7 @@
           hint={t("home.dropHint")}
         >
           <Button variant="primary" onclick={pickFile}>{t("file.choose")}</Button>
+          <Button onclick={startDocument}>{t("starter.new")}</Button>
         </DropZone>
       </div>
       {#if folder}

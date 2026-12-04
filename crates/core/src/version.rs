@@ -1,4 +1,5 @@
-//! Version bump: next version, history entry and date (SPEC §10).
+//! Version bump: next version, history entry and date (SPEC §10), and the version a
+//! document shows: the higher of `version` and its highest `history` version (FMT-10).
 
 use crate::front_matter::HistoryEntry;
 use crate::{Error, FrontMatter};
@@ -92,6 +93,56 @@ fn first_version(format: &str) -> Result<String, Error> {
     }
     let zeros: Vec<String> = parts.iter().map(|part| "0".repeat(part.len())).collect();
     Ok(format!("1.{}", zeros.join(".")))
+}
+
+/// Whether `version` is higher than `other`, part by part as numbers (`1.10` > `1.9`,
+/// `1.2.1` > `1.2`). A version not made of numbers is neither higher nor lower.
+pub fn is_higher(version: &str, other: &str) -> bool {
+    matches!((numbers(version), numbers(other)), (Some(a), Some(b)) if a > b)
+}
+
+/// The parts of `version` as numbers, which sort as [`is_higher`] compares them; `None`
+/// for a version not made of numbers.
+pub fn numbers(version: &str) -> Option<Vec<u64>> {
+    version.split('.').map(|n| n.trim().parse().ok()).collect()
+}
+
+/// The highest version among the `history` entries ([`is_higher`]); `None` without
+/// entries.
+pub fn highest_in_history(history: &[HistoryEntry]) -> Option<&str> {
+    history
+        .iter()
+        .map(|entry| entry.version.as_str())
+        .filter(|version| !version.trim().is_empty())
+        .reduce(|best, version| {
+            if is_higher(version, best) {
+                version
+            } else {
+                best
+            }
+        })
+}
+
+/// The version a document shows (FMT-10): the higher of `version` and the highest
+/// `history` version, so that an update forgotten in one place never shows an old
+/// version. With it, both values when they differ.
+pub fn shown_version(front_matter: &FrontMatter) -> (Option<String>, Option<(String, String)>) {
+    let version = front_matter
+        .version
+        .as_deref()
+        .filter(|v| !v.trim().is_empty());
+    let highest = highest_in_history(&front_matter.history);
+    match (version, highest) {
+        (Some(version), Some(highest)) if is_higher(highest, version) => (
+            Some(highest.to_owned()),
+            Some((version.to_owned(), highest.to_owned())),
+        ),
+        (Some(version), Some(highest)) if is_higher(version, highest) => (
+            Some(version.to_owned()),
+            Some((version.to_owned(), highest.to_owned())),
+        ),
+        (version, highest) => (version.or(highest).map(str::to_owned), None),
+    }
 }
 
 #[cfg(test)]
@@ -217,5 +268,44 @@ mod tests {
                 "{format}"
             );
         }
+    }
+
+    #[test]
+    fn fmt_10_the_document_shows_the_higher_of_version_and_history() {
+        let fm = |version: Option<&str>, history: &[&str]| FrontMatter {
+            version: version.map(str::to_owned),
+            history: history
+                .iter()
+                .map(|v| HistoryEntry {
+                    version: (*v).to_owned(),
+                    ..HistoryEntry::default()
+                })
+                .collect(),
+            ..FrontMatter::default()
+        };
+        let pair = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
+        assert!(is_higher("1.10", "1.9") && is_higher("1.2.1", "1.2"));
+        assert!(!is_higher("draft", "1.0") && !is_higher("1.0", "draft"));
+        assert_eq!(
+            highest_in_history(&fm(None, &["1.9", "1.10", "1.2"]).history),
+            Some("1.10")
+        );
+        assert_eq!(
+            shown_version(&fm(Some("1.1"), &["1.0", "1.2"])),
+            (Some("1.2".into()), pair("1.1", "1.2"))
+        );
+        assert_eq!(
+            shown_version(&fm(Some("1.3"), &["1.2"])),
+            (Some("1.3".into()), pair("1.3", "1.2"))
+        );
+        assert_eq!(
+            shown_version(&fm(None, &["1.2", "1.0"])),
+            (Some("1.2".into()), None)
+        );
+        assert_eq!(
+            shown_version(&fm(Some("1.2"), &["1.2"])),
+            (Some("1.2".into()), None)
+        );
+        assert_eq!(shown_version(&fm(Some(""), &[])), (None, None));
     }
 }

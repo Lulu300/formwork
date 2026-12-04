@@ -39,6 +39,21 @@ struct Cli {
 enum Command {
     /// Convert Markdown to DOCX, PDF or a web page, or DOCX to Markdown or PDF.
     Convert(ConvertArgs),
+    /// Write a Markdown file ready to fill for a profile: its front matter lists every field
+    /// of the profile variant with a sample value and a comment saying how to fill it.
+    New {
+        /// Markdown file to write.
+        file: PathBuf,
+        /// Profile id.
+        #[arg(long)]
+        profile: String,
+        /// Language of the profile variant, e.g. fr. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
     /// Lint a Markdown file against the known pitfalls, without writing anything.
     Check {
         /// Markdown file.
@@ -399,7 +414,9 @@ enum ProfileCommand {
 
 #[derive(Subcommand)]
 enum VariantCommand {
-    /// Add a language variant: a copy of another variant, with its own template.
+    /// Add a language variant: a copy of another variant, with its own template. With
+    /// --template, the fields follow it: matched at the same position (TPL-22) or disabled
+    /// (TPL-20).
     Add {
         /// Profile id.
         id: String,
@@ -436,8 +453,8 @@ enum VariantCommand {
 
 #[derive(Subcommand)]
 enum TemplateCommand {
-    /// Give a variant a new template, and report the fields found, lost (now disabled)
-    /// and new (suggested).
+    /// Give a variant a new template, and report the fields found, matched at the same
+    /// position (TPL-22), lost (now disabled) and new (suggested).
     Replace {
         /// Profile id.
         id: String,
@@ -559,6 +576,16 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 }
                 None => code,
             }
+        }
+        Command::New {
+            file,
+            profile,
+            lang,
+            force,
+        } => {
+            let written =
+                formwork_ops::new_document(&store, &file, &profile, lang.as_deref(), force)?;
+            report(json, written, |path| format!("{}\n", path.display()))
         }
         Command::Info { file } => report(
             json,
@@ -888,7 +915,14 @@ fn run_variant(
             copy,
             template,
             ..
-        } => formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?,
+        } => {
+            let added =
+                formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?;
+            Output {
+                value: added.value.family,
+                warnings: added.warnings,
+            }
+        }
         VariantCommand::Remove { id, lang } => formwork_ops::remove_variant(store, &id, &lang)?,
         VariantCommand::Default { id, lang } => formwork_ops::set_default_lang(store, &id, &lang)?,
     };

@@ -7,8 +7,9 @@ use std::fs;
 use std::path::Path;
 
 use common::{
-    CORP, Home, installed, pixel_png, plain_docx, reviewed_docx, template,
-    template_with_first_heading, template_without_styles,
+    CORP, DOCUMENT_MAIN, Home, TEMPLATE_MAIN, dotx_template, installed, main_content_type,
+    pixel_png, plain_docx, reviewed_docx, template, template_with_first_heading,
+    template_without_styles,
 };
 use formwork_core::profile::{BodyStart, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile};
@@ -862,7 +863,8 @@ fn explicit_values_and_the_first_heading_come_back_from_the_docx() {
     assert!(markdown.starts_with("---\ntitle: New\n"), "{markdown}");
     assert!(markdown.contains("client: ACME\n"), "{markdown}");
 
-    // `first_h1` unset means `title`: the heading becomes the title, and comes back as it.
+    // `first_h1` unset means `title`: the heading becomes the title, and comes back as the
+    // heading, with no `title:` key (HDG-05).
     let input = home.write(
         "heading.md",
         "---\nprofile: corp\n---\n# From heading\n\nBody\n",
@@ -872,11 +874,75 @@ fn explicit_values_and_the_first_heading_come_back_from_the_docx() {
     let docx = converted(&home, &there).value.output;
     let back = converted(&home, &request(&docx)).value.output;
     let markdown = fs::read_to_string(back).unwrap();
-    assert!(
-        markdown.starts_with("---\ntitle: From heading\n"),
-        "{markdown}"
+    assert_eq!(
+        markdown,
+        "---\nprofile: corp\n---\n\n# From heading\n\nBody\n"
     );
-    assert!(!markdown.contains("# From heading"), "{markdown}");
+}
+
+/// The form shows the title the leading heading gives. Converting without values, as the
+/// app does when the form is left as shown, leaves the Markdown as it is and names the
+/// output, and the title comes back as the heading. A title typed in the form wins
+/// (HDG-05).
+#[test]
+fn hdg_05_the_form_shows_the_heading_title_and_converting_changes_nothing() {
+    let home = Home::new();
+    let source = "---\nversion: \"1.2\"\nprofile: corp\n---\n\n# From *heading*\n\nBody\n";
+    let input = home.write("doc.md", source);
+    let form = form(&home.store(), &input, None, None).unwrap();
+    assert_eq!(form.fields[0].key, "title");
+    assert_eq!(form.fields[0].value.as_deref(), Some("From heading"));
+
+    let mut sent = request(&input);
+    sent.write_back = true;
+    let out = converted(&home, &sent);
+    assert!(!out.value.input_updated);
+    assert_eq!(fs::read_to_string(&input).unwrap(), source);
+    assert_eq!(out.value.output, home.work().join("From_heading-V1.2.docx"));
+    let back = converted(&home, &request(&out.value.output)).value.output;
+    assert_eq!(fs::read_to_string(back).unwrap(), source);
+
+    let mut typed = sent.clone();
+    typed.values.insert("title".into(), "Typed".into());
+    let out = converted(&home, &typed);
+    assert!(out.value.input_updated);
+    assert_eq!(out.value.output, home.work().join("Typed-V1.2.docx"));
+    let written = fs::read_to_string(&input).unwrap();
+    assert!(written.contains("title: Typed\n"), "{written}");
+}
+
+/// The form shows the version the cover shows, the highest `history` version. An explicit
+/// value equal to it is still written back: the user typed it (FMT-10).
+#[test]
+fn fmt_10_the_form_shows_the_cover_version_and_a_value_set_to_it_is_written_back() {
+    let home = Home::new();
+    let source = "---\ntitle: Spec\nversion: \"1.1\"\nprofile: corp\nhistory:\n  - { version: \"1.2\", date: 2026-11-04 }\n---\n\nBody\n";
+    let input = home.write("doc.md", source);
+    let form = form(&home.store(), &input, None, None).unwrap();
+    let version = form.fields.iter().find(|f| f.key == "version").unwrap();
+    assert_eq!(version.value.as_deref(), Some("1.2"));
+
+    let mut sent = request(&input);
+    sent.write_back = true;
+    let out = converted(&home, &sent);
+    assert!(!out.value.input_updated);
+    assert_eq!(fs::read_to_string(&input).unwrap(), source);
+    assert_eq!(out.value.output, home.work().join("Spec-V1.2.docx"));
+    assert!(
+        out.warnings.iter().any(|w| w.id == "FMT-10"),
+        "{:?}",
+        out.warnings
+    );
+
+    sent.values.insert("version".into(), "1.2".into());
+    sent.force = true;
+    let out = converted(&home, &sent);
+    assert!(out.value.input_updated);
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        source.replace("\"1.1\"", "\"1.2\"")
+    );
+    assert!(!ids(&out).contains(&"FMT-10"), "{:?}", out.warnings);
 }
 
 #[test]
@@ -1171,6 +1237,51 @@ fn tpl_09_a_template_with_a_heading_but_no_marker_or_toc_starts_its_body_there()
     .unwrap();
     assert!(document.contains("Cover line") && document.contains("Hi"));
     assert!(!document.contains("Sample"));
+}
+
+#[test]
+fn a_dotx_template_gives_a_document_and_stays_as_given() {
+    let home = Home::new();
+    let store = home.store();
+    let given = dotx_template();
+    let dotx = home.write("company.dotx", &given);
+    let none = FamilyInfo::default();
+    new_profile(&store, &dotx, "company", "Company", &none, false).unwrap();
+    let variant = installed(&store, "company");
+    let stored = variant.template.as_deref().unwrap();
+    assert_eq!(stored, given, "the stored template is the file as given");
+    assert_eq!(main_content_type(stored), TEMPLATE_MAIN);
+
+    // A conversion declares the output a document, or Word refuses it (WRD-10).
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Spec\nprofile: company\n---\n\nBody text\n",
+    );
+    let mut to_docx = request(&input);
+    to_docx.output = Some(home.work().join("doc.docx"));
+    converted(&home, &to_docx);
+    let output = fs::read(home.work().join("doc.docx")).unwrap();
+    assert_eq!(main_content_type(&output), DOCUMENT_MAIN);
+
+    // The preview sample goes through the same call as `render_preview`.
+    let sample = formwork_docx::markdown_to_docx(
+        "---\ntitle: Sample\n---\n\nText\n",
+        &home.work(),
+        &variant,
+        &[],
+        true,
+        None,
+        &formwork_core::diagram::NoRenderer,
+    )
+    .unwrap();
+    assert_eq!(main_content_type(&sample.value), DOCUMENT_MAIN);
+
+    let mut back = request(&home.work().join("doc.docx"));
+    back.output = Some(home.work().join("back.md"));
+    converted(&home, &back);
+    let markdown = fs::read_to_string(home.work().join("back.md")).unwrap();
+    assert!(markdown.contains("title: Spec") && markdown.contains("Body text"));
+    assert_eq!(installed(&store, "company").template, Some(given));
 }
 
 #[test]

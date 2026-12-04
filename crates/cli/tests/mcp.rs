@@ -98,6 +98,7 @@ async fn lists_the_tools_with_schemas() {
             "convert_docx",
             "convert_markdown",
             "document_info",
+            "document_starter",
             "export_profiles",
             "get_profile",
             "import_profiles",
@@ -315,8 +316,9 @@ async fn convert_markdown_takes_values_and_reports_missing_fields() {
         json!({ "path": path(&out), "output": path(&back) }),
     )
     .await;
+    // The front matter keeps its layout: the new key goes at the end (FMT-09).
     let text = std::fs::read_to_string(&back).unwrap();
-    assert!(text.starts_with("---\ntitle: Given\n"), "{text}");
+    assert_eq!(text, "---\nprofile: corp\ntitle: Given\n---\n\nBody\n");
 }
 
 #[tokio::test]
@@ -522,6 +524,49 @@ async fn bumps_the_version() {
     assert_eq!(major["version"], "2.00");
     let text = std::fs::read_to_string(&input).unwrap();
     assert!(text.contains("Rewrite") && text.contains("Bob"), "{text}");
+}
+
+#[tokio::test]
+async fn document_starter_returns_the_markdown_and_writes_it_when_asked() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let only = ok(&client, "document_starter", json!({ "profile": "corp" })).await;
+    let markdown = only["markdown"].as_str().expect("markdown");
+    assert!(
+        markdown.contains("profile: corp\n# Title (required)\n"),
+        "{markdown}"
+    );
+    assert_eq!(only.get("path"), None);
+    assert_eq!(only["warnings"], json!([]));
+
+    let file = home.work().join("new.md");
+    let written = ok(
+        &client,
+        "document_starter",
+        json!({ "profile": "corp", "lang": "en", "path": path(&file) }),
+    )
+    .await;
+    assert_eq!(written["path"], path(&file));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), markdown);
+    let refused = error(
+        &client,
+        "document_starter",
+        json!({ "profile": "corp", "path": path(&file) }),
+    )
+    .await;
+    assert!(refused.contains("(set force to overwrite)"), "{refused}");
+    let forced = json!({ "profile": "corp", "path": path(&file), "force": true });
+    ok(&client, "document_starter", forced).await;
+    let relative = error(
+        &client,
+        "document_starter",
+        json!({ "profile": "corp", "path": "a.md" }),
+    )
+    .await;
+    assert!(relative.contains("absolute"), "{relative}");
+    let docx = json!({ "profile": "corp", "path": path(&home.work().join("a.docx")) });
+    let docx = error(&client, "document_starter", docx).await;
+    assert!(docx.contains("give a .md path"), "{docx}");
 }
 
 #[tokio::test]
@@ -764,7 +809,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(18),
+        Some(19),
         "{tools}"
     );
 
@@ -1462,7 +1507,7 @@ async fn the_guide_covers_every_layout_key() {
     }
 }
 
-/// The theme arguments (V4-D12): 18 tools since the bake (L5), with `html`, the `theme` engine, a
+/// The theme arguments (V4-D12): 19 tools since the bake (L5) and the starter (4.0.4), with `html`, the `theme` engine, a
 /// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
 /// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
 /// Acme is made up.
@@ -1471,7 +1516,7 @@ async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;
     let tools = client.list_all_tools().await.expect("tools");
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
     let schema = |name: &str| {
         let tool = tools.iter().find(|t| t.name == name).expect(name);
         Value::Object(tool.input_schema.as_ref().clone()).to_string()

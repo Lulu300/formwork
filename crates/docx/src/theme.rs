@@ -150,13 +150,16 @@ pub fn theme_input(
         theme_wording(warning);
     }
     let Document {
-        front_matter: fm,
+        front_matter: mut fm,
         profile,
         mut blocks,
         fields: resolved,
         typographer,
+        version,
         ..
     } = document;
+    // The theme shows the version the Word document shows (FMT-10).
+    fm.version = version;
     if fm.toc == Some(true) && !blocks.contains(&Block::Toc) {
         blocks.insert(0, Block::Toc);
     }

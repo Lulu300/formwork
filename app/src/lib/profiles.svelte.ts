@@ -8,7 +8,7 @@ import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
 import { t } from "./i18n/current.svelte";
-import { languageName, PROFILE_EXTENSIONS } from "./profiles";
+import { languageName, PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles";
 import { appSettings } from "./settings.svelte";
 
 /** What the profile list holds. */
@@ -101,8 +101,8 @@ export function noteWarnings(warnings: api.Warning[]): void {
 
 // Previews rendered in the background (D11)
 
-/** A preview render: running, or failed with the engine's message and its technical detail apart. */
-export type RenderState = { status: "running" } | { status: "failed"; message: string; detail?: string };
+/** A preview render: running, with the failure it makes again if any, or failed. */
+export type RenderState = { status: "running"; retrying?: RenderFailure } | RenderFailure;
 
 /** The renders running or failed, by `id/lang`. A render that succeeds leaves the map. */
 export const renders = new SvelteMap<string, RenderState>();
@@ -123,9 +123,25 @@ const savedDuring = new Set<string>();
  * variant shows as running, then gets its images, or shows as failed until retried.
  */
 export function renderInBackground(id: string, lang: string): void {
+  startRender(id, lang, false);
+}
+
+/**
+ * Renders again the preview of a variant whose render failed, as {@link renderInBackground}
+ * does, but keeps the failure while it runs and says when it fails the same way.
+ */
+export function retryRender(id: string, lang: string): void {
+  startRender(id, lang, true);
+}
+
+/** Queues a render of the variant; a `retry` keeps the failure it may make again. */
+function startRender(id: string, lang: string, retry: boolean): void {
   const key = previewKey(id, lang);
-  if (renders.get(key)?.status === "running") return;
-  renders.set(key, { status: "running" });
+  const before = renders.get(key);
+  if (before?.status === "running") return;
+  // Any other render, e.g. after a template replace, starts afresh.
+  const retrying = retry ? before : undefined;
+  renders.set(key, { status: "running", retrying });
   queue = queue.then(async () => {
     try {
       const rendered = await api.renderPreview(id, lang, appSettings.settings.pdf_engine);
@@ -134,12 +150,13 @@ export function renderInBackground(id: string, lang: string): void {
       renders.delete(key);
     } catch (e) {
       if (savedDuring.delete(key)) {
-        renders.delete(key);
-        renderInBackground(id, lang);
+        if (retrying) renders.set(key, retrying);
+        else renders.delete(key);
+        startRender(id, lang, retry);
         return;
       }
       const failure = api.commandError(e);
-      renders.set(key, { status: "failed", message: failure.summary ?? failure.message, detail: failure.detail });
+      renders.set(key, renderFailure(failure.summary ?? failure.message, failure.detail, retrying));
     }
   });
 }

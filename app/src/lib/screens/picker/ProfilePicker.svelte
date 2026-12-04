@@ -2,8 +2,9 @@
      a file: its header, the language found in it, the profile preselected first (Enter or
      one click confirms it), then "Most used", the groups, and the built-in themes, folded
      at the end (V4-D12). In "default" mode it chooses the Settings default profile, among
-     profiles only. The organization of the top bar and the "Outputs" filter of the session
-     narrow the cards; each cover says what its profile produces.
+     profiles only; in "starter" mode, the profile and language of a new Markdown
+     document, among profiles only too. The organization of the top bar and the "Outputs"
+     filter of the session narrow the cards; each cover says what its profile produces.
      Keyboard: Tab, or the arrows between the covers; Enter picks; Escape closes. -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
@@ -25,8 +26,11 @@
   import { type Preselection, pickerGroups, pickerThemes, variantFor } from "./picker";
 
   interface Props {
-    /** `use`: pick the profile of a file; `default`: pick the Settings default profile. */
-    mode: "use" | "default";
+    /**
+     * `use`: pick the profile of a file; `default`: pick the Settings default profile;
+     * `starter`: pick the profile and language of a new Markdown document.
+     */
+    mode: "use" | "default" | "starter";
     /** The file the profile is for, in "use" mode. */
     file?: string;
     /** The language of the file, if known. */
@@ -92,7 +96,15 @@
   const language = $derived(detected ? languageInText(detected.lang) : null);
   const mark = $derived(t(mode === "default" ? "picker.markDefault" : "picker.markCurrent"));
   const title = $derived(
-    t(mode === "default" ? "picker.titleDefault" : current ? "picker.titleChange" : "picker.title"),
+    t(
+      mode === "default"
+        ? "picker.titleDefault"
+        : mode === "starter"
+          ? "picker.titleStarter"
+          : current
+            ? "picker.titleChange"
+            : "picker.title",
+    ),
   );
 
   /** The variant a click on the card picks: the file's for the preselected profile, else the detected language's. */
@@ -167,7 +179,7 @@
       </div>
       {#if onchangefile}<Button onclick={onchangefile}>{t("picker.changeFile")}</Button>{/if}
     {:else}
-      <p class="name">{t("settings.profileHeading")}</p>
+      <p class="name">{t(mode === "starter" ? "starter.new" : "settings.profileHeading")}</p>
     {/if}
     <IconButton icon="close" label={t("dialog.close")} onclick={onclose} />
   </header>
@@ -214,6 +226,8 @@
     <p class="hint">
       {#if mode === "default"}
         {t("picker.hintChooseDefault")}
+      {:else if mode === "starter"}
+        {t("picker.hintStarter")}
       {:else}
         {language ? t("picker.hint", { lang: language }) : t("picker.hintDefault")}
       {/if}

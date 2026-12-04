@@ -62,7 +62,16 @@ pub struct Profile {
     /// Page numbers in the footer; unset settings leave the template as it is (4.1).
     #[serde(default, skip_serializing_if = "PageNumbers::is_unset")]
     pub page_numbers: PageNumbers,
+    /// The option labels of other languages of the `choice:` fields (TPL-22).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub option_aliases: OptionAliases,
 }
+
+/// The option labels of other languages of the `choice:` fields of a variant, by field
+/// key: each label maps to the option at the same position (`Limitée` → `Restricted`), so
+/// a value in either language checks the same box (TPL-22). A variant key since Formwork
+/// 4.0.4: older versions keep it as a key they do not know (PRF-06).
+pub type OptionAliases = IndexMap<String, IndexMap<String, String>>;
 
 /// Body location settings (`body:` in `profile.yaml`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,6 +158,13 @@ pub struct DefaultDates {
     pub conversion: String,
     /// The modification day of the input file; `None` when it is unknown.
     pub file: Option<String>,
+}
+
+impl Field {
+    /// The front matter key this field reads: its `source`, else its own `key`.
+    pub fn source_or<'a>(&'a self, key: &'a str) -> &'a str {
+        self.source.as_deref().unwrap_or(key)
+    }
 }
 
 impl FieldDefault {
@@ -472,6 +488,33 @@ pub const DEFAULT_PROFILE_ID: &str = "default";
 pub const DEFAULT_PROFILE_NAME: &str = "Default";
 
 impl Profile {
+    /// The front matter key the field `key` reads ([`Field::source_or`]); `key` itself for
+    /// a key with no field.
+    pub fn source_of<'a>(&'a self, key: &'a str) -> &'a str {
+        self.fields
+            .get(key)
+            .map_or(key, |field| field.source_or(key))
+    }
+
+    /// The option of the `choice:` field `key` that `value` names: one of the field's own
+    /// options as written, else the option an alias of another language stands for
+    /// (`Limitée` → `Restricted`, TPL-22), else `value` itself. Case and surrounding
+    /// spaces do not count.
+    pub fn option_for<'a>(&'a self, key: &str, value: &'a str) -> &'a str {
+        let same = |a: &str| a.trim().to_lowercase() == value.trim().to_lowercase();
+        let options = self
+            .fields
+            .get(key)
+            .map_or(&[][..], |f| f.options.as_slice());
+        if options.iter().any(|option| same(option)) {
+            return value;
+        }
+        self.option_aliases
+            .get(key)
+            .and_then(|aliases| aliases.iter().find(|(alias, _)| same(alias)))
+            .map_or(value, |(_, option)| option.as_str())
+    }
+
     /// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken, and
     /// returns the key used (SPEC §10). A renamed field still reads the front matter key
     /// `key`, unless it already reads another one.

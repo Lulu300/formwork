@@ -30,7 +30,8 @@ pub struct FormField {
     pub key: String,
     /// The conversion fails when the field has no value (unless `allow_missing`).
     pub required: bool,
-    /// Current value in the front matter, as written (dates stay ISO). Lists are joined.
+    /// Current value in the front matter, as written (dates stay ISO). Lists are joined, and
+    /// a choice of another language is the option it checks (TPL-22).
     pub value: Option<String>,
     /// Date format (`dd/MM/yyyy`) or version format (`x.yz`).
     pub format: Option<String>,
@@ -59,7 +60,10 @@ pub struct BumpRequest {
 /// Version format used when the profile has no `version` field format.
 const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 
-/// Lists the fields of a Markdown file's profile with their current values.
+/// Lists the fields of a Markdown file's profile with their current values. A title field
+/// shows the title the conversion will use: the front matter `title`, else the leading
+/// `# Heading` by the `first_h1` option (HDG-05). A version field shows the version the
+/// cover will show: the higher of `version` and the highest `history` version (FMT-10).
 ///
 /// The profile is `profile`, else the front matter `profile`, else the default one; its
 /// variant is `lang`, else the front matter `lang`, else the profile's default.
@@ -78,29 +82,46 @@ pub fn form(
         )));
     }
     let markdown = read_text(input)?;
-    let (front_matter, _) = front_matter::parse(&markdown)?.value;
+    let (mut front_matter, _) = front_matter::parse(&markdown)?.value;
     let package = document_package(store, profile, lang, &front_matter)?;
     let themed = package.theme.is_some();
     let profile = package.profile;
-    let dates = default_dates(input);
-    let fields = profile
+    // The title and the version the conversion will use (HDG-05, FMT-10).
+    front_matter.title = formwork_docx::document_title(&markdown, &profile.options)?;
+    front_matter.version = version::shown_version(&front_matter).0;
+    Ok(Form {
+        fields: form_fields(&profile, &front_matter, &default_dates(input), themed),
+        profile: profile.id,
+    })
+}
+
+/// The enabled fields of `profile`, in profile order, with their values in `front_matter`
+/// and their defaults on the days of `dates`: what [`form`] lists, and what a Markdown
+/// starter fills ([`new_document`](crate::new_document)). The fields without a `target`
+/// count only when `themed`: theme outputs use them (WP-56 §1). A choice written in
+/// another language shows as the option it checks (`Limitée` → `Restricted`, TPL-22).
+pub(crate) fn form_fields(
+    profile: &Profile,
+    front_matter: &FrontMatter,
+    dates: &DefaultDates,
+    themed: bool,
+) -> Vec<FormField> {
+    profile
         .fields
         .iter()
         .filter(|(_, field)| !field.disabled && (themed || field.target.is_some()))
         .map(|(key, field)| FormField {
             key: key.clone(),
             required: field.required,
-            value: front_matter.text(field.source.as_deref().unwrap_or(key), &profile),
+            value: front_matter
+                .text(field.source_or(key), profile)
+                .map(|value| profile.option_for(key, &value).to_owned()),
             format: field.format.clone(),
-            default: field.default.as_ref().and_then(|d| d.value(&dates)),
+            default: field.default.as_ref().and_then(|d| d.value(dates)),
             options: field.options.clone(),
             word: field.target.is_some(),
         })
-        .collect();
-    Ok(Form {
-        profile: profile.id,
-        fields,
-    })
+        .collect()
 }
 
 /// Lints a Markdown file against the pitfalls, without writing anything (`formwork check`).
@@ -180,7 +201,7 @@ pub fn bump_version(
 }
 
 /// Today's local date, ISO `YYYY-MM-DD`.
-fn today() -> String {
+pub(crate) fn today() -> String {
     // chrono reads the local offset safely on macOS, Linux and Windows; `time` refuses it
     // once other threads run (as in the app and the MCP server).
     chrono::Local::now().format("%Y-%m-%d").to_string()
@@ -208,7 +229,7 @@ fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<St
     Ok(profile
         .fields
         .iter()
-        .find(|(key, field)| field.source.as_deref().unwrap_or(key) == "version")
+        .find(|(key, field)| field.source_or(key) == "version")
         .and_then(|(_, field)| field.format.clone())
         .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string()))
 }

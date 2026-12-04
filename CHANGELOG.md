@@ -32,6 +32,49 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: the PDF source of the work screen goes back to its default when the language's outputs change, e.g. once a Word template is added to it.
 - Theme outputs without a Word document no longer warn that the template names no body font (MER-03), and the window of a failed theme PDF names the web page written beside it as a web page.
 
+## [4.0.4] - 2026-12-04
+
+### Added
+
+- A language added with its own template, or a template replaced by the same document translated, keeps its fields: a field whose text the new template lacks (`TITLE` for `TITRE`, `YYYY-MM-DD` for `JJ/MM/AAAA`, a checkbox group with other labels) takes the place at the same position, with a TPL-22 warning that names both places, instead of being disabled and suggested again (`title-2`). A date takes the format of its new placeholder; a checkbox group takes its new options in order, with the default at the same position. The replace report (`profile template replace`, MCP `replace_template`, its dry run) lists these fields under `matched`.
+- Checkbox options in any language: a variant accepts the options of every other variant of the family with as many options, by position, and keeps its own former labels as `option_aliases`, so one Markdown file converts in every language (`accessibilite: Limitée` checks “Restricted” in the English document, and the app's form shows “Restricted”). A variant's own option always wins over an alias. Formwork 4.0.x reads such a profile and keeps the key; 3.x ignores it.
+- A language added with its own template, or a replaced template, also brings its version table settings when its header differs (a translation): the header, columns and date format, so the history is still written (TPL-07).
+- App: after adding a language or replacing a template, the editor lists the fields matched by position, each with “Undo” (back to disabled), and the fields still disabled. A suggested field offers “Associate with…” (“Associer à…”) to move a disabled field, or another field of the same kind, to its place instead of adding a new one.
+- Detection of the English placeholders `YYYY-MM-DD`, `YYYY-MM`, `First Name LAST NAME and Title` and `First name Last name`, as their French forms are, and of dates with the month as a word, `JJ mois AAAA` and `DD Month YYYY` (any case for the month word), which show the month in words (`dd MMMM yyyy`). Each date placeholder is its own field, keyed by its label (`Date d'applicabilité` → `date-applicabilite`), also in a label/value table where the value cell sits under another value. A field keyed by its label keeps that label, accents included, as its name in the form and in the Markdown starter.
+- App: a Settings section, “Command line and AI”, explains the command line and the MCP server for AI agents: the path of the installed `formwork` command, six basic commands, copyable setup for Claude Code, Claude Desktop and Codex with this computer's path filled in, and a “Copy instructions for my AI agent” button. Nothing is sent or changed: the setup is only copied.
+- Dates as you write them: a date field, `date` and the dates of `history` accept, besides ISO, the field's own display format (`03/12/2026` for `dd/MM/yyyy`) and the usual forms of the document's language: `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` in French; `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026` in English; `03.12.2026` and `3. Dezember 2026` in German; `3 de diciembre de 2026` in Spanish; the day, month name and year in every language with month names. English reads a numeric date day first only when its day is above 12 (`15/01/2026`). A date Formwork cannot read keeps its FMT-07 warning, which now lists the forms that work; for `03/12/2026` in English, it says that day and month could be swapped. The version table orders `history` by the days the dates mean, then by version within a day, and places an entry whose date cannot be read by its version; the document's creation date reads `date` the same way. A date typed in Word, on the cover or in the version table, is read the same way, and a date left unchanged in Word comes back as written.
+- Free-text date fields: "Free text" ("no date formatting") in a field's date formats (`format: ""`) shows the value as written, without date formatting and without a warning. A profile using free text on a field of `date` shows that date empty in Formwork 4.0.3 and earlier: update every machine that shares the profile.
+- A Markdown starter for a profile and a language: `formwork new <file.md> --profile <id> [--lang <lang>]`, MCP `document_starter` (returns the text, and writes it to a file when asked) and "New Markdown document" on the app's Convert home page, in the profile editor and on the Convert screen. Its front matter lists every field with a sample value and a comment saying how to fill it (a field with a date default is commented out, so that the default applies), and a `history` list with two sample entries when the template has a version table; it converts without a warning.
+
+### Changed
+
+- Adding a language with its own template disables the fields whose place the template lacks, with a TPL-20 warning, as replacing a template does.
+- App: a menu with no room below its button opens above it, and stays inside the window and the panel it opens in.
+
+### Fixed
+
+- A title written as a leading `# Heading` comes back as that heading after a round trip through Word, instead of a `title:` key with the heading gone from the body. A title from the front matter still comes back there, a title changed on the cover in Word goes back to where it came from, and a Word file without Formwork data gives its title as a heading at the top of the body.
+- App: the title field of the Convert form shows the title the conversion will use, the leading `# Heading` when the front matter has none, instead of staying empty. Left as shown, the title stays in the heading and is not written back to the front matter; the same goes for the version the cover shows. A value given with `--set` or MCP `values` is written back as given, even when the document already shows it.
+- The version table is read back from Word: rows added, edited or removed there update `history`, with a warning for each kind of change that lists the versions, also in a DOCX made by an earlier 4.0. Only the changed values are rewritten, comments kept, in the style and the order of the front matter; a version edited in a row edits its entry, and an entry removed with values the table does not show says so. A table that cannot be read keeps `history` as it was, with a warning naming the row.
+- The document's version is the higher of `version` and the highest `history` version, compared as numbers: the cover never shows an old version when one of the two was not updated, and a warning names both (FMT-10). Converting back, `version` gets the higher of the cover and the history, with a warning. No history entry is ever made up.
+- The front matter comes back from Word in the layout it was written in (key order, comments, `history` style), with only the values changed in Word patched in.
+
+## [4.0.3] - 2026-12-03
+
+### Fixed
+
+- A `.docx` made from a `.dotx` template now opens in Word: it kept the template's type, so Word called it corrupt, while LibreOffice opened it. The template kept in the profile is still the file as given.
+
+## [4.0.2] - 2026-12-02
+
+### Fixed
+
+- Amounts with a currency after the number, such as `12 217 M$`, `5 k$`, `US$` or `7 $),`, no longer become a formula: in 4.0.1, `Montants en M$. Le total est de 12 M$.` gave an italic Word equation. A `$` right after a letter or a digit, or right before closing punctuation or `/` (`5 $/mois`), no longer opens a formula, and one right before a letter or a digit no longer closes one; no-break spaces inside the `$` count as spaces. Write `\$` to force a dollar sign anywhere. On the way back, a dollar that would read as a formula is escaped, and a letter right against an equation is written so that the equation stays one.
+- App: a window with a long text, such as a preview that could not be made, no longer shows its content as a one-line strip with a scroll bar in some macOS webviews. Every window grows with its content up to the window height, then scrolls as a whole, and the technical detail opens to its full text.
+- App: “Retry” in the window of a failed preview keeps the window open while the preview is made again. When it fails with the same error, the window says so and points to the likely fix: replace the template, or open it in Word or LibreOffice to check it.
+- Replacing a template that lacks where the profile starts the body (a table of contents for `after-toc`, a marker, a `Heading 1` paragraph) warns at once, in the dry run too, with a TPL-21 warning that names the variant; the profile's body start is kept. Converting with such a template fails with an error that names the language and says what is missing and how to fix it, in English and French, instead of “invalid DOCX: the template has no table of contents for body.start after-toc”.
+- App: after a template replace, the editor says how many fields were disabled and which ones, since the new template has no place for them (TPL-20), with a button to the Fields section.
+
 ## [4.0.1] - 2026-12-02
 
 ### Fixed

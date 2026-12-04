@@ -1,4 +1,2 @@
 # A dollar glued to a letter or digit (M$, k$, US$) is not math: FIX-28.
 equations: 0
-known: convert MTH-01 four false formulas: `$/an pour Orbis et 3 M$`, `$, 4k$`, `$5,000 vs 3k$`, `$/an et 2M$`
-known: html MTH-01 the same four false formulas

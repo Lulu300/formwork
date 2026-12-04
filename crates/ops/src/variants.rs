@@ -6,27 +6,49 @@ use std::path::Path;
 use formwork_core::family::{UNDETERMINED, primary_subtag};
 use formwork_core::profile::ProfileStore;
 use formwork_core::{Error, Output, ProfileFamily, Warning, message};
+use serde::Serialize;
 
 use crate::files::read;
 use crate::profiles::{template_path, variant_key, variant_template};
+use crate::templates::{TemplateReport, follow_template};
+
+/// What [`add_variant`] did.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AddedVariant {
+    /// The saved family.
+    pub family: ProfileFamily,
+    /// With a template of its own, what became of the fields copied from the other
+    /// variant: found, matched at the same position (TPL-22) or lost (TPL-20).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<TemplateReport>,
+}
 
 /// Adds the variant `lang` to the installed profile `id`: a copy of the variant
 /// `copy_from`, else of the default one, with its fields, body start, version table,
 /// styles, options, theme override and Word template; a copy of a language without a Word
 /// template has none either. With `template`, the new variant gets that file instead,
-/// with the styles it lacks (TPL-15 warning), and the body location `inspect` finds when
-/// the copied language had none.
+/// with the styles it lacks (TPL-15 warning). The fields of a copied Word variant follow
+/// it as when a template is replaced: a field whose place the new template has at the
+/// same position takes it (TPL-22 warning), and any other field whose target the new
+/// template lacks becomes disabled (TPL-20 warning). A matched checkbox group takes the new
+/// options in order; the options of every Word variant then name each other by position
+/// when converting ([`FamilyPackage::resolve`](formwork_core::FamilyPackage::resolve)), so
+/// a value in any language checks the same box. The version table follows the new
+/// template. A copied language without a Word template has no places to follow: it takes
+/// the body location `inspect` finds. A template that lacks where the body starts gives a
+/// TPL-21 warning.
 ///
 /// `lang` is reduced to its primary subtag (`de-AT` → `de`). A language the family has
 /// already, or that is not a language code, fails with [`Error::Usage`]. Returns the saved
-/// family and the warnings, PRF-05 for previews that cannot be read included.
+/// family with the report of the fields when a template was given, and the warnings, PRF-05
+/// for previews that cannot be read included.
 pub fn add_variant(
     store: &ProfileStore,
     id: &str,
     lang: &str,
     copy_from: Option<&str>,
     template: Option<&Path>,
-) -> Result<Output<ProfileFamily>, Error> {
+) -> Result<Output<AddedVariant>, Error> {
     let key = primary_subtag(lang);
     if key == UNDETERMINED {
         return Err(Error::Usage(message::usage_invalid_lang(lang)));
@@ -38,21 +60,41 @@ pub fn add_variant(
     let from = variant_key(&package.family, copy_from)?;
     let mut variant = package.family.variants[&from].clone();
     let mut warnings = Vec::new();
+    let mut report = None;
     match (template, &variant.template) {
-        (Some(file), _) => {
-            let source = package
+        (Some(file), copied) => {
+            let new = read(file)?;
+            let proposal = formwork_docx::inspect(&new)?.value;
+            let mut source = package
                 .family
                 .profile(&from)
                 .expect("a variant of the family");
-            let bytes = read(file)?;
-            if variant.body.is_none() {
-                variant.body = Some(formwork_docx::inspect(&bytes)?.value.body);
+            let followed = match copied {
+                // The fields follow the new template, as when a template is replaced.
+                Some(_) => {
+                    let (_, old) = variant_template(&package, &from)?;
+                    Some(follow_template(&mut source, &old, &new, &proposal)?)
+                }
+                // A language with the theme only has no places to follow.
+                None => {
+                    source.body = proposal.body.clone();
+                    None
+                }
+            };
+            let styled = formwork_docx::add_missing_styles(&new, &source)?;
+            warnings.extend(styled.warnings);
+            if let Some(followed) = &followed {
+                warnings.extend(followed.warnings());
             }
-            let styled = formwork_docx::add_missing_styles(&bytes, &source)?;
-            warnings = styled.warnings;
+            warnings.extend(formwork_docx::missing_body_start(&new, &source, &key)?);
             let path = template_path(&key, file);
             package.templates.insert(path.clone(), styled.value);
             variant.template = Some(path);
+            variant.body = Some(source.body);
+            variant.fields = source.fields;
+            variant.version_table = source.version_table;
+            variant.option_aliases = source.option_aliases;
+            report = followed;
         }
         (None, Some(source)) => {
             let (_, bytes) = variant_template(&package, &from)?;
@@ -63,8 +105,9 @@ pub fn add_variant(
         (None, None) => {}
     }
     package.family.variants.insert(key, variant);
+    let family = store.save(&package)?;
     Ok(Output {
-        value: store.save(&package)?,
+        value: AddedVariant { family, report },
         warnings: [package.warnings, warnings].concat(),
     })
 }

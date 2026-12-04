@@ -1,2 +1,1 @@
-# No front matter: the first heading becomes the title (HDG-05).
-back: fm-none.back.md
+# No front matter: the first heading becomes the title, and comes back as that heading (HDG-05).

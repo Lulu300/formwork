@@ -11,11 +11,11 @@ use formwork_core::FamilyPackage;
 use formwork_core::family::built_in_default;
 use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
-    BundleStatus, DEFAULT_PROFILE_ID, Error, ImportChoice, ImportOutcome, LayoutReport, Mapping,
-    PlaceKind, ProfileStore, RuleSource, TemplateState, add_variant, export_profiles,
-    import_profiles, list_profiles, profile_places, read_bundle, remove_all_profiles,
-    remove_variant, replace_template, save_mapping, set_default_lang, suggested_fields,
-    template_file_layout, template_layout,
+    BundleStatus, ConvertRequest, DEFAULT_PROFILE_ID, Error, ImportChoice, ImportOutcome, Language,
+    LayoutReport, Mapping, Output, PlaceKind, ProfileStore, RuleSource, TemplateReport,
+    TemplateState, add_variant, convert, export_profiles, import_profiles, list_profiles,
+    profile_places, read_bundle, remove_all_profiles, remove_variant, replace_template,
+    save_mapping, set_default_lang, suggested_fields, template_file_layout, template_layout,
 };
 
 fn target(text: &str) -> Target {
@@ -39,7 +39,8 @@ fn add_variant_copies_a_variant_or_takes_a_template() {
     let store = home.store();
     let copied = add_variant(&store, CORP, "fr-FR", None, None).unwrap();
     assert!(copied.warnings.is_empty());
-    let family = copied.value;
+    let family = copied.value.family;
+    assert!(copied.value.report.is_none());
     assert_eq!(keys(&family), ["en", "fr"]);
     assert_eq!(
         family.variants["fr"].template.as_deref(),
@@ -54,10 +55,10 @@ fn add_variant_copies_a_variant_or_takes_a_template() {
     let german = add_variant(&store, CORP, "de", Some("fr"), Some(&bare)).unwrap();
     assert_eq!(german.warnings[0].id, "TPL-15");
     assert_eq!(
-        german.value.variants["de"].template.as_deref(),
+        german.value.family.variants["de"].template.as_deref(),
         Some("templates/de.dotx")
     );
-    assert_eq!(keys(&german.value), ["en", "fr", "de"]);
+    assert_eq!(keys(&german.value.family), ["en", "fr", "de"]);
 
     let usage = |result: Result<_, Error>| assert!(matches!(result, Err(Error::Usage(_))));
     usage(add_variant(&store, CORP, "fr", None, None));
@@ -302,6 +303,73 @@ fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
         !fields.contains_key("reference"),
         "new fields are only suggested"
     );
+}
+
+#[test]
+fn tpl_21_a_new_template_without_the_body_start_warns_and_converting_says_how_to_fix_it() {
+    let home = Home::new();
+    let store = home.store();
+    // The fields of CORP are all there, its `{{body}}` marker is not.
+    let file = home.write(
+        "new.docx",
+        docx_of(&["TITRE", "Version x.yz", "Access: ACCESS"]),
+    );
+    let ids = |output: &Output<TemplateReport>| -> Vec<&str> {
+        output.warnings.iter().map(|w| w.text.key()).collect()
+    };
+    let dry = replace_template(&store, CORP, None, &file, true).unwrap();
+    // TPL-09: `inspect` would propose replace-all for such a template.
+    assert_eq!(ids(&dry), ["TPL-09.replace-all", "TPL-21.no-marker"]);
+    assert!(
+        dry.warnings[1].message.contains("en variant"),
+        "{}",
+        dry.warnings[1].message
+    );
+    let replaced = replace_template(&store, CORP, None, &file, false).unwrap();
+    // Without the marker the whole body is sample content, so the fields there are lost.
+    assert_eq!(
+        ids(&replaced),
+        [
+            "TPL-09.replace-all",
+            "TPL-21.no-marker",
+            "TPL-20.lost",
+            "TPL-20.lost",
+            "TPL-20.lost"
+        ]
+    );
+    // The profile keeps its body start.
+    assert_eq!(
+        installed(&store, CORP).profile.body.start,
+        BodyStart::Marker
+    );
+
+    let input = home.write("doc.md", "---\ntitle: Spec\nprofile: corp\n---\n\nBody\n");
+    let request = ConvertRequest {
+        input: input.clone(),
+        allow_missing: true,
+        ..ConvertRequest::default()
+    };
+    let key = |result: Result<_, Error>| match result {
+        Err(error @ Error::Usage(_)) => error.text(),
+        other => panic!("expected Usage, got {other:?}"),
+    };
+    assert_eq!(
+        key(convert(&store, &request)).render(Language::En),
+        "the Word template of language EN has no body marker (a content control tagged \
+         formwork:body or a {{body}} paragraph), but the profile starts the body there: \
+         replace the template, or change where the body starts in the profile"
+    );
+
+    let mut package = store.load(CORP).unwrap();
+    package.family.variants["en"].body.as_mut().unwrap().start = BodyStart::AfterToc;
+    store.save(&package).unwrap();
+    assert_eq!(
+        key(convert(&store, &request)).render(Language::Fr),
+        "Le modèle Word de la langue EN n’a pas de table des matières, mais le profil fait \
+         commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence \
+         le corps dans le profil"
+    );
+    assert!(!home.root().join("doc.docx").exists(), "nothing is written");
 }
 
 #[test]

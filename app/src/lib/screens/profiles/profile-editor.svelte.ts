@@ -13,10 +13,13 @@ import * as api from "$lib/api";
 import { installOrAsk } from "$lib/dialogs";
 import type { MessageKey } from "$lib/i18n";
 import {
+  aliasOptions,
+  associateRow,
   changes,
   copyRow,
   type FieldRow,
   fileStem,
+  type OptionsMapping,
   toField,
   toFields,
   toRows,
@@ -34,6 +37,7 @@ import { showToast } from "$lib/ui/toasts.svelte";
 import { familyParts, type Parts } from "$lib/parts";
 import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
+import { type ReplaceSummary, replaceSummary } from "./replace";
 import { clearedTexts, pruned, themeChanges } from "./theme";
 
 /** The template file of a profile not installed yet. */
@@ -84,6 +88,15 @@ export class ProfileEditor {
   bakes = $state<Record<string, api.BakeRequest>>({});
   /** What a new profile starts from. */
   start = $state<Start>("word");
+  /**
+   * What the last new template (a replace, or a language added with its own) matched at
+   * the same position (TPL-22) and disabled (TPL-20), until the user closes its note.
+   */
+  replaced = $state<ReplaceSummary | null>(null);
+  /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
+  private beforeTemplate: Record<string, FieldRow> = {};
+  /** The option aliases of the variant before its last new template. */
+  private aliasesBefore: api.OptionAliases = {};
 
   constructor(id: string | null) {
     this.id = id;
@@ -467,25 +480,40 @@ export class ProfileEditor {
 
   /**
    * Adds a language: a copy of the shown variant as edited, with `template` when given.
-   * Its preview is made in the background. With `noTemplate`, or from a variant without a
-   * Word template, the language has the theme only (V4-D12).
+   * With a template, its fields are the installed ones, which follow the template (TPL-22,
+   * TPL-20), and `replaced` names them by their `labels`. Its preview is made in the
+   * background. With `noTemplate`, or from a variant without a Word template, the language
+   * has the theme only (V4-D12): its fields are copied as they are.
    */
-  async addLanguage(lang: string, template?: string, noTemplate = false): Promise<void> {
+  async addLanguage(
+    lang: string,
+    template?: string,
+    labels: Record<string, string> = {},
+    noTemplate = false,
+  ): Promise<void> {
     if (this.id === null) return;
     const from = this.lang;
     const source = this.family.variants[from];
     const themeOnly = noTemplate || (template === undefined && !source?.template);
-    const added = themeOnly
-      ? await api.addThemeVariant(this.id, lang, from)
+    const before = this.saved.variants[from]?.fields ?? {};
+    const added: api.Output<api.AddedVariant> = themeOnly
+      ? await api.addThemeVariant(this.id, lang, from).then(({ value, warnings }) => ({ value: { family: value }, warnings }))
       : await api.addVariant(this.id, lang, from, template);
     this.warnings = added.warnings;
-    this.sync(added.value, { [lang]: clone(this.rows[from] ?? []).map(copyRow) });
+    const { family: stored, report } = added.value;
+    const fields = stored.variants[lang]?.fields ?? {};
+    const rows = report ? toRows(fields) : clone(this.rows[from] ?? []).map(copyRow);
+    // Undoing a match gives back the copied field, with none of the aliases the match gave.
+    if (report) this.remember(toRows(before), {});
+    this.sync(stored, { [lang]: rows });
     const variant = this.family.variants[lang];
     if (variant && source) {
       this.family.variants[lang] = themeOnly
         ? { ...variant, options: clone(source.options), typography: clone(source.typography), theme: clone(source.theme) }
         : { ...clone(source), template: variant.template };
     }
+    this.takeFollowed(stored, lang);
+    if (report) this.replaced = replaceSummary(lang, { value: report, warnings: added.warnings }, labels, "added");
     this.lang = lang;
     await reloadProfiles();
     if (!themeOnly) renderInBackground(this.id, lang);
@@ -507,30 +535,46 @@ export class ProfileEditor {
 
   /**
    * Gives a variant a new template, after `replaceReport` showed what it changes. The
-   * fields found take their new place, the lost ones become disabled (D10); the preview is
-   * made again in the background.
+   * fields found take their new place, the ones matched at the same position their new
+   * place, format and options (TPL-22), the lost ones become disabled (D10), and so do
+   * those the first Word template of a language has no place for (TPL-20); `replaced`
+   * names them by their `labels`. A bake waiting for Save is dropped; the preview is made
+   * again in the background.
    */
-  async replaceTemplate(lang: string, file: string): Promise<api.TemplateReport | undefined> {
+  async replaceTemplate(
+    lang: string,
+    file: string,
+    labels: Record<string, string> = {},
+  ): Promise<api.TemplateReport | undefined> {
     if (this.id === null) {
       await this.chooseTemplate(file);
       return undefined;
     }
+    const before = this.rows[lang] ?? [];
+    this.remember(before, this.family.variants[lang]?.option_aliases);
     const replaced = await api.replaceTemplate(this.id, lang, file);
     this.warnings = replaced.warnings;
     // It was made for the old template.
     this.dropBake(lang, "bake.dropped");
+    this.replaced = replaceSummary(lang, replaced, labels);
     const report = replaced.value;
-    const rows = (this.rows[lang] ?? []).map((row) => {
-      const found = report.found.find((field) => field.key === row.origKey);
-      const lost =
-        report.lost.some((field) => field.key === row.origKey) ||
-        (row.origKey !== null && (report.disabled ?? []).includes(row.origKey));
-      if (found) return { ...row, target: found.target };
-      return lost ? { ...row, state: "disabled" as const } : row;
-    });
     await reloadProfiles();
     const stored = findProfile(this.id);
-    if (stored) this.sync(stored, { [lang]: rows });
+    if (stored) {
+      const fields = stored.variants[lang]?.fields ?? {};
+      const has = (list: api.ReplacedField[], key: string | null) => list.find((field) => field.key === key);
+      const disabled = (key: string | null) =>
+        has(report.lost, key) !== undefined || (key !== null && (report.disabled ?? []).includes(key));
+      const rows = before.map((row) => {
+        const found = has(report.found, row.origKey);
+        const field = row.origKey === null ? undefined : fields[row.origKey];
+        if (found) return { ...row, target: found.target };
+        if (field && has(report.matched, row.origKey)) return this.matchedRow(row, field);
+        return disabled(row.origKey) ? { ...row, state: "disabled" as const } : row;
+      });
+      this.sync(stored, { [lang]: rows });
+      this.takeFollowed(stored, lang);
+    }
     renderInBackground(this.id, lang);
     return report;
   }
@@ -586,5 +630,73 @@ export class ProfileEditor {
       this.family.theme.custom = stored.theme.custom;
     }
     this.saved = saved;
+  }
+
+  /** `row` as the installed `field` it was matched to: its place, format, options and default, with its key, label and state. */
+  private matchedRow(row: FieldRow, field: api.ProfileField): FieldRow {
+    const [installed] = toRows({ [row.origKey ?? row.key]: field });
+    return installed ? { ...installed, uid: row.uid, key: row.key, label: row.label, state: row.state } : row;
+  }
+
+  /** Keeps the rows and option aliases of a variant before a new template, for undoing a match. */
+  private remember(rows: FieldRow[], aliases: api.OptionAliases | undefined) {
+    this.beforeTemplate = Object.fromEntries(
+      rows.filter((row) => row.origKey !== null).map((row) => [row.origKey, clone(row)]),
+    );
+    this.aliasesBefore = clone(aliases ?? {});
+  }
+
+  /** The draft variant `lang` takes what a new template changed in the installed one: its option aliases and version table. */
+  private takeFollowed(stored: api.ProfileFamily, lang: string) {
+    const variant = this.family.variants[lang];
+    const installed = stored.variants[lang];
+    if (!variant || !installed) return;
+    variant.option_aliases = clone(installed.option_aliases ?? {});
+    variant.version_table = clone(installed.version_table);
+  }
+
+  /**
+   * Undoes the match of the field `key` in the note after a new template (TPL-22): the
+   * field takes back its place, format and options, disabled as a lost field is, and its
+   * option aliases are those of before. The draft changes; Save keeps it.
+   */
+  undoMatch(key: string): void {
+    const summary = this.replaced;
+    const before = this.beforeTemplate[key];
+    const matched = summary?.matched.find((field) => field.key === key);
+    if (!summary || !before || !matched) return;
+    const { lang } = summary;
+    this.rows[lang] = (this.rows[lang] ?? []).map((row) =>
+      row.origKey === key ? { ...clone(before), uid: row.uid, state: "disabled" as const } : row,
+    );
+    const variant = this.family.variants[lang];
+    if (variant) {
+      const { [key]: _matched, ...others } = variant.option_aliases ?? {};
+      const old = this.aliasesBefore[key];
+      variant.option_aliases = old ? { ...others, [key]: old } : others;
+    }
+    this.replaced = {
+      ...summary,
+      matched: summary.matched.filter((field) => field.key !== key),
+      disabled: [...summary.disabled, matched.label],
+    };
+  }
+
+  /**
+   * Moves the row `uid` of the shown variant to the place of the suggested `field`
+   * ("Associer à…", TPL-22), instead of adding a field. A check box group mapped by
+   * position records its old options as aliases of the new ones.
+   */
+  associate(uid: number, field: api.ProfileField): OptionsMapping {
+    const rows = this.rows[this.lang] ?? [];
+    const row = rows.find((candidate) => candidate.uid === uid);
+    if (!row) return null;
+    const moved = associateRow(row, field);
+    this.rows[this.lang] = rows.map((candidate) => (candidate.uid === uid ? moved.row : candidate));
+    const variant = this.family.variants[this.lang];
+    if (variant && moved.options === "mapped") {
+      variant.option_aliases = aliasOptions(variant.option_aliases ?? {}, row.key, row.options, moved.row.options);
+    }
+    return moved.options;
   }
 }

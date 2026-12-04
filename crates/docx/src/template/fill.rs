@@ -78,7 +78,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
             )
         })?;
     }
-    props::reset_core(package, cx.front_matter, cx.authors, cx.now)?;
+    props::reset_core(package, cx.front_matter, cx.authors, cx.date_lang, cx.now)?;
     // `text:` fields go first: occurrences are counted on the template text (TPL-02).
     // An empty field is cleared when optional; a required one keeps its template text.
     let kept = |f: &ResolvedField| {
@@ -134,9 +134,11 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     .fields
                     .get(&field.key)
                     .map_or(&[][..], |f| f.options.as_slice());
+                // A label of another language names the option at its position (TPL-22).
+                let value = cx.profile.option_for(&field.key, &field.text);
                 let mut unknown = false;
                 let found = each_part(package, &parts, |_, xml| {
-                    fill_choice(xml, label, &field.text, options, &mut unknown)
+                    fill_choice(xml, label, value, options, &mut unknown)
                 })?;
                 if unknown {
                     warnings.push(Warning::new(message::tpl_06_not_an_option(

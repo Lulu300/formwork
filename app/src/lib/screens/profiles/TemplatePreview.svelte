@@ -8,7 +8,7 @@
 
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
-  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf } from "$lib/profiles.svelte";
+  import { imageUrl, loadPreview, previewOf, renderInBackground, renderOf, retryRender } from "$lib/profiles.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
@@ -119,7 +119,7 @@
       <Icon name="file" size={26} />
       {#if shown === "failed"}
         <strong>{t("preview.failedShort")}</strong>
-        <Button size="small" onclick={() => id !== null && renderInBackground(id, lang)}>{t("preview.retry")}</Button>
+        <Button size="small" onclick={() => id !== null && retryRender(id, lang)}>{t("preview.retry")}</Button>
         <p>{t("editor.savedAtOnce")}</p>
       {:else}
         <strong>{t("preview.none")}</strong>

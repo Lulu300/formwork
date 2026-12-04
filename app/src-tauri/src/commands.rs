@@ -202,7 +202,8 @@ impl OpenablePaths {
             .history = paths.into_iter().collect();
     }
 
-    /// Adds files listed in a pinned folder to the openable ones.
+    /// Adds files listed in a pinned folder, or a Markdown starter the window wrote, to the
+    /// openable ones.
     pub(crate) fn allow_listed(&self, paths: impl IntoIterator<Item = PathBuf>) {
         self.0
             .lock()
@@ -699,6 +700,33 @@ pub fn open_path(
         .map_err(|error| CommandError::open(error, ui.get()))
 }
 
+/// Writes the Markdown starter of the variant `lang` of the profile `id` to `out`, replacing
+/// a file there (the save dialog asked first), and lets the window show it in its folder.
+#[tauri::command(async)]
+pub fn new_document(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    openable: State<'_, OpenablePaths>,
+    id: String,
+    lang: String,
+    out: PathBuf,
+) -> Result<Output<PathBuf>, CommandError> {
+    ui.output(write_starter(&store, &openable, &id, &lang, &out))
+}
+
+/// [`new_document`] without the window state.
+fn write_starter(
+    store: &ProfileStore,
+    openable: &OpenablePaths,
+    id: &str,
+    lang: &str,
+    out: &Path,
+) -> Result<Output<PathBuf>, Error> {
+    let written = formwork_ops::new_document(store, out, id, Some(lang), true)?;
+    openable.allow_listed([written.value.clone()]);
+    Ok(written)
+}
+
 /// Shows a file of a conversion or of a pinned folder in the OS file manager.
 #[tauri::command]
 pub fn reveal_path(
@@ -956,6 +984,27 @@ mod tests {
         openable.remember("/work/a.md".into(), &converted);
         assert!(openable.check(Path::new("/work/memo.dotx")).is_ok());
         assert!(openable.check(Path::new("/work/a.docx")).is_ok());
+    }
+
+    #[test]
+    fn a_written_starter_can_be_shown_in_its_folder() {
+        let home = tempfile::Builder::new()
+            .prefix("formwork-")
+            .tempdir()
+            .unwrap();
+        let store = ProfileStore::new(home.path().join("profiles"));
+        let openable = OpenablePaths::default();
+        let out = home.path().join("new.md");
+        let written = write_starter(&store, &openable, "default", "en", &out).unwrap();
+        assert_eq!(written.value, out);
+        assert!(
+            std::fs::read_to_string(&out)
+                .unwrap()
+                .contains("profile: default\n")
+        );
+        assert!(openable.check(&out).is_ok());
+        // The save dialog asked before replacing: the window always replaces.
+        assert!(write_starter(&store, &openable, "default", "en", &out).is_ok());
     }
 
     #[test]

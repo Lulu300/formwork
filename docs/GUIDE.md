@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.0. For installation and a first conversion, start with the [README](../README.md#install); the 4.0.1 installers are `Formwork-4.0.1-macos-universal.pkg` (macOS), `Formwork-4.0.1-windows-x64-setup.exe` (Windows), `formwork_4.0.1_amd64.deb` and `formwork-4.0.1-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.0. For installation and a first conversion, start with the [README](../README.md#install); the 4.0.4 installers are `Formwork-4.0.4-macos-universal.pkg` (macOS), `Formwork-4.0.4-windows-x64-setup.exe` (Windows), `formwork_4.0.4_amd64.deb` and `formwork-4.0.4-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -26,6 +26,33 @@ formwork:
   first_h1: keep
 ---
 ```
+
+### Dates
+
+Write a date as you usually do. ISO (`2026-12-03`) always works, and so does the display format of the field (`03/12/2026` for a field shown `dd/MM/yyyy`). In a French document (the document's `lang`, else the variant's language), `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too; in English, `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026`; in German, `03.12.2026` and `3. Dezember 2026`; in Spanish, `3 de diciembre de 2026`; and in every language with month names (also Italian, Dutch and Portuguese), the day, the month name and the year (`3 Dezember 2026`). English takes `15/01/2026`, day first, but no `03/12/2026`, since it could be the 3rd of December or March 12. This applies to `date`, to every date field and to the dates of `history`, and the version table puts `history` in the order of the days, versions of one day by version; an entry whose date cannot be read goes by its version.
+
+A date in no accepted form, or one that does not exist (`31/02/2026`), is kept as written with an FMT-07 warning, at conversion (`check` does not read dates), that lists the forms that work for that field. Converting back from Word keeps a date you did not change in Word as you wrote it; a date edited in Word comes back ISO.
+
+A field whose date format is "Free text" (`format: ""` in `profile.yaml`) shows its value as written, such as `fin 2026, à confirmer`, without date formatting and without a warning; the document's typography (quotes, spaces) still applies. Formwork 4.0.3 and earlier show such a field of `date` empty: update Formwork on every machine that shares the profile.
+
+### Start a document
+
+`formwork new report.md --profile corp --lang fr` writes a Markdown file ready to fill for that profile and language: the front matter lists every field with a sample value and a comment that says what it is, whether it is required, and the dates or options it takes; a template with a version table gets a `history` list with two sample entries. A field whose default is the conversion or file date has its line commented out, so that the default applies; remove the `#` to give a date. The app does the same with "New Markdown document" (see [Desktop app](#desktop-app)), and the MCP server with `document_starter`.
+
+```yaml
+---
+lang: fr
+profile: corp
+# Titre du document (obligatoire)
+title: Titre du document
+# Date d’applicabilité (obligatoire). Dates : 2026-12-31, 31/12/2026, 31.12.2026, 31 décembre 2026
+applicable: 2026-12-03
+# Accessibilité (facultatif). Au choix : Libre, Groupe, Limitée
+access: Limitée
+---
+```
+
+Replace the values and the body, keep the keys. The starter converts as it is, without a warning.
 
 ### Fields of the default profile
 
@@ -58,12 +85,15 @@ When someone changes a field directly in Word (the title on the cover page, the 
 WRD-11: field version was changed in Word: version goes from "1.2" to "1.3"
 ```
 
-- A date is read with the format of its field and the `lang` of the document, so `12 juin 2026` gives `2026-06-12`.
+- A date is read like a date you write: in the format of its field or a usual form of the document's language, so `12 juin 2026` or `12/06/2026` gives `2026-06-12`.
 - An author list is split again with the separator it was joined with.
 - A field emptied in Word removes its key from the front matter.
 - When a field shows in several places, the first place that differs wins.
+- The title goes back where you wrote it: to the `title:` key, or, when the title came from the leading `# Heading`, to that heading at the top of the body, with no `title:` key added. A DOCX without Formwork data gives its title as a `# Heading` at the top of the body.
 
-A field is not read back when Formwork cannot find it again: a content control was deleted, the label around a placeholder (`Version : `) was changed too, several boxes of a choice are checked. A warning gives the reason, and the front matter keeps the value it had. The version table is never read back: `history` stays as it is in the front matter. Disabled fields are not read back either.
+A field is not read back when Formwork cannot find it again: a content control was deleted, the label around a placeholder (`Version : `) was changed too, several boxes of a choice are checked. A warning gives the reason, and the front matter keeps the value it had. Disabled fields are not read back.
+
+The version table is read back too: rows added, edited or removed in Word change `history`, with one `WRD-11` warning that lists them. Only the changed entries are rewritten, in the style of your `history` (`- { … }` or block). See [Version history](#version-history).
 
 Fields are read back only from a DOCX that holds the field record Formwork now stores in it. A DOCX made by Formwork 1.0, a plain Word file, or a file saved by LibreOffice or Google Docs (which drop the data Formwork stores in the file) gives the front matter it had, without a warning.
 
@@ -73,7 +103,7 @@ Options go under `formwork:` in the front matter. They override the options of t
 
 | Option | Values | What it does | Example |
 |---|---|---|---|
-| `first_h1` | `title` (default), `heading`, `keep` | What to do with a leading `# Heading`. `title` makes it the title when there is none, and drops it when it repeats the title. `keep` changes nothing. | `first_h1: keep` |
+| `first_h1` | `title` (default), `heading`, `keep` | What to do with a leading `# Heading`. `title` makes it the title when there is none, and drops it when it repeats the title. `keep` changes nothing. A title taken from the heading comes back as the heading, and the app's form shows it. | `first_h1: keep` |
 | `strip_heading_numbers` | `true`, `false` | Removes hand-written numbers like `1.2` from headings when the template numbers them. On by default in that case. | `strip_heading_numbers: false` |
 | `page_break_after_toc` | `true` (default), `false` | The body starts on a new page after the table of contents. | `page_break_after_toc: false` |
 | `thematic_break` | `rule` (default), `hidden` | How `---` shows in Word: a line, or nothing. | `thematic_break: hidden` |
@@ -160,7 +190,7 @@ $$
 
 **Syntax.** `$…$` is a formula inside the text. `$$…$$` alone in its paragraph, or a code block tagged `math`, is a formula on its own line. There is no space after the opening `$` and none before the closing one.
 
-**Prices are not formulas.** `It costs $5 and $10.` stays text. One case still reads as a formula, `from $10 to 20$`: write `\$10` there.
+**Prices are not formulas.** `It costs $5 and $10.` stays text, and so do amounts with the currency after the number: `Montants en M$. Le total est de 12 217 M$.`, `5$/mois`, `US$5`, `(7 $), soit 5 k$`. A `$` right after a letter or a digit, or right before `.`, `,`, `;`, `:`, `!`, `?`, `)`, `»` or `/`, never opens a formula, and a `$` right before a letter or a digit never closes one: write `the $n$-th row`, not `the $n$th row`. Some cases still read as a formula: `from $10 to 20$`, and a spaced `$` before an amount with the currency after the number, as in `$5, or 3 M$`, `5 $US, soit 12 M$` or `$5–$10 ou 10 k$`. Write `\$` to force a dollar sign: `from \$10 to 20$`, `5 \$US`.
 
 **What works.** Fractions, roots, sub- and superscripts, Greek letters, operators and relations, sums, products, integrals, limits, function names (`\sin`, `\log`, `\operatorname`), brackets that grow (`\left( … \right)`), matrices (`pmatrix`, `bmatrix`, `vmatrix`), `cases`, `aligned` and `gathered`, `\binom`, `\text`, accents (`\hat`, `\vec`, `\overline`, `\underbrace`), `\mathbf`, `\mathbb`, `\mathcal`, `\mathrm` and `\boxed`. `\displaystyle` is ignored, and `\\` in a formula on its own line starts a new line.
 
@@ -352,6 +382,14 @@ Detects the fields of a Word template (`.docx` or `.dotx`) and prints the propos
 formwork inspect template.docx
 ```
 
+### new
+
+Writes a Markdown file ready to fill for a profile: see [Start a document](#start-a-document). `--lang` picks the variant, else the profile's default language. An existing file is replaced only with `--force`. It prints the path.
+
+```sh
+formwork new report.md --profile corp --lang fr
+```
+
 ### version bump
 
 See [Version history](#version-history).
@@ -401,10 +439,10 @@ formwork profile save corp --mapping corp.yaml
 formwork profile save corp --mapping fr-fields.yaml --lang fr
 ```
 
-- `variant add` adds a language: a copy of another variant (`--copy`, else the default one), its fields, body start, version table, styles, options and typography included. `--template` gives it its own template at once; without it, the new variant uses a copy of the copied one's template, to replace later.
+- `variant add` adds a language: a copy of another variant (`--copy`, else the default one), its fields, body start, version table, styles, options and typography included. `--template` gives it its own template at once, and its fields follow it as in `template replace`: matched at the same position (TPL-22) or disabled (TPL-20), and its version table takes the template's header; without it, the new variant uses a copy of the copied one's template, to replace later.
 - `variant default` makes a variant the one used when no language is asked for.
 - `variant remove` removes a variant. The last one cannot be removed. When the default variant goes, the first remaining one becomes the default, with a PRF-04 warning.
-- `template replace` gives a variant (`--lang`, else the default one) a new template and prints a report as YAML: the fields `found` in the new template, the fields `lost` (they are disabled and keep their target, so you can fix them) and the `new` places, which become suggestions. `--dry-run` prints the report and saves nothing. The variant's preview images are removed, since they show the old template.
+- `template replace` gives a variant (`--lang`, else the default one) a new template and prints a report as YAML: the fields `found` in the new template, the fields `matched` at the same position in a template that is the same document translated (each with its old target as `moved_from`, see [Language variants](#language-variants)), the fields `lost` (they are disabled and keep their target, so you can fix them) and the `new` places, which become suggestions. `--dry-run` prints the report and saves nothing. The variant's preview images are removed, since they show the old template.
 - `template bake` writes the variant's layout rules into its template (see [Layout](#layout)).
 - `save` saves an edited `profile.yaml` over an installed profile and keeps its templates. The file is either a whole profile, as `profile show` prints it (a variant it leaves out stays as it is), or the settings of one variant (`body`, `fields`, `version_table`, `styles`, `options`, `typography`, `layout`), saved to `--lang`, else to the default variant. Settings of one variant need only the parts that change: a part left out keeps its installed value, so `typography:` with its rules alone changes only the typography, and `layout:` alone only the layout. A part is saved whole: `layout:` with one rule leaves the variant with that rule only. `version_table: null` removes the version table; any other part set to null or left empty (`fields:`) keeps its installed value, while an empty map (`fields: {}`) clears it. A file that sets no part is an error. Settings of one variant need no `id`, `name` or `template`, so a 2.0 `profile.yaml` can be saved as it is.
 
@@ -466,7 +504,7 @@ See [Where profiles live](#where-profiles-live).
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 18 tools call the same code as the commands above:
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 19 tools call the same code as the commands above:
 
 | Tool | Same as |
 |---|---|
@@ -475,6 +513,7 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 | `document_info` | `info` |
 | `check_markdown` | `check`, on a file or a Markdown string |
 | `bump_version` | `version bump` |
+| `document_starter` | `new`; returns the text, and with an absolute `path` also writes it |
 | `inspect_template` | `inspect`, with `layout_report` |
 | `list_profiles` | `profile list --json`, with the same filters, and `dir`, the profile folder in use |
 | `get_profile` | `profile show --suggestions --layout-report` |
@@ -510,7 +549,7 @@ Then the **work screen**, in four cards:
 
 1. **File**, with "Change…".
 2. **Profile**, with its cover (click it to see the template pages large), "Change", and the language switch, which reloads the fields and keeps what you typed.
-3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter.
+3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter. The title field shows the title the conversion will use: the front matter `title`, else the leading `# Heading`. The version field shows the version the cover will show, and a choice written in another language shows as the option it checks. Left as shown, these are not written back, and the title stays in the heading; a value you type wins.
 4. **Output**: the formats (Word and PDF for a Markdown file, Markdown and PDF for a Word file), the folder with "Modify…", and the exact names of the files the conversion will write.
 
 Convert stays off while a required field is empty; "Convert anyway" converts with the template text left in place. The **result** lists each file written, with "Open" and "Show in folder", what else happened and the warnings by ID. When the document is written but its PDF fails, the result says so, shows the engine's message, and offers "Retry the PDF". When an output exists, the app asks whether to keep both (it shows the name the new file gets) or replace it; "Don't ask again" saves the answer in the Settings.
@@ -521,12 +560,14 @@ The **organization** pill of the top bar narrows the profile lists of the picker
 
 The profiles, as cards with their cover, grouped by organization or by kind, with a search and a language filter. Each card offers Preview (the pages in large, per language), Edit and Export. Drop a `.formwork-profile` or `.formwork-profiles` file on the tab to import it: each profile of the file shows as new or already installed, with both modification dates, and an installed one is replaced, kept both (under `<id>-2`) or skipped.
 
+**New Markdown document**, on the Convert home page (then pick a profile), under the languages of the editor's General section, and in the Profile card of the Convert work screen, writes a [starter](#start-a-document) for the profile and a language: choose where to save it, then "Show in folder".
+
 **New profile** starts from a Word template you drop or choose (its language is detected and can be changed) or from the blank template.
 
 **The editor** has four sections, and the preview of the language shown on the side, with "Open in Word":
 
 - **General**: name, organization and kind (suggested from the values in use), the output file name pattern with a live example, and the languages, each with its template: add a language (a copy of the one shown), replace its template (the app shows the fields found, lost and new before it applies), make it the default, or remove it.
-- **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the allowed values of check boxes. Suggested fields, found in the template but not used, can be added in one click.
+- **Fields**: each field's label and Markdown key, its place picked among the template's places (input boxes, document properties, template texts, check boxes), its state (required, optional, disabled), a date format (presets, or a custom one typed with French letters `JJ`, `MM`, `AAAA`…) or the format of the first version, the default value used when the document has none (for a date: the conversion day, the file's day, a fixed value or none) and the allowed values of check boxes. Suggested fields, found in the template but not used, can be added in one click, or take the place of a field with "Associate with…" (“Associer à…”): pick a disabled field, or another field of the same kind, and it moves there instead of a new field being added.
 - **Typography**: the rules of the language shown, each at its language default until you change it, with a sample sentence as the conversion writes it, and the "Formulas" and "Mermaid diagrams" switches (`math: false`, `mermaid: false` when off).
 - **Layout** ("Mise en page" in French; in the rail of a narrow window, "Layout" in English and "Pages" in French): "Apply these rules", then one row per [layout](#layout) rule of the language shown, including the page break after the table of contents. Each row says what the template already does, marks a choice that changes nothing ("no effect"), and warns when a heading page break also reaches a paragraph outside the body, such as the cover title.
 
@@ -534,12 +575,13 @@ Name, organization, kind, output names, fields, typography and layout are a draf
 
 ### Settings
 
-Four sections. Each change is saved and applies at once.
+Five sections. Each change is saved and applies at once.
 
 - **Appearance**: the theme (Automatic, Light, Dark or OLED, and which dark theme the automatic one uses), the interface size (90 to 120 %, also with ⌘+, ⌘− and ⌘0, or Ctrl on Windows and Linux) and the interface language (system, English or French).
 - **Home**: the start view (with or without the folder column), the side of the folder column, the number of recent files shown, "Clear history…", and the pinned folders table.
 - **Conversion**: the default profile, the formats checked at first, where the outputs go (next to the original file, or a folder you choose), what to do when an output exists (ask, add a number, replace) and after a conversion (show the result, open the file, show it in its folder, or nothing).
 - **Advanced**: the PDF engine (Automatic, Word or LibreOffice, with what was found on this computer and its version); the profile folder, with "Open" and "Change…", which uses the new folder as it is or copies or moves your profiles there; export, import or delete all profiles; the version of Formwork; and export, import or reset the settings.
+- **Command line and AI**: what the CLI and the [MCP server](#mcp) are for, the path of the CLI installed with the app (and whether it answers), the basic commands, and the setup of Claude Code, Claude Desktop and Codex with that path filled in, each ready to copy, with "Copy instructions for my AI agent".
 
 The settings live in `settings.json` in the Formwork folder, next to `history.json` (the conversions) and `pinned.json` (the pinned folders). Only the app reads them. The profile folder setting lives in `config.json`, which the CLI and the MCP server read too.
 
@@ -570,6 +612,21 @@ history:
 ```
 
 The version table of the template is filled from `history`, oldest first by default.
+
+The table also works the other way. When someone adds, edits or removes a row in Word, converting the DOCX back to Markdown updates `history`, with a warning for each kind of change that lists the versions:
+
+```
+WRD-11: rows were added to the version table in Word, and history gets them: "1.3"
+WRD-11: rows of the version table were edited in Word, and history follows them: "1.1"
+```
+
+- Entries Word left unchanged keep their lines, comments included. An edited entry has only its changed values rewritten and keeps its comments, even when its version was changed. A new entry is written in the style of the last one, flow `- { … }` or block, where the table puts it. `history` keeps your order, oldest or newest first, whatever the table's order.
+- An entry removed in Word goes, its comment lines stay. When it had values the table does not show (an author without an author column), a warning says they go too.
+- A date is read like any date you write: in the table's date format or a usual form of the language (`3 décembre 2026`). With a day (`dd/MM/yyyy`) it comes back as `2026-12-03`; without one (`MM/yyyy`) it comes back as the table shows it, `12/2026`, which the next conversion shows the same. A table whose date format is free text (`date_format: ""`) shows and gives back its dates as written.
+- `version` follows the version rule below.
+- A table that cannot be read (merged cells, a row that does not fit the columns, a date that does not match the format) or that was deleted leaves `history` as it was, with a warning that names the row.
+
+**The version shown is always the higher one.** The document's version is the higher of `version` and the highest version in `history`, compared as numbers (`1.10` is higher than `1.9`). If you add a `history` entry but forget `version`, or the other way round, the cover never shows the old version: it shows the higher one, with an `FMT-10` warning that names both. Without `version`, the cover shows the highest history version. On the way back, `version` gets the higher of the cover, as edited in Word, and the history, with a `WRD-11` warning when they differ. A version with no history entry only gives a warning: Formwork never makes up a history entry.
 
 ## Profiles
 
@@ -639,6 +696,8 @@ The variant used for a conversion is, in order:
 3. the profile's default language (`default_lang`).
 
 Languages match by their first part: `fr-FR` finds `fr`. A language the profile lacks gives its default variant, with a PRF-03 warning naming both languages. A profile of one variant has nothing to choose: a document `lang` alone gives it no warning, a language asked for explicitly does.
+
+A language added with its own template, or a language whose template is replaced, keeps its fields when the new template is the same document translated: a field whose text is not there (`TITLE` where the French template says `TITRE`) takes the place at the same position, with a TPL-22 warning that names both places. A date takes the format of its new placeholder (`YYYY-MM-DD` → `yyyy-MM-dd`), and a group of check boxes its new options in order, with the default at the same position; the options of the other languages stay accepted, by position, so one Markdown file converts in every language: `accessibilite: Limitée` checks “Restricted” in the English document. The version table takes the header and date format of the new template. A field with no such place is disabled, with a TPL-20 warning. After adding a language or replacing a template, the app lists the fields matched by position, each with “Undo” (back to disabled), and the fields still disabled.
 
 ### Editing profile.yaml
 
@@ -732,7 +791,7 @@ The keys of each variant:
 
 - **`template`**: the template's path inside the package.
 - **`fields`** maps a front matter key (the name of the field) to a place in the template.
-- **`label`** is the name the app shows in its forms. Without one, the app shows its usual name for a reserved key (Title, Author…), else the key.
+- **`label`** is the name the app shows in its forms and the Markdown starter shows in its comments. A field detected with its key taken from a label keeps that label, accents included. Without one, the app shows its usual name for a reserved key (Title, Author…), else the key.
 - **`target`** says where the value goes:
 
   | Target | Meaning |
@@ -747,6 +806,7 @@ The keys of each variant:
 - **`format`** sets the date format (see [Date formats](#date-formats)). A version is shown exactly as written; its format (`x.y`, `x.yz` or `x.y.z`) only shapes the first version of a document (`1.0`, `1.00`, `1.0.0`).
 - **`default`** is the value used when the document has none: a fixed text (`default: Limitée`), or for a date field the day of the conversion (`default: {date: conversion}`) or the day the input file was last changed (`default: {date: file}`). A value in the document, in `--set` or in the app's form always wins.
 - **`options`** (in a field) lists the allowed values of a `choice:` field.
+- **`option_aliases`** (at the variant level, by field key) maps the option labels of other languages to the options of the variant, by position: `option_aliases: {access: {Limitée: Restricted}}` lets `access: Limitée` check “Restricted”. Formwork writes it when it matches a group in a new template (TPL-22) or when you associate a field by hand; the options of the other variants need no alias, they are accepted by position when converting. A variant's own option wins over an alias. Formwork 4.0.x keeps it; 3.x ignores it.
 - **`required: true`** stops the conversion when the value is missing. **`disabled: true`** turns a field off.
 - **`body.start`** says where the text goes: `marker` (a content control tagged `formwork:body`, or a paragraph `{{body}}`), `after-toc` (after the template table of contents), `first-heading` (at the first `Heading 1` paragraph, found by its built-in name or by the profile's `styles` mapping; the sample content from there on is removed) or `replace-all` (the whole template body is replaced, headers and footers stay).
 - **`version_table`** says how the version table is filled from `history`.
@@ -771,7 +831,7 @@ A date `format` uses these letters; other characters are copied as they are.
 | `yyyy` | year | `2026` |
 | `EEEE` | day name | `jeudi` |
 
-Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above.
+Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above. An empty format (`format: ""`, "Free text" in the app) shows the value as written: see [Dates](#dates).
 
 ### Previews
 
@@ -915,7 +975,7 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 
 ## Known limitations
 
-- **Field values edited in Word are not read back from a DOCX made by Formwork 1.0**, nor from the version table. See [Fields edited in Word](#fields-edited-in-word).
+- **Field values edited in Word are not read back from a DOCX made by Formwork 1.0.** The version table of a DOCX made before 4.0.4 is found by its header and read back against the history embedded in it. See [Fields edited in Word](#fields-edited-in-word).
 - **Templates with no body marker, no table of contents and no `Heading 1` paragraph** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
 - **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.

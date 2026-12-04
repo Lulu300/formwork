@@ -125,6 +125,10 @@ fn english_texts_are_unchanged() {
             "unsupported input: /w/a.txt: expected a .md or .docx file",
         ),
         (
+            starter_not_markdown("/w/a.docx"),
+            "cannot write a starter to /w/a.docx: the starter is a Markdown file, give a .md path",
+        ),
+        (
             unsupported_form("/w/a.docx"),
             "unsupported input: /w/a.docx: the metadata form needs a Markdown file",
         ),
@@ -220,6 +224,30 @@ fn english_texts_are_unchanged() {
             "default is the built-in profile and cannot be removed; install a profile with this id to replace it",
         ),
         (
+            usage_body_start_toc(),
+            "the Word template has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_body_start_marker("formwork:body", "{{body}}"),
+            "the Word template has no body marker (a content control tagged formwork:body or a {{body}} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_body_start_heading(),
+            "the Word template has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_lang_body_start_toc("EN"),
+            "the Word template of language EN has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_lang_body_start_marker("EN", "formwork:body", "{{body}}"),
+            "the Word template of language EN has no body marker (a content control tagged formwork:body or a {{body}} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        ),
+        (
+            usage_lang_body_start_heading("EN"),
+            "the Word template of language EN has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        ),
+        (
             usage_variant_exists("corp", "de"),
             "profile corp already has a de variant",
         ),
@@ -287,8 +315,16 @@ fn english_texts_are_unchanged() {
             r#"no month names for language Some("xx"); English used"#,
         ),
         (
-            fmt_07_bad_date(r#""2026-13-01""#, r#""DD/MM/YYYY""#),
-            r#"date "2026-13-01" cannot be shown as "DD/MM/YYYY"; kept as written"#,
+            fmt_07_bad_date(
+                r#""2026-13-01""#,
+                r#""dd/MM/yyyy""#,
+                "2026-12-31, 31/12/2026",
+            ),
+            r#"date "2026-13-01" cannot be read or shown as "dd/MM/yyyy"; kept as written. Write it as one of: 2026-12-31, 31/12/2026"#,
+        ),
+        (
+            fmt_07_ambiguous_date(r#""03/12/2026""#, "2026-12-31, 31 December 2026"),
+            r#"date "03/12/2026" is ambiguous: its day and month could be swapped; kept as written. Write it as one of: 2026-12-31, 31 December 2026"#,
         ),
         (
             fmt_08_toml(),
@@ -685,7 +721,7 @@ fn english_texts_are_unchanged() {
             "profile acme: options.pdf_engine of its fr variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         ),
         (
-            fmt_10_theme_engine("typst"),
+            fmt_12_theme_engine("typst"),
             "`pdf_engine: typst` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         ),
         (
@@ -825,6 +861,22 @@ fn english_texts_are_unchanged() {
             "field client: the new template has no cc:Client; the field is disabled and keeps its target",
         ),
         (
+            tpl_22_matched("title", "text:TITRE", "text:TITLE"),
+            "field title: the new template has no text:TITRE; the field now writes at the same place, text:TITLE",
+        ),
+        (
+            tpl_21_no_toc("en"),
+            "the new template of the en variant has no table of contents, but the profile starts the body after it: previews and conversions fail until you choose another template or change where the body starts",
+        ),
+        (
+            tpl_21_no_marker("en", "formwork:body", "{{body}}"),
+            "the new template of the en variant has no body marker (a content control tagged formwork:body or a {{body}} paragraph), but the profile starts the body there: previews and conversions fail until you choose another template or change where the body starts",
+        ),
+        (
+            tpl_21_no_heading("en"),
+            "the new template of the en variant has no Heading 1 paragraph, but the profile starts the body at the first one: previews and conversions fail until you choose another template or change where the body starts",
+        ),
+        (
             txt_05_not_reused(),
             "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         ),
@@ -913,6 +965,50 @@ fn english_texts_are_unchanged() {
             wrd_11_untraceable("title", "text:TITRE"),
             "field title: text:TITRE cannot be found again in the generated document, so a change made to it in Word will not be read back",
         ),
+        (
+            wrd_11_history_added(r#""1.3""#),
+            r#"rows were added to the version table in Word, and history gets them: "1.3""#,
+        ),
+        (
+            wrd_11_history_edited(r#""1.1", "1.2""#),
+            r#"rows of the version table were edited in Word, and history follows them: "1.1", "1.2""#,
+        ),
+        (
+            wrd_11_history_removed(r#""1.0""#),
+            r#"rows were removed from the version table in Word, and so are their history entries: "1.0""#,
+        ),
+        (
+            wrd_11_version_follows(r#""1.2""#, r#""1.3""#),
+            r#"version "1.2" is lower than the highest history version "1.3": version goes from "1.2" to "1.3""#,
+        ),
+        (
+            wrd_11_version_ahead(r#""1.4""#, r#""1.3""#),
+            r#"version "1.4" is higher than the highest history version "1.3": it is kept, and history has no entry for it"#,
+        ),
+        (
+            wrd_11_set("version", "version", r#""1.3""#),
+            r#"field version was filled in Word: version is set to "1.3""#,
+        ),
+        (
+            fmt_10_version_differs(r#""1.1""#, r#""1.2""#, r#""1.2""#),
+            r#"version "1.1" and the highest history version "1.2" differ; the document shows the higher one, "1.2""#,
+        ),
+        (
+            wrd_11_history_dropped(r#""1.1""#, "author"),
+            r#"history entry "1.1", removed from the version table in Word, also had author, which the table does not show; they are dropped with it"#,
+        ),
+        (
+            wrd_11_history_not_found(),
+            "the version table is not read back: it was not found; history keeps its embedded entries",
+        ),
+        (
+            wrd_11_history_row(2),
+            "the version table is not read back: row 2 under its header has merged cells or does not fit its columns; history keeps its embedded entries",
+        ),
+        (
+            wrd_11_history_date(2, r#""soon""#, "MM/yyyy"),
+            r#"the version table is not read back: row 2 under its header has "soon", which is not a date in the format MM/yyyy; history keeps its embedded entries"#,
+        ),
     ];
 
     let checked: BTreeSet<&str> = cases.iter().map(|(text, _)| text.key()).collect();
@@ -924,7 +1020,8 @@ fn english_texts_are_unchanged() {
 }
 
 /// The French texts of the messages added for the PDF engines and the common I/O errors
-/// (3.0.1), so that no engine text stays in English in the French app.
+/// (3.0.1) and for a template that lacks the body start (4.0.2), so that no engine text
+/// stays in English in the French app.
 #[test]
 fn engine_and_io_texts_are_in_french() {
     let cases: Vec<(Text, &str)> = vec![
@@ -973,6 +1070,18 @@ fn engine_and_io_texts_are_in_french() {
         (
             pdf_libreoffice_profile(),
             "LibreOffice n’a pas pu exporter le PDF : son nouveau profil privé n’a pas de bibliothèque Basic",
+        ),
+        (
+            usage_body_start_toc(),
+            "Le modèle Word n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+        ),
+        (
+            usage_lang_body_start_toc("EN"),
+            "Le modèle Word de la langue EN n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+        ),
+        (
+            tpl_21_no_toc("en"),
+            "Le nouveau modèle de la variante en n’a pas de table des matières, mais le profil fait commencer le corps après elle : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
         ),
     ];
     for (text, french) in &cases {

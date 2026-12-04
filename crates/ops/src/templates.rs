@@ -1,13 +1,14 @@
 //! The template of a variant: its places, the fields it suggests, what it already does
-//! for each layout rule, replacing it with a report of the fields found, lost and new
-//! (SPEC §10, V3 D10, TPL-20), and baking the variant's layout rules into it (L5).
+//! for each layout rule, replacing it with a report of the fields found, matched at the
+//! same position, lost and new (SPEC §10, V3 D10, TPL-20, TPL-21, TPL-22), and baking the
+//! variant's layout rules into it (L5).
 
 use std::path::{Path, PathBuf};
 
 use formwork_core::layout::{Layout, LayoutReport, PageNumbers};
-use formwork_core::profile::{Field, ProfileStore, Target};
+use formwork_core::profile::{Field, FieldDefault, OptionAliases, ProfileStore, Target};
 use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
-use formwork_docx::{BakeReport, Place};
+use formwork_docx::{BakeReport, MatchedTarget, Place};
 use indexmap::IndexMap;
 use serde::Serialize;
 
@@ -29,6 +30,11 @@ pub struct ProfilePlace {
 pub struct TemplateReport {
     /// Fields whose target the new template has, possibly at another occurrence.
     pub found: Vec<ReplacedField>,
+    /// Fields whose target the new template lacks, found at the same position: the new
+    /// template is the same document with other texts, such as a translation (TPL-22).
+    /// Each takes the new place, its date format and its options; `moved_from` is the
+    /// target it had.
+    pub matched: Vec<ReplacedField>,
     /// Fields whose target the new template lacks: they become disabled and keep it.
     pub lost: Vec<ReplacedField>,
     /// The fields the new template suggests that no field uses yet, by key.
@@ -46,7 +52,8 @@ pub struct ReplacedField {
     pub key: String,
     /// Its target in the new template; for a lost field, the target it keeps.
     pub target: Target,
-    /// Its target in the old template, when a `text:…#n` occurrence moved.
+    /// Its target in the old template, when a `text:…#n` occurrence moved or the field was
+    /// matched at the same position.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<Target>,
 }
@@ -139,13 +146,18 @@ pub fn profile_suggestions(
 /// template `file`, and reports what became of its fields (D10).
 ///
 /// A field whose target the new template has is found; a `text:…#n` whose occurrence
-/// moved gets the new one, found by its surrounding text (WRD-11). A field whose target
-/// is gone becomes disabled and keeps its target, with a TPL-20 warning. The fields the
-/// new template suggests are listed as new. The template gets the styles it lacks
-/// (TPL-15). The variant loses its preview images, which show the old template. A
-/// language that has the theme only gets its first Word template ([`add_word_template`]).
-/// With `dry_run`, nothing is saved. Returns the report with the warnings of inspecting
-/// and installing the new template, and PRF-05 for previews that cannot be read.
+/// moved gets the new one, found by its surrounding text (WRD-11). A field whose target is
+/// gone but whose place is at the same position in the new template takes that place,
+/// with a TPL-22 warning ([`follow_template`]). Any other field whose target is gone
+/// becomes disabled and keeps its target, with a TPL-20 warning. The fields the new
+/// template suggests are listed as new. The template gets the styles it lacks (TPL-15). A
+/// new template that lacks where the profile's `body.start` puts the body gives a TPL-21
+/// warning, also with `dry_run`, and the profile keeps its body start. The variant loses
+/// its preview images, which show the old template. A language that has the theme only
+/// gets its first Word template ([`add_word_template`]). With `dry_run`, nothing is saved
+/// and the report alone tells the matched and lost fields. Returns the report with the
+/// warnings of inspecting and installing the new template, and PRF-05 for previews that
+/// cannot be read.
 pub fn replace_template(
     store: &ProfileStore,
     id: &str,
@@ -201,56 +213,18 @@ fn install_template(
         new,
         path,
     } = change;
-    let targeted: Vec<(String, Target)> = profile
-        .fields
-        .iter()
-        .filter_map(|(key, field)| Some((key.clone(), field.target.clone()?)))
-        .collect();
-    let targets: Vec<Target> = targeted.iter().map(|(_, target)| target.clone()).collect();
-    // Only enabled fields are filled, so only their texts take overlapping ones.
-    let filled: Vec<Target> = profile
-        .fields
-        .values()
-        .filter(|field| !field.disabled)
-        .filter_map(|field| field.target.clone())
-        .collect();
-    let matched = formwork_docx::match_targets(old, &new, &targets, &filled)?;
-    let mut report = TemplateReport::default();
-    for ((key, target), found) in targeted.into_iter().zip(matched) {
-        let field = profile.fields.get_mut(&key).expect("a key of the mapping");
-        match found {
-            Some(now) => {
-                field.target = Some(now.clone());
-                report.found.push(ReplacedField {
-                    moved_from: (now != target).then_some(target),
-                    key,
-                    target: now,
-                });
-            }
-            None => {
-                field.disabled = true;
-                report.lost.push(ReplacedField {
-                    key,
-                    target,
-                    moved_from: None,
-                });
-            }
-        }
-    }
     let Output {
         value: proposal,
         warnings: inspected,
     } = formwork_docx::inspect(&new)?;
+    let mut report = follow_template(&mut profile, old, &new, &proposal)?;
     let mut warnings = std::mem::take(&mut package.warnings);
     warnings.extend(inspected);
+    // The profile keeps its body start: the user decides how to fix it (TPL-21).
+    warnings.extend(formwork_docx::missing_body_start(&new, &profile, key)?);
     report.new = suggestions(&new, proposal, &profile)?;
     if !dry_run {
-        warnings.extend(
-            report
-                .lost
-                .iter()
-                .map(|lost| Warning::new(message::tpl_20_lost(&lost.key, &lost.target))),
-        );
+        warnings.extend(report.warnings());
         let styled = formwork_docx::add_missing_styles(&new, &profile)?;
         warnings.extend(styled.warnings);
         package.templates.insert(path.clone(), styled.value);
@@ -277,7 +251,8 @@ fn install_template(
 /// those `profile new` inspects; each field of the language that the template has a place
 /// for under its key takes that place and its format (found), and the others become
 /// disabled with a TPL-20 warning, keeping their settings (`disabled`, also in a dry
-/// run). The template's other fields are new. The theme and the theme override stay;
+/// run). The template's other fields are new. A template that lacks where the body starts
+/// gives a TPL-21 warning. The theme and the theme override stay;
 /// once every language has a Word template, the profile is format 2 again.
 fn add_word_template(
     store: &ProfileStore,
@@ -330,6 +305,7 @@ fn add_word_template(
         fields,
         ..profile
     };
+    warnings.extend(formwork_docx::missing_body_start(&new, &placed, key)?);
     report.new = suggestions(&new, proposal, &placed)?;
     if !dry_run {
         warnings.extend(
@@ -448,6 +424,153 @@ pub fn bake_template(
         value: outcome,
         warnings,
     })
+}
+
+/// Makes the fields of `profile`, made for the template `old`, follow the template `new`,
+/// whose inspection is `proposal`, and reports what became of them; the report lists no
+/// new field.
+///
+/// A field whose target `new` has is found, at its new occurrence for a moved `text:…#n`.
+/// A field whose place `new` has at the same position is matched (TPL-22): it takes that
+/// place, the date format its new text shows, and the options of a checkbox group in
+/// order; the default follows its position, and the old options become aliases of the
+/// new ones ([`OptionAliases`]), so a value in either language checks the same box. Any
+/// other field with a target is lost: it becomes disabled and keeps its target (TPL-20).
+/// The version table follows too ([`follow_version_table`]).
+pub(crate) fn follow_template(
+    profile: &mut Profile,
+    old: &[u8],
+    new: &[u8],
+    proposal: &Profile,
+) -> Result<TemplateReport, Error> {
+    follow_version_table(profile, proposal);
+    let targeted: Vec<(String, Target)> = profile
+        .fields
+        .iter()
+        .filter_map(|(key, field)| Some((key.clone(), field.target.clone()?)))
+        .collect();
+    let targets: Vec<Target> = targeted.iter().map(|(_, target)| target.clone()).collect();
+    // Only enabled fields are filled, so only their texts take overlapping ones.
+    let filled: Vec<Target> = profile
+        .fields
+        .values()
+        .filter(|field| !field.disabled)
+        .filter_map(|field| field.target.clone())
+        .collect();
+    let matched = formwork_docx::match_targets(old, new, &targets, &filled)?;
+    let mut report = TemplateReport::default();
+    for ((key, target), found) in targeted.into_iter().zip(matched) {
+        let Some(found) = found else {
+            profile.fields[&key].disabled = true;
+            report.lost.push(ReplacedField {
+                key,
+                target,
+                moved_from: None,
+            });
+            continue;
+        };
+        let replaced = ReplacedField {
+            key: key.clone(),
+            target: found.target.clone(),
+            moved_from: (found.target != target).then_some(target),
+        };
+        if found.by_position {
+            retarget(profile, &key, found);
+            report.matched.push(replaced);
+        } else {
+            profile.fields[&key].target = Some(found.target);
+            report.found.push(replaced);
+        }
+    }
+    Ok(report)
+}
+
+/// Makes the version table of `profile` follow a new template whose inspection,
+/// `proposal`, finds one with another header, as a translated template has: it takes
+/// that header, its columns and, when its sample rows show one, its date format, so that
+/// the history is still written (TPL-07). The row order stays.
+fn follow_version_table(profile: &mut Profile, proposal: &Profile) {
+    let (Some(table), Some(found)) = (&mut profile.version_table, &proposal.version_table) else {
+        return;
+    };
+    let same = |a: &String, b: &String| a.trim().to_lowercase() == b.trim().to_lowercase();
+    if table.header.len() == found.header.len()
+        && table
+            .header
+            .iter()
+            .zip(&found.header)
+            .all(|(a, b)| same(a, b))
+    {
+        return;
+    }
+    table.header = found.header.clone();
+    table.columns = found.columns.clone();
+    if found.date_format.is_some() {
+        table.date_format = found.date_format.clone();
+    }
+}
+
+/// Moves the field `key` of `profile` to the place `found` at the same position in a new
+/// template (TPL-22): its target, the date format of the new text, and the options of a
+/// checkbox group mapped by position, with its default and its aliases. A date shown as
+/// free text (an empty format) stays so.
+fn retarget(profile: &mut Profile, key: &str, found: MatchedTarget) {
+    let field = &mut profile.fields[key];
+    field.target = Some(found.target);
+    if found.format.is_some() && field.format.as_deref() != Some("") {
+        field.format = found.format;
+    }
+    if found.options.is_empty() {
+        return;
+    }
+    let old = std::mem::replace(&mut field.options, found.options);
+    if old.len() != field.options.len() {
+        return;
+    }
+    if let Some(FieldDefault::Fixed(text)) = &mut field.default
+        && let Some(at) = old.iter().position(|option| option == text)
+    {
+        *text = field.options[at].clone();
+    }
+    alias_options(
+        &mut profile.option_aliases,
+        key,
+        &old,
+        &profile.fields[key].options,
+    );
+}
+
+/// Records the options `from` of the field `key` as aliases of the options `to` at the
+/// same position, and points its aliases of `from` at `to` (TPL-22). A label that is one
+/// of the options `to` needs no alias: the option wins. Lists of different lengths have no
+/// positions in common.
+fn alias_options(aliases: &mut OptionAliases, key: &str, from: &[String], to: &[String]) {
+    if from.len() != to.len() {
+        return;
+    }
+    let entry = aliases.entry(key.to_owned()).or_default();
+    for option in entry.values_mut() {
+        if let Some(at) = from.iter().position(|old| old == option) {
+            *option = to[at].clone();
+        }
+    }
+    entry.extend(from.iter().cloned().zip(to.iter().cloned()));
+    entry.retain(|alias, _| !to.contains(alias));
+    if entry.is_empty() {
+        aliases.shift_remove(key);
+    }
+}
+
+impl TemplateReport {
+    /// The warnings of the fields matched at the same position (TPL-22) and lost (TPL-20).
+    pub(crate) fn warnings(&self) -> Vec<Warning> {
+        let matched = self.matched.iter().map(|field| {
+            let old = field.moved_from.as_ref().unwrap_or(&field.target);
+            message::tpl_22_matched(&field.key, old, &field.target)
+        });
+        let lost = (self.lost.iter()).map(|field| message::tpl_20_lost(&field.key, &field.target));
+        matched.chain(lost).map(Warning::new).collect()
+    }
 }
 
 /// [`suggested_fields`] of the variant `key` of `package`.

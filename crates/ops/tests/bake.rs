@@ -166,3 +166,86 @@ fn a_bake_that_changes_nothing_installs_nothing() {
     assert_eq!(baked.value.fields, None);
     assert_eq!(fs::read(&file).unwrap(), saved, "nothing is installed");
 }
+
+#[test]
+fn wrd_10_a_baked_dotx_stays_a_template_and_converts_to_a_document() {
+    let home = Home::new();
+    let store = home.store();
+    let dotx = home.write("company.dotx", common::dotx_template());
+    let none = formwork_ops::FamilyInfo::default();
+    formwork_ops::new_profile(&store, &dotx, "company", "Company", &none, false).unwrap();
+    let mut package = store.load("company").unwrap();
+    for variant in package.family.variants.values_mut() {
+        variant.layout = rules();
+    }
+    store.save(&package).unwrap();
+    bake_template(&store, "company", &BakeRequest::default()).unwrap();
+    let variant = installed(&store, "company");
+    let baked = variant.word_template().unwrap();
+    assert!(styles_of(baked).contains(WIDOWS_OFF));
+    assert_eq!(common::main_content_type(baked), common::TEMPLATE_MAIN);
+
+    let input = home.write(
+        "doc.md",
+        "---\ntitle: Spec\nprofile: company\n---\n\nBody text\n",
+    );
+    let request = formwork_ops::ConvertRequest {
+        input,
+        output: Some(home.work().join("doc.docx")),
+        ..formwork_ops::ConvertRequest::default()
+    };
+    formwork_ops::convert(&store, &request).unwrap();
+    let output = fs::read(home.work().join("doc.docx")).unwrap();
+    assert_eq!(common::main_content_type(&output), common::DOCUMENT_MAIN);
+}
+
+/// The ids of `warnings`, with their message keys.
+fn keys(warnings: &[formwork_core::Warning]) -> Vec<&str> {
+    warnings.iter().map(|w| w.text.key()).collect()
+}
+
+#[test]
+fn tpl_22_a_replace_after_a_bake_still_matches_the_fields_by_position() {
+    let home = Home::new();
+    let store = home.store();
+    let french = home.write("acme-fr.docx", common::acme(&common::ACME_FR));
+    let info = formwork_ops::FamilyInfo {
+        lang: Some("fr".into()),
+        ..formwork_ops::FamilyInfo::default()
+    };
+    formwork_ops::new_profile(&store, &french, "acme", "Acme", &info, false).unwrap();
+    let mut package = store.load("acme").unwrap();
+    package.family.variants["fr"].layout = rules();
+    store.save(&package).unwrap();
+    let baked = bake_template(&store, "acme", &BakeRequest::default()).unwrap();
+    assert!(baked.value.fields.unwrap().lost.is_empty());
+
+    let english = home.write("acme-en.docx", common::acme(&common::ACME_EN));
+    let replaced = formwork_ops::replace_template(&store, "acme", None, &english, false).unwrap();
+    assert_eq!(keys(&replaced.warnings), ["TPL-22.matched"; 4]);
+    assert_eq!(replaced.value.matched.len(), 4, "{:?}", replaced.value);
+}
+
+#[test]
+fn tpl_21_a_replace_after_a_bake_still_reports_the_missing_body_start() {
+    let home = home_with_rules();
+    let store = home.store();
+    bake_template(&store, CORP, &BakeRequest::default()).unwrap();
+    // The fields of CORP are all there, its `{{body}}` marker is not.
+    let file = home.write(
+        "new.docx",
+        common::docx_of(&["TITRE", "Version x.yz", "Access: ACCESS"]),
+    );
+    let replaced = formwork_ops::replace_template(&store, CORP, None, &file, false).unwrap();
+    assert_eq!(
+        keys(&replaced.warnings),
+        [
+            "TPL-09.replace-all",
+            "TPL-21.no-marker",
+            "TPL-20.lost",
+            "TPL-20.lost",
+            "TPL-20.lost"
+        ]
+    );
+    assert_eq!(replaced.value.lost.len(), 3);
+}

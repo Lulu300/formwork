@@ -1180,6 +1180,24 @@ fn the_app_version_is_the_crate_version() {
 }
 
 #[test]
+fn the_command_line_names_a_missing_cli_without_a_version() {
+    let app = TestApp::with_cli(|home| Some(home.root().join("no-formwork")));
+    let found = app.invoke("command_line", json!({})).expect("command line");
+    // On macOS the installer's link leads to another CLI than this one, if any.
+    let path = found["path"].as_str().expect("path");
+    assert!(path.ends_with("no-formwork"), "{path}");
+    assert_eq!(found["version"], Value::Null);
+    assert_eq!(found["link_missing"], cfg!(target_os = "macos"));
+    let link = if cfg!(target_os = "macos") {
+        json!("/usr/local/bin/formwork")
+    } else {
+        Value::Null
+    };
+    assert_eq!(found["link"], link);
+    assert_eq!(found["os"], std::env::consts::OS);
+}
+
+#[test]
 fn a_default_profile_that_is_gone_falls_back_to_default() {
     let app = TestApp::new();
     let file = app.home.root().join("settings.json");
@@ -1662,7 +1680,7 @@ fn languages_are_added_given_a_template_and_removed() {
             json!({ "id": CORP, "lang": "fr", "copyFrom": "en" }),
         )
         .expect("add");
-    let languages: Vec<_> = added["value"]["variants"]
+    let languages: Vec<_> = added["value"]["family"]["variants"]
         .as_object()
         .expect("variants")
         .keys()
@@ -2613,4 +2631,39 @@ fn the_logo_of_a_theme_is_a_file_the_window_shows() {
     let file = PathBuf::from(shown.as_str().expect("path"));
     assert!(file.starts_with(app.home.root().join("cache").join("theme-files")));
     assert_eq!(fs::read(file).expect("logo"), pixel_png());
+}
+
+#[test]
+fn a_new_markdown_document_is_written_for_the_profile_and_language() {
+    let app = TestApp::new();
+    let out = app.home.work().join("corp-en.md");
+    let written = app
+        .invoke(
+            "new_document",
+            json!({ "id": CORP, "lang": "en", "out": out }),
+        )
+        .expect("starter");
+    assert_eq!(written["value"], json!(out));
+    assert_eq!(written["warnings"], json!([]));
+    let text = fs::read_to_string(&out).unwrap();
+    assert!(
+        text.contains("profile: corp\n# Title (required)\n"),
+        "{text}"
+    );
+
+    // A language the profile lacks gives its default one, with a warning in the UI language.
+    let other = app
+        .invoke(
+            "new_document",
+            json!({ "id": CORP, "lang": "de", "out": out }),
+        )
+        .expect("starter");
+    assert_eq!(warning_ids(&other["warnings"]), ["PRF-03"]);
+    let missing = app
+        .invoke(
+            "new_document",
+            json!({ "id": "nope", "lang": "en", "out": out }),
+        )
+        .unwrap_err();
+    assert!(message(&missing).contains("nope"), "{missing}");
 }

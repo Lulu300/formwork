@@ -1,7 +1,7 @@
-<!-- The Settings screen (SPEC §14): a rail with the sections Appearance, Home, Conversion
-     and Advanced, and one card per group of settings. Each change is saved and applies at
-     once. The cards sit side by side from the very large layout (1800) up, except the
-     tables. -->
+<!-- The Settings screen (SPEC §14): a rail with the sections Appearance, Home, Conversion,
+     Advanced and Command line and AI, and one card per group of settings. Each change is
+     saved and applies at once. The cards sit side by side from the very large layout (1800)
+     up, except the tables. -->
 <script lang="ts">
   import { untrack } from "svelte";
 
@@ -10,6 +10,7 @@
   import Banner from "$lib/ui/Banner.svelte";
   import AdvancedSection from "./settings/AdvancedSection.svelte";
   import AppearanceSection from "./settings/AppearanceSection.svelte";
+  import CommandLineSection from "./settings/CommandLineSection.svelte";
   import ConversionSection from "./settings/ConversionSection.svelte";
   import HomeSection from "./settings/HomeSection.svelte";
   import { showFailure } from "./settings/save.svelte";
@@ -48,6 +49,9 @@
       <div class="grid" hidden={section !== "conversion"}><ConversionSection /></div>
       <div class="grid" hidden={section !== "advanced"}>
         <AdvancedSection active={active && section === "advanced"} />
+      </div>
+      <div class="grid" hidden={section !== "cli"}>
+        <CommandLineSection active={active && section === "cli"} />
       </div>
     </div>
   </div>

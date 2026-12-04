@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, Command};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -203,6 +203,21 @@ pub fn cli_beside(exe: &Path) -> Option<PathBuf> {
     } else {
         in_bin
     })
+}
+
+/// A command that runs the `formwork` CLI at `cli` from the app or a script. On Windows it
+/// opens no console window, which a GUI app would otherwise flash on each run.
+pub fn cli_command(cli: &Path) -> Command {
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut command = Command::new(cli);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// `CREATE_NO_WINDOW`, from the Windows process creation flags.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }
 
 /// The renderer of one conversion or check: the `formwork` CLI at `cli`, or without one a

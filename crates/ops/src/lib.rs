@@ -14,6 +14,7 @@ mod helper;
 mod naming;
 mod previews;
 mod profiles;
+mod starter;
 mod summary;
 mod templates;
 pub mod theme_pdf;
@@ -63,6 +64,7 @@ pub use profiles::{
     remove_all_profiles, remove_profile, save_blank_profile, save_mapping, save_profile,
     set_profiles_dir, template_language,
 };
+pub use starter::{document_starter, new_document, write_starter};
 pub use summary::{
     DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
@@ -76,7 +78,7 @@ pub use themes::{
     new_theme_profile, profile_summaries, read_theme, remove_theme, set_theme, set_theme_file,
 };
 pub use typography::{typeset_sample, typography_defaults};
-pub use variants::{add_variant, remove_variant, set_default_lang};
+pub use variants::{AddedVariant, add_variant, remove_variant, set_default_lang};
 
 /// A document format Formwork converts to or from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -28,13 +28,14 @@ pub(super) static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
         r"(?x)
         \{\{[^{}]+\}\}
         | \[[^\[\]]{2,}\]
-        | \b(?:XX|JJ|DD)\s(?i:janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|january|february|march|april|may|june|july|august|september|october|november|december)\s(?:\d{4}|AAAA|YYYY)\b
+        | \b(?i:XX|JJ|DD)\s(?i:mois|month|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|january|february|march|april|may|june|july|august|september|october|november|december)\s(?:\d{4}|(?i:AAAA|YYYY))\b
         | \b(?:(?:JJ|DD)[/.-])?MM[/.-](?:AAAA|YYYY|AA|YY)\b
+        | \b(?:AAAA|YYYY)[/.-]MM(?:[/.-](?:JJ|DD))?\b
         | \b[xX]\.[yY][zZ]?\b
         | \b(?:TITRE|TITLE)\b
         | \bX{3,}\b
-        | \b(?:Prénom\sNOM|Firstname\sLASTNAME)
-          (?:\s(?:et\s(?:rôle|fonction|titre)|and\s(?:role|title|position)))?\b",
+        | \b(?:Prénom\sNOM|Firstname\sLASTNAME|First\s?[Nn]ame\s(?:LAST\s?NAME|Last\s?[Nn]ame))
+          (?:\s(?:et\s(?:rôle|fonction|titre)|and\s(?:[Rr]ole|[Tt]itle|[Pp]osition)))?\b",
     )
     .expect("valid regex")
 });
@@ -101,6 +102,7 @@ pub(super) fn scan(template: &[u8]) -> Result<(Output<Profile>, Vec<ScannedPart>
         typography: Default::default(),
         layout: Default::default(),
         page_numbers: Default::default(),
+        option_aliases: Default::default(),
     };
 
     let main_xml = props::text_part(&package, &parts[0])?;
@@ -266,6 +268,8 @@ struct Found {
     placeholder: String,
     key: String,
     format: Option<String>,
+    /// The label the key comes from, when there is one.
+    label: Option<String>,
     /// Part, paragraph and byte offset, to number the occurrence.
     at: (usize, usize, usize),
 }
@@ -290,7 +294,7 @@ fn add_placeholders(
                 if placeholder == BODY_TEXT {
                     continue;
                 }
-                let (key, format) = classify(placeholder, || {
+                let (key, format, name) = classify(placeholder, || {
                     label_above(&roots[part], texts[part], paragraph, placeholder)
                         .unwrap_or_else(|| label(paragraphs, index, m.start()))
                 });
@@ -298,6 +302,7 @@ fn add_placeholders(
                     placeholder: placeholder.to_owned(),
                     key,
                     format,
+                    label: name,
                     at: (part, index, m.start()),
                 });
             }
@@ -335,6 +340,7 @@ fn add_placeholders(
                     occurrence: (!shared).then_some(*occurrence),
                 }),
                 format: f.format.clone(),
+                label: f.label.clone(),
                 ..Field::default()
             };
             profile.add_field(f.key.clone(), field);
@@ -345,19 +351,23 @@ fn add_placeholders(
     }
 }
 
-/// Key and format of a placeholder. `label` gives the text next to it, when needed.
-fn classify(placeholder: &str, label: impl FnOnce() -> String) -> (String, Option<String>) {
+/// Key, format and label of a placeholder. `label` gives the text next to it, when
+/// needed; it is kept as the field's label when the key comes from it ([`label_of`]).
+fn classify(
+    placeholder: &str,
+    label: impl FnOnce() -> String,
+) -> (String, Option<String>, Option<String>) {
     if let Some(inner) = placeholder
         .strip_prefix("{{")
         .and_then(|p| p.strip_suffix("}}"))
     {
-        return (key_of(inner), None);
+        return (key_of(inner), None, None);
     }
     if matches!(placeholder, "TITRE" | "TITLE") {
-        return ("title".into(), None);
+        return ("title".into(), None, None);
     }
     if placeholder.len() <= 4 && placeholder.to_lowercase().starts_with("x.y") {
-        return ("version".into(), Some(placeholder.to_lowercase()));
+        return ("version".into(), Some(placeholder.to_lowercase()), None);
     }
     let label = label();
     let format = date_format_of(placeholder);
@@ -367,22 +377,79 @@ fn classify(placeholder: &str, label: impl FnOnce() -> String) -> (String, Optio
         _ if is_name(placeholder) => "name",
         (None, None) => "field",
     };
-    let key = if label.is_empty() {
-        key_of(fallback)
-    } else {
-        key_of(&label)
-    };
-    (key, format)
+    if label.is_empty() {
+        return (key_of(fallback), format, None);
+    }
+    (key_of(&label), format, label_of(&label))
 }
 
-/// Whether a placeholder stands for a person's name (`Prénom NOM et rôle`).
+/// The label a field keeps from the template text `label` its key comes from, with its
+/// accents and spelling (`Date d'applicabilité`). `None` for a reserved key, which has
+/// its own name, and for a fragment whose key drops words (`est la propriété d'` gives
+/// `propriete`).
+fn label_of(label: &str) -> Option<String> {
+    let key = key_of(label);
+    let whole = key == slug(label) && key.split('-').count() >= label.split_whitespace().count();
+    whole.then(|| label.to_owned())
+}
+
+/// What a text of a template stands for, whatever its language: a translated template
+/// shows `TITLE` where the other shows `TITRE`, `YYYY-MM-DD` for `JJ/MM/AAAA` (TPL-22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TextKind {
+    /// `{{key}}`.
+    Braces,
+    /// `[Text in brackets]`.
+    Brackets,
+    /// `TITRE`, `TITLE`.
+    Title,
+    /// `x.yz` and its forms.
+    Version,
+    /// A date placeholder or a sample date.
+    Date,
+    /// A name placeholder, with its role.
+    Name,
+    /// `XXX`.
+    Mask,
+    /// Any other text.
+    Other,
+}
+
+impl TextKind {
+    /// The kind of `text`, a placeholder or a whole fixed text.
+    pub(super) fn of(text: &str) -> Self {
+        if text.starts_with("{{") && text.ends_with("}}") {
+            Self::Braces
+        } else if text.starts_with('[') && text.ends_with(']') {
+            Self::Brackets
+        } else if matches!(text, "TITRE" | "TITLE") {
+            Self::Title
+        } else if text.len() <= 5 && text.to_lowercase().starts_with("x.y") {
+            Self::Version
+        } else if date_format_of(text).is_some() {
+            Self::Date
+        } else if is_name(text) && PLACEHOLDER.is_match(text) {
+            Self::Name
+        } else if text.len() >= 3 && text.chars().all(|c| c == 'X') {
+            Self::Mask
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// Whether a placeholder stands for a person's name (`Prénom NOM et rôle`, `First Name
+/// LAST NAME and Title`).
 fn is_name(placeholder: &str) -> bool {
-    placeholder.starts_with("Prénom") || placeholder.starts_with("Firstname")
+    placeholder.starts_with("Prénom") || placeholder.starts_with("First")
 }
 
 /// The label of a placeholder that is the whole text of its table cell, taken from the
 /// cell above it in the same grid column, as in signature columns. The row above must
-/// hold no placeholder, and that cell must have text and not span the table width.
+/// hold no placeholder, and that cell must have text and not span the table width. In a
+/// label/value block, where the cell on the left holds a label and the cell above is in
+/// the paragraph style of the placeholder's (the value of the row above), the cell on
+/// the left names it instead (`None`).
 pub(super) fn label_above(
     root: &Element,
     xml: &str,
@@ -394,20 +461,44 @@ pub(super) fn label_above(
     if collapse(&cell.plain_text(xml)) != placeholder {
         return None;
     }
-    let (label, above) = cell_above(root, xml, at)?;
-    let free = !version_table::cell_texts(above, xml)
+    let (label, row_above, cell_above) = cell_above(root, xml, at)?;
+    let free = !version_table::cell_texts(row_above, xml)
         .iter()
         .any(|t| PLACEHOLDER.is_match(t));
-    free.then_some(label)
+    let value_above =
+        style_of(cell_above, xml) == style_of(cell, xml) && has_left_label(root, xml, at);
+    (free && !value_above).then_some(label)
+}
+
+/// The paragraph style of the first paragraph of `cell`.
+fn style_of(cell: &Element, xml: &str) -> Option<String> {
+    let paragraph = cell.descendants().into_iter().find(|e| e.name == "w:p")?;
+    paragraph.child("w:pPr")?.child_val(xml, "w:pStyle")
+}
+
+/// Whether the table cell on the left of the one holding byte `at` has text and no
+/// placeholder: a label.
+fn has_left_label(root: &Element, xml: &str, at: usize) -> bool {
+    let (Some(row), Some(cell)) = (root.enclosing("w:tr", at), root.enclosing("w:tc", at)) else {
+        return false;
+    };
+    let cells: Vec<&Element> = row.children_named("w:tc").collect();
+    let left = cells
+        .iter()
+        .position(|c| c.span == cell.span)
+        .and_then(|i| i.checked_sub(1))
+        .map(|i| collapse(&cells[i].plain_text(xml)));
+    left.is_some_and(|text| !text.is_empty() && !PLACEHOLDER.is_match(&text))
 }
 
 /// The label in the cell above the table cell holding byte `at`, in the same grid column,
-/// with the row of that cell. The cell must have text and not span the table width.
+/// with the row and the cell it is in. The cell must have text and not span the table
+/// width.
 pub(super) fn cell_above<'a>(
     root: &'a Element,
     xml: &str,
     at: usize,
-) -> Option<(String, &'a Element)> {
+) -> Option<(String, &'a Element, &'a Element)> {
     let cell = root.enclosing("w:tc", at)?;
     let row = root.enclosing("w:tr", at)?;
     let table = root.enclosing("w:tbl", at)?;
@@ -430,7 +521,7 @@ pub(super) fn cell_above<'a>(
         .unwrap_or_else(|| cells.last().map_or(0, |(span, _)| span.end));
     let (span, above_cell) = cells.into_iter().find(|(span, _)| span.contains(&column))?;
     let text = collapse(&above_cell.plain_text(xml));
-    (!text.is_empty() && span.len() < width).then(|| (clean_label(&text), above))
+    (!text.is_empty() && span.len() < width).then(|| (clean_label(&text), above, above_cell))
 }
 
 /// The cells of a row with the grid columns each one covers (`w:gridBefore`, `w:gridSpan`).
@@ -503,6 +594,7 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
             target: Some(target),
             options: group.options.iter().map(|o| o.label.clone()).collect(),
             default,
+            label: label_of(&group.label),
             ..Field::default()
         };
         profile.add_field(key_of(&group.label), field);
@@ -559,7 +651,7 @@ fn detect_version_table(
 
 /// The history column of each header cell, when the row looks like a version table:
 /// a version and a date column, no repeats. One unknown cell is taken as the changes.
-fn columns_of(cells: &[String]) -> Option<Vec<HistoryColumn>> {
+pub(crate) fn columns_of(cells: &[String]) -> Option<Vec<HistoryColumn>> {
     let mut columns: Vec<Option<HistoryColumn>> = cells.iter().map(|c| column_of(c)).collect();
     let unknown: Vec<usize> = (0..columns.len())
         .filter(|&i| columns[i].is_none())
@@ -615,18 +707,22 @@ fn column_of(cell: &str) -> Option<HistoryColumn> {
 }
 
 /// The date format a placeholder or a sample date shows: `JJ/MM/AAAA` → `dd/MM/yyyy`,
-/// `MM/AA` → `MM/yy`, `XX juin 2026` → `dd MMMM yyyy`, `01/26` → `MM/yy` (TPL-05).
-/// Other text, such as `[Nom du vérificateur]`, is no date.
-fn date_format_of(text: &str) -> Option<String> {
+/// `MM/AA` → `MM/yy`, `YYYY-MM-DD` → `yyyy-MM-dd`, `YYYY-MM` → `yyyy-MM`, `XX juin 2026`,
+/// `JJ mois AAAA` and `DD Month YYYY` → `dd MMMM yyyy`, `01/26` → `MM/yy` (TPL-05). Other text, such as
+/// `[Nom du vérificateur]`, is no date.
+pub(super) fn date_format_of(text: &str) -> Option<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     if let [day, month, year] = words.as_slice() {
         let digits = |word: &str, len: usize| {
             (1..=len).contains(&word.len()) && word.chars().all(|c| c.is_ascii_digit())
         };
-        let day = matches!(*day, "XX" | "JJ" | "DD") || digits(day, 2);
-        let year = matches!(*year, "AAAA" | "YYYY") || (year.len() == 4 && digits(year, 4));
-        // Month names of every language Formwork writes dates in.
-        let month = parse_date(&format!("1 {month} 2000"), "d MMMM yyyy", None).is_some();
+        let day = ["xx", "jj", "dd"].contains(&day.to_lowercase().as_str()) || digits(day, 2);
+        let year = ["aaaa", "yyyy"].contains(&year.to_lowercase().as_str())
+            || (year.len() == 4 && digits(year, 4));
+        // A month placeholder (`mois`, `Month`), or a month name of any language Formwork
+        // writes dates in.
+        let month = ["mois", "month"].contains(&month.to_lowercase().as_str())
+            || parse_date(&format!("1 {month} 2000"), "d MMMM yyyy", None).is_some();
         return (day && month && year).then(|| "dd MMMM yyyy".into());
     }
     let parts: Vec<&str> = text.split(['/', '.', '-']).collect();
@@ -637,6 +733,7 @@ fn date_format_of(text: &str) -> Option<String> {
     let units: &[char] = match (parts.len(), parts.first()?.len()) {
         (3, 4) => &['y', 'M', 'd'],
         (3, _) => &['d', 'M', 'y'],
+        (2, 4) => &['y', 'M'],
         (2, _) => &['M', 'y'],
         _ => return None,
     };
@@ -689,6 +786,21 @@ mod tests {
         );
         assert_eq!(date_format_of("01/26").as_deref(), Some("MM/yy"));
         assert_eq!(date_format_of("2026-01-31").as_deref(), Some("yyyy-MM-dd"));
+        assert_eq!(date_format_of("YYYY-MM-DD").as_deref(), Some("yyyy-MM-dd"));
+        assert_eq!(date_format_of("YYYY-MM").as_deref(), Some("yyyy-MM"));
+        for text in [
+            "JJ mois AAAA",
+            "jj Mois aaaa",
+            "Jj mois Aaaa",
+            "DD Month YYYY",
+            "Dd MONTH Yyyy",
+        ] {
+            assert_eq!(
+                date_format_of(text).as_deref(),
+                Some("dd MMMM yyyy"),
+                "{text}"
+            );
+        }
         assert_eq!(date_format_of("Libre"), None);
         assert_eq!(
             date_format_of("15 March 2026").as_deref(),

@@ -19,7 +19,7 @@ use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use crate::emit::emit;
 use crate::markdown::{SourceNode, parse_sourced, parse_with_math};
-use crate::model::Block;
+use crate::model::{Block, Inline};
 use crate::package::{Package, sha256_hex};
 use crate::read::ImagePlacer;
 use crate::typography::Typographer;
@@ -29,7 +29,8 @@ use crate::write::visit_blocks;
 const RESTORED: [&str; 2] = ["QUO-01", "QUO-02"];
 
 /// Fills `block_hashes` in the metadata of a generated DOCX. The body is read back
-/// as DOCX → MD reads it, with images found in `base_dir`. Source blocks are paired
+/// as DOCX → MD reads it, with images found in `base_dir`, and with the heading of
+/// `moved_title`, a title the leading heading gave, on top. Source blocks are paired
 /// with the blocks read back after the `typography` the body was written with, so a
 /// block that differs from its source only by typography still pairs (TYP-04).
 pub(crate) fn add_block_hashes(
@@ -37,14 +38,16 @@ pub(crate) fn add_block_hashes(
     profile: &Profile,
     base_dir: &Path,
     typography: Option<&Typographer>,
+    moved_title: Option<&str>,
 ) -> Result<(), Error> {
     let Some(mut metadata) = docx.metadata()? else {
         return Ok(());
     };
     let mut placer = ImagePlacer::new(&base_dir.join("source.md"), metadata.images.clone());
-    let read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?
+    let mut read = crate::read_body(docx, profile, Some(&metadata), &mut placer)?
         .0
         .value;
+    read.splice(0..0, moved_title.map(title_heading));
     let source = parse_with_math(&metadata.source, crate::math::enabled(&profile.options)).value;
     let source = match typography {
         Some(typographer) => typographer.blocks(&source),
@@ -52,6 +55,16 @@ pub(crate) fn add_block_hashes(
     };
     metadata.block_hashes = read_back_hashes(&source, &read);
     docx.set_metadata(&metadata)
+}
+
+/// The heading a title taken from the leading `# Heading` gives back at the top of the
+/// body (HDG-05). Built the same way at both ends, so that an unchanged title pairs with
+/// the source heading and comes back as written.
+pub(crate) fn title_heading(title: &str) -> Block {
+    Block::Heading {
+        level: 1,
+        content: vec![Inline::Text(title.to_owned())],
+    }
 }
 
 /// Emits the body read from Word as Markdown, reusing the source text of the blocks

@@ -236,6 +236,10 @@ catalog! {
         en: "unsupported input: {path}: expected a .md or .docx file",
         fr: "Fichier non pris en charge : {path} ; choisissez un fichier .md ou .docx",
     }
+    starter_not_markdown(path) "unsupported.starter" {
+        en: "cannot write a starter to {path}: the starter is a Markdown file, give a .md path",
+        fr: "Impossible d’écrire le nouveau document dans {path} : c’est un fichier Markdown, donnez un chemin .md",
+    }
     unsupported_form(path) "unsupported.form" {
         en: "unsupported input: {path}: the metadata form needs a Markdown file",
         fr: "Fichier non pris en charge : {path} ; les champs du document demandent un fichier Markdown",
@@ -416,6 +420,32 @@ catalog! {
         en: "cannot align the language of {styles}: the styles to align with {lang} are those of the template in another proofing language, except code styles and styles that are not proofed: {listed}",
         fr: "Impossible d’aligner la langue de {styles} : les styles à aligner sur {lang} sont ceux du modèle vérifiés dans une autre langue, sauf les styles de code et ceux qui ne sont pas vérifiés : {listed}",
     }
+    // The template lacks where the profile's `body.start` puts the body (TPL-21).
+    usage_body_start_toc() "usage.body-start-toc" {
+        en: "the Word template has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_body_start_marker(tag, text) "usage.body-start-marker" {
+        en: "the Word template has no body marker (a content control tagged {tag} or a {text} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}), mais le profil fait commencer le corps à cet endroit : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_body_start_heading() "usage.body-start-heading" {
+        en: "the Word template has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    // The same, when the conversion knows the language of the variant.
+    usage_lang_body_start_toc(lang) "usage.lang-body-start-toc" {
+        en: "the Word template of language {lang} has no table of contents, but the profile starts the body after it: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word de la langue {lang} n’a pas de table des matières, mais le profil fait commencer le corps après elle : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_lang_body_start_marker(lang, tag, text) "usage.lang-body-start-marker" {
+        en: "the Word template of language {lang} has no body marker (a content control tagged {tag} or a {text} paragraph), but the profile starts the body there: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word de la langue {lang} n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}), mais le profil fait commencer le corps à cet endroit : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
+    usage_lang_body_start_heading(lang) "usage.lang-body-start-heading" {
+        en: "the Word template of language {lang} has no Heading 1 paragraph, but the profile starts the body at the first one: replace the template, or change where the body starts in the profile",
+        fr: "Le modèle Word de la langue {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
+    }
 
     // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
@@ -450,7 +480,7 @@ catalog! {
         en: "unknown key `{key}` under `formwork` was dropped",
         fr: "La clé inconnue `{key}` sous `formwork` a été supprimée",
     }
-    fmt_10_theme_engine(value) "FMT-10.theme-engine" {
+    fmt_12_theme_engine(value) "FMT-12.theme-engine" {
         en: "`pdf_engine: {value}` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         fr: "`pdf_engine: {value}` sous `formwork` est ignoré : un document demande le PDF de son thème avec `pdf: theme`",
     }
@@ -458,13 +488,21 @@ catalog! {
         en: "no month names for language {lang}; English used",
         fr: "Pas de noms de mois pour la langue {lang} ; l’anglais est utilisé",
     }
-    fmt_07_bad_date(date, format) "FMT-07.bad-date" {
-        en: "date {date} cannot be shown as {format}; kept as written",
-        fr: "La date {date} ne peut pas s’afficher au format {format} ; elle est gardée telle quelle",
+    fmt_07_bad_date(date, format, forms) "FMT-07.bad-date" {
+        en: "date {date} cannot be read or shown as {format}; kept as written. Write it as one of: {forms}",
+        fr: "La date {date} ne peut pas être lue ni affichée au format {format} ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
+    }
+    fmt_07_ambiguous_date(date, forms) "FMT-07.ambiguous-date" {
+        en: "date {date} is ambiguous: its day and month could be swapped; kept as written. Write it as one of: {forms}",
+        fr: "La date {date} est ambiguë : son jour et son mois peuvent être inversés ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
     }
     fmt_08_toml() "FMT-08.toml" {
         en: "TOML front matter (+++) is not supported; kept as body",
         fr: "L’en-tête TOML (+++) n’est pas pris en charge ; il reste dans le corps du texte",
+    }
+    fmt_10_version_differs(version, highest, shown) "FMT-10.version-differs" {
+        en: "version {version} and the highest history version {highest} differ; the document shows the higher one, {shown}",
+        fr: "La version {version} et la plus haute version de l’historique, {highest}, diffèrent ; le document affiche la plus haute, {shown}",
     }
     fmt_09_rewritten() "FMT-09.rewritten" {
         en: "the front matter layout cannot be updated in place; it was rewritten whole",
@@ -974,6 +1012,22 @@ catalog! {
         en: "field {key}: the new template has no {target}; the field is disabled and keeps its target",
         fr: "Champ {key} : le nouveau modèle n’a pas {target} ; le champ est désactivé et garde son emplacement",
     }
+    tpl_21_no_toc(lang) "TPL-21.no-toc" {
+        en: "the new template of the {lang} variant has no table of contents, but the profile starts the body after it: previews and conversions fail until you choose another template or change where the body starts",
+        fr: "Le nouveau modèle de la variante {lang} n’a pas de table des matières, mais le profil fait commencer le corps après elle : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
+    }
+    tpl_21_no_marker(lang, tag, text) "TPL-21.no-marker" {
+        en: "the new template of the {lang} variant has no body marker (a content control tagged {tag} or a {text} paragraph), but the profile starts the body there: previews and conversions fail until you choose another template or change where the body starts",
+        fr: "Le nouveau modèle de la variante {lang} n’a pas de marqueur de corps (un contrôle de contenu marqué {tag} ou un paragraphe {text}), mais le profil fait commencer le corps à cet endroit : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
+    }
+    tpl_21_no_heading(lang) "TPL-21.no-heading" {
+        en: "the new template of the {lang} variant has no Heading 1 paragraph, but the profile starts the body at the first one: previews and conversions fail until you choose another template or change where the body starts",
+        fr: "Le nouveau modèle de la variante {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
+    }
+    tpl_22_matched(key, old, new) "TPL-22.matched" {
+        en: "field {key}: the new template has no {old}; the field now writes at the same place, {new}",
+        fr: "Champ {key} : le nouveau modèle n’a pas {old} ; le champ écrit maintenant au même endroit, {new}",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",
@@ -1018,6 +1072,10 @@ catalog! {
         en: "field {field} was changed in Word: {key} goes from {old} to {new}",
         fr: "Le champ {field} a été modifié dans Word : {key} passe de {old} à {new}",
     }
+    wrd_11_set(field, key, new) "WRD-11.set" {
+        en: "field {field} was filled in Word: {key} is set to {new}",
+        fr: "Le champ {field} a été rempli dans Word : {key} prend la valeur {new}",
+    }
     wrd_11_emptied(field, key, old) "WRD-11.emptied" {
         en: "field {field} was emptied in Word: {key} ({old}) is removed",
         fr: "Le champ {field} a été vidé dans Word : {key} ({old}) est retiré",
@@ -1049,6 +1107,42 @@ catalog! {
     wrd_11_untraceable(field, target) "WRD-11.untraceable" {
         en: "field {field}: {target} cannot be found again in the generated document, so a change made to it in Word will not be read back",
         fr: "Champ {field} : {target} est introuvable dans le document généré ; une modification faite dans Word ne sera donc pas relue",
+    }
+    wrd_11_history_added(versions) "WRD-11.history-added" {
+        en: "rows were added to the version table in Word, and history gets them: {versions}",
+        fr: "Des lignes ont été ajoutées au tableau des versions dans Word et l’historique les reçoit : {versions}",
+    }
+    wrd_11_history_edited(versions) "WRD-11.history-edited" {
+        en: "rows of the version table were edited in Word, and history follows them: {versions}",
+        fr: "Des lignes du tableau des versions ont été modifiées dans Word et l’historique les suit : {versions}",
+    }
+    wrd_11_history_removed(versions) "WRD-11.history-removed" {
+        en: "rows were removed from the version table in Word, and so are their history entries: {versions}",
+        fr: "Des lignes ont été retirées du tableau des versions dans Word, et leurs entrées de l’historique aussi : {versions}",
+    }
+    wrd_11_version_follows(old, new) "WRD-11.version-follows" {
+        en: "version {old} is lower than the highest history version {new}: version goes from {old} to {new}",
+        fr: "La version {old} est plus basse que la plus haute version de l’historique, {new} : version passe de {old} à {new}",
+    }
+    wrd_11_version_ahead(version, highest) "WRD-11.version-ahead" {
+        en: "version {version} is higher than the highest history version {highest}: it is kept, and history has no entry for it",
+        fr: "La version {version} est plus haute que la plus haute version de l’historique, {highest} : elle est gardée, et l’historique n’a pas d’entrée pour elle",
+    }
+    wrd_11_history_dropped(version, keys) "WRD-11.history-dropped" {
+        en: "history entry {version}, removed from the version table in Word, also had {keys}, which the table does not show; they are dropped with it",
+        fr: "L’entrée {version} de l’historique, retirée du tableau des versions dans Word, avait aussi {keys}, que le tableau n’affiche pas ; ces valeurs sont retirées avec elle",
+    }
+    wrd_11_history_not_found() "WRD-11.history-not-found" {
+        en: "the version table is not read back: it was not found; history keeps its embedded entries",
+        fr: "Le tableau des versions n’est pas relu : il est introuvable ; l’historique garde ses entrées enregistrées",
+    }
+    wrd_11_history_row(row) "WRD-11.history-row" {
+        en: "the version table is not read back: row {row} under its header has merged cells or does not fit its columns; history keeps its embedded entries",
+        fr: "Le tableau des versions n’est pas relu : la ligne {row} sous son en-tête a des cellules fusionnées ou ne correspond pas à ses colonnes ; l’historique garde ses entrées enregistrées",
+    }
+    wrd_11_history_date(row, value, format) "WRD-11.history-date" {
+        en: "the version table is not read back: row {row} under its header has {value}, which is not a date in the format {format}; history keeps its embedded entries",
+        fr: "Le tableau des versions n’est pas relu : la ligne {row} sous son en-tête contient {value}, qui n’est pas une date au format {format} ; l’historique garde ses entrées enregistrées",
     }
 }
 
