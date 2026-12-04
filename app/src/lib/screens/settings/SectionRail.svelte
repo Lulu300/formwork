@@ -21,6 +21,7 @@
     conversion: { name: "settings.conversion", summary: "settings.conversionSummary" },
     advanced: { name: "settings.advanced", summary: "settings.advancedSummary" },
     cli: { name: "settings.cli", short: "settings.cliShort", summary: "settings.cliSummary" },
+    fields: { name: "settings.fields", short: "settings.fieldsShort", summary: "settings.fieldsSummary" },
   };
 
   /** The icons of the design, on a 20 × 20 grid. */
@@ -31,6 +32,7 @@
     advanced:
       "M4 5.5h6M14 5.5h2M4 10h2M10 10h6M4 14.5h8M12 3.7a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM8 8.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zM14 12.7a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z",
     cli: "M4 4h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM6.5 8l2 2-2 2M10.5 12.5h3",
+    fields: "M4 6h12a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6.5 8.2v3.6M9 10h5",
   };
 
   let tabs = $state<Partial<Record<Section, HTMLButtonElement>>>({});

@@ -1,9 +1,10 @@
 <!-- The Settings screen (SPEC §14): a rail with the sections Appearance, Home, Conversion,
-     Advanced and Command line and AI, and one card per group of settings. Each change is
-     saved and applies at once. The cards sit side by side from the very large layout (1800)
-     up, except the tables. -->
+     Advanced, Command line and AI, and Profiles and fields, and one card per group of
+     settings. Each change is saved and applies at once. The cards sit side by side from the
+     very large layout (1800) up, except the tables. A link from another screen opens it at
+     a section and scrolls to its anchor (`help.svelte.ts`). -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import { t } from "$lib/i18n/current.svelte";
   import { appSettings, loadSettings } from "$lib/settings.svelte";
@@ -12,6 +13,8 @@
   import AppearanceSection from "./settings/AppearanceSection.svelte";
   import CommandLineSection from "./settings/CommandLineSection.svelte";
   import ConversionSection from "./settings/ConversionSection.svelte";
+  import FieldsSection from "./settings/FieldsSection.svelte";
+  import { anchorId, helpRequest } from "./settings/help.svelte";
   import HomeSection from "./settings/HomeSection.svelte";
   import { showFailure } from "./settings/save.svelte";
   import SectionRail from "./settings/SectionRail.svelte";
@@ -28,6 +31,22 @@
 
   $effect(() => {
     if (active) untrack(() => loadSettings().catch(showFailure));
+  });
+
+  // A link asked for a place of the help: show its section, then its anchor, with the focus
+  // there so that a keyboard or screen reader goes on from it.
+  $effect(() => {
+    const place = helpRequest.place;
+    if (!place) return;
+    helpRequest.place = null;
+    section = place.section;
+    const anchor = place.anchor;
+    if (!anchor) return;
+    void tick().then(() => {
+      const target = document.getElementById(anchorId(place.section, anchor));
+      target?.scrollIntoView({ block: "start" });
+      target?.focus({ preventScroll: true });
+    });
   });
 </script>
 
@@ -53,6 +72,7 @@
       <div class="grid" hidden={section !== "cli"}>
         <CommandLineSection active={active && section === "cli"} />
       </div>
+      <div class="grid" hidden={section !== "fields"}><FieldsSection /></div>
     </div>
   </div>
 </div>

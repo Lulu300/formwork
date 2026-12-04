@@ -4,7 +4,7 @@
   import type { Snippet } from "svelte";
 
   interface Props {
-    onclick: () => void;
+    onclick: (event: MouseEvent) => void;
     warn?: boolean;
     disabled?: boolean;
     children: Snippet;
