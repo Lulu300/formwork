@@ -334,7 +334,9 @@ enum ProfileCommand {
 
 #[derive(Subcommand)]
 enum VariantCommand {
-    /// Add a language variant: a copy of another variant, with its own template.
+    /// Add a language variant: a copy of another variant, with its own template. With
+    /// --template, the fields follow it: matched at the same position (TPL-22) or disabled
+    /// (TPL-20).
     Add {
         /// Profile id.
         id: String,
@@ -368,8 +370,8 @@ enum VariantCommand {
 
 #[derive(Subcommand)]
 enum TemplateCommand {
-    /// Give a variant a new template, and report the fields found, lost (now disabled)
-    /// and new (suggested).
+    /// Give a variant a new template, and report the fields found, matched at the same
+    /// position (TPL-22), lost (now disabled) and new (suggested).
     Replace {
         /// Profile id.
         id: String,
@@ -662,7 +664,14 @@ fn run_variant(
             lang,
             copy,
             template,
-        } => formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?,
+        } => {
+            let added =
+                formwork_ops::add_variant(store, &id, &lang, copy.as_deref(), template.as_deref())?;
+            Output {
+                value: added.value.family,
+                warnings: added.warnings,
+            }
+        }
         VariantCommand::Remove { id, lang } => formwork_ops::remove_variant(store, &id, &lang)?,
         VariantCommand::Default { id, lang } => formwork_ops::set_default_lang(store, &id, &lang)?,
     };

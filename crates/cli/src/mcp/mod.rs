@@ -514,7 +514,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one. Returns the saved profile."
+        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one. With a template, the fields follow it: a field whose text it lacks takes the place at the same position (TPL-22 warning naming both targets), else it becomes disabled (TPL-20). Returns the saved profile."
     )]
     fn add_variant(
         &self,
@@ -529,6 +529,10 @@ impl Formwork {
             template.as_deref(),
         )
         .map_err(message)?;
+        let saved = Output {
+            value: saved.value.family,
+            warnings: saved.warnings,
+        };
         Ok(reply(Some("profile"), saved))
     }
 
@@ -570,7 +574,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). With dry_run, only reports."
+        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), matched (a target the new template lacks, found at the same position, as in a translated template; moved_from is the old target, TPL-22), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). With dry_run, only reports."
     )]
     fn replace_template(
         &self,

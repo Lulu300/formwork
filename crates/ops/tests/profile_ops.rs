@@ -39,7 +39,8 @@ fn add_variant_copies_a_variant_or_takes_a_template() {
     let store = home.store();
     let copied = add_variant(&store, CORP, "fr-FR", None, None).unwrap();
     assert!(copied.warnings.is_empty());
-    let family = copied.value;
+    let family = copied.value.family;
+    assert!(copied.value.report.is_none());
     assert_eq!(keys(&family), ["en", "fr"]);
     assert_eq!(family.variants["fr"].template, "templates/fr.docx");
     assert_eq!(family.variants["fr"].fields, family.variants["en"].fields);
@@ -50,8 +51,11 @@ fn add_variant_copies_a_variant_or_takes_a_template() {
     let bare = home.write("de.dotx", template_without_styles());
     let german = add_variant(&store, CORP, "de", Some("fr"), Some(&bare)).unwrap();
     assert_eq!(german.warnings[0].id, "TPL-15");
-    assert_eq!(german.value.variants["de"].template, "templates/de.dotx");
-    assert_eq!(keys(&german.value), ["en", "fr", "de"]);
+    assert_eq!(
+        german.value.family.variants["de"].template,
+        "templates/de.dotx"
+    );
+    assert_eq!(keys(&german.value.family), ["en", "fr", "de"]);
 
     let usage = |result: Result<_, Error>| assert!(matches!(result, Err(Error::Usage(_))));
     usage(add_variant(&store, CORP, "fr", None, None));

@@ -13,7 +13,7 @@ use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Wa
 pub use crate::emit::emit as emit_markdown;
 pub use crate::markdown::{check, parse as parse_markdown};
 pub use crate::read::Review;
-pub use crate::template::places::{Place, PlaceKind, PlacePart};
+pub use crate::template::places::{MatchedTarget, Place, PlaceKind, PlacePart};
 // Public for the default profile generator test, which compares the generated styles.
 pub use crate::write::default_styles;
 
@@ -260,13 +260,16 @@ pub fn typeset(rules: TypographyRules, lang: &str, text: &str) -> Output<String>
 
 /// Where each target of the `old` template is in the `new` one, `None` when the new
 /// template lacks it; a `text:…#n` whose occurrence moved is found by its surrounding text
-/// (SPEC §10, TPL-20). `filled` are the targets a conversion fills, those of the enabled
-/// fields: a text found only inside a longer one of their texts is lost, as in filling.
+/// (SPEC §10, TPL-20). A `text:` or `choice:` target the new template lacks is found at
+/// the same position when the new template is the same document with other texts, such as
+/// a translation (TPL-22). `filled` are the targets a conversion fills, those of the
+/// enabled fields: a text found only inside a longer one of their texts is lost, as in
+/// filling.
 pub fn match_targets(
     old: &[u8],
     new: &[u8],
     targets: &[Target],
     filled: &[Target],
-) -> Result<Vec<Option<Target>>, Error> {
+) -> Result<Vec<Option<MatchedTarget>>, Error> {
     template::places::match_targets(old, new, targets, filled)
 }

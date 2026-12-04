@@ -47,6 +47,19 @@ enum Token<'a> {
     Box(Choice<'a>),
 }
 
+impl Group<'_> {
+    /// The index, among the `paragraphs` the group was found in, of the paragraph that
+    /// holds its first box: where the group is (TPL-22).
+    pub(crate) fn first_paragraph(&self, paragraphs: &[Paragraph]) -> Option<usize> {
+        match &self.options.first()?.mark {
+            Mark::Text { paragraph, .. } => Some(*paragraph),
+            Mark::Control(sdt) => paragraphs
+                .iter()
+                .position(|p| p.controls.iter().any(|(_, c)| c.span == sdt.span)),
+        }
+    }
+}
+
 /// Whether a paragraph text shows a box: legacy `[ ]` / `[X]` text or a checkbox control.
 pub(crate) fn has_box(text: &str) -> bool {
     BOX.is_match(text)

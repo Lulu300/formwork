@@ -11,7 +11,9 @@ use formwork_core::{Error, Profile};
 use serde::Serialize;
 
 use super::fill::{find_placeholders, same_text};
-use super::inspect::{PLACEHOLDER, ScannedPart, kept_paragraphs, label, label_above, scan};
+use super::inspect::{
+    PLACEHOLDER, ScannedPart, TextKind, date_format_of, kept_paragraphs, label, label_above, scan,
+};
 use super::xml::parse;
 use super::xml::{CONTROL_MARK, Element, Paragraph, collapse, control_name, fields, is_checkbox};
 use super::{BODY_TAG, BODY_TEXT, checkbox, props, toc};
@@ -97,11 +99,42 @@ pub(crate) fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
     let scan = Scan::new(template)?;
     let roots = scan.roots()?;
     let parsed = Parsed::new(&scan.parts, &roots);
-    Ok(parsed.places(&scan.proposal))
+    Ok(parsed
+        .located(&scan.proposal)
+        .into_iter()
+        .map(|located| located.place)
+        .collect())
+}
+
+/// Where a target of an old template is in a new one ([`match_targets`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchedTarget {
+    /// The target in the new template.
+    pub target: Target,
+    /// Found at the same position, not by its text: the new template is the same document
+    /// with other texts, such as a translation (TPL-22).
+    pub by_position: bool,
+    /// For a checkbox group found by position: its options, in order.
+    pub options: Vec<String>,
+    /// For a date found by position: the format its new text shows, as `inspect` gives it.
+    pub format: Option<String>,
+}
+
+impl MatchedTarget {
+    /// A target found by its text.
+    fn same(target: Target) -> Self {
+        Self {
+            target,
+            by_position: false,
+            options: Vec::new(),
+            format: None,
+        }
+    }
 }
 
 /// Where each target of the `old` template is in the `new` one: the same target, a
-/// `text:…#n` whose occurrence moved, or `None` when the new template lacks it (TPL-20).
+/// `text:…#n` whose occurrence moved, the place at the same position (TPL-22), or `None`
+/// when the new template lacks it (TPL-20).
 ///
 /// A moved occurrence is found by its surrounding text, as WRD-11 reads values back: the
 /// paragraph text around it, else the label next to it, in the same kind of part. A
@@ -109,18 +142,25 @@ pub(crate) fn template_places(template: &[u8]) -> Result<Vec<Place>, Error> {
 /// counted as filling counts them: where a text overlaps a `text:` target of `filled`
 /// (the targets a conversion fills), the longest one takes the text, so a text found only
 /// inside a longer filled text is lost.
+///
+/// A `text:` or `choice:` target the new template lacks is then looked for at the same
+/// position ([`Position`]): a text of the same kind ([`TextKind`]), or a checkbox group
+/// with as many boxes, that no other target reaches. It is found only when there is
+/// exactly one such place for each place of the target. A text of no placeholder kind
+/// ([`TextKind::Other`]) is looked for only in table cells.
 pub(crate) fn match_targets(
     old: &[u8],
     new: &[u8],
     targets: &[Target],
     filled: &[Target],
-) -> Result<Vec<Option<Target>>, Error> {
+) -> Result<Vec<Option<MatchedTarget>>, Error> {
     let old_scan = Scan::new(old)?;
     let new_scan = Scan::new(new)?;
     let (old_roots, new_roots) = (old_scan.roots()?, new_scan.roots()?);
     let old_parsed = Parsed::new(&old_scan.parts, &old_roots);
     let new_parsed = Parsed::new(&new_scan.parts, &new_roots);
-    let places = new_parsed.places(&new_scan.proposal);
+    let located = new_parsed.located(&new_scan.proposal);
+    let places: Vec<&Place> = located.iter().map(|l| &l.place).collect();
     let texts: Vec<&str> = filled
         .iter()
         .filter_map(|target| match target {
@@ -147,7 +187,160 @@ pub(crate) fn match_targets(
             _ => exists.then(|| target.clone()),
         });
     }
-    Ok(found)
+    let old_located = old_parsed.located(&old_scan.proposal);
+    let mut used: Vec<Target> = found.iter().flatten().cloned().collect();
+    let mut matched = Vec::new();
+    for (target, found) in targets.iter().zip(found) {
+        let Some(target) = found.map(MatchedTarget::same).or_else(|| {
+            let at = Positions {
+                old: &old_parsed,
+                old_places: &old_located,
+                new: &new_parsed,
+                new_places: &located,
+                texts: &texts,
+                used: &used,
+            };
+            // The same target is no match: it was found, only not at its old occurrence.
+            at.matched(target).map(|matched| {
+                if matched.target == *target {
+                    MatchedTarget::same(matched.target)
+                } else {
+                    matched
+                }
+            })
+        }) else {
+            matched.push(None);
+            continue;
+        };
+        used.push(target.target.clone());
+        matched.push(Some(target));
+    }
+    Ok(matched)
+}
+
+/// Where a paragraph is in its template, whatever its text (TPL-22): its part (the kind,
+/// then the rank among the parts of that kind), its table cell (the table among those of
+/// the part, the row, the cell) and its rank among the paragraphs of that cell, or outside
+/// a table its rank among the paragraphs outside tables, with its paragraph style. Only
+/// the paragraphs `inspect` scans count.
+#[derive(Debug, PartialEq)]
+struct Position {
+    part: PlacePart,
+    rank: usize,
+    cell: Option<[usize; 3]>,
+    paragraph: usize,
+    style: Option<String>,
+}
+
+/// What finding a target at the same position compares: the old and new templates with
+/// their places, the texts a conversion fills, and the targets already found.
+struct Positions<'a> {
+    old: &'a Parsed<'a>,
+    old_places: &'a [Located],
+    new: &'a Parsed<'a>,
+    new_places: &'a [Located],
+    texts: &'a [&'a str],
+    used: &'a [Target],
+}
+
+impl Positions<'_> {
+    /// The target of the new template at the position of `target` in the old one.
+    fn matched(&self, target: &Target) -> Option<MatchedTarget> {
+        match target {
+            Target::Text {
+                placeholder,
+                occurrence,
+            } => self.text(placeholder, *occurrence),
+            Target::Choice(_) => self.choice(target),
+            _ => None,
+        }
+    }
+
+    /// A `text:` target: each of its occurrences has one place at its position, all of
+    /// them one target.
+    fn text(&self, text: &str, occurrence: Option<usize>) -> Option<MatchedTarget> {
+        let all = self.old.occurrences(text, self.texts);
+        let olds = match occurrence {
+            Some(n) => vec![*all.get(n - 1)?],
+            None => all,
+        };
+        let kind = TextKind::of(text);
+        let mut places = Vec::new();
+        for (part, index, _) in olds {
+            let at = self.old.position(part, index)?;
+            // A fixed text outside a table is too easily another one: one paragraph more
+            // before it shifts its rank onto a neighbour.
+            if kind == TextKind::Other && at.cell.is_none() {
+                return None;
+            }
+            let fitting = |place: &Place| {
+                matches!(place.kind, PlaceKind::Placeholder | PlaceKind::Text)
+                    && TextKind::of(&place.text) == kind
+            };
+            places.push(self.only(&at, fitting)?);
+        }
+        let first = places.first()?;
+        let target = match places.as_slice() {
+            [only] => only.place.target.clone(),
+            // Every occurrence of one text: the target without `#n`.
+            _ if places.iter().all(|p| p.place.text == first.place.text)
+                && self.new.occurrences(&first.place.text, &[]).len() == places.len() =>
+            {
+                Target::Text {
+                    placeholder: first.place.text.clone(),
+                    occurrence: None,
+                }
+            }
+            _ => return None,
+        };
+        let format = (kind == TextKind::Date)
+            .then(|| date_format_of(&first.place.text))
+            .flatten();
+        Some(MatchedTarget {
+            target,
+            by_position: true,
+            options: Vec::new(),
+            format,
+        })
+    }
+
+    /// A `choice:` target: the checkbox group at its position, with as many boxes.
+    fn choice(&self, target: &Target) -> Option<MatchedTarget> {
+        let [old] = self
+            .old_places
+            .iter()
+            .filter(|l| l.place.kind == PlaceKind::Choice && l.place.is_target_of(target))
+            .collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        let (part, index) = old.at?;
+        let at = self.old.position(part, index)?;
+        let fitting = |place: &Place| place.kind == PlaceKind::Choice;
+        let new = self.only(&at, fitting)?;
+        (new.options.len() == old.options.len()).then(|| MatchedTarget {
+            target: new.place.target.clone(),
+            by_position: true,
+            options: new.options.clone(),
+            format: None,
+        })
+    }
+
+    /// The only place of the new template at position `at` that `fitting` accepts and no
+    /// target found already reaches.
+    fn only(&self, at: &Position, fitting: impl Fn(&Place) -> bool) -> Option<&Located> {
+        let mut candidates = self.new_places.iter().filter(|l| {
+            fitting(&l.place)
+                && !self.used.iter().any(|t| l.place.is_target_of(t))
+                && l.at
+                    .and_then(|(part, index)| self.new.position(part, index))
+                    .is_some_and(|position| position == *at)
+        });
+        match (candidates.next(), candidates.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        }
+    }
 }
 
 /// Occurrence `n` of `text` in the `old` template, found again in the `new` one: among
@@ -180,6 +373,25 @@ fn moved(old: &Parsed, new: &Parsed, text: &str, n: usize, texts: &[&str]) -> Op
         _ => return None,
     };
     Some(target(k + 1))
+}
+
+/// A [`Place`] with where it is: the part and the kept paragraph of its text or of the
+/// first box of its group (none for controls and properties), and the options of a group.
+struct Located {
+    place: Place,
+    at: Option<(usize, usize)>,
+    options: Vec<String>,
+}
+
+impl Located {
+    /// A place whose position does not count: a control or a property.
+    fn unplaced(place: Place) -> Self {
+        Self {
+            place,
+            at: None,
+            options: Vec::new(),
+        }
+    }
 }
 
 /// A template read as `inspect` reads it.
@@ -260,8 +472,9 @@ impl<'a> Parsed<'a> {
         }
     }
 
-    /// Every place, each target once; `proposal` tells which ones `inspect` proposes.
-    fn places(&self, proposal: &Profile) -> Vec<Place> {
+    /// Every place, each target once, with where it is; `proposal` tells which ones
+    /// `inspect` proposes.
+    fn located(&self, proposal: &Profile) -> Vec<Located> {
         let mut places = Vec::new();
         for part in 0..self.parts.len() {
             self.add_controls(part, &mut places);
@@ -269,7 +482,7 @@ impl<'a> Parsed<'a> {
             self.add_choices(part, &mut places);
         }
         self.add_texts(&mut places);
-        for place in &mut places {
+        for Located { place, .. } in &mut places {
             place.proposed = proposal
                 .fields
                 .values()
@@ -280,7 +493,7 @@ impl<'a> Parsed<'a> {
     }
 
     /// Content controls with a tag or title, but checkboxes and the body marker.
-    fn add_controls(&self, part: usize, places: &mut Vec<Place>) {
+    fn add_controls(&self, part: usize, places: &mut Vec<Located>) {
         let xml = &self.parts[part].xml;
         let controls = self.roots[part]
             .descendants()
@@ -296,19 +509,17 @@ impl<'a> Parsed<'a> {
                 .map(|content| collapse(&content.plain_text(xml)))
                 .unwrap_or_default();
             let place = self.place(part, Target::ContentControl(name), PlaceKind::Control);
-            push_new(
-                places,
-                Place {
-                    text,
-                    label: self.label_left(part, sdt.span.start),
-                    ..place
-                },
-            );
+            let place = Place {
+                text,
+                label: self.label_left(part, sdt.span.start),
+                ..place
+            };
+            push_new(places, Located::unplaced(place));
         }
     }
 
     /// Document properties shown by a field (`DOCPROPERTY`, `TITLE`…).
-    fn add_properties(&self, part: usize, places: &mut Vec<Place>) {
+    fn add_properties(&self, part: usize, places: &mut Vec<Located>) {
         let (xml, root) = (&self.parts[part].xml, &self.roots[part]);
         let complex = fields(root, xml).into_iter().map(|field| {
             let shown: String = field.result.iter().map(|run| run.plain_text(xml)).collect();
@@ -327,36 +538,34 @@ impl<'a> Parsed<'a> {
                 continue;
             }
             let place = self.place(part, Target::Property(name), PlaceKind::Property);
-            push_new(
-                places,
-                Place {
-                    text: collapse(&shown),
-                    label: self.label_left(part, at.span.start),
-                    ..place
-                },
-            );
+            let place = Place {
+                text: collapse(&shown),
+                label: self.label_left(part, at.span.start),
+                ..place
+            };
+            push_new(places, Located::unplaced(place));
         }
     }
 
     /// Checkbox groups next to their label (TPL-06).
-    fn add_choices(&self, part: usize, places: &mut Vec<Place>) {
-        for group in checkbox::groups(&self.kept[part], &self.parts[part].xml) {
-            let options: Vec<&str> = group.options.iter().map(|o| o.label.as_str()).collect();
+    fn add_choices(&self, part: usize, places: &mut Vec<Located>) {
+        let paragraphs = &self.kept[part];
+        for group in checkbox::groups(paragraphs, &self.parts[part].xml) {
+            let options: Vec<String> = group.options.iter().map(|o| o.label.clone()).collect();
+            let at = group.first_paragraph(paragraphs).map(|index| (part, index));
             let place = self.place(part, Target::Choice(group.label.clone()), PlaceKind::Choice);
-            push_new(
-                places,
-                Place {
-                    text: options.join(" · "),
-                    label: group.label,
-                    ..place
-                },
-            );
+            let place = Place {
+                text: options.join(" · "),
+                label: group.label,
+                ..place
+            };
+            push_new(places, Located { place, at, options });
         }
     }
 
     /// The placeholders `inspect` detects, outside tagged controls, and the other short
     /// fixed texts: each occurrence is a place, numbered as `text:…#n` counts them.
-    fn add_texts(&self, places: &mut Vec<Place>) {
+    fn add_texts(&self, places: &mut Vec<Located>) {
         let mut found: Vec<(At, &str, PlaceKind)> = Vec::new();
         for (part, paragraphs) in self.kept.iter().enumerate() {
             for (index, paragraph) in paragraphs.iter().enumerate() {
@@ -388,11 +597,15 @@ impl<'a> Parsed<'a> {
                 occurrence: (all.len() > 1).then_some(n + 1),
             };
             let (part, index, offset) = at;
-            places.push(Place {
-                text: text.to_owned(),
-                occurrence: n + 1,
-                label: self.label_at(part, index, offset, text),
-                ..self.place(part, target, kind)
+            places.push(Located {
+                place: Place {
+                    text: text.to_owned(),
+                    occurrence: n + 1,
+                    label: self.label_at(part, index, offset, text),
+                    ..self.place(part, target, kind)
+                },
+                at: Some((part, index)),
+                options: Vec::new(),
             });
         }
     }
@@ -503,6 +716,44 @@ impl<'a> Parsed<'a> {
         label(paragraphs, index, offset)
     }
 
+    /// The [`Position`] of the kept paragraph `index` of `part`.
+    fn position(&self, part: usize, index: usize) -> Option<Position> {
+        let (xml, root) = (&self.parts[part].xml, &self.roots[part]);
+        let paragraphs = &self.kept[part];
+        let paragraph = &paragraphs[index];
+        let at = paragraph.element.span.start;
+        let cell = match paragraph.scope.cell {
+            Some(start) => {
+                let table = root.enclosing("w:tbl", at)?;
+                let row = root.enclosing("w:tr", at)?;
+                let tables = root.descendants().into_iter().filter(|e| e.name == "w:tbl");
+                Some([
+                    tables.into_iter().position(|t| t.span == table.span)?,
+                    table
+                        .children_named("w:tr")
+                        .position(|r| r.span == row.span)?,
+                    row.children_named("w:tc")
+                        .position(|c| c.span.start == start)?,
+                ])
+            }
+            None => None,
+        };
+        let same_block = |p: &&Paragraph| p.scope.cell == paragraph.scope.cell;
+        Some(Position {
+            part: self.kinds[part],
+            rank: self.kinds[..part]
+                .iter()
+                .filter(|kind| **kind == self.kinds[part])
+                .count(),
+            cell,
+            paragraph: paragraphs[..index].iter().filter(same_block).count(),
+            style: paragraph
+                .element
+                .child("w:pPr")
+                .and_then(|pr| pr.child_val(xml, "w:pStyle")),
+        })
+    }
+
     /// A place of `part` with its target and kind; the caller fills the rest.
     fn place(&self, part: usize, target: Target, kind: PlaceKind) -> Place {
         Place {
@@ -517,10 +768,13 @@ impl<'a> Parsed<'a> {
     }
 }
 
-/// Adds `place` unless a place with its target is listed: a control, property or group
+/// Adds `located` unless a place with its target is listed: a control, property or group
 /// found in several parts is one target.
-fn push_new(places: &mut Vec<Place>, place: Place) {
-    if !places.iter().any(|p| p.target == place.target) {
-        places.push(place);
+fn push_new(places: &mut Vec<Located>, located: Located) {
+    if !places
+        .iter()
+        .any(|l| l.place.target == located.place.target)
+    {
+        places.push(located);
     }
 }

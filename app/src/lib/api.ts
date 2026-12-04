@@ -159,7 +159,12 @@ export interface Variant {
   options: VariantOptions;
   typography?: Typography;
   layout?: Layout;
+  /** The option labels of other languages of the check box fields, by field key: label → option (TPL-22). */
+  option_aliases?: OptionAliases;
 }
+
+/** By field key, the option labels of other languages, each mapped to the option at its position. */
+export type OptionAliases = Record<string, Record<string, string>>;
 
 /** A profile: a family of language variants (`formwork_core::family::ProfileFamily`, D5). */
 export interface ProfileFamily {
@@ -222,13 +227,15 @@ export interface ReplacedField {
   key: string;
   /** Its target in the new template; for a lost field, the target it keeps. */
   target: string;
-  /** Its target in the old template, when a `text:…#n` occurrence moved. */
+  /** Its target in the old template, when a `text:…#n` occurrence moved or the field was matched by position. */
   moved_from?: string;
 }
 
 /** What replacing a template found (`formwork_ops::TemplateReport`, D10). */
 export interface TemplateReport {
   found: ReplacedField[];
+  /** Found at the same position in a template that is the same document translated (TPL-22). */
+  matched: ReplacedField[];
   /** They become disabled and keep their target. */
   lost: ReplacedField[];
   /** The fields the new template suggests, by key. */
@@ -519,9 +526,16 @@ export const saveNewProfile = (profile: Profile, file: string, info: FamilyInfo,
 export const saveProfile = (family: ProfileFamily) =>
   invoke<Output<ProfileFamily>>("save_profile", { family });
 
+/** What adding a language did (`formwork_ops::AddedVariant`). */
+export interface AddedVariant {
+  family: ProfileFamily;
+  /** With a template of its own: what became of the fields copied (TPL-22, TPL-20). */
+  report?: TemplateReport;
+}
+
 /** Adds a language: a copy of the variant `copyFrom`, with the template `template` when given. */
 export const addVariant = (id: string, lang: string, copyFrom: string, template?: string) =>
-  invoke<Output<ProfileFamily>>("add_variant", { id, lang, copyFrom, template });
+  invoke<Output<AddedVariant>>("add_variant", { id, lang, copyFrom, template });
 
 /** Removes a language; the last one cannot be removed (PRF-04 when the default goes). */
 export const removeVariant = (id: string, lang: string) =>

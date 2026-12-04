@@ -709,6 +709,10 @@ fn english_texts_are_unchanged() {
             "field client: the new template has no cc:Client; the field is disabled and keeps its target",
         ),
         (
+            tpl_22_matched("title", "text:TITRE", "text:TITLE"),
+            "field title: the new template has no text:TITRE; the field now writes at the same place, text:TITLE",
+        ),
+        (
             tpl_21_no_toc("en"),
             "the new template of the en variant has no table of contents, but the profile starts the body after it: previews and conversions fail until you choose another template or change where the body starts",
         ),

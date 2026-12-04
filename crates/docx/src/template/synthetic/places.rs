@@ -55,6 +55,20 @@ fn target(text: &str) -> Target {
     text.parse().unwrap()
 }
 
+/// The targets [`match_targets`] finds, by text or by position.
+fn found_targets(
+    old: &[u8],
+    new: &[u8],
+    targets: &[Target],
+    filled: &[Target],
+) -> Vec<Option<Target>> {
+    match_targets(old, new, targets, filled)
+        .unwrap()
+        .into_iter()
+        .map(|found| found.map(|found| found.target))
+        .collect()
+}
+
 #[test]
 fn controls_properties_and_checkbox_groups_are_places() {
     let places = places();
@@ -209,8 +223,7 @@ fn tpl_20_targets_are_found_moved_or_lost_in_a_new_template() {
     ]
     .map(target)
     .to_vec();
-    let found: Vec<Option<String>> = match_targets(&old, &new, &targets, &targets)
-        .unwrap()
+    let found: Vec<Option<String>> = found_targets(&old, &new, &targets, &targets)
         .into_iter()
         .map(|t| t.map(|t| t.to_string()))
         .collect();
@@ -230,7 +243,7 @@ fn tpl_20_targets_are_found_moved_or_lost_in_a_new_template() {
         ]
     );
     // The same template finds every target where it was.
-    let same = match_targets(&old, &old, &targets[..3], &targets[..3]).unwrap();
+    let same = found_targets(&old, &old, &targets[..3], &targets[..3]);
     assert_eq!(
         same,
         targets[..3].iter().cloned().map(Some).collect::<Vec<_>>()
@@ -244,16 +257,16 @@ fn tpl_20_a_text_found_only_inside_a_longer_target_is_lost() {
     let old = dated(">Le JJ/MM/AAAA, revu le JJ/MM/AA<");
     let new = dated(">Le JJ/MM/AAAA<");
     let targets = ["text:JJ/MM/AAAA", "text:JJ/MM/AA"].map(target).to_vec();
-    let found = match_targets(&old, &new, &targets, &targets).unwrap();
+    let found = found_targets(&old, &new, &targets, &targets);
     assert_eq!(found, [Some(targets[0].clone()), None]);
     // Alone, the shorter text is found inside the longer one, as filling would find it.
-    let alone = match_targets(&old, &new, &targets[1..], &targets[1..]).unwrap();
+    let alone = found_targets(&old, &new, &targets[1..], &targets[1..]);
     assert_eq!(alone, [Some(targets[1].clone())]);
     // An occurrence number counts only what the longer target leaves.
     let numbered = ["text:JJ/MM/AAAA", "text:JJ/MM/AA#1"].map(target).to_vec();
-    let found = match_targets(&old, &new, &numbered, &numbered).unwrap();
+    let found = found_targets(&old, &new, &numbered, &numbered);
     assert_eq!(found[1], None);
     // A disabled field fills nothing: its longer text does not take the shorter one.
-    let found = match_targets(&old, &new, &targets, &targets[1..]).unwrap();
+    let found = found_targets(&old, &new, &targets, &targets[1..]);
     assert_eq!(found, [Some(targets[0].clone()), Some(targets[1].clone())]);
 }

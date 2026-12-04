@@ -248,6 +248,55 @@ export function uniqueKey(base: string, taken: string[]): string {
   return `${base}-${n}`;
 }
 
+/**
+ * `aliases` where the options `from` of the field `key` name the options `to` at the
+ * same position, and its aliases of `from` name `to` (TPL-22), as the engine records them
+ * for a matched check box group. A label that is one of the options `to` needs no alias:
+ * the option wins. Lists of different lengths change nothing.
+ */
+export function aliasOptions(
+  aliases: api.OptionAliases,
+  key: string,
+  from: string[],
+  to: string[],
+): api.OptionAliases {
+  if (from.length !== to.length) return aliases;
+  const entry = Object.fromEntries(
+    Object.entries(aliases[key] ?? {}).map(([alias, option]) => {
+      const at = from.indexOf(option);
+      return [alias, at < 0 ? option : to[at]];
+    }),
+  );
+  from.forEach((option, at) => (entry[option] = to[at] ?? option));
+  const kept = Object.entries(entry).filter(([alias]) => !to.includes(alias));
+  const { [key]: _old, ...others } = aliases;
+  return kept.length > 0 ? { ...others, [key]: Object.fromEntries(kept) } : others;
+}
+
+/** How a check box field took the options of its new place: by position, or not, since the counts differ. */
+export type OptionsMapping = "mapped" | "differ" | null;
+
+/**
+ * `row` moved to the place of the suggested `field` ("Associer à…", TPL-22), as a match by
+ * position moves it: enabled again with its key, label and default, the place, a date
+ * format of the place, and for a check box group its options. Options map by position,
+ * the default with them, when both lists are as long (`mapped`); else the row takes the
+ * new options and keeps its default (`differ`).
+ */
+export function associateRow(row: FieldRow, field: api.ProfileField): { row: FieldRow; options: OptionsMapping } {
+  const state: FieldState = row.state !== "disabled" ? row.state : row.base.required ? "required" : "optional";
+  const moved: FieldRow = { ...row, target: field.target ?? "", state };
+  // A date shown as free text (an empty format) stays so.
+  if (field.format && formatKind(row) !== "version" && row.base.format !== "") moved.format = field.format;
+  const options = field.options ?? [];
+  if (options.length === 0 || targetKind(moved.target) !== "choice") return { row: moved, options: null };
+  moved.options = options;
+  if (row.options.length !== options.length) return { row: moved, options: row.options.length > 0 ? "differ" : null };
+  const at = row.defaultKind === "fixed" ? row.options.indexOf(row.defaultValue) : -1;
+  if (at >= 0) moved.defaultValue = options[at] ?? row.defaultValue;
+  return { row: moved, options: "mapped" };
+}
+
 /** The kind of place a target names, by its prefix. */
 export type TargetKind = "cc" | "prop" | "text" | "choice";
 

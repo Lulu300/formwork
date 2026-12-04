@@ -1308,7 +1308,7 @@ fn languages_are_added_given_a_template_and_removed() {
             json!({ "id": CORP, "lang": "fr", "copyFrom": "en" }),
         )
         .expect("add");
-    let languages: Vec<_> = added["value"]["variants"]
+    let languages: Vec<_> = added["value"]["family"]["variants"]
         .as_object()
         .expect("variants")
         .keys()
