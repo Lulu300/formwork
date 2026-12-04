@@ -33,7 +33,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Theme outputs without a Word document no longer warn that the template names no body font (MER-03), and the window of a failed theme PDF names the web page written beside it as a web page.
 - A formula after dollars that stay text in the same paragraph is a formula again: in `x$^2$ and ($x$)`, `$x$` was read as text, as the 4.0.2 fix for amounts (`M$`) escaped all those dollars at once.
 - The theme PDF no longer fails on a link with an empty address (`[text]()`): it shows the text, as the DOCX does (LNK-04).
-- YAML anchors, aliases and merge keys (`<<: *base`) in the front matter are resolved instead of failing every conversion, and a YAML null (`key:`, `null`, `~`) is no value instead of the text `null` or `~` (FMT-01).
+- YAML anchors, aliases and merge keys (`<<: *base`) in the front matter are resolved instead of failing every conversion (up to 10 000 values once expanded, so that nested aliases cannot fill the memory), and a YAML null (`key:`, `null`, `~`) is no value instead of the text `null` or `~` (FMT-01).
 - The conversion warns when it removes a manual heading number (HDG-04), as `formwork check` did.
 - `formwork check` (and MCP `check_markdown`) reports what the conversion would warn, such as a missing image, a list nested too deep or an unknown code theme, by running the conversion without writing anything; on the torture corpus it takes 14 ms a document instead of 6 ms.
 - Links that run code (`javascript:`, `vbscript:`, `data:`) keep their text only in the DOCX and the theme PDF too, with a new LNK-10 warning, and the web page now warns about a link to no heading (LNK-01), as the other outputs do.

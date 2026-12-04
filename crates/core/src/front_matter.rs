@@ -586,6 +586,7 @@ fn read_document(yaml: &str) -> Result<Option<Value>, Error> {
     let mut reader = Reader {
         events: Parser::new_from_str_with_options(yaml, options),
         anchors: HashMap::new(),
+        nodes: 0,
     };
     loop {
         match reader.next()? {
@@ -596,10 +597,17 @@ fn read_document(yaml: &str) -> Result<Option<Value>, Error> {
     }
 }
 
+/// The most nodes a front matter may hold once its aliases are expanded. A real one holds a
+/// few dozen; the budget stops nested aliases from growing exponentially (FMT-01).
+const MAX_NODES: usize = 10_000;
+
 /// The YAML events of a front matter, with the values of the anchors met so far.
 struct Reader<'a> {
     events: Parser<'a, StrInput<'a>>,
-    anchors: HashMap<usize, Value>,
+    /// Each anchor's value and its number of nodes.
+    anchors: HashMap<usize, (Value, usize)>,
+    /// The nodes built so far, each alias counting as many as its value holds.
+    nodes: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -616,8 +624,31 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| bad("unexpected end of front matter"))
     }
 
+    /// Counts `nodes` more nodes against [`MAX_NODES`].
+    fn count(&mut self, nodes: usize) -> Result<(), Error> {
+        self.nodes += nodes;
+        if self.nodes > MAX_NODES {
+            return Err(bad(format!(
+                "FMT-01: the YAML aliases expand to more than {MAX_NODES} values"
+            )));
+        }
+        Ok(())
+    }
+
     /// The node `first` starts, an alias replaced by the value of its anchor.
     fn node(&mut self, first: Event<'a>) -> Result<Value, Error> {
+        let start = self.nodes;
+        if let Event::Alias(anchor) = first {
+            let size = self
+                .anchors
+                .get(&anchor)
+                .map(|(_, size)| *size)
+                .ok_or_else(|| bad("a YAML alias names no anchor"))?;
+            // Count before cloning, so the budget bounds the expansion.
+            self.count(size)?;
+            return Ok(self.anchors[&anchor].0.clone());
+        }
+        self.count(1)?;
         let (value, anchor) = match first {
             Event::Scalar(text, style, anchor, tag) => {
                 let null = style == ScalarStyle::Plain
@@ -629,13 +660,6 @@ impl<'a> Reader<'a> {
                     text.into_owned()
                 };
                 (Value::Scalar(text), anchor)
-            }
-            Event::Alias(anchor) => {
-                return self
-                    .anchors
-                    .get(&anchor)
-                    .cloned()
-                    .ok_or_else(|| bad("a YAML alias names no anchor"));
             }
             Event::SequenceStart(_, anchor, _) => {
                 let mut items = Vec::new();
@@ -651,7 +675,8 @@ impl<'a> Reader<'a> {
             other => return Err(bad(format!("unsupported YAML construct: {other:?}"))),
         };
         if anchor != 0 {
-            self.anchors.insert(anchor, value.clone());
+            self.anchors
+                .insert(anchor, (value.clone(), self.nodes - start));
         }
         Ok(value)
     }
@@ -1988,6 +2013,24 @@ mod tests {
         assert_eq!(fm.custom[4], ("approver".to_string(), text("Marie")));
         let quoted = parsed("---\n\"<<\": a\n---\n").value.0;
         assert_eq!(quoted.custom, [("<<".to_string(), text("a"))]);
+    }
+
+    #[test]
+    fn fmt_01_nested_aliases_fail_fast_past_the_budget() {
+        // "Billion laughs": eight levels of ten aliases would expand to 10^8 scalars.
+        let mut yaml = String::from("---\nl0: &l0 [a, a, a, a, a, a, a, a, a, a]\n");
+        for level in 1..8 {
+            let items = vec![format!("*l{}", level - 1); 10].join(", ");
+            yaml.push_str(&format!("l{level}: &l{level} [{items}]\n"));
+        }
+        yaml.push_str("---\n");
+        let started = std::time::Instant::now();
+        let error = parse(&yaml).expect_err("the expansion is refused");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(error.to_string().contains("FMT-01"), "{error}");
+        // A front matter within the budget still loads.
+        let small = "---\nl0: &l0 [a, a]\nl1: [*l0, *l0]\n---\n";
+        assert!(parse(small).is_ok());
     }
 
     #[test]

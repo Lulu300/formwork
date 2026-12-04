@@ -160,7 +160,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 
 | ID | Dir | Pitfall | Rule |
 |---|---|---|---|
-| FMT-01 | ⇄ | YAML 1.1 coercions: `version: 1.10` → `1.1`, `no` → `false`. | YAML 1.2 parser. Text keys stay strings. Always emit `version` quoted. Anchors, aliases and merge keys (`<<: *base`) are resolved on load; a plain null (`~`, `null` or nothing) is no value. A custom value with no value (a YAML null) is written with no value (`key:`, `-`), never as the string `"~"` or `"null"`. |
+| FMT-01 | ⇄ | YAML 1.1 coercions: `version: 1.10` → `1.1`, `no` → `false`. | YAML 1.2 parser. Text keys stay strings. Always emit `version` quoted. Anchors, aliases and merge keys (`<<: *base`) are resolved on load, up to 10 000 values once expanded: past that, nested aliases ("billion laughs") are refused with an error; a plain null (`~`, `null` or nothing) is no value. A custom value with no value (a YAML null) is written with no value (`key:`, `-`), never as the string `"~"` or `"null"`. |
 | FMT-02 | ← | Values with `:`, `#`, leading `@`, `*` or quotes. | Quote when needed. |
 | FMT-03 | → | A BOM or blank line before the opening `---`. | Strip the BOM. Tolerate leading blank lines + warning. |
 | FMT-04 | → | A `---` later in the body. | Only the first block at the top is front matter. |
