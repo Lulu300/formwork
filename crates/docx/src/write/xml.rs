@@ -278,6 +278,7 @@ fn find(xml: &str, wanted: impl Fn(&BytesStart<'_>) -> bool) -> Option<&str> {
 }
 
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const W15_NS: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const IGNORABLE: &str = "mc:Ignorable=\"";
 
 /// A Word checkbox content control, checked or not, that the user can click (LST-06).
@@ -299,20 +300,32 @@ pub(super) fn checkbox(checked: bool) -> String {
 /// The part's XML with the `w14` namespace declared on its root and listed in
 /// `mc:Ignorable`, so Word versions that do not know it skip the checkbox (LST-06).
 pub(super) fn declare_w14(xml: &str) -> String {
+    declare_ignorable(xml, "w14", W14_NS)
+}
+
+/// The part's XML with the `w15` namespace declared on its root and listed in
+/// `mc:Ignorable`, so Word 2010 skips the `w15:appearance` of a field's mark (TPL-28).
+pub(crate) fn declare_w15(xml: &str) -> String {
+    declare_ignorable(xml, "w15", W15_NS)
+}
+
+/// The part's XML with the namespace `ns` declared as `prefix` on its root and the prefix
+/// listed in `mc:Ignorable`, the markup-compatibility namespace declared as needed.
+fn declare_ignorable(xml: &str, prefix: &str, ns: &str) -> String {
     let Some(root) = root_tag(xml) else {
         return xml.to_owned();
     };
     let mut tag = xml[root.clone()].to_owned();
     let mut declarations = String::new();
-    if !tag.contains("xmlns:w14=") {
-        declarations += &format!(r#" xmlns:w14="{W14_NS}""#);
+    if !tag.contains(&format!("xmlns:{prefix}=")) {
+        declarations += &format!(r#" xmlns:{prefix}="{ns}""#);
     }
     match tag.find(IGNORABLE) {
         Some(at) => {
             let value_at = at + IGNORABLE.len();
             let end = value_at + tag[value_at..].find('"').unwrap_or(0);
-            if !tag[value_at..end].split_whitespace().any(|n| n == "w14") {
-                tag.insert_str(end, " w14");
+            if !tag[value_at..end].split_whitespace().any(|n| n == prefix) {
+                tag.insert_str(end, &format!(" {prefix}"));
             }
         }
         None => {
@@ -320,7 +333,7 @@ pub(super) fn declare_w14(xml: &str) -> String {
                 declarations +=
                     r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
             }
-            declarations += r#" mc:Ignorable="w14""#;
+            declarations += &format!(r#" mc:Ignorable="{prefix}""#);
         }
     }
     let name_end = tag.find(|c: char| c.is_whitespace() || c == '>' || c == '/');

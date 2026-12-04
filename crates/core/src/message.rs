@@ -1064,6 +1064,22 @@ catalog! {
         en: "the date control of field `{key}` is set to the language {lid}, not to the variant's {lang}: dates picked in Word follow {lid}",
         fr: "Le contrôle de date du champ `{key}` est réglé sur la langue {lid}, pas sur celle de la variante ({lang}) : les dates choisies dans Word suivent {lid}",
     }
+    tpl_28_inside_control(target, key) "TPL-28.inside-control" {
+        en: "the place {target} of field `{key}` is inside a content control of another tool or field; it is not marked",
+        fr: "L’emplacement {target} du champ `{key}` est dans un contrôle de contenu d’un autre outil ou d’un autre champ ; il n’est pas marqué",
+    }
+    tpl_28_repeating(target, key) "TPL-28.repeating" {
+        en: "the place {target} of field `{key}` is inside a repeating section; it is not marked",
+        fr: "L’emplacement {target} du champ `{key}` est dans une section répétée ; il n’est pas marqué",
+    }
+    tpl_28_field_boxes(target, key) "TPL-28.field-boxes" {
+        en: "the checkbox group {target} of field `{key}` is made of AUTOTEXTLIST fields, which LibreOffice shows with other spacing inside a mark; it is not marked and is still found by its label",
+        fr: "Le groupe de cases {target} du champ `{key}` est fait de champs AUTOTEXTLIST, que LibreOffice affiche avec d’autres espacements dans une marque ; il n’est pas marqué et reste trouvé par son libellé",
+    }
+    tpl_28_split(target, key) "TPL-28.split" {
+        en: "the place {target} of field `{key}` spans a field code, a link or a checkbox; it is not marked",
+        fr: "L’emplacement {target} du champ `{key}` chevauche un code de champ, un lien ou une case à cocher ; il n’est pas marqué",
+    }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",
         fr: "La source Markdown des blocs inchangés n’a pas pu être gardée à côté des blocs modifiés ; tout le corps est en Markdown canonique",

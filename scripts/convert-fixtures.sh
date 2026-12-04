@@ -4,7 +4,8 @@
 # FORMWORK_HOME), plus the synthetic test templates and the documents made from them, the
 # documents with page numbers in the footer (crates/docx/examples/page_numbers.rs), the
 # template with every Word content control and a document made from it
-# (crates/docx/examples/controls.rs), and the
+# (crates/docx/examples/controls.rs), the synthetic template of the marking cases, plain
+# and marked, and a document made from it (crates/docx/examples/marks.rs), and the
 # torture corpus (tests/fixtures/torture/) converted with both of its profiles by its test
 # (crates/cli/tests/torture.rs), which leaves out the known LibreOffice and schema failures.
 #
@@ -26,6 +27,7 @@ formwork="$root/target/release/formwork"
 cargo run --quiet -p formwork-ops --example templates --manifest-path "$root/Cargo.toml" -- "$folder"
 cargo run --quiet -p formwork-docx --example page_numbers --manifest-path "$root/Cargo.toml" -- "$folder"
 cargo run --quiet -p formwork-docx --example controls --manifest-path "$root/Cargo.toml" -- "$folder"
+cargo run --quiet -p formwork-docx --example marks --manifest-path "$root/Cargo.toml" -- "$folder"
 
 failures=0
 echo "Converting the torture corpus..."
