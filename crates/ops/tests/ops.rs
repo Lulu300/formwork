@@ -428,6 +428,31 @@ fn check_markdown_lints_text_like_check_file() {
     assert_eq!(ids, ["FMT-03"]);
 }
 
+/// IMG-01: Markdown text has no folder, so its local images give no warning, while its
+/// remote ones do (IMG-08). A file's local images are checked, each one, a repeated
+/// warning included.
+#[test]
+fn img_01_check_markdown_skips_local_images_and_check_file_checks_each() {
+    let home = Home::new();
+    let not_image = home.write("notes.txt", "text");
+    let markdown = format!(
+        "Body ![m](missing.png) ![m](missing.png) ![n]({}) ![r](https://example.com/r.png)\n",
+        not_image.display()
+    );
+    let ids = |warnings: Vec<formwork_core::Warning>| -> Vec<&'static str> {
+        warnings
+            .iter()
+            .map(|w| w.id)
+            .filter(|id| *id != "TPL-15")
+            .collect()
+    };
+    let text = formwork_ops::check_markdown(&home.store(), &markdown, None).unwrap();
+    assert_eq!(ids(text), ["IMG-08"]);
+    let file = home.write("doc.md", &markdown);
+    let file = check_file(&home.store(), &file, None).unwrap();
+    assert_eq!(ids(file), ["IMG-01", "IMG-01", "IMG-04", "IMG-08"]);
+}
+
 /// The warnings `check` gives for `markdown`, as `ID@line`, but those of the test
 /// template, which lacks heading styles (TPL-15).
 fn checked(home: &Home, markdown: &str) -> Vec<String> {

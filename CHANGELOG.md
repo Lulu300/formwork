@@ -35,7 +35,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The theme PDF no longer fails on a link with an empty address (`[text]()`): it shows the text, as the DOCX does (LNK-04).
 - YAML anchors, aliases and merge keys (`<<: *base`) in the front matter are resolved instead of failing every conversion (up to 10 000 values once expanded, so that nested aliases cannot fill the memory), and a YAML null (`key:`, `null`, `~`) is no value instead of the text `null` or `~` (FMT-01).
 - The conversion warns when it removes a manual heading number (HDG-04), as `formwork check` did.
-- `formwork check` (and MCP `check_markdown`) reports what the conversion would warn, such as a missing image, a list nested too deep or an unknown code theme, by running the conversion without writing anything; on the torture corpus it takes 14 ms a document instead of 6 ms.
+- `formwork check` (and MCP `check_markdown`) reports what the conversion would warn, such as a missing image, a list nested too deep or an unknown code theme, by running the conversion without writing anything (MCP `check_markdown` given text, which has no folder, checks only remote images); on the torture corpus it takes 14 ms a document instead of 6 ms.
 - Links that run code (`javascript:`, `vbscript:`, `data:`) keep their text only in the DOCX and the theme PDF too, with a new LNK-10 warning, and the web page now warns about a link to no heading (LNK-01), as the other outputs do.
 - Control characters a Word document cannot hold still become U+FFFD, now with one TXT-12 warning that lists them, those of character references such as `&#1;` included.
 - A Markdown file with classic Mac line endings (CR only) converts: its front matter is found (ENC-02).
