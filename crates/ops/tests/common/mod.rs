@@ -317,10 +317,18 @@ pub fn docx_text(path: &Path) -> String {
         .unwrap()
         .read_to_string(&mut xml)
         .unwrap();
-    regex::Regex::new("<[^>]+>")
-        .unwrap()
-        .replace_all(&xml.replace("</w:p>", "\n"), "")
-        .into_owned()
+    // Without the tags: each paragraph is a line.
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in xml.replace("</w:p>", "\n").chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text
 }
 
 /// Converts a Markdown file of the Acme profile with `access` in the language `lang`:
