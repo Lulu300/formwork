@@ -59,6 +59,9 @@ pub const PROFILE_YAML: &str = "profile.yaml";
 const PREVIEWS: &str = "previews";
 /// Folder of the templates inside a package.
 const TEMPLATES: &str = "templates";
+/// Folder of the original templates inside a package: the user's files as given, kept
+/// next to the marked copies in `templates/` (4.1, PRF-10, PRF-11).
+const ORIGINALS: &str = "originals";
 /// One megabyte, as the size limits are stated.
 const MEGABYTE: u64 = 1024 * 1024;
 /// Most bytes of one known package entry (`profile.yaml`, a template, a preview image):
@@ -68,6 +71,8 @@ pub const MAX_ENTRY_BYTES: u64 = 100 * MEGABYTE;
 /// Most bytes of all the package entries this Formwork does not know and of the theme
 /// files, together (PRF-07).
 pub const MAX_UNKNOWN_BYTES: u64 = 64 * MEGABYTE;
+/// Share of [`MAX_UNKNOWN_BYTES`] past which a save warns (PRF-10): 80 %.
+const NEAR_LIMIT_BYTES: u64 = MAX_UNKNOWN_BYTES / 5 * 4;
 /// Most entries under `theme/` a package keeps (PRF-07).
 pub const MAX_THEME_FILES: usize = 256;
 /// Name of the preview record of a variant, next to its images.
@@ -134,6 +139,12 @@ pub struct Variant {
     /// a language with the theme only, which makes the file format 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Path inside the package of the template as the user gave it, e.g.
+    /// `originals/fr.docx`, kept next to the marked copy in `template` (4.1, D2). A key
+    /// of its own, which Formwork 4.0 keeps as an unknown key and its file as an unknown
+    /// entry. `None` for a variant that was never marked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
     /// Where the generated body goes in the template; set exactly when `template` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Body>,
@@ -177,6 +188,7 @@ impl Variant {
     pub fn theme_only(fields: IndexMap<String, Field>) -> Self {
         Self {
             template: None,
+            original: None,
             body: None,
             fields,
             version_table: None,
@@ -436,6 +448,7 @@ impl VariantSettings {
         Variant {
             unknown: merge_unknown_keys(installed.unknown, self.unknown),
             template: installed.template,
+            original: installed.original,
             body: self.body.or(installed.body),
             fields: self.fields.unwrap_or(installed.fields),
             version_table: self.version_table.unwrap_or(installed.version_table),
@@ -595,7 +608,7 @@ impl ProfileFamily {
     }
 
     /// Stores an edited profile as the variant `lang`, adding it when missing. The family
-    /// takes its name and output name pattern; the id, the variant's theme override and
+    /// takes its name and output name pattern; the id, the variant's theme override, its original and
     /// the unknown keys stay. A language without a Word template keeps no body location.
     pub fn set_profile(&mut self, lang: &str, profile: Profile) {
         let Profile {
@@ -615,16 +628,17 @@ impl ProfileFamily {
         } = profile;
         self.name = name;
         self.output_name = output_name;
-        let (theme, unknown) = self
+        let (theme, original, unknown) = self
             .variants
             .get(lang)
-            .map(|variant| (variant.theme.clone(), variant.unknown.clone()))
+            .map(|v| (v.theme.clone(), v.original.clone(), v.unknown.clone()))
             .unwrap_or_default();
         let body = template.is_some().then_some(body);
         self.variants.insert(
             lang.to_owned(),
             Variant {
                 template,
+                original,
                 body,
                 fields,
                 version_table,
@@ -858,6 +872,7 @@ impl FamilyPackage {
         package.warnings.extend(package.family.theme_warnings());
         package.read_previews(&mut archive);
         package.read_unknown_files(&mut archive)?;
+        package.drop_lost_originals();
         package.warnings.extend(package.missing_theme_files());
         Ok(package)
     }
@@ -889,12 +904,14 @@ impl FamilyPackage {
                     .map(|(name, data)| (name.as_str(), data.as_slice())),
             )
             .collect();
-        // A template path may since have taken the name of an unknown entry.
+        // A template path may since have taken the name of an unknown entry, and an
+        // original is kept only while a variant names it.
         let unknown = self
             .unknown_files
             .iter()
             .map(|(name, data)| (name.as_str(), data.as_slice()))
-            .filter(|(name, _)| known.iter().all(|(known, _)| known != name));
+            .filter(|(name, _)| known.iter().all(|(known, _)| known != name))
+            .filter(|(name, _)| !is_original(name) || self.is_original_in_use(name));
         known
             .iter()
             .copied()
@@ -1223,6 +1240,49 @@ impl FamilyPackage {
         Ok(())
     }
 
+    /// Whether a variant names `path` as its original.
+    fn is_original_in_use(&self, path: &str) -> bool {
+        (self.family.variants.values()).any(|variant| variant.original.as_deref() == Some(path))
+    }
+
+    /// Takes off each variant the original it names when the package lacks that file or
+    /// it is another language's, as Formwork 4.0 leaves it when it copies a variant
+    /// (PRF-11).
+    fn drop_lost_originals(&mut self) {
+        let id = self.family.id.clone();
+        for (lang, variant) in &mut self.family.variants {
+            let Some(path) = &variant.original else {
+                continue;
+            };
+            let own = path.starts_with(&format!("{ORIGINALS}/{lang}."));
+            if !(own && self.unknown_files.contains_key(path)) {
+                variant.original = None;
+                let warning = message::prf_11_original_missing(&id, lang);
+                self.warnings.push(Warning::new(warning));
+            }
+        }
+    }
+
+    /// Bytes of the theme files and the originals kept, which share the 64 MB that
+    /// Formwork 4.0 keeps with the other files it does not know ([`MAX_UNKNOWN_BYTES`]).
+    pub fn kept_bytes(&self) -> u64 {
+        let files = self.theme_files.values().chain(self.unknown_files.values());
+        files.map(|data| data.len() as u64).sum()
+    }
+
+    /// The PRF-10 warning when [`FamilyPackage::kept_bytes`] passes 80 % of what a
+    /// profile keeps: past 64 MB, Formwork 4.0 leaves files out.
+    pub fn size_warning(&self) -> Option<Warning> {
+        let bytes = self.kept_bytes();
+        (bytes > NEAR_LIMIT_BYTES).then(|| {
+            Warning::new(message::prf_10_near_limit(
+                &self.family.id,
+                bytes.div_ceil(MEGABYTE),
+                MAX_UNKNOWN_BYTES / MEGABYTE,
+            ))
+        })
+    }
+
     /// One SMP-16 warning per file the theme names (logo, custom Typst and CSS) that the
     /// package lacks: that setting has no effect.
     pub fn missing_theme_files(&self) -> Vec<Warning> {
@@ -1243,6 +1303,18 @@ impl FamilyPackage {
             .map(Vec::as_slice)
             .ok_or_else(|| Error::Profile(format!("package has no {path}")))
     }
+}
+
+/// Path of the original template of the variant `lang` inside a package, next to the
+/// marked copy at `template`: `originals/<lang>.docx`, or `.dotx` after the template's.
+pub fn original_path(lang: &str, template: &str) -> String {
+    let dotx = template.to_ascii_lowercase().ends_with(".dotx");
+    format!("{ORIGINALS}/{lang}.{}", if dotx { "dotx" } else { "docx" })
+}
+
+/// Whether `name` is in the folder of the originals.
+fn is_original(name: &str) -> bool {
+    name.starts_with(&format!("{ORIGINALS}/"))
 }
 
 /// Leaves unset each variant option `pdf_engine` that asks for the theme, which Formwork

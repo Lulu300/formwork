@@ -231,7 +231,10 @@ fn tpl_23_an_export_while_a_template_is_pending_holds_the_new_template_only() {
     let out = home.work().join("acme.formwork-profile");
     export_profile(&store, ACME, &out, false).unwrap();
     let exported = fs::read(&out).unwrap();
-    assert_eq!(entries(&exported), ["profile.yaml", "templates/fr.docx"]);
+    assert_eq!(
+        entries(&exported),
+        ["profile.yaml", "templates/fr.docx", "originals/fr.docx"]
+    );
     let package = formwork_core::FamilyPackage::from_bytes(&exported).unwrap();
     assert_eq!(package.templates, installed.templates);
     // A bundle holds the package as installed too.

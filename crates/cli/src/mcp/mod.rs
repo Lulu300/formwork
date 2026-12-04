@@ -398,6 +398,33 @@ struct BakeTemplateArgs {
     align_language: Option<Vec<String>>,
 }
 
+/// Arguments of `mark_template`.
+#[derive(Deserialize, JsonSchema)]
+struct MarkTemplateArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the default variant.
+    lang: Option<String>,
+    /// Report without saving.
+    dry_run: Option<bool>,
+}
+
+/// Arguments of `export_template`.
+#[derive(Deserialize, JsonSchema)]
+struct ExportTemplateArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the default variant.
+    lang: Option<String>,
+    /// `marked`: the copy the profile works with, as it is (default); `original`: the file
+    /// as the user gave it.
+    version: Option<String>,
+    /// Absolute path of the file to write.
+    output: String,
+    /// Overwrite an existing file.
+    force: Option<bool>,
+}
+
 /// Arguments of `export_profiles`.
 #[derive(Deserialize, JsonSchema)]
 struct ExportProfilesArgs {
@@ -717,6 +744,47 @@ impl Formwork {
         )
         .map_err(message)?;
         Ok(reply(None, replaced))
+    }
+
+    #[tool(
+        description = "Mark the fields of a variant of an installed profile in its Word template (TPL-28): each place a field fills gets an invisible content control tagged formwork:<key>, so the field is found by its tag in any language or version of the template. The variant keeps the template as it is as its original (`original_stored`) and never changes the user's file. Existing profiles are marked only by this tool, never by themselves. Returns `marked` (the field keys), `changed`, `original_stored` and `previews` (`kept`, `stale` or `none`: marks are invisible, so current previews stay current) + warnings (TPL-28 for places that cannot be marked). With dry_run, only reports."
+    )]
+    fn mark_template(
+        &self,
+        Parameters(args): Parameters<MarkTemplateArgs>,
+    ) -> Result<CallToolResult, String> {
+        let marked = formwork_ops::mark_template(
+            &profile_store(),
+            &args.id,
+            args.lang.as_deref(),
+            args.dry_run.unwrap_or(false),
+        )
+        .map_err(message)?;
+        Ok(reply(None, marked))
+    }
+
+    #[tool(
+        description = "Write the Word template of a variant of an installed profile to a file: version `marked` (default) is the copy the profile works with, with its marks; `original` is the file as the user gave it, which the profile keeps. A variant that lost its original (PRF-11) gives its template with the marks taken off, with a warning. An existing file is overwritten only with force."
+    )]
+    fn export_template(
+        &self,
+        Parameters(args): Parameters<ExportTemplateArgs>,
+    ) -> Result<CallToolResult, String> {
+        let version = match args.version.as_deref() {
+            None | Some("marked") => formwork_ops::TemplateVersion::Marked,
+            Some("original") => formwork_ops::TemplateVersion::Original,
+            Some(other) => return Err(format!("version is `marked` or `original`, not {other}")),
+        };
+        let written = formwork_ops::export_template_as(
+            &profile_store(),
+            &args.id,
+            args.lang.as_deref(),
+            version,
+            &absolute(&args.output)?,
+            args.force.unwrap_or(false),
+        )
+        .map_err(message_without_on_existing)?;
+        Ok(reply(None, written))
     }
 
     #[tool(

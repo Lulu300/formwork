@@ -1235,6 +1235,74 @@ fn profile_template_bake_prints_writes_or_installs() {
 }
 
 #[test]
+fn profile_template_mark_and_export_keep_the_original() {
+    let home = Home::new();
+    let mark = |extra: &[&str]| {
+        formwork(
+            &home,
+            &[&["profile", "template", "mark", "corp"], extra].concat(),
+        )
+    };
+    let dry = mark(&["--dry-run"]);
+    assert_eq!(dry.code, 0, "{}", dry.stderr);
+    assert!(
+        dry.stdout.contains("would mark: title, version"),
+        "{}",
+        dry.stdout
+    );
+    assert!(
+        dry.stdout.contains("kept as the variant's original"),
+        "{}",
+        dry.stdout
+    );
+    let shown = |home: &Home| formwork(home, &["profile", "show", "corp", "--json"]).json();
+    let target =
+        |home: &Home| shown(home)["value"]["variants"]["en"]["fields"]["title"]["target"].clone();
+    assert_eq!(target(&home), "text:TITRE", "a dry run changes nothing");
+
+    let done = mark(&[]);
+    assert_eq!(done.code, 0, "{}", done.stderr);
+    assert!(
+        done.stdout.contains("marked: title, version"),
+        "{}",
+        done.stdout
+    );
+    assert_eq!(target(&home), "cc:formwork:title");
+    assert!(mark(&[]).stdout.contains("marked already"));
+
+    // The original is the template as it was; the marked copy is another file.
+    let export = |version: &str, name: &str| {
+        formwork(
+            &home,
+            &["profile", "template", "export", "corp", version, "-o", name],
+        )
+    };
+    assert_eq!(export("--original", "o.docx").code, 0);
+    assert_eq!(export("--marked", "m.docx").code, 0);
+    assert_eq!(fs::read(home.work().join("o.docx")).unwrap(), template());
+    assert_ne!(fs::read(home.work().join("m.docx")).unwrap(), template());
+    assert_eq!(
+        export("--original", "o.docx").code,
+        1,
+        "an existing file is kept"
+    );
+    let both = formwork(
+        &home,
+        &[
+            "profile",
+            "template",
+            "export",
+            "corp",
+            "--marked",
+            "--original",
+            "-o",
+            "x.docx",
+        ],
+    );
+    assert_ne!(both.code, 0, "--marked and --original conflict");
+}
+
+#[test]
 fn profile_save_writes_an_edited_mapping_over_the_profile() {
     let home = Home::new();
     let shown = formwork(&home, &["profile", "show", "corp"]).stdout;

@@ -4,10 +4,12 @@
 #![allow(dead_code, reason = "each test binary uses a different part")]
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use formwork_core::profile::{BodyStart, Field, ProfileStore, Target};
 use formwork_core::{FamilyPackage, Profile, ProfilePackage};
+use formwork_ops::{ConvertRequest, convert};
 use tempfile::TempDir;
 
 /// The docx test helpers: minimal templates and profiles.
@@ -305,4 +307,48 @@ pub fn pixel_png() -> Vec<u8> {
 /// A small DOCX with `body_xml` (WordprocessingML paragraphs and tables) as its body.
 pub fn docx_with_body(body_xml: &str) -> Vec<u8> {
     docx::minimal_docx(body_xml)
+}
+
+/// The text of the main document of the DOCX at `path`, one line per paragraph.
+pub fn docx_text(path: &Path) -> String {
+    let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut xml = String::new();
+    zip.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    // Without the tags: each paragraph is a line.
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in xml.replace("</w:p>", "\n").chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text
+}
+
+/// Converts a Markdown file of the Acme profile with `access` in the language `lang`:
+/// the text of the document and the warning ids.
+pub fn convert_acme(
+    home: &Home,
+    store: &ProfileStore,
+    access: &str,
+    lang: &str,
+) -> (String, Vec<&'static str>) {
+    let markdown = format!(
+        "---\nprofile: acme\ntitle: Annual plan\nversion: \"1.00\"\nnom-et-role: Ada Martin, editor\ndate: 2026-12-03\naccessibilite: {access}\nhistory:\n  - {{ version: \"1.00\", date: 2026-11-15, author: Ada Martin, changes: First issue }}\n---\n\nBody.\n"
+    );
+    let input = home.write(&format!("{lang}-{access}.md"), markdown);
+    let request = ConvertRequest {
+        input,
+        lang: Some(lang.into()),
+        ..ConvertRequest::default()
+    };
+    let done = convert(store, &request).unwrap();
+    let ids = done.warnings.iter().map(|w| w.id).collect();
+    (docx_text(&done.value.output), ids)
 }

@@ -11,6 +11,7 @@ pub mod diagram;
 mod document;
 mod files;
 mod helper;
+mod marking;
 mod naming;
 mod previews;
 mod profiles;
@@ -53,6 +54,9 @@ pub use formwork_core::{
 pub use formwork_docx::{
     BakeChange, BakeReport, KeptReason, KeptRule, LayoutKey, Place, PlaceKind, PlacePart,
     StyleLanguage, StyleProperty,
+};
+pub use marking::{
+    MarkReport, PreviewsAfterMark, TemplateVersion, export_template_as, mark_template,
 };
 pub use naming::output_name_preview;
 pub use previews::{

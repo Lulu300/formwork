@@ -475,6 +475,41 @@ enum TemplateCommand {
     Accept(VariantArgs),
     /// Go back to the template, fields and settings a variant had before its last replace.
     Restore(VariantArgs),
+    /// Mark the fields of a variant in its template: each place a field fills gets an
+    /// invisible content control tagged `formwork:<key>` (TPL-28). The profile keeps the
+    /// template as it is as the variant's original. New profiles, languages and replaced
+    /// templates are marked by themselves; this marks one made before.
+    Mark {
+        /// Profile id.
+        id: String,
+        /// Language of the variant. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Report without saving.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Write the template of a variant to a file: the marked copy the profile works with
+    /// (default), or the original, as the user gave it.
+    Export {
+        /// Profile id.
+        id: String,
+        /// Language of the variant. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// The marked copy, as the profile works with it (default).
+        #[arg(long, conflicts_with = "original")]
+        marked: bool,
+        /// The file as the user gave it.
+        #[arg(long)]
+        original: bool,
+        /// The file to write.
+        #[arg(short, long, value_name = "FILE")]
+        output: PathBuf,
+        /// Overwrite the --output file.
+        #[arg(long)]
+        force: bool,
+    },
     /// Write the variant's layout rules that a template can carry into its template (heading
     /// page breaks, keep with next, widow control, TOC depth, page numbers); they then leave
     /// the profile. The table rules stay. Lists the styles in another proofing language.
@@ -734,6 +769,37 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 report(json, replaced, |replaced| {
                     yaml(&replaced.report) + &check_text(&replaced.check, &variant)
                 })
+            }
+            ProfileCommand::Template {
+                command: TemplateCommand::Mark { id, lang, dry_run },
+            } => {
+                let marked = formwork_ops::mark_template(&store, &id, lang.as_deref(), dry_run)?;
+                report(json, marked, |marked| mark_text(marked, dry_run))
+            }
+            ProfileCommand::Template {
+                command:
+                    TemplateCommand::Export {
+                        id,
+                        lang,
+                        original,
+                        output,
+                        force,
+                        ..
+                    },
+            } => {
+                let version = match original {
+                    true => formwork_ops::TemplateVersion::Original,
+                    false => formwork_ops::TemplateVersion::Marked,
+                };
+                let written = formwork_ops::export_template_as(
+                    &store,
+                    &id,
+                    lang.as_deref(),
+                    version,
+                    &output,
+                    force,
+                )?;
+                report(json, written, |()| format!("{}\n", output.display()))
             }
             ProfileCommand::Template {
                 command: TemplateCommand::Check(variant),
@@ -1377,6 +1443,24 @@ fn rule_text(rule: &RuleReport, on: &str, off: &str) -> String {
 /// A profile, or a profile family, as YAML.
 fn yaml(profile: &impl Serialize) -> String {
     serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
+}
+
+/// What marking a variant did, or would do with `dry_run`.
+fn mark_text(marked: &formwork_ops::MarkReport, dry_run: bool) -> String {
+    let mut text = match (marked.changed, dry_run) {
+        (false, _) => "the template is marked already\n".to_owned(),
+        (true, false) => format!("marked: {}\n", marked.marked.join(", ")),
+        (true, true) => format!("would mark: {}\n", marked.marked.join(", ")),
+    };
+    if marked.original_stored {
+        text += "the template as it was is kept as the variant's original\n";
+    }
+    text += match marked.previews {
+        formwork_ops::PreviewsAfterMark::None => "",
+        formwork_ops::PreviewsAfterMark::Kept => "the previews stay current: marks are invisible\n",
+        formwork_ops::PreviewsAfterMark::Stale => "the previews were out of date already\n",
+    };
+    text
 }
 
 /// What checking a template found, one problem per line with its fix, then, while the

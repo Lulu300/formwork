@@ -304,13 +304,18 @@ fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
     assert_eq!(ids, ["TPL-20"]);
 
     let variant = installed(&store, "sig");
-    assert_eq!(variant.template, Some(new_signatures()));
+    // The new file is the original; the profile works with its marked copy.
+    let package = store.load("sig").unwrap();
+    assert_eq!(package.unknown_files["originals/en.docx"], new_signatures());
+    assert_ne!(variant.template, Some(new_signatures()));
     assert_eq!(
         variant.profile.template.as_deref(),
         Some("templates/en.docx")
     );
     let fields = &variant.profile.fields;
-    assert_eq!(fields["owner"].target, Some(target("text:Prénom NOM#2")));
+    // The marked copy gives the fields found their marks.
+    assert_eq!(fields["owner"].target, Some(target("cc:formwork:owner")));
+    assert!(report.value.report.marked.contains(&"owner".to_owned()));
     assert!(fields["access"].disabled);
     assert_eq!(fields["access"].target, Some(target("text:ACCESS")));
     assert!(

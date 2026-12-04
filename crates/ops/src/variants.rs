@@ -9,6 +9,7 @@ use formwork_core::{Error, Output, ProfileFamily, Warning, message};
 use serde::Serialize;
 
 use crate::files::read;
+use crate::marking::{has_marks, mark_variant, original_of, remark_variant, set_original};
 use crate::profiles::{shown_key, template_path, variant_key, variant_template};
 use crate::templates::{TemplateReport, follow_template};
 
@@ -36,7 +37,9 @@ pub struct AddedVariant {
 /// a value in any language checks the same box. The version table follows the new
 /// template. A copied language without a Word template has no places to follow: it takes
 /// the body location `inspect` finds. A template that lacks where the body starts gives a
-/// TPL-21 warning.
+/// TPL-21 warning. The file given is kept as the variant's original and its copy is marked
+/// (TPL-28) unless it holds marks of its own; a copy of a marked variant keeps its original
+/// and marks.
 ///
 /// `lang` is reduced to its primary subtag (`de-AT` → `de`). A language the family has
 /// already, or that is not a language code, fails with [`Error::Usage`]. Returns the saved
@@ -61,9 +64,14 @@ pub fn add_variant(
     let mut variant = package.family.variants[&from].clone();
     let mut warnings = Vec::new();
     let mut report = None;
+    // The file the user gave, which becomes the variant's original and is marked.
+    let mut given = None;
+    let mut copied = None;
+    variant.original = None;
     match (template, &variant.template) {
         (Some(file), copied) => {
             let new = read(file)?;
+            given = Some(new.clone());
             let proposal = formwork_docx::inspect(&new)?.value;
             let mut source = package
                 .family
@@ -104,11 +112,29 @@ pub fn add_variant(
             let (_, bytes) = variant_template(&package, &from)?;
             let path = template_path(&key, Path::new(source));
             package.templates.insert(path.clone(), bytes);
+            // A marked copy comes with its original, which the new variant remarks.
+            copied = original_of(&package, &from).map(<[u8]>::to_vec);
             variant.template = Some(path);
         }
         (None, None) => {}
     }
-    package.family.variants.insert(key, variant);
+    package.family.variants.insert(key.clone(), variant);
+    let path = package.family.variants[&key].template.clone();
+    if let (Some(given), Some(path)) = (given, &path) {
+        let new_marked = has_marks(&given)?;
+        set_original(&mut package, &key, path, given);
+        if !new_marked {
+            let marked = mark_variant(&mut package, &key)?;
+            if let Some(report) = &mut report {
+                report.marked = marked.value.keys;
+            }
+            warnings.extend(marked.warnings);
+        }
+    } else if let (Some(original), Some(path)) = (copied, &path) {
+        set_original(&mut package, &key, path, original);
+        warnings.extend(remark_variant(&mut package, &key)?.warnings);
+    }
+    warnings.extend(package.size_warning());
     let family = store.save(&package)?;
     Ok(Output {
         value: AddedVariant { family, report },
