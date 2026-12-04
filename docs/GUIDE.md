@@ -27,6 +27,33 @@ formwork:
 ---
 ```
 
+### Dates
+
+Write a date as you usually do. ISO (`2026-12-03`) always works, and so does the display format of the field (`03/12/2026` for a field shown `dd/MM/yyyy`). In a French document (the document's `lang`, else the variant's language), `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too; in English, `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026`; in German, `03.12.2026` and `3. Dezember 2026`; in Spanish, `3 de diciembre de 2026`; and in every language with month names (also Italian, Dutch and Portuguese), the day, the month name and the year (`3 Dezember 2026`). English takes no `03/12/2026`, since it could be the 3rd of December or March 12. This applies to `date`, to every date field and to the dates of `history`, and the version table puts `history` in the order of the days.
+
+A date in no accepted form, or one that does not exist (`31/02/2026`), is kept as written with an FMT-07 warning, at conversion (`check` does not read dates), that lists the forms that work for that field. Converting back from Word keeps a date you did not change in Word as you wrote it; a date edited in Word comes back ISO.
+
+A field whose date format is "Free text" (`format: ""` in `profile.yaml`) shows its value as written, such as `fin 2026, à confirmer`, without date formatting and without a warning; the document's typography (quotes, spaces) still applies. Formwork 4.0.3 and earlier show such a field of `date` empty: update Formwork on every machine that shares the profile.
+
+### Start a document
+
+`formwork new report.md --profile corp --lang fr` writes a Markdown file ready to fill for that profile and language: the front matter lists every field with a sample value and a comment that says what it is, whether it is required, and the dates or options it takes; a template with a version table gets a `history` list with two sample entries. A field whose default is the conversion or file date has its line commented out, so that the default applies; remove the `#` to give a date. The app does the same with "New Markdown document" (see [Desktop app](#desktop-app)), and the MCP server with `document_starter`.
+
+```yaml
+---
+lang: fr
+profile: corp
+# Titre du document (obligatoire)
+title: Titre du document
+# Date d’applicabilité (obligatoire). Dates : 2026-12-31, 31/12/2026, 31.12.2026, 31 décembre 2026
+applicable: 2026-12-03
+# Accessibilité (facultatif). Au choix : Libre, Groupe, Limitée
+access: Limitée
+---
+```
+
+Replace the values and the body, keep the keys. The starter converts as it is, without a warning.
+
 ### Fields of the default profile
 
 | Key | Example | Notes |
@@ -281,6 +308,14 @@ Detects the fields of a Word template (`.docx` or `.dotx`) and prints the propos
 formwork inspect template.docx
 ```
 
+### new
+
+Writes a Markdown file ready to fill for a profile: see [Start a document](#start-a-document). `--lang` picks the variant, else the profile's default language. An existing file is replaced only with `--force`. It prints the path.
+
+```sh
+formwork new report.md --profile corp --lang fr
+```
+
 ### version bump
 
 See [Version history](#version-history).
@@ -446,6 +481,8 @@ The **organization** pill of the top bar narrows the profile lists of the picker
 ### Profiles
 
 The profiles, as cards with their cover, grouped by organization or by kind, with a search and a language filter. Each card offers Preview (the pages in large, per language), Edit and Export. Drop a `.formwork-profile` or `.formwork-profiles` file on the tab to import it: each profile of the file shows as new or already installed, with both modification dates, and an installed one is replaced, kept both (under `<id>-2`) or skipped.
+
+**New Markdown document**, on the Convert home page (then pick a profile), under the languages of the editor's General section, and in the Profile card of the Convert work screen, writes a [starter](#start-a-document) for the profile and a language: choose where to save it, then "Show in folder".
 
 **New profile** starts from a Word template you drop or choose (its language is detected and can be changed) or from the blank template.
 
@@ -701,7 +738,7 @@ A date `format` uses these letters; other characters are copied as they are.
 | `yyyy` | year | `2026` |
 | `EEEE` | day name | `jeudi` |
 
-Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above.
+Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document's `lang`, else the language of the variant. A language without names gives English, with an FMT-07 warning when the document asked for it. The app shows these formats with French letters (`JJ`, `MM`, `AAAA`…) and stores them as above. An empty format (`format: ""`, "Free text" in the app) shows the value as written: see [Dates](#dates).
 
 ### Previews
 

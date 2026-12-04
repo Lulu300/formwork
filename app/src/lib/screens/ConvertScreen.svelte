@@ -48,6 +48,7 @@
   import Home from "$lib/screens/home/Home.svelte";
   import ProfilePicker from "$lib/screens/picker/ProfilePicker.svelte";
   import { preselect } from "$lib/screens/picker/picker";
+  import { newMarkdownDocument } from "$lib/screens/profiles/actions";
   import PreviewWindow from "$lib/screens/profiles/PreviewWindow.svelte";
   import { appSettings, changeSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
@@ -462,6 +463,8 @@
             onchange={changeProfile}
             onvariant={useVariant}
             onzoom={() => (zooming = true)}
+            onstarter={() =>
+              attempt(() => newMarkdownDocument(family.id, session.profile.lang, folderOf(input)))}
           />
         {:else}
           <div class="gone">

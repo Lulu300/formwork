@@ -5,7 +5,7 @@ Formwork turns Markdown into a Word document that follows a company template, an
 ## Workflow
 
 1. `list_profiles` and pick the profile whose template fits; `organization`, `kind` and `lang` narrow the list. A profile has one variant per language, each with its own template and fields. `get_profile` shows them (`required`, `disabled`, `format`, `label`).
-2. Write the Markdown file with a front matter block that fills the required fields.
+2. Start from `document_starter` with the `profile` and `lang` the user names: it returns `markdown`, a file ready to fill whose front matter lists every field of the variant with a sample value and a comment (its name, required or optional, the accepted date forms, the options, or free text), and a `history` list with two sample entries when the template has a version table. Replace the sample values and the body, keep the keys, and drop the comments if you like. Give `path` (absolute, `.md`) to have it written to a file; an existing file is replaced only with `force`.
 3. `check_markdown`, fix the warnings, then `convert_markdown`. Pass `values` for fields you do not want in the file: they are stored in the DOCX and come back with `convert_docx`.
 4. `convert_markdown` takes a `.md` file and `convert_docx` a `.docx` file. An existing output stops the conversion unless `on_existing` says `replace` (or `force` is set) or `keep_both`, which adds the first free `_2`, `_3`… to every output of the conversion. Installed profiles are replaced only with `force`. A name built from the profile's `output_name` loses its accents, spaces and symbols; `document_info` reads what a file says about itself (title, profile, language…) without converting it. The variant is `lang`, else the front matter `lang` (or the variant a DOCX records), else the profile's default language; the result names it in `lang`. A language the profile lacks gives its default variant and a PRF-03 warning.
    When the DOCX has comments or tracked changes, `convert_docx` also writes `<name>.review.md` next to the Markdown and returns it as `review`. It lists each comment (number, author, date, the text it is anchored to, replies, `(resolved)` when closed) and each tracked change (insert, delete, move, format) already accepted in the Markdown. Read it to act on the feedback; the comments are not in the Markdown and do not come back in the next `convert_markdown`.
@@ -91,7 +91,7 @@ Put one YAML block at the very top of the file.
 title: Functional specification
 subtitle: Billing module
 author: Jean Dupont          # a string or a list
-date: 2026-10-20             # ISO format, shown with the profile date format
+date: 2026-10-20             # shown with the field or profile date format
 version: "1.2"               # always quote it
 status: Approved
 lang: en-GB                  # Word proofing language; picks the profile variant
@@ -106,7 +106,8 @@ formwork:                    # options for this document only
 ```
 
 - Reserved keys: `title`, `subtitle`, `author`, `date`, `version`, `status`, `lang`, `profile`, `toc`, `history`, `formwork`. Every other key is custom and is kept.
-- `history` rows: `version`, `date`, `author`, `changes`. Use `bump_version` to add one instead of editing by hand.
+- `history` rows: `version`, `date`, `author`, `changes`, oldest first. `version` is the document's current version, shown on the cover; when `history` holds a higher version, that one is used. Use `bump_version` to add one instead of editing by hand.
+- Dates (`date`, date fields, `history` dates): ISO `2026-12-03` always works, and so does the field's own format (`03/12/2026` for `dd/MM/yyyy`). In French documents `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too; in English `3 December 2026`, `December 3, 2026` and `3 Dec 2026`, never `03/12/2026`, which could be either day; in German `03.12.2026` and `3. Dezember 2026`; in Spanish `3 de diciembre de 2026`. Any other text is kept as written with an FMT-07 warning listing the forms that work. A free-text field (`format: ""`) takes any text. A starter line commented out (`# due: …`) is a date default: leave it so, or remove the `#` to give a date.
 - `formwork:` options: `first_h1` (`title` by default, `heading`, `keep`), `strip_heading_numbers`, `date_format`, `code_theme`, `pdf_engine`, `author_separator`, `styles_from_samples`, `thematic_break` (`rule`, `hidden`), `page_break_after_toc`, `clean_file_names` (`false` keeps spaces and accents in a name built from the profile's `output_name`), `math` (`false` keeps `$` as text, as in 3.0), `mermaid` (`false` keeps ```` ```mermaid ```` fences as code blocks, as in 3.x).
 - A field the document leaves empty takes its profile `default` (a text, or for a date the conversion day or the file's day); a value in the document always wins. Dates show month and day names in the document's `lang`, else in the language of the profile variant.
 - A required field with no value stops the conversion and the error lists the missing keys. Give them in the front matter or in `values`. An optional field with no value is left empty in Word.

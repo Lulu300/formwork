@@ -50,7 +50,7 @@ export function basicCommands(lang: Language): BasicCommand[] {
     { command: `formwork convert ${file}.docx --to md`, hint: "settings.cliBackHint" },
     { command: `formwork check ${file}.md`, hint: "settings.cliCheckHint" },
     { command: "formwork profile list", hint: "settings.cliListHint" },
-    // WP-71: `formwork new` goes here once it is merged.
+    { command: `formwork new ${file}.md --profile <id>`, hint: "settings.cliNewHint" },
     { command: "formwork --help", hint: "settings.cliHelpHint" },
   ];
 }

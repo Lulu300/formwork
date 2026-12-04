@@ -73,24 +73,33 @@ pub fn form(
     let markdown = read_text(input)?;
     let (front_matter, _) = front_matter::parse(&markdown)?.value;
     let profile = document_variant(store, profile, lang, &front_matter)?;
-    let dates = default_dates(input);
-    let fields = profile
+    Ok(Form {
+        fields: form_fields(&profile, &front_matter, &default_dates(input)),
+        profile: profile.id,
+    })
+}
+
+/// The enabled fields of `profile`, in profile order, with their values in `front_matter`
+/// and their defaults on the days of `dates`: what [`form`] lists, and what a Markdown
+/// starter fills ([`new_document`](crate::new_document)).
+pub(crate) fn form_fields(
+    profile: &Profile,
+    front_matter: &FrontMatter,
+    dates: &DefaultDates,
+) -> Vec<FormField> {
+    profile
         .fields
         .iter()
         .filter(|(_, field)| !field.disabled && field.target.is_some())
         .map(|(key, field)| FormField {
             key: key.clone(),
             required: field.required,
-            value: front_matter.text(field.source.as_deref().unwrap_or(key), &profile),
+            value: front_matter.text(field.source.as_deref().unwrap_or(key), profile),
             format: field.format.clone(),
-            default: field.default.as_ref().and_then(|d| d.value(&dates)),
+            default: field.default.as_ref().and_then(|d| d.value(dates)),
             options: field.options.clone(),
         })
-        .collect();
-    Ok(Form {
-        profile: profile.id,
-        fields,
-    })
+        .collect()
 }
 
 /// Lints a Markdown file against the pitfalls, without writing anything (`formwork check`).
@@ -170,7 +179,7 @@ pub fn bump_version(
 }
 
 /// Today's local date, ISO `YYYY-MM-DD`.
-fn today() -> String {
+pub(crate) fn today() -> String {
     // chrono reads the local offset safely on macOS, Linux and Windows; `time` refuses it
     // once other threads run (as in the app and the MCP server).
     chrono::Local::now().format("%Y-%m-%d").to_string()

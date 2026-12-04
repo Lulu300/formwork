@@ -1,7 +1,7 @@
 //! The version table: found by its header row anywhere in any table, filled from
 //! the front matter `history` (TPL-07, TPL-08).
 
-use formwork_core::front_matter::{FrontMatter, HistoryEntry, format_date};
+use formwork_core::front_matter::{FrontMatter, HistoryEntry, format_date, read_date};
 use formwork_core::profile::{HistoryColumn, HistoryOrder, VersionTable};
 use formwork_core::{Error, Profile, Warning, message};
 
@@ -83,17 +83,13 @@ pub(crate) fn fill(
         }
     };
 
-    let mut entries: Vec<&HistoryEntry> = fm.history.iter().collect();
-    entries.sort_by(|a, b| a.date.cmp(&b.date));
-    if table.order == HistoryOrder::NewestFirst {
-        entries.reverse();
-    }
     // Same fallback as a `source: date` field: the table format, then the date_format option.
     let date_format = table
         .date_format
         .as_deref()
         .or(fm.formwork.date_format.as_deref())
         .or(profile.options.date_format.as_deref());
+    let entries = ordered(&fm.history, table.order, date_format, date_lang);
     let mut rows = String::new();
     for entry in entries {
         let mut values = Vec::new();
@@ -121,6 +117,26 @@ pub(crate) fn fill(
     Ok(Some(splice(xml, vec![(range, rows)])))
 }
 
+/// The history entries in the order of the table: by the day each date means, read like
+/// any `history` date (FMT-07), so `15/01/2026` comes before `03/12/2026`. A date that
+/// cannot be read sorts as written.
+fn ordered<'a>(
+    history: &'a [HistoryEntry],
+    order: HistoryOrder,
+    format: Option<&str>,
+    lang: Option<&str>,
+) -> Vec<&'a HistoryEntry> {
+    let mut entries: Vec<&HistoryEntry> = history.iter().collect();
+    entries.sort_by_cached_key(|entry| {
+        read_date(&entry.date, format.unwrap_or("yyyy-MM-dd"), lang)
+            .unwrap_or_else(|| entry.date.clone())
+    });
+    if order == HistoryOrder::NewestFirst {
+        entries.reverse();
+    }
+    entries
+}
+
 /// A copy of `row` whose cells hold `values`, in order; extra cells are left empty.
 /// An `exact` row height becomes `atLeast` (TPL-17).
 fn row_with_values(row: &Element, xml: &str, values: &[String]) -> String {
@@ -146,4 +162,41 @@ fn row_with_values(row: &Element, xml: &str, values: &[String]) -> String {
         .map(|(i, cell)| cell_with_text(cell, xml, values.get(i).map_or("", String::as_str)))
         .collect();
     format!("<w:tr>{properties}{cells}</w:tr>")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(version: &str, date: &str) -> HistoryEntry {
+        HistoryEntry {
+            version: version.into(),
+            date: date.into(),
+            ..HistoryEntry::default()
+        }
+    }
+
+    fn versions(entries: Vec<&HistoryEntry>) -> Vec<&str> {
+        entries.iter().map(|e| e.version.as_str()).collect()
+    }
+
+    #[test]
+    fn fmt_07_history_is_ordered_by_the_day_its_dates_mean() {
+        let history = [entry("1.01", "03/12/2026"), entry("1.00", "15/01/2026")];
+        let oldest = ordered(&history, HistoryOrder::OldestFirst, None, Some("fr"));
+        assert_eq!(versions(oldest), ["1.00", "1.01"]);
+        let newest = ordered(
+            &history,
+            HistoryOrder::NewestFirst,
+            Some("MM/yyyy"),
+            Some("fr"),
+        );
+        assert_eq!(versions(newest), ["1.01", "1.00"]);
+        let mixed = [
+            entry("1.01", "3 décembre 2026"),
+            entry("1.00", "2026-01-15"),
+        ];
+        let mixed = ordered(&mixed, HistoryOrder::OldestFirst, None, Some("fr"));
+        assert_eq!(versions(mixed), ["1.00", "1.01"]);
+    }
 }

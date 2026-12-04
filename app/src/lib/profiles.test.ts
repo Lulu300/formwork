@@ -4,6 +4,7 @@ import type * as api from "./api";
 import {
   aliasOptions,
   associateRow,
+  FREE_TEXT,
   changes,
   filterProfiles,
   formatKind,
@@ -221,7 +222,26 @@ describe("fields across languages", () => {
 
   it("keeps a date shown as free text when associated", () => {
     const [free] = toRows({ date: { target: "text:JJ/MM/AAAA", format: "" } });
-    expect(associateRow(free, { target: "text:YYYY-MM-DD", format: "yyyy-MM-dd" }).row.format).toBe("");
+    expect(associateRow(free, { target: "text:YYYY-MM-DD", format: "yyyy-MM-dd" }).row.format).toBe(FREE_TEXT);
+  });
+});
+
+describe("free-text dates", () => {
+  it("keep a free-text field a date row and store an empty format", () => {
+    const [row] = toRows({ applicable: { target: "text:JJ/MM/AAAA", format: "" } });
+    expect(row.format).toBe(FREE_TEXT);
+    expect(formatKind(row)).toBe("date");
+    expect(toFields([row])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA", format: "" } } });
+    // Switching back to a date format, or to none, is an ordinary format.
+    expect(toFields([{ ...row, format: "dd/MM/yyyy" }])).toEqual({
+      fields: { applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy" } },
+    });
+    expect(toFields([{ ...row, format: "" }])).toEqual({ fields: { applicable: { target: "text:JJ/MM/AAAA" } } });
+  });
+
+  it("have no date default: free text is not a date", () => {
+    const [row] = toRows({ due: { target: "text:[DUE]", format: "", default: { date: "conversion" } } });
+    expect(toFields([row])).toEqual({ fields: { due: { target: "text:[DUE]", format: "" } } });
   });
 });
 

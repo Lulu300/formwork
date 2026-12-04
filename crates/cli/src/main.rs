@@ -36,6 +36,21 @@ struct Cli {
 enum Command {
     /// Convert Markdown to DOCX, or DOCX to Markdown.
     Convert(ConvertArgs),
+    /// Write a Markdown file ready to fill for a profile: its front matter lists every field
+    /// of the profile variant with a sample value and a comment saying how to fill it.
+    New {
+        /// Markdown file to write.
+        file: PathBuf,
+        /// Profile id.
+        #[arg(long)]
+        profile: String,
+        /// Language of the profile variant, e.g. fr. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
     /// Lint a Markdown file against the known pitfalls, without writing anything.
     Check {
         /// Markdown file.
@@ -429,6 +444,16 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 }
                 None => code,
             }
+        }
+        Command::New {
+            file,
+            profile,
+            lang,
+            force,
+        } => {
+            let written =
+                formwork_ops::new_document(&store, &file, &profile, lang.as_deref(), force)?;
+            report(json, written, |path| format!("{}\n", path.display()))
         }
         Command::Info { file } => report(
             json,

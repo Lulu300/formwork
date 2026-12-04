@@ -4,7 +4,7 @@
 import * as api from "$lib/api";
 import type { MessageKey } from "$lib/i18n";
 import { t } from "$lib/i18n/current.svelte";
-import type { TargetKind } from "$lib/profiles";
+import { FREE_TEXT, type TargetKind } from "$lib/profiles";
 import type { IconName } from "$lib/ui/Icon.svelte";
 
 /** The icon and name of each kind of template place. */
@@ -20,12 +20,13 @@ export const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * Today written with each date format in the language `lang`, by format, as the engine
- * writes it. A format the engine cannot write is left out.
+ * writes it; free text is named. A format the engine cannot write is left out.
  */
 export async function dateExamples(formats: string[], lang: string): Promise<Record<string, string>> {
   const day = today();
   const written = await Promise.all(
     formats.map(async (format) => {
+      if (format === FREE_TEXT) return [[format, t("fields.freeText")] as const];
       const example = await api.dateExample(day, format, lang).catch(() => null);
       return example ? [[format, example.value] as const] : [];
     }),

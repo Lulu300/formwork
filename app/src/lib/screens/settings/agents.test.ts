@@ -135,6 +135,7 @@ describe("basicCommands", () => {
       "formwork convert rapport.docx --to md",
       "formwork check rapport.md",
       "formwork profile list",
+      "formwork new rapport.md --profile <id>",
       "formwork --help",
     ]);
     expect(basicCommands("en")[0].command).toBe("formwork convert report.md --profile <id>");

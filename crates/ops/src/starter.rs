@@ -1,0 +1,382 @@
+//! A Markdown starter for a profile variant (SPEC §6.2): a document ready to write, its
+//! front matter holding every field of the variant with a sample value and a comment that
+//! says how to fill it, for a person or an AI agent.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use formwork_core::family::UNDETERMINED;
+use formwork_core::front_matter::{self, date_forms, field_date_format, is_free_text};
+use formwork_core::message;
+use formwork_core::profile::{
+    DateDefault, DefaultDates, FieldDefault, HistoryColumn, HistoryOrder, ProfileStore,
+    VersionTable,
+};
+use formwork_core::version::{Bump, bump};
+use formwork_core::{Error, FrontMatter, Output, Profile};
+
+use crate::Format;
+use crate::document::{form_fields, today};
+use crate::files::{format_of, write, write_new};
+use crate::previews::{Words, record_first_version, sample_value};
+
+/// The Markdown starter of the variant `lang` of the profile `id`: the variant is `lang`,
+/// else the default one; a language the family lacks gives the default variant with a
+/// PRF-03 warning. Dates are today's, written ISO, as Formwork writes them back from Word.
+///
+/// The front matter names the profile and the variant language, then lists every enabled
+/// field of the variant in form order ([`form`](crate::form)). Each has a value that
+/// converts without a warning (its default; else today for a date, the first option for a
+/// choice, the version of the newest sample history entry for the version, the label for text)
+/// and a comment above it in the variant's language (French, else English): the field's
+/// name, whether it is required, and the accepted date forms, the options, or "free
+/// text". A field with a date default (`{date: conversion}`, `{date: file}`) gets its line
+/// commented out, so that the default applies. A variant with a version table gets a
+/// `history` list of two entries with the keys of its columns, and a comment on each key;
+/// without one, the version is the first one. A short body says where to write.
+pub fn document_starter(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Output<String>, Error> {
+    let Output {
+        value: variant,
+        warnings,
+    } = store.load(id)?.resolve(lang)?;
+    Ok(Output {
+        value: starter_markdown(&variant.profile, &variant.lang, &today())?,
+        warnings,
+    })
+}
+
+/// Writes the [`document_starter`] of the variant `lang` of the profile `id` to `output`,
+/// a `.md` file, and returns its path. An existing file is replaced only with `force`.
+pub fn new_document(
+    store: &ProfileStore,
+    output: &Path,
+    id: &str,
+    lang: Option<&str>,
+    force: bool,
+) -> Result<Output<PathBuf>, Error> {
+    starter_path(output)?;
+    let Output {
+        value: markdown,
+        warnings,
+    } = document_starter(store, id, lang)?;
+    Ok(Output {
+        value: write_starter(output, &markdown, force)?,
+        warnings,
+    })
+}
+
+/// Writes the `markdown` of a [`document_starter`] to `output`, a `.md` file, and returns
+/// its path. An existing file is replaced only with `force`.
+pub fn write_starter(output: &Path, markdown: &str, force: bool) -> Result<PathBuf, Error> {
+    starter_path(output)?;
+    if force {
+        write(output, markdown.as_bytes())?;
+    } else {
+        write_new(output, markdown.as_bytes())?;
+    }
+    Ok(output.to_path_buf())
+}
+
+/// Refuses an `output` that is not a `.md` file: a starter is Markdown.
+fn starter_path(output: &Path) -> Result<(), Error> {
+    match format_of(output) {
+        Ok(Format::Md) => Ok(()),
+        _ => Err(Error::Unsupported(message::starter_not_markdown(
+            output.display(),
+        ))),
+    }
+}
+
+/// The Markdown starter of `profile`, the variant `lang`, on the ISO date `today`.
+fn starter_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String, Error> {
+    let words = Words::of(lang);
+    let help = Help::of(lang);
+    let date_lang = front_matter::date_lang(None, lang);
+    let mut yaml = lines(&FrontMatter {
+        profile: Some(profile.id.clone()),
+        lang: (lang != UNDETERMINED).then(|| lang.to_owned()),
+        ..FrontMatter::default()
+    });
+
+    let dates = DefaultDates {
+        conversion: today.to_owned(),
+        file: Some(today.to_owned()),
+    };
+    let fields = form_fields(profile, &FrontMatter::default(), &dates);
+    let version_format = fields
+        .iter()
+        .find(|item| source_of(profile, &item.key) == "version")
+        .and_then(|item| item.format.clone());
+    let author = fields
+        .iter()
+        .find(|item| source_of(profile, &item.key) == "author")
+        .map(|item| field_value(profile, item, today, words));
+    let table = profile.version_table.as_ref();
+    let history = sample_history(
+        version_format.as_deref(),
+        author,
+        today,
+        words,
+        help,
+        table.is_some(),
+    )?;
+
+    let mut sources = HashSet::new();
+    for item in &fields {
+        let field = &profile.fields[&item.key];
+        let source = source_of(profile, &item.key);
+        // Fields that read one key share its line, written for the first of them.
+        if !sources.insert(source) {
+            continue;
+        }
+        let value = match source {
+            "version" => history.version.clone().unwrap_or_default(),
+            _ => field_value(profile, item, today, words),
+        };
+        let mut line = FrontMatter::default();
+        // `toc`, `history` and `formwork` hold no text: such a field gets no line.
+        if line.set(source, &value).is_err() {
+            continue;
+        }
+        let date_default = match &field.default {
+            Some(FieldDefault::Date { date }) => Some(*date),
+            _ => None,
+        };
+        let name = field
+            .label
+            .clone()
+            .unwrap_or_else(|| words.readable(&item.key));
+        let need = if item.required {
+            help.required
+        } else {
+            help.optional
+        };
+        let mut comment = format!("{name} ({need})");
+        if is_free_text(field) {
+            comment.push_str(&format!(". {}", help.free_text));
+        } else if let Some(format) = field_date_format(profile, &line, field, source) {
+            let forms = date_forms(format, date_lang).join(", ");
+            comment.push_str(&format!(". {} {forms}", help.dates));
+        } else if !item.options.is_empty() {
+            comment.push_str(&format!(". {} {}", help.options, item.options.join(", ")));
+        } else if source == "version" {
+            comment.push_str(&format!(". {}", help.version));
+        }
+        // Commented out, so that the date of the conversion or of the file applies.
+        let line = match date_default {
+            Some(date) => {
+                let default = match date {
+                    DateDefault::Conversion => help.default_conversion,
+                    DateDefault::File => help.default_file,
+                };
+                comment.push_str(&format!(". {default}"));
+                format!("# {}", lines(&line))
+            }
+            None => lines(&line),
+        };
+        yaml.push_str(&format!("# {comment}\n{line}"));
+    }
+
+    if let Some(table) = table {
+        let date_format = table
+            .date_format
+            .as_deref()
+            .or(profile.options.date_format.as_deref());
+        let forms = date_format.map(|format| date_forms(format, date_lang).join(", "));
+        yaml.push_str(&history_comment(table, forms, help));
+        yaml.push_str(&lines(&FrontMatter {
+            history: history_rows(history.history, table),
+            ..FrontMatter::default()
+        }));
+    }
+
+    Ok(format!(
+        "---\n{yaml}---\n\n# {}\n\n{}\n",
+        help.heading, help.body
+    ))
+}
+
+/// The front matter key a field of `profile` reads.
+fn source_of<'a>(profile: &'a Profile, key: &'a str) -> &'a str {
+    profile.fields[key].source.as_deref().unwrap_or(key)
+}
+
+/// The sample value of a field of the form, the version aside: its default, else
+/// [`sample_value`].
+fn field_value(profile: &Profile, item: &crate::FormField, today: &str, words: &Words) -> String {
+    item.default.clone().unwrap_or_else(|| {
+        sample_value(profile, &item.key, &profile.fields[&item.key], today, words)
+    })
+}
+
+/// The first version of the version `format`, dated `today`, and with `two` the next one.
+/// Its `version` is the newest.
+fn sample_history(
+    format: Option<&str>,
+    author: Option<String>,
+    today: &str,
+    words: &Words,
+    help: &Help,
+    two: bool,
+) -> Result<FrontMatter, Error> {
+    let mut history = FrontMatter::default();
+    record_first_version(&mut history, format, author.clone(), today, words)?;
+    if !two {
+        return Ok(history);
+    }
+    let second = Bump {
+        format: String::new(),
+        major: false,
+        changes: help.second_version.to_owned(),
+        author: history.history[0].author.clone(),
+        date: today.to_owned(),
+    };
+    bump(&mut history, &second)?;
+    Ok(history)
+}
+
+/// The history entries with only the keys of the columns of `table`; `version` and `date`
+/// always stay, since a history entry needs them.
+fn history_rows(
+    mut entries: Vec<front_matter::HistoryEntry>,
+    table: &VersionTable,
+) -> Vec<front_matter::HistoryEntry> {
+    for entry in &mut entries {
+        if !table.columns.contains(&HistoryColumn::Author) {
+            entry.author = None;
+        }
+        if !table.columns.contains(&HistoryColumn::Changes) {
+            entry.changes = None;
+        }
+    }
+    entries
+}
+
+/// The comment lines above `history`: what the list is, which version is the document's, and
+/// what each key of the columns of `table` holds, the date with its accepted `forms`.
+fn history_comment(table: &VersionTable, forms: Option<String>, help: &Help) -> String {
+    let mut comment = format!("# {}\n", help.history);
+    if table.order == HistoryOrder::NewestFirst {
+        comment.push_str(&format!("# {}\n", help.newest_first));
+    }
+    let date = match forms {
+        Some(forms) => format!("{} {} {forms}", help.date_key, help.dates),
+        None => help.date_key.to_owned(),
+    };
+    comment.push_str(&format!(
+        "#   version: {}\n#   date: {date}\n",
+        help.version_key
+    ));
+    if table.columns.contains(&HistoryColumn::Author) {
+        comment.push_str(&format!("#   author: {}\n", help.author_key));
+    }
+    if table.columns.contains(&HistoryColumn::Changes) {
+        comment.push_str(&format!("#   changes: {}\n", help.changes_key));
+    }
+    comment
+}
+
+/// The YAML lines of `front_matter`, without the `---` delimiters.
+fn lines(front_matter: &FrontMatter) -> String {
+    let rendered = front_matter.render();
+    rendered
+        .strip_prefix("---\n")
+        .and_then(|yaml| yaml.strip_suffix("---\n"))
+        .unwrap_or(&rendered)
+        .to_owned()
+}
+
+/// The comments and body of a starter in one language.
+struct Help {
+    required: &'static str,
+    optional: &'static str,
+    /// Before the accepted date forms.
+    dates: &'static str,
+    /// Before the options of a choice.
+    options: &'static str,
+    /// After the name of a free-text field.
+    free_text: &'static str,
+    /// After the name of the version field.
+    version: &'static str,
+    /// After the name of a field with a date default, whose line is commented out.
+    default_conversion: &'static str,
+    default_file: &'static str,
+    /// The changes of the second sample version.
+    second_version: &'static str,
+    /// The first comment line above `history`.
+    history: &'static str,
+    /// The line after it, for a table that shows the newest version first.
+    newest_first: &'static str,
+    /// What each key of a history entry holds.
+    version_key: &'static str,
+    date_key: &'static str,
+    author_key: &'static str,
+    changes_key: &'static str,
+    /// The first heading of the body.
+    heading: &'static str,
+    /// The paragraph of the body.
+    body: &'static str,
+}
+
+const ENGLISH_HELP: Help = Help {
+    required: "required",
+    optional: "optional",
+    dates: "Dates:",
+    options: "One of:",
+    free_text: "Free text: no date formatting",
+    version: "The document's current version, in quotes, shown on the cover. When `history` holds a higher version, that one is used",
+    default_conversion: "Without this line, the date of the conversion. Remove the `#` to \
+                         give a date",
+    default_file: "Without this line, the date the Markdown file was last changed. Remove \
+                   the `#` to give a date",
+    second_version: "Updates",
+    history: "Version table: one entry per version, oldest first. The highest version, \
+              here or in the `version` key, is the document's version.",
+    newest_first: "The document's table shows them newest first.",
+    version_key: "version number, in quotes",
+    date_key: "day of the version.",
+    author_key: "who made the version",
+    changes_key: "what changed",
+    heading: "Introduction",
+    body: "Write your document here, below the front matter. Markdown headings become \
+           the template's headings, and the values above fill its fields.",
+};
+
+const FRENCH_HELP: Help = Help {
+    required: "obligatoire",
+    optional: "facultatif",
+    dates: "Dates :",
+    options: "Au choix :",
+    free_text: "Texte libre : aucune mise en forme de date",
+    version: "La version actuelle du document, entre guillemets, affichée en couverture. Si `history` contient une version plus élevée, c’est elle qui est utilisée",
+    default_conversion: "Sans cette ligne, la date de la conversion. Retirez le `#` pour \
+                         donner une date",
+    default_file: "Sans cette ligne, la date de dernière modification du fichier Markdown. \
+                   Retirez le `#` pour donner une date",
+    second_version: "Mises à jour",
+    history: "Tableau des versions : une entrée par version, de la plus ancienne à la plus \
+              récente. La version la plus élevée, ici ou dans la clé `version`, est celle du \
+              document.",
+    newest_first: "Le tableau du document les montre de la plus récente à la plus ancienne.",
+    version_key: "numéro de la version, entre guillemets",
+    date_key: "jour de la version.",
+    author_key: "auteur de la version",
+    changes_key: "ce qui a changé",
+    heading: "Introduction",
+    body: "Écrivez votre document ici, sous l’en-tête YAML. Les titres Markdown deviennent \
+           les titres du modèle, et les valeurs ci-dessus remplissent ses champs.",
+};
+
+impl Help {
+    /// The help of the variant language `lang`: French, else English.
+    fn of(lang: &str) -> &'static Help {
+        match lang {
+            "fr" => &FRENCH_HELP,
+            _ => &ENGLISH_HELP,
+        }
+    }
+}

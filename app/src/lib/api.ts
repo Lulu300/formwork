@@ -645,6 +645,10 @@ export const openPath = (path: string) => invoke<void>("open_path", { path });
 /** Shows a file in the OS file manager. */
 export const revealPath = (path: string) => invoke<void>("reveal_path", { path });
 
+/** Writes the Markdown starter of a profile variant to `out`, replacing a file there; returns its path. */
+export const newDocument = (id: string, lang: string, out: string) =>
+  invoke<Output<string>>("new_document", { id, lang, out });
+
 /** The app settings from `settings.json` in the Formwork folder. */
 export const settings = () => invoke<LoadedSettings>("settings");
 

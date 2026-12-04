@@ -78,7 +78,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
             )
         })?;
     }
-    props::reset_core(package, cx.front_matter, cx.authors, cx.now)?;
+    props::reset_core(package, cx.front_matter, cx.authors, cx.date_lang, cx.now)?;
     // `text:` fields go first: occurrences are counted on the template text (TPL-02).
     // An empty field is cleared when optional; a required one keeps its template text.
     let kept = |f: &ResolvedField| {

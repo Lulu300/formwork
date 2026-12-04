@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use formwork_core::family::{UNDETERMINED, primary_subtag};
+use formwork_core::front_matter::read_date;
 use formwork_core::profile::StyleRole;
 use formwork_core::{Error, FrontMatter, Profile, Warning, message};
 use quick_xml::escape::escape;
@@ -121,18 +122,16 @@ pub(crate) fn refresh_fields(xml: &str, name: &str, value: &str) -> Result<Vec<E
 }
 
 /// Resets the core properties that carry the template author's identity, revision and
-/// dates from the front matter and `now` (TPL-12).
+/// dates from the front matter and `now` (TPL-12). `date_lang` reads `date` (FMT-07).
 pub(crate) fn reset_core(
     package: &mut Package,
     fm: &FrontMatter,
     authors: &str,
+    date_lang: Option<&str>,
     now: SystemTime,
 ) -> Result<(), Error> {
     let now = w3c_date(now);
-    let created = match fm.date.as_deref().filter(|d| is_iso_date(d)) {
-        Some(date) => format!("{date}T00:00:00Z"),
-        None => now.clone(),
-    };
+    let created = created(fm.date.as_deref(), date_lang, &now);
     let authors = Some(authors.to_owned()).filter(|a| !a.is_empty());
     set_core(
         package,
@@ -149,13 +148,13 @@ pub(crate) fn reset_core(
     )
 }
 
-/// Whether `text` is a `YYYY-MM-DD` date.
-fn is_iso_date(text: &str) -> bool {
-    text.len() == 10
-        && text.char_indices().all(|(i, c)| match i {
-            4 | 7 => c == '-',
-            _ => c.is_ascii_digit(),
-        })
+/// The creation time: the day `date` means, read like any front matter date (FMT-07),
+/// else `now`.
+fn created(date: Option<&str>, date_lang: Option<&str>, now: &str) -> String {
+    match date.and_then(|date| read_date(date, "yyyy-MM-dd", date_lang)) {
+        Some(day) => format!("{day}T00:00:00Z"),
+        None => now.to_owned(),
+    }
 }
 
 fn w3c_date(now: SystemTime) -> String {
@@ -548,4 +547,20 @@ pub(crate) fn text_part(package: &Package, name: &str) -> Result<String, Error> 
         .part_str(name)
         .map(str::to_owned)
         .ok_or_else(|| Error::Docx(format!("{name} is missing or not UTF-8")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tpl_12_created_reads_dates_as_people_write_them() {
+        let now = "2026-12-03T10:00:00Z";
+        let day = |date, lang| created(Some(date), lang, now);
+        assert_eq!(day("2026-01-15", None), "2026-01-15T00:00:00Z");
+        assert_eq!(day("15 janvier 2026", Some("fr")), "2026-01-15T00:00:00Z");
+        assert_eq!(day("15/01/2026", Some("fr")), "2026-01-15T00:00:00Z");
+        assert_eq!(day("fin 2026", Some("fr")), now);
+        assert_eq!(created(None, None, now), now);
+    }
 }
