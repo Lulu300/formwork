@@ -10,7 +10,7 @@ use formwork_core::profile::Field;
 use formwork_ops::{
     AddedVariant, BakeOutcome, BakeRequest, BundleEntry, Error, FamilyInfo, ImportChoice,
     ImportedProfile, LayoutReport, Mapping, Output, PdfEngine, Preview, Profile, ProfileFamily,
-    ProfilePlace, ProfileStore, TemplateReport, Typography,
+    ProfilePlace, ProfileStore, Replaced, TemplateCheck, Typography,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -216,8 +216,9 @@ pub fn remove_variant(
     ui.output(formwork_ops::remove_variant(&store, &id, &lang))
 }
 
-/// Gives a variant of an installed profile the template `file` and reports the fields
-/// found, lost and new; with `dry_run`, only reports.
+/// Gives a variant of an installed profile the template `file`, reports the fields found,
+/// lost and new, and checks the new template, whose previous one is kept until accepted
+/// or restored (TPL-23); with `dry_run`, only reports and checks.
 #[tauri::command(async)]
 pub fn replace_template(
     ui: State<'_, UiLanguage>,
@@ -226,14 +227,62 @@ pub fn replace_template(
     lang: String,
     file: PathBuf,
     dry_run: Option<bool>,
-) -> Result<Output<TemplateReport>, CommandError> {
-    ui.output(formwork_ops::replace_template(
+) -> Result<Output<Replaced>, CommandError> {
+    let mut replaced = ui.output(formwork_ops::replace_template(
         &store,
         &id,
         Some(&lang),
         &file,
         dry_run.unwrap_or(false),
-    ))
+    ))?;
+    replaced.value.check = replaced.value.check.in_language(ui.get());
+    Ok(replaced)
+}
+
+/// Checks the Word template of the variant `lang` (TPL-23), its problems in the UI
+/// language.
+#[tauri::command(async)]
+pub fn check_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<TemplateCheck, CommandError> {
+    let check = ui.value(formwork_ops::check_template(&store, &id, Some(&lang)))?;
+    Ok(check.in_language(ui.get()))
+}
+
+/// The languages of a profile whose new template is not accepted yet.
+#[tauri::command(async)]
+pub fn pending_templates(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+) -> Result<Vec<String>, CommandError> {
+    ui.value(formwork_ops::pending_templates(&store, &id))
+}
+
+/// Keeps the new template of the variant `lang`: its previous one is deleted.
+#[tauri::command(async)]
+pub fn accept_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<(), CommandError> {
+    ui.value(formwork_ops::accept_template(&store, &id, Some(&lang)))
+}
+
+/// Goes back to the template, fields and settings the variant `lang` had before its last
+/// replace; returns the saved profile.
+#[tauri::command(async)]
+pub fn restore_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+) -> Result<Output<ProfileFamily>, CommandError> {
+    ui.output(formwork_ops::restore_template(&store, &id, Some(&lang)))
 }
 
 /// Bakes the layout rules of the variant `lang` into its template (L5): the rules as the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
-import { replaceSummary } from "./replace";
+import { pendingCheck, replaceSummary } from "./replace";
 
 const warning = (id: string, message: string): api.Warning => ({ id, message, location: null });
 
@@ -22,7 +22,7 @@ const replaced = (
 describe("replace summary", () => {
   it("tpl_20 names the fields the replace disables, by label, in mapping order", () => {
     const summary = replaceSummary("en", replaced(["client", "date"]), { client: "Client", title: "Title" });
-    expect(summary).toEqual({ lang: "en", action: "replaced", matched: [], disabled: ["Client", "date"], bodyStart: [] });
+    expect(summary).toEqual({ lang: "en", matched: [], disabled: ["Client", "date"], bodyStart: [] });
   });
 
   it("tpl_20 counts the fields a first Word template has no place for", () => {
@@ -39,10 +39,9 @@ describe("replace summary", () => {
 
   it("tpl_22 lists the fields matched by position with both places", () => {
     const matched = [{ key: "title", target: "text:TITLE", moved_from: "text:TITRE" }];
-    const summary = replaceSummary("en", replaced([], [], matched), { title: "Titre" }, "added");
+    const summary = replaceSummary("en", replaced([], [], matched), { title: "Titre" });
     expect(summary).toEqual({
       lang: "en",
-      action: "added",
       matched: [{ key: "title", label: "Titre", from: "text:TITRE", to: "text:TITLE" }],
       disabled: [],
       bodyStart: [],
@@ -51,5 +50,22 @@ describe("replace summary", () => {
 
   it("says nothing when every field is found and the body start is there", () => {
     expect(replaceSummary("fr", replaced([], [warning("TPL-15", "style added")]), {})).toBeNull();
+  });
+});
+
+describe("pending check", () => {
+  it("tpl_23 names the matched fields of the check and keeps its problems", () => {
+    const check: api.TemplateCheck = {
+      problems: [{ id: "TPL-21", message: "no table of contents", location: null, fix: { kind: "body_start" } }],
+      matched: [{ key: "date", target: "cc:date", moved_from: "cc:datum" }],
+      preview: false,
+      pending: true,
+    };
+    expect(pendingCheck("en", check, { date: "Date" }, false)).toEqual({
+      lang: "en",
+      check,
+      matched: [{ key: "date", label: "Date", from: "cc:datum", to: "cc:date" }],
+      undoable: false,
+    });
   });
 });

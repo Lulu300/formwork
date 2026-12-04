@@ -248,6 +248,9 @@ pub fn import_profiles(
             ImportOutcome::Added | ImportOutcome::Replaced | ImportOutcome::KeptBoth
         );
         if write {
+            // The profile it replaces, or one removed by an older Formwork, leaves no
+            // pending template behind (TPL-23).
+            store.drop_all_pending(&package.family.id)?;
             store.install(&package)?;
             warnings.append(&mut package.warnings);
         }

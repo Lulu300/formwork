@@ -677,6 +677,10 @@ fn english_texts_are_unchanged() {
             "profile acme has no Word template for es: its theme makes a PDF or a web page instead; add a Word template to that language to make a Word document",
         ),
         (
+            usage_no_pending("acme", "en"),
+            "the en template of profile acme has no replace waiting to be accepted or undone",
+        ),
+        (
             usage_no_theme("orbis"),
             "profile orbis has no theme: it makes Word documents and their PDF; add a theme to the profile, or convert with a built-in theme instead of a profile",
         ),
@@ -859,6 +863,18 @@ fn english_texts_are_unchanged() {
         (
             tpl_20_lost("client", "cc:Client"),
             "field client: the new template has no cc:Client; the field is disabled and keeps its target",
+        ),
+        (
+            tpl_20_no_target("client", "cc:Client"),
+            "field client: the template has no cc:Client, so the field writes nowhere; give it another place",
+        ),
+        (
+            tpl_23_conversion("no styles"),
+            "the test document does not convert with this template: no styles",
+        ),
+        (
+            tpl_23_read_back(4, r#""Body""#, r#""""#),
+            r#"the test document does not come back the same from the Word file: line 4 reads "" instead of "Body""#,
         ),
         (
             tpl_22_matched("title", "text:TITRE", "text:TITLE"),

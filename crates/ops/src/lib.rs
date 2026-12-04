@@ -16,6 +16,7 @@ mod previews;
 mod profiles;
 mod starter;
 mod summary;
+mod template_check;
 mod templates;
 pub mod theme_pdf;
 mod themes;
@@ -68,8 +69,12 @@ pub use starter::{document_starter, new_document, write_starter};
 pub use summary::{
     DetectedLanguage, DocumentSummary, LanguageSource, detect_language, document_summary,
 };
+pub use template_check::{
+    CheckFix, CheckProblem, TemplateCheck, accept_template, check_template, pending_templates,
+    restore_template,
+};
 pub use templates::{
-    BakeOutcome, BakeRequest, ProfilePlace, ReplacedField, TemplateReport, bake_template,
+    BakeOutcome, BakeRequest, ProfilePlace, Replaced, ReplacedField, TemplateReport, bake_template,
     places_used_by, profile_places, profile_suggestions, replace_template, suggested_fields,
     template_file_layout, template_layout, template_places,
 };

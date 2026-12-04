@@ -380,6 +380,10 @@ catalog! {
         en: "profile {id} has no Word template for {lang}: its theme makes a PDF or a web page instead; add a Word template to that language to make a Word document",
         fr: "Le profil {id} n’a pas de modèle Word pour {lang} : son thème fait un PDF ou une page web à la place ; ajoutez un modèle Word à cette langue pour faire un document Word",
     }
+    usage_no_pending(id, lang) "usage.no-pending" {
+        en: "the {lang} template of profile {id} has no replace waiting to be accepted or undone",
+        fr: "Le modèle {lang} du profil {id} n’a pas de remplacement en attente d’être gardé ou annulé",
+    }
     usage_no_theme(id) "usage.no-theme" {
         en: "profile {id} has no theme: it makes Word documents and their PDF; add a theme to the profile, or convert with a built-in theme instead of a profile",
         fr: "Le profil {id} n’a pas de thème : il fait des documents Word et leur PDF ; ajoutez un thème au profil, ou convertissez avec un thème intégré au lieu d’un profil",
@@ -1012,6 +1016,10 @@ catalog! {
         en: "field {key}: the new template has no {target}; the field is disabled and keeps its target",
         fr: "Champ {key} : le nouveau modèle n’a pas {target} ; le champ est désactivé et garde son emplacement",
     }
+    tpl_20_no_target(key, target) "TPL-20.no-target" {
+        en: "field {key}: the template has no {target}, so the field writes nowhere; give it another place",
+        fr: "Champ {key} : le modèle n’a pas {target}, donc le champ n’écrit nulle part ; donnez-lui un autre emplacement",
+    }
     tpl_21_no_toc(lang) "TPL-21.no-toc" {
         en: "the new template of the {lang} variant has no table of contents, but the profile starts the body after it: previews and conversions fail until you choose another template or change where the body starts",
         fr: "Le nouveau modèle de la variante {lang} n’a pas de table des matières, mais le profil fait commencer le corps après elle : les aperçus et les conversions échouent tant que vous ne choisissez pas un autre modèle ou ne changez pas l’endroit où commence le corps",
@@ -1027,6 +1035,14 @@ catalog! {
     tpl_22_matched(key, old, new) "TPL-22.matched" {
         en: "field {key}: the new template has no {old}; the field now writes at the same place, {new}",
         fr: "Champ {key} : le nouveau modèle n’a pas {old} ; le champ écrit maintenant au même endroit, {new}",
+    }
+    tpl_23_conversion(detail) "TPL-23.conversion" {
+        en: "the test document does not convert with this template: {detail}",
+        fr: "Le document de test ne se convertit pas avec ce modèle : {detail}",
+    }
+    tpl_23_read_back(line, expected, found) "TPL-23.read-back" {
+        en: "the test document does not come back the same from the Word file: line {line} reads {found} instead of {expected}",
+        fr: "Le document de test ne revient pas à l’identique du fichier Word : la ligne {line} donne {found} au lieu de {expected}",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",

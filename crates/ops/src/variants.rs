@@ -9,7 +9,7 @@ use formwork_core::{Error, Output, ProfileFamily, Warning, message};
 use serde::Serialize;
 
 use crate::files::read;
-use crate::profiles::{template_path, variant_key, variant_template};
+use crate::profiles::{shown_key, template_path, variant_key, variant_template};
 use crate::templates::{TemplateReport, follow_template};
 
 /// What [`add_variant`] did.
@@ -86,7 +86,11 @@ pub fn add_variant(
             if let Some(followed) = &followed {
                 warnings.extend(followed.warnings());
             }
-            warnings.extend(formwork_docx::missing_body_start(&new, &source, &key)?);
+            warnings.extend(formwork_docx::missing_body_start(
+                &new,
+                &source,
+                &shown_key(&key),
+            )?);
             let path = template_path(&key, file);
             package.templates.insert(path.clone(), styled.value);
             variant.template = Some(path);
@@ -114,8 +118,9 @@ pub fn add_variant(
 
 /// Removes the variant for `lang` from the installed profile `id`. The last variant cannot
 /// be removed ([`Error::Usage`]). When the default variant goes, the first remaining one
-/// becomes the default, with a PRF-04 warning. Returns the saved family and the warnings,
-/// PRF-05 for previews that cannot be read included.
+/// becomes the default, with a PRF-04 warning. A replace of its template that is pending
+/// goes with it (TPL-23). Returns the saved family and the warnings, PRF-05 for previews
+/// that cannot be read included.
 pub fn remove_variant(
     store: &ProfileStore,
     id: &str,
@@ -141,8 +146,10 @@ pub fn remove_variant(
         )));
         family.default_lang = first;
     }
+    let family = store.save(&package)?;
+    store.drop_pending(id, &key)?;
     Ok(Output {
-        value: store.save(&package)?,
+        value: family,
         warnings,
     })
 }

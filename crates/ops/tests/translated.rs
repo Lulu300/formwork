@@ -149,7 +149,7 @@ fn tpl_22_replace_and_its_dry_run_report_the_matched_fields() {
     assert!(ids(&dry.warnings).is_empty(), "{:?}", dry.warnings);
     let after = fs::read(home.root().join("profiles/acme.formwork-profile")).unwrap();
     assert_eq!(after, saved, "a dry run writes nothing");
-    let report = &dry.value;
+    let report = &dry.value.report;
     let matched: Vec<(&str, String, String)> = report
         .matched
         .iter()
@@ -183,7 +183,7 @@ fn tpl_22_replace_and_its_dry_run_report_the_matched_fields() {
     );
 
     let replaced = replace_template(&store, ACME, Some("en"), &english, false).unwrap();
-    assert_eq!(replaced.value, dry.value);
+    assert_eq!(replaced.value.report, dry.value.report);
     assert_eq!(ids(&replaced.warnings), ["TPL-22"; 4]);
     let package = store.load(ACME).unwrap();
     let en = &package.family.variants["en"];
@@ -216,8 +216,8 @@ fn tpl_20_a_template_of_another_structure_loses_the_fields_as_before() {
     assert!(added.value.family.variants["fr"].option_aliases.is_empty());
 
     let replaced = replace_template(&store, ACME, Some("fr"), &other, true).unwrap();
-    assert!(replaced.value.matched.is_empty());
-    assert_eq!(replaced.value.lost.len(), 4);
+    assert!(replaced.value.report.matched.is_empty());
+    assert_eq!(replaced.value.report.lost.len(), 4);
 }
 
 /// The text of the main document of the DOCX at `path`, one line per paragraph.
@@ -424,7 +424,7 @@ fn tpl_22_a_language_the_theme_alone_serves_is_never_matched_and_shares_no_alias
     // Its first Word template takes the places the template has for its keys: none moves
     // by position from the other language.
     let first = replace_template(&store, ACME, Some("en"), &english, false).unwrap();
-    assert!(first.value.matched.is_empty(), "{:?}", first.value);
+    assert!(first.value.report.matched.is_empty(), "{:?}", first.value);
     assert!(
         !ids(&first.warnings).contains(&"TPL-22"),
         "{:?}",

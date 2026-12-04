@@ -453,8 +453,9 @@ enum VariantCommand {
 
 #[derive(Subcommand)]
 enum TemplateCommand {
-    /// Give a variant a new template, and report the fields found, matched at the same
-    /// position (TPL-22), lost (now disabled) and new (suggested).
+    /// Give a variant a new template, report the fields found, matched at the same
+    /// position (TPL-22), lost (now disabled) and new (suggested), and check the new
+    /// template (TPL-23). The previous template is kept until `accept` or `restore`.
     Replace {
         /// Profile id.
         id: String,
@@ -463,14 +464,31 @@ enum TemplateCommand {
         /// Language of the variant. Default: the profile's default language.
         #[arg(long)]
         lang: Option<String>,
-        /// Report without saving.
+        /// Report and check without saving.
         #[arg(long)]
         dry_run: bool,
     },
+    /// Check the template of a variant: a test conversion read back, the body start, the
+    /// field places and the version table (TPL-23). Never opens Word or LibreOffice.
+    Check(VariantArgs),
+    /// Keep the new template of a variant: its previous template is deleted.
+    Accept(VariantArgs),
+    /// Go back to the template, fields and settings a variant had before its last replace.
+    Restore(VariantArgs),
     /// Write the variant's layout rules that a template can carry into its template (heading
     /// page breaks, keep with next, widow control, TOC depth, page numbers); they then leave
     /// the profile. The table rules stay. Lists the styles in another proofing language.
     Bake(bake::BakeArgs),
+}
+
+/// A variant of an installed profile.
+#[derive(clap::Args)]
+struct VariantArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the profile's default language.
+    #[arg(long)]
+    lang: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -712,7 +730,30 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             } => {
                 let replaced =
                     formwork_ops::replace_template(&store, &id, lang.as_deref(), &file, dry_run)?;
-                report(json, replaced, yaml)
+                let variant = VariantArgs { id, lang };
+                report(json, replaced, |replaced| {
+                    yaml(&replaced.report) + &check_text(&replaced.check, &variant)
+                })
+            }
+            ProfileCommand::Template {
+                command: TemplateCommand::Check(variant),
+            } => {
+                let check =
+                    formwork_ops::check_template(&store, &variant.id, variant.lang.as_deref())?;
+                report(json, plain(check), |check| check_text(check, &variant))
+            }
+            ProfileCommand::Template {
+                command: TemplateCommand::Accept(variant),
+            } => {
+                formwork_ops::accept_template(&store, &variant.id, variant.lang.as_deref())?;
+                report(json, plain(()), |_| "the new template is kept\n".into())
+            }
+            ProfileCommand::Template {
+                command: TemplateCommand::Restore(variant),
+            } => {
+                let restored =
+                    formwork_ops::restore_template(&store, &variant.id, variant.lang.as_deref())?;
+                report(json, restored, |_| "the previous template is back\n".into())
             }
             ProfileCommand::Template {
                 command: TemplateCommand::Bake(args),
@@ -1336,6 +1377,49 @@ fn rule_text(rule: &RuleReport, on: &str, off: &str) -> String {
 /// A profile, or a profile family, as YAML.
 fn yaml(profile: &impl Serialize) -> String {
     serde_saphyr::to_string(profile).expect("profiles serialize to YAML")
+}
+
+/// What checking a template found, one problem per line with its fix, then, while the
+/// previous template is kept, how to keep the new one or go back (TPL-23).
+fn check_text(check: &formwork_ops::TemplateCheck, variant: &VariantArgs) -> String {
+    let mut text = String::from("check:\n");
+    for field in &check.matched {
+        let old = field.moved_from.as_ref().unwrap_or(&field.target);
+        text += &format!(
+            "  TPL-22: field {} now writes at {}, not {old}\n",
+            field.key, field.target
+        );
+    }
+    for problem in &check.problems {
+        let fix = match &problem.fix {
+            Some(formwork_ops::CheckFix::Field { key }) => {
+                format!(" (fix: place field {key} again with `profile save`)")
+            }
+            Some(formwork_ops::CheckFix::BodyStart) => {
+                " (fix: change body.start with `profile save`)".into()
+            }
+            None => String::new(),
+        };
+        text += &format!(
+            "  {}: {}{fix}\n",
+            problem.warning.id, problem.warning.message
+        );
+    }
+    if check.problems.is_empty() {
+        text += "  no problem found\n";
+    }
+    if check.pending {
+        let lang = variant
+            .lang
+            .as_ref()
+            .map(|lang| format!(" --lang {lang}"))
+            .unwrap_or_default();
+        let id = &variant.id;
+        text += &format!(
+            "The previous template is kept.\n  Keep the new one: formwork profile template accept {id}{lang}\n  Go back: formwork profile template restore {id}{lang}\n"
+        );
+    }
+    text
 }
 
 /// One line of `profile list`: id, name, organization, kind, languages and parts (`word`,

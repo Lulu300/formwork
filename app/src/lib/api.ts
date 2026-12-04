@@ -245,15 +245,19 @@ export interface BakeRequest {
   align: string[];
 }
 
+/** Where the generated body goes in a Word template (`formwork_core::profile::BodyStart`). */
+export type BodyStart = "marker" | "after-toc" | "first-heading" | "replace-all";
+
 /**
  * One language variant of a profile (`formwork_core::family::Variant`). The window edits
- * the fields, the options, the typography, the layout and the page numbers; the template path, body start,
- * version table and styles travel back unchanged.
+ * the fields, the options, the typography, the layout, the page numbers and where the body
+ * starts; the template path, version table and styles travel back unchanged.
  */
 export interface Variant {
   /** Path of the Word template inside the package, e.g. `templates/fr.docx`; absent for a language that has the theme only. */
   template?: string;
-  body: unknown;
+  /** Where the body goes in the Word template; set exactly when `template` is. */
+  body?: { start: BodyStart } | null;
   /** In `profile.yaml` order. */
   fields: Record<string, ProfileField>;
   version_table?: unknown;
@@ -397,6 +401,30 @@ export interface TemplateReport {
    * no place for, which become disabled and keep their settings.
    */
   disabled?: string[];
+}
+
+/** The fix the app offers for a problem of a template check (`formwork_ops::CheckFix`). */
+export type CheckFix = { kind: "field"; key: string } | { kind: "body_start" };
+
+/** A problem a template check found: a warning with its pitfall ID, and its fix when the app has one. */
+export interface CheckProblem extends Warning {
+  fix?: CheckFix;
+}
+
+/** What checking a variant's Word template found (`formwork_ops::TemplateCheck`, TPL-23). */
+export interface TemplateCheck {
+  problems: CheckProblem[];
+  /** The fields a pending replace matched at the same position (TPL-22). */
+  matched: ReplacedField[];
+  /** The sample document a preview draws converts: a preview can be rendered. */
+  preview: boolean;
+  /** The previous template is kept until the new one is accepted or restored. */
+  pending: boolean;
+}
+
+/** What replacing a template did: the report on the fields and the check of the new template. */
+export interface Replaced extends TemplateReport {
+  check: TemplateCheck;
 }
 
 /** The preview images of a variant as files under the Formwork folder (`formwork_ops::Preview`, D11). */
@@ -723,9 +751,26 @@ export const addVariant = (id: string, lang: string, copyFrom: string, template?
 export const removeVariant = (id: string, lang: string) =>
   invoke<Output<ProfileFamily>>("remove_variant", { id, lang });
 
-/** Gives a variant another template and reports the fields found, lost and new; `dryRun` only reports. */
+/**
+ * Gives a variant another template, reports the fields found, lost and new, and checks
+ * the new template; the previous one is kept until accepted or restored. `dryRun` only
+ * reports and checks.
+ */
 export const replaceTemplate = (id: string, lang: string, file: string, dryRun = false) =>
-  invoke<Output<TemplateReport>>("replace_template", { id, lang, file, dryRun });
+  invoke<Output<Replaced>>("replace_template", { id, lang, file, dryRun });
+
+/** Checks the Word template of a variant (TPL-23). */
+export const checkTemplate = (id: string, lang: string) => invoke<TemplateCheck>("check_template", { id, lang });
+
+/** The languages of a profile whose new template is not accepted yet. */
+export const pendingTemplates = (id: string) => invoke<string[]>("pending_templates", { id });
+
+/** Keeps the new template of a variant: its previous one is deleted. */
+export const acceptTemplate = (id: string, lang: string) => invoke<void>("accept_template", { id, lang });
+
+/** Goes back to the template, fields and settings a variant had before its last replace. */
+export const restoreTemplate = (id: string, lang: string) =>
+  invoke<Output<ProfileFamily>>("restore_template", { id, lang });
 
 /**
  * Bakes the layout rules of a variant into its template (L5): with `dryRun`, only

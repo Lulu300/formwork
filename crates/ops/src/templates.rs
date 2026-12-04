@@ -1,7 +1,7 @@
 //! The template of a variant: its places, the fields it suggests, what it already does
 //! for each layout rule, replacing it with a report of the fields found, matched at the
-//! same position, lost and new (SPEC §10, V3 D10, TPL-20, TPL-21, TPL-22), and baking the
-//! variant's layout rules into it (L5).
+//! same position, lost and new and a check of the new template (SPEC §10, V3 D10, TPL-20,
+//! TPL-21, TPL-22, TPL-23), and baking the variant's layout rules into it (L5).
 
 use std::path::{Path, PathBuf};
 
@@ -10,10 +10,11 @@ use formwork_core::profile::{Field, FieldDefault, OptionAliases, ProfileStore, T
 use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
 use formwork_docx::{BakeReport, MatchedTarget, Place};
 use indexmap::IndexMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, write};
-use crate::profiles::{template_path, variant_key, variant_template};
+use crate::profiles::{shown_key, template_path, variant_key, variant_template};
+use crate::template_check::{TemplateCheck, check_variant, replace_record};
 
 /// A place of a variant's template, with the fields that write there.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -26,7 +27,7 @@ pub struct ProfilePlace {
 }
 
 /// What [`replace_template`] found when it compared the new template with the old one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TemplateReport {
     /// Fields whose target the new template has, possibly at another occurrence.
     pub found: Vec<ReplacedField>,
@@ -41,12 +42,23 @@ pub struct TemplateReport {
     pub new: IndexMap<String, Field>,
     /// The fields of a language that had no Word template that its first one has no place
     /// for: they become disabled and keep their settings. Empty for any other replace.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled: Vec<String>,
 }
 
-/// A field of a [`TemplateReport`].
+/// What [`replace_template`] did: the report on the fields, and the check of the new
+/// template (TPL-23).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Replaced {
+    /// What became of the fields.
+    #[serde(flatten)]
+    pub report: TemplateReport,
+    /// What checking the new template found; `pending` unless it was a dry run.
+    pub check: TemplateCheck,
+}
+
+/// A field of a [`TemplateReport`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReplacedField {
     /// The field key.
     pub key: String,
@@ -143,7 +155,8 @@ pub fn profile_suggestions(
 }
 
 /// Gives a variant of the installed profile `id` (`lang`, else the default variant) the
-/// template `file`, and reports what became of its fields (D10).
+/// template `file`, reports what became of its fields (D10) and checks the new template
+/// (TPL-23).
 ///
 /// A field whose target the new template has is found; a `text:…#n` whose occurrence
 /// moved gets the new one, found by its surrounding text (WRD-11). A field whose target is
@@ -154,33 +167,59 @@ pub fn profile_suggestions(
 /// new template that lacks where the profile's `body.start` puts the body gives a TPL-21
 /// warning, also with `dry_run`, and the profile keeps its body start. The variant loses
 /// its preview images, which show the old template. A language that has the theme only
-/// gets its first Word template ([`add_word_template`]). With `dry_run`, nothing is saved
-/// and the report alone tells the matched and lost fields. Returns the report with the
-/// warnings of inspecting and installing the new template, and PRF-05 for previews that
-/// cannot be read.
+/// gets its first Word template ([`add_word_template`]).
+///
+/// The new template is checked as it will be installed ([`check_variant`]) before anything
+/// is saved, also with `dry_run`. Unless `dry_run`, the profile as it was is then kept
+/// until [`accept_template`] or [`restore_template`]; a second replace before either keeps
+/// the first previous state.
+/// With `dry_run`, nothing is saved and the report alone tells the matched and lost
+/// fields. Returns the report and the check with the warnings of inspecting and
+/// installing the new template, and PRF-05 for previews that cannot be read.
+///
+/// [`accept_template`]: crate::accept_template
+/// [`restore_template`]: crate::restore_template
 pub fn replace_template(
     store: &ProfileStore,
     id: &str,
     lang: Option<&str>,
     file: &Path,
     dry_run: bool,
-) -> Result<Output<TemplateReport>, Error> {
+) -> Result<Output<Replaced>, Error> {
     let package = store.load(id)?;
     let key = variant_key(&package.family, lang)?;
-    if package.family.variants[&key].template.is_none() {
-        return add_word_template(store, package, &key, file, dry_run);
-    }
-    let (profile, old) = variant_template(&package, &key)?;
     let new = read(file)?;
     let path = template_path(&key, file);
-    let change = TemplateChange {
-        key: &key,
-        profile,
-        old: &old,
-        new,
-        path,
+    let staged = if package.family.variants[&key].template.is_none() {
+        add_word_template(package, &key, new, path, dry_run)?
+    } else {
+        let (profile, old) = variant_template(&package, &key)?;
+        let change = TemplateChange {
+            key: &key,
+            profile,
+            old: &old,
+            new,
+            path,
+        };
+        install_template(package, change, dry_run)?
     };
-    install_template(store, package, change, dry_run)
+    let Staged {
+        package,
+        report: Output {
+            value: report,
+            warnings,
+        },
+    } = staged;
+    let mut check = check_variant(&package, &key, Some(&report))?;
+    if !dry_run {
+        store.keep_previous(id, &key, &replace_record(&package, &key, &report)?)?;
+        store.save(&package)?;
+        check.pending = true;
+    }
+    Ok(Output {
+        value: Replaced { report, check },
+        warnings,
+    })
 }
 
 /// A new template for the variant `key` of a package, with the variant's settings to save
@@ -197,15 +236,21 @@ struct TemplateChange<'a> {
     path: String,
 }
 
+/// A package with a new template, not saved yet, and what became of the fields.
+struct Staged {
+    package: FamilyPackage,
+    report: Output<TemplateReport>,
+}
+
 /// The replace-template path shared by [`replace_template`] and [`bake_template`]: what
-/// became of the fields, then, unless `dry_run`, the new template installed with its
-/// missing styles (TPL-15), lost fields disabled (TPL-20) and previews dropped (D11).
+/// became of the fields, and the package with the new template, its missing styles added
+/// (TPL-15), lost fields disabled (TPL-20) and previews dropped (D11). The warnings of
+/// installing it come only unless `dry_run`.
 fn install_template(
-    store: &ProfileStore,
     mut package: FamilyPackage,
     change: TemplateChange,
     dry_run: bool,
-) -> Result<Output<TemplateReport>, Error> {
+) -> Result<Staged, Error> {
     let TemplateChange {
         key,
         mut profile,
@@ -221,51 +266,56 @@ fn install_template(
     let mut warnings = std::mem::take(&mut package.warnings);
     warnings.extend(inspected);
     // The profile keeps its body start: the user decides how to fix it (TPL-21).
-    warnings.extend(formwork_docx::missing_body_start(&new, &profile, key)?);
+    warnings.extend(formwork_docx::missing_body_start(
+        &new,
+        &profile,
+        &shown_key(key),
+    )?);
     report.new = suggestions(&new, proposal, &profile)?;
+    let styled = formwork_docx::add_missing_styles(&new, &profile)?;
     if !dry_run {
         warnings.extend(report.warnings());
-        let styled = formwork_docx::add_missing_styles(&new, &profile)?;
         warnings.extend(styled.warnings);
-        package.templates.insert(path.clone(), styled.value);
-        // The images show the old template (D11).
-        package.previews.remove(key);
-        package.family.set_profile(
-            key,
-            Profile {
-                template: Some(path),
-                ..profile
-            },
-        );
-        store.save(&package)?;
     }
-    Ok(Output {
-        value: report,
-        warnings,
+    package.templates.insert(path.clone(), styled.value);
+    // The images show the old template (D11).
+    package.previews.remove(key);
+    package.family.set_profile(
+        key,
+        Profile {
+            template: Some(path),
+            ..profile
+        },
+    );
+    Ok(Staged {
+        package,
+        report: Output {
+            value: report,
+            warnings,
+        },
     })
 }
 
 /// Gives the language `key` of `package`, which has the theme only, its first Word
-/// template `file`, as [`replace_template`] does (`profile template replace`, MCP
-/// `replace_template`). The template's body location, version table and styles are
-/// those `profile new` inspects; each field of the language that the template has a place
-/// for under its key takes that place and its format (found), and the others become
-/// disabled with a TPL-20 warning, keeping their settings (`disabled`, also in a dry
-/// run). The template's other fields are new. A template that lacks where the body starts
-/// gives a TPL-21 warning. The theme and the theme override stay;
-/// once every language has a Word template, the profile is format 2 again.
+/// template `new`, stored under `path`, as [`replace_template`] does (`profile template
+/// replace`, MCP `replace_template`). The template's body location, version table and
+/// styles are those `profile new` inspects; each field of the language that the template
+/// has a place for under its key takes that place and its format (found), and the others
+/// become disabled with a TPL-20 warning, keeping their settings (`disabled`, also in a
+/// dry run). The template's other fields are new. A template that lacks where the body
+/// starts gives a TPL-21 warning. The theme and the theme override stay; once every
+/// language has a Word template, the profile is format 2 again.
 fn add_word_template(
-    store: &ProfileStore,
     mut package: FamilyPackage,
     key: &str,
-    file: &Path,
+    new: Vec<u8>,
+    path: String,
     dry_run: bool,
-) -> Result<Output<TemplateReport>, Error> {
+) -> Result<Staged, Error> {
     let profile = package
         .family
         .profile(key)
         .ok_or_else(|| Error::Profile(format!("profile has no {key} variant")))?;
-    let new = read(file)?;
     let Output {
         value: proposal,
         warnings: inspected,
@@ -296,7 +346,6 @@ fn add_word_template(
             None => {}
         }
     }
-    let path = template_path(key, file);
     let placed = Profile {
         template: Some(path.clone()),
         body: proposal.body.clone(),
@@ -305,8 +354,13 @@ fn add_word_template(
         fields,
         ..profile
     };
-    warnings.extend(formwork_docx::missing_body_start(&new, &placed, key)?);
+    warnings.extend(formwork_docx::missing_body_start(
+        &new,
+        &placed,
+        &shown_key(key),
+    )?);
     report.new = suggestions(&new, proposal, &placed)?;
+    let styled = formwork_docx::add_missing_styles(&new, &placed)?;
     if !dry_run {
         warnings.extend(
             report
@@ -314,16 +368,17 @@ fn add_word_template(
                 .iter()
                 .map(|key| Warning::new(message::tpl_20_no_place(key))),
         );
-        let styled = formwork_docx::add_missing_styles(&new, &placed)?;
         warnings.extend(styled.warnings);
-        package.templates.insert(path, styled.value);
-        package.previews.remove(key);
-        package.family.set_profile(key, placed);
-        store.save(&package)?;
     }
-    Ok(Output {
-        value: report,
-        warnings,
+    package.templates.insert(path, styled.value);
+    package.previews.remove(key);
+    package.family.set_profile(key, placed);
+    Ok(Staged {
+        package,
+        report: Output {
+            value: report,
+            warnings,
+        },
     })
 }
 
@@ -417,9 +472,10 @@ pub fn bake_template(
         new: baked.template,
         path,
     };
-    let installed = install_template(store, package, change, false)?;
-    outcome.fields = Some(installed.value);
-    warnings.splice(0..0, installed.warnings);
+    let installed = install_template(package, change, false)?;
+    store.save(&installed.package)?;
+    outcome.fields = Some(installed.report.value);
+    warnings.splice(0..0, installed.report.warnings);
     Ok(Output {
         value: outcome,
         warnings,
@@ -568,9 +624,20 @@ impl TemplateReport {
             let old = field.moved_from.as_ref().unwrap_or(&field.target);
             message::tpl_22_matched(&field.key, old, &field.target)
         });
-        let lost = (self.lost.iter()).map(|field| message::tpl_20_lost(&field.key, &field.target));
+        let lost = (self.lost.iter())
+            .map(|field| message::tpl_20_lost(&field.key, place_name(&field.target)));
         matched.chain(lost).map(Warning::new).collect()
     }
+}
+
+/// A place of a template as the app names it (TPL-20): its text, tag, property or label
+/// between « », without the occurrence of a text.
+pub(crate) fn place_name(target: &Target) -> String {
+    let name = match target {
+        Target::ContentControl(name) | Target::Property(name) | Target::Choice(name) => name,
+        Target::Text { placeholder, .. } => placeholder,
+    };
+    format!("« {name} »")
 }
 
 /// [`suggested_fields`] of the variant `key` of `package`.

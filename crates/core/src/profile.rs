@@ -734,10 +734,11 @@ impl ProfileStore {
         Ok(self.path_of(id)?.is_file())
     }
 
-    /// Deletes an installed profile; [`Error::ProfileNotFound`] if absent. Removing an
-    /// installed `default` brings back the built-in one; the built-in itself, installed
-    /// nowhere, cannot be removed.
+    /// Deletes an installed profile and its pending templates; [`Error::ProfileNotFound`]
+    /// if absent. Removing an installed `default` brings back the built-in one; the
+    /// built-in itself, installed nowhere, cannot be removed.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
+        self.drop_all_pending(id)?;
         match fs::remove_file(self.path_of(id)?) {
             Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => Err(
                 Error::Usage(message::usage_built_in_profile(DEFAULT_PROFILE_ID)),
@@ -766,7 +767,7 @@ impl ProfileStore {
     }
 
     /// File of the profile `id`; an id that is not a plain file name is rejected.
-    fn path_of(&self, id: &str) -> Result<PathBuf, Error> {
+    pub(crate) fn path_of(&self, id: &str) -> Result<PathBuf, Error> {
         Ok(self.dir()?.join(package_file(id)?))
     }
 }
@@ -774,11 +775,26 @@ impl ProfileStore {
 /// The file name of the package of profile `id`, `<id>.formwork-profile`. An id that is
 /// not a plain file name is rejected.
 pub fn package_file(id: &str) -> Result<String, Error> {
-    let plain = !id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..";
-    if !plain {
-        return Err(Error::Profile(format!("invalid profile id {id:?}")));
+    Ok(format!(
+        "{}.{PACKAGE_EXTENSION}",
+        plain_name(id, "profile id")?
+    ))
+}
+
+/// `name` when it is a plain file name on every system, so that joined to a folder it
+/// stays inside it: one normal path component, without a character Windows forbids in a
+/// file name (`:` makes `C:` a drive). Else an error naming it as `what`, e.g. "language".
+pub(crate) fn plain_name<'a>(name: &'a str, what: &str) -> Result<&'a str, Error> {
+    let forbidden = |c: char| c.is_control() || r#"<>:"|?*/\"#.contains(c);
+    let mut components = std::path::Path::new(name).components();
+    let single = matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    );
+    if !single || name.contains(forbidden) {
+        return Err(Error::Profile(format!("invalid {what} {name:?}")));
     }
-    Ok(format!("{id}.{PACKAGE_EXTENSION}"))
+    Ok(name)
 }
 
 /// The profile id a package file name stands for; `None` for another file.
@@ -1303,5 +1319,17 @@ options:
         assert_eq!(package_id("corp.formwork-profile"), Some("corp"));
         assert_eq!(package_id(".formwork-profile"), None);
         assert_eq!(package_id("corp.docx"), None);
+    }
+
+    #[test]
+    fn only_a_plain_file_name_is_an_id_or_a_language() {
+        assert_eq!(plain_name("acme-2", "profile id").unwrap(), "acme-2");
+        for name in [
+            "", ".", "..", "a/b", "a\\b", "C:", "C:x", "a*", "a?", "a|b", "<a>", "a\"b", "a\tb",
+        ] {
+            assert!(plain_name(name, "language").is_err(), "{name:?}");
+        }
+        let error = plain_name("C:", "language").unwrap_err().to_string();
+        assert!(error.contains(r#"invalid language "C:""#), "{error}");
     }
 }

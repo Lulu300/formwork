@@ -505,12 +505,18 @@ pub(crate) fn variant_template(
 }
 
 /// Fails with [`Error::ProfileExists`] when a profile `id` is installed, unless `force` is
-/// set. The built-in `default` is not installed, so it can always be overridden.
+/// set. The built-in `default` is not installed, so it can always be overridden. A new
+/// profile takes over the id: the pending templates of the one it replaces go (TPL-23).
 pub(crate) fn ensure_new(store: &ProfileStore, id: &str, force: bool) -> Result<(), Error> {
     if !force && store.is_installed(id)? {
         return Err(Error::ProfileExists(id.to_string()));
     }
-    Ok(())
+    store.drop_all_pending(id)
+}
+
+/// The variant key `key` as messages name a language, as the app's chips show it: `FR`.
+pub(crate) fn shown_key(key: &str) -> String {
+    key.to_uppercase()
 }
 
 /// Fails with [`Error::Profile`] on a field without a key, or without a target unless it is

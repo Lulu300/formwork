@@ -32,12 +32,12 @@ import {
   renderInBackground,
   renderMissingPreviews,
 } from "$lib/profiles.svelte";
-import { t } from "$lib/i18n/current.svelte";
+import { fieldLabel, t } from "$lib/i18n/current.svelte";
 import { showToast } from "$lib/ui/toasts.svelte";
 import { familyParts, type Parts } from "$lib/parts";
 import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
-import { type ReplaceSummary, replaceSummary } from "./replace";
+import { type MatchedField, type PendingCheck, type ReplaceSummary, pendingCheck, replaceSummary } from "./replace";
 import { clearedTexts, pruned, themeChanges } from "./theme";
 
 /** The template file of a profile not installed yet. */
@@ -89,10 +89,14 @@ export class ProfileEditor {
   /** What a new profile starts from. */
   start = $state<Start>("word");
   /**
-   * What the last new template (a replace, or a language added with its own) matched at
-   * the same position (TPL-22) and disabled (TPL-20), until the user closes its note.
+   * What the last language added with its own template matched at the same position
+   * (TPL-22) and disabled (TPL-20), until the user closes its note.
    */
   replaced = $state<ReplaceSummary | null>(null);
+  /** The check of the last replaced template, until the user keeps it or goes back (TPL-23). */
+  checked = $state<PendingCheck | null>(null);
+  /** What a fix of the check asks the sections to show; the section clears it once shown. */
+  focus = $state<api.CheckFix | null>(null);
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
   private beforeTemplate: Record<string, FieldRow> = {};
   /** The option aliases of the variant before its last new template. */
@@ -385,6 +389,8 @@ export class ProfileEditor {
       // A baked template needs its preview made again (D11).
       for (const lang of baked.langs) renderInBackground(saved.value.id, lang);
       this.load(saved.value);
+      // A fix may have solved a problem of the pending check.
+      await this.recheck().catch(() => undefined);
       return { saved: saved.value };
     } catch (e) {
       return { message: api.commandError(e).message };
@@ -513,7 +519,7 @@ export class ProfileEditor {
         : { ...clone(source), template: variant.template };
     }
     this.takeFollowed(stored, lang);
-    if (report) this.replaced = replaceSummary(lang, { value: report, warnings: added.warnings }, labels, "added");
+    if (report) this.replaced = replaceSummary(lang, { value: report, warnings: added.warnings }, labels);
     this.lang = lang;
     await reloadProfiles();
     if (!themeOnly) renderInBackground(this.id, lang);
@@ -537,9 +543,10 @@ export class ProfileEditor {
    * Gives a variant a new template, after `replaceReport` showed what it changes. The
    * fields found take their new place, the ones matched at the same position their new
    * place, format and options (TPL-22), the lost ones become disabled (D10), and so do
-   * those the first Word template of a language has no place for (TPL-20); `replaced`
-   * names them by their `labels`. A bake waiting for Save is dropped; the preview is made
-   * again in the background.
+   * those the first Word template of a language has no place for (TPL-20). `checked`
+   * holds the check of the new template, its matches named by their `labels`, until the
+   * user keeps it or goes back (TPL-23). A bake waiting for Save is dropped; the preview
+   * is made again in the background when the check says it can be.
    */
   async replaceTemplate(
     lang: string,
@@ -556,7 +563,8 @@ export class ProfileEditor {
     this.warnings = replaced.warnings;
     // It was made for the old template.
     this.dropBake(lang, "bake.dropped");
-    this.replaced = replaceSummary(lang, replaced, labels);
+    this.replaced = null;
+    this.checked = pendingCheck(lang, replaced.value.check, labels, true);
     const report = replaced.value;
     await reloadProfiles();
     const stored = findProfile(this.id);
@@ -575,8 +583,69 @@ export class ProfileEditor {
       this.sync(stored, { [lang]: rows });
       this.takeFollowed(stored, lang);
     }
-    renderInBackground(this.id, lang);
+    if (report.check.preview) renderInBackground(this.id, lang);
     return report;
+  }
+
+  // The check of a replaced template (TPL-23)
+
+  /** The label of each field of the variant `lang`, by key: its label, else the usual name of its key. */
+  private labelsOf(lang: string): Record<string, string> {
+    return Object.fromEntries((this.rows[lang] ?? []).map((row) => [row.key, row.label.trim() || fieldLabel(row.key)]));
+  }
+
+  /** Shows the check of a template replaced earlier and not kept yet, e.g. after a restart. */
+  async loadPending(): Promise<void> {
+    if (this.id === null) return;
+    const [lang] = await api.pendingTemplates(this.id);
+    if (lang === undefined || this.checked) return;
+    const check = await api.checkTemplate(this.id, lang);
+    this.checked = pendingCheck(lang, check, this.labelsOf(lang), false);
+  }
+
+  /** Checks the pending template again, e.g. once a fix is saved. */
+  async recheck(): Promise<void> {
+    const pending = this.checked;
+    if (this.id === null || !pending) return;
+    const check = await api.checkTemplate(this.id, pending.lang);
+    if (this.checked === pending) this.checked = { ...pending, check };
+  }
+
+  /** Keeps the new template: its previous one is deleted. Another language still pending shows next. */
+  async acceptTemplate(): Promise<void> {
+    const pending = this.checked;
+    if (this.id === null || !pending) return;
+    await api.acceptTemplate(this.id, pending.lang);
+    this.checked = null;
+    showToast({ message: t("check.kept", { lang: pending.lang.toUpperCase() }) });
+    await this.loadPending();
+  }
+
+  /**
+   * Goes back to the previous template of the checked variant: its template, fields and
+   * settings come back as installed, and a bake waiting for Save is dropped. The other
+   * edits of the draft stay. Another language still pending shows next.
+   */
+  async restoreTemplate(): Promise<void> {
+    const pending = this.checked;
+    if (this.id === null || !pending) return;
+    const { lang } = pending;
+    const restored = await api.restoreTemplate(this.id, lang);
+    this.warnings = restored.warnings;
+    this.dropBake(lang, "bake.dropped");
+    const variant = restored.value.variants[lang];
+    this.sync(restored.value, variant ? { [lang]: toRows(variant.fields) } : {});
+    if (variant) this.family.variants[lang] = clone(variant);
+    this.checked = null;
+    await reloadProfiles();
+    showToast({ message: t("check.restored", { lang: lang.toUpperCase() }) });
+    await this.loadPending();
+  }
+
+  /** Leads to the fix of a problem of the check: its field in the Fields section, or the body start. */
+  fix(fix: api.CheckFix): void {
+    if (this.checked) this.lang = this.checked.lang;
+    this.focus = fix;
   }
 
   // The theme part of an installed profile
@@ -656,16 +725,19 @@ export class ProfileEditor {
   }
 
   /**
-   * Undoes the match of the field `key` in the note after a new template (TPL-22): the
-   * field takes back its place, format and options, disabled as a lost field is, and its
-   * option aliases are those of before. The draft changes; Save keeps it.
+   * Undoes the match of the field `key` in the note after a new language or in the check
+   * after a replace (TPL-22): the field takes back its place, format and options, disabled
+   * as a lost field is, and its option aliases are those of before. The draft changes;
+   * Save keeps it.
    */
   undoMatch(key: string): void {
     const summary = this.replaced;
+    const pending = this.checked;
     const before = this.beforeTemplate[key];
-    const matched = summary?.matched.find((field) => field.key === key);
-    if (!summary || !before || !matched) return;
-    const { lang } = summary;
+    const has = (list: MatchedField[] | undefined) => list?.find((field) => field.key === key);
+    const matched = has(summary?.matched) ?? has(pending?.matched);
+    const lang = has(summary?.matched) ? summary?.lang : pending?.lang;
+    if (!before || !matched || lang === undefined) return;
     this.rows[lang] = (this.rows[lang] ?? []).map((row) =>
       row.origKey === key ? { ...clone(before), uid: row.uid, state: "disabled" as const } : row,
     );
@@ -675,11 +747,15 @@ export class ProfileEditor {
       const old = this.aliasesBefore[key];
       variant.option_aliases = old ? { ...others, [key]: old } : others;
     }
-    this.replaced = {
-      ...summary,
-      matched: summary.matched.filter((field) => field.key !== key),
-      disabled: [...summary.disabled, matched.label],
-    };
+    if (summary && has(summary.matched)) {
+      this.replaced = {
+        ...summary,
+        matched: summary.matched.filter((field) => field.key !== key),
+        disabled: [...summary.disabled, matched.label],
+      };
+    } else if (pending) {
+      this.checked = { ...pending, matched: pending.matched.filter((field) => field.key !== key) };
+    }
   }
 
   /**

@@ -223,7 +223,12 @@ fn tpl_22_a_replace_after_a_bake_still_matches_the_fields_by_position() {
     let english = home.write("acme-en.docx", common::acme(&common::ACME_EN));
     let replaced = formwork_ops::replace_template(&store, "acme", None, &english, false).unwrap();
     assert_eq!(keys(&replaced.warnings), ["TPL-22.matched"; 4]);
-    assert_eq!(replaced.value.matched.len(), 4, "{:?}", replaced.value);
+    assert_eq!(
+        replaced.value.report.matched.len(),
+        4,
+        "{:?}",
+        replaced.value
+    );
 }
 
 #[test]
@@ -247,5 +252,5 @@ fn tpl_21_a_replace_after_a_bake_still_reports_the_missing_body_start() {
             "TPL-20.lost"
         ]
     );
-    assert_eq!(replaced.value.lost.len(), 3);
+    assert_eq!(replaced.value.report.lost.len(), 3);
 }

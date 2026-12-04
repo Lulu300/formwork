@@ -91,10 +91,12 @@ async fn lists_the_tools_with_schemas() {
     assert_eq!(
         names,
         [
+            "accept_template",
             "add_variant",
             "bake_template",
             "bump_version",
             "check_markdown",
+            "check_template",
             "convert_docx",
             "convert_markdown",
             "document_info",
@@ -108,6 +110,7 @@ async fn lists_the_tools_with_schemas() {
             "remove_variant",
             "render_profile_preview",
             "replace_template",
+            "restore_template",
             "save_profile",
             "template_places"
         ]
@@ -809,7 +812,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(19),
+        Some(22),
         "{tools}"
     );
 
@@ -936,6 +939,48 @@ async fn replaces_a_template_with_a_report() {
         shown["profile"]["variants"]["en"]["fields"]["version"]["disabled"],
         true
     );
+}
+
+#[tokio::test]
+async fn tpl_23_a_replace_is_checked_and_can_be_accepted_or_undone() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let file = home.write("new.docx", common::docx_of(&["TITRE", "{{body}}"]));
+    let package = home.root().join("profiles/corp.formwork-profile");
+    let before = std::fs::read(&package).unwrap();
+    let corp = json!({ "id": "corp" });
+    let saved = ok(
+        &client,
+        "replace_template",
+        json!({ "id": "corp", "template": path(&file) }),
+    )
+    .await;
+    assert_eq!(saved["check"]["pending"], true);
+    assert_eq!(saved["check"]["problems"][0]["id"], "TPL-20");
+    assert_eq!(
+        saved["check"]["problems"][0]["fix"],
+        json!({ "kind": "field", "key": "version" })
+    );
+    let check = ok(&client, "check_template", corp.clone()).await;
+    assert_eq!(check["pending"], true);
+    assert_eq!(check["preview"], true);
+
+    let restored = ok(&client, "restore_template", corp.clone()).await;
+    assert_eq!(restored["profile"]["id"], "corp");
+    assert_eq!(std::fs::read(&package).unwrap(), before);
+    assert!(
+        error(&client, "accept_template", corp.clone())
+            .await
+            .contains("no replace waiting")
+    );
+    ok(
+        &client,
+        "replace_template",
+        json!({ "id": "corp", "template": path(&file) }),
+    )
+    .await;
+    ok(&client, "accept_template", corp.clone()).await;
+    assert_eq!(ok(&client, "check_template", corp).await["pending"], false);
 }
 
 #[tokio::test]
@@ -1507,7 +1552,8 @@ async fn the_guide_covers_every_layout_key() {
     }
 }
 
-/// The theme arguments (V4-D12): 19 tools since the bake (L5) and the starter (4.0.4), with `html`, the `theme` engine, a
+/// The theme arguments (V4-D12): 22 tools since the bake (L5), the starter (4.0.4) and the
+/// template check (TPL-23), with `html`, the `theme` engine, a
 /// built-in `theme`, the `part` filter and `no_template`. A theme profile is made and
 /// edited; its PDF comes from its theme, its web page stops until the HTML writer comes.
 /// Acme is made up.
@@ -1516,7 +1562,7 @@ async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;
     let tools = client.list_all_tools().await.expect("tools");
-    assert_eq!(tools.len(), 19);
+    assert_eq!(tools.len(), 22);
     let schema = |name: &str| {
         let tool = tools.iter().find(|t| t.name == name).expect(name);
         Value::Object(tool.input_schema.as_ref().clone()).to_string()
