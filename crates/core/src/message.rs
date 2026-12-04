@@ -451,7 +451,7 @@ catalog! {
         fr: "Le modèle Word de la langue {lang} n’a pas de paragraphe Titre 1, mais le profil fait commencer le corps au premier : remplacez le modèle, ou changez l’endroit où commence le corps dans le profil",
     }
 
-    // ---- Warnings: the key starts with the pitfall ID (docs/PITFALLS.md) ----
+    // ---- Warnings: the key starts with the pitfall ID (docs/pitfalls/) ----
     brk_02_inline_marker() "BRK-02.inline-marker" {
         en: "Page break marker must be on its own line; it stays a comment here",
         fr: "Le marqueur de saut de page doit être seul sur sa ligne ; il reste ici un commentaire",

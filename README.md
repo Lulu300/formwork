@@ -188,7 +188,7 @@ Your profiles and settings stay. They live in the Formwork folder: `~/Library/Ap
 
 - [docs/GUIDE.md](docs/GUIDE.md): front matter, Markdown features, every command, profiles, warnings, known limits.
 - [CHANGELOG.md](CHANGELOG.md): what each version contains.
-- [SPEC.md](SPEC.md): the full specification. [docs/PITFALLS.md](docs/PITFALLS.md): the conversion traps and the rule for each.
+- [docs/spec/](docs/spec/README.md): the full specification. [docs/pitfalls/](docs/pitfalls/README.md): the conversion traps and the rule for each.
 
 ## Layout
 

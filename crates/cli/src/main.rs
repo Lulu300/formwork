@@ -1,5 +1,5 @@
 //! `formwork` binary: CLI commands and the MCP server (`formwork mcp`).
-//! See SPEC.md §12 and §13.
+//! See SPEC §12 and §13 (`docs/spec/cli.md`, `docs/spec/mcp.md`).
 //!
 //! Every command calls `formwork-ops`. Exit codes: `0` ok, `1` error, `2` ok with warnings.
 

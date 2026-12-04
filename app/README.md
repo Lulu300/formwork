@@ -1,6 +1,6 @@
 # Formwork desktop app
 
-Tauri 2 + SvelteKit (static) + TypeScript. See SPEC.md §14 for the screens.
+Tauri 2 + SvelteKit (static) + TypeScript. See SPEC §14 (`docs/spec/app.md`) for the screens.
 
 ```sh
 npm install

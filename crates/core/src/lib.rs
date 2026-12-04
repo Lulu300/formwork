@@ -2,7 +2,7 @@
 //! profiles and their families, front matter, embedded metadata, versions, warnings and
 //! their messages, typography and layout settings, the Formwork folder, and the previous
 //! templates kept until a replace is accepted.
-//! See SPEC.md §6 and §10.
+//! See SPEC §6 and §10 (`docs/spec/`).
 
 pub mod diagram;
 pub mod edit;

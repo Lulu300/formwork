@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Formwork converts Markdown to Office documents that follow company templates. What to build: `SPEC.md`. Conversion traps: `docs/PITFALLS.md`. How work is split: `docs/work/PLAN.md`.
+Formwork converts Markdown to Office documents that follow company templates. What to build: `docs/spec/` (start with its README). Conversion traps: `docs/pitfalls/`. How work is split: `docs/work/PLAN.md`.
 
 ## Language
 
@@ -39,6 +39,22 @@ cd app && npm run check        # only if app/ changed
 - One work package = one branch `wp/xx-<slug>`, in its own git worktree.
 - Public types and function signatures defined in WP-00 are contracts. Change them only with the coordinator's approval.
 - Commit messages: `<scope>: <imperative summary>`, e.g. `docx: restart numbering for each list`.
+
+## Context budget
+
+Your whole context is re-read at every step, so keep it small.
+
+- Read only the spec sections and pitfall categories your brief cites. `docs/spec/README.md` says which file holds each §; pitfall `TPL-07` is in `docs/pitfalls/TPL.md`.
+- Take screenshots only for a visual check your brief asks for, and resize them first (`sips -Z 1000`).
+- Do not wait more than 4 minutes for CI, the Mac runner or the Word VM. Report what is left to check, then stop.
+- If the work turns out larger than the brief, stop at a clean commit. Your report then says what is done, what is left and what traps you found.
+
+Coordinator:
+
+- A brief fits on one page and names the SPEC sections and pitfall IDs to read. Split larger work into WP-xxa, WP-xxb.
+- Pass the model on every spawn: `opus` for WPs marked Opus in `PLAN.md`, `sonnet` for all others and for verifiers.
+- A verifier runs "Done means", reads the diff and checks the acceptance criteria. It does not re-explore the code.
+- Start a new coordinator session at each phase gate.
 
 ## Disk hygiene
 

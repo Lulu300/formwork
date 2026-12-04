@@ -957,7 +957,7 @@ In the app, "Intégrer au modèle…" in the Layout tab shows the same lists wit
 
 ## Warnings
 
-Formwork never drops or changes content silently. When it does, it prints a warning: `ID: message`. The ID is the code of a conversion trap, for instance `IMG-01` or `HDG-04`. [PITFALLS.md](PITFALLS.md) explains each ID: what goes wrong between Markdown and Word, and what Formwork does about it.
+Formwork never drops or changes content silently. When it does, it prints a warning: `ID: message`. The ID is the code of a conversion trap, for instance `IMG-01` or `HDG-04`. [The pitfall list](pitfalls/README.md) explains each ID: what goes wrong between Markdown and Word, and what Formwork does about it.
 
 ```
 HDG-04: Heading starts with a manual number; the template numbers headings itself (line 14)
@@ -980,7 +980,7 @@ The warnings of the 4.0 features:
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
 
-The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The LAY entries of [PITFALLS.md](PITFALLS.md) explain how the rules are written into the Word file.
+The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The [LAY entries](pitfalls/LAY.md) explain how the rules are written into the Word file.
 
 ## Known limitations
 

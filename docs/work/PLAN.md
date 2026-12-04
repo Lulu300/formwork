@@ -1,14 +1,14 @@
 # Development plan
 
-Scope: V1 (phases 0–5, released as 1.0.0), V2 (phases 6–10, released as 2.0.0) and V3 (phases 11–14, see `docs/work/V3.md`), as in SPEC §4. One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
+Scope: V1 (phases 0–5, released as 1.0.0), V2 (phases 6–10, released as 2.0.0) and V3 (phases 11–14, see `docs/work/archive/V3.md`), as in SPEC §4. One agent builds each work package (WP) in its own worktree. Then a fresh verifier checks it.
 
 ## Roles
 
 | Role | Who | Does |
 |---|---|---|
-| Coordinator | Main Claude Code session | Writes briefs, dispatches WPs, runs verifiers, merges, updates `STATUS.md` |
-| Implementer | One agent per WP | Builds its brief. May spawn subagents for searches, or for sub-parts that touch separate files |
-| Verifier | A fresh agent per WP, without the implementer's conversation | Checks the WP against its brief |
+| Coordinator | Main Claude Code session, a new one for each phase | Writes briefs, dispatches WPs, runs verifiers, merges, updates `STATUS.md` |
+| Implementer | One agent per WP, on the model given in the Model column | Builds its brief. May spawn subagents for searches, or for sub-parts that touch separate files |
+| Verifier | A fresh Sonnet agent per WP, without the implementer's conversation | Runs "Done means", reads the diff and checks the acceptance criteria |
 | User | — | Approves each phase gate |
 
 ## Phases
@@ -74,7 +74,7 @@ Phase 9 runs WP-27 and then WP-28, which builds on the shell and the shared prof
 
 Phase 10 runs WP-29 and WP-30 in parallel, then WP-31. WP-29 owns `bundle.windows` and `windows.yml`, WP-30 owns `bundle.linux` and a new `linux.yml`; both add their OS to README, RELEASE.md and CHANGELOG, and the coordinator resolves those conflicts at merge. The user approved that the Windows `package` job installs Formwork in the runner account and uninstalls it on each run. The PDF through Word on Windows stays untested in 2.0.0 (user decision). The phase gate is the user installing the 2.0.0 packages: the `.pkg` on their Mac, the setup file on the Windows VM and the `.deb` on a Linux VM, both through remote desktop. Then the coordinator tags `v2.0.0` and publishes the release, after the user confirms.
 
-Phases 11–14 (V3) and their gates are described in `docs/work/V3.md`, with the decisions every brief follows.
+Phases 11–14 (V3) and their gates are described in `docs/work/archive/V3.md`, with the decisions every brief follows.
 
 Phase 3 runs in two waves: WP-10 and WP-13 in parallel, then WP-11 and WP-12 in parallel on the merged `formwork-ops` API. When two WPs of a wave both change `Cargo.lock`, the coordinator resolves the conflict by running `cargo` after the merge.
 

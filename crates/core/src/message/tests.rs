@@ -4,7 +4,14 @@ use std::path::PathBuf;
 use super::*;
 use crate::Error;
 
-const PITFALLS: &str = include_str!("../../../../docs/PITFALLS.md");
+/// The pitfall file of one category, e.g. `docs/pitfalls/TPL.md`.
+fn pitfalls(category: &str) -> String {
+    let path = format!(
+        "{}/../../docs/pitfalls/{category}.md",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{path} is missing"))
+}
 
 /// The `{name}` placeholders of a text.
 fn placeholders(text: &str) -> BTreeSet<&str> {
@@ -46,8 +53,8 @@ fn warning_keys_start_with_a_known_pitfall_id() {
         }
         assert!(id.is_match(prefix), "{}: not a pitfall ID", message.key);
         assert!(
-            PITFALLS.contains(&format!("| {prefix} |")),
-            "{prefix} is not in PITFALLS.md"
+            pitfalls(&prefix[..3]).contains(&format!("| {prefix} |")),
+            "{prefix} is not in docs/pitfalls/"
         );
     }
 }

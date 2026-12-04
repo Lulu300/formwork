@@ -1,5 +1,5 @@
 //! Markdown ⇄ DOCX conversion: template injection, DOCX reading and
-//! canonical Markdown output. See SPEC.md §7, §8 and docs/PITFALLS.md.
+//! canonical Markdown output. See SPEC §7, §8 (`docs/spec/`) and docs/pitfalls/.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};

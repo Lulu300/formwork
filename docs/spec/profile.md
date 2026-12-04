@@ -1,0 +1,223 @@
+## 6. Core concepts
+
+### 6.1 Profile
+
+A profile is a family of language variants (V3). The family holds the id, name, organization, kind, output name pattern and default language. Each variant holds its own Word template and settings: fields, body start, version table, styles and options. Since 4.1 (V4-D12, model B) a profile holds **Word templates** ("Modèles Word", one per language), a **theme** ("Thème", one look for every language), or both: what it holds decides what it can produce (§12, "Outputs"). Shared as a single file:
+
+```
+corp.formwork-profile          (zip)
+├── profile.yaml
+├── templates/
+│   ├── fr.docx                (.docx or .dotx, one per variant)
+│   └── en.docx
+├── previews/                  (V3, optional: images of a sample document per variant)
+│   └── fr/
+│       ├── previews.yaml      (pages, engine, date, profile hash)
+│       ├── 1.png
+│       └── 2.png
+└── theme/                     (4.1, optional: the logo, custom.typ, custom.css and other theme files)
+```
+
+```yaml
+format_version: 2
+id: corp
+name: Corporate document
+organization: ACME           # optional; profiles without one show under "Sans organisation"
+kind: Report                 # optional kind of document
+output_name: "{title}-V{version}"        # output file name pattern, shared by the variants
+default_lang: fr             # the variant used when no language is asked for
+modified: 2026-11-15T10:03:00Z  # last save, UTC; set by Formwork, absent in older files
+theme:                       # 4.1, optional: the theme part, for every language (below)
+  base: report
+  accent: "#5E3A8C"
+
+variants:                    # keyed by language code
+  en:
+    template: templates/en.docx
+    body: { start: after-toc }
+    fields:
+      title: { label: Title, target: "text:TITLE", required: true }
+      access: { target: "choice:Access level", options: [Public, Internal, Restricted, Confidential], default: Restricted }
+    option_aliases:          # 4.0.4, optional: the option labels of other languages, by field
+      access: { Libre: Public, Groupe: Internal, Limitée: Restricted, Confidentielle: Confidential }
+  fr:
+    template: templates/fr.docx      # path inside the package
+
+    body:
+      start: after-toc       # marker | after-toc | first-heading | replace-all  (proposed by inspect)
+
+    fields:                  # front matter key → place in the template
+      title:      { label: Titre, target: "text:TITRE", required: true }
+      version:    { target: "text:x.yz", format: "x.yz" }
+      scope:      { target: "text:Groupe XXX" }
+      applicable: { target: "text:JJ/MM/AAAA", format: "dd/MM/yyyy", default: { date: file } }
+      issued:     { source: date, target: "text:XX juin 2026", format: "d MMMM yyyy", default: { date: conversion } }
+      owner:      { target: "text:Prénom NOM et rôle#1" }
+      approvers:  { target: "text:Prénom NOM et rôle#2" }
+      access:     { target: "choice:Accessibilité", options: [Libre, Groupe, Limitée, Confidentielle], default: Limitée }
+      status:     { disabled: true }
+
+    version_table:
+      header: [Version, Date, Suivi des versions]   # header row; may sit inside a larger table
+      columns: [version, date, changes]             # history keys, same order
+      date_format: "MM/yy"
+      order: oldest-first
+
+    styles:                  # overrides only; defaults otherwise (see §7)
+      code_block: "Code Block"
+      table: "Table Grid Light"
+      table_text: "Texte tableau"
+
+    options:
+      first_h1: title        # title | heading | keep; title when unset (see PITFALLS HDG-05)
+      strip_heading_numbers: true  # default: on when the template numbers its headings (HDG-04)
+      date_format: "dd/MM/yyyy"
+      code_theme: "InspiredGitHub"
+      thematic_break: rule   # rule | hidden   (see PITFALLS BRK-01)
+      pdf_engine: auto       # auto | word | libreoffice (never theme: see the theme part)
+      styles_from_samples: true  # styles take the look of the template samples (TPL-16)
+      page_break_after_toc: true  # body starts on a new page after the TOC (TPL-18)
+      clean_file_names: true # names from output_name lose accents, spaces and symbols (§12)
+      math: true             # $…$, $$…$$ and ```math are formulas (§7); false keeps $ as text (MTH-01)
+
+    typography:              # optional; unset rules follow the variant language (§7.1)
+      em_dash: parentheses
+      dates: "dd/MM/yyyy"
+
+    layout:                  # optional (V4); unset rules leave the template as it is
+      tables:
+        width: content       # content | page; content when unset
+        split_rows: false    # false: a table row never splits across pages
+      headings:
+        page_break_before: [1]  # levels 1-6 that start a new page; [] removes the template's breaks
+        keep_with_next: true
+      widow_control: true
+      toc_levels: 3          # 1-9
+
+    page_numbers:            # 4.1, optional; unset settings follow the template
+      enabled: true          # false removes the template's number
+      format: page_of_total  # number (3) | of_total (3 / 12) | page_of_total (Page 3 of 12)
+      position: right        # left | center | right
+
+    theme:                   # 4.1, optional: what this language changes in the theme (below)
+      footer: "{organization} · Diffusion interne"
+```
+
+**Format 1** (Formwork 2.0.0) is still read: a `profile.yaml` without `format_version` is one variant's keys at the top level (`id`, `name`, `template`, `output_name`, then `body`, `fields`… as in a variant). It loads as a family with that one variant. Its language is the template's default proofing language, reduced to its primary subtag (`fr-FR` → `fr`): the `w:lang` of its `Normal` style (the paragraph style with `w:default="1"`) in `styles.xml`, else the one of the default run properties (`w:docDefaults`), else `und`. Word users set the proofing language on `Normal` and often leave English in the defaults. The same rule gives the language of `profile new` without `--lang` and the proofing language that `info` reports for a plain Word file. Loading never rewrites a stored file; saving, importing or editing writes format 2. Formwork 2.0.0 cannot read format 2.
+
+**Variant choice**, by primary language subtag (`fr-FR` finds `fr`): the explicit language (`--lang`, MCP `lang`), else the front matter `lang` of a Markdown file, else `default_lang`. For a DOCX, the variant language recorded in its metadata (`ProfileRef.lang`) comes before its embedded front matter `lang`: it is the variant the file was built with, and the front matter `lang` only serves files written by 2.0.0, which record none. A language the family lacks gives the `default_lang` variant + warning naming both languages (PRF-03). The document's language counts only for a family with several variants: a family of one variant has no choice to make, so a document `lang` gives it no PRF-03; an explicit language it lacks does. The engine converts with one variant merged with the family data.
+
+**Proofing language.** The output proofs in the document `lang`, else in the language asked for the conversion (`--lang`, MCP `lang`) as given, region included, else in the variant language when the template proofs in another one (a variant copied from another language's template). It replaces the template's proofing language (as found above: `Normal`, else the defaults) in the document defaults and in every style that holds it, except the code styles; a style in another language keeps it. A bare subtag is written with the template's tag for that language, else its usual region (`de` → `de-DE`), since Word proofs no text in a bare one; a bare subtag with no known region leaves the template's language + warning (TPL-14).
+
+**Typography** (`typography`, V3): the typography rules of the variant, rule by rule (§7.1). A variant without the record, or a rule it leaves unset, takes the default of the variant language.
+
+**Layout** (`layout`, V4-D3): the layout rules of the variant, applied to the output at conversion; the profile's template never changes.
+- **Unset means "as the template".** The boolean rules and the heading levels have three states: as the template, on, off. Off exists so that a profile can remove what the template does (a page break before every `Heading 2`). The one exception is the table width: unset means `content`, the default for every profile, existing ones included.
+- `tables.width`: `content`, the columns fit their content; `page`, the table spans the text width with equal columns, as in Formwork 3.0.
+- `tables.split_rows: false`: a row of a body table never splits across pages; `true` lets rows split. Unset, rows may split unless the profile's table style says otherwise.
+- **Table rules and the template.** Formwork writes the body tables itself and never copies the template's sample tables, so what those samples do (fit their content, keep rows whole) never reaches the output. Detection reports them as a hint, but a table rule that matches them is never a no-op.
+- `headings.page_break_before`: the heading levels (1 to 6, each once) whose headings start a new page; the levels left out never do, so `[]` removes the breaks of the template's heading styles.
+- `headings.keep_with_next`: a heading stays on the same page as the paragraph after it.
+- `widow_control`: widow and orphan control for the whole document.
+- `toc_levels`: how many heading levels the TOC lists, 1 to 9. Unset, a template TOC keeps its own depth (TPL-10), and a TOC Formwork writes lists 3 levels.
+- A level or a TOC depth out of range, a level listed twice, or an unknown value (`width: wide`) is an error naming the key. Unknown keys are ignored, as in the rest of the profile.
+- **Compatibility.** The profile format stays 2: Formwork 3.0.x reads and converts such a profile without the rules, but drops the record when it imports or saves the profile. A variant without `layout:` is written exactly as before. The record counts in the profile hash, so previews rendered before a layout change count as stale.
+- **Bypass.** `enabled: false` in the record skips every rule, the table width included: the output is laid out as in Formwork 3.0. A conversion request can set it for that conversion only, without changing the profile.
+
+**Page numbers** (`page_numbers`, 4.1): the page number in the footer of the body section's pages, applied to the output at conversion (§7).
+- A variant key of its own, next to `layout:`, not inside it: Formwork 4.0 keeps the variant keys it does not know (PRF-06) but drops unknown keys inside `layout:`, so a 4.0 user who saves the profile keeps the setting. 4.0 converts without it.
+- Each setting is optional, unset meaning "as the template": `enabled` (`true`, `false`); `format`, `number` ("3"), `of_total` ("3 / 12") or `page_of_total` ("Page 3 of 12", "Page 3 sur 12" in a French variant); `position`, `left`, `center` or `right`. An unknown value is an error naming the key.
+- `layout.enabled: false` (and `--layout off`, MCP `layout: false`) skips it too. The record counts in the profile hash.
+
+**Theme part (4.1, V4-D12).** The family `theme` record is the look of the PDF made through Typst and of the web page (§11, §12), for every language. Its presence, even empty (`theme: {}`), gives the profile a theme part. Every key is optional; an unset one takes the value of `base`.
+
+```yaml
+theme:
+  base: report               # built-in theme it starts from: paper (default), article, report, memo, spec, docs, handout
+  accent: "#5E3A8C"          # #RRGGBB
+  fonts: { text: Source Serif 4, headings: Inter, code: IBM Plex Mono }
+  logo: theme/logo.svg       # a file of the package under theme/
+  cover: true
+  toc: { show: auto, depth: 2 }     # show: auto (the document's `toc`) | always | never; depth 1-6
+  numbering: true
+  header: "{title}"          # field tokens, as in output_name
+  footer: "{organization} · Diffusion interne"
+  page: a4                   # a4 | letter
+  html: { color_scheme: auto, fonts: embed }   # auto | light | dark; embed | system
+  custom: { typst: theme/custom.typ, css: theme/custom.css }   # advanced, theme API 1
+variants:
+  en:
+    template: templates/en.docx
+    body: { start: marker }
+    theme:                   # this language's override: header, footer and pdf only
+      footer: "{organization} · Internal"
+      pdf: default           # this language's PDF comes from the theme by default
+  es:                        # no Word template: the theme alone serves it (format 3)
+    fields: { title: { label: Título, required: true } }
+```
+
+- **One look per profile.** Only the header and the footer differ per language, in the variant `theme` override, which needs a family theme. Built-in themes are not profiles (V4-D11); `default` has no theme.
+- **The theme PDF default** of a language is `pdf: default` in its `theme` override. It is never `options.pdf_engine: theme`, which Formwork 4.0 refuses. A new mapping (`profile save`, MCP `save_profile`) that sets `pdf_engine: theme` or `typst` is an error naming the key and the right one. A stored profile that has it, as 3.x and 4.0 saved `typst` from a mapping, loads with the option unset + warning (PRF-09); its next save drops it.
+- **A language without a Word template** has no `template` and no `body`; its fields need no `target` (the theme shows their values on its cover and in its header and footer, by label). A variant with a template needs its `body`. A variant without a template, or with a theme override, in a profile without a theme is an error. Such a language makes a DOCX an error and its PDF comes from the theme (PRF-08).
+- **What each setting does in the theme outputs.** `fields` (without their targets), `typography`, `output_name` and the options `first_h1`, `date_format`, `math`, `mermaid` and `clean_file_names` apply as for Word. `layout`, `page_numbers`, `body`, `styles`, `version_table`, `code_theme`, `styles_from_samples`, `page_break_after_toc`, `strip_heading_numbers` and `thematic_break` are Word settings, ignored by the theme.
+- **Checks.** An unknown `base`, an accent that is not `#RRGGBB`, a TOC depth out of 1–6, a file outside `theme/`, or an unknown value (`page: a5`) is an error naming the key. An unknown key of a `theme` record is kept, with no effect + warning (SMP-04).
+- **Parts.** What a family or a language produces is its parts: `word`, `theme` or `word+theme` (`parts` in the JSON of `profile list`, MCP `list_profiles` and `get_profile`, and bundle dry runs).
+- **Theme files (4.1 S6).** The package entries under `theme/` are the theme's own: the `logo` (an SVG, PNG or JPEG picture), and the custom Typst and CSS (`custom`, theme API 1: GUIDE "Themes"). The custom Typst may read only these named files. They travel in the package and its bundles, are read with the same safe-path rule and the same 64 MB bound in all as unknown entries, and at most 256 of them (PRF-07), so Formwork 4.0 keeps them whole, and are written after the previews. A file the theme names that the package lacks gives a warning each time the package is read, and that setting has no effect (SMP-16). Their existence and size are checked when they are set (`profile theme set --look`, MCP `save_profile`, the app): a logo that is not a picture, a custom Typst file that is not UTF-8, or files that would take the package past its bounds are refused with an error. A package made elsewhere is checked at conversion instead: a bad logo is left out + warning, a custom Typst file that is not UTF-8 is an error of the theme PDF, never of the web page. Custom Typst and CSS can change or hide what a document shows: the import dry run and the import result say which profiles carry them (`custom_theme`).
+- **Hash.** The theme counts in the profile hash, and so do the `theme/` files since 4.1 (after the templates: each path, then its size and bytes), so that a new logo or custom file makes the previews stale. A package without `theme/` files keeps the hash it had in 4.0, as every profile saved before 4.1 has none. Formwork 4.0 hashes a 4.1 package without its `theme/` files: the hash recorded in a DOCX is never compared, so a 4.1 DOCX reads in 4.0 as any other, and previews rendered by one version show as stale ("Update the preview") in the other.
+
+**Forward compatibility (V4 F0, PRF-06).** Formwork keeps what a later Formwork adds to a profile, as 4.0 keeps the theme part of 4.1 (`theme:` on the family and on a variant, files under `theme/`).
+- **Unknown keys.** A key of the family or of a variant that this version does not know is kept with its value through load, edit, save, import, export and template replace. It is written back in its record, after the known keys of a variant and before `variants:` for the family; the writer chooses quotes and flow or block style, and a number such as `1.10` comes back as `1.1`. Its value must be plain YAML: mappings with plain scalar keys (a number or boolean key comes back as a string), sequences and scalars, without tags. An edit that leaves such a key out (the app, a variant mapping) keeps it; a whole family mapping that gives one replaces that key. The kept keys count in the profile hash.
+- **Strict and open records.** Only the family, the variants and, since 4.1, the `theme` records (SMP-04) keep unknown keys. Inside the other records this version reads (`body`, each field, `version_table`, `styles`, `options`, `typography`, `layout`, `page_numbers`), an unknown key is ignored and dropped on save, as before; a known key keeps its checks, and a field `default` mapping still allows only `date`. An unknown value of a known key (`pdf_engine: theme`, a new style role) makes the whole profile unreadable.
+- **The rule for later versions.** So, in a format 2 file, a later Formwork adds new settings only under new top-level or variant keys, such as `theme:`; never as new keys or values inside the existing records, nor as new values of their enums. A theme-PDF default, for example, goes under the variant `theme:` record rather than in `options.pdf_engine`. Anything else needs a new format.
+- **Unknown files.** A package entry outside `profile.yaml`, the templates the variants use and the `templates/`, `previews/` and, since 4.1, `theme/` folders is kept as it is and written back after the theme files. It does not count in the profile hash. An entry with an unsafe path (absolute, with a colon, `..`, `.`, an empty part or a backslash) is left out + warning (PRF-07), and so is one that would take the kept entries past 64 MB in all; its size is checked before it is read.
+- **Size limits.** Every package entry that Formwork reads (`profile.yaml`, a template, a preview image) is at most 100 MB, checked before and while reading: a larger template is an error, a larger preview image leaves the previews out (PRF-05).
+- **Format 3** (4.1) is reserved for one case: a `profile.yaml` with a language without a Word template, which Formwork 3.x and 4.0 cannot use. A profile stays format 2 while every language has a Word template, theme or not: 3.x and 4.0 read it and convert with its Word part, and 4.0 keeps its theme. Formwork writes the format of the file it saves, so removing the last language without a template brings it back to 2. Formwork 4.0 refuses format 3 with "needs Formwork 4.1 or later", 3.x with "reads up to 2". Another reason for a new format takes format 4. Loading a later format than 3 fails with "this profile needs a later Formwork"; `profile list` skips it + warning, and a bundle import skips that package + warning and imports the others.
+- A profile without unknown keys or files is written byte for byte as before, with the same hash and previews.
+
+**Variants (V3).** A variant can be added: a copy of another variant (the default one unless named), with its fields, body start, version table, styles, options, typography, layout, page numbers, theme override and template, under `templates/<lang>.docx`; it can get its own template at once, and the fields of a copied Word variant then follow it as when a template is replaced (§10): found, matched at the same position (TPL-22) or lost (TPL-20). A copy of a language without a Word template has none either; with a template file, it takes the body location `inspect` finds, and its fields are not matched. In a profile with a theme, a language can be added without a Word template (4.1): it copies the fields, options, typography and theme override, and none of the Word settings. A variant can be removed, but not the last one; when the default variant goes, the first remaining one becomes the default + warning (PRF-04). The default language can be changed to any variant.
+
+**Option aliases** (`option_aliases`, 4.0.4): for the `choice:` fields of a variant, by field key, the option labels of other languages, each mapped to the option at the same position (`Limitée: Restricted`). A value that names an alias checks the box of its option, unless it is one of the variant's own options, which wins. Formwork writes them when a checkbox group is matched at the same position in a new template (TPL-22) or associated by hand: in that variant, the old options to the new ones. Converting, a variant with a Word template also takes as aliases the options and aliases of every other variant with a Word template that has the field with as many options, each naming the option at the same position, so one Markdown file converts in every language of the family (`access: Limitée` checks Restricted in the English variant, and a German label too). A language without a Word template has none and gives none: its theme outputs show the value as written. A variant without them is written as before. It is a variant key: Formwork 4.0.x keeps it as a key it does not know and converts without it (PRF-06); 3.x ignores it and drops it when it saves.
+
+**Modification date (V3).** `modified` records when the family was last saved, in UTC. Every save sets it; an import keeps the one of the file, and rendering previews leaves it, since the profile itself does not change. It is not content: the profile hash leaves it out. Files saved before 3.0.0 have none and load fine.
+
+**Field labels** (`label`, V3): the name shown in the conversion form. Without one, the app shows its usual name for a reserved key, else the key.
+
+Target syntax:
+
+| Target | Meaning |
+|---|---|
+| `cc:<tag>` | Word content control with this tag or title. A control tagged `formwork:<key>` marks the field `<key>` (4.1, §10) |
+| `prop:<name>` | Core or custom document property (also shows in SharePoint columns) |
+| `text:<placeholder>` | Literal text, searched in body, headers and footers. `#n` picks the n-th occurrence. Only the placeholder is replaced (`Version : x.yz` keeps its label) |
+| `choice:<label>` | Group of checkboxes next to a label. The option matching the value is checked, the others unchecked. A group marked `formwork:<key>` is found by its mark first, then by the label (4.1, §10) |
+
+Field keys: `source` reads another front matter key (default: the field key). `format` sets the date format, guessed from the placeholder (`JJ/MM/AAAA` → `dd/MM/yyyy`); a placeholder that does not look like a date, such as `[Nom du vérificateur]`, gets none. An empty `format` (`format: ""`, 4.0.4) makes the field free text: its value is shown as written, without date formatting (§6.2). A version is always shown exactly as written. Its `format` (`x.y`, `x.yz` or `x.y.z`, V3) only shapes the first version, when the document has none yet (`1.0`, `1.00`, `1.0.0`).
+
+**Date formats** (LDML letters, V3 D9): `d` (day, `5`), `dd` (`05`), `M` (month, `3`, 4.1), `MM` (`03`), `MMM` (abbreviated month: `Nov` in English, `nov.` in French), `MMMM` (`novembre`), `yy` (`26`), `yyyy` (`2026`), `EEE` (abbreviated weekday, `jeu.`, 4.1) and `EEEE` (weekday, `jeudi`); other characters are copied. Word's weekday letters `ddd` and `dddd` read as `EEE` and `EEEE` (4.1, TPL-26). Month and day names exist in English, French, German, Spanish, Italian, Dutch and Portuguese. They follow the document `lang`, else the language of the profile variant; a language without names gives English, with a warning only when the document asked for it (FMT-07). The app shows custom formats with French letters (JJ, MM, AAAA…) and stores them in LDML.
+
+**Field defaults** (`default`, V3 D8): a fixed text (`default: Limitée`), or for a date field `{date: conversion}` (the day of the conversion) or `{date: file}` (the day the input file was last modified, in local time). A default is used only when the document has no value (§6.2). A number written without quotes is read as its text; quote `"1.10"` to keep its zeros.
+
+**Empty fields.** An optional field without a value shows nothing: a `cc:` control loses its placeholder text and look, and a `text:` placeholder is removed while its label stays. `prop:` and `choice:` targets keep their template value. No warning. A required field without a value stops the conversion; with `--allow-missing`, it keeps its template text, with a warning (TPL-01, TPL-06).
+
+**First heading** (`first_h1`, HDG-05). Unset means `title`, which takes a leading `# Heading` out of the body only when keeping it would be redundant: without a front matter title, the heading becomes the title; with the same text as the title, it is a duplicate. A different heading stays in the body, without a warning. `heading` keeps the heading in the body and uses it as the title when there is none. `keep` changes nothing.
+
+**Body location** (`body.start`):
+
+| Value | Generated body goes… |
+|---|---|
+| `marker` | At a content control tagged `formwork:body` (or the paragraph holding it, as a LibreOffice save leaves it, 4.1), or a paragraph `{{body}}` |
+| `after-toc` | After the template TOC. Sample content from there to the end is removed |
+| `first-heading` (V2) | At the first `Heading 1` paragraph (built-in name or profile mapping). Sample content from there to the end is removed |
+| `replace-all` | Replaces the whole template body. Only styles, headers and footers are kept |
+
+**Previews** (V3, D11). A variant may carry PNG images, about 800 px wide, of the first 4 pages of a sample document made from it, and a record: the sample's page count, the engine that exported it (`word` or `libreoffice`), when (local time), and the hash of the profile it was rendered from (absent in older records). The sample is Markdown converted with the variant, every enabled field filled: today for a date, the default or first option for a choice, the first version of the field's format for the version (with one history entry, so the version table shows), else the field label, else a readable form of its key in the variant's language (English, French and German words; English otherwise); fields that read the same key share the value of the first of them. Its body is short, with two heading levels, so the table of contents shows. It is exported to PDF like a conversion (§11), and `formwork-pdf` draws the pages with `hayro`, a PDF renderer in pure Rust, the same on every OS. The images travel with the export and import of the profile; the profile hash ignores them. Nothing renders on its own: `profile new` and `profile import` never start an engine. A failed render keeps the template and the earlier images, and returns the engine error; a retry is a new render. Replacing a variant's template removes its images, which show the old one. Previews that cannot be read (a broken record, a missing image, a file that is not a PNG) are left out with a warning, and the profile stays usable (PRF-05); at most 4 images per variant are read. For the app, the images are copied to `cache/previews/<id>/<lang>/<key>/<n>.png` in the Formwork folder, where the key comes from the profile hash and the images: new images get new paths, and each copy removes the stale ones (other images of the variant, removed variants, profiles no longer installed). **The built-in `default` ships with its previews** (`profiles/default/previews/en/`, built into Formwork with its template), so it shows its pages as soon as Formwork is installed, with no render on the user's machine. The maintainers render them with `scripts/default-previews.sh` (Word when present, else LibreOffice) whenever `profiles/default/` changes; a test fails while the hash in their record differs from the built-in profile's. Rendering the built-in `default` never installs it, since an installed copy would stop later releases from updating it: while no installed profile replaces it, the new images and record live in `cache/previews/default/<lang>/<hash>/`, under the hash of the built-in profile, and show instead of the shipped ones (also when the cached ones cannot be read, with PRF-05). An installed `default` shows its own previews, or none: its first save keeps the shipped ones, since its template is the same. A new profile started from the blank template takes none: it renders its own.
+
+**Profile store.** A package is found by its file name, `<id>.formwork-profile`. `list` skips a package whose file name differs from the `id` in its `profile.yaml`, like a corrupt file, with a PRF-01 warning naming the file. So `list` and `load` always agree. A save writes a temporary file in the same folder, then renames it over the package, so a reader never sees half a file (V3). Where the store lives: §12.
+
+**Pending templates (4.1, TPL-23).** While a replaced template (§10) is not accepted, the store keeps what the variant was before, outside every package: `.pending/<id>/<lang>/` in the profile folder holds `previous.formwork-profile`, the package file as it was before the first replace not yet accepted, byte for byte (absent when the profile was the built-in one, not installed), and `replace.json`, the report of the last replace with the SHA-256 of the template it installed, whose presence makes the variant pending. A second replace keeps the first previous file. Accepting deletes the folder; going back installs the previous file as it was, or, when the profile changed otherwise since, puts back that variant only (its template, settings and previews); removing the profile or that language, importing a profile over it, or `profile new --force` deletes its pending templates. A variant whose template is no longer the one the replace installed (a bake, which so ends the pending state and keeps the baked template; an edit by an older Formwork; a profile folder copied over) is not pending: its pending state is deleted when it is next listed, checked, accepted or restored, so going back never puts an old variant over another one. Older Formwork versions read neither: a store lists only the `*.formwork-profile` files of its folder itself, and export, bundles and import handle packages alone, so a pending template never leaves the computer. When the app copies or moves the profiles to another folder (§12), it takes the packages only: a pending template stays in the old folder, and the new template stays installed. An id or a language is a plain file name on every system (no `/`, `\`, `:`, `<>"|?*` or control character, not `.` or `..`), so `.pending` paths never leave the folder.
+
+Everything outside the body (cover page, info tables, signatures, version table, TOC) is kept.
+
+**Other template content:** custom XML parts from other tools (SharePoint content types) are kept untouched, except for one case (V2): a `cc:` control bound to a node of such a part keeps its binding, and Formwork writes the value into that node too, so Word shows the same value in the control and in the document properties. Document properties that hold the template author's identity are reset from the front matter.
+
+**Default profile.** Formwork ships a blank A4 template in `profiles/default/` (`template.docx` and `profile.yaml`), built into the binary as the profile `default`, in format 2 with one variant `en`; an installed profile with that id replaces it. A code generator (`crates/docx/tests/default_profile.rs`) writes both files. The cover holds content controls tagged `title`, `subtitle`, `author`, `date`, `version` and `status`; the title also shows in the header. A version table (`Version | Date | Author | Changes`) and a `Table of Contents` content control (`\o "1-3"`) follow, then the body marker `formwork:body`. Every style role is defined natively, with numbered headings. Users open the template in Word, apply their colors and fonts, and save it as a new profile.

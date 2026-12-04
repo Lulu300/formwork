@@ -1,7 +1,7 @@
 //! PDF export through the engine chain: Microsoft Word, then LibreOffice. The PDF of a
 //! theme is made from Markdown by the theme engine, not exported from a DOCX. Also draws
 //! the pages of a PDF as images, for profile previews.
-//! See SPEC.md §11 and the `PDF` pitfalls in docs/PITFALLS.md.
+//! See SPEC §11 (`docs/spec/pdf.md`) and docs/pitfalls/PDF.md.
 
 use std::fmt;
 use std::path::Path;
