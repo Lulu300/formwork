@@ -537,7 +537,7 @@ fn a_language_with_the_theme_only_gets_its_first_word_template() {
         .count();
     assert_eq!(warned, disabled.len());
     assert!(!disabled.is_empty());
-    for found in &replaced.value.found {
+    for found in &replaced.value.report.found {
         assert!(!fr.fields[&found.key].disabled);
     }
     // The language now makes a Word document.
@@ -635,14 +635,14 @@ fn f3_a_dry_run_lists_the_fields_a_first_template_disables() {
     acme(&store);
     let template = home.write("acme-fr.docx", common::docx_of(&["{{title}}", "{{body}}"]));
     let dry = replace_template(&store, "acme", Some("fr"), &template, true).unwrap();
-    assert!(!dry.value.disabled.is_empty());
-    assert!(!dry.value.disabled.contains(&"title".to_owned()));
+    assert!(!dry.value.report.disabled.is_empty());
+    assert!(!dry.value.report.disabled.contains(&"title".to_owned()));
     assert_eq!(
         store.load("acme").unwrap().family.variants["fr"].template,
         None
     );
     let real = replace_template(&store, "acme", Some("fr"), &template, false).unwrap();
-    assert_eq!(real.value.disabled, dry.value.disabled);
+    assert_eq!(real.value.report.disabled, dry.value.report.disabled);
 
     // A placed field takes the format the template's place shows, as `profile new` (N11).
     let dated = home.write(

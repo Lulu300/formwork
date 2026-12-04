@@ -5,6 +5,8 @@
      when both exist. In a narrow window the preview hides behind a button of the header.
      Leaving with unsaved changes asks first (08-08), through the navigation guard. -->
 <script lang="ts">
+  import { onMount } from "svelte";
+
   import { commandError } from "$lib/api";
   import WarningList from "$lib/components/WarningList.svelte";
   import type { MessageKey } from "$lib/i18n";
@@ -25,6 +27,7 @@
   import GeneralTab from "./GeneralTab.svelte";
   import LayoutTab from "./LayoutTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
+  import ReplaceCheck from "./ReplaceCheck.svelte";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
@@ -108,6 +111,15 @@
   // The theme names and looks the sections show, in the UI language.
   $effect(() => {
     if (editor.hasTheme) loadCatalog(uiLanguage());
+  });
+
+  // A template replaced earlier and not kept yet shows its check again (TPL-23).
+  onMount(() => void attempt(() => editor.loadPending()));
+
+  // A fix of the check opens the section that makes it.
+  $effect(() => {
+    const focus = editor.focus;
+    if (focus) section = focus.kind === "field" ? "fields" : "general";
   });
 
   // A section of a part the profile no longer has gives way to General.
@@ -274,6 +286,7 @@
         </div>
       {/if}
       {#if error}<Banner tone="error">{error}</Banner>{/if}
+      <ReplaceCheck {editor} {attempt} />
       <TemplateNote {editor} toFields={section === "fields" ? null : () => (section = "fields")} />
       <WarningList warnings={editor.warnings} />
       {#if editor.missing}

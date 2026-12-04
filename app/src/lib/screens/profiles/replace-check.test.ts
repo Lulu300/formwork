@@ -1,0 +1,45 @@
+import { render } from "svelte/server";
+import { describe, expect, it, vi } from "vitest";
+
+import type * as api from "$lib/api";
+import type { ProfileEditor } from "./profile-editor.svelte";
+import { type PendingCheck, pendingCheck } from "./replace";
+import ReplaceCheck from "./ReplaceCheck.svelte";
+
+// The plural rules follow the language of the page.
+vi.stubGlobal("document", { documentElement: { lang: "en" } });
+
+/** The panel for `checked`, in an editor whose French variant has the field "version" labelled "Version". */
+function panel(checked: PendingCheck): string {
+  const editor = { checked, rows: { fr: [{ key: "version", label: "Version" }] } } as unknown as ProfileEditor;
+  return render(ReplaceCheck, { props: { editor, attempt: async () => {} } }).body;
+}
+
+const problems: api.CheckProblem[] = [
+  { id: "TPL-21", message: "the new template has no table of contents", location: null, fix: { kind: "body_start" } },
+  { id: "TPL-20", message: "field version writes nowhere", location: null, fix: { kind: "field", key: "version" } },
+];
+
+describe("replace check panel", () => {
+  it("tpl_23 lists each problem with its fix, and both choices while the previous template is kept", () => {
+    const matched = [{ key: "date", target: "cc:date", moved_from: "cc:datum" }];
+    const check = { problems, matched, preview: false, pending: true };
+    const body = panel(pendingCheck("fr", check, { date: "Date" }, true));
+    expect(body).toContain("Check of the new FR template");
+    expect(body).toContain("2 problems found:");
+    expect(body).toContain("The preview cannot be made with this template.");
+    expect(body).toContain("TPL-21");
+    expect(body).toContain("Change where the body starts");
+    expect(body).toContain('aria-label="Place the field Version again"');
+    expect(body).toContain("Undo");
+    expect(body).toContain("Keep the new template");
+    expect(body).toContain("Go back to the previous template");
+  });
+
+  it("tpl_23 says a clean check without the choices once nothing is pending", () => {
+    const check = { problems: [], matched: [], preview: true, pending: false };
+    const body = panel(pendingCheck("fr", check, {}, false));
+    expect(body).toContain("No problem found");
+    expect(body).not.toContain("Keep the new template");
+  });
+});

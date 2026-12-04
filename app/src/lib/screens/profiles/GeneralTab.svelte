@@ -4,9 +4,11 @@
      dropped Word template, the blank one (D14) or a built-in theme. -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
+  import { tick } from "svelte";
 
   import * as api from "$lib/api";
   import { fileName } from "$lib/convert";
+  import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t, uiLanguage } from "$lib/i18n/current.svelte";
   import {
     LANGUAGES,
@@ -238,6 +240,31 @@
   function insertField(key: string) {
     family.output_name = `${family.output_name ?? ""}{${key}}`;
   }
+
+  /** The places a body can start at, in the order of the list. */
+  const BODY_STARTS: { value: api.BodyStart; label: MessageKey }[] = [
+    { value: "marker", label: "body.marker" },
+    { value: "after-toc", label: "body.afterToc" },
+    { value: "first-heading", label: "body.firstHeading" },
+    { value: "replace-all", label: "body.replaceAll" },
+  ];
+
+  /** Sets where the body starts in the Word template of `lang`. */
+  function setBodyStart(lang: string, start: string) {
+    const variant = family.variants[lang];
+    if (variant) variant.body = { start: start as api.BodyStart };
+  }
+
+  // The fix "change where the body starts" of the check leads to the list of its language.
+  $effect(() => {
+    if (editor.focus?.kind !== "body_start") return;
+    editor.focus = null;
+    void tick().then(() => {
+      const button = document.getElementById(`body-start-${editor.lang}`);
+      button?.scrollIntoView({ block: "center" });
+      button?.focus();
+    });
+  });
 </script>
 
 <section class="block">
@@ -546,6 +573,26 @@
   </section>
 {/if}
 
+{#if !editor.isNew && editor.wordLanguages.length > 0}
+  <section class="block">
+    <h3>{t("body.heading")} <span class="hint">{t("body.hint")}</span></h3>
+    <ul class="body-starts">
+      {#each editor.wordLanguages as lang (lang)}
+        <li>
+          <span class="code" id="body-start-label-{lang}">{lang.toUpperCase()}</span>
+          <Select
+            id="body-start-{lang}"
+            labelledby="body-start-label-{lang}"
+            options={BODY_STARTS.map((start) => ({ value: start.value, label: t(start.label) }))}
+            value={family.variants[lang]?.body?.start ?? "marker"}
+            onchange={(start) => setBodyStart(lang, start)}
+          />
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
 {#if editor.isNew}{@render output()}{/if}
 
 {#if !editor.isNew && !editor.builtIn}
@@ -686,6 +733,21 @@
   .pattern :global(.menu-button) {
     position: absolute;
     right: 4px;
+  }
+
+  .body-starts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 320px);
+    justify-content: start;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .body-starts li {
+    display: contents;
   }
 
   .language-actions {

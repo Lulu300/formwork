@@ -12,10 +12,10 @@ use formwork_core::family::built_in_default;
 use formwork_core::profile::{BodyStart, Field, Target};
 use formwork_ops::{
     BundleStatus, ConvertRequest, DEFAULT_PROFILE_ID, Error, ImportChoice, ImportOutcome, Language,
-    LayoutReport, Mapping, Output, PlaceKind, ProfileStore, RuleSource, TemplateReport,
-    TemplateState, add_variant, convert, export_profiles, import_profiles, list_profiles,
-    profile_places, read_bundle, remove_all_profiles, remove_variant, replace_template,
-    save_mapping, set_default_lang, suggested_fields, template_file_layout, template_layout,
+    LayoutReport, Mapping, Output, PlaceKind, ProfileStore, Replaced, RuleSource, TemplateState,
+    add_variant, convert, export_profiles, import_profiles, list_profiles, profile_places,
+    read_bundle, remove_all_profiles, remove_variant, replace_template, save_mapping,
+    set_default_lang, suggested_fields, template_file_layout, template_layout,
 };
 
 fn target(text: &str) -> Target {
@@ -201,6 +201,7 @@ fn a_suggestion_whose_key_is_taken_gets_the_next_free_one() {
         .unwrap()
         .value;
     let new: Vec<(&str, Option<&str>)> = report
+        .report
         .new
         .iter()
         .map(|(key, field)| (key.as_str(), field.source.as_deref()))
@@ -226,7 +227,13 @@ fn tpl_20_only_enabled_fields_take_the_texts_they_overlap() {
     let file = home.write("new.docx", docx_of(&["Le JJ/MM/AAAA", "{{body}}"]));
     let lost = |store: &formwork_ops::ProfileStore| -> Vec<String> {
         let report = replace_template(store, "dates", None, &file, true).unwrap();
-        report.value.lost.into_iter().map(|f| f.key).collect()
+        report
+            .value
+            .report
+            .lost
+            .into_iter()
+            .map(|f| f.key)
+            .collect()
     };
     assert_eq!(lost(&store), ["b"]);
     let mut package = store.load("dates").unwrap();
@@ -249,9 +256,10 @@ fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
     assert_eq!(after, saved, "a dry run writes nothing");
 
     let report = replace_template(&store, "sig", Some("en"), &file, false).unwrap();
-    assert_eq!(report.value, dry.value);
+    assert_eq!(report.value.report, dry.value.report);
     let found: Vec<(&str, String, Option<String>)> = report
         .value
+        .report
         .found
         .iter()
         .map(|f| {
@@ -278,13 +286,19 @@ fn tpl_20_replace_template_reports_found_lost_and_new_fields() {
             ),
         ]
     );
-    let lost: Vec<&str> = report.value.lost.iter().map(|f| f.key.as_str()).collect();
+    let lost: Vec<&str> = report
+        .value
+        .report
+        .lost
+        .iter()
+        .map(|f| f.key.as_str())
+        .collect();
     assert_eq!(lost, ["access"]);
     assert_eq!(
-        report.value.new.keys().collect::<Vec<_>>(),
+        report.value.report.new.keys().collect::<Vec<_>>(),
         ["reference"],
         "{:?}",
-        report.value.new
+        report.value.report.new
     );
     let ids: Vec<&str> = report.warnings.iter().map(|w| w.id).collect();
     assert_eq!(ids, ["TPL-20"]);
@@ -314,7 +328,7 @@ fn tpl_21_a_new_template_without_the_body_start_warns_and_converting_says_how_to
         "new.docx",
         docx_of(&["TITRE", "Version x.yz", "Access: ACCESS"]),
     );
-    let ids = |output: &Output<TemplateReport>| -> Vec<&str> {
+    let ids = |output: &Output<Replaced>| -> Vec<&str> {
         output.warnings.iter().map(|w| w.text.key()).collect()
     };
     let dry = replace_template(&store, CORP, None, &file, true).unwrap();

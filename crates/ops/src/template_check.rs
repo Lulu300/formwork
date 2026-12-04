@@ -1,0 +1,331 @@
+//! The check of a variant's Word template after a replace, and the way back: the previous
+//! template, fields and settings stay until the user accepts the new template (TPL-23,
+//! SPEC §10).
+
+use formwork_core::family::built_in_default;
+use formwork_core::message::{self, Language};
+use formwork_core::profile::{ProfileStore, Target};
+use formwork_core::{Error, FamilyPackage, Output, ProfileFamily, Warning};
+use serde::Serialize;
+
+use crate::document::today;
+use crate::previews::sample_markdown;
+use crate::profiles::variant_key;
+use crate::templates::{ReplacedField, TemplateReport};
+
+/// What checking the Word template of a variant found.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TemplateCheck {
+    /// The problems, in check order: the body start, the field places, then what the test
+    /// conversion and its reading back found. None: the template works.
+    pub problems: Vec<CheckProblem>,
+    /// The fields the last replace matched at the same position (TPL-22), to review;
+    /// empty once the replace is accepted.
+    pub matched: Vec<ReplacedField>,
+    /// The sample document a preview draws converts with the template, so a preview can
+    /// be rendered. The preview itself is made only on demand.
+    pub preview: bool,
+    /// The previous template is kept until the replace is accepted or undone.
+    pub pending: bool,
+}
+
+/// A problem of a [`TemplateCheck`]: a warning with its pitfall ID, and the fix the app
+/// offers for it, if any.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckProblem {
+    /// What is wrong.
+    #[serde(flatten)]
+    pub warning: Warning,
+    /// The fix the app offers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<CheckFix>,
+}
+
+/// A fix of a [`CheckProblem`] in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CheckFix {
+    /// Place the field again: the Fields section, on that field.
+    Field {
+        /// The field key.
+        key: String,
+    },
+    /// Change where the body starts: the General section.
+    BodyStart,
+}
+
+/// The pitfall IDs of the test conversion and its reading back that are template problems:
+/// a field or the version table not written or not read back, a body start not found.
+/// The others (a style added, a sample paragraph's look) only inform.
+const PROBLEM_IDS: [&str; 6] = ["TPL-01", "TPL-06", "TPL-07", "TPL-21", "WRD-09", "WRD-11"];
+
+/// Checks the Word template of a variant of the installed profile `id` (`lang`, else the
+/// default variant), as a replace does ([`check_variant`]); while a replace of it is
+/// pending, with the fields it matched (`formwork profile template check`, MCP
+/// `check_template`).
+pub fn check_template(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<TemplateCheck, Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    let pending = store.pending(id, &key)?;
+    // A record that cannot be read only loses the list of matched fields.
+    let report = pending
+        .as_ref()
+        .and_then(|pending| serde_json::from_slice::<TemplateReport>(&pending.record).ok());
+    let mut check = check_variant(&package, &key, report.as_ref())?;
+    check.pending = pending.is_some();
+    Ok(check)
+}
+
+/// Checks the Word template of the variant `key` of `package`, without Word or
+/// LibreOffice: where the body starts (TPL-21); the place of each field (TPL-20), and the
+/// fields `report` disabled for want of one; then a test conversion of the sample
+/// document a preview draws, which fills every field and the version table, and the
+/// result read back and compared with it (TPL-23). One problem per field at most.
+pub(crate) fn check_variant(
+    package: &FamilyPackage,
+    key: &str,
+    report: Option<&TemplateReport>,
+) -> Result<TemplateCheck, Error> {
+    let variant = package.resolve(Some(key))?.value;
+    let template = variant.word_template()?;
+    let profile = &variant.profile;
+    let mut check = TemplateCheck {
+        matched: report.map(|r| r.matched.clone()).unwrap_or_default(),
+        ..TemplateCheck::default()
+    };
+    let missing_start = formwork_docx::missing_body_start(template, profile, key)?;
+    check.add(missing_start.clone().into_iter());
+
+    let targeted: Vec<(&String, &Target)> = (profile.fields.iter())
+        .filter_map(|(key, field)| Some((key, field.target.as_ref()?)))
+        .collect();
+    let targets: Vec<Target> = targeted.iter().map(|(_, t)| (*t).clone()).collect();
+    let filled: Vec<Target> = (profile.fields.values())
+        .filter(|field| !field.disabled)
+        .filter_map(|field| field.target.clone())
+        .collect();
+    let found = formwork_docx::match_targets(template, template, &targets, &filled)?;
+    let lost = (targeted.iter().zip(found))
+        .filter(|(_, found)| found.is_none())
+        .map(|((key, target), _)| Warning::new(message::tpl_20_no_target(key, target)));
+    check.add(lost);
+    let no_place = (report.iter().flat_map(|r| &r.disabled))
+        .filter(|key| (profile.fields.get(*key)).is_some_and(|f| f.disabled && f.target.is_none()))
+        .map(|key| Warning::new(message::tpl_20_no_place(key)));
+    check.add(no_place);
+
+    // The conversion would fail for the body start already reported.
+    if missing_start.is_some() {
+        return Ok(check);
+    }
+    let markdown = sample_markdown(profile, key, &today())?;
+    let work = tempfile::Builder::new().prefix("formwork-").tempdir()?;
+    let docx = match formwork_docx::markdown_to_docx(
+        &markdown,
+        work.path(),
+        &variant,
+        &[],
+        true,
+        None,
+        &crate::diagram::NoRenderer,
+    ) {
+        Ok(docx) => docx,
+        Err(error) => {
+            check.add([Warning::new(message::tpl_23_conversion(error))].into_iter());
+            return Ok(check);
+        }
+    };
+    check.preview = true;
+    check.add(docx.warnings.into_iter());
+    let read = formwork_docx::docx_to_markdown(&docx.value, profile, &work.path().join("a.md"))
+        .map_err(|error| Warning::new(message::tpl_23_conversion(error)));
+    match read {
+        Ok(read) => {
+            check.add(read.warnings.into_iter());
+            check.add(read_back_difference(&markdown, &read.value.markdown).into_iter());
+        }
+        Err(warning) => check.add([warning].into_iter()),
+    }
+    Ok(check)
+}
+
+impl TemplateCheck {
+    /// The check with every problem in `language`.
+    pub fn in_language(mut self, language: Language) -> Self {
+        for problem in &mut self.problems {
+            problem.warning = problem.warning.clone().in_language(language);
+        }
+        self
+    }
+
+    /// Adds the template problems among `warnings`, each with its fix, leaving out a
+    /// second problem of a field already listed.
+    fn add(&mut self, warnings: impl Iterator<Item = Warning>) {
+        for warning in warnings.filter(|w| PROBLEM_IDS.contains(&w.id) || is_check_id(w.id)) {
+            let fix = fix_of(&warning);
+            let listed = |problem: &CheckProblem| problem.fix.is_some() && problem.fix == fix;
+            if matches!(fix, Some(CheckFix::Field { .. })) && self.problems.iter().any(listed) {
+                continue;
+            }
+            self.problems.push(CheckProblem { warning, fix });
+        }
+    }
+}
+
+/// The IDs the check itself reports: a field without a place, a failed test.
+fn is_check_id(id: &str) -> bool {
+    matches!(id, "TPL-20" | "TPL-23")
+}
+
+/// The fix the app offers for `warning`: place its field again, or change where the body
+/// starts.
+fn fix_of(warning: &Warning) -> Option<CheckFix> {
+    if matches!(warning.id, "TPL-21" | "WRD-09") {
+        return Some(CheckFix::BodyStart);
+    }
+    let key = warning.text.arg("key").or(warning.text.arg("field"))?;
+    Some(CheckFix::Field {
+        key: key.to_owned(),
+    })
+}
+
+/// The TPL-23 warning of the first line where `output`, the test document read back,
+/// differs from `input`; `None` when they are the same, line endings aside.
+fn read_back_difference(input: &str, output: &str) -> Option<Warning> {
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(|line| line.trim_end().to_owned())
+            .collect()
+    };
+    let (input, output) = (lines(input.trim_end()), lines(output.trim_end()));
+    let at = (0..input.len().max(output.len())).find(|&n| input.get(n) != output.get(n))?;
+    let quoted = |line: Option<&String>| format!("{:?}", line.map_or("", String::as_str));
+    Some(Warning::new(message::tpl_23_read_back(
+        at + 1,
+        quoted(input.get(at)),
+        quoted(output.get(at)),
+    )))
+}
+
+/// The languages of the installed profile `id` whose new template is not accepted yet
+/// (TPL-23).
+pub fn pending_templates(store: &ProfileStore, id: &str) -> Result<Vec<String>, Error> {
+    store.pending_languages(id)
+}
+
+/// Accepts the new template of a variant of the installed profile `id` (`lang`, else the
+/// default variant): its previous template, fields and settings are deleted. Without a
+/// pending replace, fails with [`Error::Usage`].
+pub fn accept_template(store: &ProfileStore, id: &str, lang: Option<&str>) -> Result<(), Error> {
+    let key = pending_key(store, id, lang)?;
+    store.drop_pending(id, &key)
+}
+
+/// Goes back to the template, fields and settings a variant of the installed profile `id`
+/// (`lang`, else the default variant) had before the replace still pending (TPL-23), and
+/// returns the profile. When nothing else changed since, the package file is put back
+/// byte for byte, or the built-in profile comes back when it was not installed; else only
+/// that variant goes back, with its template and previews. Without a pending replace,
+/// fails with [`Error::Usage`].
+pub fn restore_template(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Output<ProfileFamily>, Error> {
+    let key = pending_key(store, id, lang)?;
+    let pending = store
+        .pending(id, &key)?
+        .ok_or_else(|| no_pending(id, &key))?;
+    let previous = match &pending.previous {
+        Some(bytes) => FamilyPackage::from_bytes(bytes)?,
+        None => built_in_default()?,
+    };
+    let mut restored = store.load(id)?;
+    let variant =
+        previous.family.variants.get(&key).ok_or_else(|| {
+            Error::Profile(format!("the previous {id} profile has no {key} variant"))
+        })?;
+    if let Some(path) = &variant.template {
+        let template = previous.templates.get(path);
+        let template = template.ok_or_else(|| Error::Profile(format!("package has no {path}")))?;
+        restored.templates.insert(path.clone(), template.clone());
+    }
+    restored
+        .family
+        .variants
+        .insert(key.clone(), variant.clone());
+    match previous.previews.get(&key) {
+        Some(previews) => restored.previews.insert(key.clone(), previews.clone()),
+        None => restored.previews.remove(&key),
+    };
+    if same_package(&restored, &previous) {
+        match &pending.previous {
+            Some(bytes) => store.install_file(id, bytes)?,
+            None => store.remove(id)?,
+        }
+    } else {
+        store.save(&restored)?;
+    }
+    store.drop_pending(id, &key)?;
+    let package = store.load(id)?;
+    Ok(Output {
+        value: package.family,
+        warnings: package.warnings,
+    })
+}
+
+/// The key of the variant of profile `id` for `lang` (else the default one) when a replace
+/// of it is pending; else an [`Error::Usage`].
+fn pending_key(store: &ProfileStore, id: &str, lang: Option<&str>) -> Result<String, Error> {
+    let key = variant_key(&store.load(id)?.family, lang)?;
+    match store.pending(id, &key)? {
+        Some(_) => Ok(key),
+        None => Err(no_pending(id, &key)),
+    }
+}
+
+fn no_pending(id: &str, key: &str) -> Error {
+    Error::Usage(message::usage_no_pending(id, key))
+}
+
+/// Whether two packages hold the same profile: its family apart from `modified`, the
+/// templates its variants use, its previews and its other files.
+fn same_package(a: &FamilyPackage, b: &FamilyPackage) -> bool {
+    let normal = |package: &FamilyPackage| {
+        let mut package = package.clone();
+        package.family.modified = None;
+        package.warnings.clear();
+        let used: Vec<String> = (package.family.variants.values())
+            .filter_map(|variant| variant.template.clone())
+            .collect();
+        package.templates.retain(|path, _| used.contains(path));
+        package
+    };
+    normal(a) == normal(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tpl_23_the_built_in_template_checks_clean() {
+        let check = check_variant(&built_in_default().unwrap(), "en", None).unwrap();
+        assert!(check.problems.is_empty(), "{:?}", check.problems);
+        assert!(check.preview);
+    }
+
+    #[test]
+    fn tpl_23_the_first_line_that_comes_back_otherwise_is_named() {
+        assert_eq!(read_back_difference("a\r\nb\n", "a\nb  \n\n"), None);
+        let warning = read_back_difference("a\nBody\nc\n", "a\n").unwrap();
+        assert_eq!(
+            warning.message,
+            r#"the test document does not come back the same from the Word file: line 2 reads "" instead of "Body""#
+        );
+    }
+}

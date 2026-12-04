@@ -734,10 +734,11 @@ impl ProfileStore {
         Ok(self.path_of(id)?.is_file())
     }
 
-    /// Deletes an installed profile; [`Error::ProfileNotFound`] if absent. Removing an
-    /// installed `default` brings back the built-in one; the built-in itself, installed
-    /// nowhere, cannot be removed.
+    /// Deletes an installed profile and its pending templates; [`Error::ProfileNotFound`]
+    /// if absent. Removing an installed `default` brings back the built-in one; the
+    /// built-in itself, installed nowhere, cannot be removed.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
+        self.drop_all_pending(id)?;
         match fs::remove_file(self.path_of(id)?) {
             Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => Err(
                 Error::Usage(message::usage_built_in_profile(DEFAULT_PROFILE_ID)),
@@ -766,7 +767,7 @@ impl ProfileStore {
     }
 
     /// File of the profile `id`; an id that is not a plain file name is rejected.
-    fn path_of(&self, id: &str) -> Result<PathBuf, Error> {
+    pub(crate) fn path_of(&self, id: &str) -> Result<PathBuf, Error> {
         Ok(self.dir()?.join(package_file(id)?))
     }
 }
@@ -774,11 +775,16 @@ impl ProfileStore {
 /// The file name of the package of profile `id`, `<id>.formwork-profile`. An id that is
 /// not a plain file name is rejected.
 pub fn package_file(id: &str) -> Result<String, Error> {
-    let plain = !id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..";
+    Ok(format!("{}.{PACKAGE_EXTENSION}", plain_name(id)?))
+}
+
+/// `name`, a profile id or a language, when it is a plain file name; else an error.
+pub(crate) fn plain_name(name: &str) -> Result<&str, Error> {
+    let plain = !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..";
     if !plain {
-        return Err(Error::Profile(format!("invalid profile id {id:?}")));
+        return Err(Error::Profile(format!("invalid profile id {name:?}")));
     }
-    Ok(format!("{id}.{PACKAGE_EXTENSION}"))
+    Ok(name)
 }
 
 /// The profile id a package file name stands for; `None` for another file.

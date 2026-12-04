@@ -1103,6 +1103,85 @@ fn profile_template_replace_reports_and_saves_unless_dry_run() {
 }
 
 #[test]
+fn tpl_23_profile_template_replace_prints_its_check_and_how_to_accept_or_restore() {
+    let home = Home::new();
+    home.write(
+        "new.docx",
+        common::docx_of(&["TITRE", "Version x.yz", "{{body}}"]),
+    );
+    let package = home.root().join("profiles/corp.formwork-profile");
+    let before = fs::read(&package).unwrap();
+    let dry = formwork(
+        &home,
+        &[
+            "profile",
+            "template",
+            "replace",
+            "corp",
+            "new.docx",
+            "--dry-run",
+            "--json",
+        ],
+    );
+    let check = &dry.json()["value"]["check"];
+    assert_eq!(check["problems"][0]["id"], "TPL-20");
+    assert_eq!(check["problems"][0]["fix"]["kind"], "field");
+    assert_eq!(check["problems"][0]["fix"]["key"], "access");
+    assert_eq!(check["pending"], false);
+
+    let replaced = formwork(
+        &home,
+        &[
+            "profile", "template", "replace", "corp", "new.docx", "--lang", "en",
+        ],
+    );
+    assert!(
+        replaced
+            .stdout
+            .contains("  TPL-20: field access: the template has no text:ACCESS"),
+        "{}",
+        replaced.stdout
+    );
+    assert!(
+        replaced
+            .stdout
+            .contains("Go back: formwork profile template restore corp --lang en"),
+        "{}",
+        replaced.stdout
+    );
+    let checked = formwork(&home, &["profile", "template", "check", "corp", "--json"]);
+    assert_eq!(checked.code, 0, "{}", checked.stderr);
+    assert_eq!(checked.json()["value"]["pending"], true);
+
+    let restored = formwork(&home, &["profile", "template", "restore", "corp"]);
+    assert_eq!(restored.code, 0, "{}", restored.stderr);
+    assert_eq!(fs::read(&package).unwrap(), before);
+    let again = formwork(&home, &["profile", "template", "accept", "corp"]);
+    assert_eq!(again.code, 1);
+    assert!(
+        again.stderr.contains("no replace waiting"),
+        "{}",
+        again.stderr
+    );
+
+    formwork(
+        &home,
+        &["profile", "template", "replace", "corp", "new.docx"],
+    );
+    let accepted = formwork(
+        &home,
+        &["profile", "template", "accept", "corp", "--lang", "en"],
+    );
+    assert_eq!(accepted.code, 0, "{}", accepted.stderr);
+    let checked = formwork(&home, &["profile", "template", "check", "corp"]);
+    assert!(
+        !checked.stdout.contains("previous template"),
+        "{}",
+        checked.stdout
+    );
+}
+
+#[test]
 fn profile_template_bake_prints_writes_or_installs() {
     let home = Home::new();
     home.write("rules.yaml", "layout:\n  widow_control: false\n");

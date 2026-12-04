@@ -371,6 +371,15 @@ struct ReplaceTemplateArgs {
     dry_run: Option<bool>,
 }
 
+/// Arguments of `check_template`, `accept_template` and `restore_template`.
+#[derive(Deserialize, JsonSchema)]
+struct TemplateVariantArgs {
+    /// Profile id.
+    id: String,
+    /// Language of the variant. Default: the default variant.
+    lang: Option<String>,
+}
+
 /// Arguments of `bake_template`.
 #[derive(Deserialize, JsonSchema)]
 struct BakeTemplateArgs {
@@ -693,7 +702,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), matched (a target the new template lacks, found at the same position, as in a translated template; moved_from is the old target, TPL-22), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). With dry_run, only reports."
+        description = "Give a variant of an installed profile a new Word template and report the fields found (a moved text:…#n gets its new occurrence), matched (a target the new template lacks, found at the same position, as in a translated template; moved_from is the old target, TPL-22), lost (they become disabled and keep their target, TPL-20) and new (suggested by the new template). `check` is the check of the new template (as check_template). The previous template is kept until accept_template or restore_template (`check.pending`). With dry_run, only reports and checks."
     )]
     fn replace_template(
         &self,
@@ -708,6 +717,43 @@ impl Formwork {
         )
         .map_err(message)?;
         Ok(reply(None, replaced))
+    }
+
+    #[tool(
+        description = "Check the Word template of a variant of an installed profile without Word or LibreOffice (TPL-23): the body start (TPL-21), the place of each field (TPL-20), and a test conversion of a sample document with every field and the version table, read back and compared. Returns `problems` (warnings, each with `fix`: `field` with its key, or `body_start`, when one exists), `matched` (fields of a pending replace matched at the same position, TPL-22), `preview` (a preview can be rendered) and `pending` (the previous template is kept)."
+    )]
+    fn check_template(
+        &self,
+        Parameters(args): Parameters<TemplateVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        let check = formwork_ops::check_template(&profile_store(), &args.id, args.lang.as_deref())
+            .map_err(message)?;
+        Ok(reply(None, plain(check)))
+    }
+
+    #[tool(
+        description = "Keep the new template of a variant after replace_template: its previous template, fields and settings are deleted. Fails when no replace is pending."
+    )]
+    fn accept_template(
+        &self,
+        Parameters(args): Parameters<TemplateVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        formwork_ops::accept_template(&profile_store(), &args.id, args.lang.as_deref())
+            .map_err(message)?;
+        Ok(reply(None, plain(())))
+    }
+
+    #[tool(
+        description = "Undo the pending replace_template of a variant: its previous template, fields and settings come back exactly. Returns the saved profile. Fails when no replace is pending."
+    )]
+    fn restore_template(
+        &self,
+        Parameters(args): Parameters<TemplateVariantArgs>,
+    ) -> Result<CallToolResult, String> {
+        let restored =
+            formwork_ops::restore_template(&profile_store(), &args.id, args.lang.as_deref())
+                .map_err(message)?;
+        Ok(reply(Some("profile"), restored))
     }
 
     #[tool(

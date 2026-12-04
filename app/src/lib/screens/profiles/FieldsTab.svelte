@@ -137,6 +137,15 @@
     }, 1200);
   }
 
+  // The fix "place this field again" of the check opens the row of its field.
+  $effect(() => {
+    const focus = editor.focus;
+    if (focus?.kind !== "field") return;
+    editor.focus = null;
+    const row = rows.find((candidate) => candidate.key === focus.key);
+    if (row) void show(row.uid);
+  });
+
   /** The fields that can take a suggested place: the disabled ones, then the others of its kind. */
   function candidates(field: api.ProfileField): FieldRow[] {
     const kind = targetKind(field.target ?? "");

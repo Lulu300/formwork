@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "$lib/api";
+import { renderInBackground } from "$lib/profiles.svelte";
 import { toasts } from "$lib/ui/toasts.svelte";
 import { bakePlan } from "./bake";
 import { ProfileEditor } from "./profile-editor.svelte";
@@ -27,7 +28,11 @@ let installed = acme();
 
 vi.mock("$lib/api", async (original) => ({
   ...(await original<typeof import("$lib/api")>()),
+  acceptTemplate: vi.fn(),
   bakeTemplate: vi.fn(),
+  checkTemplate: vi.fn(),
+  pendingTemplates: vi.fn(),
+  restoreTemplate: vi.fn(),
   saveProfile: vi.fn(),
   replaceTemplate: vi.fn(),
   removeVariant: vi.fn(),
@@ -119,7 +124,8 @@ describe("a bake waiting for Save", () => {
   it("is dropped with a message when its template is replaced", async () => {
     const editor = new ProfileEditor("acme");
     confirm(editor, []);
-    const report: api.TemplateReport = { found: [], matched: [], lost: [], new: {} };
+    const check: api.TemplateCheck = { problems: [], matched: [], preview: true, pending: true };
+    const report: api.Replaced = { found: [], matched: [], lost: [], new: {}, check };
     vi.mocked(api.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
     await editor.replaceTemplate("fr", "/w/new.docx");
     expect(editor.bakes).toEqual({});
@@ -285,5 +291,80 @@ describe("the theme part", () => {
     await editor.save();
     const [family] = vi.mocked(api.saveProfile).mock.calls[0];
     expect(family.variants.fr.theme).toEqual({});
+  });
+});
+
+describe("the check of a replaced template", () => {
+  const moved: api.ReplacedField = { key: "title", target: "text:TITLE", moved_from: "text:TITRE" };
+  const check = (pending: boolean): api.TemplateCheck => ({
+    problems: [
+      { id: "TPL-20", message: "field version has no place", location: null, fix: { kind: "field", key: "version" } },
+    ],
+    matched: [moved],
+    preview: false,
+    pending,
+  });
+
+  beforeEach(() => {
+    installed = acme();
+    installed.variants.fr.fields = { title: { target: "text:TITRE" }, version: { target: "text:VERSION" } };
+    toasts.current = null;
+    vi.clearAllMocks();
+  });
+
+  it("tpl_23 shows the check after a replace, and a match can be undone in it", async () => {
+    const editor = new ProfileEditor("acme");
+    const report: api.Replaced = { found: [], matched: [moved], lost: [], new: {}, disabled: [], check: check(true) };
+    vi.mocked(api.replaceTemplate).mockResolvedValue({ value: report, warnings: [] });
+    installed.variants.fr.fields = { title: { target: "text:TITLE" }, version: { target: "text:VERSION" } };
+    await editor.replaceTemplate("fr", "/w/new.docx", { title: "Titre" });
+    expect(editor.checked?.matched).toEqual([{ key: "title", label: "Titre", from: "text:TITRE", to: "text:TITLE" }]);
+    expect(editor.checked?.undoable).toBe(true);
+    // No preview is made from a template whose test document does not convert.
+    expect(renderInBackground).not.toHaveBeenCalled();
+
+    editor.undoMatch("title");
+    const title = editor.rows.fr.find((row) => row.key === "title");
+    expect([title?.target, title?.state]).toEqual(["text:TITRE", "disabled"]);
+    expect(editor.checked?.matched).toEqual([]);
+    expect(editor.checked?.check.problems).toHaveLength(1);
+  });
+
+  it("tpl_23 leads a fix to its field", () => {
+    const editor = new ProfileEditor("acme");
+    editor.fix({ kind: "field", key: "version" });
+    expect(editor.focus).toEqual({ kind: "field", key: "version" });
+  });
+
+  it("tpl_23 shows a pending check on the next visit and keeps the new template", async () => {
+    vi.mocked(api.pendingTemplates).mockResolvedValue(["fr"]);
+    vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
+    const editor = new ProfileEditor("acme");
+    await editor.loadPending();
+    expect(api.checkTemplate).toHaveBeenCalledWith("acme", "fr");
+    // The rows of before the replace are gone with the restart: no Undo.
+    expect(editor.checked?.undoable).toBe(false);
+
+    await editor.acceptTemplate();
+    expect(api.acceptTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(editor.checked).toBeNull();
+    expect(toasts.current?.message).toContain("FR");
+  });
+
+  it("tpl_23 goes back to the previous template and its fields", async () => {
+    vi.mocked(api.pendingTemplates).mockResolvedValue(["fr"]);
+    vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
+    const editor = new ProfileEditor("acme");
+    await editor.loadPending();
+    const previous = acme();
+    previous.variants.fr.fields = { title: { target: "text:TITRE" } };
+    vi.mocked(api.restoreTemplate).mockResolvedValue({ value: previous, warnings: [] });
+
+    await editor.restoreTemplate();
+    expect(api.restoreTemplate).toHaveBeenCalledWith("acme", "fr");
+    expect(editor.family.variants.fr.fields).toEqual({ title: { target: "text:TITRE" } });
+    expect(editor.rows.fr.map((row) => row.key)).toEqual(["title"]);
+    expect(editor.checked).toBeNull();
+    expect(toasts.current?.message).toContain("FR");
   });
 });
