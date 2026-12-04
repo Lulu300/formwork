@@ -1,6 +1,6 @@
 <!-- Settings › Profiles and fields: what a field is, what Formwork does by itself (it marks
      its own copy of the template and keeps the user's file), how to mark a field in Word or
-     in LibreOffice, where the body starts and how keys are written, with examples to copy.
+     in LibreOffice (the text {{formwork:<key>}}, or a tagged control), where the body starts and how keys are written, with examples to copy.
      The profile pages link to its anchors (`help.svelte.ts`). It only shows and copies
      text, and links to no web page. -->
 <script lang="ts">
@@ -71,6 +71,7 @@
       <CopyBlock text={TEXT} label={t("settings.fieldsTextLabel")} />
       <p class="hint example">{t("settings.fieldsLibreExample", { example: TEXT })}</p>
       <p>{t("settings.fieldsLibreSave", { example: TEXT })}</p>
+      <p>{t("settings.fieldsLibreControl", { tag: TAG })}</p>
       <p class="muted">{t("settings.fieldsLibreControls")}</p>
     </div>
   </Card>

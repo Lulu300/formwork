@@ -48,15 +48,17 @@ describe("Settings › Profiles and fields", () => {
     expect(body).toContain('aria-label="Copy the tag"');
   });
 
-  it("names the Word menus in English", () => {
+  it("names the Word and LibreOffice menus in English", () => {
     const body = section();
     expect(body).toContain("File › Options › Customize Ribbon");
     expect(body).toContain("Developer › Properties");
     expect(body).toContain("In Tag, type formwork: and the key, such as formwork:version.");
     expect(body).toContain("set Show as to None");
+    expect(body).toContain("Form › Content Controls › Plain Text");
+    expect(body).toContain("Form › Content Controls › Properties, type the tag in Tag, such as formwork:version");
   });
 
-  it("names the Word menus in French", () => {
+  it("names the Word and LibreOffice menus in French", () => {
     setLanguage("fr");
     const body = section();
     expect(body).toContain("Marquer un champ dans Word");
@@ -64,6 +66,9 @@ describe("Settings › Profiles and fields", () => {
     expect(body).toContain("Développeur › Propriétés");
     expect(body).toContain("Dans Balise, tapez formwork: puis la clé, par exemple formwork:version.");
     expect(body).toContain("réglez Afficher en tant que sur Aucun");
+    expect(body).toContain("Développeur › «\u00a0Contrôle du contenu de texte brut\u00a0»");
+    expect(body).toContain("«\u00a0Case à cocher - Contrôle de contenu\u00a0»");
+    expect(body).toContain("Formulaire › Contrôles de contenu › Propriétés, tapez la balise dans Étiquette");
   });
 
   it("links to no web page", () => {
