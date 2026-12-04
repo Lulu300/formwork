@@ -3,4 +3,5 @@
 warnings: FMT-05
 pdf-warnings: FMT-05
 html-warnings: FMT-05
-known: back FMT-11 the front matter is written again canonically: keys move, quotes, flow lists and block scalars change
+# The front matter comes back as written (FMT-11); the unknown option warns again.
+back-warnings: FMT-05

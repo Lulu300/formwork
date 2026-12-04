@@ -2,4 +2,3 @@
 warnings: HTM-01
 pdf-warnings: HTM-01 SMP-01
 html-warnings: HTM-01
-known: back TBL-09 the HTML table comes back as a pipe table (TBL-04); blocks without text are gone (HTM-01)

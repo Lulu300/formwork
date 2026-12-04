@@ -676,6 +676,10 @@ catalog! {
         en: "Lists nested deeper than 9 levels are shown at level 9",
         fr: "Les listes imbriquées sur plus de 9 niveaux sont affichées au niveau 9",
     }
+    lst_04_read_apart() "LST-04.read-apart" {
+        en: "tables and headings that Word kept outside their list item come back after the list",
+        fr: "Des tableaux et des titres que Word a gardés hors de leur élément de liste reviennent après la liste",
+    }
     lst_07_typed() "LST-07.typed" {
         en: "a list typed by hand was converted to a real list",
         fr: "Une liste saisie à la main a été convertie en vraie liste",

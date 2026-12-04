@@ -1,3 +1,3 @@
 # Everything inside everything.
 equations: 4
-known: back QUO-02 quotes and alerts in list items are not restored yet; their blocks come back flattened and reordered
+known: back QUO-02 quotes and alerts in list items that hold footnotes and nested containers are not restored; their blocks come back flattened and reordered

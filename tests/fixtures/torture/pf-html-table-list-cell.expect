@@ -2,4 +2,3 @@
 warnings: HTM-01
 pdf-warnings: HTM-01
 html-warnings: HTM-01
-known: back HTM-01 the list items of a cell are glued together in Word: "first itemsecond item"

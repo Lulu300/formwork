@@ -468,6 +468,10 @@ fn english_texts_are_unchanged() {
             "Lists nested deeper than 9 levels are shown at level 9",
         ),
         (
+            lst_04_read_apart(),
+            "tables and headings that Word kept outside their list item come back after the list",
+        ),
+        (
             lst_07_typed(),
             "a list typed by hand was converted to a real list",
         ),

@@ -1,9 +1,10 @@
 //! Source reuse: DOCX → MD gives back the original Markdown text of each top-level
-//! block left unchanged in Word (SPEC §8; TXT-05, QUO-01, IMG-08).
+//! block left unchanged in Word (SPEC §8; TXT-05, QUO-01, QUO-02, LST-04, IMG-08, TBL-09).
 //!
 //! At MD → DOCX, the generated document is read back, and each source block gets the
-//! hash of the model it reads back as. At DOCX → MD, the blocks read from Word are
-//! aligned with those hashes: a block whose model hash matches reuses its source text.
+//! hash of the model it reads back as, or of the run of blocks it reads back as when Word
+//! keeps part of it apart. At DOCX → MD, the blocks read from Word are aligned with those
+//! hashes: a block, or a run, whose hash matches reuses its source text.
 //! Equality is on the model, so a change of Markdown style alone is never an edit.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -18,15 +19,17 @@ use regex::Regex;
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use crate::emit::emit;
+use crate::html_table::HtmlTable;
 use crate::markdown::{SourceNode, parse_sourced, parse_with_math};
 use crate::model::{Block, Inline};
 use crate::package::{Package, sha256_hex};
 use crate::read::ImagePlacer;
 use crate::typography::Typographer;
-use crate::write::visit_blocks;
+use crate::write::{html_text, visit_blocks};
 
-/// Warnings about structure Word cannot hold, which the source restores (QUO-01, QUO-02).
-const RESTORED: [&str; 2] = ["QUO-01", "QUO-02"];
+/// Warnings about structure Word cannot hold, which the source restores (QUO-01, QUO-02),
+/// and the header row a table without one gets (TBL-04).
+const RESTORED: [&str; 3] = ["QUO-01", "QUO-02", "TBL-04"];
 
 /// Fills `block_hashes` in the metadata of a generated DOCX. The body is read back
 /// as DOCX → MD reads it, with images found in `base_dir`, and with the heading of
@@ -84,16 +87,34 @@ pub(crate) fn emit_body(
     };
     let source = Source::new(&metadata.source, math);
     let stored = source.stored_hashes(&metadata.block_hashes);
-    let mut matched = align(&stored, &hashes(&blocks));
-    if unmatch_lost_text(&source, &blocks, &mut matched) > 0 {
+    let (blocks, read_hashes) = join_groups(&source, &stored, blocks);
+    let mut matched = align(&stored, &read_hashes);
+    let unmatched = unmatch_lost_text(&source, &blocks, &mut matched);
+    if unmatched
+        .iter()
+        .any(|block| holds(block, is_quote_or_alert))
+    {
         warnings.push(Warning::new(message::quo_05_read_apart()));
     }
     let segments = source.segments(&matched);
-    if !segments.iter().any(|s| matches!(s, Segment::Reused(_))) {
+    let reused: BTreeSet<usize> = segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Reused(unit) => Some(*unit),
+            Segment::Edited(_) => None,
+        })
+        .collect();
+    let apart = (0..source.units.len())
+        .filter(|unit| !reused.contains(unit))
+        .any(|unit| source.unit(unit).iter().any(|b| holds(b, has_item_apart)));
+    if apart {
+        warnings.push(Warning::new(message::lst_04_read_apart()));
+    }
+    if reused.is_empty() {
         return canonical(&blocks, warnings);
     }
     // A quote flattened by the reader is restored, unless an edited block holds it: a
-    // quote for QUO-01, a quote or an alert for QUO-02.
+    // quote for QUO-01, a quote or an alert for QUO-02. So is a table, for TBL-04.
     let mut kept = BTreeSet::new();
     for segment in &segments {
         if let Segment::Edited(i) = segment {
@@ -104,6 +125,9 @@ pub(crate) fn emit_body(
                     Block::Alert { .. } => {
                         kept.insert("QUO-02");
                     }
+                    Block::Table(_) => {
+                        kept.insert("TBL-04");
+                    }
                     _ => {}
                 },
             );
@@ -111,8 +135,9 @@ pub(crate) fn emit_body(
     }
     warnings.retain(|warning| !RESTORED.contains(&warning.id) || kept.contains(warning.id));
     let model = source.model(&segments, &blocks);
+    // Units Word does not hold are in the whole text, so its model is the source model.
     if let Some(text) = source.whole(&segments, &stored)
-        && (text == source.text || means(&text, &model, math))
+        && (text == source.text || means(&text, &source.model_of_all(), math))
     {
         return Output {
             value: text,
@@ -165,69 +190,191 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
             continue;
         }
         // What Word cannot hold reads back as another block of the same kind, with no
-        // text the source lacks (QUO-01, IMG-08). Only a kind found once on each side of the
-        // changed run pairs: a block split in two, or two merged, is no match.
+        // text the source lacks (QUO-01, IMG-08, INL-01, TBL-09). The blocks of a kind pair
+        // in order when the changed run has as many on each side: a block split in two, or
+        // two merged, is no match.
         let (old_blocks, new_blocks) = (&source[old_range.clone()], &read[new_range.clone()]);
+        let mut pairs = Vec::new();
         for (old, block) in old_blocks.iter().enumerate() {
-            let same_kind = |b: &&Block| discriminant(*b) == discriminant(block);
+            let same_kind = |b: &&Block| same_kind(b, block);
+            let rank = old_blocks[..old].iter().filter(same_kind).count();
             let mut matches = new_blocks.iter().enumerate().filter(|(_, b)| same_kind(b));
-            if let (Some((new_index, read_block)), None) = (matches.next(), matches.next())
-                && old_blocks.iter().filter(same_kind).count() == 1
+            if old_blocks.iter().filter(same_kind).count() == matches.clone().count()
+                && let Some((new_index, read_block)) = matches.nth(rank)
                 && is_subsequence(&letters(read_block), &letters(block))
             {
-                paired[old_range.start + old].clone_from(&new[new_range.start + new_index]);
+                pairs.push((old, new_index));
             }
+        }
+        // A container whose lost blocks come right after it, unpaired, reads back as that
+        // run of blocks (LST-04, QUO-02): it pairs with the run's group hash.
+        let taken: BTreeSet<usize> = pairs.iter().map(|&(_, new_index)| new_index).collect();
+        for (old, new_index) in pairs {
+            let start = new_range.start + new_index;
+            let after = new_blocks[new_index + 1..]
+                .iter()
+                .enumerate()
+                .take_while(|(k, _)| !taken.contains(&(new_index + 1 + k)))
+                .map(|(_, block)| block);
+            paired[old_range.start + old] = match lost_blocks(&old_blocks[old], &read[start], after)
+            {
+                Some(count) => group_hash(&new[start..=start + count]),
+                None => new[start].clone(),
+            };
         }
     }
     paired
 }
 
-/// The letters and digits of a block's canonical Markdown: its text, markup left out.
+/// The hash of a run of read blocks that one source block reads back as.
+fn group_hash(hashes: &[String]) -> String {
+    sha256_hex(hashes.join(",").as_bytes())
+}
+
+/// The read blocks with each run that one source block reads back as (its group hash is
+/// stored) replaced by that source block, and the hash of each.
+fn join_groups(source: &Source, stored: &[String], read: Vec<Block>) -> (Vec<Block>, Vec<String>) {
+    let single = hashes(&read);
+    let known: BTreeSet<&str> = stored.iter().map(String::as_str).collect();
+    let mut owner: HashMap<&str, usize> = HashMap::new();
+    for (index, hash) in stored.iter().enumerate().rev() {
+        owner.insert(hash, index);
+    }
+    let (mut blocks, mut out) = (Vec::new(), Vec::new());
+    let mut read = read.into_iter().enumerate().peekable();
+    while let Some((start, block)) = read.next() {
+        let mut end = start + 1;
+        let mut group = None;
+        // A run never holds a block Word gave back on its own.
+        while is_container(&block) && end < single.len() && !known.contains(single[end].as_str()) {
+            end += 1;
+            let hash = group_hash(&single[start..end]);
+            if let Some(&index) = owner.get(hash.as_str()) {
+                group = Some((index, hash));
+                break;
+            }
+        }
+        match group {
+            Some((index, hash)) => {
+                let (unit, position) = source.blocks[index];
+                blocks.push(source.unit(unit)[position].clone());
+                out.push(hash);
+                while read.next_if(|(next, _)| *next < end).is_some() {}
+            }
+            None => {
+                blocks.push(block);
+                out.push(single[start].clone());
+            }
+        }
+    }
+    (blocks, out)
+}
+
+/// An alert, a quote or a list: a block that holds other blocks.
+fn is_container(block: &Block) -> bool {
+    matches!(
+        block,
+        Block::Alert { .. } | Block::Quote(_) | Block::List(_)
+    )
+}
+
+/// Whether `block` or a block nested in it passes `test`.
+fn holds(block: &Block, test: fn(&Block) -> bool) -> bool {
+    let mut found = false;
+    visit_blocks(std::slice::from_ref(block), &mut |b| found |= test(b));
+    found
+}
+
+/// A quote or an alert, which Word keeps outside a list item (QUO-02, QUO-05).
+fn is_quote_or_alert(block: &Block) -> bool {
+    matches!(block, Block::Alert { .. } | Block::Quote(_))
+}
+
+/// A list with an item holding a table or a heading, which Word keeps outside the list
+/// (LST-04).
+fn has_item_apart(block: &Block) -> bool {
+    let Block::List(list) = block else {
+        return false;
+    };
+    list.items
+        .iter()
+        .flat_map(|item| &item.content)
+        .any(|b| matches!(b, Block::Table(_) | Block::Html(_) | Block::Heading { .. }))
+}
+
+/// Whether two blocks are of the same kind for pairing: a table is one, written as HTML
+/// or as a pipe table (TBL-09, TBL-04).
+fn same_kind(a: &Block, b: &Block) -> bool {
+    let table = |block: &Block| matches!(block, Block::Html(_) | Block::Table(_));
+    discriminant(a) == discriminant(b) || (table(a) && table(b))
+}
+
+/// The letters and digits of a block's canonical Markdown: its text, markup left out. A
+/// table counts the text of its HTML, so that both forms of one table compare (TBL-09).
 fn letters(block: &Block) -> String {
-    emit(std::slice::from_ref(block))
-        .value
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect()
+    let text = match block {
+        Block::Html(html) => html_text(html),
+        Block::Table(table) => html_text(&HtmlTable::from(table).into_html()),
+        _ => emit(std::slice::from_ref(block)).value,
+    };
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 /// Unmatches each read block whose source is a container (an alert, a quote, a list) and
 /// lost blocks that come back whole, in order, as the first unmatched read blocks right
 /// after it: reusing that source would give them twice (QUO-05). That is where the
 /// blocks of an alert land when the alert has no bookmark (Formwork 3.0.1 and before),
-/// and those of an alert or a quote in a list item. The lost text must be exactly the
-/// text of whole blocks: a paragraph typed in Word that only starts with it is no lost
-/// block. Returns how many blocks it unmatched.
-fn unmatch_lost_text(source: &Source, read: &[Block], matched: &mut [Option<usize>]) -> usize {
+/// and those of an alert, a quote, a table or a heading in a list item in files without
+/// group hashes (before 4.1). The lost text must be exactly the text of whole blocks: a
+/// paragraph typed in Word that only starts with it is no lost block. Returns the source
+/// blocks of the read blocks it unmatched.
+fn unmatch_lost_text<'s>(
+    source: &'s Source,
+    read: &[Block],
+    matched: &mut [Option<usize>],
+) -> Vec<&'s Block> {
     let found = matched.to_vec();
-    let mut count = 0;
+    let mut unmatched = Vec::new();
     for (index, block) in read.iter().enumerate() {
         let Some(source_index) = found[index] else {
             continue;
         };
         let (unit, position) = source.blocks[source_index];
         let source_block = &source.unit(unit)[position];
-        if !matches!(
-            source_block,
-            Block::Alert { .. } | Block::Quote(_) | Block::List(_)
-        ) {
+        if !is_container(source_block) {
             continue;
         }
-        let lost = lost_letters(&letters(source_block), &letters(block));
-        // The letters of the unmatched read blocks right after it, whole blocks only.
-        let mut after = String::new();
-        for next in (index + 1..read.len()).take_while(|&next| found[next].is_none()) {
-            if after.len() >= lost.len() {
-                break;
-            }
-            after += &letters(&read[next]);
-        }
-        if !lost.is_empty() && after == lost {
+        let after = read[index + 1..]
+            .iter()
+            .zip(&found[index + 1..])
+            .take_while(|(_, found)| found.is_none())
+            .map(|(block, _)| block);
+        if lost_blocks(source_block, block, after).is_some() {
             matched[index] = None;
-            count += 1;
+            unmatched.push(source_block);
         }
     }
-    count
+    unmatched
+}
+
+/// How many of the blocks `after` hold exactly the text `container` lost when it was
+/// read as `read`, as whole blocks, in order; `None` when it lost nothing or they do not.
+fn lost_blocks<'b>(
+    container: &Block,
+    read: &Block,
+    after: impl Iterator<Item = &'b Block>,
+) -> Option<usize> {
+    let lost = lost_letters(&letters(container), &letters(read));
+    let mut text = String::new();
+    let mut count = 0;
+    for block in after {
+        if text.len() >= lost.len() {
+            break;
+        }
+        text += &letters(block);
+        count += 1;
+    }
+    (!lost.is_empty() && text == lost).then_some(count)
 }
 
 /// The letters of `whole` left over once `part` is matched in it, in order.
@@ -362,10 +509,7 @@ impl<'a> Source<'a> {
         if block_hashes.len() == self.blocks.len() {
             return block_hashes.to_vec();
         }
-        let own: Vec<Block> = (0..self.units.len())
-            .flat_map(|unit| self.unit(unit).iter().cloned())
-            .collect();
-        hashes(&own)
+        hashes(&self.model_of_all())
     }
 
     /// Cuts the read body into reused units and edited blocks. A unit is reused when
@@ -401,9 +545,16 @@ impl<'a> Source<'a> {
             .collect()
     }
 
+    /// The model of every unit, in order.
+    fn model_of_all(&self) -> Vec<Block> {
+        (0..self.units.len())
+            .flat_map(|unit| self.unit(unit).iter().cloned())
+            .collect()
+    }
+
     /// The source text when the read body is the source body: every unit reused, in
-    /// order. Units Word does not hold (empty hash) may be left out at either end; the
-    /// definitions before the first unit stay.
+    /// order. Units Word does not hold (empty hash) may be left out anywhere, such as HTML
+    /// without text (HTM-01); the definitions before the first unit stay.
     fn whole(&self, segments: &[Segment], stored: &[String]) -> Option<String> {
         let units = segments
             .iter()
@@ -413,7 +564,7 @@ impl<'a> Source<'a> {
             })
             .collect::<Option<Vec<_>>>()?;
         let (&first, &last) = (units.first()?, units.last()?);
-        if units.windows(2).any(|pair| pair[1] != pair[0] + 1) {
+        if units.windows(2).any(|pair| pair[1] <= pair[0]) {
             return None;
         }
         let in_word = |unit: usize| {
@@ -422,7 +573,7 @@ impl<'a> Source<'a> {
                 .zip(stored)
                 .any(|(&(u, _), hash)| u == unit && !hash.is_empty())
         };
-        if (0..first).chain(last + 1..self.units.len()).any(in_word) {
+        if (0..self.units.len()).any(|unit| in_word(unit) && units.binary_search(&unit).is_err()) {
             return None;
         }
         let all = (0..self.definitions.len()).collect();
@@ -677,6 +828,67 @@ mod tests {
         emit_body(parse(read), Some(&metadata), true)
     }
 
+    /// The body emitted for the blocks `read` gives, against a source whose block hashes
+    /// pair it with `generated`, the body as the DOCX was generated.
+    fn reused_after(source: &str, generated: &str, read: &str) -> Output<String> {
+        let metadata = EmbeddedMetadata {
+            source: source.into(),
+            block_hashes: read_back_hashes(&parse(source).value, &parse(generated).value),
+            ..EmbeddedMetadata::default()
+        };
+        emit_body(parse(read), Some(&metadata), true)
+    }
+
+    fn ids(out: &Output<String>) -> Vec<&str> {
+        out.warnings.iter().map(|w| w.id).collect()
+    }
+
+    #[test]
+    fn lst_04_a_table_or_heading_of_a_list_item_is_restored_when_unchanged() {
+        let source = "- a\n\n  | k |\n  |---|\n  | v |\n- # H\n";
+        let generated = "- a\n\n| k |\n| --- |\n| v |\n\n# H\n";
+        let out = reused_after(source, generated, generated);
+        assert_eq!(out.value, source);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        // Edited in Word: the blocks stay where Word has them, with a warning.
+        let edited = "- a\n\n| k |\n| --- |\n| w |\n\n# H\n";
+        let out = reused_after(source, generated, edited);
+        assert_eq!(out.value, edited);
+        assert_eq!(ids(&out), ["LST-04"]);
+    }
+
+    #[test]
+    fn quo_02_a_quote_of_a_list_item_is_restored_when_unchanged() {
+        let source = "- a\n- b\n\n  > q\n";
+        let generated = "- a\n- b\n\n> q\n";
+        let out = reused_after(source, generated, generated);
+        assert_eq!(out.value, source);
+    }
+
+    #[test]
+    fn htm_01_units_word_does_not_hold_stay_between_reused_ones() {
+        let source = "a\n\n<iframe src=\"x\"></iframe>\n\nb\n";
+        let out = reused_after(source, "a\n\nb\n", "a\n\nb\n");
+        assert_eq!(out.value, source);
+    }
+
+    #[test]
+    fn tbl_09_an_html_table_is_restored_without_a_header_warning() {
+        let source = "<table><tr><td>a</td><td>b</td></tr></table>\n";
+        let generated = "| a | b |\n| --- | --- |\n";
+        let mut read = parse(generated);
+        read.warnings
+            .push(Warning::new(message::tbl_04_no_header()));
+        let metadata = EmbeddedMetadata {
+            source: source.into(),
+            block_hashes: read_back_hashes(&parse(source).value, &read.value),
+            ..EmbeddedMetadata::default()
+        };
+        let out = emit_body(read, Some(&metadata), true);
+        assert_eq!(out.value, source);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    }
+
     #[test]
     fn an_edited_block_brings_its_footnote_once() {
         let source = "Text[^1] here.\n\nOther\nline.\n\n[^1]: Note.\n";
@@ -743,5 +955,13 @@ mod tests {
         let source = parse("- a\n\n  > q\n- b\n").value;
         let read = parse("- a\n\n> q\n\n- b\n").value;
         assert_eq!(read_back_hashes(&source, &read), [""]);
+        // Blocks of a kind pair in order when each side has as many (QUO-01, INL-01, IMG-08).
+        let source = parse("> > a\n\n> > b\n\n*x **y** z* ![i](u.png)\n").value;
+        let read = parse("> a\n\n> b\n\n*x y z* i\n").value;
+        assert_eq!(read_back_hashes(&source, &read), hashes(&read));
+        // An HTML table pairs with the pipe table Word gives back (TBL-09).
+        let source = parse("<table><tr><td><a href=\"u\">a</a></td></tr></table>\n").value;
+        let read = parse("| [a](u) |\n| --- |\n").value;
+        assert_eq!(read_back_hashes(&source, &read), hashes(&read));
     }
 }

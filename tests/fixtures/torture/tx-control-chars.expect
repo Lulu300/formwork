@@ -1,2 +1,2 @@
-# C0 control characters, noncharacters and private use characters.
-known: back TXT-12 C0 control characters come back as U+FFFD, without a warning
+# C0 control characters, noncharacters and private use characters. Source reuse gives
+# them back unchanged.

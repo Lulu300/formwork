@@ -1003,7 +1003,7 @@ fn write_map(entries: &[(String, Value)], indent: usize, out: &mut String) {
         let key = quote_if_needed(key);
         match value {
             Value::Scalar(text) => {
-                out.push_str(&format!("{pad}{key}: {}\n", quote_if_needed(text)));
+                out.push_str(&format!("{pad}{key}:{}\n", spaced(text)));
             }
             Value::List(items) if items.is_empty() => out.push_str(&format!("{pad}{key}: []\n")),
             Value::Map(items) if items.is_empty() => out.push_str(&format!("{pad}{key}: {{}}\n")),
@@ -1024,7 +1024,7 @@ fn write_list(items: &[Value], indent: usize, out: &mut String) {
     let pad = " ".repeat(indent);
     for item in items {
         match item {
-            Value::Scalar(text) => out.push_str(&format!("{pad}- {}\n", quote_if_needed(text))),
+            Value::Scalar(text) => out.push_str(&format!("{pad}-{}\n", spaced(text))),
             Value::List(inner) if inner.is_empty() => out.push_str(&format!("{pad}- []\n")),
             Value::Map(inner) if inner.is_empty() => out.push_str(&format!("{pad}- {{}}\n")),
             nested => {
@@ -1038,6 +1038,15 @@ fn write_list(items: &[Value], indent: usize, out: &mut String) {
                 out.push_str(&format!("{pad}- {}", &block[indent + 2..]));
             }
         }
+    }
+}
+
+/// A custom scalar after its `key:` or `-`: a space and the value, or nothing for no
+/// value, so that a YAML null comes back as a null, not as a string (FMT-01).
+fn spaced(text: &str) -> String {
+    match text {
+        "" => String::new(),
+        text => format!(" {}", quote_if_needed(text)),
     }
 }
 
@@ -1813,7 +1822,6 @@ mod tests {
                 ("star".to_string(), text("*bold*")),
                 ("quoted".to_string(), text("\"hi\" there")),
                 ("answer".to_string(), text("no")),
-                ("empty".to_string(), text("")),
             ],
             ..FrontMatter::default()
         };
@@ -1825,8 +1833,22 @@ mod tests {
         assert!(rendered.contains("star: \"*bold*\"\n"));
         assert!(rendered.contains("quoted: \"\\\"hi\\\" there\"\n"));
         assert!(rendered.contains("answer: \"no\"\n"));
-        assert!(rendered.contains("empty: \"\"\n"));
         assert_eq!(parsed(&format!("{rendered}body")).value.0, fm);
+    }
+
+    #[test]
+    fn fmt_01_no_value_is_written_as_a_yaml_null() {
+        let fm = FrontMatter {
+            custom: vec![
+                ("empty".to_string(), text("")),
+                (
+                    "items".to_string(),
+                    Value::List(vec![text("a"), text(""), text("b")]),
+                ),
+            ],
+            ..FrontMatter::default()
+        };
+        assert_eq!(fm.render(), "---\nempty:\nitems:\n  - a\n  -\n  - b\n---\n");
     }
 
     #[test]
@@ -2135,6 +2157,40 @@ mod tests {
         );
         assert!(out.warnings.is_empty());
         assert_eq!(updated(source, |_| {}).value, source);
+    }
+
+    /// DOCX → MD gives the front matter back as written: quotes, flow lists, block
+    /// scalars and key order stay, and only the keys Word changed are patched (FMT-11).
+    #[test]
+    fn fmt_11_every_yaml_style_stays_when_other_keys_change() {
+        let source = include_str!("../../../tests/fixtures/torture/fm-all-keys.md");
+        assert_eq!(updated(source, |_| {}).value, source);
+        let out = updated(source, |fm| {
+            fm.status = Some("Validé".into());
+            fm.title = Some("Rapport : v2".into());
+            fm.history[1].changes = Some("Revu".into());
+            fm.history.push(entry("1.11", "Ajout"));
+        });
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        let changed: Vec<_> = out
+            .value
+            .lines()
+            .filter(|line| !source.lines().any(|s| s == *line))
+            .collect();
+        assert_eq!(
+            changed,
+            [
+                "title: \"Rapport : v2\"",
+                "status: Validé",
+                "    changes: Revu",
+                "  - version: \"1.11\"",
+                "    date: 2026-11-04",
+                "    author: Ann",
+                "    changes: Ajout",
+            ],
+            "{}",
+            out.value
+        );
     }
 
     #[test]

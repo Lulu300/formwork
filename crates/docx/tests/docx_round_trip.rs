@@ -640,7 +640,7 @@ fn quo_05_a_typed_paragraph_starting_with_a_lost_url_leaves_the_quote_as_written
 }
 
 /// QUO-05: an alert or a quote in a list item reads back after the list, once, with a
-/// QUO-02 warning: Word cannot hold it there.
+/// QUO-02 warning: Word cannot hold it there. Source reuse restores it unchanged.
 #[test]
 fn quo_05_an_alert_or_a_quote_in_a_list_item_comes_back_once_with_a_warning() {
     let package = profile_package();
@@ -656,17 +656,41 @@ fn quo_05_an_alert_or_a_quote_in_a_list_item_comes_back_once_with_a_warning() {
     ] {
         let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
             .expect("MD → DOCX");
-        for bytes in [docx.value.clone(), plain(&docx.value)] {
-            let back = docx_to_markdown(&bytes, &package.profile, Path::new("back.md"))
-                .expect("DOCX → MD");
-            assert_eq!(back.value.markdown, expected);
-            assert!(
-                back.warnings.iter().any(|w| w.id == "QUO-02"),
-                "{:?}",
-                back.warnings
-            );
-        }
+        let back = docx_to_markdown(&docx.value, &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        assert_eq!(back.value.markdown, markdown);
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        let back = docx_to_markdown(&plain(&docx.value), &package.profile, Path::new("back.md"))
+            .expect("DOCX → MD");
+        assert_eq!(back.value.markdown, expected);
+        assert!(
+            back.warnings.iter().any(|w| w.id == "QUO-02"),
+            "{:?}",
+            back.warnings
+        );
     }
+}
+
+/// LST-04: a table or a heading in a list item reads back after the list. Unchanged, source
+/// reuse restores it; edited, it stays there with a LST-04 warning, not QUO-05.
+#[test]
+fn lst_04_a_table_or_heading_in_a_list_item_is_restored_or_warned() {
+    let package = profile_package();
+    let markdown = "- The table:\n\n  | Key | Value |\n  |-----|-------|\n  | a   | 1     |\n\n- # Heading in an item\n";
+    let docx = markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+        .expect("MD → DOCX");
+    let back =
+        docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    let edited = edited(markdown, |xml| xml.replace(">Value<", ">Worth<"));
+    assert!(
+        edited.value.markdown.contains("\n| Key | Worth |"),
+        "{}",
+        edited.value.markdown
+    );
+    let ids: Vec<_> = edited.warnings.iter().map(|w| w.id).collect();
+    assert_eq!(ids, ["LST-04"]);
 }
 
 /// QUO-05: an alert inside a quote keeps its code block, with and without the metadata.
@@ -711,7 +735,8 @@ fn quo_05_a_label_like_paragraph_after_code_in_an_alert_stays() {
 }
 
 /// QUO-01 is warned only when a quote is re-read: an alert in a list item, re-read after
-/// the list, leaves the restored nested quote silent (QUO-02 and QUO-05 stay).
+/// the list, leaves the restored nested quote silent; unchanged, the alert is restored too
+/// (QUO-02).
 #[test]
 fn quo_01_is_not_warned_when_only_an_alert_is_re_read() {
     let package = profile_package();
@@ -720,17 +745,20 @@ fn quo_01_is_not_warned_when_only_an_alert_is_re_read() {
         .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
+    assert_eq!(back.value.markdown, markdown);
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    // Edited, the alert is re-read after the list; the nested quote stays restored.
+    let edited = edited(markdown, |xml| {
+        xml.replace(">In a list.<", ">In a list, edited.<")
+    });
     assert!(
-        back.value.markdown.starts_with("> Outer\n>\n> > Inner\n"),
+        edited.value.markdown.starts_with("> Outer\n>\n> > Inner\n"),
         "{}",
-        back.value.markdown
+        edited.value.markdown
     );
-    let ids: Vec<_> = back.warnings.iter().map(|w| w.id).collect();
+    let ids: Vec<_> = edited.warnings.iter().map(|w| w.id).collect();
     assert!(!ids.contains(&"QUO-01"), "{ids:?}");
-    assert!(
-        ids.contains(&"QUO-02") && ids.contains(&"QUO-05"),
-        "{ids:?}"
-    );
+    assert!(ids.contains(&"QUO-02"), "{ids:?}");
 }
 
 /// QUO-01 and IMG-08 next to each other: a flattened nested quote and a remote image read
