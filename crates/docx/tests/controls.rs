@@ -3,17 +3,13 @@
 
 mod common;
 
-use std::io::{Cursor, Read};
-use std::path::Path;
-
 use common::controls::{
     BODY_MARKER, REPEATING, checkbox, controls_footer, controls_header, controls_template, date,
     docx, p, r, sdt_run,
 };
-use common::{Sketch, edit_parts};
+use common::{back, convert, edit_parts, ids, part};
 use formwork_core::profile::{BodyStart, Field, Target};
-use formwork_core::{Profile, ProfilePackage, Warning};
-use formwork_docx::{PlaceKind, docx_to_markdown, inspect, markdown_to_docx, template_places};
+use formwork_docx::{PlaceKind, inspect, template_places};
 
 const MARKDOWN: &str = r#"---
 title: Acme plan
@@ -39,47 +35,6 @@ code: C-7
 
 Text.
 "#;
-
-/// The text of the part `name` of `docx`.
-fn part(docx: &[u8], name: &str) -> String {
-    let mut archive = zip::ZipArchive::new(Cursor::new(docx)).unwrap();
-    let mut text = String::new();
-    archive
-        .by_name(name)
-        .unwrap()
-        .read_to_string(&mut text)
-        .unwrap();
-    text
-}
-
-/// The pitfall IDs of `warnings`, sorted.
-fn ids(warnings: &[Warning]) -> Vec<&str> {
-    let mut ids: Vec<&str> = warnings.iter().map(|w| w.id).collect();
-    ids.sort_unstable();
-    ids
-}
-
-/// Converts `markdown` with `profile` and `template`.
-fn convert(profile: Profile, template: Vec<u8>, markdown: &str) -> (Vec<u8>, Vec<Warning>) {
-    let package = ProfilePackage::new(profile, template).unwrap();
-    let output = markdown_to_docx(
-        markdown,
-        Path::new("."),
-        &package,
-        &[],
-        false,
-        None,
-        &Sketch,
-    )
-    .unwrap();
-    (output.value, output.warnings)
-}
-
-/// The Markdown back from `docx` with `profile`, and its warnings.
-fn back(docx: &[u8], profile: &Profile) -> (String, Vec<Warning>) {
-    let output = docx_to_markdown(docx, profile, Path::new("back.md")).unwrap();
-    (output.value.markdown, output.warnings)
-}
 
 /// A field as inspected: key, target, format, label and options.
 type Row<'a> = (

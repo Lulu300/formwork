@@ -34,13 +34,15 @@ pub(crate) struct Choice<'a> {
     pub label: String,
     /// The box is checked.
     pub checked: bool,
-    mark: Mark<'a>,
+    /// Where the box is.
+    pub mark: Mark<'a>,
     /// The `formwork:<key>` mark of the box, or of a control around it.
     field: Option<(String, &'a Element)>,
 }
 
+/// Where a box of a [`Choice`] is.
 #[derive(Debug)]
-enum Mark<'a> {
+pub(crate) enum Mark<'a> {
     /// `[ ]` or `[X]` text at this range of a paragraph's text.
     Text {
         paragraph: usize,

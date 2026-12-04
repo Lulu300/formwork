@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
 use formwork_core::profile::{Body, BodyStart, Profile};
-use formwork_docx::{emit_markdown, parse_markdown};
+use formwork_core::{ProfilePackage, Warning};
+use formwork_docx::{docx_to_markdown, emit_markdown, markdown_to_docx, parse_markdown};
 
 pub mod controls;
+pub mod marks;
 
 /// One fixture folder: `tests/fixtures/<category>/<ID>-<slug>/`.
 #[allow(dead_code, reason = "unused by some test binaries")]
@@ -321,4 +323,49 @@ pub fn edit_parts(docx: &[u8], edit: impl Fn(&str, String) -> String) -> Vec<u8>
         out.write_all(&data).expect("zip write");
     }
     out.finish().expect("zip finish").into_inner()
+}
+
+/// The text of the part `name` of `docx`.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn part(docx: &[u8], name: &str) -> String {
+    let mut archive = zip::ZipArchive::new(Cursor::new(docx)).unwrap();
+    let mut text = String::new();
+    archive
+        .by_name(name)
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+/// The pitfall IDs of `warnings`, sorted.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn ids(warnings: &[Warning]) -> Vec<&str> {
+    let mut ids: Vec<&str> = warnings.iter().map(|w| w.id).collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// Converts `markdown` with `profile` and `template`.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn convert(profile: Profile, template: Vec<u8>, markdown: &str) -> (Vec<u8>, Vec<Warning>) {
+    let package = ProfilePackage::new(profile, template).unwrap();
+    let output = markdown_to_docx(
+        markdown,
+        Path::new("."),
+        &package,
+        &[],
+        false,
+        None,
+        &Sketch,
+    )
+    .unwrap();
+    (output.value, output.warnings)
+}
+
+/// The Markdown back from `docx` with `profile`, and its warnings.
+#[allow(dead_code, reason = "unused by some test binaries")]
+pub fn back(docx: &[u8], profile: &Profile) -> (String, Vec<Warning>) {
+    let output = docx_to_markdown(docx, profile, Path::new("back.md")).unwrap();
+    (output.value.markdown, output.warnings)
 }

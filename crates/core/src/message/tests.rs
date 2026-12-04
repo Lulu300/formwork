@@ -897,6 +897,22 @@ fn english_texts_are_unchanged() {
             "the date control of field `issued` is set to the language fr-FR, not to the variant's en: dates picked in Word follow fr-FR",
         ),
         (
+            tpl_28_inside_control("text:Client name", "client"),
+            "the place text:Client name of field `client` is inside a content control of another tool or field; it is not marked",
+        ),
+        (
+            tpl_28_repeating("text:NOM", "name"),
+            "the place text:NOM of field `name` is inside a repeating section; it is not marked",
+        ),
+        (
+            tpl_28_split("text:CODE1", "code"),
+            "the place text:CODE1 of field `code` spans a field code, a link or a checkbox; it is not marked",
+        ),
+        (
+            tpl_28_field_boxes("choice:Accessibilité", "access"),
+            "the checkbox group choice:Accessibilité of field `access` is made of AUTOTEXTLIST fields, which LibreOffice shows with other spacing inside a mark; it is not marked and is still found by its label",
+        ),
+        (
             tpl_22_matched("title", "text:TITRE", "text:TITLE"),
             "field title: the new template has no text:TITRE; the field now writes at the same place, text:TITLE",
         ),

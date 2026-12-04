@@ -19,6 +19,7 @@ pub use crate::read::Review;
 pub use crate::template::bake::{
     BakeChange, BakeReport, Baked, KeptReason, KeptRule, LayoutKey, StyleLanguage, StyleProperty,
 };
+pub use crate::template::mark::{Marked, mark, remark, unmark};
 pub use crate::template::places::{MatchedTarget, Place, PlaceKind, PlacePart};
 // Public for the default profile generator test, which compares the generated styles.
 pub use crate::write::default_styles;
