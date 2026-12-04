@@ -496,6 +496,10 @@ catalog! {
         en: "date {date} cannot be read or shown as {format}; kept as written. Write it as one of: {forms}",
         fr: "La date {date} ne peut pas être lue ni affichée au format {format} ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
     }
+    fmt_07_time(format) "FMT-07.time" {
+        en: "the Word date format {format} shows a time, which Formwork does not support: its time letters are written as text",
+        fr: "Le format de date Word {format} affiche une heure, ce que Formwork ne gère pas : ses lettres d’heure sont écrites comme du texte",
+    }
     fmt_07_ambiguous_date(date, forms) "FMT-07.ambiguous-date" {
         en: "date {date} is ambiguous: its day and month could be swapped; kept as written. Write it as one of: {forms}",
         fr: "La date {date} est ambiguë : son jour et son mois peuvent être inversés ; elle est gardée telle quelle. Écrivez-la sous l’une de ces formes : {forms}",
@@ -1043,6 +1047,22 @@ catalog! {
     tpl_23_read_back(line, expected, found) "TPL-23.read-back" {
         en: "the test document does not come back the same from the Word file: line {line} reads {found} instead of {expected}",
         fr: "Le document de test ne revient pas à l’identique du fichier Word : la ligne {line} donne {found} au lieu de {expected}",
+    }
+    tpl_24_not_proposed(key) "TPL-24.not-proposed" {
+        en: "content control `{key}` holds other controls or is a repeating section; no field is proposed for it",
+        fr: "Le contrôle de contenu `{key}` contient d’autres contrôles ou est une section répétée ; aucun champ n’est proposé pour lui",
+    }
+    tpl_24_not_filled(key) "TPL-24.not-filled" {
+        en: "the content control of field `{key}` holds other controls or is a repeating section; it is left as it is, since text there would break the document",
+        fr: "Le contrôle de contenu du champ `{key}` contient d’autres contrôles ou est une section répétée ; il reste tel quel, car du texte à cet endroit casserait le document",
+    }
+    tpl_25_not_in_list(value, key) "TPL-25.not-in-list" {
+        en: "{value} is not an item of the drop-down list of field `{key}`; it is written anyway",
+        fr: "{value} n’est pas un choix de la liste déroulante du champ `{key}` ; la valeur est écrite quand même",
+    }
+    tpl_26_date_language(key, lid, lang) "TPL-26.date-language" {
+        en: "the date control of field `{key}` is set to the language {lid}, not to the variant's {lang}: dates picked in Word follow {lid}",
+        fr: "Le contrôle de date du champ `{key}` est réglé sur la langue {lid}, pas sur celle de la variante ({lang}) : les dates choisies dans Word suivent {lid}",
     }
     txt_05_not_reused() "TXT-05.not-reused" {
         en: "the Markdown source of the unchanged blocks could not be kept next to the edited ones; the whole body is canonical Markdown",

@@ -3,17 +3,18 @@
 
 use std::time::SystemTime;
 
-use formwork_core::front_matter::ResolvedField;
+use formwork_core::front_matter::{ResolvedField, field_date_format, read_date, word_to_ldml};
 use formwork_core::message::{self, Text};
 use formwork_core::profile::Target;
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
 use super::binding::Stores;
+use super::checkbox::{holds_boxes, same_text};
 use super::inspect::label_above;
 use super::read_back::{self, Occurrence, Placed};
 use super::xml::{
-    Edit, Element, cell_with_text, control_name, is_checkbox, loosen_row_height,
-    paragraph_with_text, paragraphs, parse, run_with_text, splice,
+    ControlKind, Edit, Element, cell_with_text, control_name, is_checkbox, is_container,
+    loosen_row_height, paragraph_with_text, paragraphs, parse, run_with_text, set_attr, splice,
 };
 use super::{checkbox, props, version_table};
 use crate::package::{Package, REL_BASE};
@@ -108,18 +109,31 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
             Target::ContentControl(name) => {
                 let style = package.find_style_id("Placeholder Text")?;
                 let mut stores = Stores::load(package)?;
+                let date_format = cx.profile.fields.get(&field.key).and_then(|config| {
+                    let source = config.source_or(&field.key);
+                    field_date_format(cx.profile, cx.front_matter, config, source)
+                });
+                let control = ControlValue {
+                    key: &field.key,
+                    name,
+                    value: &field.text,
+                    date_format,
+                    date_lang: cx.date_lang,
+                    lang: cx.lang,
+                };
+                let mut held = false;
                 let found = each_part(package, &parts, |_, xml| {
                     fill_control(
                         xml,
-                        name,
-                        &field.text,
+                        &control,
                         style.as_deref(),
                         &mut stores,
                         &mut warnings,
+                        &mut held,
                     )
                 })?;
                 stores.save(package);
-                found
+                found || held
             }
             Target::Property(name) => {
                 props::set_property(package, name, &field.text)?;
@@ -137,8 +151,9 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                 // A label of another language names the option at its position (TPL-22).
                 let value = cx.profile.option_for(&field.key, &field.text);
                 let mut unknown = false;
+                let group = (field.key.as_str(), label.as_str());
                 let found = each_part(package, &parts, |_, xml| {
-                    fill_choice(xml, label, value, options, &mut unknown)
+                    fill_choice(xml, group, value, options, &mut unknown)
                 })?;
                 if unknown {
                     warnings.push(Warning::new(message::tpl_06_not_an_option(
@@ -331,18 +346,53 @@ pub(super) fn find_placeholders(text: &str, placeholders: &[&str]) -> Vec<(usize
     found
 }
 
-/// Edits that set the text of every content control tagged or titled `name`.
+/// Whether filling leaves a content control as it is (TPL-24): a repeating section, a
+/// control holding other controls, or one around checkboxes, which marks their group.
+pub(super) fn holds_no_text(sdt: &Element, xml: &str) -> bool {
+    is_container(sdt, xml) || holds_boxes(sdt, xml)
+}
+
+/// A `cc:` field value, as [`fill_control`] writes it.
+struct ControlValue<'a> {
+    /// The field's key, which warnings name.
+    key: &'a str,
+    /// The tag or title of the controls.
+    name: &'a str,
+    /// The text to show.
+    value: &'a str,
+    /// The field's date format, which the value of a date control is written in.
+    date_format: Option<&'a str>,
+    /// The language of month and day names.
+    date_lang: Option<&'a str>,
+    /// The variant language, which a date control should pick dates in (TPL-26).
+    lang: &'a str,
+}
+
+/// Adds `warning` unless it was given already, e.g. for the same control in another part.
+pub(super) fn warn_once(warnings: &mut Vec<Warning>, warning: Warning) {
+    if !warnings.contains(&warning) {
+        warnings.push(warning);
+    }
+}
+
+/// Edits that set the text of every content control tagged or titled `control.name`.
 /// The placeholder look is dropped, so Word shows the value. A data binding stays, and
 /// the value goes into its node of `stores` too (TPL-19); a binding that cannot be
 /// written would show the old value again in Word, so it is dropped with a warning.
+/// A date control gets the date as `w:fullDate`, as Word sets it when a date is picked;
+/// it is removed when the value reads as no date. A value outside a drop-down list is
+/// written with a warning (TPL-25), and a date control set to another language than the
+/// variant's warns (TPL-26). A control that holds other controls or checkboxes, or a
+/// repeating section, is left as it is with a warning (TPL-24), and sets `held`.
 fn fill_control(
     xml: &str,
-    name: &str,
-    value: &str,
+    control: &ControlValue,
     placeholder_style: Option<&str>,
     stores: &mut Stores,
     warnings: &mut Vec<Warning>,
+    held: &mut bool,
 ) -> Result<Vec<Edit>, Error> {
+    let (name, value) = (control.name, control.value);
     let root = parse(xml)?;
     let mut edits: Vec<Edit> = Vec::new();
     for sdt in root.descendants() {
@@ -357,6 +407,47 @@ fn fill_control(
         let (Some(pr), Some(content)) = (sdt.child("w:sdtPr"), sdt.child("w:sdtContent")) else {
             continue;
         };
+        if holds_no_text(sdt, xml) {
+            *held = true;
+            warn_once(
+                warnings,
+                Warning::new(message::tpl_24_not_filled(control.key)),
+            );
+            continue;
+        }
+        match ControlKind::of(sdt, xml) {
+            ControlKind::Date { format, lid } => {
+                let control_format = format.map(|format| {
+                    let ldml = word_to_ldml(&format);
+                    for warning in ldml.warnings {
+                        warn_once(warnings, warning);
+                    }
+                    ldml.value
+                });
+                let iso = [control.date_format, control_format.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|format| read_date(value, format, control.date_lang));
+                let full = iso.map(|iso| format!("{iso}T00:00:00Z"));
+                if let Some(date) = pr.child("w:date") {
+                    edits.extend(set_attr(date, xml, "w:fullDate", full.as_deref()));
+                }
+                let primary = |tag: &str| tag.split(['-', '_']).next().unwrap_or("").to_lowercase();
+                if let Some(lid) = lid.filter(|lid| {
+                    !matches!(control.lang, "" | "und") && primary(lid) != primary(control.lang)
+                }) {
+                    let warning = message::tpl_26_date_language(control.key, lid, control.lang);
+                    warn_once(warnings, Warning::new(warning));
+                }
+            }
+            ControlKind::DropDown(items)
+                if !value.is_empty() && !items.iter().any(|item| same_text(item, value)) =>
+            {
+                let warning = message::tpl_25_not_in_list(format!("{value:?}"), control.key);
+                warn_once(warnings, Warning::new(warning));
+            }
+            _ => {}
+        }
         let new = control_content(content, xml, value);
         let new = match placeholder_style {
             Some(id) => new
@@ -400,12 +491,13 @@ fn control_content(content: &Element, xml: &str, value: &str) -> String {
     run_with_text(rpr, value)
 }
 
-/// Edits that check the option of the group labelled `label` matching `value` (TPL-06).
-/// The template option text matches first, then the position of `value` in `options`.
-/// Sets `unknown` when the group exists but no option matches.
+/// Edits that check the option matching `value` of the groups of a `choice:` field, by
+/// its key and label (`group`, [`checkbox::find`]): TPL-06, TPL-27. The template option
+/// text matches first, then the position of `value` in `options`. Sets `unknown` when a
+/// group exists but no option matches.
 fn fill_choice(
     xml: &str,
-    label: &str,
+    (key, label): (&str, &str),
     value: &str,
     options: &[String],
     unknown: &mut bool,
@@ -413,10 +505,7 @@ fn fill_choice(
     let root = parse(xml)?;
     let paragraphs = paragraphs(&root, xml);
     let mut edits = Vec::new();
-    for group in checkbox::groups(&paragraphs, xml) {
-        if !same_text(&group.label, label) {
-            continue;
-        }
+    for group in checkbox::find(checkbox::groups(&paragraphs, xml), key, label) {
         let chosen = group
             .options
             .iter()
@@ -429,9 +518,4 @@ fn fill_choice(
         }
     }
     Ok(edits)
-}
-
-/// Equal once trimmed, ignoring case.
-pub(super) fn same_text(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
 }

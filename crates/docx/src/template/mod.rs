@@ -230,14 +230,22 @@ fn bookmark_range(body: &Element, xml: &str) -> Option<Range<usize>> {
     Some(block(start.span.start)?.span.start..block(end.span.start)?.span.end)
 }
 
-/// The body block that marks the body location: a `formwork:body` content control or a
-/// `{{body}}` paragraph.
+/// The body block that marks the body location: a `formwork:body` content control, a
+/// paragraph holding one (a LibreOffice save moves a block control into a paragraph,
+/// TPL-27), or a `{{body}}` paragraph.
 fn marker<'a>(body: &'a Element, xml: &str) -> Option<&'a Element> {
+    let is_marker = |sdt: &Element| xml::control_name(sdt, xml).as_deref() == Some(BODY_TAG);
     body.children
         .iter()
         .find(|block| match block.name.as_str() {
-            "w:sdt" => xml::control_name(block, xml).as_deref() == Some(BODY_TAG),
-            "w:p" => block.plain_text(xml).trim() == BODY_TEXT,
+            "w:sdt" => is_marker(block),
+            "w:p" => {
+                block.plain_text(xml).trim() == BODY_TEXT
+                    || block
+                        .descendants()
+                        .into_iter()
+                        .any(|e| e.name == "w:sdt" && is_marker(e))
+            }
             _ => false,
         })
 }
@@ -286,6 +294,13 @@ mod tests {
         let xml = document(&format!("{}{}", paragraph("a"), paragraph(" {{body}} ")));
         let range = body_range(&xml, BodyStart::Marker, &[]).unwrap();
         assert_eq!(&xml[range], paragraph(" {{body}} "));
+        // TPL-27: a LibreOffice save moves the block control into a paragraph.
+        let inline = r#"<w:p><w:sdt><w:sdtPr><w:tag w:val="formwork:body"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Body</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+        let xml = document(&format!("{}{inline}{}", paragraph("a"), paragraph("b")));
+        assert_eq!(
+            &xml[body_range(&xml, BodyStart::Marker, &[]).unwrap()],
+            inline
+        );
         assert!(body_range(&document(""), BodyStart::Marker, &[]).is_err());
     }
 

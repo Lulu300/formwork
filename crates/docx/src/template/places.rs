@@ -10,7 +10,8 @@ use formwork_core::profile::Target;
 use formwork_core::{Error, Profile};
 use serde::Serialize;
 
-use super::fill::{find_placeholders, same_text};
+use super::checkbox::same_text;
+use super::fill::{find_placeholders, holds_no_text};
 use super::inspect::{
     PLACEHOLDER, ScannedPart, TextKind, date_format_of, kept_paragraphs, label, label_above, scan,
 };
@@ -492,14 +493,16 @@ impl<'a> Parsed<'a> {
         places
     }
 
-    /// Content controls with a tag or title, but checkboxes and the body marker.
+    /// Content controls with a tag or title, but checkboxes, the body marker, and the
+    /// controls that are no place for text: around checkboxes (a group's mark), around
+    /// other controls, or a repeating section (TPL-24).
     fn add_controls(&self, part: usize, places: &mut Vec<Located>) {
         let xml = &self.parts[part].xml;
         let controls = self.roots[part]
             .descendants()
             .into_iter()
             .filter(|e| e.name == "w:sdt" && self.parts[part].keeps(e.span.start))
-            .filter(|sdt| !is_checkbox(sdt));
+            .filter(|sdt| !is_checkbox(sdt) && !holds_no_text(sdt, xml));
         for sdt in controls {
             let Some(name) = control_name(sdt, xml).filter(|name| name != BODY_TAG) else {
                 continue;
@@ -563,19 +566,21 @@ impl<'a> Parsed<'a> {
         }
     }
 
-    /// The placeholders `inspect` detects, outside tagged controls, and the other short
-    /// fixed texts: each occurrence is a place, numbered as `text:…#n` counts them.
+    /// The placeholders `inspect` detects, outside tagged controls (TPL-27), and the other
+    /// short fixed texts: each occurrence is a place, numbered as `text:…#n` counts them.
     fn add_texts(&self, places: &mut Vec<Located>) {
         let mut found: Vec<(At, &str, PlaceKind)> = Vec::new();
         for (part, paragraphs) in self.kept.iter().enumerate() {
             for (index, paragraph) in paragraphs.iter().enumerate() {
-                if paragraph.scope.control {
+                if paragraph.control.is_some() {
                     continue;
                 }
                 let text = paragraph.text.as_str();
                 let placeholders: Vec<_> = PLACEHOLDER
                     .find_iter(text)
-                    .filter(|m| m.as_str() != BODY_TEXT)
+                    .filter(|m| {
+                        m.as_str() != BODY_TEXT && paragraph.control_at(m.start()).is_none()
+                    })
                     .collect();
                 for m in &placeholders {
                     found.push(((part, index, m.start()), m.as_str(), PlaceKind::Placeholder));

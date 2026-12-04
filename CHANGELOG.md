@@ -20,6 +20,11 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A template with a Word repeating section no longer gives a document Word cannot open, even with repair: the section is left as it is, with a TPL-24 warning, and `inspect` no longer proposes it as a field.
+- A template saved by LibreOffice keeps its `formwork:body` body marker, which LibreOffice moves into a paragraph.
+- Word date formats such as `M/d/yyyy` and `dddd d MMMM yyyy` show and read back dates, and filling a date picker also sets the date Word keeps for it (`w:fullDate`).
+- `inspect` reads a control tagged `formwork:<key>`, or the text `{{formwork:<key>}}`, as the field `<key>` instead of `formwork-<key>`, no longer proposes the sample text inside a tagged control as a second field, and takes the control's title, date format and list choices as the field's label, format and options (a title such as `Title` that only names a built-in field gives no label, so the app keeps that field's name in the user's language; a date format with a time warns FMT-07); a checkbox group marked `formwork:<key>` is found by its mark even when its label changed.
+- A value that is not a choice of a Word drop-down list is written with a TPL-25 warning, and a date picker set to another language than the variant's warns (TPL-26).
 - The installed programs no longer hold the folder paths of the machine that built them, which named its user account: panic messages show `/cargo/…`, `/rustup/…` or `/formwork/…` instead, and each package script fails if a home folder path remains.
 - Word equations: a space before a command's argument no longer stands in for the argument, as in LaTeX: `$\hat x$` puts the hat on x, and `$\frac{a} {b}$` is a over b.
 - Memory: a document with a Mermaid diagram or an SVG picture no longer reads every installed font into memory while it converts (about 460 MB, in the app too); the font files are mapped instead.

@@ -559,7 +559,7 @@ fn rules_reach_every_kind_of_body_text() {
 #[test]
 fn a_bad_date_format_turns_the_dates_rule_off_with_a_warning() {
     let mut rules = TypographyRules::defaults("fr");
-    rules.dates = Dates::Format("ddd MMMM yyyy".into());
+    rules.dates = Dates::Format("dd MMMMM yyyy".into());
     let made = Typographer::new(rules, "fr");
     assert_eq!(made.warnings[0].id, "FMT-07");
     unchanged(&made.value, &["le 2026-11-12"]);

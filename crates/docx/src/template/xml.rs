@@ -13,6 +13,10 @@ use crate::write::xml::esc;
 /// Character standing for a checkbox content control in [`Paragraph::text`].
 pub(crate) const CONTROL_MARK: char = '\u{FFFC}';
 
+/// What starts the tag of a content control, or the text between `{{` and `}}`, that marks
+/// a field for Formwork: `formwork:<key>` (TPL-27).
+pub(crate) const MARK_PREFIX: &str = "formwork:";
+
 /// One element of a part: its qualified name, byte spans and child elements.
 #[derive(Debug)]
 pub(crate) struct Element {
@@ -248,6 +252,12 @@ pub(crate) struct Paragraph<'a> {
     pub runs: Vec<TextRun<'a>>,
     /// Checkbox content controls, with their offset in `text`.
     pub controls: Vec<(usize, &'a Element)>,
+    /// The other content controls with a tag or title inside the paragraph, outermost
+    /// first, with the byte range of `text` each one holds: a field's mark around its
+    /// text, or a container around checkboxes.
+    pub marks: Vec<(Range<usize>, &'a Element)>,
+    /// The innermost content control with a tag or title around the whole paragraph.
+    pub control: Option<&'a Element>,
     /// Where the paragraph sits.
     pub scope: Scope,
 }
@@ -260,21 +270,19 @@ pub(crate) struct TextRun<'a> {
     pub range: Range<usize>,
 }
 
-/// The table row, cell and content control around a paragraph.
+/// The table row and cell around a paragraph.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Scope {
     /// Start of the enclosing `w:tr`.
     pub row: Option<usize>,
     /// Start of the enclosing `w:tc`.
     pub cell: Option<usize>,
-    /// Inside a content control with a tag or title.
-    pub control: bool,
 }
 
 /// Every paragraph below `root`, in document order.
 pub(crate) fn paragraphs<'a>(root: &'a Element, xml: &str) -> Vec<Paragraph<'a>> {
     let mut out = Vec::new();
-    collect_paragraphs(root, xml, Scope::default(), &mut out);
+    collect_paragraphs(root, xml, Scope::default(), None, &mut out);
     out
 }
 
@@ -282,55 +290,62 @@ fn collect_paragraphs<'a>(
     element: &'a Element,
     xml: &str,
     scope: Scope,
+    control: Option<&'a Element>,
     out: &mut Vec<Paragraph<'a>>,
 ) {
     for child in &element.children {
         match child.name.as_str() {
-            "w:p" => push_paragraph(child, xml, scope, out),
+            "w:p" => push_paragraph(child, xml, scope, control, out),
             "w:tr" => {
                 let row = Scope {
                     row: Some(child.span.start),
                     cell: None,
-                    ..scope
                 };
-                collect_paragraphs(child, xml, row, out);
+                collect_paragraphs(child, xml, row, control, out);
             }
             "w:tc" => {
                 let cell = Scope {
                     cell: Some(child.span.start),
                     ..scope
                 };
-                collect_paragraphs(child, xml, cell, out);
+                collect_paragraphs(child, xml, cell, control, out);
             }
             "w:sdt" => {
-                let tagged = Scope {
-                    control: scope.control || is_tagged(child, xml),
-                    ..scope
-                };
-                collect_paragraphs(child, xml, tagged, out);
+                let tagged = control_name(child, xml).map(|_| child).or(control);
+                collect_paragraphs(child, xml, scope, tagged, out);
             }
-            _ => collect_paragraphs(child, xml, scope, out),
+            _ => collect_paragraphs(child, xml, scope, control, out),
         }
     }
 }
 
-fn push_paragraph<'a>(p: &'a Element, xml: &str, scope: Scope, out: &mut Vec<Paragraph<'a>>) {
+fn push_paragraph<'a>(
+    p: &'a Element,
+    xml: &str,
+    scope: Scope,
+    control: Option<&'a Element>,
+    out: &mut Vec<Paragraph<'a>>,
+) {
     let index = out.len();
     out.push(Paragraph {
         element: p,
         text: String::new(),
         runs: Vec::new(),
         controls: Vec::new(),
+        marks: Vec::new(),
+        control,
         scope,
     });
-    collect_text(p, xml, scope, index, out);
+    collect_text(p, xml, scope, control, index, out);
 }
 
-/// Appends the text below `element` to paragraph `index`; nested paragraphs get their own entry.
+/// Appends the text below `element` to paragraph `index`; nested paragraphs get their own
+/// entry, inside the same `control`.
 fn collect_text<'a>(
     element: &'a Element,
     xml: &str,
     scope: Scope,
+    control: Option<&'a Element>,
     index: usize,
     out: &mut Vec<Paragraph<'a>>,
 ) {
@@ -351,13 +366,32 @@ fn collect_text<'a>(
                 paragraph.controls.push((paragraph.text.len(), child));
                 paragraph.text.push(CONTROL_MARK);
             }
-            "w:p" => push_paragraph(child, xml, scope, out),
-            _ => collect_text(child, xml, scope, index, out),
+            "w:sdt" if control_name(child, xml).is_some() => {
+                let start = out[index].text.len();
+                let at = out[index].marks.len();
+                collect_text(child, xml, scope, control, index, out);
+                let paragraph = &mut out[index];
+                let end = paragraph.text.len();
+                paragraph.marks.insert(at, (start..end, child));
+            }
+            "w:p" => push_paragraph(child, xml, scope, control, out),
+            _ => collect_text(child, xml, scope, control, index, out),
         }
     }
 }
 
-impl Paragraph<'_> {
+impl<'a> Paragraph<'a> {
+    /// The content control with a tag or title around byte `at` of [`Paragraph::text`]:
+    /// the innermost one inside the paragraph, else the one around the paragraph.
+    pub fn control_at(&self, at: usize) -> Option<&'a Element> {
+        self.marks
+            .iter()
+            .rev()
+            .find(|(range, _)| range.contains(&at))
+            .map(|(_, sdt)| *sdt)
+            .or(self.control)
+    }
+
     /// Edits that replace byte ranges of [`Paragraph::text`] with new text, across runs.
     ///
     /// The new text goes into the run where its range starts, so that run's formatting
@@ -404,8 +438,139 @@ pub(crate) fn control_name(sdt: &Element, xml: &str) -> Option<String> {
         .filter(|name| !name.trim().is_empty())
 }
 
-fn is_tagged(sdt: &Element, xml: &str) -> bool {
-    control_name(sdt, xml).is_some()
+/// The title (`w:alias`) of a content control, when it has one.
+pub(crate) fn control_alias(sdt: &Element, xml: &str) -> Option<String> {
+    sdt.child("w:sdtPr")?
+        .child_val(xml, "w:alias")
+        .filter(|alias| !alias.trim().is_empty())
+}
+
+/// The field key a `formwork:<key>` mark names (a control's tag, or the text between
+/// `{{` and `}}`), else `None` (TPL-27). A key written as profile keys are (lower case,
+/// digits and `-`) is kept as it is, so that a mark gives back the key it was made for;
+/// any other text gives its slug.
+pub(crate) fn marked_key(name: &str) -> Option<String> {
+    let key = name.strip_prefix(MARK_PREFIX)?.trim();
+    let plain = key
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    let key = if plain {
+        key.to_owned()
+    } else {
+        formwork_core::slug::slug(key)
+    };
+    (!key.is_empty()).then_some(key)
+}
+
+/// The field key a content control is marked with (`formwork:<key>` tag), else `None`.
+pub(crate) fn control_mark(sdt: &Element, xml: &str) -> Option<String> {
+    marked_key(&control_name(sdt, xml)?)
+}
+
+/// What a content control is, from its `w:sdtPr` (STUDY-74 §1.1). The order of the
+/// children does not count: Word writes `w15:appearance` after `w:id`, LibreOffice first.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ControlKind {
+    /// Plain or rich text, or a control without a type.
+    Text,
+    /// A date picker: its Word format (`w:dateFormat`) and language (`w:lid`).
+    Date {
+        format: Option<String>,
+        lid: Option<String>,
+    },
+    /// A drop-down list: the text of each item, in order.
+    DropDown(Vec<String>),
+    /// A combo box, which also takes other text: the text of each item, in order.
+    ComboBox(Vec<String>),
+    /// A checkbox (`w14:checkbox`).
+    Checkbox,
+    /// A repeating section or one of its items (`w15:repeatingSection…`).
+    Repeating,
+}
+
+impl ControlKind {
+    /// The kind of the content control `sdt`.
+    pub(crate) fn of(sdt: &Element, xml: &str) -> Self {
+        let Some(pr) = sdt.child("w:sdtPr") else {
+            return Self::Text;
+        };
+        let items = |list: &Element| {
+            list.children_named("w:listItem")
+                .filter_map(|item| {
+                    item.attr(xml, "w:displayText")
+                        .filter(|text| !text.trim().is_empty())
+                        .or_else(|| item.attr(xml, "w:value"))
+                })
+                .collect()
+        };
+        if pr.child("w14:checkbox").is_some() {
+            Self::Checkbox
+        } else if pr.child("w15:repeatingSection").is_some()
+            || pr.child("w15:repeatingSectionItem").is_some()
+        {
+            Self::Repeating
+        } else if let Some(date) = pr.child("w:date") {
+            Self::Date {
+                format: date.child_val(xml, "w:dateFormat"),
+                lid: date.child_val(xml, "w:lid"),
+            }
+        } else if let Some(list) = pr.child("w:dropDownList") {
+            Self::DropDown(items(list))
+        } else if let Some(list) = pr.child("w:comboBox") {
+            Self::ComboBox(items(list))
+        } else {
+            Self::Text
+        }
+    }
+
+    /// The items of a drop-down list or combo box; none for the other kinds.
+    pub(crate) fn items(&self) -> &[String] {
+        match self {
+            Self::DropDown(items) | Self::ComboBox(items) => items,
+            _ => &[],
+        }
+    }
+}
+
+/// Whether a content control is no place for text (TPL-24): a repeating section, or a
+/// control that holds other controls. Text written there breaks the document, or the
+/// controls inside it.
+pub(crate) fn is_container(sdt: &Element, xml: &str) -> bool {
+    ControlKind::of(sdt, xml) == ControlKind::Repeating
+        || sdt
+            .child("w:sdtContent")
+            .is_some_and(|content| content.find("w:sdt").is_some())
+}
+
+/// The edit that sets the attribute `key` of `element` to `value`, or removes it when
+/// `value` is `None`; `None` when it already is so.
+pub(crate) fn set_attr(
+    element: &Element,
+    xml: &str,
+    key: &str,
+    value: Option<&str>,
+) -> Option<Edit> {
+    if element.attr(xml, key).as_deref() == value {
+        return None;
+    }
+    let tag = &xml[element.span.start..element.inner.start];
+    let mut reader = Reader::from_str(tag);
+    let (Ok(Event::Start(e)) | Ok(Event::Empty(e))) = reader.read_event() else {
+        return None;
+    };
+    let mut out = format!("<{}", element.name);
+    for attr in e.attributes().flatten().filter(|a| a.key.as_ref() != key) {
+        out.push_str(&format!(r#" {}="{}""#, attr.key.as_ref(), attr.value));
+    }
+    if let Some(value) = value {
+        out.push_str(&format!(r#" {key}="{}""#, esc(value)));
+    }
+    out.push_str(if tag.trim_end().ends_with("/>") {
+        "/>"
+    } else {
+        ">"
+    });
+    Some((element.span.start..element.inner.start, out))
 }
 
 /// A complex field (`w:fldChar` begin … end) found in a part.
@@ -525,6 +690,43 @@ mod tests {
             splice(xml, edits),
             r#"<w:p><w:r><w:t xml:space="preserve">Version : 1.2</w:t></w:r><w:r><w:t xml:space="preserve"> end</w:t></w:r></w:p>"#
         );
+    }
+
+    #[test]
+    fn tpl_26_set_attr_adds_replaces_and_removes() {
+        let xml = r#"<w:sdtPr><w:date w:fullDate="2026-01-15T00:00:00Z"><w:lid w:val="fr-FR"/></w:date><w:x a="1"/></w:sdtPr>"#;
+        let root = parse(xml).unwrap();
+        let date = root.find("w:date").unwrap();
+        let set = set_attr(date, xml, "w:fullDate", Some("2026-03-04T00:00:00Z"));
+        assert_eq!(
+            splice(xml, set.into_iter().collect()),
+            xml.replace("2026-01-15", "2026-03-04")
+        );
+        let removed = set_attr(date, xml, "w:fullDate", None).unwrap();
+        assert_eq!(removed.1, "<w:date>");
+        let empty = root.find("w:x").unwrap();
+        let added = set_attr(empty, xml, "b", Some("<2>")).unwrap();
+        assert_eq!(added.1, r#"<w:x a="1" b="&lt;2&gt;"/>"#);
+        assert_eq!(set_attr(empty, xml, "a", Some("1")), None);
+    }
+
+    #[test]
+    fn tpl_27_marks_give_their_key() {
+        assert_eq!(marked_key("formwork:date-2").as_deref(), Some("date-2"));
+        assert_eq!(
+            marked_key("formwork:Date d'application").as_deref(),
+            Some("date-application")
+        );
+        assert_eq!(marked_key("formwork:"), None);
+        assert_eq!(marked_key("title"), None);
+        // Text inside a tagged control is found with its control, nested ones first.
+        let xml = r#"<w:p><w:r><w:t>Date : </w:t></w:r><w:sdt><w:sdtPr><w:tag w:val="formwork:box"/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:tag w:val="formwork:date"/></w:sdtPr><w:sdtContent><w:r><w:t>JJ/MM/AAAA</w:t></w:r></w:sdtContent></w:sdt></w:sdtContent></w:sdt></w:p>"#;
+        let root = parse(xml).unwrap();
+        let paragraph = &paragraphs(&root, xml)[0];
+        let name = |at| control_name(paragraph.control_at(at)?, xml);
+        assert_eq!(name(0), None);
+        assert_eq!(name(8).as_deref(), Some("formwork:date"));
+        assert_eq!(paragraph.marks.len(), 2);
     }
 
     #[test]
