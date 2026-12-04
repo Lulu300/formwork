@@ -5,11 +5,11 @@
 use std::sync::LazyLock;
 
 use formwork_core::Error;
-use quick_xml::escape::escape;
 use regex::Regex;
 
 use super::xml::{Element, parse, splice};
 use crate::package::{Package, REL_CUSTOM_XML};
+use crate::write::xml::esc;
 
 /// Store id Word gives the core properties part.
 const CORE_STORE_ID: &str = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
@@ -123,13 +123,13 @@ fn text_edit(
     if !node.children.is_empty() {
         return None;
     }
-    let text = escape(value);
+    let text = esc(value);
     if node.inner.is_empty() && xml[node.span.clone()].ends_with("/>") {
         // `<x a="b"/>` becomes `<x a="b">text</x>`.
         let open = xml[node.span.clone()].trim_end_matches("/>").trim_end();
         Some((node.span.clone(), format!("{open}>{text}</{}>", node.name)))
     } else {
-        Some((node.inner.clone(), text.into_owned()))
+        Some((node.inner.clone(), text))
     }
 }
 

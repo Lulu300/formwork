@@ -140,7 +140,7 @@ pub enum TocPiece {
 /// still come from the Markdown text, so `#slug` links keep their target (TYP-01).
 /// `diagrams` draws the Mermaid diagrams, all in one call, and `lang`, the variant's
 /// language, says their default alt text (MER-01). The characters a Word document cannot
-/// hold become U+FFFD, with one warning listing them (TXT-12).
+/// hold become U+FFFD; the conversion lists them in one warning (TXT-12).
 pub fn write_body(
     blocks: &[Block],
     package: &mut Package,
@@ -152,16 +152,12 @@ pub fn write_body(
 ) -> Result<Output<WrittenBody>, Error> {
     let typed = typography.map(|typographer| typographer.blocks(blocks));
     let written = typed.as_deref().unwrap_or(blocks);
-    // What an earlier writing on this thread replaced is not this body's (TXT-12).
-    xml::take_replaced();
     let mut writer = Writer::new(package, profile, base_dir, lang, written, blocks)?;
     writer.draw_diagrams(written, diagrams)?;
     let mut xml = String::new();
     writer.blocks(&mut xml, written, Ctx::BODY)?;
     writer.declare_namespaces();
-    let mut body = writer.finish(xml);
-    body.warnings.extend(xml::take_replaced());
-    Ok(body)
+    Ok(writer.finish(xml))
 }
 
 /// The entry paragraphs of a TOC field listing `entries` down to `depth` (FLD-01).

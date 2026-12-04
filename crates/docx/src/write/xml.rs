@@ -21,10 +21,10 @@ thread_local! {
     static REPLACED: RefCell<BTreeSet<char>> = const { RefCell::new(BTreeSet::new()) };
 }
 
-/// Escapes text for element content or attribute values. Characters XML 1.0
-/// forbids (control characters) become U+FFFD so the part stays well-formed, and are
-/// recorded for the warning of [`take_replaced`] (TXT-12).
-pub(super) fn esc(text: &str) -> String {
+/// Escapes text for element content or attribute values, for every part Formwork writes.
+/// Characters XML 1.0 forbids (control characters) become U+FFFD so the part stays
+/// well-formed, and are recorded for the warning of [`take_replaced`] (TXT-12).
+pub(crate) fn esc(text: &str) -> String {
     if text.chars().all(is_xml_char) {
         return escape(text).into_owned();
     }
@@ -43,7 +43,7 @@ pub(super) fn esc(text: &str) -> String {
 
 /// One warning for the characters [`esc`] replaced by U+FFFD on this thread since the
 /// last call, each listed once (TXT-12); `None` when there are none.
-pub(super) fn take_replaced() -> Option<Warning> {
+pub(crate) fn take_replaced() -> Option<Warning> {
     let chars = REPLACED.take();
     let listed: Vec<String> = chars
         .iter()
@@ -53,7 +53,7 @@ pub(super) fn take_replaced() -> Option<Warning> {
 }
 
 /// Whether XML 1.0, and so a Word document, can hold `c` (TXT-12).
-fn is_xml_char(c: char) -> bool {
+pub(crate) fn is_xml_char(c: char) -> bool {
     (c >= ' ' || matches!(c, '\t' | '\n' | '\r')) && !matches!(c, '\u{FFFE}' | '\u{FFFF}')
 }
 
