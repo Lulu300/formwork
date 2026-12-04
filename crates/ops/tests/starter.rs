@@ -221,13 +221,13 @@ date: TODAY
 review: Revue
 # Échéance (facultatif). Dates : 2026-12-31, 31/12/2026, 31.12.2026, 31 décembre 2026. Sans cette ligne, la date de la conversion. Retirez le `#` pour donner une date
 # due: TODAY
-# Version (facultatif). La version de l’entrée la plus récente de l’historique
+# Version (facultatif). La version actuelle du document, entre guillemets, affichée en couverture. Si `history` contient une version plus élevée, c’est elle qui est utilisée
 version: "1.01"
 # Accessibilité (facultatif). Au choix : Libre, Groupe, Limitée
 access: Limitée
 # Confidential (facultatif). Au choix : Oui, Non
 confidential: Oui
-# Tableau des versions : une entrée par version, de la plus ancienne à la plus récente. La dernière entrée est la plus récente : sa version est celle du document, la clé `version`.
+# Tableau des versions : une entrée par version, de la plus ancienne à la plus récente. La version la plus élevée, ici ou dans la clé `version`, est celle du document.
 #   version: numéro de la version, entre guillemets
 #   date: jour de la version. Dates : 2026-12-31, 12/2026, 31/12/2026, 31.12.2026, 31 décembre 2026
 #   author: auteur de la version
@@ -328,11 +328,11 @@ fn without_a_version_table_the_starter_gives_the_first_version() {
     let fr = starter(&home, "fr");
     assert!(
         fr.contains(
-            "# Version (facultatif). numéro de la version, entre guillemets\nversion: \"1.00\"\n"
+            "# Version (facultatif). La version actuelle du document, entre guillemets, affichée en couverture. Si `history` contient une version plus élevée, c’est elle qui est utilisée\nversion: \"1.00\"\n"
         ),
         "{fr}"
     );
-    assert!(!fr.contains("history"), "{fr}");
+    assert!(!fr.contains("\nhistory:"), "{fr}");
 }
 
 #[test]

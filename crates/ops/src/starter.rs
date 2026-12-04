@@ -27,7 +27,7 @@ use crate::previews::{Words, record_first_version, sample_value};
 /// The front matter names the profile and the variant language, then lists every enabled
 /// field of the variant in form order ([`form`](crate::form)). Each has a value that
 /// converts without a warning (its default; else today for a date, the first option for a
-/// choice, the version of the newest history entry for the version, the label for text)
+/// choice, the version of the newest sample history entry for the version, the label for text)
 /// and a comment above it in the variant's language (French, else English): the field's
 /// name, whether it is required, and the accepted date forms, the options, or "free
 /// text". A field with a date default (`{date: conversion}`, `{date: file}`) gets its line
@@ -163,10 +163,8 @@ fn starter_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String
             comment.push_str(&format!(". {} {forms}", help.dates));
         } else if !item.options.is_empty() {
             comment.push_str(&format!(". {} {}", help.options, item.options.join(", ")));
-        } else if source == "version" && table.is_some() {
-            comment.push_str(&format!(". {}", help.version));
         } else if source == "version" {
-            comment.push_str(&format!(". {}", help.version_key));
+            comment.push_str(&format!(". {}", help.version));
         }
         // Commented out, so that the date of the conversion or of the file applies.
         let line = match date_default {
@@ -258,7 +256,7 @@ fn history_rows(
     entries
 }
 
-/// The comment lines above `history`: what the list is, which entry is the newest, and
+/// The comment lines above `history`: what the list is, which version is the document's, and
 /// what each key of the columns of `table` holds, the date with its accepted `forms`.
 fn history_comment(table: &VersionTable, forms: Option<String>, help: &Help) -> String {
     let mut comment = format!("# {}\n", help.history);
@@ -302,7 +300,7 @@ struct Help {
     options: &'static str,
     /// After the name of a free-text field.
     free_text: &'static str,
-    /// After the name of the version field, with a version table.
+    /// After the name of the version field.
     version: &'static str,
     /// After the name of a field with a date default, whose line is commented out.
     default_conversion: &'static str,
@@ -330,14 +328,14 @@ const ENGLISH_HELP: Help = Help {
     dates: "Dates:",
     options: "One of:",
     free_text: "Free text: no date formatting",
-    version: "The version of the newest history entry",
+    version: "The document's current version, in quotes, shown on the cover. When `history` holds a higher version, that one is used",
     default_conversion: "Without this line, the date of the conversion. Remove the `#` to \
                          give a date",
     default_file: "Without this line, the date the Markdown file was last changed. Remove \
                    the `#` to give a date",
     second_version: "Updates",
-    history: "Version table: one entry per version, oldest first. The last entry is the \
-              newest: its version is the document's version, the `version` key.",
+    history: "Version table: one entry per version, oldest first. The highest version, \
+              here or in the `version` key, is the document's version.",
     newest_first: "The document's table shows them newest first.",
     version_key: "version number, in quotes",
     date_key: "day of the version.",
@@ -354,15 +352,15 @@ const FRENCH_HELP: Help = Help {
     dates: "Dates :",
     options: "Au choix :",
     free_text: "Texte libre : aucune mise en forme de date",
-    version: "La version de l’entrée la plus récente de l’historique",
+    version: "La version actuelle du document, entre guillemets, affichée en couverture. Si `history` contient une version plus élevée, c’est elle qui est utilisée",
     default_conversion: "Sans cette ligne, la date de la conversion. Retirez le `#` pour \
                          donner une date",
     default_file: "Sans cette ligne, la date de dernière modification du fichier Markdown. \
                    Retirez le `#` pour donner une date",
     second_version: "Mises à jour",
     history: "Tableau des versions : une entrée par version, de la plus ancienne à la plus \
-              récente. La dernière entrée est la plus récente : sa version est celle du \
-              document, la clé `version`.",
+              récente. La version la plus élevée, ici ou dans la clé `version`, est celle du \
+              document.",
     newest_first: "Le tableau du document les montre de la plus récente à la plus ancienne.",
     version_key: "numéro de la version, entre guillemets",
     date_key: "jour de la version.",
