@@ -164,7 +164,8 @@ pub fn check_markdown(
 /// `request.author`, else the first front matter author. The date is today's local
 /// date. Only the `version`, `date` and `history` lines change: the rest of the front
 /// matter and the body are kept byte for byte, unless the front matter layout cannot be
-/// patched (FMT-09, see [`front_matter::update`]).
+/// patched (FMT-09, see [`front_matter::update`]); a file with lone CR line endings is
+/// written back with LF ones (ENC-02).
 pub fn bump_version(
     store: &ProfileStore,
     path: &Path,
