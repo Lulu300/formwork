@@ -9,9 +9,11 @@ use std::io::{Cursor, Read, Write};
 use formwork_core::metadata::NAMESPACE;
 use formwork_core::{EmbeddedMetadata, Error, message};
 use quick_xml::Reader;
-use quick_xml::escape::{escape, unescape};
+use quick_xml::escape::unescape;
 use quick_xml::events::{BytesStart, Event};
 use sha2::{Digest, Sha256};
+
+use crate::write::xml::{esc, is_xml_char};
 
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 const ROOT_RELS: &str = "_rels/.rels";
@@ -163,8 +165,8 @@ impl Package {
         self.set_part(name, data);
         let entry = format!(
             r#"<Override PartName="/{}" ContentType="{}"/>"#,
-            escape(name),
-            escape(content_type)
+            esc(name),
+            esc(content_type)
         );
         self.edit_text_part(CONTENT_TYPES, |xml| insert_before_root_end(xml, &entry))?;
         self.add_relationship(source, rel_type, &relative_target(source, name))
@@ -309,8 +311,8 @@ impl Package {
         let id = format!("rId{next}");
         let entry = format!(
             r#"<Relationship Id="{id}" Type="{}" Target="{}"{extra}/>"#,
-            escape(rel_type),
-            escape(target)
+            esc(rel_type),
+            esc(target)
         );
         let name = rels_name(source);
         let xml = match self.part_str(&name) {
@@ -357,9 +359,21 @@ impl Package {
     /// linked from the main document and added next to any foreign custom XML parts (TPL-13).
     pub fn set_metadata(&mut self, metadata: &EmbeddedMetadata) -> Result<(), Error> {
         let json = serde_json::to_string(metadata).map_err(|e| Error::Docx(e.to_string()))?;
+        // JSON escapes what XML cannot hold (U+FFFE, U+FFFF; JSON escapes the controls
+        // itself), so the source keeps it for source reuse instead of a U+FFFD (TXT-12).
+        let json: String = json
+            .chars()
+            .map(|c| {
+                if is_xml_char(c) {
+                    c.to_string()
+                } else {
+                    format!("\\u{:04X}", u32::from(c))
+                }
+            })
+            .collect();
         let xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><formwork xmlns="{NAMESPACE}">{}</formwork>"#,
-            escape(&json)
+            esc(&json)
         );
         if let Some(name) = self.metadata_part()? {
             self.set_part(&name, xml.into_bytes());

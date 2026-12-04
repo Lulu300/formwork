@@ -25,7 +25,7 @@ use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
 use crate::typography::{Typographer, set_hyphenation};
-use crate::write::xml::unwritable_chars;
+use crate::write::xml::take_replaced;
 use crate::write::{
     BOOKMARK_ID, ensure_styles_part, max_bookmark_id, text_with_math, visit_blocks, write_body,
 };
@@ -51,6 +51,8 @@ pub(crate) fn markdown_to_docx(
     diagrams: &dyn DiagramRenderer,
     now: SystemTime,
 ) -> Result<Output<Vec<u8>>, Error> {
+    // What an earlier writing on this thread replaced is not this document's (TXT-12).
+    take_replaced();
     let Output {
         value: document,
         mut warnings,
@@ -92,7 +94,6 @@ pub(crate) fn markdown_to_docx(
     if options.strip_heading_numbers.unwrap_or(numbered_headings) {
         warnings.extend(strip_heading_numbers(&mut blocks));
     }
-    warnings.extend(unwritable_chars(markdown));
     warnings.extend(super::layout::apply(&mut docx, profile, &blocks)?);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {
@@ -217,6 +218,8 @@ pub(crate) fn markdown_to_docx(
     )?;
     // The output is a document, also when the template is a `.dotx` (WRD-10).
     docx.declare_document()?;
+    // Every part is written: the body, the fields, the properties and the TOC.
+    warnings.extend(take_replaced());
     Ok(Output {
         value: docx.save()?,
         warnings,

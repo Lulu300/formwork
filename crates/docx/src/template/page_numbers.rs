@@ -909,7 +909,7 @@ fn new_paragraph(
     lang: &str,
 ) -> String {
     let style = style.map_or_else(String::new, |id| {
-        format!(r#"<w:pStyle w:val="{}"/>"#, quick_xml::escape::escape(id))
+        format!(r#"<w:pStyle w:val="{}"/>"#, crate::write::xml::esc(id))
     });
     format!(
         r#"<w:p><w:pPr>{style}<w:jc w:val="{}"/></w:pPr>{}</w:p>"#,

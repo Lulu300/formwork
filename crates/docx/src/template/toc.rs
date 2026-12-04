@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use formwork_core::{Error, Profile, Warning, message};
-use quick_xml::escape::escape;
 
 use super::headings::{Indent, heading_name};
 use super::props::related_part;
 use super::xml::{Element, Field, field_kind, fields, numbering_instance, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
+use crate::write::xml::esc;
 use crate::write::{StyleKey, TocEntry, style_id, toc_entries_xml};
 
 /// The first TOC field of a part.
@@ -98,7 +98,7 @@ fn with_instruction(code: &str, instr: &str) -> Result<String, Error> {
         first.span.clone(),
         format!(
             r#"<w:instrText xml:space="preserve">{}</w:instrText>"#,
-            escape(instr)
+            esc(instr)
         ),
     )];
     edits.extend(others.iter().map(|e| (e.inner.clone(), String::new())));

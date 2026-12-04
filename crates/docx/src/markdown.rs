@@ -141,7 +141,7 @@ pub fn check(
     let root = parse_tree(&arena, body, math);
     let parsed = blocks_of(convert(&arena, root, body, math));
     let mut body_warnings = parsed.warnings;
-    body_warnings.extend(lint(root));
+    lint_leading_toc(root, &mut body_warnings);
     to_file_lines(&mut body_warnings, markdown, body);
     warnings.extend(body_warnings);
     if crate::diagram::enabled(&options) {
@@ -197,16 +197,6 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
             *line += first_line;
         }
     }
-}
-
-/// Lints the tree of a Markdown body for problems that neither parsing nor the conversion
-/// reports.
-///
-/// Warning lines are relative to the body.
-fn lint<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
-    let mut warnings = Vec::new();
-    lint_leading_toc(root, &mut warnings);
-    warnings
 }
 
 /// Parses Markdown with the Formwork options, math on or off (MTH-01).
@@ -550,9 +540,11 @@ pub(crate) fn is_remote(url: &str) -> bool {
         })
 }
 
-/// Warns about a leading list of links titled "Table of contents" or "Sommaire" (FLD-02).
+/// Warns about a leading list of links titled "Table of contents" or "Sommaire" (FLD-02):
+/// a problem that neither parsing nor the conversion reports.
 ///
 /// Looks at the blocks before the first one that is neither a heading nor such a title.
+/// Warning lines are relative to the body.
 fn lint_leading_toc<'a>(root: &'a AstNode<'a>, warnings: &mut Vec<Warning>) {
     for node in root.children() {
         let is_title = matches!(
@@ -1244,7 +1236,9 @@ mod tests {
     }
 
     fn lint_body(src: &str) -> Vec<Warning> {
-        lint(parse_tree(&Arena::new(), src, true))
+        let mut warnings = Vec::new();
+        lint_leading_toc(parse_tree(&Arena::new(), src, true), &mut warnings);
+        warnings
     }
 
     fn text(s: &str) -> Inline {

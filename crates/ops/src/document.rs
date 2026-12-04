@@ -140,19 +140,20 @@ pub fn check_file(
     path: &Path,
     diagram_cli: Option<&Path>,
 ) -> Result<Vec<Warning>, Error> {
-    crate::convert::check(store, &read_text(path)?, path, diagram_cli)
+    crate::convert::check(store, &read_text(path)?, Some(path), diagram_cli)
 }
 
 /// Lints Markdown text, front matter included, against the pitfalls (MCP
-/// `check_markdown`), as [`check_file`] does a file in the current folder: its images are
-/// looked for there.
+/// `check_markdown`), as [`check_file`] does a file, except that the text has no folder:
+/// its local images give no warning (IMG-01, IMG-04, IMG-10). Remote images still give
+/// IMG-08.
 pub fn check_markdown(
     store: &ProfileStore,
     markdown: &str,
     diagram_cli: Option<&Path>,
 ) -> Result<Vec<Warning>, Error> {
     let markdown = front_matter::lone_cr_as_lf(markdown.to_owned());
-    crate::convert::check(store, &markdown, Path::new("document.md"), diagram_cli)
+    crate::convert::check(store, &markdown, None, diagram_cli)
 }
 
 /// Bumps the version of a Markdown file and returns the new version (SPEC §10).
@@ -163,7 +164,8 @@ pub fn check_markdown(
 /// `request.author`, else the first front matter author. The date is today's local
 /// date. Only the `version`, `date` and `history` lines change: the rest of the front
 /// matter and the body are kept byte for byte, unless the front matter layout cannot be
-/// patched (FMT-09, see [`front_matter::update`]).
+/// patched (FMT-09, see [`front_matter::update`]); a file with lone CR line endings is
+/// written back with LF ones (ENC-02).
 pub fn bump_version(
     store: &ProfileStore,
     path: &Path,

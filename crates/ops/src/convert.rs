@@ -774,20 +774,21 @@ fn markdown_job(
 /// [`formwork_docx::check`], with the options of the variant the document converts with,
 /// then those of the conversion, run without writing anything, that it did not give. The
 /// conversion makes the DOCX when the variant has a Word template, else the theme job,
-/// fields allowed to be missing; it reads its images next to `input`. A document whose
-/// profile or theme cannot be chosen gets the first warnings only: the conversion reports
-/// why.
+/// fields allowed to be missing; it reads its images next to `input`. Text with no file
+/// (`input` is `None`) has no folder: the warnings about its local images are left out. A
+/// document whose profile or theme cannot be chosen gets the first warnings only: the
+/// conversion reports why.
 pub(crate) fn check(
     store: &ProfileStore,
     markdown: &str,
-    input: &Path,
+    input: Option<&Path>,
     diagram_cli: Option<&Path>,
 ) -> Result<Vec<Warning>, Error> {
     let helper = crate::diagram::renderer(diagram_cli);
     // A diagram the check and the conversion draw in the same font is drawn once (MER-01).
     let renderer = crate::diagram::Shared::new(helper.as_ref());
     let request = ConvertRequest {
-        input: input.to_owned(),
+        input: input.unwrap_or(Path::new("document.md")).to_owned(),
         allow_missing: true,
         ..ConvertRequest::default()
     };
@@ -800,7 +801,7 @@ pub(crate) fn check(
     let Some(job) = job else {
         return Ok(warnings);
     };
-    let base_dir = folder_of(input);
+    let base_dir = folder_of(&request.input);
     let converted = match job.package.template {
         Some(_) => {
             formwork_docx::markdown_to_docx(
@@ -819,13 +820,28 @@ pub(crate) fn check(
                 .warnings
         }
     };
+    let linted = warnings.len();
     for warning in converted {
         // The check gave it already, with its line.
-        if !warnings.iter().any(|given| given.text == warning.text) {
+        let given = warnings[..linted]
+            .iter()
+            .any(|given| given.text == warning.text);
+        if !given && (input.is_some() || !names_local_image(&warning)) {
             warnings.push(warning);
         }
     }
     Ok(warnings)
+}
+
+/// Whether `warning` is about a local image file: one not found, found with another case,
+/// or not readable as an image (IMG-01, IMG-10, IMG-04). Remote images (IMG-08) and data
+/// URIs are not local.
+fn names_local_image(warning: &Warning) -> bool {
+    matches!(warning.id, "IMG-01" | "IMG-04" | "IMG-10")
+        && warning
+            .text
+            .arg("src")
+            .is_some_and(|src| !src.starts_with("data:") && !formwork_docx::theme::is_remote(src))
 }
 
 /// The built-in theme a Markdown conversion uses instead of a profile: the request's,

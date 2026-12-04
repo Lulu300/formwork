@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 
 use formwork_core::{Error, Profile, Warning, message};
-use quick_xml::escape::escape;
 
 use super::learn::{PPR_ORDER, Property, STYLE_ORDER, children, merge};
 use super::props::related_part;
@@ -12,6 +11,7 @@ use super::toc::{Level, style_list};
 use super::xml::{Element, parse, splice};
 use crate::package::{Package, REL_NUMBERING, REL_STYLES};
 use crate::write::HEADINGS;
+use crate::write::xml::esc;
 
 /// Deepest Markdown heading level.
 const MAX_HEADING: usize = 6;
@@ -168,7 +168,7 @@ pub(crate) fn extend(
             .is_some_and(|l| l.format != "none");
         // `numId` 0 stops a numbering inherited through `w:basedOn`.
         let num_id = if numbered {
-            escape(chain.num_id.as_str()).into_owned()
+            esc(chain.num_id.as_str())
         } else {
             "0".to_owned()
         };

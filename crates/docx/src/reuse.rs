@@ -16,6 +16,7 @@ use std::sync::LazyLock;
 
 use formwork_core::{EmbeddedMetadata, Error, Output, Profile, Warning, message};
 use regex::Regex;
+use sha2::{Digest, Sha256};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 
 use crate::emit::emit;
@@ -189,46 +190,85 @@ fn read_back_hashes(source: &[Block], read: &[Block]) -> Vec<String> {
             }
             continue;
         }
+        let (old_blocks, new_blocks) = (&source[old_range.clone()], &read[new_range.clone()]);
+        // A container Word splits reads back as a run: the next block of its kind, with
+        // part of its text, then blocks that hold exactly the rest, whichever item held
+        // them (LST-04, QUO-02). It pairs with the run's group hash.
+        let (mut grouped_old, mut grouped_new) = (BTreeSet::new(), BTreeSet::new());
+        let mut from = 0;
+        let containers = old_blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| is_container(b));
+        for (old, block) in containers {
+            let Some(first) = (from..new_blocks.len()).find(|&k| same_kind(&new_blocks[k], block))
+            else {
+                continue;
+            };
+            if !is_subsequence(&letters(&new_blocks[first]), &letters(block)) {
+                continue;
+            }
+            from = first + 1;
+            if let Some(count) = lost_blocks(block, &new_blocks[first], new_blocks[from..].iter()) {
+                let start = new_range.start + first;
+                paired[old_range.start + old] = group_hash(&new[start..=start + count]);
+                grouped_old.insert(old);
+                grouped_new.extend(first..=first + count);
+                from += count;
+            }
+        }
         // What Word cannot hold reads back as another block of the same kind, with no
         // text the source lacks (QUO-01, IMG-08, INL-01, TBL-09). The blocks of a kind pair
         // in order when the changed run has as many on each side: a block split in two, or
         // two merged, is no match.
-        let (old_blocks, new_blocks) = (&source[old_range.clone()], &read[new_range.clone()]);
-        let mut pairs = Vec::new();
-        for (old, block) in old_blocks.iter().enumerate() {
-            let same_kind = |b: &&Block| same_kind(b, block);
-            let rank = old_blocks[..old].iter().filter(same_kind).count();
-            let mut matches = new_blocks.iter().enumerate().filter(|(_, b)| same_kind(b));
-            if old_blocks.iter().filter(same_kind).count() == matches.clone().count()
-                && let Some((new_index, read_block)) = matches.nth(rank)
-                && is_subsequence(&letters(read_block), &letters(block))
-            {
-                pairs.push((old, new_index));
-            }
-        }
-        // A container whose lost blocks come right after it, unpaired, reads back as that
-        // run of blocks (LST-04, QUO-02): it pairs with the run's group hash.
-        let taken: BTreeSet<usize> = pairs.iter().map(|&(_, new_index)| new_index).collect();
-        for (old, new_index) in pairs {
-            let start = new_range.start + new_index;
-            let after = new_blocks[new_index + 1..]
-                .iter()
-                .enumerate()
-                .take_while(|(k, _)| !taken.contains(&(new_index + 1 + k)))
-                .map(|(_, block)| block);
-            paired[old_range.start + old] = match lost_blocks(&old_blocks[old], &read[start], after)
-            {
-                Some(count) => group_hash(&new[start..=start + count]),
-                None => new[start].clone(),
+        let old_rest: Vec<usize> = (0..old_blocks.len())
+            .filter(|old| !grouped_old.contains(old))
+            .collect();
+        let new_rest: Vec<usize> = (0..new_blocks.len())
+            .filter(|new_index| !grouped_new.contains(new_index))
+            .collect();
+        for &old in &old_rest {
+            let block = &old_blocks[old];
+            let of_kind = |blocks: &[Block], rest: &[usize]| -> Vec<usize> {
+                rest.iter()
+                    .copied()
+                    .filter(|&i| same_kind(&blocks[i], block))
+                    .collect()
             };
+            let (olds, news) = (
+                of_kind(old_blocks, &old_rest),
+                of_kind(new_blocks, &new_rest),
+            );
+            let rank = olds
+                .iter()
+                .position(|&o| o == old)
+                .expect("the block is of its kind");
+            if olds.len() == news.len()
+                && is_subsequence(&letters(&new_blocks[news[rank]]), &letters(block))
+            {
+                paired[old_range.start + old].clone_from(&new[new_range.start + news[rank]]);
+            }
         }
     }
     paired
 }
 
-/// The hash of a run of read blocks that one source block reads back as.
+/// The hash of each leading run of `hashes`, shortest first. The hash of a run of read
+/// blocks that one source block reads back as is its group hash.
+fn group_hashes(hashes: &[String]) -> impl Iterator<Item = String> + '_ {
+    let mut hasher = Sha256::new();
+    hashes.iter().enumerate().map(move |(index, hash)| {
+        if index > 0 {
+            hasher.update(b",");
+        }
+        hasher.update(hash);
+        format!("{:x}", hasher.clone().finalize())
+    })
+}
+
+/// The group hash of a run of read blocks.
 fn group_hash(hashes: &[String]) -> String {
-    sha256_hex(hashes.join(",").as_bytes())
+    group_hashes(hashes).last().unwrap_or_default()
 }
 
 /// The read blocks with each run that one source block reads back as (its group hash is
@@ -240,26 +280,36 @@ fn join_groups(source: &Source, stored: &[String], read: Vec<Block>) -> (Vec<Blo
     for (index, hash) in stored.iter().enumerate().rev() {
         owner.insert(hash, index);
     }
+    // A run is no longer than the largest source container has parts, so that edited
+    // blocks after a list cost little.
+    let longest = (0..source.units.len())
+        .flat_map(|unit| source.unit(unit))
+        .filter(|block| is_container(block))
+        .map(parts)
+        .max()
+        .unwrap_or(0);
     let (mut blocks, mut out) = (Vec::new(), Vec::new());
     let mut read = read.into_iter().enumerate().peekable();
     while let Some((start, block)) = read.next() {
-        let mut end = start + 1;
-        let mut group = None;
-        // A run never holds a block Word gave back on its own.
-        while is_container(&block) && end < single.len() && !known.contains(single[end].as_str()) {
-            end += 1;
-            let hash = group_hash(&single[start..end]);
-            if let Some(&index) = owner.get(hash.as_str()) {
-                group = Some((index, hash));
-                break;
-            }
-        }
+        let group = is_container(&block)
+            .then(|| {
+                let limit = single.len().min(start + longest);
+                // A run never holds a block Word gave back on its own.
+                let end = (start + 1..limit)
+                    .find(|&end| known.contains(single[end].as_str()))
+                    .unwrap_or(limit);
+                group_hashes(&single[start..end])
+                    .enumerate()
+                    .skip(1)
+                    .find_map(|(last, hash)| Some((*owner.get(hash.as_str())?, hash, start + last)))
+            })
+            .flatten();
         match group {
-            Some((index, hash)) => {
+            Some((index, hash, last)) => {
                 let (unit, position) = source.blocks[index];
                 blocks.push(source.unit(unit)[position].clone());
                 out.push(hash);
-                while read.next_if(|(next, _)| *next < end).is_some() {}
+                while read.next_if(|(next, _)| *next <= last).is_some() {}
             }
             None => {
                 blocks.push(block);
@@ -268,6 +318,19 @@ fn join_groups(source: &Source, stored: &[String], read: Vec<Block>) -> (Vec<Blo
         }
     }
     (blocks, out)
+}
+
+/// The blocks and list items `block` holds, itself included: the most read blocks Word
+/// can split it into.
+fn parts(block: &Block) -> usize {
+    let mut count = 0;
+    visit_blocks(std::slice::from_ref(block), &mut |b| {
+        count += 1 + match b {
+            Block::List(list) => list.items.len(),
+            _ => 0,
+        }
+    });
+    count
 }
 
 /// An alert, a quote or a list: a block that holds other blocks.
@@ -310,9 +373,19 @@ fn same_kind(a: &Block, b: &Block) -> bool {
 }
 
 /// The letters and digits of a block's canonical Markdown: its text, markup left out. A
-/// table counts the text of its HTML, so that both forms of one table compare (TBL-09).
+/// table counts the text of its HTML, so that both forms of one table compare (TBL-09). A
+/// list counts its items' blocks, not their numbers: the parts of a numbered list that
+/// Word splits read back numbered from 1 (LST-04).
 fn letters(block: &Block) -> String {
     let text = match block {
+        Block::List(list) => {
+            return list
+                .items
+                .iter()
+                .flat_map(|item| &item.content)
+                .map(letters)
+                .collect();
+        }
         Block::Html(html) => html_text(html),
         Block::Table(table) => html_text(&HtmlTable::from(table).into_html()),
         _ => emit(std::slice::from_ref(block)).value,
@@ -858,6 +931,38 @@ mod tests {
     }
 
     #[test]
+    fn lst_04_a_table_or_quote_of_a_middle_list_item_is_restored_when_unchanged() {
+        let source = "- a\n\n  | k |\n  |---|\n  | v |\n- b\n\n  > q\n- c\n";
+        let generated = "- a\n\n| k |\n| --- |\n| v |\n\n- b\n\n> q\n\n- c\n";
+        let out = reused_after(source, generated, generated);
+        assert_eq!(out.value, source);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        // Edited in Word: the blocks stay where Word has them, with a warning.
+        let edited = "- a\n\n| k |\n| --- |\n| w |\n\n- b\n\n> q\n\n- c\n";
+        let out = reused_after(source, generated, edited);
+        assert_eq!(out.value, edited);
+        assert_eq!(ids(&out), ["LST-04"]);
+    }
+
+    #[test]
+    fn edited_blocks_after_many_lists_are_joined_fast() {
+        // A global edit ("Replace all") leaves no block unchanged after 400 lists.
+        let source: String = (0..400)
+            .map(|i| {
+                format!(
+                    "- item{i} wordy\n- second{i} wordy\n\n{}",
+                    "Some wordy text.\n\n".repeat(4)
+                )
+            })
+            .collect();
+        let edited = source.replace("wordy", "wordz");
+        let started = std::time::Instant::now();
+        let out = reused_after(&source, &source, &edited);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(out.value, edited.trim_end().to_owned() + "\n");
+    }
+
+    #[test]
     fn quo_02_a_quote_of_a_list_item_is_restored_when_unchanged() {
         let source = "- a\n- b\n\n  > q\n";
         let generated = "- a\n- b\n\n> q\n";
@@ -951,10 +1056,13 @@ mod tests {
         let source = parse("> a\n\n> b\n").value;
         let read = parse("> a\n>\n> b\n").value;
         assert_eq!(read_back_hashes(&source, &read), ["", ""]);
-        // A list split by the quote it holds (QUO-02): no part is the whole list.
+        // A list split by the quote of a middle item (QUO-02) pairs with the whole run.
         let source = parse("- a\n\n  > q\n- b\n").value;
         let read = parse("- a\n\n> q\n\n- b\n").value;
-        assert_eq!(read_back_hashes(&source, &read), [""]);
+        assert_eq!(
+            read_back_hashes(&source, &read),
+            [group_hash(&hashes(&read))]
+        );
         // Blocks of a kind pair in order when each side has as many (QUO-01, INL-01, IMG-08).
         let source = parse("> > a\n\n> > b\n\n*x **y** z* ![i](u.png)\n").value;
         let read = parse("> a\n\n> b\n\n*x y z* i\n").value;

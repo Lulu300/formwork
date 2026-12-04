@@ -139,7 +139,8 @@ pub enum TocPiece {
 /// image paths (SPEC §9). `typography` applies to the text written; heading slugs
 /// still come from the Markdown text, so `#slug` links keep their target (TYP-01).
 /// `diagrams` draws the Mermaid diagrams, all in one call, and `lang`, the variant's
-/// language, says their default alt text (MER-01).
+/// language, says their default alt text (MER-01). The characters a Word document cannot
+/// hold become U+FFFD; the conversion lists them in one warning (TXT-12).
 pub fn write_body(
     blocks: &[Block],
     package: &mut Package,
