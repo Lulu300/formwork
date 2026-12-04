@@ -1,6 +1,5 @@
 # A missing file (IMG-01), a remote image (IMG-08), a case mismatch (IMG-10), a Windows path.
 warnings: IMG-01 IMG-08 IMG-10
-check: IMG-08
 pdf-warnings: IMG-01 IMG-10 SMP-02
 html-warnings: IMG-01 IMG-10 SMP-02
 known: back IMG-08 an image that is not drawn (remote or missing) next to text comes back as its alt text

@@ -199,27 +199,13 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
     }
 }
 
-/// Lints the tree of a Markdown body for problems that parsing alone does not report.
+/// Lints the tree of a Markdown body for problems that neither parsing nor the conversion
+/// reports.
 ///
 /// Warning lines are relative to the body.
 fn lint<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
     let mut warnings = Vec::new();
     lint_leading_toc(root, &mut warnings);
-    for node in root.descendants() {
-        let line = line_of(node);
-        match &node.data.borrow().value {
-            NodeValue::Heading(_) if has_manual_number(&plain_text(node)) => {
-                warnings.push(Warning::new(message::hdg_04_manual_number()).at(line))
-            }
-            NodeValue::Link(link) if is_relative_md_link(&link.url) => {
-                warnings.push(Warning::new(message::lnk_08_markdown_link(&link.url)).at(line))
-            }
-            NodeValue::Image(image) if is_remote(&image.url) => {
-                warnings.push(Warning::new(message::img_08_remote(&image.url)).at(line))
-            }
-            _ => {}
-        }
-    }
     warnings
 }
 
@@ -233,16 +219,23 @@ fn lint<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
 /// space, inside either `$`: Pandoc's rule, which comrak applies to ASCII spaces only.
 /// The opening `$` of the first such formula of each block is escaped and the text parsed
 /// again, until none is left: the text between keeps its other inline Markdown, and a
-/// later `$` may still open a formula. Escapes add no line, so lines stay right.
+/// later `$` may still open a formula. Escapes add no line, so lines stay right. When a
+/// block is plain text, the `$` that later rounds would escape in it are found without
+/// parsing again ([`block_text_openers`]), so that a block of many amounts takes one more
+/// round, not one per amount.
 fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'a> {
     let mut text = Cow::Borrowed(text);
     loop {
         let root = parse_document(arena, &text, &options(math));
-        let mut openers = if math {
-            text_formulas(root, &text)
-        } else {
-            Vec::new()
-        };
+        let mut openers = Vec::new();
+        if math {
+            for (open, block) in text_formulas(root, &text) {
+                match block.and_then(|block| block_text_openers(&text, block)) {
+                    Some(block) => openers.extend(block),
+                    None => openers.push(open),
+                }
+            }
+        }
         // The tree is in source order already; this keeps the one-pass escape safe.
         openers.sort_unstable();
         if openers.is_empty() {
@@ -266,10 +259,11 @@ fn escape_at(text: &str, at: &[usize]) -> String {
 }
 
 /// The byte offsets in `text` of the opening `$` of the first inline formula of each block
-/// of `root` that [`parse_tree`] reads as text. Only the first: escaping it can pair the
-/// later `$` of its block differently (`x$^2$ and ($x$)`). A formula whose position
-/// comrak gives wrong is left as it is.
-fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
+/// of `root` that [`parse_tree`] reads as text, each with the byte range of its block,
+/// unless it sits in a table cell. Only the first: escaping it can pair the other `$` of
+/// its block differently (`x$^2$ and ($x$)`). A formula whose position comrak gives wrong
+/// is left as it is.
+fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, Option<Range<usize>>)> {
     let line_starts: Vec<usize> = std::iter::once(0)
         .chain(text.match_indices('\n').map(|(at, _)| at + 1))
         .collect();
@@ -301,25 +295,113 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
             };
             let (open, close) = (at(data.sourcepos.start)?, at(data.sourcepos.end)?);
             // Never escape anything but an unescaped `$`, so that each round has fewer.
-            if !is_dollar(text, open) || !is_dollar(text, close) {
+            if !is_dollar(text, open)
+                || !is_dollar(text, close)
+                || !reads_as_text(text, open, close)
+            {
                 return None;
             }
-            let before = text[..open].chars().next_back();
-            let after = text[close + 1..].chars().next();
-            let first = text[open + 1..].chars().next();
-            let last = text[..close].chars().next_back();
-            let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-            let is_space = |c: Option<char>| c.is_some_and(char::is_whitespace);
-            // No formula starts with closing punctuation or a slash, which follow an
-            // amount (`7 $),`, `5 $/mois`). `]` may start one: `$]0,1[$`.
-            let follows_amount = first.is_some_and(|c| ".,;:!?)»/".contains(c));
-            let amount = is_word(before) || follows_amount || is_word(after);
             let block = node.ancestors().find(|n| n.data.borrow().value.block())?;
-            (amount || is_space(first) || is_space(last)).then_some((block, open))
+            let range = match cell {
+                Some(_) => None,
+                None => {
+                    let position = block.data.borrow().sourcepos;
+                    Some(offset(position.start)?..offset(position.end)? + 1)
+                }
+            };
+            Some((block, open, range))
         })
-        .filter(|(block, _)| blocks.insert(std::ptr::from_ref(*block)))
-        .map(|(_, open)| open)
+        .filter(|(block, _, _)| blocks.insert(std::ptr::from_ref(*block)))
+        .map(|(_, open, end)| (open, end))
         .collect()
+}
+
+/// Whether the inline formula from the `$` at `open` to the one at `close` of `text` is
+/// text, by the rules of [`parse_tree`] (MTH-01).
+fn reads_as_text(text: &str, open: usize, close: usize) -> bool {
+    let before = text[..open].chars().next_back();
+    let after = text[close + 1..].chars().next();
+    let first = text[open + 1..].chars().next();
+    let last = text[..close].chars().next_back();
+    let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let is_space = |c: Option<char>| c.is_some_and(char::is_whitespace);
+    // No formula starts with closing punctuation or a slash, which follow an amount
+    // (`7 $),`, `5 $/mois`). `]` may start one: `$]0,1[$`.
+    let follows_amount = first.is_some_and(|c| ".,;:!?)»/".contains(c));
+    let amount = is_word(before) || follows_amount || is_word(after);
+    amount || is_space(first) || is_space(last)
+}
+
+/// The `$` the rounds of [`parse_tree`] escape in the block of `text` at `block`, in the
+/// order they escape them. `None` when the block holds anything but text, emphasis and
+/// `\$`, which could take a `$` out of the pairing (a code span, a tag, a link, an
+/// autolink, `$$`, a quote's `>`): the rounds parse it.
+///
+/// Pairs the `$` as comrak does: an opener is not followed by a space, and its closer is
+/// the next `$` that no backslash escapes, unless that one follows a space or comes before
+/// a digit; a `$` that opens nothing stays text. Escaping a `$` lets the `$` before it, if
+/// it opened nothing, look further for its closer: the pairing goes back to it.
+fn block_text_openers(text: &str, block: Range<usize>) -> Option<Vec<usize>> {
+    let content = text.get(block.clone())?;
+    let backslashes_escape_dollars = content
+        .match_indices('\\')
+        .all(|(at, _)| content[at + 1..].starts_with('$'));
+    let plain = backslashes_escape_dollars
+        && !content.contains(['`', '<', '>', '[', ']', ':', '|'])
+        && !content.contains("www.")
+        && !content.contains("$$");
+    if !plain {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    // comrak's white space.
+    let is_space = |at: usize| {
+        matches!(
+            bytes.get(at),
+            Some(b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+        )
+    };
+    let dollars: Vec<usize> = block.filter(|&at| bytes[at] == b'$').collect();
+    let mut escaped: Vec<bool> = dollars
+        .iter()
+        .map(|&at| at > 0 && bytes[at - 1] == b'\\')
+        .collect();
+    // The `$` tried as openers that opened nothing, since the last formula.
+    let mut failed = Vec::new();
+    let mut openers = Vec::new();
+    let mut at = 0;
+    while at < dollars.len() {
+        if escaped[at] {
+            at += 1;
+            continue;
+        }
+        let open = dollars[at];
+        let close = match is_space(open + 1) {
+            true => None,
+            false => (at + 1..dollars.len())
+                .find(|&next| !escaped[next])
+                .filter(|&next| {
+                    let close = dollars[next];
+                    !is_space(close - 1) && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
+                }),
+        };
+        match close {
+            Some(close) if reads_as_text(text, open, dollars[close]) => {
+                escaped[at] = true;
+                openers.push(open);
+                at = failed.pop().unwrap_or(at + 1);
+            }
+            Some(close) => {
+                failed.clear();
+                at = close + 1;
+            }
+            None => {
+                failed.push(at);
+                at += 1;
+            }
+        }
+    }
+    Some(openers)
 }
 
 /// The offset in `text` of the byte that comes `at - cell` bytes after the start of a
@@ -429,6 +511,32 @@ pub(crate) fn is_relative_md_link(url: &str) -> bool {
         .unwrap_or_default()
         .to_ascii_lowercase();
     is_relative(url) && (path.ends_with(".md") || path.ends_with(".markdown"))
+}
+
+/// The schemes whose links run code: every output keeps the text of such a link without
+/// the link (LNK-10).
+const SCRIPT_SCHEMES: [&str; 3] = ["javascript", "vbscript", "data"];
+
+/// The scheme of `url` as a browser reads it, in lower case: without the leading spaces
+/// and control characters, and the tabs and line breaks, it ignores. `None` when `url`
+/// has no scheme.
+pub fn link_scheme(url: &str) -> Option<String> {
+    let cleaned: String = url
+        .trim_start_matches(|c: char| c.is_ascii_control() || c == ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let (scheme, _) = cleaned.split_once(':')?;
+    let is_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    is_scheme.then(|| scheme.to_ascii_lowercase())
+}
+
+/// The scheme of `url` when it runs code (LNK-10).
+fn script_scheme(url: &str) -> Option<String> {
+    link_scheme(url).filter(|scheme| SCRIPT_SCHEMES.contains(&scheme.as_str()))
 }
 
 /// Whether a URL points to the network: any `scheme://`, or `//` (IMG-08).
@@ -576,7 +684,7 @@ impl<L> TagStack<L> {
 
     /// The inlines a closed tag gives. `kbd` and `code` become code, keeping their text
     /// only, with a warning when that drops formatting (INL-09). An `a` without `href`
-    /// gives its content.
+    /// gives its content, and so does one whose `href` runs code, with a warning (LNK-10).
     fn wrap(&mut self, tag: OpenTag<L>) -> Vec<Inline> {
         let content = tag.content;
         let inline = match tag.name.as_str() {
@@ -601,10 +709,17 @@ impl<L> TagStack<L> {
                 Inline::Code(inlines_text(&content))
             }
             _ => match attribute(&tag.attributes, "href") {
-                Some(url) => Inline::Link {
-                    url: url.to_owned(),
-                    title: attribute(&tag.attributes, "title").map(str::to_owned),
-                    content,
+                Some(url) => match script_scheme(url) {
+                    Some(scheme) => {
+                        let text = message::lnk_10_script_link(&scheme);
+                        self.warnings.push((text, tag.at));
+                        return content;
+                    }
+                    None => Inline::Link {
+                        url: url.to_owned(),
+                        title: attribute(&tag.attributes, "title").map(str::to_owned),
+                        content,
+                    },
                 },
                 None => return content,
             },
@@ -869,10 +984,20 @@ impl<'a> Converter<'a> {
                 NodeValue::Emph => Inline::Emphasis(self.inlines(node)),
                 NodeValue::Strong => Inline::Strong(self.inlines(node)),
                 NodeValue::Strikethrough => Inline::Strikethrough(self.inlines(node)),
-                NodeValue::Link(link) => Inline::Link {
-                    url: link.url,
-                    title: Some(link.title).filter(|title| !title.is_empty()),
-                    content: self.inlines(node),
+                NodeValue::Link(link) => match script_scheme(&link.url) {
+                    Some(scheme) => {
+                        let text = message::lnk_10_script_link(&scheme);
+                        self.warnings.push(Warning::new(text).at(line_of(node)));
+                        for inline in self.inlines(node) {
+                            tags.push(inline);
+                        }
+                        continue;
+                    }
+                    None => Inline::Link {
+                        url: link.url,
+                        title: Some(link.title).filter(|title| !title.is_empty()),
+                        content: self.inlines(node),
+                    },
                 },
                 NodeValue::Image(image) => Inline::Image {
                     src: image.url,
@@ -1887,6 +2012,69 @@ mod tests {
         );
     }
 
+    /// [`parse_tree`] as 4.0.4 ran it: one round per text formula of a block.
+    fn parse_tree_by_rounds<'a>(arena: &'a Arena<'a>, text: &str) -> &'a AstNode<'a> {
+        let mut text = text.to_owned();
+        loop {
+            let root = parse_document(arena, &text, &options(true));
+            let mut openers: Vec<usize> = text_formulas(root, &text)
+                .into_iter()
+                .map(|(open, _)| open)
+                .collect();
+            openers.sort_unstable();
+            if openers.is_empty() {
+                return root;
+            }
+            text = escape_at(&text, &openers);
+        }
+    }
+
+    /// The nodes of a tree, in order, with their values.
+    fn tree_nodes<'a>(root: &'a AstNode<'a>) -> Vec<String> {
+        root.descendants()
+            .map(|node| format!("{:?}", node.data.borrow().value))
+            .collect()
+    }
+
+    #[test]
+    fn mth_01_text_dollars_found_without_rounds_are_those_the_rounds_find() {
+        const PIECES: [&str; 20] = [
+            "x", "$", "$", "y", " ", ".", "2", "\\$", "*", "\n", "M$", "(", ")", ",", "\u{a0}",
+            "-", "`", ">", "\n\n", "- ",
+        ];
+        let mut seed: u64 = 7;
+        for _ in 0..3000 {
+            let mut text = String::new();
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            for _ in 0..(seed >> 59) + 4 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                text.push_str(PIECES[(seed >> 33) as usize % PIECES.len()]);
+            }
+            let (fast, rounds) = (Arena::new(), Arena::new());
+            assert_eq!(
+                tree_nodes(parse_tree(&fast, &text, true)),
+                tree_nodes(parse_tree_by_rounds(&rounds, &text)),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mth_01_many_amounts_in_one_block_parse_in_linear_time() {
+        // One round per amount took 15 s in a release build for the first one.
+        for text in ["x$y$".repeat(3000), "a$b".repeat(2000)] {
+            let start = std::time::Instant::now();
+            let blocks = parse(&text).value;
+            let elapsed = start.elapsed();
+            assert!(elapsed.as_secs_f64() < 1.0, "{elapsed:?}");
+            assert!(!format!("{blocks:?}").contains("Math("));
+        }
+    }
+
     #[test]
     fn mth_01_math_follows_the_pandoc_rules() {
         let math = |latex: &str| Inline::Math(latex.into());
@@ -2020,34 +2208,69 @@ mod tests {
 
     #[test]
     fn hdg_04_manual_number() {
-        assert_eq!(lint_ids("## 1.2 Scope\n"), ["HDG-04"]);
-        assert_eq!(lint_ids("# 1. Intro\n"), ["HDG-04"]);
-        assert!(lint_ids("# 2024 results\n").is_empty());
-        assert!(lint_ids("# Scope 1.2\n").is_empty());
+        assert!(has_manual_number("1.2 Scope"));
+        assert!(has_manual_number("1. Intro"));
+        assert!(!has_manual_number("2024 results"));
+        assert!(!has_manual_number("Scope 1.2"));
     }
 
     #[test]
     fn lnk_08_relative_md_link() {
-        assert_eq!(
-            lint_ids("[x](other.md) [y](docs/b.md#sec) [z](c.markdown)"),
-            ["LNK-08", "LNK-08", "LNK-08"]
-        );
-        assert!(
-            lint_ids("[x](https://a.example/b.md) [y](#a) [z](b.pdf) [m](mailto:a@b.c)").is_empty()
-        );
+        for url in ["other.md", "docs/b.md#sec", "c.markdown"] {
+            assert!(is_relative_md_link(url), "{url}");
+        }
+        for url in ["https://a.example/b.md", "#a", "b.pdf", "mailto:a@b.c"] {
+            assert!(!is_relative_md_link(url), "{url}");
+        }
     }
 
     #[test]
     fn img_08_remote_image() {
-        assert_eq!(lint_ids("![a](https://a.example/x.png)"), ["IMG-08"]);
-        assert_eq!(lint_ids("![a](ftp://a.example/x.png)"), ["IMG-08"]);
-        assert_eq!(lint_ids("![a](//a.example/x.png)"), ["IMG-08"]);
-        assert!(lint_ids("![a](x.png)").is_empty());
+        for url in [
+            "https://a.example/x.png",
+            "ftp://a.example/x.png",
+            "//a.example/x.png",
+        ] {
+            assert!(is_remote(url), "{url}");
+        }
+        assert!(!is_remote("x.png"));
+    }
+
+    #[test]
+    fn lnk_10_script_links_keep_their_text_only() {
+        let src = "[a](javascript:alert(1)) [b](  VBScript:x) <data:text/html,x> \
+                   [c](jav&#x61;script:y) [d](https://a.example) [e](#x)\n";
+        let out = parse(src);
+        let ids: Vec<_> = out.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["LNK-10"; 4]);
+        let Block::Paragraph(content) = &out.value[0] else {
+            panic!("a paragraph")
+        };
+        let links: Vec<_> = content
+            .iter()
+            .filter_map(|inline| match inline {
+                Inline::Link { url, .. } => Some(url.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(links, ["https://a.example", "#x"]);
+        assert!(inlines_text(content).starts_with("a b data:text/html,x c d"));
+        assert_eq!(
+            link_scheme("  java\tscript:x").as_deref(),
+            Some("javascript")
+        );
+        assert_eq!(link_scheme("docs/a.md"), None);
+        assert_eq!(link_scheme("1x:y"), None);
+        // An HTML table's links follow the same rule.
+        let table = parse("<table><tr><td><a href=\"vbscript:x\">f</a></td></tr></table>\n");
+        let ids: Vec<_> = table.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["LNK-10"]);
+        assert!(!format!("{:?}", table.value).contains("Link"));
     }
 
     #[test]
     fn lint_reports_lines() {
-        let warnings = lint_body("ok\n\n## 1. Intro\n");
+        let warnings = lint_body("# Doc\n\n## Sommaire\n\n- [A](#a)\n");
         assert_eq!(warnings[0].location, Some(Location::Line(3)));
     }
 }

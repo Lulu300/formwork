@@ -351,8 +351,8 @@ fn english_texts_are_unchanged() {
             "Heading 7 was written as a level 6 heading",
         ),
         (
-            hdg_04_manual_number(),
-            "Heading starts with a manual number; the template numbers headings itself",
+            hdg_04_stripped("1.2", "Scope"),
+            "The manual number `1.2` is removed from the heading `Scope`; the template numbers headings itself",
         ),
         (
             hdg_08_numbered("heading 4", "heading 3", 4),
@@ -416,10 +416,6 @@ fn english_texts_are_unchanged() {
             "Image `a.png` is not embedded because it cannot be decoded; its alt text is kept: truncated",
         ),
         (
-            img_08_remote("https://x/a.png"),
-            "Remote image is not fetched: https://x/a.png",
-        ),
-        (
             img_08_remote_alt("https://x/a.png"),
             "Remote image `https://x/a.png` is not fetched; its alt text is kept",
         ),
@@ -456,12 +452,12 @@ fn english_texts_are_unchanged() {
             "a link to the bookmark `_Ref1` is not a heading link; kept as text",
         ),
         (
-            lnk_08_markdown_link("b.md"),
-            "Link to another Markdown file stays relative: b.md",
-        ),
-        (
             lnk_08_relative("b.md"),
             "Link `b.md` points to another Markdown file; it is kept as a relative link",
+        ),
+        (
+            lnk_10_script_link("javascript"),
+            "A `javascript:` link could run code; its text is kept without the link",
         ),
         (
             lst_03_too_deep(),
@@ -883,6 +879,10 @@ fn english_texts_are_unchanged() {
         (
             txt_09_symbol(),
             "a symbol character without a Unicode equivalent was dropped",
+        ),
+        (
+            txt_12_replaced("U+0007, U+FFFE"),
+            "Characters a Word document cannot hold are replaced by U+FFFD: U+0007, U+FFFE",
         ),
         (
             wrd_03_text_box(),

@@ -194,7 +194,7 @@ lang: 'en"><script>x</script>'
 
 <div onclick="alert(3)">click</div>
 
-[bad](javascript:alert(4)) [bad2](JaVa&#x09;script:alert(5)) [ok](<a"b.md>)
+[bad](javascript:alert(4)) [bad2](JaVa&#x09;script:alert(5)) [odd](view-source:x) [ok](<a"b.md>)
 
 ![x" onerror="alert(6)](https://evil.example/a.png)
 
@@ -222,6 +222,12 @@ lang: 'en"><script>x</script>'
         "{html}"
     );
     assert!(html.contains("<a href=\"a&quot;b.md\">ok</a>"), "{html}");
+    assert!(!lower.contains("view-source:"), "{html}");
+    // Script links are left out of every output (LNK-10), other odd schemes of the page.
+    assert!(
+        warnings.iter().any(|w| w == "LNK-10.script-link"),
+        "{warnings:?}"
+    );
     assert!(
         warnings.iter().any(|w| w == "SMP-11.unsafe-link"),
         "{warnings:?}"
@@ -238,12 +244,15 @@ lang: 'en"><script>x</script>'
 
 #[test]
 fn links_reach_their_heading_ids() {
-    let markdown = "Intro.\n\n# Sécurité\n\n# Sécurité\n\n## Plan & coûts\n\nSee [one](#sécurité), [two](#sécurité-1) and [three](#plan--coûts).\n";
-    let (html, _) = page(markdown);
+    let markdown = "Intro.\n\n# Sécurité\n\n# Sécurité\n\n## Plan & coûts\n\nSee [one](#sécurité), [two](#sécurité-1), [three](#plan--coûts) and [four](#none).\n";
+    let (html, warnings) = page(markdown);
     for id in ["sécurité", "sécurité-1", "plan--coûts"] {
         assert!(html.contains(&format!(" id=\"{id}\"")), "{id}\n{html}");
         assert!(html.contains(&format!("href=\"#{id}\"")), "{id}");
     }
+    // A link to no heading is kept, with a warning, as in the DOCX (LNK-01).
+    assert!(html.contains("href=\"#none\""), "{html}");
+    assert_eq!(warnings, ["LNK-01.no-heading"]);
 }
 
 #[test]

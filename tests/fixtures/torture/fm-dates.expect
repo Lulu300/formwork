@@ -1,3 +1,2 @@
 # An impossible ISO date, a timestamp and a numeric date (FMT-07).
 warnings: FMT-07
-check:

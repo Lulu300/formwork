@@ -1,2 +1,3 @@
-# Mixed line endings: the Markdown comes back with the first one, CRLF (ENC-02).
+# Mixed line endings: the Markdown comes back with the first one, CRLF, a lone CR included
+# (ENC-02).
 back: tx-mixed-eol.back.md

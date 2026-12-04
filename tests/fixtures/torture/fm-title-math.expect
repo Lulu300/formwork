@@ -1,6 +1,5 @@
 # A formula in the title and a price in the subtitle (MTH-04).
 warnings: MTH-04
-check:
 pdf-warnings: MTH-04
 html-warnings: MTH-04
 equations: 0

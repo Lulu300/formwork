@@ -14,7 +14,7 @@ use formwork_core::{
 };
 
 pub use crate::emit::emit as emit_markdown;
-pub use crate::markdown::{check, parse as parse_markdown};
+pub use crate::markdown::{check, link_scheme, parse as parse_markdown};
 pub use crate::read::Review;
 pub use crate::template::bake::{
     BakeChange, BakeReport, Baked, KeptReason, KeptRule, LayoutKey, StyleLanguage, StyleProperty,

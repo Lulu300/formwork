@@ -1,6 +1,9 @@
 //! Small XML helpers: escaping, run and paragraph properties in ECMA-376 order,
 //! and lookups in template parts.
 
+use std::collections::BTreeSet;
+
+use formwork_core::{Warning, message};
 use quick_xml::Reader;
 use quick_xml::escape::escape;
 use quick_xml::events::{BytesStart, Event};
@@ -13,19 +16,32 @@ pub(crate) const INDENT_STEP: u32 = 720;
 pub(super) const HANGING: u32 = 360;
 
 /// Escapes text for element content or attribute values. Characters XML 1.0
-/// forbids (control characters) become U+FFFD so the part stays well-formed.
+/// forbids (control characters) become U+FFFD so the part stays well-formed (TXT-12).
 pub(super) fn esc(text: &str) -> String {
-    let allowed = |c: char| {
-        (c >= ' ' || matches!(c, '\t' | '\n' | '\r')) && !matches!(c, '\u{FFFE}' | '\u{FFFF}')
-    };
-    if text.chars().all(allowed) {
+    if text.chars().all(is_xml_char) {
         return escape(text).into_owned();
     }
     let cleaned: String = text
         .chars()
-        .map(|c| if allowed(c) { c } else { '\u{FFFD}' })
+        .map(|c| if is_xml_char(c) { c } else { '\u{FFFD}' })
         .collect();
     escape(&cleaned).into_owned()
+}
+
+/// Whether XML 1.0, and so a Word document, can hold `c` (TXT-12).
+fn is_xml_char(c: char) -> bool {
+    (c >= ' ' || matches!(c, '\t' | '\n' | '\r')) && !matches!(c, '\u{FFFE}' | '\u{FFFF}')
+}
+
+/// One warning for the characters of `text` a Word document cannot hold, which become
+/// U+FFFD, each listed once (TXT-12); `None` when there are none.
+pub(crate) fn unwritable_chars(text: &str) -> Option<Warning> {
+    let chars: BTreeSet<char> = text.chars().filter(|&c| !is_xml_char(c)).collect();
+    let listed: Vec<String> = chars
+        .iter()
+        .map(|&c| format!("U+{:04X}", u32::from(c)))
+        .collect();
+    (!listed.is_empty()).then(|| Warning::new(message::txt_12_replaced(listed.join(", "))))
 }
 
 /// Left indent of a paragraph, with an optional hanging indent.
@@ -348,5 +364,24 @@ pub(super) fn first_attr(xml: &str, name: &str, attr: &str) -> Option<String> {
             Event::Eof => return None,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn txt_12_characters_xml_cannot_hold_become_u_fffd_with_one_warning() {
+        let text = "a\u{7}b\u{FFFE}c\u{7}\t\u{85}";
+        assert_eq!(esc(text), "a\u{FFFD}b\u{FFFD}c\u{FFFD}\t\u{85}");
+        let warning = unwritable_chars(text).expect("a warning");
+        assert_eq!(warning.id, "TXT-12");
+        assert!(
+            warning.message.ends_with("U+0007, U+FFFE"),
+            "{}",
+            warning.message
+        );
+        assert!(unwritable_chars("plain\ttext\r\n").is_none());
     }
 }

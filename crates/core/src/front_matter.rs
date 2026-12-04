@@ -1,6 +1,8 @@
 //! Front matter of a Markdown document and field value resolution (SPEC §6.2).
 
-use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, StrInput};
+use std::collections::{HashMap, HashSet};
+
+use serde_saphyr::granit_parser::{Event, Options as ParserOptions, Parser, ScalarStyle, StrInput};
 
 use crate::message;
 use crate::profile::{DefaultDates, Field, FieldDefault, Options, Profile, Target};
@@ -511,6 +513,24 @@ fn is_comment(line: &str) -> bool {
     line.trim_start().starts_with('#')
 }
 
+/// `text` with each lone CR, the line ending of classic Mac OS, as LF; CRLF stays
+/// (ENC-02). CommonMark reads a lone CR as a line ending, but the front matter and the
+/// source blocks are found by LF, so a Markdown file is read through this.
+pub fn lone_cr_as_lf(text: String) -> String {
+    if !text.contains('\r') {
+        return text;
+    }
+    let mut lines = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' if chars.peek() != Some(&'\n') => lines.push('\n'),
+            c => lines.push(c),
+        }
+    }
+    lines
+}
+
 /// The line ending `text` uses: `\r\n` when it holds one, else `\n` (ENC-02).
 pub fn line_ending(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
@@ -556,61 +576,134 @@ fn bad(message: impl std::fmt::Display) -> Error {
 }
 
 /// Reads the first YAML document as a tree whose scalars keep their source text (FMT-01).
+///
+/// Aliases and merge keys (`<<: *base`) are resolved, and a plain null (`~`, `null` or
+/// nothing) reads as an empty scalar: no value (FMT-01).
 fn read_document(yaml: &str) -> Result<Option<Value>, Error> {
     // serde-saphyr's default features turn comment events on; front matter has no use for them.
     let mut options = ParserOptions::default();
     options.set_emit_comments(false);
-    let mut events = Parser::new_from_str_with_options(yaml, options);
+    let mut reader = Reader {
+        events: Parser::new_from_str_with_options(yaml, options),
+        anchors: HashMap::new(),
+    };
     loop {
-        match next_event(&mut events)? {
+        match reader.next()? {
             Some(Event::StreamStart | Event::DocumentStart(..)) => {}
             None | Some(Event::StreamEnd) => return Ok(None),
-            Some(first) => return read_node(first, &mut events).map(Some),
+            Some(first) => return reader.node(first).map(Some),
         }
     }
 }
 
-type Events<'a> = Parser<'a, StrInput<'a>>;
-
-fn next_event<'a>(events: &mut Events<'a>) -> Result<Option<Event<'a>>, Error> {
-    events
-        .next()
-        .map(|item| item.map(|(event, _)| event).map_err(bad))
-        .transpose()
+/// The YAML events of a front matter, with the values of the anchors met so far.
+struct Reader<'a> {
+    events: Parser<'a, StrInput<'a>>,
+    anchors: HashMap<usize, Value>,
 }
 
-/// Like [`next_event`], but the stream must not end here.
-fn expect_event<'a>(events: &mut Events<'a>) -> Result<Event<'a>, Error> {
-    next_event(events)?.ok_or_else(|| bad("unexpected end of front matter"))
-}
+impl<'a> Reader<'a> {
+    fn next(&mut self) -> Result<Option<Event<'a>>, Error> {
+        self.events
+            .next()
+            .map(|item| item.map(|(event, _)| event).map_err(bad))
+            .transpose()
+    }
 
-fn read_node<'a>(first: Event<'a>, events: &mut Events<'a>) -> Result<Value, Error> {
-    match first {
-        Event::Scalar(text, ..) => Ok(Value::Scalar(text.into_owned())),
-        Event::SequenceStart(..) => {
-            let mut items = Vec::new();
-            loop {
-                match expect_event(events)? {
-                    Event::SequenceEnd => return Ok(Value::List(items)),
-                    event => items.push(read_node(event, events)?),
+    /// Like [`Reader::next`], but the stream must not end here.
+    fn expect(&mut self) -> Result<Event<'a>, Error> {
+        self.next()?
+            .ok_or_else(|| bad("unexpected end of front matter"))
+    }
+
+    /// The node `first` starts, an alias replaced by the value of its anchor.
+    fn node(&mut self, first: Event<'a>) -> Result<Value, Error> {
+        let (value, anchor) = match first {
+            Event::Scalar(text, style, anchor, tag) => {
+                let null = style == ScalarStyle::Plain
+                    && tag.is_none()
+                    && matches!(text.as_ref(), "" | "~" | "null" | "Null" | "NULL");
+                let text = if null {
+                    String::new()
+                } else {
+                    text.into_owned()
+                };
+                (Value::Scalar(text), anchor)
+            }
+            Event::Alias(anchor) => {
+                return self
+                    .anchors
+                    .get(&anchor)
+                    .cloned()
+                    .ok_or_else(|| bad("a YAML alias names no anchor"));
+            }
+            Event::SequenceStart(_, anchor, _) => {
+                let mut items = Vec::new();
+                loop {
+                    match self.expect()? {
+                        Event::SequenceEnd => break,
+                        event => items.push(self.node(event)?),
+                    }
                 }
+                (Value::List(items), anchor)
             }
+            Event::MappingStart(_, anchor, _) => (self.mapping()?, anchor),
+            other => return Err(bad(format!("unsupported YAML construct: {other:?}"))),
+        };
+        if anchor != 0 {
+            self.anchors.insert(anchor, value.clone());
         }
-        Event::MappingStart(..) => {
-            let mut entries = Vec::new();
-            loop {
-                let key = match expect_event(events)? {
-                    Event::MappingEnd => return Ok(Value::Map(entries)),
-                    event => read_node(event, events)?,
-                };
-                let Value::Scalar(key) = key else {
-                    return Err(bad("mapping keys must be scalars"));
-                };
-                let first = expect_event(events)?;
-                entries.push((key, read_node(first, events)?));
-            }
+        Ok(value)
+    }
+
+    /// The entries of a mapping, up to its end. A merge key `<<` brings in, at its place,
+    /// the entries of the mapping it names, or of each mapping of a list, the first one
+    /// winning, unless the mapping sets them itself.
+    fn mapping(&mut self) -> Result<Value, Error> {
+        let mut entries = Vec::new();
+        loop {
+            let key = match self.expect()? {
+                Event::MappingEnd => break,
+                Event::Scalar(text, ScalarStyle::Plain, 0, None) if text == "<<" => {
+                    let first = self.expect()?;
+                    let merged = match self.node(first)? {
+                        Value::Map(merged) => merged,
+                        Value::List(maps) => maps
+                            .into_iter()
+                            .map(|map| match map {
+                                Value::Map(merged) => Ok(merged),
+                                _ => Err(bad("a merge key `<<` takes mappings")),
+                            })
+                            .collect::<Result<Vec<_>, _>>()?
+                            .concat(),
+                        Value::Scalar(_) => return Err(bad("a merge key `<<` takes mappings")),
+                    };
+                    entries.extend(merged.into_iter().map(|(key, value)| (key, value, true)));
+                    continue;
+                }
+                event => match self.node(event)? {
+                    Value::Scalar(key) => key,
+                    _ => return Err(bad("mapping keys must be scalars")),
+                },
+            };
+            let first = self.expect()?;
+            entries.push((key, self.node(first)?, false));
         }
-        other => Err(bad(format!("unsupported YAML construct: {other:?}"))),
+        let own: HashSet<String> = entries
+            .iter()
+            .filter(|(_, _, merged)| !merged)
+            .map(|(key, _, _)| key.clone())
+            .collect();
+        let mut taken = HashSet::new();
+        Ok(Value::Map(
+            entries
+                .into_iter()
+                .filter(|(key, _, merged)| {
+                    !merged || (!own.contains(key) && taken.insert(key.clone()))
+                })
+                .map(|(key, value, _)| (key, value))
+                .collect(),
+        ))
     }
 }
 
@@ -1159,7 +1252,8 @@ fn author_separator<'a>(profile: &'a Profile, fm: &'a FrontMatter) -> &'a str {
         .unwrap_or(", ")
 }
 
-/// The non-empty text of a front matter key, lists joined with `separator` (FMT-06).
+/// The non-empty text of a front matter key, lists joined with `separator` without their
+/// empty items (FMT-06).
 fn text_of(fm: &FrontMatter, key: &str, separator: &str) -> Option<String> {
     let text = match key {
         "title" => fm.title.clone(),
@@ -1177,7 +1271,7 @@ fn text_of(fm: &FrontMatter, key: &str, separator: &str) -> Option<String> {
                 items
                     .iter()
                     .filter_map(|item| match item {
-                        Value::Scalar(text) => Some(text.as_str()),
+                        Value::Scalar(text) if !text.trim().is_empty() => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -1836,6 +1930,64 @@ mod tests {
         assert_eq!(out.value.1, "Body\n");
         assert_eq!(out.warnings.len(), 1);
         assert_eq!(out.warnings[0].id, "FMT-03");
+    }
+
+    #[test]
+    fn enc_02_a_lone_cr_reads_as_lf() {
+        let read = lone_cr_as_lf("---\rtitle: A\r---\r\rBody\r\nCRLF\r".to_string());
+        assert_eq!(read, "---\ntitle: A\n---\n\nBody\r\nCRLF\n");
+        assert_eq!(parsed(&read).value.0.title.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn fmt_01_anchors_aliases_and_merge_keys_are_resolved() {
+        let yaml = "---\nbase: &b\n  owner: Acme\n  region: EMEA\n\
+                    more: &m {tier: 1, owner: Other}\n\
+                    project:\n  name: Globex\n  <<: [*b, *m]\n  region: APAC\n\
+                    reviewer: &r Marie\napprover: *r\n---\n";
+        let (fm, _) = parsed(yaml).value;
+        let map = |entries: &[(&str, &str)]| {
+            Value::Map(
+                entries
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), text(v)))
+                    .collect(),
+            )
+        };
+        assert_eq!(
+            fm.custom[2].1,
+            map(&[
+                ("name", "Globex"),
+                ("owner", "Acme"),
+                ("tier", "1"),
+                ("region", "APAC")
+            ])
+        );
+        assert_eq!(fm.custom[4], ("approver".to_string(), text("Marie")));
+        let quoted = parsed("---\n\"<<\": a\n---\n").value.0;
+        assert_eq!(quoted.custom, [("<<".to_string(), text("a"))]);
+    }
+
+    #[test]
+    fn fmt_01_plain_nulls_are_no_value() {
+        let yaml = "---\nempty:\nnothing: null\ntilde: ~\nlist: [a, null]\nquoted: \"null\"\n---\n";
+        let (fm, _) = parsed(yaml).value;
+        let values: Vec<_> = fm.custom.iter().map(|(_, value)| value.clone()).collect();
+        assert_eq!(
+            values,
+            [
+                text(""),
+                text(""),
+                text(""),
+                Value::List(vec![text("a"), text("")]),
+                text("null")
+            ]
+        );
+        // Only the list and the quoted string hold a text.
+        let values = fm.values();
+        assert_eq!(values[0], ("list".to_string(), "a".to_string()));
+        assert_eq!(values[1].0, "quoted");
+        assert_eq!(values.len(), 2);
     }
 
     #[test]

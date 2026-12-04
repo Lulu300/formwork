@@ -770,6 +770,64 @@ fn markdown_job(
     })
 }
 
+/// Lints Markdown, the text of the file `input`, as `formwork check` does: the warnings of
+/// [`formwork_docx::check`], with the options of the variant the document converts with,
+/// then those of the conversion, run without writing anything, that it did not give. The
+/// conversion makes the DOCX when the variant has a Word template, else the theme job,
+/// fields allowed to be missing; it reads its images next to `input`. A document whose
+/// profile or theme cannot be chosen gets the first warnings only: the conversion reports
+/// why.
+pub(crate) fn check(
+    store: &ProfileStore,
+    markdown: &str,
+    input: &Path,
+    diagram_cli: Option<&Path>,
+) -> Result<Vec<Warning>, Error> {
+    let helper = crate::diagram::renderer(diagram_cli);
+    // A diagram the check and the conversion draw in the same font is drawn once (MER-01).
+    let renderer = crate::diagram::Shared::new(helper.as_ref());
+    let request = ConvertRequest {
+        input: input.to_owned(),
+        allow_missing: true,
+        ..ConvertRequest::default()
+    };
+    let job = markdown_job(store, &request, markdown).ok();
+    let options = job
+        .as_ref()
+        .map(|job| job.package.profile.options.clone())
+        .unwrap_or_default();
+    let mut warnings = formwork_docx::check(markdown, &options, &renderer)?;
+    let Some(job) = job else {
+        return Ok(warnings);
+    };
+    let base_dir = folder_of(input);
+    let converted = match job.package.template {
+        Some(_) => {
+            formwork_docx::markdown_to_docx(
+                markdown,
+                base_dir,
+                &job.package,
+                &[],
+                true,
+                None,
+                &renderer,
+            )?
+            .warnings
+        }
+        None => {
+            formwork_typst_writer::write(markdown, base_dir, &job.package, &[], true, &renderer)?
+                .warnings
+        }
+    };
+    for warning in converted {
+        // The check gave it already, with its line.
+        if !warnings.iter().any(|given| given.text == warning.text) {
+            warnings.push(warning);
+        }
+    }
+    Ok(warnings)
+}
+
 /// The built-in theme a Markdown conversion uses instead of a profile: the request's,
 /// else the front matter `formwork: theme` when the request names no profile. A request
 /// with both a theme and a profile is [`Error::Usage`]; a front matter `profile` that the
