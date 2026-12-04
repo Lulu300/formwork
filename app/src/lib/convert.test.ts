@@ -169,6 +169,17 @@ describe("required fields", () => {
       version: "1.2",
     });
   });
+
+  it("prefills the title the leading heading gives, which fills a required title", () => {
+    // `form` gives the title of a document whose front matter has none from its `# Heading` (HDG-05).
+    const fromHeading = [field("title", { required: true, value: "Mon rapport" }), field("version")];
+    const values = prefill(fromHeading);
+    expect(values).toEqual({ title: "Mon rapport", version: "" });
+    expect(missingFields(fromHeading, values)).toEqual([]);
+    // Sent back as is, ops leaves it in the heading; a typed title still wins.
+    expect(formValues(fromHeading, values)).toEqual({ title: "Mon rapport", version: "" });
+    expect(prefill(fromHeading, { title: "Typed" }).title).toBe("Typed");
+  });
 });
 
 describe("variant switch", () => {

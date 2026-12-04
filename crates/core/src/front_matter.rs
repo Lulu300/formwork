@@ -136,7 +136,8 @@ pub fn parse(markdown: &str) -> Result<Output<(FrontMatter, &str)>, Error> {
 /// Only the top-level keys whose value changes are rewritten. A changed key gets new value
 /// lines, keeping its end-of-line comment when the old and new values fit on one line. A
 /// new key goes at the end. New `history` entries follow the last one, in its flow
-/// (`- { … }`) or block style, and a new `history` is written in flow style. Every other
+/// (`- { … }`) or block style, an edited one is rewritten in that style, a removed one
+/// loses its lines, and a new `history` is written in flow style. Every other
 /// line, comments and line endings included, stays byte for byte, and so does the body.
 /// When the layout cannot be patched safely, e.g. a `history` written as a flow sequence,
 /// the whole front matter is rendered again with an FMT-09 warning.
@@ -298,9 +299,15 @@ fn trailing_comment(line: &str) -> Option<&str> {
     Some(&line[line[..at].trim_end().len()..])
 }
 
-/// The `history` value lines `lines` with the entries that `new` adds after `old`, in
-/// the style and indentation of the last entry. `None` when `new` changes `old` or the
-/// entries are not a block sequence.
+/// The `history` value lines `lines` rewritten from `old` to `new` entries (FMT-09).
+///
+/// Blank and comment lines above an entry go with it. An entry of `old` that `new` keeps
+/// keeps its lines. An entry with the version of one that `new` drops, else in its place
+/// between the same kept neighbours, is that entry edited: only its changed keys are
+/// rewritten, and its comments and blank lines stay. A dropped entry leaves its comment
+/// lines. Any other entry is written in the style and indentation of the last one
+/// (entries added or moved, e.g. from the version table, WRD-11). `None` when the entries
+/// are not a block sequence.
 fn history_patch(
     lines: &[&str],
     old: &[HistoryEntry],
@@ -310,31 +317,189 @@ fn history_patch(
     if old.is_empty() {
         return Some(with_eol(&history_block(new, true), eol));
     }
-    let added = new.strip_prefix(old)?;
     let (key_line, rest) = lines.split_first()?;
+    if new.is_empty() {
+        // The key goes, its comment lines stay.
+        return Some(
+            rest.iter()
+                .filter(|line| is_comment(line))
+                .copied()
+                .collect(),
+        );
+    }
     let inline = key_line.trim_end().split_once(':')?.1.trim_start();
     if !(inline.is_empty() || inline.starts_with('#')) {
         return None;
     }
-    let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
     let dash = indent(rest.iter().find(|line| !is_gap(line))?);
-    let items: Vec<&str> = rest
-        .iter()
-        .filter(|line| indent(line) == dash && line[dash..].starts_with('-'))
-        .copied()
+    let starts: Vec<usize> = (0..rest.len())
+        .filter(|&i| indent(rest[i]) == dash && rest[i][dash..].starts_with('-'))
         .collect();
-    let last = items.last()?;
-    if items.len() != old.len() {
+    if starts.len() != old.len() {
         return None;
     }
-    let after_dash = last[dash + 1..].trim_end();
-    let flow = after_dash.trim_start().starts_with('{');
-    let keys = dash + 1 + after_dash.len() - after_dash.trim_start_matches(' ').len();
-    let mut out = lines.concat();
-    for entry in added {
-        out.push_str(&with_eol(&history_entry(entry, flow, dash, keys), eol));
+    let style = EntryStyle::of(rest[*starts.last()?], dash);
+    // The lines of each old entry, and the blank and comment lines above it.
+    let ends: Vec<usize> = (0..old.len())
+        .map(|n| {
+            let next = starts.get(n + 1).map_or(rest.len(), |&e| e);
+            (starts[n]..next)
+                .rev()
+                .find(|&i| !is_gap(rest[i]))
+                .map_or(starts[n] + 1, |i| i + 1)
+        })
+        .collect();
+    let above = |n: usize| &rest[if n == 0 { starts[0] } else { ends[n - 1] }..starts[n]];
+    let span = |n: usize| &rest[starts[n]..ends[n]];
+
+    // The old entry each new one keeps, then the one it edits.
+    let mut used = vec![false; old.len()];
+    let mut kept = vec![None; new.len()];
+    for (k, entry) in new.iter().enumerate() {
+        kept[k] = (0..old.len()).find(|&n| !used[n] && old[n] == *entry);
+        if let Some(n) = kept[k] {
+            used[n] = true;
+        }
+    }
+    let mut source = kept.clone();
+    for k in 0..new.len() {
+        if source[k].is_some() {
+            continue;
+        }
+        let after = kept[..k].iter().rev().find_map(|n| *n);
+        let before = kept[k + 1..].iter().find_map(|n| *n);
+        let same_version = (0..old.len()).find(|&n| !used[n] && old[n].version == new[k].version);
+        source[k] = same_version.or_else(|| {
+            (0..old.len())
+                .find(|&n| !used[n] && after.is_none_or(|a| n > a) && before.is_none_or(|b| n < b))
+        });
+        if let Some(n) = source[k] {
+            used[n] = true;
+        }
+    }
+
+    let mut out = format!("{key_line}{}", rest[..starts[0]].concat());
+    let mut dropped: Vec<usize> = (0..old.len()).filter(|&n| !used[n]).collect();
+    let mut drop_before = |n: usize, out: &mut String| {
+        for d in dropped.extract_if(.., |d| *d < n) {
+            let lines = above(d).iter().chain(span(d));
+            out.extend(lines.filter(|line| is_comment(line)).copied());
+        }
+    };
+    for (k, entry) in new.iter().enumerate() {
+        match (kept[k], source[k]) {
+            (Some(n), _) => {
+                drop_before(n, &mut out);
+                out.push_str(&above(n).concat());
+                out.push_str(&span(n).concat());
+            }
+            (None, Some(n)) => {
+                drop_before(n, &mut out);
+                out.push_str(&above(n).concat());
+                let own = EntryStyle::of(rest[starts[n]], dash);
+                out.push_str(&edited_entry(span(n), entry, &own, eol));
+            }
+            (None, None) => out.push_str(&with_eol(&history_entry(entry, &style), eol)),
+        }
+    }
+    drop_before(old.len(), &mut out);
+    Some(out)
+}
+
+/// How the entries of a `history` list are written: flow (`- { … }`) or block, with the
+/// dash at `dash` spaces and the keys of a block entry at `keys` spaces.
+struct EntryStyle {
+    flow: bool,
+    dash: usize,
+    keys: usize,
+}
+
+impl EntryStyle {
+    /// The style of the entry whose first line, with its dash at `dash` spaces, is `line`.
+    fn of(line: &str, dash: usize) -> Self {
+        let after_dash = line[dash + 1..].trim_end();
+        EntryStyle {
+            flow: after_dash.trim_start().starts_with('{'),
+            dash,
+            keys: dash + 1 + after_dash.len() - after_dash.trim_start_matches(' ').len(),
+        }
+    }
+}
+
+/// The lines of a `history` entry rewritten as `entry`: each key line whose value changed
+/// is replaced, keeping its end-of-line comment, a key now empty goes, and a new key is
+/// added after the others. Comment and blank lines stay. An entry whose keys cannot be
+/// told apart line by line is written again whole, followed by its comment lines.
+fn edited_entry(lines: &[&str], entry: &HistoryEntry, style: &EntryStyle, eol: &str) -> String {
+    let patched = if style.flow {
+        (lines.len() == 1).then(|| replaced(lines, &history_entry(entry, style), eol))
+    } else {
+        patched_block_entry(lines, entry, style, eol)
+    };
+    patched.unwrap_or_else(|| {
+        let comments = lines[1..].iter().filter(|line| is_comment(line)).copied();
+        with_eol(&history_entry(entry, style), eol) + &comments.collect::<String>()
+    })
+}
+
+/// The block entry `lines` patched to `entry` key by key, as [`edited_entry`] says.
+/// `None` when a value spans several lines or the first key would go.
+fn patched_block_entry(
+    lines: &[&str],
+    entry: &HistoryEntry,
+    style: &EntryStyle,
+    eol: &str,
+) -> Option<String> {
+    let mut fields = entry_fields(entry, false);
+    let mut out = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        if is_gap(line) {
+            out.push_str(line);
+            continue;
+        }
+        let start = if i == 0 {
+            let after = &line[style.dash + 1..];
+            style.dash + 1 + after.len() - after.trim_start().len()
+        } else if indent(line) == style.keys {
+            style.keys
+        } else {
+            return None;
+        };
+        let content = line[start..].trim_end();
+        let key = top_level_key(content)?;
+        match fields.iter().position(|(name, _)| *name == key) {
+            Some(at) => {
+                let (_, field) = fields.remove(at);
+                if read_document(&field).ok() == read_document(content).ok() {
+                    out.push_str(line);
+                } else {
+                    out.push_str(&line[..start]);
+                    out.push_str(&replaced(&[content], &format!("{field}\n"), eol));
+                }
+            }
+            // Gone from the entry: its line goes, unless it carries the dash.
+            None if ["version", "date", "author", "changes"].contains(&key.as_str()) => {
+                if i == 0 {
+                    return None;
+                }
+            }
+            None => out.push_str(line),
+        }
+    }
+    for (_, field) in fields {
+        out.push_str(&format!("{}{field}{eol}", " ".repeat(style.keys)));
     }
     Some(out)
+}
+
+/// The number of spaces that start `line`.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// A comment line.
+fn is_comment(line: &str) -> bool {
+    line.trim_start().starts_with('#')
 }
 
 /// The line ending `text` uses: `\r\n` when it holds one, else `\n` (ENC-02).
@@ -709,16 +874,39 @@ impl FrontMatter {
 
 /// `history:` with its entries, in flow style (`- { … }`) or block style.
 fn history_block(entries: &[HistoryEntry], flow: bool) -> String {
+    let style = EntryStyle {
+        flow,
+        dash: 2,
+        keys: 4,
+    };
     let mut yaml = "history:\n".to_string();
     for entry in entries {
-        yaml.push_str(&history_entry(entry, flow, 2, 4));
+        yaml.push_str(&history_entry(entry, &style));
     }
     yaml
 }
 
-/// One `history` entry with its dash at `dash` spaces: a flow mapping on one line, or a
-/// block mapping whose keys start at `keys` spaces.
-fn history_entry(entry: &HistoryEntry, flow: bool, dash: usize, keys: usize) -> String {
+/// One `history` entry in `style`: a flow mapping on one line, or a block mapping.
+fn history_entry(entry: &HistoryEntry, style: &EntryStyle) -> String {
+    let fields: Vec<String> = entry_fields(entry, style.flow)
+        .into_iter()
+        .map(|(_, field)| field)
+        .collect();
+    let pad = " ".repeat(style.dash);
+    if style.flow {
+        return format!("{pad}- {{ {} }}\n", fields.join(", "));
+    }
+    let gap = " ".repeat(style.keys.saturating_sub(style.dash + 1).max(1));
+    let mut yaml = format!("{pad}-{gap}{}\n", fields[0]);
+    for field in &fields[1..] {
+        yaml.push_str(&format!("{}{field}\n", " ".repeat(style.keys)));
+    }
+    yaml
+}
+
+/// The `key: value` text of each key an entry has, in order, quoted for a flow mapping
+/// when `flow`.
+fn entry_fields(entry: &HistoryEntry, flow: bool) -> Vec<(&'static str, String)> {
     // Commas and brackets end a plain scalar inside a flow mapping.
     let value = |text: &str| {
         if flow && text.contains([',', '[', ']', '{', '}']) {
@@ -728,31 +916,16 @@ fn history_entry(entry: &HistoryEntry, flow: bool, dash: usize, keys: usize) -> 
         }
     };
     let mut fields = vec![
-        format!("version: {}", quote(&entry.version)),
-        format!("date: {}", value(&entry.date)),
+        ("version", format!("version: {}", quote(&entry.version))),
+        ("date", format!("date: {}", value(&entry.date))),
     ];
-    fields.extend(
-        entry
-            .author
-            .as_deref()
-            .map(|a| format!("author: {}", value(a))),
-    );
-    fields.extend(
-        entry
-            .changes
-            .as_deref()
-            .map(|c| format!("changes: {}", value(c))),
-    );
-    let pad = " ".repeat(dash);
-    if flow {
-        return format!("{pad}- {{ {} }}\n", fields.join(", "));
+    if let Some(author) = &entry.author {
+        fields.push(("author", format!("author: {}", value(author))));
     }
-    let gap = " ".repeat(keys.saturating_sub(dash + 1).max(1));
-    let mut yaml = format!("{pad}-{gap}{}\n", fields[0]);
-    for field in &fields[1..] {
-        yaml.push_str(&format!("{}{field}\n", " ".repeat(keys)));
+    if let Some(changes) = &entry.changes {
+        fields.push(("changes", format!("changes: {}", value(changes))));
     }
-    yaml
+    fields
 }
 
 /// Writes `entries` as a YAML block mapping indented by `indent` spaces.
@@ -1870,6 +2043,72 @@ mod tests {
             "---\nhistory:\n- version: \"1.0\"\n  date: 2026-09-01\n- version: \"1.1\"\n  date: 2026-11-04\n  author: Ann\n  changes: Fix\n---\n"
         );
         assert!(out.warnings.is_empty());
+    }
+
+    /// History rows edited, removed or added in Word (WRD-11): each entry kept keeps its
+    /// lines, comments included; the others follow the style of the last entry.
+    #[test]
+    fn wrd_11_update_patches_edited_and_removed_history_entries_in_their_style() {
+        let flow = "---\nhistory:\n  - { version: \"1.0\", date: 2026-09-01 }  # first\n  # second\n  - { version: \"1.1\", date: 2026-10-01 }\n  - {version: \"1.2\", date: 2026-11-01}\nnote: x\n---\n";
+        let out = updated(flow, |fm| {
+            fm.history.remove(0);
+            fm.history[0].changes = Some("Fix".into());
+            fm.history.push(entry("1.3", "New"));
+        });
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n  # second\n  - { version: \"1.1\", date: 2026-10-01, changes: Fix }\n  - {version: \"1.2\", date: 2026-11-01}\n  - { version: \"1.3\", date: 2026-11-04, author: Ann, changes: New }\nnote: x\n---\n"
+        );
+        assert!(out.warnings.is_empty());
+        let block = "---\nhistory:\n- version: \"1.0\"\n  date: 2026-09-01\n- version: \"1.1\"\n  date: 2026-10-01\n---\n";
+        let out = updated(block, |fm| fm.history.reverse());
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n- version: \"1.1\"\n  date: 2026-10-01\n- version: \"1.0\"\n  date: 2026-09-01\n---\n"
+        );
+        // Every entry removed removes the key.
+        let out = updated(block, |fm| fm.history.clear());
+        assert_eq!(out.value, "---\n---\n");
+        assert!(out.warnings.is_empty());
+    }
+
+    #[test]
+    fn fmt_09_history_comments_stay_when_entries_are_edited_removed_or_added() {
+        let source = "---\nhistory:\n  - version: \"1.0\"\n    date: 2026-09-01 # kickoff\n    # internal\n    changes: First\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n";
+        // Edited: only the changed key line is rewritten, comments and blank lines stay.
+        let out = updated(source, |fm| {
+            fm.history[0].date = "2026-09-02".into();
+            fm.history[0].changes = None;
+            fm.history[0].author = Some("Ann".into());
+        });
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n  - version: \"1.0\"\n    date: 2026-09-02 # kickoff\n    # internal\n    author: Ann\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n"
+        );
+        assert!(out.warnings.is_empty());
+        // A new version in its place is the same entry edited.
+        let out = updated(source, |fm| fm.history[0].version = "1.0.1".into());
+        assert!(out.value.contains("  - version: \"1.0.1\"\n    date: 2026-09-01 # kickoff\n    # internal\n    changes: First\n\n  # reviewed by the client\n"), "{}", out.value);
+        // Removed: its comment lines stay.
+        let out = updated(source, |fm| {
+            fm.history.remove(0);
+        });
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n    # internal\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n"
+        );
+        // Added: the entries around it keep their lines, the comment above the next one too.
+        let out = updated(source, |fm| fm.history.insert(1, entry("1.0.5", "Patch")));
+        assert_eq!(
+            out.value,
+            "---\nhistory:\n  - version: \"1.0\"\n    date: 2026-09-01 # kickoff\n    # internal\n    changes: First\n  - version: \"1.0.5\"\n    date: 2026-11-04\n    author: Ann\n    changes: Patch\n\n  # reviewed by the client\n  - version: \"1.1\"\n    date: 2026-10-01\n---\n"
+        );
+        // Every entry removed: the comments stay without the key.
+        let out = updated(source, |fm| fm.history.clear());
+        assert_eq!(
+            out.value,
+            "---\n    # internal\n  # reviewed by the client\n---\n"
+        );
     }
 
     #[test]

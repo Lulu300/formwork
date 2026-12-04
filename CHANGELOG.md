@@ -22,6 +22,14 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Adding a language with its own template disables the fields whose place the template lacks, with a TPL-20 warning, as replacing a template does.
 - App: a menu with no room below its button opens above it, and stays inside the window.
 
+### Fixed
+
+- A title written as a leading `# Heading` comes back as that heading after a round trip through Word, instead of a `title:` key with the heading gone from the body. A title from the front matter still comes back there, a title changed on the cover in Word goes back to where it came from, and a Word file without Formwork data gives its title as a heading at the top of the body.
+- App: the title field of the Convert form shows the title the conversion will use, the leading `# Heading` when the front matter has none, instead of staying empty. Left as shown, the title stays in the heading and is not written back to the front matter.
+- The version table is read back from Word: rows added, edited or removed there update `history`, with a warning that lists them, also in a DOCX made by an earlier 4.0. Only the changed values are rewritten, comments kept, in the style and the order of the front matter; a version edited in a row edits its entry, and an entry removed with values the table does not show says so. A table that cannot be read keeps `history` as it was, with a warning naming the row.
+- The document's version is the higher of `version` and the highest `history` version, compared as numbers: the cover never shows an old version when one of the two was not updated, and a warning names both (FMT-10). Converting back, `version` gets the higher of the cover and the history, with a warning. No history entry is ever made up.
+- The front matter comes back from Word in the layout it was written in (key order, comments, `history` style), with only the values changed in Word patched in.
+
 ## [4.0.3] - 2026-12-03
 
 ### Fixed

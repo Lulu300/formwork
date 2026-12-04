@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::layout::LayoutReport;
-use formwork_core::profile::{BodyStart, Target};
+use formwork_core::metadata::TitleFrom;
+use formwork_core::profile::{BodyStart, Options, Target};
 use formwork_core::typography::TypographyRules;
-use formwork_core::{EmbeddedMetadata, Error, Output, Profile, ProfilePackage, Warning};
+use formwork_core::{
+    EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning,
+};
 
 pub use crate::emit::emit as emit_markdown;
 pub use crate::markdown::{check, parse as parse_markdown};
@@ -84,7 +87,9 @@ pub fn markdown_to_docx(
 ///
 /// `markdown_path` is where the caller will write the Markdown: it gives the image
 /// folder and `<name>_assets/`. Existing files there are read, never written. The
-/// Markdown has the line endings of the embedded source, else LF (ENC-02).
+/// Markdown has the line endings of the embedded source, else LF (ENC-02). The front
+/// matter keeps the layout it was embedded with, values edited in Word patched in
+/// (FMT-09, WRD-11), and a title the leading heading gave goes back there (HDG-05).
 pub fn docx_to_markdown(
     docx: &[u8],
     profile: &Profile,
@@ -93,11 +98,11 @@ pub fn docx_to_markdown(
     let package = package::Package::open(docx)?;
     let metadata = package.metadata()?;
     // Options in the embedded front matter win over the profile, as when writing.
-    let front_matter = metadata
+    let head = metadata
         .as_ref()
         .filter(|m| !m.front_matter.trim().is_empty())
-        .map(|m| format!("---\n{}\n---\n", m.front_matter.trim_end()));
-    let parsed = front_matter
+        .map(|m| embedded_head(&m.front_matter));
+    let parsed = head
         .as_deref()
         .map(formwork_core::front_matter::parse)
         .transpose()?;
@@ -112,28 +117,65 @@ pub fn docx_to_markdown(
         .as_ref()
         .map_or_else(Vec::new, |m| m.images.clone());
     let mut placer = read::ImagePlacer::new(markdown_path, manifest);
-    let (body, range) = read_body(&package, profile, metadata.as_ref(), &mut placer)?;
-    let Output {
-        value: emitted,
-        mut warnings,
-    } = reuse::emit_body(body, metadata.as_ref(), math::enabled(&profile.options));
+    let (mut body, range) = read_body(&package, profile, metadata.as_ref(), &mut placer)?;
 
+    let mut warnings = Vec::new();
     let mut markdown = String::new();
-    if let Some(parsed) = parsed {
+    if let (Some(parsed), Some(head), Some(metadata)) = (parsed, &head, &metadata) {
         warnings.extend(parsed.warnings);
         let mut front_matter = parsed.value.0;
-        // Field values edited in Word win (WRD-11).
-        if let Some(metadata) = &metadata {
-            warnings.extend(template::read_back::read_back(
-                &package,
-                &metadata.fields,
-                range,
-                &mut front_matter,
-                profile,
-            )?);
+        let embedded_title = front_matter.title.clone();
+        // Field values and version table rows edited in Word win (WRD-11).
+        warnings.extend(template::read_back::read_back(
+            &package,
+            metadata,
+            range.clone(),
+            &mut front_matter,
+            profile,
+        )?);
+        match metadata.title_from {
+            Some(TitleFrom::Heading) => {
+                body.value.splice(
+                    0..0,
+                    front_matter
+                        .title
+                        .take()
+                        .as_deref()
+                        .map(reuse::title_heading),
+                );
+            }
+            // The heading still holds the title, unless it was changed on the cover.
+            Some(TitleFrom::KeptHeading) if front_matter.title == embedded_title => {
+                front_matter.title = None;
+            }
+            _ => {}
         }
-        markdown = front_matter.render();
+        if front_matter != FrontMatter::default() {
+            let updated = formwork_core::front_matter::update(head, &front_matter)?;
+            warnings.extend(updated.warnings);
+            markdown = updated.value;
+        }
+    } else if metadata.is_none()
+        && let Some(title) = template::read_back::plain_title(&package, profile, range)?
+    {
+        // Plain mode: the title goes to the top of the body, unless a heading there
+        // already shows it (WRD-09, HDG-05).
+        let shown = match body.value.first() {
+            Some(model::Block::Heading { level: 1, content }) => {
+                write::plain_text(content).trim() == title
+            }
+            _ => false,
+        };
+        if !shown {
+            body.value.insert(0, reuse::title_heading(&title));
+        }
     }
+    let Output {
+        value: emitted,
+        warnings: body_warnings,
+    } = reuse::emit_body(body, metadata.as_ref(), math::enabled(&profile.options));
+    warnings.splice(0..0, body_warnings);
+
     if !markdown.is_empty() && !emitted.is_empty() {
         markdown.push('\n');
     }
@@ -153,6 +195,19 @@ pub fn docx_to_markdown(
         },
         warnings,
     })
+}
+
+/// The embedded front matter YAML between its `---` delimiters, as a document head.
+fn embedded_head(yaml: &str) -> String {
+    let newline = if yaml.ends_with('\n') { "" } else { "\n" };
+    format!("---\n{yaml}{newline}---\n")
+}
+
+/// The title a conversion of `markdown` with the profile `options` uses (HDG-05): the
+/// front matter `title`, else the leading `# Heading` as the `first_h1` option takes it.
+/// The app's form shows it, so that the title field holds what the document will show.
+pub fn document_title(markdown: &str, options: &Options) -> Result<Option<String>, Error> {
+    template::convert::document_title(markdown, options)
 }
 
 /// Reads the body blocks of a DOCX, between the body bounds of the profile (SPEC §8).

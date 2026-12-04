@@ -474,6 +474,8 @@ struct DocxJob {
     package: ProfilePackage,
     /// The front matter with the explicit values applied.
     front_matter: FrontMatter,
+    /// The explicit values of the request that apply ([`explicit_values`]).
+    values: Vec<(String, String)>,
     /// The explicit values changed the front matter.
     changed: bool,
     output: PathBuf,
@@ -502,16 +504,29 @@ fn docx_job(
         front_matter.lang.as_deref(),
     )?;
     front_matter::settle_date_defaults(&mut package.profile, &default_dates(&request.input));
-    let changed = front_matter.apply_values(&package.profile, &explicit_values(request))?;
+    // A title the leading heading gives (HDG-05).
+    let heading_title = match front_matter.title {
+        Some(_) => None,
+        None => formwork_docx::document_title(markdown, &package.profile.options)?,
+    };
+    let shown_version = formwork_core::version::shown_version(&front_matter).0;
+    let values = explicit_values(
+        request,
+        &package.profile,
+        heading_title.as_deref(),
+        shown_version.as_deref(),
+    );
+    let changed = front_matter.apply_values(&package.profile, &values)?;
     let output = match &request.output {
         Some(output) => output.clone(),
         None => {
-            let name = docx_name(
-                &package.profile,
-                &front_matter,
-                &request.input,
-                &mut warnings,
-            );
+            // Named with the title and the version the conversion uses (HDG-05, FMT-10).
+            let titled = FrontMatter {
+                title: front_matter.title.clone().or(heading_title),
+                version: formwork_core::version::shown_version(&front_matter).0,
+                ..front_matter.clone()
+            };
+            let name = docx_name(&package.profile, &titled, &request.input, &mut warnings);
             let folder = match &request.output_dir {
                 Some(folder) => folder,
                 None => folder_of(&request.input),
@@ -522,15 +537,40 @@ fn docx_job(
     Ok(DocxJob {
         package,
         front_matter,
+        values,
         changed,
         output,
         warnings,
     })
 }
 
-/// The explicit values of `request`, in order.
-fn explicit_values(request: &ConvertRequest) -> Vec<(String, String)> {
-    request.values.clone().into_iter().collect()
+/// The explicit values of `request`, in order. What the app's form shows without the
+/// front matter writing it, and sends back, is left out: a title equal to
+/// `heading_title`, the one the leading heading gives, so that it stays in the heading
+/// (HDG-05), and a version equal to `shown_version`, the one the cover shows (FMT-10).
+fn explicit_values(
+    request: &ConvertRequest,
+    profile: &Profile,
+    heading_title: Option<&str>,
+    shown_version: Option<&str>,
+) -> Vec<(String, String)> {
+    let source = |key: &str| {
+        let field = profile.fields.get(key);
+        field
+            .and_then(|field| field.source.clone())
+            .unwrap_or_else(|| key.to_owned())
+    };
+    let shown = |key: &str, value: &str| match source(key).as_str() {
+        "title" => Some(value) == heading_title,
+        "version" => Some(value) == shown_version,
+        _ => false,
+    };
+    request
+        .values
+        .iter()
+        .filter(|(key, value)| !shown(key, value.trim()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
 }
 
 /// The Markdown output of a DOCX → MD conversion: `output`, else the input renamed `.md`,
@@ -572,7 +612,7 @@ fn markdown_to_docx(
         &markdown,
         folder_of(&request.input),
         &job.package,
-        &explicit_values(request),
+        &job.values,
         request.allow_missing,
         request.lang.as_deref(),
         crate::diagram::renderer(request.diagram_cli.as_deref()).as_ref(),

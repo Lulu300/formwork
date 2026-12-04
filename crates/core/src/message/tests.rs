@@ -809,6 +809,42 @@ fn english_texts_are_unchanged() {
             wrd_11_untraceable("title", "text:TITRE"),
             "field title: text:TITRE cannot be found again in the generated document, so a change made to it in Word will not be read back",
         ),
+        (
+            wrd_11_history(r#""1.3""#, r#""1.1""#, "—"),
+            r#"the version table was changed in Word, and history follows it: added "1.3"; edited "1.1"; removed —"#,
+        ),
+        (
+            wrd_11_version_follows(r#""1.2""#, r#""1.3""#),
+            r#"version "1.2" is lower than the highest history version "1.3": version goes from "1.2" to "1.3""#,
+        ),
+        (
+            wrd_11_version_ahead(r#""1.4""#, r#""1.3""#),
+            r#"version "1.4" is higher than the highest history version "1.3": it is kept, and history has no entry for it"#,
+        ),
+        (
+            wrd_11_set("version", "version", r#""1.3""#),
+            r#"field version was filled in Word: version is set to "1.3""#,
+        ),
+        (
+            fmt_10_version_differs(r#""1.1""#, r#""1.2""#, r#""1.2""#),
+            r#"version "1.1" and the highest history version "1.2" differ; the document shows the higher one, "1.2""#,
+        ),
+        (
+            wrd_11_history_dropped(r#""1.1""#, "author"),
+            r#"history entry "1.1", removed from the version table in Word, also had author, which the table does not show; they are dropped with it"#,
+        ),
+        (
+            wrd_11_history_not_found(),
+            "the version table is not read back: it was not found; history keeps its embedded entries",
+        ),
+        (
+            wrd_11_history_row(2),
+            "the version table is not read back: row 2 under its header has merged cells or does not fit its columns; history keeps its embedded entries",
+        ),
+        (
+            wrd_11_history_date(2, r#""soon""#, "MM/yyyy"),
+            r#"the version table is not read back: row 2 under its header has "soon", which is not a date in the format MM/yyyy; history keeps its embedded entries"#,
+        ),
     ];
 
     let checked: BTreeSet<&str> = cases.iter().map(|(text, _)| text.key()).collect();

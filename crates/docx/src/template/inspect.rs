@@ -633,7 +633,7 @@ fn detect_version_table(
 
 /// The history column of each header cell, when the row looks like a version table:
 /// a version and a date column, no repeats. One unknown cell is taken as the changes.
-fn columns_of(cells: &[String]) -> Option<Vec<HistoryColumn>> {
+pub(crate) fn columns_of(cells: &[String]) -> Option<Vec<HistoryColumn>> {
     let mut columns: Vec<Option<HistoryColumn>> = cells.iter().map(|c| column_of(c)).collect();
     let unknown: Vec<usize> = (0..columns.len())
         .filter(|&i| columns[i].is_none())

@@ -6,6 +6,7 @@ use std::path::Path;
 
 use formwork_core::family::{UNDETERMINED, template_lang};
 use formwork_core::front_matter::{self, FrontMatter};
+use formwork_core::profile::Options;
 use formwork_core::{Error, metadata::EmbeddedMetadata};
 use indexmap::IndexMap;
 use quick_xml::Reader;
@@ -24,7 +25,8 @@ use crate::files::{format_of, read, read_text};
 /// plain Word file).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DocumentSummary {
-    /// The title.
+    /// The title: for Markdown, the one a conversion uses, the leading `# Heading` when
+    /// the front matter has none (HDG-05).
     pub title: Option<String>,
     /// The authors.
     pub author: Vec<String>,
@@ -110,7 +112,10 @@ impl Document {
     fn read(path: &Path) -> Result<Document, Error> {
         if format_of(path)? == Format::Md {
             let markdown = read_text(path)?;
-            let (front_matter, body) = front_matter::parse(&markdown)?.value;
+            let (mut front_matter, body) = front_matter::parse(&markdown)?.value;
+            // The title a conversion uses, the leading heading's too (HDG-05). The profile
+            // is not loaded: its `first_h1` counts only when the document sets it.
+            front_matter.title = formwork_docx::document_title(&markdown, &Options::default())?;
             return Ok(Document {
                 profile: front_matter.profile.clone(),
                 text: body.to_owned(),

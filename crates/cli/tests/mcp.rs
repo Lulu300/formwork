@@ -299,8 +299,9 @@ async fn convert_markdown_takes_values_and_reports_missing_fields() {
         json!({ "path": path(&out), "output": path(&back) }),
     )
     .await;
+    // The front matter keeps its layout: the new key goes at the end (FMT-09).
     let text = std::fs::read_to_string(&back).unwrap();
-    assert!(text.starts_with("---\ntitle: Given\n"), "{text}");
+    assert_eq!(text, "---\nprofile: corp\ntitle: Given\n---\n\nBody\n");
 }
 
 #[tokio::test]

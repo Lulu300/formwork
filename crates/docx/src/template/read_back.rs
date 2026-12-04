@@ -7,18 +7,20 @@
 
 use std::ops::Range;
 
+use formwork_core::EmbeddedMetadata;
 use formwork_core::front_matter::{
-    ResolvedField, Value, field_date_format, is_date_format, parse_date,
+    ResolvedField, Value, date_lang, field_date_format, is_date_format, parse_date,
 };
 use formwork_core::message::{self, Text};
 use formwork_core::metadata::{FieldRecord, TextOccurrence};
 use formwork_core::profile::Target;
+use formwork_core::version::{highest_in_history, is_higher, shown_version};
 use formwork_core::{Error, FrontMatter, Output, Profile, Warning};
 
 use super::fill::{same_text, text_parts};
 use super::inspect::{cell_above, label};
-use super::xml::{Element, Paragraph, control_name, is_checkbox, paragraphs, parse};
-use super::{checkbox, props, toc};
+use super::xml::{Element, Paragraph, collapse, control_name, is_checkbox, paragraphs, parse};
+use super::{checkbox, props, toc, version_table};
 use crate::package::Package;
 
 /// A `text:` occurrence as filling leaves it, before its surroundings are recorded.
@@ -176,21 +178,35 @@ pub(crate) fn record(
     })
 }
 
-/// Reads the recorded fields back from a document edited in Word into `front_matter`
-/// (SPEC §8, WRD-11). A value that differs from the recorded text goes to the field's
-/// key, with a warning; the first field that differs wins for a key. `body` is the body
-/// read from the main document, and `profile` only joins lists in the warnings.
+/// Reads what a document edited in Word changes in `front_matter` (SPEC §8, WRD-11): the
+/// recorded fields, then the version table, then the version they give together. A field value that differs from the recorded
+/// text goes to the field's key, with a warning; the first field that differs wins for a
+/// key. `body` is the body read from the main document. `profile` joins lists in the
+/// warnings and, for a document written before 4.0.4, which has no record of its version
+/// table, gives the table to look for.
 pub(crate) fn read_back(
     package: &Package,
-    records: &[FieldRecord],
+    metadata: &EmbeddedMetadata,
     body: Range<usize>,
     front_matter: &mut FrontMatter,
     profile: &Profile,
 ) -> Result<Vec<Warning>, Error> {
     let document = Document::load(package, body)?;
+    let had_version = front_matter.version.is_some();
+    let main = &document.parts[0].1;
+    let assumed = match (&metadata.history_table, &profile.version_table) {
+        (None, Some(table)) => {
+            let variant = metadata.profile.as_ref().and_then(|p| p.lang.as_deref());
+            let date_lang = date_lang(front_matter.lang.as_deref(), variant.unwrap_or(""));
+            let body = &document.body;
+            version_table::assumed_record(main, body, profile, table, front_matter, date_lang)?
+        }
+        _ => None,
+    };
+    let history_table = metadata.history_table.as_ref().or(assumed.as_ref());
     let mut warnings = Vec::new();
     let mut changed: Vec<&str> = Vec::new();
-    for record in records {
+    for record in &metadata.fields {
         if changed.contains(&record.source.as_str()) {
             continue;
         }
@@ -222,16 +238,90 @@ pub(crate) fn read_back(
         if new == old {
             continue;
         }
-        let old = format!("{:?}", old.unwrap_or_default());
-        warnings.push(Warning::new(match new {
-            Some(new) => {
-                message::wrd_11_changed(&record.key, &record.source, old, format!("{new:?}"))
+        // Without a value of its own, the field showed its recorded text, e.g. a default.
+        let shown = Some(record.text.trim().to_owned()).filter(|text| !text.is_empty());
+        let (key, source) = (&record.key, &record.source);
+        warnings.push(Warning::new(match (old.or(shown), new) {
+            (Some(old), Some(new)) => {
+                message::wrd_11_changed(key, source, format!("{old:?}"), format!("{new:?}"))
             }
-            None => message::wrd_11_emptied(&record.key, &record.source, old),
+            (None, Some(new)) => message::wrd_11_set(key, source, format!("{new:?}")),
+            (old, None) => {
+                message::wrd_11_emptied(key, source, format!("{:?}", old.unwrap_or_default()))
+            }
         }));
         changed.push(&record.source);
     }
+    if let Some(table) = history_table {
+        warnings.extend(version_table::read_back(
+            main,
+            &document.body,
+            table,
+            front_matter,
+        )?);
+    }
+    warnings.extend(settle_version(front_matter, had_version));
     Ok(warnings)
+}
+
+/// Gives `version` the higher of itself, as read back from the cover, and the highest
+/// `history` version (FMT-10), with a warning that names both when they differ. A
+/// version higher than the history only warns: no entry is made up for it. A document
+/// without `version` gets none when the history gives it.
+fn settle_version(front_matter: &mut FrontMatter, had_version: bool) -> Option<Warning> {
+    let (shown, differs) = shown_version(front_matter);
+    let highest = highest_in_history(&front_matter.history).map(str::to_owned);
+    if !had_version && shown == highest {
+        front_matter.version = None;
+    }
+    let (version, highest) = differs?;
+    if is_higher(&version, &highest) {
+        return Some(Warning::new(message::wrd_11_version_ahead(
+            format!("{version:?}"),
+            format!("{highest:?}"),
+        )));
+    }
+    if had_version {
+        front_matter.version = Some(highest.clone());
+    }
+    Some(Warning::new(message::wrd_11_version_follows(
+        format!("{version:?}"),
+        format!("{highest:?}"),
+    )))
+}
+
+/// The title of a document without a field record (plain mode, WRD-09): what the
+/// profile's title field shows when it is a content control or a property, else the
+/// `Title` document property. `None` when they are empty.
+pub(crate) fn plain_title(
+    package: &Package,
+    profile: &Profile,
+    body: Range<usize>,
+) -> Result<Option<String>, Error> {
+    let document = Document::load(package, body)?;
+    let fields = profile.fields.iter().filter(|(key, field)| {
+        !field.disabled && field.source.as_deref().unwrap_or(key.as_str()) == "title"
+    });
+    let targets = fields
+        .filter_map(|(_, field)| field.target.clone())
+        .filter(|target| matches!(target, Target::ContentControl(_) | Target::Property(_)))
+        .chain([Target::Property("Title".to_owned())]);
+    for target in targets {
+        let record = FieldRecord {
+            key: "title".to_owned(),
+            source: "title".to_owned(),
+            target,
+            text: String::new(),
+            format: None,
+            separator: None,
+            occurrences: Vec::new(),
+        };
+        let shown = document.read(&record)?.into_iter().flatten();
+        if let Some(title) = shown.map(|t| collapse(&t)).find(|t| !t.is_empty()) {
+            return Ok(Some(title));
+        }
+    }
+    Ok(None)
 }
 
 /// The value a differing reading gives: for a `choice:` target, its only checked option.

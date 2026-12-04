@@ -6,8 +6,9 @@ use std::time::SystemTime;
 
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::front_matter::{self, ResolvedField};
-use formwork_core::metadata::ProfileRef;
-use formwork_core::profile::{FirstH1, Target};
+use formwork_core::metadata::{ProfileRef, TitleFrom};
+use formwork_core::profile::{FirstH1, Options, Target};
+use formwork_core::version::shown_version;
 use formwork_core::{
     EmbeddedMetadata, Error, FrontMatter, Output, Profile, ProfilePackage, Warning, message,
 };
@@ -17,7 +18,7 @@ use super::learn::learn_styles;
 use super::props::text_part;
 use super::{
     BODY_BOOKMARK, body_range, headings, locate_body, read_back, start_heading_ids, toc, toc_break,
-    xml,
+    version_table, xml,
 };
 use crate::markdown::{formulas, has_manual_number, parse_with_math, to_file_lines};
 use crate::math;
@@ -69,9 +70,23 @@ pub(crate) fn markdown_to_docx(
     } = parse_with_math(source, math);
     to_file_lines(&mut parse_warnings, markdown, source);
     warnings.extend(parse_warnings);
-    let title_formulas = first_h1(&mut blocks, &mut fm, options.first_h1);
+    let (title_from, title_formulas) = first_h1(&mut blocks, &mut fm, options.first_h1);
+    // The cover shows the higher of `version` and the highest history version (FMT-10).
+    let (version, differs) = shown_version(&fm);
+    if let Some((written, highest)) = differs {
+        let shown = format!("{:?}", version.as_deref().unwrap_or_default());
+        warnings.push(Warning::new(message::fmt_10_version_differs(
+            format!("{written:?}"),
+            format!("{highest:?}"),
+            shown,
+        )));
+    }
+    let shown = FrontMatter {
+        version,
+        ..fm.clone()
+    };
     let mut resolved =
-        front_matter::resolve_fields(profile, &fm, values, allow_missing, &package.lang)?;
+        front_matter::resolve_fields(profile, &shown, values, allow_missing, &package.lang)?;
     warnings.extend(resolved.warnings);
     if math {
         warnings.extend(formula_fields(profile, &resolved.value, &title_formulas));
@@ -163,8 +178,13 @@ pub(crate) fn markdown_to_docx(
         .ok_or_else(|| Error::Docx("the body bookmark was lost while filling".into()))?;
     let document = xml::splice(&document, vec![(at..at, body.xml)]);
     let range = body_range(&document, profile.body.start, &h1)?;
-    docx.set_part(&main, document.into_bytes());
     // Recorded from the finished document, as DOCX → MD will read it.
+    let date_lang = front_matter::date_lang(fm.lang.as_deref(), &package.lang);
+    let history_table = match &profile.version_table {
+        Some(table) => version_table::record(&document, &range, profile, table, &fm, date_lang)?,
+        None => None,
+    };
+    docx.set_part(&main, document.into_bytes());
     let fields = read_back::record(
         &docx,
         profile,
@@ -176,14 +196,6 @@ pub(crate) fn markdown_to_docx(
     )?;
     warnings.extend(fields.warnings);
 
-    // The resolved front matter, so explicit values and a title taken from the body
-    // come back on return.
-    let rendered = fm.render();
-    let front_matter = rendered
-        .strip_prefix("---\n")
-        .and_then(|r| r.strip_suffix("---\n"))
-        .unwrap_or_default()
-        .to_owned();
     docx.set_metadata(&EmbeddedMetadata {
         schema_version: SCHEMA_VERSION,
         tool_version: env!("CARGO_PKG_VERSION").into(),
@@ -192,7 +204,7 @@ pub(crate) fn markdown_to_docx(
             hash: package.hash.clone(),
             lang: Some(package.lang.clone()),
         }),
-        front_matter,
+        front_matter: embedded_front_matter(markdown, &fm)?,
         source: source.to_owned(),
         images: body.images,
         code_languages: body.code_languages,
@@ -200,12 +212,25 @@ pub(crate) fn markdown_to_docx(
         fields: fields.value,
         equations: body.equations,
         mermaid: body.mermaid,
+        title_from,
+        history_table,
         ..EmbeddedMetadata::default()
     })?;
     if let Some(typographer) = &typographer {
         set_hyphenation(&mut docx, typographer.hyphenation())?;
     }
-    crate::reuse::add_block_hashes(&mut docx, profile, base_dir, typographer.as_ref())?;
+    // A heading moved to the title reads back at the top of the body (HDG-05).
+    let moved_title = fm
+        .title
+        .as_deref()
+        .filter(|_| title_from == Some(TitleFrom::Heading));
+    crate::reuse::add_block_hashes(
+        &mut docx,
+        profile,
+        base_dir,
+        typographer.as_ref(),
+        moved_title,
+    )?;
     // The output is a document, also when the template is a `.dotx` (WRD-10).
     docx.declare_document()?;
     Ok(Output {
@@ -309,6 +334,35 @@ fn typeset_fields(
     }
 }
 
+/// The front matter of a conversion as the metadata embeds it (SPEC §6.3): the YAML of
+/// `markdown`'s front matter with the resolved values of `fm` patched in, explicit values
+/// and a title taken from the first heading included, in the user's layout (FMT-09), so
+/// that DOCX → MD gives it back as written. Line endings are LF.
+fn embedded_front_matter(markdown: &str, fm: &FrontMatter) -> Result<String, Error> {
+    let updated = front_matter::update(markdown, fm)?.value;
+    let body = front_matter::parse(&updated)?.value.1.len();
+    let head = updated[..updated.len() - body].replace("\r\n", "\n");
+    let lines: Vec<&str> = head.split_inclusive('\n').collect();
+    let opening = lines
+        .iter()
+        .position(|line| line.trim_start_matches('\u{feff}').trim() == "---");
+    Ok(match opening {
+        Some(at) if lines.len() > at + 1 => lines[at + 1..lines.len() - 1].concat(),
+        _ => String::new(),
+    })
+}
+
+/// The title a conversion of `markdown` uses (HDG-05): the front matter `title`, else
+/// the leading `# Heading` as `first_h1` takes it. `options` are the profile options; the
+/// document's `formwork:` options win over them.
+pub(crate) fn document_title(markdown: &str, options: &Options) -> Result<Option<String>, Error> {
+    let (mut fm, source) = front_matter::parse(markdown)?.value;
+    let options = options.with_overrides(&fm.formwork);
+    let mut blocks = parse_with_math(source, math::enabled(&options)).value;
+    first_h1(&mut blocks, &mut fm, options.first_h1);
+    Ok(fm.title)
+}
+
 /// Applies `first_h1` to a leading `# Heading` (HDG-05); unset means `title`.
 ///
 /// - `title`: without a front matter title, the heading becomes the title and leaves the
@@ -318,10 +372,14 @@ fn typeset_fields(
 /// - `keep`: nothing changes.
 ///
 /// A formula in the heading stays LaTeX in the title, between `$` signs (MTH-04). Returns
-/// the formulas of a title taken from the heading.
-fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH1>) -> Vec<String> {
+/// how the heading gave the title, if it did, and the formulas of that title.
+fn first_h1(
+    blocks: &mut Vec<Block>,
+    fm: &mut FrontMatter,
+    option: Option<FirstH1>,
+) -> (Option<TitleFrom>, Vec<String>) {
     let Some(Block::Heading { level: 1, content }) = blocks.first() else {
-        return Vec::new();
+        return (None, Vec::new());
     };
     let mut found = Vec::new();
     let text = text_with_math(content, &mut |latex| {
@@ -329,8 +387,8 @@ fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH
         format!("${latex}$")
     });
     let taken = match option.unwrap_or(FirstH1::Title) {
-        FirstH1::Keep => false,
-        FirstH1::Heading => fm.title.is_none(),
+        FirstH1::Keep => None,
+        FirstH1::Heading => fm.title.is_none().then_some(TitleFrom::KeptHeading),
         FirstH1::Title => {
             let redundant = fm
                 .title
@@ -339,14 +397,14 @@ fn first_h1(blocks: &mut Vec<Block>, fm: &mut FrontMatter, option: Option<FirstH
             if redundant {
                 blocks.remove(0);
             }
-            redundant && fm.title.is_none()
+            (redundant && fm.title.is_none()).then_some(TitleFrom::Heading)
         }
     };
-    if !taken {
-        return Vec::new();
+    if taken.is_none() {
+        return (None, Vec::new());
     }
     fm.title = Some(text);
-    found
+    (taken, found)
 }
 
 /// A warning for a title taken from the first heading with `title_formulas` in it, and

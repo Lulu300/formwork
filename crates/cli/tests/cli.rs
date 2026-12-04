@@ -441,9 +441,9 @@ fn a_basic_conversion_with_the_built_in_default_exits_with_0() {
     assert_eq!(run.stderr, "");
     let back = formwork(&home, &["convert", "notes.docx", "-o", "back.md"]);
     assert_eq!(back.code, 0, "{}", back.stderr);
+    // The title goes back to the heading it came from.
     let text = fs::read_to_string(home.work().join("back.md")).unwrap();
-    assert!(text.starts_with("---\ntitle: Notes\n"), "{text}");
-    assert!(text.ends_with("---\n\nBody\n"), "{text}");
+    assert_eq!(text, "# Notes\n\nBody\n");
 }
 
 #[test]

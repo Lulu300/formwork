@@ -443,6 +443,10 @@ catalog! {
         en: "TOML front matter (+++) is not supported; kept as body",
         fr: "L’en-tête TOML (+++) n’est pas pris en charge ; il reste dans le corps du texte",
     }
+    fmt_10_version_differs(version, highest, shown) "FMT-10.version-differs" {
+        en: "version {version} and the highest history version {highest} differ; the document shows the higher one, {shown}",
+        fr: "La version {version} et la plus haute version de l’historique, {highest}, diffèrent ; le document affiche la plus haute, {shown}",
+    }
     fmt_09_rewritten() "FMT-09.rewritten" {
         en: "the front matter layout cannot be updated in place; it was rewritten whole",
         fr: "La mise en page de l’en-tête YAML ne peut pas être modifiée sur place ; il a été réécrit en entier",
@@ -907,6 +911,10 @@ catalog! {
         en: "field {field} was changed in Word: {key} goes from {old} to {new}",
         fr: "Le champ {field} a été modifié dans Word : {key} passe de {old} à {new}",
     }
+    wrd_11_set(field, key, new) "WRD-11.set" {
+        en: "field {field} was filled in Word: {key} is set to {new}",
+        fr: "Le champ {field} a été rempli dans Word : {key} prend la valeur {new}",
+    }
     wrd_11_emptied(field, key, old) "WRD-11.emptied" {
         en: "field {field} was emptied in Word: {key} ({old}) is removed",
         fr: "Le champ {field} a été vidé dans Word : {key} ({old}) est retiré",
@@ -938,6 +946,34 @@ catalog! {
     wrd_11_untraceable(field, target) "WRD-11.untraceable" {
         en: "field {field}: {target} cannot be found again in the generated document, so a change made to it in Word will not be read back",
         fr: "Champ {field} : {target} est introuvable dans le document généré ; une modification faite dans Word ne sera donc pas relue",
+    }
+    wrd_11_history(added, edited, removed) "WRD-11.history" {
+        en: "the version table was changed in Word, and history follows it: added {added}; edited {edited}; removed {removed}",
+        fr: "Le tableau des versions a été modifié dans Word et l’historique le suit : ajoutées {added} ; modifiées {edited} ; retirées {removed}",
+    }
+    wrd_11_version_follows(old, new) "WRD-11.version-follows" {
+        en: "version {old} is lower than the highest history version {new}: version goes from {old} to {new}",
+        fr: "La version {old} est plus basse que la plus haute version de l’historique, {new} : version passe de {old} à {new}",
+    }
+    wrd_11_version_ahead(version, highest) "WRD-11.version-ahead" {
+        en: "version {version} is higher than the highest history version {highest}: it is kept, and history has no entry for it",
+        fr: "La version {version} est plus haute que la plus haute version de l’historique, {highest} : elle est gardée, et l’historique n’a pas d’entrée pour elle",
+    }
+    wrd_11_history_dropped(version, keys) "WRD-11.history-dropped" {
+        en: "history entry {version}, removed from the version table in Word, also had {keys}, which the table does not show; they are dropped with it",
+        fr: "L’entrée {version} de l’historique, retirée du tableau des versions dans Word, avait aussi {keys}, que le tableau n’affiche pas ; ces valeurs sont retirées avec elle",
+    }
+    wrd_11_history_not_found() "WRD-11.history-not-found" {
+        en: "the version table is not read back: it was not found; history keeps its embedded entries",
+        fr: "Le tableau des versions n’est pas relu : il est introuvable ; l’historique garde ses entrées enregistrées",
+    }
+    wrd_11_history_row(row) "WRD-11.history-row" {
+        en: "the version table is not read back: row {row} under its header has merged cells or does not fit its columns; history keeps its embedded entries",
+        fr: "Le tableau des versions n’est pas relu : la ligne {row} sous son en-tête a des cellules fusionnées ou ne correspond pas à ses colonnes ; l’historique garde ses entrées enregistrées",
+    }
+    wrd_11_history_date(row, value, format) "WRD-11.history-date" {
+        en: "the version table is not read back: row {row} under its header has {value}, which is not a date in the format {format}; history keeps its embedded entries",
+        fr: "Le tableau des versions n’est pas relu : la ligne {row} sous son en-tête contient {value}, qui n’est pas une date au format {format} ; l’historique garde ses entrées enregistrées",
     }
 }
 
