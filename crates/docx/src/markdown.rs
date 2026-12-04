@@ -231,9 +231,9 @@ fn lint<'a>(root: &'a AstNode<'a>) -> Vec<Warning> {
 /// slash (`.,;:!?)»/`, as in `7 $),` or `5 $/mois`), or when its closing `$` comes right
 /// before a letter or a digit. It is text too with a Unicode space, such as a no-break
 /// space, inside either `$`: Pandoc's rule, which comrak applies to ASCII spaces only.
-/// The opening `$` of every such formula is escaped at once and the text parsed again,
-/// until none is left: the text between keeps its other inline Markdown, and a later `$`
-/// may still open a formula. Escapes add no line, so lines stay right.
+/// The opening `$` of the first such formula of each block is escaped and the text parsed
+/// again, until none is left: the text between keeps its other inline Markdown, and a
+/// later `$` may still open a formula. Escapes add no line, so lines stay right.
 fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'a> {
     let mut text = Cow::Borrowed(text);
     loop {
@@ -245,7 +245,6 @@ fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'
         };
         // The tree is in source order already; this keeps the one-pass escape safe.
         openers.sort_unstable();
-        openers.dedup();
         if openers.is_empty() {
             return root;
         }
@@ -266,9 +265,10 @@ fn escape_at(text: &str, at: &[usize]) -> String {
     escaped
 }
 
-/// The byte offsets in `text` of the opening `$` of each inline formula of `root` that
-/// [`parse_tree`] reads as text. A formula whose position comrak gives wrong is left as
-/// it is.
+/// The byte offsets in `text` of the opening `$` of the first inline formula of each block
+/// of `root` that [`parse_tree`] reads as text. Only the first: escaping it can pair the
+/// later `$` of its block differently (`x$^2$ and ($x$)`). A formula whose position
+/// comrak gives wrong is left as it is.
 fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
     let line_starts: Vec<usize> = std::iter::once(0)
         .chain(text.match_indices('\n').map(|(at, _)| at + 1))
@@ -277,6 +277,7 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
         let start = line_starts.get(at.line.checked_sub(1)?)?;
         (start + at.column).checked_sub(1)
     };
+    let mut blocks = HashSet::new();
     root.descendants()
         .filter_map(|node| {
             let data = node.data.borrow();
@@ -313,8 +314,11 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<usize> {
             // amount (`7 $),`, `5 $/mois`). `]` may start one: `$]0,1[$`.
             let follows_amount = first.is_some_and(|c| ".,;:!?)»/".contains(c));
             let amount = is_word(before) || follows_amount || is_word(after);
-            (amount || is_space(first) || is_space(last)).then_some(open)
+            let block = node.ancestors().find(|n| n.data.borrow().value.block())?;
+            (amount || is_space(first) || is_space(last)).then_some((block, open))
         })
+        .filter(|(block, _)| blocks.insert(std::ptr::from_ref(*block)))
+        .map(|(_, open)| open)
         .collect()
 }
 
@@ -1868,6 +1872,18 @@ mod tests {
                 Inline::Strong(vec![Inline::Math("x".into())]),
                 text(") et 5 M$.")
             ])]
+        );
+    }
+
+    #[test]
+    fn mth_01_text_dollars_before_a_formula_leave_it_a_formula() {
+        assert_eq!(
+            formulas(r#"Next to text: x$^2$ and $2$x and ($x$) and "$y$"."#),
+            ["x", "y"]
+        );
+        assert_eq!(
+            formulas("5 M$ et 3 M$, puis $a$ et 2 M$ ($b$)."),
+            ["a", "b"]
         );
     }
 

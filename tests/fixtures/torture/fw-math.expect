@@ -1,3 +1,4 @@
 # Formulas inline and display, in headings, lists, quotes, tables and footnotes.
-equations: 47
-html-equations: 46
+# `x$^2$` and `$2$x` are text: a `$` against a letter or a digit is an amount (MTH-01).
+equations: 45
+html-equations: 44

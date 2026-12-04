@@ -31,6 +31,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - App: a pinned folder's header names only the formats its profile or theme can make.
 - App: the PDF source of the work screen goes back to its default when the language's outputs change, e.g. once a Word template is added to it.
 - Theme outputs without a Word document no longer warn that the template names no body font (MER-03), and the window of a failed theme PDF names the web page written beside it as a web page.
+- A formula after dollars that stay text in the same paragraph is a formula again: in `x$^2$ and ($x$)`, `$x$` was read as text, as the 4.0.2 fix for amounts (`M$`) escaped all those dollars at once.
 
 ## [4.0.4] - 2026-12-04
 
