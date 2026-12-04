@@ -94,7 +94,7 @@ type Row<'a> = (
 fn tpl_27_every_control_type_inspects_with_its_settings() {
     let output = inspect(&controls_template()).unwrap();
     assert_eq!(ids(&output.warnings), ["TPL-24"]);
-    assert_eq!(output.warnings[0].text.arg("name"), Some("items"));
+    assert_eq!(output.warnings[0].text.arg("key"), Some("items"));
     let profile = output.value;
     assert_eq!(profile.body.start, BodyStart::Marker);
     let fields: Vec<Row> = profile
@@ -118,7 +118,7 @@ fn tpl_27_every_control_type_inspects_with_its_settings() {
     );
     let open = s(&["Open", "Restricted"]);
     let expected: Vec<Row> = vec![
-        ("title", "cc:title".into(), None, Some("Title"), none),
+        ("title", "cc:title".into(), None, None, none),
         ("summary", "cc:summary".into(), None, Some("Summary"), none),
         (
             "issued",
@@ -141,7 +141,7 @@ fn tpl_27_every_control_type_inspects_with_its_settings() {
             Some("Day"),
             none,
         ),
-        ("status", "cc:status".into(), None, Some("Status"), &status),
+        ("status", "cc:status".into(), None, None, &status),
         (
             "audience",
             "cc:audience".into(),
@@ -157,13 +157,7 @@ fn tpl_27_every_control_type_inspects_with_its_settings() {
             Some("Reviewer"),
             none,
         ),
-        (
-            "author",
-            "cc:formwork:author".into(),
-            None,
-            Some("Author"),
-            none,
-        ),
+        ("author", "cc:formwork:author".into(), None, None, none),
         (
             "approver",
             "cc:approver".into(),
@@ -224,7 +218,7 @@ fn tpl_24_to_26_every_control_type_fills_and_reads_back() {
     let (output, warnings) = convert(profile.clone(), template, MARKDOWN);
     // TPL-26: the `due` control picks dates in English, the variant is French.
     assert_eq!(ids(&warnings), ["TPL-26"], "{warnings:?}");
-    assert_eq!(warnings[0].text.arg("name"), Some("due"));
+    assert_eq!(warnings[0].text.arg("key"), Some("due"));
     let document = part(&output, "word/document.xml");
     for shown in [
         "Acme plan",
@@ -340,7 +334,7 @@ fn tpl_24_a_repeating_section_is_left_as_it_is() {
     let (output, warnings) = convert(profile, template, &markdown);
     assert_eq!(ids(&warnings), ["TPL-24", "TPL-26"], "{warnings:?}");
     let held = warnings.iter().find(|w| w.id == "TPL-24").unwrap();
-    assert_eq!(held.text.arg("name"), Some("items"));
+    assert_eq!(held.text.arg("key"), Some("items"));
     let document = part(&output, "word/document.xml");
     assert!(!document.contains("Several lines"));
     // The section keeps its item, whose own field filled it; no run sits in the section.
@@ -358,7 +352,7 @@ fn tpl_25_a_value_outside_a_drop_down_list_is_written_with_a_warning() {
     let (output, warnings) = convert(profile, template, &markdown);
     assert_eq!(ids(&warnings), ["TPL-25", "TPL-26"], "{warnings:?}");
     let outside = warnings.iter().find(|w| w.id == "TPL-25").unwrap();
-    assert_eq!(outside.text.arg("name"), Some("status"));
+    assert_eq!(outside.text.arg("key"), Some("status"));
     let document = part(&output, "word/document.xml");
     assert!(document.contains(">Banana<") && document.contains(">Everyone<"));
 }
@@ -516,7 +510,30 @@ fn tpl_27_the_order_of_sdt_properties_does_not_count() {
     };
     let (a, b) = (inspected(&word), inspected(&libreoffice));
     assert_eq!(a, b);
-    assert_eq!(a.fields["title"].label.as_deref(), Some("Titre"));
+    // `key_of("Titre")` is `title`, a key the app names itself: no label.
+    assert_eq!(a.fields["title"].label, None);
+}
+
+#[test]
+fn tpl_27_titles_that_only_name_a_reserved_key_give_no_label() {
+    // A French template with Word's English document property controls, titled only.
+    let control = |alias: &str, text: &str| p(&sdt_run(None, Some(alias), "<w:text/>", text));
+    let body = [
+        control("Title", "TITLE"),
+        control("Author", "AUTHOR"),
+        control("Auteur principal", "NAME"),
+        control("Référence", "REF"),
+        p(&r("{{body}}")),
+    ]
+    .concat();
+    let profile = inspect(&docx(&body, "", "")).unwrap().value;
+    let label = |key: &str| profile.fields[key].label.as_deref();
+    // The app names `title` and `author` in the user's language.
+    assert_eq!(label("title"), None);
+    assert_eq!(label("author"), None);
+    // A title that says more than the key is kept, with its accents.
+    assert_eq!(label("auteur-principal"), Some("Auteur principal"));
+    assert_eq!(label("reference"), Some("Référence"));
 }
 
 #[test]

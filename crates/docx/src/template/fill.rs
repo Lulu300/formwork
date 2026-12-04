@@ -114,6 +114,7 @@ pub(crate) fn fill(package: &mut Package, cx: &Context) -> Result<Output<Vec<Occ
                     field_date_format(cx.profile, cx.front_matter, config, source)
                 });
                 let control = ControlValue {
+                    key: &field.key,
                     name,
                     value: &field.text,
                     date_format,
@@ -353,6 +354,8 @@ pub(super) fn holds_no_text(sdt: &Element, xml: &str) -> bool {
 
 /// A `cc:` field value, as [`fill_control`] writes it.
 struct ControlValue<'a> {
+    /// The field's key, which warnings name.
+    key: &'a str,
     /// The tag or title of the controls.
     name: &'a str,
     /// The text to show.
@@ -406,12 +409,21 @@ fn fill_control(
         };
         if holds_no_text(sdt, xml) {
             *held = true;
-            warn_once(warnings, Warning::new(message::tpl_24_not_filled(name)));
+            warn_once(
+                warnings,
+                Warning::new(message::tpl_24_not_filled(control.key)),
+            );
             continue;
         }
         match ControlKind::of(sdt, xml) {
             ControlKind::Date { format, lid } => {
-                let control_format = format.map(|format| word_to_ldml(&format));
+                let control_format = format.map(|format| {
+                    let ldml = word_to_ldml(&format);
+                    for warning in ldml.warnings {
+                        warn_once(warnings, warning);
+                    }
+                    ldml.value
+                });
                 let iso = [control.date_format, control_format.as_deref()]
                     .into_iter()
                     .flatten()
@@ -424,14 +436,14 @@ fn fill_control(
                 if let Some(lid) = lid.filter(|lid| {
                     !matches!(control.lang, "" | "und") && primary(lid) != primary(control.lang)
                 }) {
-                    let warning = message::tpl_26_date_language(name, lid, control.lang);
+                    let warning = message::tpl_26_date_language(control.key, lid, control.lang);
                     warn_once(warnings, Warning::new(warning));
                 }
             }
             ControlKind::DropDown(items)
                 if !value.is_empty() && !items.iter().any(|item| same_text(item, value)) =>
             {
-                let warning = message::tpl_25_not_in_list(format!("{value:?}"), name);
+                let warning = message::tpl_25_not_in_list(format!("{value:?}"), control.key);
                 warn_once(warnings, Warning::new(warning));
             }
             _ => {}

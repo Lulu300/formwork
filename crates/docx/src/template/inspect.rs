@@ -205,9 +205,10 @@ fn has_target(profile: &Profile, target: &Target) -> bool {
 
 /// Step 1: content controls with a tag or title, where `kept` accepts them. A control
 /// tagged `formwork:<key>` gives the key `<key>` (TPL-27), and Word's settings become the
-/// field's: the title its `label`, a date control's format its `format` (in LDML), the
-/// items of a list its `options`. A control around checkboxes marks their group (step 4);
-/// a repeating section or a control holding other controls is no field (TPL-24).
+/// field's: the title its `label` ([`own_label`]), a date control's format its `format`
+/// (in LDML, FMT-07), the items of a list its `options`. A control around checkboxes
+/// marks their group (step 4); a repeating section or a control holding other controls
+/// is no field (TPL-24).
 fn add_controls(
     profile: &mut Profile,
     root: &Element,
@@ -231,25 +232,33 @@ fn add_controls(
         {
             continue;
         }
+        let key = marked_key(&name).unwrap_or_else(|| key_of(&name));
         if is_container(sdt, xml) {
-            warn_once(warnings, Warning::new(message::tpl_24_not_proposed(&name)));
+            warn_once(warnings, Warning::new(message::tpl_24_not_proposed(&key)));
             continue;
         }
         let kind = ControlKind::of(sdt, xml);
         let format = match &kind {
-            ControlKind::Date { format, .. } => format.as_deref().map(word_to_ldml),
+            ControlKind::Date {
+                format: Some(format),
+                ..
+            } => {
+                let ldml = word_to_ldml(format);
+                for warning in ldml.warnings {
+                    warn_once(warnings, warning);
+                }
+                Some(ldml.value)
+            }
             _ => None,
         };
-        profile.add_field(
-            marked_key(&name).unwrap_or_else(|| key_of(&name)),
-            Field {
-                target: Some(target),
-                format,
-                options: kind.items().to_vec(),
-                label: control_alias(sdt, xml),
-                ..Field::default()
-            },
-        );
+        let field = Field {
+            target: Some(target),
+            format,
+            options: kind.items().to_vec(),
+            label: own_label(control_alias(sdt, xml), &key),
+            ..Field::default()
+        };
+        profile.add_field(key, field);
     }
 }
 
@@ -415,7 +424,15 @@ fn classify(
 fn label_of(label: &str) -> Option<String> {
     let key = key_of(label);
     let whole = key == slug(label) && key.split('-').count() >= label.split_whitespace().count();
-    whole.then(|| label.to_owned())
+    (whole && reserved_key(&key).is_none()).then(|| label.to_owned())
+}
+
+/// A control's title (`w:alias`) as the label of the field `key`, unless it only names a
+/// key the app has its own name for: `Title` or `Titre` on `title` gives no label, so the
+/// app shows that name in the user's language (TPL-27). Any other title says more than
+/// the key and is kept, with its accents and spelling.
+fn own_label(alias: Option<String>, key: &str) -> Option<String> {
+    alias.filter(|alias| key_of(alias) != key || reserved_key(key).is_none())
 }
 
 /// What a text of a template stands for, whatever its language: a translated template
@@ -604,17 +621,21 @@ fn clean_label(text: &str) -> String {
 }
 
 /// Step 4: checkbox groups next to a label (TPL-06). A group marked `formwork:<key>`
-/// gives the key `<key>`, and the mark's title its label (TPL-27).
+/// gives the key `<key>`, and the mark's title its label ([`own_label`], TPL-27).
 fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
     for group in checkbox::groups(paragraphs, xml) {
         let target = Target::Choice(group.label.clone());
         if has_target(profile, &target) {
             continue;
         }
+        let key = match &group.mark {
+            Some((key, _)) => key.clone(),
+            None => key_of(&group.label),
+        };
         let alias = group
             .mark
             .as_ref()
-            .and_then(|(_, sdt)| control_alias(sdt, xml));
+            .and_then(|(_, sdt)| own_label(control_alias(sdt, xml), &key));
         let mut checked = group.options.iter().filter(|o| o.checked);
         let default = match (checked.next(), checked.next()) {
             (Some(one), None) => Some(one.label.as_str().into()),
@@ -626,10 +647,6 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
             default,
             label: alias.or_else(|| label_of(&group.label)),
             ..Field::default()
-        };
-        let key = match &group.mark {
-            Some((key, _)) => key.clone(),
-            None => key_of(&group.label),
         };
         profile.add_field(key, field);
     }
@@ -793,17 +810,25 @@ pub(super) fn date_format_of(text: &str) -> Option<String> {
 /// A front matter key for a label: a slug, with known labels mapped to reserved keys.
 fn key_of(label: &str) -> String {
     let slug = slug(label);
-    let reserved = match slug.as_str() {
+    match reserved_key(&slug) {
+        Some(key) => key.to_owned(),
+        None if slug.is_empty() => "field".to_owned(),
+        None => slug,
+    }
+}
+
+/// The reserved key a known label slug stands for, in English or French: the app has its
+/// own name for each, in the user's language.
+fn reserved_key(slug: &str) -> Option<&'static str> {
+    Some(match slug {
         "title" | "titre" => "title",
         "subtitle" | "sous-titre" => "subtitle",
         "author" | "authors" | "auteur" | "auteurs" => "author",
         "date" => "date",
         "version" => "version",
         "status" | "statut" | "etat" => "status",
-        _ if slug.is_empty() => "field",
-        _ => return slug,
-    };
-    reserved.to_owned()
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

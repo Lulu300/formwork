@@ -1871,13 +1871,24 @@ enum DatePart {
 /// from a template's date control (TPL-05): `ddd` and `dddd` (weekday names) become `EEE`
 /// and `EEEE`, `y` and `yy` become `yy`, a longer year `yyyy`; `d`, `M`, `MMM`, `MMMM` and
 /// literal text are the same in both. `M/d/yyyy` stays `M/d/yyyy`, `dddd d MMMM yyyy`
-/// gives `EEEE d MMMM yyyy`. Word's time letters (`H`, `h`, `m`, `s`) are kept as text.
-pub fn word_to_ldml(format: &str) -> String {
-    write_date_format(date_parts(format).into_iter().map(|part| match part {
+/// gives `EEEE d MMMM yyyy`. Formwork writes no times: Word's time letters (`H`, `h`,
+/// `m`, `s`) are kept as text, with a warning (FMT-07).
+pub fn word_to_ldml(format: &str) -> Output<String> {
+    let value = write_date_format(date_parts(format).into_iter().map(|part| match part {
         DatePart::Run('y', 1 | 2) => DatePart::Run('y', 2),
         DatePart::Run('y', _) => DatePart::Run('y', 4),
         other => other,
-    }))
+    }));
+    // Text between single quotes is literal: every other piece is outside them.
+    let shows_time = format
+        .split('\'')
+        .step_by(2)
+        .any(|unquoted| unquoted.contains(['H', 'h', 'm', 's']));
+    let warnings = shows_time
+        .then(|| Warning::new(message::fmt_07_time(format!("{format:?}"))))
+        .into_iter()
+        .collect();
+    Output { value, warnings }
 }
 
 /// The Word date picker format (`w:dateFormat`) of an LDML date format, the reverse of
@@ -3254,23 +3265,31 @@ mod tests {
     #[test]
     fn fmt_07_word_date_formats_format_and_parse() {
         let (en, fr) = (Some("en"), Some("fr"));
-        assert_eq!(word_to_ldml("M/d/yyyy"), "M/d/yyyy");
-        assert_eq!(word_to_ldml("dddd d MMMM yyyy"), "EEEE d MMMM yyyy");
-        assert_eq!(word_to_ldml("ddd d MMM yy"), "EEE d MMM yy");
-        assert_eq!(word_to_ldml("d/M/y"), "d/M/yy");
-        assert_eq!(
-            word_to_ldml("d 'de' MMMM 'de' yyyy"),
-            "d 'de' MMMM 'de' yyyy"
-        );
-        for (word, ldml) in [
+        let ldml = |word: &str| {
+            let out = word_to_ldml(word);
+            assert_eq!(out.warnings, [], "{word}");
+            out.value
+        };
+        assert_eq!(ldml("M/d/yyyy"), "M/d/yyyy");
+        assert_eq!(ldml("dddd d MMMM yyyy"), "EEEE d MMMM yyyy");
+        assert_eq!(ldml("ddd d MMM yy"), "EEE d MMM yy");
+        assert_eq!(ldml("d/M/y"), "d/M/yy");
+        assert_eq!(ldml("d 'de' MMMM 'de' yyyy"), "d 'de' MMMM 'de' yyyy");
+        assert_eq!(ldml("'mars' d"), "'mars' d");
+        for (word, ldml_format) in [
             ("dddd d MMMM yyyy", "EEEE d MMMM yyyy"),
             ("M/d/yyyy", "M/d/yyyy"),
             ("ddd dd/MM/yyyy", "EEE dd/MM/yyyy"),
             ("d 'de' MMMM 'de' yyyy", "d 'de' MMMM 'de' yyyy"),
         ] {
-            assert_eq!(word_to_ldml(word), ldml);
-            assert_eq!(ldml_to_word(ldml), word);
+            assert_eq!(ldml(word), ldml_format);
+            assert_eq!(ldml_to_word(ldml_format), word);
         }
+        // Times are no dates: their letters stay text, with a warning.
+        let time = word_to_ldml("dd/MM/yyyy HH:mm");
+        assert_eq!(time.value, "dd/MM/yyyy 'HH':'mm'");
+        assert_eq!(time.warnings.len(), 1);
+        assert_eq!(time.warnings[0].id, "FMT-07");
         let cases = [
             ("M/d/yyyy", en, "3/4/2026"),
             ("dddd d MMMM yyyy", fr, "mercredi 4 mars 2026"),
@@ -3280,7 +3299,7 @@ mod tests {
         ];
         for (word, lang, shown) in cases {
             // As a field takes it from the control, and as the control holds it.
-            for format in [word_to_ldml(word), word.to_owned()] {
+            for format in [ldml(word), word.to_owned()] {
                 let out = format_date("2026-03-04", &format, lang);
                 assert_eq!(out.value, shown, "{format}");
                 assert_eq!(out.warnings, []);

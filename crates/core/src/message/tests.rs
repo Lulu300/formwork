@@ -323,6 +323,10 @@ fn english_texts_are_unchanged() {
             r#"date "2026-13-01" cannot be read or shown as "dd/MM/yyyy"; kept as written. Write it as one of: 2026-12-31, 31/12/2026"#,
         ),
         (
+            fmt_07_time(r#""dd/MM/yyyy HH:mm""#),
+            r#"the Word date format "dd/MM/yyyy HH:mm" shows a time, which Formwork does not support: its time letters are written as text"#,
+        ),
+        (
             fmt_07_ambiguous_date(r#""03/12/2026""#, "2026-12-31, 31 December 2026"),
             r#"date "03/12/2026" is ambiguous: its day and month could be swapped; kept as written. Write it as one of: 2026-12-31, 31 December 2026"#,
         ),
@@ -878,19 +882,19 @@ fn english_texts_are_unchanged() {
         ),
         (
             tpl_24_not_proposed("items"),
-            "content control items holds other controls or is a repeating section; no field is proposed for it",
+            "content control `items` holds other controls or is a repeating section; no field is proposed for it",
         ),
         (
             tpl_24_not_filled("items"),
-            "content control items holds other controls or is a repeating section; it is left as it is, since text there would break the document",
+            "the content control of field `items` holds other controls or is a repeating section; it is left as it is, since text there would break the document",
         ),
         (
             tpl_25_not_in_list(r#""Banana""#, "status"),
-            r#""Banana" is not an item of the drop-down list status; it is written anyway"#,
+            r#""Banana" is not an item of the drop-down list of field `status`; it is written anyway"#,
         ),
         (
             tpl_26_date_language("issued", "fr-FR", "en"),
-            "date control issued is set to the language fr-FR, not to the variant's en: dates picked in Word follow fr-FR",
+            "the date control of field `issued` is set to the language fr-FR, not to the variant's en: dates picked in Word follow fr-FR",
         ),
         (
             tpl_22_matched("title", "text:TITRE", "text:TITLE"),

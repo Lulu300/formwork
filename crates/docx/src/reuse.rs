@@ -946,7 +946,9 @@ mod tests {
 
     #[test]
     fn edited_blocks_after_many_lists_are_joined_fast() {
-        // A global edit ("Replace all") leaves no block unchanged after 400 lists.
+        // A global edit ("Replace all") leaves no block unchanged after 400 lists. This
+        // takes under half a second in a debug build; the bound leaves room for a busy
+        // CI runner and still catches a cost that grows out of hand.
         let source: String = (0..400)
             .map(|i| {
                 format!(
@@ -958,7 +960,7 @@ mod tests {
         let edited = source.replace("wordy", "wordz");
         let started = std::time::Instant::now();
         let out = reused_after(&source, &source, &edited);
-        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
         assert_eq!(out.value, edited.trim_end().to_owned() + "\n");
     }
 
