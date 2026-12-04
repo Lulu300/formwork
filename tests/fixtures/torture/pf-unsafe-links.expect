@@ -1,6 +1,5 @@
-# Links that could run code: left out of the web page (SMP-11).
-warnings: IMG-01 LNK-01 LNK-08
-check: LNK-08
-pdf-warnings: IMG-01 LNK-01
-html-warnings: IMG-01 SMP-11
+# Links that could run code: their text only in every output (LNK-10).
+warnings: IMG-01 LNK-01 LNK-08 LNK-10
+pdf-warnings: IMG-01 LNK-01 LNK-10
+html-warnings: IMG-01 LNK-01 LNK-10
 known: back LNK-01 the link to `#top` comes back as text (warned), and the reference definition moves to the end

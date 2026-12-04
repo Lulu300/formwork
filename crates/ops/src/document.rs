@@ -126,35 +126,33 @@ pub(crate) fn form_fields(
 
 /// Lints a Markdown file against the pitfalls, without writing anything (`formwork check`).
 ///
-/// Formulas and diagrams are handled as the conversion handles them: see [`check_markdown`].
+/// It reports what the conversion would warn, and what only a check sees, such as a
+/// table of contents typed by hand (FLD-02). Formulas are read and diagrams drawn as the
+/// conversion does (MTH-01, MER-01), the options those of the profile variant the
+/// document converts with, the front matter's `formwork:` options over them: a formula
+/// written as text gives no MTH-02. Images are looked for next to the file. A profile that
+/// cannot be loaded leaves the choice to the front matter, and the conversion's own
+/// warnings out: the conversion reports it. The diagrams are drawn by the `formwork` CLI
+/// at `diagram_cli`, as in [`ConvertRequest::diagram_cli`](crate::ConvertRequest::diagram_cli),
+/// and each one it refuses is reported (MER-02); nothing is written.
 pub fn check_file(
     store: &ProfileStore,
     path: &Path,
     diagram_cli: Option<&Path>,
 ) -> Result<Vec<Warning>, Error> {
-    check_markdown(store, &read_text(path)?, diagram_cli)
+    crate::convert::check(store, &read_text(path)?, path, diagram_cli)
 }
 
-/// Lints Markdown text, front matter included, against the pitfalls (MCP `check_markdown`).
-///
-/// The options are those of the profile variant the document converts with, with the
-/// front matter's `formwork:` options over them, so that formulas are read and diagrams
-/// drawn as the conversion does (MTH-01, MER-01): a formula written as text gives no
-/// MTH-02. A profile that cannot be loaded leaves the choice to the front matter: the
-/// conversion reports it. The diagrams are drawn by the `formwork` CLI at `diagram_cli`,
-/// as in [`ConvertRequest::diagram_cli`](crate::ConvertRequest::diagram_cli), and each one
-/// it refuses is reported (MER-02); nothing is written.
+/// Lints Markdown text, front matter included, against the pitfalls (MCP
+/// `check_markdown`), as [`check_file`] does a file in the current folder: its images are
+/// looked for there.
 pub fn check_markdown(
     store: &ProfileStore,
     markdown: &str,
     diagram_cli: Option<&Path>,
 ) -> Result<Vec<Warning>, Error> {
-    let front_matter = front_matter::parse(markdown)?.value.0;
-    let options = document_variant(store, None, None, &front_matter)
-        .map(|profile| profile.options)
-        .unwrap_or_default();
-    let renderer = crate::diagram::renderer(diagram_cli);
-    formwork_docx::check(markdown, &options, renderer.as_ref())
+    let markdown = front_matter::lone_cr_as_lf(markdown.to_owned());
+    crate::convert::check(store, &markdown, Path::new("document.md"), diagram_cli)
 }
 
 /// Bumps the version of a Markdown file and returns the new version (SPEC §10).

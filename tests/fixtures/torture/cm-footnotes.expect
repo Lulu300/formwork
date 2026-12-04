@@ -1,5 +1,4 @@
 # Footnotes nested, in lists, tables, quotes and headings, with a formula.
 # A footnote cited from a footnote is written in parentheses (FTN-01).
 warnings: FTN-01
-check:
 equations: 1

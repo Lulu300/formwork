@@ -11,6 +11,7 @@ use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message::{self, Text};
 use formwork_core::theme::TocShow;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
+use formwork_docx::link_scheme;
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
 use formwork_docx::theme::look::{self, Front, Look, Role, Word};
 use formwork_docx::theme::{
@@ -71,6 +72,8 @@ struct Heading {
 /// Writes the body of one page.
 pub(crate) struct Writer<'a> {
     base_dir: &'a Path,
+    /// The document, whose headings `#slug` links name (LNK-01).
+    input: &'a ThemeInput,
     /// The document's language, a primary subtag such as `fr`, for the words the page
     /// writes itself.
     lang: String,
@@ -125,7 +128,7 @@ impl<'a> Writer<'a> {
     /// draws in one call (MER-01, MER-02); `lang` is the document's primary language
     /// subtag.
     pub(crate) fn new(
-        input: &ThemeInput,
+        input: &'a ThemeInput,
         package: &ProfilePackage,
         base_dir: &'a Path,
         lang: &str,
@@ -153,6 +156,7 @@ impl<'a> Writer<'a> {
         };
         Ok(Self {
             base_dir,
+            input,
             lang: lang.to_owned(),
             first_heading: headings.first().map(|heading| heading.text.clone()),
             sidebar_toc: false,
@@ -805,8 +809,14 @@ impl<'a> Writer<'a> {
         ));
     }
 
-    /// The escaped `href` of a link, `None` for a scheme that could run code (SMP-11).
+    /// The escaped `href` of a link, `None` for a scheme that could run code (SMP-11). A
+    /// `#slug` that names no heading is kept, with a warning (LNK-01).
     fn href(&mut self, url: &str) -> Option<String> {
+        if let Some(slug) = url.strip_prefix('#')
+            && self.input.heading_of(slug).is_none()
+        {
+            self.warn(message::lnk_01_no_heading(url));
+        }
         match unsafe_scheme(url) {
             Some(scheme) => {
                 self.warn(message::smp_11_unsafe_link(scheme));
@@ -945,21 +955,9 @@ pub(crate) fn escape(text: &str) -> String {
 }
 
 /// The scheme of `url` when a page must not link to it (SMP-11): any scheme but the safe
-/// ones, read as a browser reads it, without the tabs, line breaks and leading spaces it
-/// ignores.
+/// ones, read as a browser reads it.
 fn unsafe_scheme(url: &str) -> Option<String> {
-    let cleaned: String = url
-        .trim_start_matches(|c: char| c.is_ascii_control() || c == ' ')
-        .chars()
-        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
-        .collect();
-    let (scheme, _) = cleaned.split_once(':')?;
-    let is_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
-    let scheme = scheme.to_ascii_lowercase();
-    (is_scheme && !SAFE_SCHEMES.contains(&scheme.as_str())).then_some(scheme)
+    link_scheme(url).filter(|scheme| !SAFE_SCHEMES.contains(&scheme.as_str()))
 }
 
 /// The character of an XML character reference such as `#x2212` or `lt`, without `&`

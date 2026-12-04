@@ -2021,8 +2021,16 @@ fn new_writes_a_starter_that_converts_and_overwrites_only_with_force() {
     ] {
         assert!(starter.contains(line), "{line:?} in {starter}");
     }
-    assert_eq!(formwork(&home, &["check", "doc.md"]).code, 0);
-    // The small corp template lacks a `Heading 1` style: that warning is the template's.
+    // The small corp template lacks a `Heading 1` style: that warning is the template's,
+    // and the check reports what the conversion warns.
+    let checked = formwork(&home, &["check", "doc.md"]);
+    assert_eq!(checked.code, 2, "{}", checked.stderr);
+    assert!(
+        checked
+            .stderr
+            .lines()
+            .all(|line| line.starts_with("TPL-15"))
+    );
     let converted = formwork(&home, &["convert", "doc.md"]);
     let stderr = converted.stderr.as_str();
     assert_eq!(converted.code, 2, "{stderr}");

@@ -618,7 +618,9 @@ fn html_is_safe(html: &str) -> Result<(), String> {
 /// The words of the text and code spans of a Markdown document: runs of three letters or
 /// digits or more that hold a letter. Empty when its front matter cannot be read.
 fn words(markdown: &str) -> BTreeSet<String> {
-    let Ok(parsed) = formwork_core::front_matter::parse(markdown) else {
+    // As `formwork` reads a file (ENC-02).
+    let markdown = formwork_core::front_matter::lone_cr_as_lf(markdown.to_owned());
+    let Ok(parsed) = formwork_core::front_matter::parse(&markdown) else {
         return BTreeSet::new();
     };
     let model = format!("{:?}", formwork_docx::parse_markdown(parsed.value.1).value);
