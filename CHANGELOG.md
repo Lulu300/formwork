@@ -11,6 +11,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - A language added with its own template, or a replaced template, also brings its version table settings when its header differs (a translation): the header, columns and date format, so the history is still written (TPL-07).
 - App: after adding a language or replacing a template, the editor lists the fields matched by position, each with “Undo” (back to disabled), and the fields still disabled. A suggested field offers “Associate with…” (“Associer à…”) to move a disabled field, or another field of the same kind, to its place instead of adding a new one.
 - Detection of the English placeholders `YYYY-MM-DD`, `YYYY-MM`, `First Name LAST NAME and Title` and `First name Last name`, as their French forms are, and of dates with the month as a word, `JJ mois AAAA` and `DD Month YYYY` (any case for the month word), which show the month in words (`dd MMMM yyyy`). Each date placeholder is its own field, keyed by its label (`Date d'applicabilité` → `date-applicabilite`), also in a label/value table where the value cell sits under another value.
+- App: a Settings section, “Command line and AI”, explains the command line and the MCP server for AI agents: the path of the installed `formwork` command, five basic commands, copyable setup for Claude Code, Claude Desktop and Codex with this computer's path filled in, and a “Copy instructions for my AI agent” button. Nothing is sent or changed: the setup is only copied.
 
 ### Changed
 
