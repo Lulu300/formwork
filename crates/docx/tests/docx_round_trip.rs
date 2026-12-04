@@ -974,8 +974,8 @@ fn a_quote_inside_a_list_item_warns_with_quo_02() {
     assert!(warnings("- x\n\n> a\n").is_empty());
     assert_eq!(warnings("- x\n\n> > b\n>\n> c\n"), ["QUO-01"]);
     assert_eq!(warnings("- x\n\n> a\n>\n> > b\n"), ["QUO-01"]);
-    // Read back split around its quote, the list is no unchanged block: source reuse
-    // gives what plain mode gives, with nothing twice.
+    // Read back split around the quote of its middle item, the list is restored by
+    // source reuse, with nothing twice.
     let docx = markdown_to_docx(
         "- a\n\n  > q\n- b\n",
         Path::new("."),
