@@ -1036,5 +1036,7 @@
   "export.markedHint": "for colleagues",
   "export.original": "Original template",
   "export.originalHint": "your file as given",
-  "export.done": "Template saved: {name}"
+  "export.done": "Template saved: {name}",
+  "fields.split": "Split",
+  "fields.splitText": "This field writes the same value in {count} places. “Split” creates one field per place, which you can then fill and edit separately: the first keeps this field, the others are added below. Save to apply it to the template."
 }

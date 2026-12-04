@@ -15,6 +15,7 @@
     VERSION_FORMATS,
     fromLdml,
     newRow,
+    splitPlaces,
     targetKind,
     targetName,
     toField,
@@ -165,6 +166,12 @@
     await show(row.uid);
   }
 
+  /** Splits `row` into one field per place, then shows the first new one. */
+  async function split(row: FieldRow, parts: api.ProfilePlace[]) {
+    const [, added] = editor.split(row.uid, parts, label(row));
+    if (added !== undefined) await show(added);
+  }
+
   function removeRow(uid: number) {
     editor.rows[lang] = rows.filter((row) => row.uid !== uid);
     opened = null;
@@ -227,6 +234,13 @@
         </button>
         {#if open}
           <FieldEditor {row} {places} taken={taken(row.uid)} {labels} {lang} onremove={() => removeRow(row.uid)} />
+          {@const parts = splitPlaces(row, places)}
+          {#if parts.length > 1}
+            <div class="split">
+              <p>{t("fields.splitText", { count: parts.length })}</p>
+              <Button size="small" onclick={() => split(row, parts)}>{t("fields.split")}</Button>
+            </div>
+          {/if}
         {/if}
       </div>
     {/each}
@@ -431,6 +445,24 @@
 
   .suggested-heading {
     margin-top: 10px;
+  }
+
+  /* What splitting does, with its button, under the open field. */
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--rule);
+    background: var(--jade-tint);
+  }
+
+  .split p {
+    flex: 1 1 240px;
+    margin: 0;
+    font-size: 12.5px;
   }
 
   .suggested-heading .hint {

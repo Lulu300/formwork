@@ -21,6 +21,8 @@ import {
   profileTitle,
   renderFailure,
   setOn,
+  splitPlaces,
+  splitRow,
   targetName,
   toFields,
   toLdml,
@@ -371,5 +373,46 @@ describe("render failure", () => {
     expect(renderFailure("No table of contents", "after-toc", first).again).toBe(true);
     expect(renderFailure("No table of contents", "other detail", first).again).toBe(false);
     expect(renderFailure("LibreOffice timed out", undefined, first).again).toBe(false);
+  });
+});
+
+describe("splitting a field over its places (TPL-29)", () => {
+  const place = (occurrence: number, used_by: string[]): api.ProfilePlace => ({
+    target: occurrence === 1 ? "text:Prénom NOM et rôle" : `text:Prénom NOM et rôle#${occurrence}`,
+    kind: "text",
+    part: "cover",
+    text: "Prénom NOM et rôle",
+    occurrence,
+    label: "",
+    proposed: false,
+    used_by,
+  });
+  const signature = () => toRows({ signature: { label: "Signature", target: "text:Prénom NOM et rôle", required: true } })[0];
+
+  it("is offered for a text target that reaches several places, in document order", () => {
+    const row = signature();
+    expect(splitPlaces(row, [place(2, ["signature"]), place(1, ["signature"])]).map((p) => p.occurrence)).toEqual([1, 2]);
+  });
+
+  it("is not offered for one place, an occurrence already given, a marked field or a check box group", () => {
+    const row = signature();
+    expect(splitPlaces(row, [place(1, ["signature"]), place(2, ["other"])])).toEqual([]);
+    const both = [place(1, ["signature"]), place(2, ["signature"])];
+    expect(splitPlaces({ ...row, target: "text:Prénom NOM et rôle#1" }, both)).toEqual([]);
+    expect(splitPlaces({ ...row, target: "cc:formwork:signature" }, both)).toEqual([]);
+    expect(splitPlaces({ ...row, target: "choice:Accessibilité" }, both)).toEqual([]);
+  });
+
+  it("keeps the field on the first place and gives each other place a new field of its own", () => {
+    const row = { ...signature(), format: "dd/MM/yyyy" };
+    const parts = [place(1, ["signature"]), place(2, ["signature"]), place(3, ["signature"])];
+    const rows = splitRow(row, parts, ["title", "signature-2"], "Signature");
+    expect(rows.map((r) => [r.key, r.label, r.target, r.origKey])).toEqual([
+      ["signature", "Signature", "text:Prénom NOM et rôle#1", "signature"],
+      ["signature-3", "Signature 3", "text:Prénom NOM et rôle#2", null],
+      ["signature-4", "Signature 4", "text:Prénom NOM et rôle#3", null],
+    ]);
+    expect(rows.map((r) => [r.state, r.format])).toEqual(Array(3).fill(["required", "dd/MM/yyyy"]));
+    expect(new Set(rows.map((r) => r.uid)).size).toBe(3);
   });
 });

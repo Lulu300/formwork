@@ -1036,5 +1036,7 @@
   "export.markedHint": "pour les collègues",
   "export.original": "Modèle original",
   "export.originalHint": "fichier d’origine",
-  "export.done": "Modèle enregistré : {name}"
+  "export.done": "Modèle enregistré : {name}",
+  "fields.split": "Séparer",
+  "fields.splitText": "Ce champ écrit la même valeur à {count} endroits. « Séparer » crée un champ par endroit, que vous pouvez ensuite remplir et modifier séparément : le premier garde ce champ, les autres sont ajoutés en dessous. Enregistrez pour l’appliquer au modèle."
 }

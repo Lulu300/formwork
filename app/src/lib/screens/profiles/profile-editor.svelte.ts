@@ -20,6 +20,7 @@ import {
   type FieldRow,
   fileStem,
   type OptionsMapping,
+  splitRow,
   toField,
   toFields,
   toRows,
@@ -779,6 +780,20 @@ export class ProfileEditor {
     } else if (pending) {
       this.checked = { ...pending, matched: pending.matched.filter((field) => field.key !== key) };
     }
+  }
+
+  /**
+   * Splits the row `uid` of the shown variant into one field per place (`places` as
+   * [`splitPlaces`] gives them), the new fields following it. Returns the uids of the rows
+   * that took a place, the field's first; Save writes them to the marks.
+   */
+  split(uid: number, places: api.ProfilePlace[], name: string): number[] {
+    const rows = this.rows[this.lang] ?? [];
+    const at = rows.findIndex((row) => row.uid === uid);
+    if (at < 0 || places.length < 2) return [];
+    const split = splitRow(clone(rows[at]), places, rows.map((row) => row.key), name);
+    this.rows[this.lang] = [...rows.slice(0, at), ...split, ...rows.slice(at + 1)];
+    return split.map((row) => row.uid);
   }
 
   /**

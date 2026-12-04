@@ -257,6 +257,40 @@ export function uniqueKey(base: string, taken: string[]): string {
 }
 
 /**
+ * The places a field writes to when it can be split into one field per place: a `text:`
+ * target without an occurrence reaching several places of the same text, in document
+ * order. Empty for any other field, such as a marked one or a check box group.
+ */
+export function splitPlaces(row: Pick<FieldRow, "key" | "target">, places: api.ProfilePlace[]): api.ProfilePlace[] {
+  if (targetKind(row.target) !== "text" || /#\d+$/.test(row.target.trim())) return [];
+  const reached = places.filter((place) => place.used_by.includes(row.key));
+  return reached.length > 1 ? reached.toSorted((a, b) => a.occurrence - b.occurrence) : [];
+}
+
+/**
+ * The rows that replace `row` once split over its `places` ([`splitPlaces`]): the first
+ * place keeps the field, now at its own occurrence, and each other place gets a copy with
+ * a key `<key>-2`, `<key>-3`… not in `taken` and the label `name 2`, `name 3`… with the
+ * same number, `name` being what the field shows. Format, options, state and default stay.
+ */
+export function splitRow(row: FieldRow, places: api.ProfilePlace[], taken: string[], name: string): FieldRow[] {
+  const target = (place: api.ProfilePlace) => `${row.target.trim()}#${place.occurrence}`;
+  const [first, ...others] = places;
+  if (!first) return [row];
+  const used = [...taken, row.key];
+  let n = 1;
+  const copies = others.map((place) => {
+    // The next number whose key is free: the label carries it too.
+    do n += 1;
+    while (used.includes(`${row.key}-${n}`));
+    const key = `${row.key}-${n}`;
+    used.push(key);
+    return { ...copyRow(row), origKey: null, key, label: `${name} ${n}`, target: target(place) };
+  });
+  return [{ ...row, target: target(first) }, ...copies];
+}
+
+/**
  * `aliases` where the options `from` of the field `key` name the options `to` at the
  * same position, and its aliases of `from` name `to` (TPL-22), as the engine records them
  * for a matched check box group. A label that is one of the options `to` needs no alias:

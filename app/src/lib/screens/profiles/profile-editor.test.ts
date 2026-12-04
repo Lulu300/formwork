@@ -418,4 +418,20 @@ describe("the check of a replaced template", () => {
       expect(editor.checked?.marked).toEqual(["Titre"]);
     });
   });
+
+  it("tpl_29 splits a field over its places, the new fields following it", () => {
+    installed.variants.fr.fields = { signature: { label: "Signature", target: "text:Prénom NOM et rôle" } };
+    const editor = new ProfileEditor("acme");
+    const place = (occurrence: number) =>
+      ({ target: "text:Prénom NOM et rôle", kind: "text", occurrence, used_by: ["signature"] }) as api.ProfilePlace;
+    const [first] = editor.rows.fr;
+    expect(editor.split(first.uid, [place(1)], "Signature")).toEqual([]);
+    const uids = editor.split(first.uid, [place(1), place(2)], "Signature");
+    expect(uids).toHaveLength(2);
+    expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
+      ["signature", "text:Prénom NOM et rôle#1"],
+      ["signature-2", "text:Prénom NOM et rôle#2"],
+    ]);
+    expect(editor.rows.fr.map((row) => row.uid)).toEqual(uids);
+  });
 });
