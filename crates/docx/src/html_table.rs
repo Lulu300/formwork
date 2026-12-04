@@ -613,7 +613,7 @@ impl Parser {
             Token::End { name, .. } if name == "table" => self.nested -= 1,
             // Cells and rows keep their texts apart.
             Token::Start { name, .. }
-                if matches!(name.as_str(), "tr" | "td" | "th" | "br" | "p") =>
+                if matches!(name.as_str(), "tr" | "td" | "th" | "br" | "p" | "li") =>
             {
                 self.text(" ");
             }
@@ -764,6 +764,10 @@ impl CellParser {
             "img" => &["src", "alt", "title"],
             _ => &[],
         };
+        // The items of a list are lines of the cell, its markup dropped (HTM-01).
+        if name == "li" && !self.tags.sink().is_empty() {
+            self.tags.push(Inline::LineBreak);
+        }
         let known = matches!(name, "br" | "p" | "img") || self.tags.pairs(name);
         if !known {
             warnings.push(message::htm_01_tag(source));
@@ -913,6 +917,14 @@ mod tests {
             parsed.table.into_html(),
             "<table>\n<tr><td>a b in ner</td><td>c</td></tr>\n</table>"
         );
+    }
+
+    #[test]
+    fn htm_01_list_items_in_a_cell_are_lines() {
+        let (html, warnings) =
+            canonical("<table><tr><td><ul><li>one</li><li>two</li></ul></td></tr></table>");
+        assert_eq!(html, "<table>\n<tr><td>one<br>two</td></tr>\n</table>");
+        assert_eq!(warnings, ["HTM-01.tag"; 6]);
     }
 
     #[test]

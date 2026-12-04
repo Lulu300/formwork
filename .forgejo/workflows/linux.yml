@@ -80,7 +80,9 @@ jobs:
           ls /usr/share/applications/*.desktop
           home=$(mktemp -d -t formwork-XXXX)
           cp tests/fixtures/hdg/HDG-04-manual-numbers/input.md "$home/in.md"
-          FORMWORK_HOME="$home/home" formwork convert "$home/in.md" --to docx -o "$home/out.docx"
+          # Exit code 2 means the conversion warned (HDG-04 here): the DOCX is still written.
+          FORMWORK_HOME="$home/home" formwork convert "$home/in.md" --to docx -o "$home/out.docx" \
+            || [ $? -eq 2 ]
           test -s "$home/out.docx"
           echo "converted: $(wc -c <"$home/out.docx") bytes"
           apt-get remove -y -q formwork

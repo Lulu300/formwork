@@ -1,4 +1,3 @@
 # C0 control characters, noncharacters and private use characters. Those a Word document
-# cannot hold become U+FFFD, with one warning (TXT-12).
+# cannot hold become U+FFFD, with one warning (TXT-12). Source reuse gives them back unchanged.
 warnings: TXT-12
-back: tx-control-chars.back.md

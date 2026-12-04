@@ -1,2 +1,1 @@
 # Emphasis nested inside the same emphasis has nothing to show in Word (INL-01).
-known: back INL-01 redundant nesting comes back flattened, so the block is not reused byte for byte

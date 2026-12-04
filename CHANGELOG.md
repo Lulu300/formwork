@@ -40,6 +40,11 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - Control characters a Word document cannot hold still become U+FFFD, now with one TXT-12 warning that lists them.
 - A Markdown file with classic Mac line endings (CR only) converts: its front matter is found (ENC-02).
 - A paragraph with thousands of amounts such as `x$y$` no longer takes seconds to convert: the dollars that stay text are found in one pass (MTH-01).
+- Word → Markdown gives back unchanged blocks as written in more cases: HTML tables (no first row turned into a header), nested quotes side by side, redundant nested emphasis such as `**a **b** c**`, remote and missing images next to text (`![alt](url)` instead of the alt text), HTML without text, and quotes, alerts, tables and headings inside list items, which no longer move after the list. Edited, a table or a heading of a list item stays after the list with an LST-04 warning instead of a warning about alerts and quotes.
+- Word → Markdown keeps an HTML comment over several lines, empty headings (`#`, `##`), and the `[ ]` box of a task in a quote of a list item, instead of a ☐ sign.
+- The items of a list in an HTML table cell are lines of the Word cell, no longer glued together.
+- Word → Markdown with an output file name without a folder no longer writes a second copy of an image whose name differs from the source only by case, on Linux.
+- A front matter key with no value (`key:`, `~`, `null`) is written back with no value when Formwork rewrites it, not as the text `"~"` or `"null"`.
 
 ## [4.0.4] - 2026-12-04
 
