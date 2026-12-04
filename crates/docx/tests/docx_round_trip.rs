@@ -992,7 +992,27 @@ fn a_quote_inside_a_list_item_warns_with_quo_02() {
             .value
             .markdown
     };
-    assert_eq!(read(&docx.value), read(&plain(&docx.value)));
+    assert_eq!(read(&docx.value), "- a\n\n  > q\n- b\n");
+}
+
+/// TXT-12: every character a Word document cannot hold is listed once, also when a
+/// character reference gives it, and a later conversion does not list it again.
+#[test]
+fn txt_12_lists_the_characters_character_references_give() {
+    let package = profile_package();
+    let warnings = |markdown: &str| {
+        markdown_to_docx(markdown, Path::new("."), &package, &[], true, None, &Sketch)
+            .expect("MD → DOCX")
+            .warnings
+            .into_iter()
+            .filter(|w| w.id == "TXT-12")
+            .map(|w| w.message)
+            .collect::<Vec<_>>()
+    };
+    let listed = warnings("a\u{2}b &#1; c &#7; and &#x7;\n");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert!(listed[0].ends_with("U+0001, U+0002, U+0007"), "{listed:?}");
+    assert!(warnings("plain\n").is_empty());
 }
 
 /// Task boxes are clickable controls that read back as tasks (LST-06), a list in a quote

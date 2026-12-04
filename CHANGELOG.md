@@ -37,7 +37,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The conversion warns when it removes a manual heading number (HDG-04), as `formwork check` did.
 - `formwork check` (and MCP `check_markdown`) reports what the conversion would warn, such as a missing image, a list nested too deep or an unknown code theme, by running the conversion without writing anything; on the torture corpus it takes 14 ms a document instead of 6 ms.
 - Links that run code (`javascript:`, `vbscript:`, `data:`) keep their text only in the DOCX and the theme PDF too, with a new LNK-10 warning, and the web page now warns about a link to no heading (LNK-01), as the other outputs do.
-- Control characters a Word document cannot hold still become U+FFFD, now with one TXT-12 warning that lists them.
+- Control characters a Word document cannot hold still become U+FFFD, now with one TXT-12 warning that lists them, those of character references such as `&#1;` included.
 - A Markdown file with classic Mac line endings (CR only) converts: its front matter is found (ENC-02).
 - A paragraph of plain text with thousands of amounts such as `x$y$` no longer takes seconds to convert: the dollars that stay text are found in one pass (MTH-01).
 - Word → Markdown gives back unchanged blocks as written in more cases: HTML tables (no first row turned into a header), nested quotes side by side, redundant nested emphasis such as `**a **b** c**`, remote and missing images next to text (`![alt](url)` instead of the alt text), HTML without text, and quotes, alerts, tables and headings inside list items, which no longer move after the list. Edited, a table or a heading of a list item stays after its item with an LST-04 warning instead of a warning about alerts and quotes.

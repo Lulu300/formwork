@@ -35,7 +35,7 @@ Direction: `→` MD to DOCX · `←` DOCX to MD · `⇄` both.
 | TXT-09 | ← | Special Word characters: soft hyphen, non-breaking hyphen, `w:sym` symbols. | Soft hyphen: drop. Non-breaking hyphen: `-`. Symbol: Unicode if known, else warning. |
 | TXT-10 | ⇄ | Emoji and `:shortcodes:`. | Keep emoji characters. Shortcodes stay as text (not GFM). |
 | TXT-11 | ← | Empty paragraphs used for spacing in Word. | Drop them. Several blank lines in Markdown collapse to one. |
-| TXT-12 | → | Characters XML 1.0 cannot hold: C0 controls but tab, LF and CR, and the noncharacters U+FFFE and U+FFFF. | DOCX: each becomes U+FFFD, so the document stays valid + one warning per document listing the code points. |
+| TXT-12 | → | Characters XML 1.0 cannot hold: C0 controls but tab, LF and CR, and the noncharacters U+FFFE and U+FFFF. | DOCX: each becomes U+FFFD, so the document stays valid + one warning per document listing the code points, also those a character reference (`&#1;`) gives. |
 
 ## TYP · Typography (V3)
 

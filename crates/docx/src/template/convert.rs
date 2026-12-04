@@ -25,7 +25,6 @@ use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
 use crate::typography::{Typographer, set_hyphenation};
-use crate::write::xml::unwritable_chars;
 use crate::write::{
     BOOKMARK_ID, ensure_styles_part, max_bookmark_id, text_with_math, visit_blocks, write_body,
 };
@@ -92,7 +91,6 @@ pub(crate) fn markdown_to_docx(
     if options.strip_heading_numbers.unwrap_or(numbered_headings) {
         warnings.extend(strip_heading_numbers(&mut blocks));
     }
-    warnings.extend(unwritable_chars(markdown));
     warnings.extend(super::layout::apply(&mut docx, profile, &blocks)?);
     place_toc(&mut blocks, has_toc(&kept)?, fm.toc == Some(true));
     if options.page_break_after_toc != Some(false) {
