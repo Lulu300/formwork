@@ -2,17 +2,22 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1**. WP-77 in progress, then WP-78. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.1**. WP-77 merged; next WP-78. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-77 | in progress | `wp/77-mark-profiles` | Started 2026-12-04 in `../md2docx-wp77` (Sonnet, per PLAN). 4.1 marked fields C, brief `docs/work/WP-77.md`: marking in profiles, CLI and MCP; the user's original kept as `originals/<lang>.docx` (D2, user choice), marks kept in step with field edits, replace by tag or WP-70 matching, previews (R4), bake on the marked copy, export marked or original, size warning. After WP-75 and WP-76. |
 | WP-78 | planned | — | 4.1 marked fields D, brief `docs/work/WP-78.md`: app "Marquer les champs", "Séparer" and "Associer à…" on marks, summaries in the WP-68 panel, export marked or original. After WP-77. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
-- A LibreOffice save of a marked template sets `w15:appearance hidden` on every control, a SharePoint-bound one included (a LibreOffice save of the plain template does not). Only its frame in Word changes, but it touches another tool's control (R6): WP-77 should note it in TPL-27 or restore the appearance when it re-marks.
+- A LibreOffice save of a marked template sets `w15:appearance hidden` on every control, a SharePoint-bound one included (a LibreOffice save of the plain template does not). Documented in TPL-27 by WP-77; Formwork itself never changes other tools' controls (R6).
 - Word through COM in the VM's session 0 needs `C:\Windows\System32\config\systemprofile\Desktop` (and the SysWOW64 one) to open files; `ExportAsFixedFormat` and `SaveAs2` still hang there, `Save` works. The coordinator created the folders for the check and removed them after.
+
+## Open after WP-77 (2026-12-04)
+
+- For WP-78: the app TypeScript types do not know the profile's `marked` and `original` data yet.
+- A re-mark inside a field save leaves the previews stale like any edit, with no "why stale" line in the report; only `profile template mark` keeps current previews current (brief item 5, minor).
+- 4.0.x reading a 4.1 profile: a 4.0.x replace leaves `originals/<lang>.docx` stale, and a 4.0.x variant removal leaves it orphaned (docs/spec/profile.md).
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
