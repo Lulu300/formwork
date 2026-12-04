@@ -256,6 +256,8 @@ export type BodyStart = "marker" | "after-toc" | "first-heading" | "replace-all"
 export interface Variant {
   /** Path of the Word template inside the package, e.g. `templates/fr.docx`; absent for a language that has the theme only. */
   template?: string;
+  /** Path of the template as the user gave it, kept next to the marked copy in `template` (4.1); absent for a variant never marked. */
+  original?: string;
   /** Where the body goes in the Word template; set exactly when `template` is. */
   body?: { start: BodyStart } | null;
   /** In `profile.yaml` order. */
@@ -401,6 +403,8 @@ export interface TemplateReport {
    * no place for, which become disabled and keep their settings.
    */
   disabled?: string[];
+  /** The keys of the fields Formwork marked in the new copy of the template (TPL-28); absent when nothing was marked. */
+  marked?: string[];
 }
 
 /** The fix the app offers for a problem of a template check (`formwork_ops::CheckFix`). */
@@ -793,9 +797,31 @@ export const bakeTemplate = (
     out: "out" in target ? target.out : null,
   });
 
-/** Writes a copy of a variant's template to a file chosen in the save dialog, which already asked. */
-export const exportTemplate = (id: string, lang: string, out: string) =>
-  invoke<void>("export_template", { id, lang, out });
+/**
+ * Writes a variant's template to a file chosen in the save dialog, which already asked:
+ * the file as the user gave it (`original`), else the marked copy the profile works with.
+ */
+export const exportTemplate = (id: string, lang: string, out: string, original = false) =>
+  invoke<Output<null>>("export_template", { id, lang, original, out });
+
+/** What happened to a variant's previews when its template was marked. */
+export type PreviewsAfterMark = "none" | "kept" | "stale";
+
+/** What marking the fields of a variant did (`formwork_ops::MarkReport`). */
+export interface MarkReport {
+  lang: string;
+  /** The keys of the fields now marked in the template, in mapping order. */
+  marked: string[];
+  /** The template changed; false when it was marked already. */
+  changed: boolean;
+  /** The template as it was became the variant's original. */
+  original_stored: boolean;
+  previews: PreviewsAfterMark;
+}
+
+/** Marks the fields of a variant in its template (`dryRun`: only tells what would be). */
+export const markTemplate = (id: string, lang: string, dryRun: boolean) =>
+  invoke<Output<MarkReport>>("mark_template", { id, lang, dryRun });
 
 /**
  * Writes a profile to a `.formwork-profile` file chosen in the save dialog. An existing

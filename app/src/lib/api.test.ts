@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { describe, expect, it, vi } from "vitest";
 
-import { commandError } from "./api";
+import { commandError, exportTemplate, markTemplate } from "./api";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ value: null, warnings: [] })) }));
 
 describe("command errors", () => {
   it("keeps the kind and subject of a rejected command", () => {
@@ -15,5 +18,19 @@ describe("command errors", () => {
   it("reads any other error as kind other", () => {
     expect(commandError(new Error("boom"))).toEqual({ message: "boom", kind: "other", subject: null });
     expect(commandError("lost")).toEqual({ message: "lost", kind: "other", subject: null });
+  });
+});
+
+describe("marking commands", () => {
+  it("exports the marked copy unless the original is asked for", async () => {
+    await exportTemplate("acme", "fr", "/out/a.docx");
+    expect(invoke).toHaveBeenLastCalledWith("export_template", { id: "acme", lang: "fr", original: false, out: "/out/a.docx" });
+    await exportTemplate("acme", "fr", "/out/b.docx", true);
+    expect(invoke).toHaveBeenLastCalledWith("export_template", { id: "acme", lang: "fr", original: true, out: "/out/b.docx" });
+  });
+
+  it("marks with a dry run first", async () => {
+    await markTemplate("acme", "fr", true);
+    expect(invoke).toHaveBeenLastCalledWith("mark_template", { id: "acme", lang: "fr", dryRun: true });
   });
 });

@@ -35,6 +35,7 @@ vi.mock("$lib/api", async (original) => ({
   restoreTemplate: vi.fn(),
   saveProfile: vi.fn(),
   replaceTemplate: vi.fn(),
+  markTemplate: vi.fn(),
   removeVariant: vi.fn(),
   addThemeVariant: vi.fn(),
   saveThemeProfile: vi.fn(),
@@ -367,5 +368,54 @@ describe("the check of a replaced template", () => {
     expect(editor.rows.fr.map((row) => row.key)).toEqual(["title"]);
     expect(editor.checked).toBeNull();
     expect(toasts.current?.message).toContain("FR");
+  });
+
+  describe("marking the fields (TPL-28)", () => {
+    const report = (previews: api.PreviewsAfterMark): api.MarkReport => ({
+      lang: "fr",
+      marked: ["title"],
+      changed: true,
+      original_stored: true,
+      previews,
+    });
+
+    /** The profile as marking leaves it: the title is marked and the original kept. */
+    function marked() {
+      installed.variants.fr.fields = { title: { target: "cc:formwork:title" }, version: { target: "text:VERSION" } };
+      installed.variants.fr.original = "originals/fr.docx";
+    }
+
+    it("takes the new place of the marked fields and the original, and keeps the other rows", async () => {
+      const editor = new ProfileEditor("acme");
+      expect(editor.family.variants.fr.original).toBeUndefined();
+      marked();
+      vi.mocked(api.markTemplate).mockResolvedValue({ value: report("kept"), warnings: [] });
+      const done = await editor.markTemplate("fr");
+      expect(api.markTemplate).toHaveBeenCalledWith("acme", "fr", false);
+      expect(done?.marked).toEqual(["title"]);
+      expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
+        ["title", "cc:formwork:title"],
+        ["version", "text:VERSION"],
+      ]);
+      expect(editor.family.variants.fr.original).toBe("originals/fr.docx");
+      // The previews stay current: nothing is rendered again.
+      expect(renderInBackground).not.toHaveBeenCalled();
+    });
+
+    it("makes the previews again when marking left them stale", async () => {
+      const editor = new ProfileEditor("acme");
+      marked();
+      vi.mocked(api.markTemplate).mockResolvedValue({ value: report("stale"), warnings: [] });
+      await editor.markTemplate("fr");
+      expect(renderInBackground).toHaveBeenCalledWith("acme", "fr");
+    });
+
+    it("shows the fields marked by a replace in the check", async () => {
+      const editor = new ProfileEditor("acme");
+      const replaced: api.Replaced = { found: [], matched: [], lost: [], new: {}, marked: ["title"], check: check(false) };
+      vi.mocked(api.replaceTemplate).mockResolvedValue({ value: replaced, warnings: [] });
+      await editor.replaceTemplate("fr", "/w/new.docx", { title: "Titre" });
+      expect(editor.checked?.marked).toEqual(["Titre"]);
+    });
   });
 });

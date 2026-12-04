@@ -9,8 +9,9 @@ use formwork_core::layout::{Layout, PageNumbers};
 use formwork_core::profile::Field;
 use formwork_ops::{
     AddedVariant, BakeOutcome, BakeRequest, BundleEntry, Error, FamilyInfo, ImportChoice,
-    ImportedProfile, LayoutReport, Mapping, Output, PdfEngine, Preview, Profile, ProfileFamily,
-    ProfilePlace, ProfileStore, Replaced, TemplateCheck, Typography,
+    ImportedProfile, LayoutReport, Mapping, MarkReport, Output, PdfEngine, Preview, Profile,
+    ProfileFamily, ProfilePlace, ProfileStore, Replaced, TemplateCheck, TemplateVersion,
+    Typography,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -317,22 +318,49 @@ pub fn bake_template(
     ui.output(formwork_ops::bake_template(&store, &id, &request))
 }
 
-/// Writes a copy of the template of the variant `lang` to `out`, chosen in the save
-/// dialog, which already asked before replacing a file.
+/// Writes the template of the variant `lang` to `out`, chosen in the save dialog, which
+/// already asked before replacing a file: with `original`, the file as the user gave it,
+/// else the copy the profile works with, marked (TPL-28). The warnings tell when the
+/// original is lost (PRF-11).
 #[tauri::command(async)]
 pub fn export_template(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     id: String,
     lang: String,
+    original: bool,
     out: PathBuf,
-) -> Result<(), CommandError> {
-    ui.value(formwork_ops::export_template(
+) -> Result<Output<()>, CommandError> {
+    let version = if original {
+        TemplateVersion::Original
+    } else {
+        TemplateVersion::Marked
+    };
+    ui.output(formwork_ops::export_template_as(
         &store,
         &id,
         Some(&lang),
+        version,
         &out,
         true,
+    ))
+}
+
+/// Marks the fields of the variant `lang` of an installed profile in its template; with
+/// `dry_run`, only tells what would be marked (`formwork profile template mark`).
+#[tauri::command(async)]
+pub fn mark_template(
+    ui: State<'_, UiLanguage>,
+    store: State<'_, ProfileStore>,
+    id: String,
+    lang: String,
+    dry_run: bool,
+) -> Result<Output<MarkReport>, CommandError> {
+    ui.output(formwork_ops::mark_template(
+        &store,
+        &id,
+        Some(&lang),
+        dry_run,
     ))
 }
 

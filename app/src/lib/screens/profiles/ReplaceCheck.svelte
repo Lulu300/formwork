@@ -94,6 +94,11 @@
         <MatchedList {editor} matched={pending.matched} undoable={pending.undoable} />
       </div>
     {/if}
+    {#if pending.marked.length > 0}
+      <p class="marked">
+        {plural(pending.marked.length, "mark.checkOne", "mark.checkOther", { names: pending.marked.join(", ") })}
+      </p>
+    {/if}
     {#if pending.check.pending}
       <footer>
         <p>{t("check.pendingHint")}</p>
