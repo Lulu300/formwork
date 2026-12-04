@@ -1,6 +1,6 @@
 //! Formwork's document model → one self-contained web page (V4-D11): semantic HTML with
 //! its CSS, pictures and diagrams inside, and no script. See SPEC §12 and the SMP rows of
-//! docs/PITFALLS.md.
+//! docs/pitfalls/SMP.md.
 //!
 //! [`write`] turns a Markdown document into a [`PageJob`]: the page without its fonts,
 //! and the faces it uses with their characters. This crate links no font: a

@@ -210,7 +210,7 @@ The PORT of 4.0.x (WP-70 to WP-73) lands in main first. The WP numbers are place
   - `crates/docx/src/template/{inspect,places,fill,read_back,checkbox,xml,mod}.rs`;
   - the date format mapping in `crates/core` (`front_matter` date code);
   - synthetic fixtures and tests;
-  - `docs/PITFALLS.md`; SPEC §6.1 (targets) and §10; `docs/GUIDE.md` (fields).
+  - `docs/pitfalls/`; SPEC §6.1 (targets) and §10; `docs/GUIDE.md` (fields).
 - **Acceptance tests:**
   - one per control type of §1.1 (inspect, fill and read-back);
   - a LibreOffice-saved template keeps its body marker;

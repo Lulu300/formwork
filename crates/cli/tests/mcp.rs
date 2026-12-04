@@ -1167,13 +1167,11 @@ fn code_words(cell: &str) -> Vec<&str> {
 /// guide names each one.
 #[tokio::test]
 async fn the_tools_match_spec_13_and_the_guide() {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../SPEC.md"))
-        .expect("SPEC.md");
-    let section = spec
-        .split("## 13. MCP server")
-        .nth(1)
-        .and_then(|rest| rest.split("\n## 14.").next())
-        .expect("SPEC section 13");
+    let section = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/spec/mcp.md"
+    ))
+    .expect("docs/spec/mcp.md");
     let mut specified = BTreeMap::new();
     for row in section.lines().filter(|line| line.starts_with("| `")) {
         let cells = cells(row);

@@ -7,7 +7,7 @@ use crate::message::{Language, Text};
 /// A non-fatal problem found during a conversion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Warning {
-    /// Pitfall ID from `docs/PITFALLS.md`, e.g. `INL-02`.
+    /// Pitfall ID from `docs/pitfalls/`, e.g. `INL-02`.
     pub id: &'static str,
     /// Human-readable explanation: English, unless [`Warning::in_language`] changed it.
     pub message: String,
