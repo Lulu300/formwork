@@ -112,6 +112,26 @@ fn convert_sets_values_and_writes_them_back() {
     assert!(bad.stderr.contains("KEY=VALUE"), "{}", bad.stderr);
 }
 
+/// `--set version=…` equal to the version the cover shows, the highest `history` one, is
+/// written back all the same (FMT-10).
+#[test]
+fn fmt_10_a_version_set_to_the_shown_one_is_written_back() {
+    let home = Home::new();
+    let source = "---\ntitle: Spec\nversion: \"1.00\"\nprofile: corp\nhistory:\n  - { version: \"1.00\", date: 2026-11-02 }\n  - { version: \"1.01\", date: 2026-11-04 }\n---\n\nBody\n";
+    let input = home.write("wb.md", source);
+    let run = formwork(
+        &home,
+        &["convert", "wb.md", "--set", "version=1.01", "--write-back"],
+    );
+    assert_ne!(run.code, 1, "{}", run.stderr);
+    assert!(!run.stderr.contains("FMT-10"), "{}", run.stderr);
+    let text = fs::read_to_string(input).unwrap();
+    assert_eq!(
+        text,
+        source.replace("version: \"1.00\"\nprofile", "version: \"1.01\"\nprofile")
+    );
+}
+
 #[test]
 fn missing_required_fields_exit_with_1() {
     let home = Home::new();

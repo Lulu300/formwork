@@ -8,6 +8,7 @@ use formwork_core::front_matter::{FrontMatter, HistoryEntry, format_date, read_d
 use formwork_core::message::{self, Text};
 use formwork_core::metadata::{HistoryRow, HistoryTable};
 use formwork_core::profile::{HistoryColumn, HistoryOrder, VersionTable};
+use formwork_core::version::{is_higher, numbers};
 use formwork_core::{Error, Profile, Warning};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 
@@ -116,19 +117,35 @@ fn date_format<'a>(
 }
 
 /// The indices of the `history` entries in table order: by the day each date means, read
-/// like any `history` date (FMT-07), so `15/01/2026` comes before `03/12/2026`, newest
-/// first when the table says so. A date that cannot be read sorts as written.
+/// like any `history` date (FMT-07), so `15/01/2026` comes before `03/12/2026`, and by
+/// version within a day; newest first when the table says so. An entry whose date cannot
+/// be read goes before the first entry with a higher version ([`is_higher`]), never where
+/// its text would sort.
 fn table_order(
     fm: &FrontMatter,
     order: HistoryOrder,
     format: Option<&str>,
     lang: Option<&str>,
 ) -> Vec<usize> {
-    let mut indices: Vec<usize> = (0..fm.history.len()).collect();
-    indices.sort_by_cached_key(|&i| {
-        let date = &fm.history[i].date;
-        read_date(date, format.unwrap_or("yyyy-MM-dd"), lang).unwrap_or_else(|| date.clone())
-    });
+    let version = |i: usize| fm.history[i].version.as_str();
+    let mut dated = Vec::new();
+    let mut undated = Vec::new();
+    for (i, entry) in fm.history.iter().enumerate() {
+        match read_date(&entry.date, format.unwrap_or("yyyy-MM-dd"), lang) {
+            Some(day) => dated.push((day, numbers(version(i)), i)),
+            None => undated.push(i),
+        }
+    }
+    dated.sort();
+    let mut indices: Vec<usize> = dated.into_iter().map(|(_, _, i)| i).collect();
+    undated.sort_by_key(|&i| numbers(version(i)));
+    for i in undated {
+        let at = indices
+            .iter()
+            .position(|&j| is_higher(version(j), version(i)))
+            .unwrap_or(indices.len());
+        indices.insert(at, i);
+    }
     if order == HistoryOrder::NewestFirst {
         indices.reverse();
     }
@@ -313,11 +330,19 @@ pub(crate) fn read_back(
     if history == fm.history {
         return Ok(Vec::new());
     }
-    let mut warnings = vec![Warning::new(message::wrd_11_history(
-        listed(&edited.added),
-        listed(&edited.edited),
-        listed(&edited.removed),
-    ))];
+    let changes = [
+        (
+            &edited.added,
+            message::wrd_11_history_added as fn(String) -> Text,
+        ),
+        (&edited.edited, message::wrd_11_history_edited),
+        (&edited.removed, message::wrd_11_history_removed),
+    ];
+    let mut warnings: Vec<Warning> = changes
+        .into_iter()
+        .filter(|(versions, _)| !versions.is_empty())
+        .map(|(versions, text)| Warning::new(text(listed(versions))))
+        .collect();
     warnings.extend(edited.dropped.into_iter().map(Warning::new));
     fm.history = history;
     Ok(warnings)
@@ -520,11 +545,8 @@ fn entry_from(
     Ok(base)
 }
 
-/// Versions for a warning, quoted and joined; `—` for none.
+/// Versions for a warning, quoted and joined.
 fn listed(versions: &[String]) -> String {
-    if versions.is_empty() {
-        return "—".to_owned();
-    }
     versions
         .iter()
         .map(|v| format!("{v:?}"))
@@ -614,6 +636,7 @@ mod tests {
         history: &[(&str, &str)],
         order: HistoryOrder,
         format: Option<&str>,
+        lang: &str,
     ) -> Vec<String> {
         let fm = FrontMatter {
             history: history
@@ -626,7 +649,7 @@ mod tests {
                 .collect(),
             ..FrontMatter::default()
         };
-        table_order(&fm, order, format, Some("fr"))
+        table_order(&fm, order, format, Some(lang))
             .into_iter()
             .map(|i| fm.history[i].version.clone())
             .collect()
@@ -635,12 +658,42 @@ mod tests {
     #[test]
     fn fmt_07_history_is_ordered_by_the_day_its_dates_mean() {
         let history = [("1.01", "03/12/2026"), ("1.00", "15/01/2026")];
-        let oldest = versions(&history, HistoryOrder::OldestFirst, None);
+        let oldest = versions(&history, HistoryOrder::OldestFirst, None, "fr");
         assert_eq!(oldest, ["1.00", "1.01"]);
-        let newest = versions(&history, HistoryOrder::NewestFirst, Some("MM/yyyy"));
+        let newest = versions(&history, HistoryOrder::NewestFirst, Some("MM/yyyy"), "fr");
         assert_eq!(newest, ["1.01", "1.00"]);
         let mixed = [("1.01", "3 décembre 2026"), ("1.00", "2026-01-15")];
-        let mixed = versions(&mixed, HistoryOrder::OldestFirst, None);
+        let mixed = versions(&mixed, HistoryOrder::OldestFirst, None, "fr");
         assert_eq!(mixed, ["1.00", "1.01"]);
+    }
+
+    #[test]
+    fn fmt_07_a_day_with_several_versions_is_ordered_by_version() {
+        let history = [("1.10", "2026-12-03"), ("1.9", "2026-12-03")];
+        let oldest = versions(&history, HistoryOrder::OldestFirst, None, "fr");
+        assert_eq!(oldest, ["1.9", "1.10"]);
+        let newest = versions(&history, HistoryOrder::NewestFirst, None, "fr");
+        assert_eq!(newest, ["1.10", "1.9"]);
+    }
+
+    /// `03/12/2026` cannot be read in English: its entry goes by its version, not by its
+    /// text, which would sort before `2026-…`.
+    #[test]
+    fn fmt_07_an_entry_with_an_unreadable_date_is_placed_by_its_version() {
+        let history = [
+            ("1.02", "03/12/2026"),
+            ("1.00", "2026-01-15"),
+            ("1.01", "2026-06-01"),
+        ];
+        let format = Some("yyyy-MM-dd");
+        let oldest = versions(&history, HistoryOrder::OldestFirst, format, "en");
+        assert_eq!(oldest, ["1.00", "1.01", "1.02"]);
+        let middle = [
+            ("1.01", "soon"),
+            ("1.02", "2026-06-01"),
+            ("1.00", "2026-01-15"),
+        ];
+        let newest = versions(&middle, HistoryOrder::NewestFirst, format, "en");
+        assert_eq!(newest, ["1.02", "1.01", "1.00"]);
     }
 }

@@ -18,7 +18,7 @@
   import { type Snippet, tick } from "svelte";
 
   import { moveIndex } from "./listbox";
-  import { menuPlacement } from "./menu";
+  import { menuPlacement, visibleArea } from "./menu";
 
   interface Props {
     items: MenuItem[];
@@ -52,7 +52,8 @@
     // The items exist once the menu is drawn; it is placed before the focus scrolls to them.
     await tick();
     if (button && menu) {
-      placement = menuPlacement(button.getBoundingClientRect(), menu.scrollHeight, window.innerHeight);
+      const area = visibleArea(button, window.innerHeight);
+      placement = menuPlacement(button.getBoundingClientRect(), menu.scrollHeight, area);
     }
     entries[at]?.focus();
   }

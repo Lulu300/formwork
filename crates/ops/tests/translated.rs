@@ -11,7 +11,7 @@ use std::path::Path;
 use common::{ACME_EN, ACME_FR, Acme, Home, acme, acme_body, minimal_docx};
 use formwork_core::profile::{FieldDefault, Target};
 use formwork_ops::{
-    ConvertRequest, FamilyInfo, ProfileStore, add_variant, convert, new_profile,
+    ConvertRequest, FamilyInfo, ProfileStore, add_variant, convert, form, new_profile,
     profile_suggestions, replace_template,
 };
 
@@ -288,6 +288,27 @@ fn tpl_22_one_markdown_file_converts_in_both_languages() {
     assert!(en.contains("[X] Internal"), "{en}");
     let (fr, _) = converted("Groupe", "fr");
     assert!(fr.contains("[X] Groupe"), "{fr}");
+}
+
+/// The form shows a choice written in another language as the option it checks, so the
+/// app's drop-down is not left empty.
+#[test]
+fn tpl_22_the_form_shows_a_choice_in_the_options_of_its_variant() {
+    let home = Home::new();
+    let store = install_french(&home);
+    let english = home.write("acme-en.docx", acme(&ACME_EN));
+    add_variant(&store, ACME, "en", Some("fr"), Some(&english)).unwrap();
+    let input = home.write(
+        "doc.md",
+        "---\nprofile: acme\ntitle: Plan\naccessibilite: Limitée\n---\n\nBody.\n",
+    );
+    let shown = |lang: &str| {
+        let form = form(&store, &input, None, Some(lang)).unwrap();
+        let field = form.fields.into_iter().find(|f| f.key == "accessibilite");
+        field.unwrap().value
+    };
+    assert_eq!(shown("en").as_deref(), Some("Restricted"));
+    assert_eq!(shown("fr").as_deref(), Some("Limitée"));
 }
 
 #[test]

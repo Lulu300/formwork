@@ -810,8 +810,16 @@ fn english_texts_are_unchanged() {
             "field title: text:TITRE cannot be found again in the generated document, so a change made to it in Word will not be read back",
         ),
         (
-            wrd_11_history(r#""1.3""#, r#""1.1""#, "—"),
-            r#"the version table was changed in Word, and history follows it: added "1.3"; edited "1.1"; removed —"#,
+            wrd_11_history_added(r#""1.3""#),
+            r#"rows were added to the version table in Word, and history gets them: "1.3""#,
+        ),
+        (
+            wrd_11_history_edited(r#""1.1", "1.2""#),
+            r#"rows of the version table were edited in Word, and history follows them: "1.1", "1.2""#,
+        ),
+        (
+            wrd_11_history_removed(r#""1.0""#),
+            r#"rows were removed from the version table in Word, and so are their history entries: "1.0""#,
         ),
         (
             wrd_11_version_follows(r#""1.2""#, r#""1.3""#),

@@ -109,11 +109,11 @@ fn starter_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String
     let fields = form_fields(profile, &FrontMatter::default(), &dates);
     let version_format = fields
         .iter()
-        .find(|item| source_of(profile, &item.key) == "version")
+        .find(|item| profile.source_of(&item.key) == "version")
         .and_then(|item| item.format.clone());
     let author = fields
         .iter()
-        .find(|item| source_of(profile, &item.key) == "author")
+        .find(|item| profile.source_of(&item.key) == "author")
         .map(|item| field_value(profile, item, today, words));
     let table = profile.version_table.as_ref();
     let history = sample_history(
@@ -128,7 +128,7 @@ fn starter_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String
     let mut sources = HashSet::new();
     for item in &fields {
         let field = &profile.fields[&item.key];
-        let source = source_of(profile, &item.key);
+        let source = profile.source_of(&item.key);
         // Fields that read one key share its line, written for the first of them.
         if !sources.insert(source) {
             continue;
@@ -198,11 +198,6 @@ fn starter_markdown(profile: &Profile, lang: &str, today: &str) -> Result<String
         "---\n{yaml}---\n\n# {}\n\n{}\n",
         help.heading, help.body
     ))
-}
-
-/// The front matter key a field of `profile` reads.
-fn source_of<'a>(profile: &'a Profile, key: &'a str) -> &'a str {
-    profile.fields[key].source.as_deref().unwrap_or(key)
 }
 
 /// The sample value of a field of the form, the version aside: its default, else

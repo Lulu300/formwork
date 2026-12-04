@@ -947,9 +947,17 @@ catalog! {
         en: "field {field}: {target} cannot be found again in the generated document, so a change made to it in Word will not be read back",
         fr: "Champ {field} : {target} est introuvable dans le document généré ; une modification faite dans Word ne sera donc pas relue",
     }
-    wrd_11_history(added, edited, removed) "WRD-11.history" {
-        en: "the version table was changed in Word, and history follows it: added {added}; edited {edited}; removed {removed}",
-        fr: "Le tableau des versions a été modifié dans Word et l’historique le suit : ajoutées {added} ; modifiées {edited} ; retirées {removed}",
+    wrd_11_history_added(versions) "WRD-11.history-added" {
+        en: "rows were added to the version table in Word, and history gets them: {versions}",
+        fr: "Des lignes ont été ajoutées au tableau des versions dans Word et l’historique les reçoit : {versions}",
+    }
+    wrd_11_history_edited(versions) "WRD-11.history-edited" {
+        en: "rows of the version table were edited in Word, and history follows them: {versions}",
+        fr: "Des lignes du tableau des versions ont été modifiées dans Word et l’historique les suit : {versions}",
+    }
+    wrd_11_history_removed(versions) "WRD-11.history-removed" {
+        en: "rows were removed from the version table in Word, and so are their history entries: {versions}",
+        fr: "Des lignes ont été retirées du tableau des versions dans Word, et leurs entrées de l’historique aussi : {versions}",
     }
     wrd_11_version_follows(old, new) "WRD-11.version-follows" {
         en: "version {old} is lower than the highest history version {new}: version goes from {old} to {new}",

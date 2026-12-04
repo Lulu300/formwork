@@ -833,11 +833,7 @@ impl FrontMatter {
     ) -> Result<bool, Error> {
         let mut changed = false;
         for (key, value) in values {
-            let key = profile
-                .fields
-                .get(key)
-                .and_then(|field| field.source.as_deref())
-                .unwrap_or(key);
+            let key = profile.source_of(key);
             if value.trim().is_empty() || self.text(key, profile).as_deref() == Some(value) {
                 continue;
             }
@@ -1039,7 +1035,7 @@ pub fn resolve_fields(
         let (false, Some(target)) = (field.disabled, &field.target) else {
             continue;
         };
-        let source = field.source.as_deref().unwrap_or(key);
+        let source = field.source_or(key);
         let value = explicit
             .iter()
             .find(|(explicit_key, _)| explicit_key == key)
@@ -1212,7 +1208,8 @@ pub fn format_date(date: &str, format: &str, lang: Option<&str>) -> Output<Strin
 /// `3 décembre 2026` and `1er décembre 2026` in French; `3 December 2026`,
 /// `December 3, 2026`, `December 3 2026` and `3 Dec 2026` in English; `03.12.2026` and
 /// `3. Dezember 2026` in German; `3 de diciembre de 2026` in Spanish; `d MMMM yyyy` in
-/// every language with month names. English has no numeric form: `03/12/2026` could be
+/// every language with month names. English reads a numeric date only when day and
+/// month cannot be swapped: `15/01/2026` is the 15th of January, `03/12/2026` could be
 /// either day. `None` when `text` is none of these or not a real date, such as
 /// `31/02/2026`.
 pub fn read_date(text: &str, format: &str, lang: Option<&str>) -> Option<String> {
@@ -1223,6 +1220,17 @@ pub fn read_date(text: &str, format: &str, lang: Option<&str>) -> Option<String>
     input_formats(format, lang)
         .into_iter()
         .find_map(|form| parse_date(&text, form, lang))
+        .or_else(|| unambiguous_numeric(&text, lang))
+}
+
+/// An English `dd/MM/yyyy` date whose day is above 12, so that it cannot be read the
+/// other way round, as ISO.
+fn unambiguous_numeric(date: &str, lang: Option<&str>) -> Option<String> {
+    let english = lang.map_or("en", primary_subtag).eq_ignore_ascii_case("en");
+    if !english || parse_date(date, "MM/dd/yyyy", lang).is_some() {
+        return None;
+    }
+    parse_date(date, "dd/MM/yyyy", lang)
 }
 
 /// `text` with the French ordinal `1er` (the first of the month) written `1`.
@@ -1233,12 +1241,13 @@ fn first_of_month(text: &str) -> String {
         .join(" ")
 }
 
-/// Whether `date` is an English numeric date, which reads with day and month either way.
+/// Whether `date` is an English numeric date that reads with day and month either way,
+/// both 12 or less.
 fn is_ambiguous(date: &str, lang: Option<&str>) -> bool {
     lang.map_or("en", primary_subtag).eq_ignore_ascii_case("en")
         && ["dd/MM/yyyy", "MM/dd/yyyy"]
             .iter()
-            .any(|form| parse_date(date, form, lang).is_some())
+            .all(|form| parse_date(date, form, lang).is_some())
 }
 
 /// The forms [`read_date`] accepts for a field shown as `format`, each written with the
@@ -2522,7 +2531,7 @@ mod tests {
 
     #[test]
     fn fmt_07_an_ambiguous_or_impossible_date_is_kept_with_the_accepted_forms() {
-        // English has no numeric form: 03/12/2026 could be the 3rd of December or March 12.
+        // In English, 03/12/2026 could be the 3rd of December or March 12.
         let out = format_date("03/12/2026", "d MMMM yyyy", Some("en-GB"));
         assert_eq!(out.value, "03/12/2026");
         assert_eq!(out.warnings.len(), 1);
@@ -2532,6 +2541,17 @@ mod tests {
             text.contains("2026-12-31, 31 December 2026, December 31, 2026"),
             "{text}"
         );
+        // A day above 12 cannot be a month: the date reads day first.
+        let out = format_date("15/01/2027", "d MMMM yyyy", Some("en"));
+        assert_eq!(
+            (out.value.as_str(), out.warnings),
+            ("15 January 2027", vec![])
+        );
+        // Month first is not an English form, and not ambiguous either.
+        let out = format_date("01/15/2027", "d MMMM yyyy", Some("en"));
+        assert_eq!(out.value, "01/15/2027");
+        let text = &out.warnings[0].message;
+        assert!(!text.contains("could be swapped"), "{text}");
         // A day beyond the month is no date, in any form.
         for (written, lang) in [("31/02/2026", "fr"), ("2026-02-31", "fr")] {
             let out = format_date(written, "dd/MM/yyyy", Some(lang));

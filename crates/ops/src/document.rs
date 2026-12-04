@@ -28,7 +28,8 @@ pub struct FormField {
     pub key: String,
     /// The conversion fails when the field has no value (unless `allow_missing`).
     pub required: bool,
-    /// Current value in the front matter, as written (dates stay ISO). Lists are joined.
+    /// Current value in the front matter, as written (dates stay ISO). Lists are joined, and
+    /// a choice of another language is the option it checks (TPL-22).
     pub value: Option<String>,
     /// Date format (`dd/MM/yyyy`) or version format (`x.yz`).
     pub format: Option<String>,
@@ -87,7 +88,8 @@ pub fn form(
 
 /// The enabled fields of `profile`, in profile order, with their values in `front_matter`
 /// and their defaults on the days of `dates`: what [`form`] lists, and what a Markdown
-/// starter fills ([`new_document`](crate::new_document)).
+/// starter fills ([`new_document`](crate::new_document)). A choice written in another
+/// language shows as the option it checks (`Limitée` → `Restricted`, TPL-22).
 pub(crate) fn form_fields(
     profile: &Profile,
     front_matter: &FrontMatter,
@@ -100,7 +102,9 @@ pub(crate) fn form_fields(
         .map(|(key, field)| FormField {
             key: key.clone(),
             required: field.required,
-            value: front_matter.text(field.source.as_deref().unwrap_or(key), profile),
+            value: front_matter
+                .text(field.source_or(key), profile)
+                .map(|value| profile.option_for(key, &value).to_owned()),
             format: field.format.clone(),
             default: field.default.as_ref().and_then(|d| d.value(dates)),
             options: field.options.clone(),
@@ -213,7 +217,7 @@ fn version_format(store: &ProfileStore, front_matter: &FrontMatter) -> Result<St
     Ok(profile
         .fields
         .iter()
-        .find(|(key, field)| field.source.as_deref().unwrap_or(key) == "version")
+        .find(|(key, field)| field.source_or(key) == "version")
         .and_then(|(_, field)| field.format.clone())
         .unwrap_or_else(|| DEFAULT_VERSION_FORMAT.to_string()))
 }

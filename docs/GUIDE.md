@@ -29,7 +29,7 @@ formwork:
 
 ### Dates
 
-Write a date as you usually do. ISO (`2026-12-03`) always works, and so does the display format of the field (`03/12/2026` for a field shown `dd/MM/yyyy`). In a French document (the document's `lang`, else the variant's language), `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too; in English, `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026`; in German, `03.12.2026` and `3. Dezember 2026`; in Spanish, `3 de diciembre de 2026`; and in every language with month names (also Italian, Dutch and Portuguese), the day, the month name and the year (`3 Dezember 2026`). English takes no `03/12/2026`, since it could be the 3rd of December or March 12. This applies to `date`, to every date field and to the dates of `history`, and the version table puts `history` in the order of the days.
+Write a date as you usually do. ISO (`2026-12-03`) always works, and so does the display format of the field (`03/12/2026` for a field shown `dd/MM/yyyy`). In a French document (the document's `lang`, else the variant's language), `03/12/2026`, `3/12/2026`, `03.12.2026`, `3 décembre 2026` and `1er décembre 2026` work too; in English, `3 December 2026`, `December 3, 2026`, `December 3 2026` and `3 Dec 2026`; in German, `03.12.2026` and `3. Dezember 2026`; in Spanish, `3 de diciembre de 2026`; and in every language with month names (also Italian, Dutch and Portuguese), the day, the month name and the year (`3 Dezember 2026`). English takes `15/01/2026`, day first, but no `03/12/2026`, since it could be the 3rd of December or March 12. This applies to `date`, to every date field and to the dates of `history`, and the version table puts `history` in the order of the days, versions of one day by version; an entry whose date cannot be read goes by its version.
 
 A date in no accepted form, or one that does not exist (`31/02/2026`), is kept as written with an FMT-07 warning, at conversion (`check` does not read dates), that lists the forms that work for that field. Converting back from Word keeps a date you did not change in Word as you wrote it; a date edited in Word comes back ISO.
 
@@ -85,7 +85,7 @@ When someone changes a field directly in Word (the title on the cover page, the 
 WRD-11: field version was changed in Word: version goes from "1.2" to "1.3"
 ```
 
-- A date is read with the format of its field and the `lang` of the document, so `12 juin 2026` gives `2026-06-12`.
+- A date is read like a date you write: in the format of its field or a usual form of the document's language, so `12 juin 2026` or `12/06/2026` gives `2026-06-12`.
 - An author list is split again with the separator it was joined with.
 - A field emptied in Word removes its key from the front matter.
 - When a field shows in several places, the first place that differs wins.
@@ -474,7 +474,7 @@ Then the **work screen**, in four cards:
 
 1. **File**, with "Change…".
 2. **Profile**, with its cover (click it to see the template pages large), "Change", and the language switch, which reloads the fields and keeps what you typed.
-3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter. The title field shows the title the conversion will use: the front matter `title`, else the leading `# Heading`. Left as shown, that title stays in the heading; a title you type wins.
+3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter. The title field shows the title the conversion will use: the front matter `title`, else the leading `# Heading`. The version field shows the version the cover will show, and a choice written in another language shows as the option it checks. Left as shown, these are not written back, and the title stays in the heading; a value you type wins.
 4. **Output**: the formats (Word and PDF for a Markdown file, Markdown and PDF for a Word file), the folder with "Modify…", and the exact names of the files the conversion will write.
 
 Convert stays off while a required field is empty; "Convert anyway" converts with the template text left in place. The **result** lists each file written, with "Open" and "Show in folder", what else happened and the warnings by ID. When the document is written but its PDF fails, the result says so, shows the engine's message, and offers "Retry the PDF". When an output exists, the app asks whether to keep both (it shows the name the new file gets) or replace it; "Don't ask again" saves the answer in the Settings.
@@ -538,10 +538,11 @@ history:
 
 The version table of the template is filled from `history`, oldest first by default.
 
-The table also works the other way. When someone adds, edits or removes a row in Word, converting the DOCX back to Markdown updates `history`, with one warning that lists the changes:
+The table also works the other way. When someone adds, edits or removes a row in Word, converting the DOCX back to Markdown updates `history`, with a warning for each kind of change that lists the versions:
 
 ```
-WRD-11: the version table was changed in Word, and history follows it: added "1.3"; edited "1.1"; removed —
+WRD-11: rows were added to the version table in Word, and history gets them: "1.3"
+WRD-11: rows of the version table were edited in Word, and history follows them: "1.1"
 ```
 
 - Entries Word left unchanged keep their lines, comments included. An edited entry has only its changed values rewritten and keeps its comments, even when its version was changed. A new entry is written in the style of the last one, flow `- { … }` or block, where the table puts it. `history` keeps your order, oldest or newest first, whatever the table's order.
@@ -715,7 +716,7 @@ The keys of each variant:
 
 - **`template`**: the template's path inside the package.
 - **`fields`** maps a front matter key (the name of the field) to a place in the template.
-- **`label`** is the name the app shows in its forms. Without one, the app shows its usual name for a reserved key (Title, Author…), else the key.
+- **`label`** is the name the app shows in its forms and the Markdown starter shows in its comments. A field detected with its key taken from a label keeps that label, accents included. Without one, the app shows its usual name for a reserved key (Title, Author…), else the key.
 - **`target`** says where the value goes:
 
   | Target | Meaning |

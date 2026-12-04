@@ -874,11 +874,12 @@ fn explicit_values_and_the_first_heading_come_back_from_the_docx() {
     );
 }
 
-/// The form shows the title the leading heading gives; sent back unchanged, it leaves the
-/// Markdown as it is and names the output, and the title comes back as the heading. A
-/// title typed in the form still wins (HDG-05).
+/// The form shows the title the leading heading gives. Converting without values, as the
+/// app does when the form is left as shown, leaves the Markdown as it is and names the
+/// output, and the title comes back as the heading. A title typed in the form wins
+/// (HDG-05).
 #[test]
-fn hdg_05_the_form_shows_the_heading_title_and_sending_it_back_changes_nothing() {
+fn hdg_05_the_form_shows_the_heading_title_and_converting_changes_nothing() {
     let home = Home::new();
     let source = "---\nversion: \"1.2\"\nprofile: corp\n---\n\n# From *heading*\n\nBody\n";
     let input = home.write("doc.md", source);
@@ -888,10 +889,6 @@ fn hdg_05_the_form_shows_the_heading_title_and_sending_it_back_changes_nothing()
 
     let mut sent = request(&input);
     sent.write_back = true;
-    for field in &form.fields {
-        let value = field.value.clone().unwrap_or_default();
-        sent.values.insert(field.key.clone(), value);
-    }
     let out = converted(&home, &sent);
     assert!(!out.value.input_updated);
     assert_eq!(fs::read_to_string(&input).unwrap(), source);
@@ -908,8 +905,10 @@ fn hdg_05_the_form_shows_the_heading_title_and_sending_it_back_changes_nothing()
     assert!(written.contains("title: Typed\n"), "{written}");
 }
 
+/// The form shows the version the cover shows, the highest `history` version. An explicit
+/// value equal to it is still written back: the user typed it (FMT-10).
 #[test]
-fn fmt_10_the_form_shows_the_cover_version_and_sending_it_back_changes_nothing() {
+fn fmt_10_the_form_shows_the_cover_version_and_a_value_set_to_it_is_written_back() {
     let home = Home::new();
     let source = "---\ntitle: Spec\nversion: \"1.1\"\nprofile: corp\nhistory:\n  - { version: \"1.2\", date: 2026-11-04 }\n---\n\nBody\n";
     let input = home.write("doc.md", source);
@@ -919,10 +918,6 @@ fn fmt_10_the_form_shows_the_cover_version_and_sending_it_back_changes_nothing()
 
     let mut sent = request(&input);
     sent.write_back = true;
-    for field in &form.fields {
-        let value = field.value.clone().unwrap_or_default();
-        sent.values.insert(field.key.clone(), value);
-    }
     let out = converted(&home, &sent);
     assert!(!out.value.input_updated);
     assert_eq!(fs::read_to_string(&input).unwrap(), source);
@@ -932,6 +927,16 @@ fn fmt_10_the_form_shows_the_cover_version_and_sending_it_back_changes_nothing()
         "{:?}",
         out.warnings
     );
+
+    sent.values.insert("version".into(), "1.2".into());
+    sent.force = true;
+    let out = converted(&home, &sent);
+    assert!(out.value.input_updated);
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        source.replace("\"1.1\"", "\"1.2\"")
+    );
+    assert!(!ids(&out).contains(&"FMT-10"), "{:?}", out.warnings);
 }
 
 #[test]

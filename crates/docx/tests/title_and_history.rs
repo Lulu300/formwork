@@ -353,14 +353,19 @@ fn wrd_11_rows_added_edited_and_removed_in_word_patch_history() {
     );
     assert_eq!(
         keys(&warnings),
-        ["WRD-11.history", "WRD-11.version-follows"]
+        [
+            "WRD-11.history-added",
+            "WRD-11.history-edited",
+            "WRD-11.history-removed",
+            "WRD-11.version-follows"
+        ]
     );
     assert_eq!(
         warnings[0].message,
-        r#"the version table was changed in Word, and history follows it: added "1.3"; edited "1.1"; removed "1.0""#
+        r#"rows were added to the version table in Word, and history gets them: "1.3""#
     );
     assert_eq!(
-        warnings[1].message,
+        warnings[3].message,
         r#"version "1.2" is lower than the highest history version "1.3": version goes from "1.2" to "1.3""#
     );
 }
@@ -381,7 +386,7 @@ fn wrd_11_a_date_without_a_day_comes_back_as_the_table_shows_it() {
     let (markdown, warnings) = back(&docx, &package);
     assert_eq!(
         keys(&warnings),
-        ["WRD-11.history", "WRD-11.version-follows"]
+        ["WRD-11.history-added", "WRD-11.version-follows"]
     );
     // Oldest first, as the front matter; entries Word left unchanged keep their lines.
     assert!(
@@ -411,7 +416,7 @@ fn wrd_11_a_moved_table_is_found_by_its_header() {
         markdown.contains("changes: Annexes et index }"),
         "{markdown}"
     );
-    assert_eq!(keys(&warnings), ["WRD-11.history"]);
+    assert_eq!(keys(&warnings), ["WRD-11.history-edited"]);
 }
 
 #[test]
@@ -484,9 +489,9 @@ fn wrd_11_fmt_09_a_version_changed_in_word_edits_its_entry_in_place() {
     });
     let (markdown, warnings) = back(&docx, &package);
     assert_eq!(markdown, COMMENTED.replace("\"1.1\"", "\"1.1.1\""));
-    assert_eq!(keys(&warnings), ["WRD-11.history"]);
+    assert_eq!(keys(&warnings), ["WRD-11.history-edited"]);
     assert!(
-        warnings[0].message.contains(r#"edited "1.1.1""#),
+        warnings[0].message.ends_with(r#"follows them: "1.1.1""#),
         "{warnings:?}"
     );
 }
@@ -507,8 +512,7 @@ fn wrd_11_swapped_rows_are_moves_and_the_front_matter_keeps_its_order() {
         format!("{}{zero}{one}{}", &xml[..second.start], &xml[first.end..])
     });
     let (markdown, warnings) = back(&docx, &package);
-    assert_eq!(keys(&warnings), ["WRD-11.history"]);
-    assert!(warnings[0].message.contains("removed —"), "{warnings:?}");
+    assert_eq!(keys(&warnings), ["WRD-11.history-edited"]);
     // The table now reads 1.1 below 1.0, so the front matter lists 1.1 first; the comment
     // above 1.2 stays.
     assert!(
@@ -547,10 +551,14 @@ fn wrd_11_removed_and_added_rows_keep_comments_and_say_what_is_dropped() {
     );
     assert_eq!(
         keys(&warnings),
-        ["WRD-11.history", "WRD-11.history-dropped"]
+        [
+            "WRD-11.history-added",
+            "WRD-11.history-removed",
+            "WRD-11.history-dropped"
+        ]
     );
     assert_eq!(
-        warnings[1].message,
+        warnings[2].message,
         r#"history entry "1.1", removed from the version table in Word, also had author, which the table does not show; they are dropped with it"#
     );
 }
@@ -573,13 +581,13 @@ fn wrd_11_version_follows_the_highest_version_and_is_never_added() {
     );
     assert_eq!(
         keys(&warnings),
-        ["WRD-11.history", "WRD-11.version-follows"]
+        ["WRD-11.history-added", "WRD-11.version-follows"]
     );
     // Without `version:`, none is added.
     let source = HISTORY.replace("version: \"1.2\"\nhistory", "history");
     let (markdown, warnings) = back(&add_below(&source), &package);
     assert!(!markdown.contains("\nversion:"), "{markdown}");
-    assert_eq!(keys(&warnings), ["WRD-11.history"]);
+    assert_eq!(keys(&warnings), ["WRD-11.history-added"]);
 }
 
 /// A document written before 4.0.4 has no record of its version table: the profile's
@@ -606,7 +614,7 @@ fn wrd_11_a_document_without_a_table_record_is_read_back_by_its_header() {
     );
     assert_eq!(
         keys(&warnings),
-        ["WRD-11.history", "WRD-11.version-follows"]
+        ["WRD-11.history-added", "WRD-11.version-follows"]
     );
 }
 
@@ -740,7 +748,7 @@ fn fmt_07_wrd_11_natural_history_dates_sort_and_read_back() {
     );
     assert_eq!(
         keys(&warnings),
-        ["WRD-11.history", "WRD-11.version-follows"]
+        ["WRD-11.history-added", "WRD-11.version-follows"]
     );
 }
 
@@ -763,7 +771,7 @@ fn fmt_07_wrd_11_a_free_text_table_date_is_kept_as_written() {
         markdown.contains("date: fin 2026, author: Jean Dupont, changes: Annexes"),
         "{markdown}"
     );
-    assert_eq!(keys(&warnings), ["WRD-11.history"]);
+    assert_eq!(keys(&warnings), ["WRD-11.history-edited"]);
     let (round, warnings) = back(&to_docx(&markdown, &package), &package);
     assert_eq!((round, warnings), (markdown, Vec::new()));
 }

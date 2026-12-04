@@ -288,7 +288,10 @@ export interface ImportedProfile {
 export interface FormField {
   key: string;
   required: boolean;
-  /** The document value; for a title field, the title the conversion uses, the leading `# Heading` included (HDG-05). */
+  /**
+   * The document value; for a title field, the title the conversion uses, the leading `# Heading` included (HDG-05);
+   * for a choice written in another language, the option it checks (TPL-22).
+   */
   value: string | null;
   format: string | null;
   default: string | null;

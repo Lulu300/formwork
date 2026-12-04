@@ -559,7 +559,7 @@
   "settings.cliBackHint": "Reconvertit un document Word en Markdown.",
   "settings.cliCheckHint": "Liste ce que Word ne peut pas rendre, sans rien écrire.",
   "settings.cliListHint": "Liste les profils installés et leurs identifiants.",
-  "settings.cliNewHint": "Écrit un fichier Markdown prêt à remplir pour un profil, avec un front matter qui liste déjà chaque champ.",
+  "settings.cliNewHint": "Écrit un fichier Markdown prêt à remplir pour un profil, avec un front matter qui liste déjà chaque champ : remplacez <id> par un identifiant de formwork profile list.",
   "settings.cliHelpHint": "Affiche toutes les commandes et options.",
   "settings.cliAgentsHeading": "Connecter un agent IA",
   "settings.cliAgentsNote": "Le chemin de cet ordinateur est déjà rempli.",

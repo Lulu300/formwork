@@ -85,12 +85,12 @@
     white-space: normal;
   }
 
+  /* A long target wraps in its own column: every Undo stays at the right, aligned. */
   li {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
-    gap: 4px 10px;
+    gap: 10px;
   }
 
   .move {

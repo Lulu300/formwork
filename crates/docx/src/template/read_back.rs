@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use formwork_core::EmbeddedMetadata;
 use formwork_core::front_matter::{
-    ResolvedField, Value, date_lang, field_date_format, is_date_format, parse_date,
+    ResolvedField, Value, date_lang, field_date_format, is_date_format, read_date,
 };
 use formwork_core::message::{self, Text};
 use formwork_core::metadata::{FieldRecord, TextOccurrence};
@@ -122,7 +122,7 @@ pub(crate) fn record(
         let Some(config) = profile.fields.get(&field.key) else {
             continue;
         };
-        let source = config.source.clone().unwrap_or_else(|| field.key.clone());
+        let source = config.source_or(&field.key).to_owned();
         let list = source == "author"
             || front_matter
                 .custom
@@ -194,12 +194,19 @@ pub(crate) fn read_back(
     let document = Document::load(package, body)?;
     let had_version = front_matter.version.is_some();
     let main = &document.parts[0].1;
+    let variant = metadata.profile.as_ref().and_then(|p| p.lang.as_deref());
+    let lang = date_lang(front_matter.lang.as_deref(), variant.unwrap_or("")).map(str::to_owned);
     let assumed = match (&metadata.history_table, &profile.version_table) {
         (None, Some(table)) => {
-            let variant = metadata.profile.as_ref().and_then(|p| p.lang.as_deref());
-            let date_lang = date_lang(front_matter.lang.as_deref(), variant.unwrap_or(""));
             let body = &document.body;
-            version_table::assumed_record(main, body, profile, table, front_matter, date_lang)?
+            version_table::assumed_record(
+                main,
+                body,
+                profile,
+                table,
+                front_matter,
+                lang.as_deref(),
+            )?
         }
         _ => None,
     };
@@ -230,7 +237,7 @@ pub(crate) fn read_back(
             }
         };
         let old = front_matter.text(&record.source, profile);
-        if let Err(reason) = set(front_matter, record, &value)? {
+        if let Err(reason) = set(front_matter, record, &value, lang.as_deref())? {
             warnings.push(Warning::new(reason));
             continue;
         }
@@ -299,9 +306,10 @@ pub(crate) fn plain_title(
     body: Range<usize>,
 ) -> Result<Option<String>, Error> {
     let document = Document::load(package, body)?;
-    let fields = profile.fields.iter().filter(|(key, field)| {
-        !field.disabled && field.source.as_deref().unwrap_or(key.as_str()) == "title"
-    });
+    let fields = profile
+        .fields
+        .iter()
+        .filter(|(key, field)| !field.disabled && field.source_or(key) == "title");
     let targets = fields
         .filter_map(|(_, field)| field.target.clone())
         .filter(|target| matches!(target, Target::ContentControl(_) | Target::Property(_)))
@@ -336,21 +344,23 @@ fn chosen(record: &FieldRecord, text: &str) -> Reading {
     }
 }
 
-/// Puts a value read back into the front matter: empty removes the key, a date is parsed
-/// with the field format and the document `lang`, a list is split with its separator
-/// (FMT-06), and anything else, a version included, is kept as written. The inner error
-/// is a date that does not parse, which leaves the front matter as it was.
+/// Puts a value read back into the front matter: empty removes the key; a date is read
+/// like any date (FMT-07), in the field format or a form usual in `lang` (the document
+/// language, else the variant's), and written ISO; a list is split with its separator
+/// (FMT-06); anything else, a version included, is kept as written. The inner error is a
+/// date that cannot be read, which leaves the front matter as it was.
 fn set(
     front_matter: &mut FrontMatter,
     record: &FieldRecord,
     value: &str,
+    lang: Option<&str>,
 ) -> Result<Result<(), Text>, Error> {
     let key = &record.source;
     let date_format = record.format.as_deref().filter(|f| is_date_format(f));
     if value.is_empty() {
         front_matter.remove(key);
     } else if let Some(format) = date_format {
-        let Some(date) = parse_date(value, format, front_matter.lang.as_deref()) else {
+        let Some(date) = read_date(value, format, lang) else {
             return Ok(Err(message::wrd_11_bad_date(
                 &record.key,
                 format!("{value:?}"),

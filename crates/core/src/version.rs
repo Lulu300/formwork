@@ -98,9 +98,13 @@ fn first_version(format: &str) -> Result<String, Error> {
 /// Whether `version` is higher than `other`, part by part as numbers (`1.10` > `1.9`,
 /// `1.2.1` > `1.2`). A version not made of numbers is neither higher nor lower.
 pub fn is_higher(version: &str, other: &str) -> bool {
-    let numbers =
-        |v: &str| -> Option<Vec<u64>> { v.split('.').map(|n| n.trim().parse().ok()).collect() };
     matches!((numbers(version), numbers(other)), (Some(a), Some(b)) if a > b)
+}
+
+/// The parts of `version` as numbers, which sort as [`is_higher`] compares them; `None`
+/// for a version not made of numbers.
+pub fn numbers(version: &str) -> Option<Vec<u64>> {
+    version.split('.').map(|n| n.trim().parse().ok()).collect()
 }
 
 /// The highest version among the `history` entries ([`is_higher`]); `None` without

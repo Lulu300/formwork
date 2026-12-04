@@ -258,7 +258,7 @@ pub(crate) fn sample_markdown(profile: &Profile, lang: &str, today: &str) -> Res
         if field.disabled || field.target.is_none() {
             continue;
         }
-        let source = field.source.as_deref().unwrap_or(key);
+        let source = field.source_or(key);
         if !sources.insert(source) {
             continue;
         }
@@ -298,7 +298,7 @@ pub(crate) fn sample_value(
     today: &str,
     words: &Words,
 ) -> String {
-    let source = field.source.as_deref().unwrap_or(key);
+    let source = field.source_or(key);
     let no_front_matter = FrontMatter::default();
     let date = field_date_format(profile, &no_front_matter, field, source);
     if date.is_some() {

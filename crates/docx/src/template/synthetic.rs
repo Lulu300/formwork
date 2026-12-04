@@ -739,6 +739,16 @@ fn inspect_keys_drop_elisions_plurals_and_edge_stop_words() {
             profile.fields.keys()
         );
     }
+    // The label a key comes from is kept as written, for the form and the starter.
+    let label = |key: &str| profile.fields[key].label.clone();
+    assert_eq!(
+        label("date-applicabilite").as_deref(),
+        Some("Date d\u{2019}applicabilité")
+    );
+    assert_eq!(label("approbateurs").as_deref(), Some("Approbateur(s)"));
+    assert_eq!(label("accessibilite").as_deref(), Some("Accessibilité"));
+    assert_eq!(label("propriete"), None, "a fragment of a sentence");
+    assert_eq!(label("owner"), None);
 }
 
 /// TPL-05: a bracket placeholder of several words is a text field, not a date.

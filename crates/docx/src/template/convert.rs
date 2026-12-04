@@ -326,7 +326,7 @@ fn typeset_fields(
         if matches!(field.target, Target::Choice(_)) {
             continue;
         }
-        let source = config.source.as_deref().unwrap_or(&field.key);
+        let source = config.source_or(&field.key);
         let shaped = config.format.is_some()
             || source == "version"
             || front_matter::field_date_format(profile, fm, config, source).is_some();
@@ -424,11 +424,7 @@ fn formula_fields(
         if matches!(field.target, Target::Choice(_)) {
             continue;
         }
-        let source = profile
-            .fields
-            .get(&field.key)
-            .and_then(|config| config.source.as_deref())
-            .unwrap_or(&field.key);
+        let source = profile.source_of(&field.key);
         if source == "title" && !title_formulas.is_empty() {
             continue;
         }

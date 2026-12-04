@@ -268,6 +268,21 @@ fn wrd_11_text_values_edited_in_word_go_to_the_front_matter() {
         == r#"field date was changed in Word: date goes from "2026-10-20" to "2026-06-12""#));
 }
 
+/// A cover date typed in Word in a form usual in the document's language, not the field
+/// format, is read as a `history` date is (FMT-07).
+#[test]
+fn fmt_07_wrd_11_a_cover_date_typed_the_usual_way_is_read_back() {
+    let package = profile_package();
+    let docx = retyped(
+        &generated(&package),
+        "word/header1.xml",
+        &[("Date : 20 octobre 2026", "Date : 12/06/2026")],
+    );
+    let (fm, warnings) = back(&docx, &package.profile);
+    assert_eq!(fm.date.as_deref(), Some("2026-06-12"));
+    assert_eq!(keys(&warnings), ["WRD-11.changed"]);
+}
+
 #[test]
 fn wrd_11_a_checked_option_and_a_property_are_read_back() {
     let package = profile_package();

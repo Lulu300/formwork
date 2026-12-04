@@ -154,6 +154,13 @@ pub struct DefaultDates {
     pub file: Option<String>,
 }
 
+impl Field {
+    /// The front matter key this field reads: its `source`, else its own `key`.
+    pub fn source_or<'a>(&'a self, key: &'a str) -> &'a str {
+        self.source.as_deref().unwrap_or(key)
+    }
+}
+
 impl FieldDefault {
     /// The fixed text of this default; `None` for a date default.
     pub fn fixed(&self) -> Option<&str> {
@@ -459,6 +466,33 @@ pub const DEFAULT_PROFILE_ID: &str = "default";
 pub const DEFAULT_PROFILE_NAME: &str = "Default";
 
 impl Profile {
+    /// The front matter key the field `key` reads ([`Field::source_or`]); `key` itself for
+    /// a key with no field.
+    pub fn source_of<'a>(&'a self, key: &'a str) -> &'a str {
+        self.fields
+            .get(key)
+            .map_or(key, |field| field.source_or(key))
+    }
+
+    /// The option of the `choice:` field `key` that `value` names: one of the field's own
+    /// options as written, else the option an alias of another language stands for
+    /// (`Limitée` → `Restricted`, TPL-22), else `value` itself. Case and surrounding
+    /// spaces do not count.
+    pub fn option_for<'a>(&'a self, key: &str, value: &'a str) -> &'a str {
+        let same = |a: &str| a.trim().to_lowercase() == value.trim().to_lowercase();
+        let options = self
+            .fields
+            .get(key)
+            .map_or(&[][..], |f| f.options.as_slice());
+        if options.iter().any(|option| same(option)) {
+            return value;
+        }
+        self.option_aliases
+            .get(key)
+            .and_then(|aliases| aliases.iter().find(|(alias, _)| same(alias)))
+            .map_or(value, |(_, option)| option.as_str())
+    }
+
     /// Adds `field` under `key`, or under `key-2`, `key-3`… when the key is taken, and
     /// returns the key used (SPEC §10). A renamed field still reads the front matter key
     /// `key`, unless it already reads another one.

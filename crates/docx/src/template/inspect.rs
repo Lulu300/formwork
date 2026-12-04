@@ -267,6 +267,8 @@ struct Found {
     placeholder: String,
     key: String,
     format: Option<String>,
+    /// The label the key comes from, when there is one.
+    label: Option<String>,
     /// Part, paragraph and byte offset, to number the occurrence.
     at: (usize, usize, usize),
 }
@@ -291,7 +293,7 @@ fn add_placeholders(
                 if placeholder == BODY_TEXT {
                     continue;
                 }
-                let (key, format) = classify(placeholder, || {
+                let (key, format, name) = classify(placeholder, || {
                     label_above(&roots[part], texts[part], paragraph, placeholder)
                         .unwrap_or_else(|| label(paragraphs, index, m.start()))
                 });
@@ -299,6 +301,7 @@ fn add_placeholders(
                     placeholder: placeholder.to_owned(),
                     key,
                     format,
+                    label: name,
                     at: (part, index, m.start()),
                 });
             }
@@ -336,6 +339,7 @@ fn add_placeholders(
                     occurrence: (!shared).then_some(*occurrence),
                 }),
                 format: f.format.clone(),
+                label: f.label.clone(),
                 ..Field::default()
             };
             profile.add_field(f.key.clone(), field);
@@ -346,19 +350,23 @@ fn add_placeholders(
     }
 }
 
-/// Key and format of a placeholder. `label` gives the text next to it, when needed.
-fn classify(placeholder: &str, label: impl FnOnce() -> String) -> (String, Option<String>) {
+/// Key, format and label of a placeholder. `label` gives the text next to it, when
+/// needed; it is kept as the field's label when the key comes from it ([`label_of`]).
+fn classify(
+    placeholder: &str,
+    label: impl FnOnce() -> String,
+) -> (String, Option<String>, Option<String>) {
     if let Some(inner) = placeholder
         .strip_prefix("{{")
         .and_then(|p| p.strip_suffix("}}"))
     {
-        return (key_of(inner), None);
+        return (key_of(inner), None, None);
     }
     if matches!(placeholder, "TITRE" | "TITLE") {
-        return ("title".into(), None);
+        return ("title".into(), None, None);
     }
     if placeholder.len() <= 4 && placeholder.to_lowercase().starts_with("x.y") {
-        return ("version".into(), Some(placeholder.to_lowercase()));
+        return ("version".into(), Some(placeholder.to_lowercase()), None);
     }
     let label = label();
     let format = date_format_of(placeholder);
@@ -368,12 +376,20 @@ fn classify(placeholder: &str, label: impl FnOnce() -> String) -> (String, Optio
         _ if is_name(placeholder) => "name",
         (None, None) => "field",
     };
-    let key = if label.is_empty() {
-        key_of(fallback)
-    } else {
-        key_of(&label)
-    };
-    (key, format)
+    if label.is_empty() {
+        return (key_of(fallback), format, None);
+    }
+    (key_of(&label), format, label_of(&label))
+}
+
+/// The label a field keeps from the template text `label` its key comes from, with its
+/// accents and spelling (`Date d'applicabilité`). `None` for a reserved key, which has
+/// its own name, and for a fragment whose key drops words (`est la propriété d'` gives
+/// `propriete`).
+fn label_of(label: &str) -> Option<String> {
+    let key = key_of(label);
+    let whole = key == slug(label) && key.split('-').count() >= label.split_whitespace().count();
+    whole.then(|| label.to_owned())
 }
 
 /// What a text of a template stands for, whatever its language: a translated template
@@ -577,6 +593,7 @@ fn add_choices(profile: &mut Profile, paragraphs: &[Paragraph], xml: &str) {
             target: Some(target),
             options: group.options.iter().map(|o| o.label.clone()).collect(),
             default,
+            label: label_of(&group.label),
             ..Field::default()
         };
         profile.add_field(key_of(&group.label), field);
