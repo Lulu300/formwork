@@ -434,4 +434,17 @@ describe("the check of a replaced template", () => {
     ]);
     expect(editor.rows.fr.map((row) => row.uid)).toEqual(uids);
   });
+
+  it("tpl_29 splits a marked field over its controls, each new field addressing its own", () => {
+    installed.variants.fr.fields = { signature: { label: "Signature", target: "cc:formwork:signature" } };
+    const editor = new ProfileEditor("acme");
+    const control = (occurrence: number) =>
+      ({ target: `cc:formwork:signature#${occurrence}`, kind: "control", occurrence, used_by: ["signature"] }) as api.ProfilePlace;
+    const [first] = editor.rows.fr;
+    editor.split(first.uid, [control(1), control(2)], "Signature");
+    expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
+      ["signature", "cc:formwork:signature#1"],
+      ["signature-2", "cc:formwork:signature#2"],
+    ]);
+  });
 });

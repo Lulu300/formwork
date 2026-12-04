@@ -258,11 +258,14 @@ export function uniqueKey(base: string, taken: string[]): string {
 
 /**
  * The places a field writes to when it can be split into one field per place: a `text:`
- * target without an occurrence reaching several places of the same text, in document
- * order. Empty for any other field, such as a marked one or a check box group.
+ * target without an occurrence reaching several places of the same text, or a mark
+ * `cc:formwork:<key>` on several controls, in document order. Empty for any other field,
+ * such as a check box group or a control of another tool.
  */
 export function splitPlaces(row: Pick<FieldRow, "key" | "target">, places: api.ProfilePlace[]): api.ProfilePlace[] {
-  if (targetKind(row.target) !== "text" || /#\d+$/.test(row.target.trim())) return [];
+  const target = row.target.trim();
+  const splittable = targetKind(target) === "text" || target.startsWith("cc:formwork:");
+  if (!splittable || /#\d+$/.test(target)) return [];
   const reached = places.filter((place) => place.used_by.includes(row.key));
   return reached.length > 1 ? reached.toSorted((a, b) => a.occurrence - b.occurrence) : [];
 }

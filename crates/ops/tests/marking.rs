@@ -321,7 +321,11 @@ fn tpl_29_a_place_split_into_its_own_field_moves_the_marks() {
         ..FamilyInfo::default()
     };
     save_profile(&store, &file, profile, &info, false).unwrap();
-    assert_eq!(tags(&template_of(&store, "fr")), ["formwork:signature"]);
+    // Both cells carry the mark, which the places list one by one.
+    assert_eq!(
+        tags(&template_of(&store, "fr")),
+        ["formwork:signature#1", "formwork:signature#2"]
+    );
 
     // The editor splits it: one field for each cell.
     edit_fields(&store, |fields| {
@@ -364,6 +368,110 @@ fn tpl_29_a_place_split_into_its_own_field_moves_the_marks() {
     let owner = text.find("Ada Martin").expect(&text);
     let approver = text.find("Bo Lin").expect(&text);
     assert!(owner < approver, "{text}");
+}
+
+#[test]
+fn tpl_29_a_marked_field_in_two_places_is_split_by_control() {
+    let home = Home::new();
+    let store = home.store();
+    let given = two_signatures();
+    let file = home.write("acme-fr.docx", given.clone());
+    let mut profile = formwork_ops::inspect_template(&file).unwrap().value;
+    profile.id = ACME.into();
+    profile.name = "Acme".into();
+    profile.fields = IndexMap::from([(
+        "signature".to_owned(),
+        Field {
+            label: Some("Signature".into()),
+            target: Some(target("text:Prénom NOM et rôle")),
+            ..Field::default()
+        },
+    )]);
+    let info = FamilyInfo {
+        lang: Some("fr".into()),
+        ..FamilyInfo::default()
+    };
+    save_profile(&store, &file, profile, &info, false).unwrap();
+    // Marked once, both cells carry the mark: the editor sees one place for each.
+    let places = formwork_ops::profile_places(&store, ACME, Some("fr")).unwrap();
+    let cells: Vec<_> = places
+        .iter()
+        .filter(|p| {
+            p.place
+                .target
+                .to_string()
+                .starts_with("cc:formwork:signature")
+        })
+        .map(|p| (p.place.target.to_string(), p.used_by.clone()))
+        .collect();
+    assert_eq!(
+        cells,
+        [
+            (
+                "cc:formwork:signature#1".to_owned(),
+                vec!["signature".to_owned()]
+            ),
+            (
+                "cc:formwork:signature#2".to_owned(),
+                vec!["signature".to_owned()]
+            ),
+        ]
+    );
+
+    // The editor splits it: one field for each control.
+    edit_fields(&store, |fields| {
+        let field = fields.shift_remove("signature").unwrap();
+        for (key, n) in [("signature", 1), ("signature-2", 2)] {
+            let target = Some(format!("cc:formwork:signature#{n}").parse().unwrap());
+            fields.insert(
+                key.into(),
+                Field {
+                    target,
+                    ..field.clone()
+                },
+            );
+        }
+    });
+    assert_eq!(
+        tags(&template_of(&store, "fr")),
+        ["formwork:signature", "formwork:signature-2"]
+    );
+    let saved = |store: &ProfileStore| {
+        store.load(ACME).unwrap().family.variants["fr"]
+            .fields
+            .clone()
+    };
+    let fields = saved(&store);
+    assert_eq!(
+        fields["signature"].target,
+        Some(target("cc:formwork:signature"))
+    );
+    assert_eq!(
+        fields["signature-2"].target,
+        Some(target("cc:formwork:signature-2"))
+    );
+    let marked = template_of(&store, "fr");
+
+    // A second save changes nothing, and the original stays as it was given.
+    edit_fields(&store, |_| {});
+    assert_eq!(template_of(&store, "fr"), marked);
+    assert_eq!(saved(&store), fields);
+    assert_eq!(original_of(&store, "fr"), Some(given));
+
+    // Each cell takes its own value.
+    let input = home.write(
+        "signed.md",
+        "---\nprofile: acme\ntitle: Plan\nsignature: Ada Martin\nsignature-2: Bo Lin\n---\n\nBody.\n",
+    );
+    let request = formwork_ops::ConvertRequest {
+        input,
+        ..formwork_ops::ConvertRequest::default()
+    };
+    let done = formwork_ops::convert(&store, &request).unwrap();
+    let text = common::docx_text(&done.value.output);
+    let first = text.find("Ada Martin").expect(&text);
+    let second = text.find("Bo Lin").expect(&text);
+    assert!(first < second, "{text}");
 }
 
 /// The package of the French Acme profile as an older Formwork wrote it: no original, the

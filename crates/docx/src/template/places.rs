@@ -4,6 +4,7 @@
 //! Places come from the parts `inspect` scans: the cover (the main document outside the
 //! replaced body and the version table samples), the headers and the footers.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use formwork_core::profile::Target;
@@ -16,7 +17,10 @@ use super::inspect::{
     PLACEHOLDER, ScannedPart, TextKind, date_format_of, kept_paragraphs, label, label_above, scan,
 };
 use super::xml::parse;
-use super::xml::{CONTROL_MARK, Element, Paragraph, collapse, control_name, fields, is_checkbox};
+use super::xml::{
+    CONTROL_MARK, Element, MARK_PREFIX, Paragraph, collapse, control_name, fields, is_checkbox,
+    split_index,
+};
 use super::{BODY_TAG, BODY_TEXT, checkbox, props, toc};
 use crate::package::Package;
 
@@ -27,7 +31,8 @@ const MAX_TEXT: usize = 60;
 /// A place of a template that a field can target (D10).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Place {
-    /// The target a field gives to write there, e.g. `text:Prénom NOM#2`.
+    /// The target a field gives to write there, e.g. `text:Prénom NOM#2`, or
+    /// `cc:formwork:signature#2` for the second of several controls with that mark.
     pub target: Target,
     /// What kind of place it is.
     pub kind: PlaceKind,
@@ -88,6 +93,11 @@ impl Place {
                 },
             ) => mine == placeholder && occurrence.is_none_or(|n| n == self.occurrence),
             (Target::Choice(mine), Target::Choice(label)) => same_text(mine, label),
+            // A mark on several controls has a place for each, `formwork:<key>#n`; the
+            // target without `#n` reaches them all.
+            (Target::ContentControl(mine), Target::ContentControl(name)) => {
+                mine == name || (split_index(mine).1.is_some() && split_index(mine).0 == name)
+            }
             (mine, target) => mine == target,
         }
     }
@@ -477,8 +487,10 @@ impl<'a> Parsed<'a> {
     /// `inspect` proposes.
     fn located(&self, proposal: &Profile) -> Vec<Located> {
         let mut places = Vec::new();
+        let tags = self.mark_counts();
+        let mut seen = BTreeMap::new();
         for part in 0..self.parts.len() {
-            self.add_controls(part, &mut places);
+            self.add_controls(part, &mut places, &tags, &mut seen);
             self.add_properties(part, &mut places);
             self.add_choices(part, &mut places);
         }
@@ -493,27 +505,61 @@ impl<'a> Parsed<'a> {
         places
     }
 
-    /// Content controls with a tag or title, but checkboxes, the body marker, and the
-    /// controls that are no place for text: around checkboxes (a group's mark), around
-    /// other controls, or a repeating section (TPL-24).
-    fn add_controls(&self, part: usize, places: &mut Vec<Located>) {
+    /// The content controls of a part that are places for text: with a tag or title, but
+    /// not checkboxes, the body marker, nor those that are no place for text: around
+    /// checkboxes (a group's mark), around other controls, or a repeating section
+    /// (TPL-24). With their names.
+    fn text_controls(&self, part: usize) -> Vec<(&Element, String)> {
         let xml = &self.parts[part].xml;
-        let controls = self.roots[part]
+        self.roots[part]
             .descendants()
             .into_iter()
             .filter(|e| e.name == "w:sdt" && self.parts[part].keeps(e.span.start))
-            .filter(|sdt| !is_checkbox(sdt) && !holds_no_text(sdt, xml));
-        for sdt in controls {
-            let Some(name) = control_name(sdt, xml).filter(|name| name != BODY_TAG) else {
-                continue;
-            };
+            .filter(|sdt| !is_checkbox(sdt) && !holds_no_text(sdt, xml))
+            .filter_map(|sdt| Some((sdt, control_name(sdt, xml).filter(|name| name != BODY_TAG)?)))
+            .collect()
+    }
+
+    /// How many controls each mark `formwork:<key>` is on, over all the parts.
+    fn mark_counts(&self) -> BTreeMap<String, usize> {
+        let mut counts = BTreeMap::new();
+        for part in 0..self.parts.len() {
+            for (_, name) in self.text_controls(part) {
+                if name.starts_with(MARK_PREFIX) {
+                    *counts.entry(name).or_insert(0) += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    /// The content controls that are places ([`Self::text_controls`]). A mark on several
+    /// controls has one place for each, addressed `formwork:<key>#n` in document order
+    /// (`tags` counts them, `seen` numbers them).
+    fn add_controls(
+        &self,
+        part: usize,
+        places: &mut Vec<Located>,
+        tags: &BTreeMap<String, usize>,
+        seen: &mut BTreeMap<String, usize>,
+    ) {
+        let xml = &self.parts[part].xml;
+        for (sdt, name) in self.text_controls(part) {
             let text = sdt
                 .child("w:sdtContent")
                 .map(|content| collapse(&content.plain_text(xml)))
                 .unwrap_or_default();
+            let (name, occurrence) = if tags.get(&name).is_some_and(|&count| count > 1) {
+                let n = seen.entry(name.clone()).or_insert(0);
+                *n += 1;
+                (format!("{name}#{n}"), *n)
+            } else {
+                (name, 1)
+            };
             let place = self.place(part, Target::ContentControl(name), PlaceKind::Control);
             let place = Place {
                 text,
+                occurrence,
                 label: self.label_left(part, sdt.span.start),
                 ..place
             };

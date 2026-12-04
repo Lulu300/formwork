@@ -394,12 +394,29 @@ describe("splitting a field over its places (TPL-29)", () => {
     expect(splitPlaces(row, [place(2, ["signature"]), place(1, ["signature"])]).map((p) => p.occurrence)).toEqual([1, 2]);
   });
 
-  it("is not offered for one place, an occurrence already given, a marked field or a check box group", () => {
+  it("is offered for a mark on several controls, which the split addresses by `#n`", () => {
+    const control = (occurrence: number): api.ProfilePlace => ({
+      ...place(occurrence, ["signature"]),
+      target: `cc:formwork:signature#${occurrence}`,
+      kind: "control",
+    });
+    const row = { ...signature(), target: "cc:formwork:signature" };
+    const parts = splitPlaces(row, [control(2), control(1)]);
+    expect(parts.map((p) => p.occurrence)).toEqual([1, 2]);
+    expect(splitRow(row, parts, [], "Signature").map((r) => [r.key, r.target])).toEqual([
+      ["signature", "cc:formwork:signature#1"],
+      ["signature-2", "cc:formwork:signature#2"],
+    ]);
+    expect(splitPlaces(row, [control(1)])).toEqual([]);
+    expect(splitPlaces({ ...row, target: "cc:Client" }, [control(1), control(2)])).toEqual([]);
+  });
+
+  it("is not offered for one place, an occurrence already given, a control of another tool or a check box group", () => {
     const row = signature();
     expect(splitPlaces(row, [place(1, ["signature"]), place(2, ["other"])])).toEqual([]);
     const both = [place(1, ["signature"]), place(2, ["signature"])];
     expect(splitPlaces({ ...row, target: "text:Prénom NOM et rôle#1" }, both)).toEqual([]);
-    expect(splitPlaces({ ...row, target: "cc:formwork:signature" }, both)).toEqual([]);
+    expect(splitPlaces({ ...row, target: "cc:formwork:signature#1" }, both)).toEqual([]);
     expect(splitPlaces({ ...row, target: "choice:Accessibilité" }, both)).toEqual([]);
   });
 
