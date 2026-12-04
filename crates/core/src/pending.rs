@@ -92,7 +92,7 @@ impl ProfileStore {
     /// Forgets the pending template of the variant `lang` of profile `id`: its previous
     /// state is deleted. Nothing pending is no error.
     pub fn drop_pending(&self, id: &str, lang: &str) -> Result<(), Error> {
-        remove_folder(self.pending_folder(id, lang)?)?;
+        self.remove_pending(self.pending_folder(id, lang)?)?;
         let root = self.pending_root(id)?;
         // The folders of the profile and of the store go once empty.
         for folder in [root.as_path(), root.parent().unwrap_or(&root)] {
@@ -103,12 +103,13 @@ impl ProfileStore {
         Ok(())
     }
 
-    /// Forgets every pending template of profile `id`, e.g. when it is removed.
-    pub(crate) fn drop_all_pending(&self, id: &str) -> Result<(), Error> {
+    /// Forgets every pending template of profile `id`, e.g. when it is removed or
+    /// replaced by another profile with the same id.
+    pub fn drop_all_pending(&self, id: &str) -> Result<(), Error> {
         for lang in self.pending_languages(id)? {
             self.drop_pending(id, &lang)?;
         }
-        remove_folder(self.pending_root(id)?)
+        self.remove_pending(self.pending_root(id)?)
     }
 
     /// Installs the package file `bytes` of profile `id` as it is, byte for byte, e.g. a
@@ -119,12 +120,27 @@ impl ProfileStore {
 
     /// The folder of the pending templates of profile `id`.
     fn pending_root(&self, id: &str) -> Result<PathBuf, Error> {
-        Ok(self.dir()?.join(PENDING_FOLDER).join(plain_name(id)?))
+        let id = plain_name(id, "profile id")?;
+        Ok(self.dir()?.join(PENDING_FOLDER).join(id))
     }
 
     /// The folder of the pending template of the variant `lang` of profile `id`.
     fn pending_folder(&self, id: &str, lang: &str) -> Result<PathBuf, Error> {
-        Ok(self.pending_root(id)?.join(plain_name(lang)?))
+        Ok(self.pending_root(id)?.join(plain_name(lang, "language")?))
+    }
+
+    /// Removes the folder `path` of pending templates with its content; a missing one is
+    /// no error. A path outside the folder of the pending templates is refused, so that a
+    /// name that slipped through never deletes anything else.
+    fn remove_pending(&self, path: PathBuf) -> Result<(), Error> {
+        let root = self.dir()?.join(PENDING_FOLDER);
+        if path == root || !path.starts_with(&root) {
+            return Err(Error::Profile(format!(
+                "{} is not a pending template folder",
+                path.display()
+            )));
+        }
+        remove_folder(path)
     }
 }
 

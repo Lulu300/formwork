@@ -13,8 +13,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, write};
-use crate::profiles::{template_path, variant_key, variant_template};
-use crate::template_check::{TemplateCheck, check_variant};
+use crate::profiles::{shown_key, template_path, variant_key, variant_template};
+use crate::template_check::{TemplateCheck, check_variant, replace_record};
 
 /// A place of a variant's template, with the fields that write there.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -169,9 +169,10 @@ pub fn profile_suggestions(
 /// its preview images, which show the old template. A language that has the theme only
 /// gets its first Word template ([`add_word_template`]).
 ///
-/// The new template is then checked as installed ([`check_variant`]), also with `dry_run`.
-/// Unless `dry_run`, the profile as it was is kept until [`accept_template`] or
-/// [`restore_template`]; a second replace before either keeps the first previous state.
+/// The new template is checked as it will be installed ([`check_variant`]) before anything
+/// is saved, also with `dry_run`. Unless `dry_run`, the profile as it was is then kept
+/// until [`accept_template`] or [`restore_template`]; a second replace before either keeps
+/// the first previous state.
 /// With `dry_run`, nothing is saved and the report alone tells the matched and lost
 /// fields. Returns the report and the check with the warnings of inspecting and
 /// installing the new template, and PRF-05 for previews that cannot be read.
@@ -209,13 +210,12 @@ pub fn replace_template(
             warnings,
         },
     } = staged;
-    if !dry_run {
-        let record = serde_json::to_vec(&report).expect("a template report serializes to JSON");
-        store.keep_previous(id, &key, &record)?;
-        store.save(&package)?;
-    }
     let mut check = check_variant(&package, &key, Some(&report))?;
-    check.pending = !dry_run;
+    if !dry_run {
+        store.keep_previous(id, &key, &replace_record(&package, &key, &report)?)?;
+        store.save(&package)?;
+        check.pending = true;
+    }
     Ok(Output {
         value: Replaced { report, check },
         warnings,
@@ -266,7 +266,11 @@ fn install_template(
     let mut warnings = std::mem::take(&mut package.warnings);
     warnings.extend(inspected);
     // The profile keeps its body start: the user decides how to fix it (TPL-21).
-    warnings.extend(formwork_docx::missing_body_start(&new, &profile, key)?);
+    warnings.extend(formwork_docx::missing_body_start(
+        &new,
+        &profile,
+        &shown_key(key),
+    )?);
     report.new = suggestions(&new, proposal, &profile)?;
     let styled = formwork_docx::add_missing_styles(&new, &profile)?;
     if !dry_run {
@@ -350,7 +354,11 @@ fn add_word_template(
         fields,
         ..profile
     };
-    warnings.extend(formwork_docx::missing_body_start(&new, &placed, key)?);
+    warnings.extend(formwork_docx::missing_body_start(
+        &new,
+        &placed,
+        &shown_key(key),
+    )?);
     report.new = suggestions(&new, proposal, &placed)?;
     let styled = formwork_docx::add_missing_styles(&new, &placed)?;
     if !dry_run {
@@ -616,9 +624,20 @@ impl TemplateReport {
             let old = field.moved_from.as_ref().unwrap_or(&field.target);
             message::tpl_22_matched(&field.key, old, &field.target)
         });
-        let lost = (self.lost.iter()).map(|field| message::tpl_20_lost(&field.key, &field.target));
+        let lost = (self.lost.iter())
+            .map(|field| message::tpl_20_lost(&field.key, place_name(&field.target)));
         matched.chain(lost).map(Warning::new).collect()
     }
+}
+
+/// A place of a template as the app names it (TPL-20): its text, tag, property or label
+/// between « », without the occurrence of a text.
+pub(crate) fn place_name(target: &Target) -> String {
+    let name = match target {
+        Target::ContentControl(name) | Target::Property(name) | Target::Choice(name) => name,
+        Target::Text { placeholder, .. } => placeholder,
+    };
+    format!("« {name} »")
 }
 
 /// [`suggested_fields`] of the variant `key` of `package`.

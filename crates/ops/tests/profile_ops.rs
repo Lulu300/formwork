@@ -335,7 +335,7 @@ fn tpl_21_a_new_template_without_the_body_start_warns_and_converting_says_how_to
     // TPL-09: `inspect` would propose replace-all for such a template.
     assert_eq!(ids(&dry), ["TPL-09.replace-all", "TPL-21.no-marker"]);
     assert!(
-        dry.warnings[1].message.contains("en variant"),
+        dry.warnings[1].message.contains("EN variant"),
         "{}",
         dry.warnings[1].message
     );

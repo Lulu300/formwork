@@ -67,8 +67,8 @@
           {problems.length === 0
             ? t("check.clean")
             : plural(problems.length, "check.problemsOne", "check.problemsOther")}
-          {#if !pending.check.preview}{t("check.noPreview")}{/if}
         </p>
+        {#if !pending.check.preview}<p>{t("check.noPreview")}</p>{/if}
       </div>
       {#if !pending.check.pending}
         <IconButton icon="close" size="small" label={t("dialog.close")} onclick={() => (editor.checked = null)} />

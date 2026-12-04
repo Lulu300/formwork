@@ -336,8 +336,8 @@ describe("the check of a replaced template", () => {
     expect(editor.focus).toEqual({ kind: "field", key: "version" });
   });
 
-  it("tpl_23 shows a pending check on the next visit and keeps the new template", async () => {
-    vi.mocked(api.pendingTemplates).mockResolvedValue(["fr"]);
+  it("tpl_23 shows a pending check on the next visit, keeps the new template, then shows the next language", async () => {
+    vi.mocked(api.pendingTemplates).mockResolvedValueOnce(["fr", "en"]).mockResolvedValueOnce(["en"]);
     vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
     const editor = new ProfileEditor("acme");
     await editor.loadPending();
@@ -347,12 +347,13 @@ describe("the check of a replaced template", () => {
 
     await editor.acceptTemplate();
     expect(api.acceptTemplate).toHaveBeenCalledWith("acme", "fr");
-    expect(editor.checked).toBeNull();
     expect(toasts.current?.message).toContain("FR");
+    // The other pending language shows at once.
+    expect(editor.checked?.lang).toBe("en");
   });
 
   it("tpl_23 goes back to the previous template and its fields", async () => {
-    vi.mocked(api.pendingTemplates).mockResolvedValue(["fr"]);
+    vi.mocked(api.pendingTemplates).mockResolvedValueOnce(["fr"]).mockResolvedValueOnce([]);
     vi.mocked(api.checkTemplate).mockResolvedValue(check(true));
     const editor = new ProfileEditor("acme");
     await editor.loadPending();

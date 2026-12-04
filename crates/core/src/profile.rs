@@ -775,14 +775,24 @@ impl ProfileStore {
 /// The file name of the package of profile `id`, `<id>.formwork-profile`. An id that is
 /// not a plain file name is rejected.
 pub fn package_file(id: &str) -> Result<String, Error> {
-    Ok(format!("{}.{PACKAGE_EXTENSION}", plain_name(id)?))
+    Ok(format!(
+        "{}.{PACKAGE_EXTENSION}",
+        plain_name(id, "profile id")?
+    ))
 }
 
-/// `name`, a profile id or a language, when it is a plain file name; else an error.
-pub(crate) fn plain_name(name: &str) -> Result<&str, Error> {
-    let plain = !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..";
-    if !plain {
-        return Err(Error::Profile(format!("invalid profile id {name:?}")));
+/// `name` when it is a plain file name on every system, so that joined to a folder it
+/// stays inside it: one normal path component, without a character Windows forbids in a
+/// file name (`:` makes `C:` a drive). Else an error naming it as `what`, e.g. "language".
+pub(crate) fn plain_name<'a>(name: &'a str, what: &str) -> Result<&'a str, Error> {
+    let forbidden = |c: char| c.is_control() || r#"<>:"|?*/\"#.contains(c);
+    let mut components = std::path::Path::new(name).components();
+    let single = matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    );
+    if !single || name.contains(forbidden) {
+        return Err(Error::Profile(format!("invalid {what} {name:?}")));
     }
     Ok(name)
 }
@@ -1309,5 +1319,17 @@ options:
         assert_eq!(package_id("corp.formwork-profile"), Some("corp"));
         assert_eq!(package_id(".formwork-profile"), None);
         assert_eq!(package_id("corp.docx"), None);
+    }
+
+    #[test]
+    fn only_a_plain_file_name_is_an_id_or_a_language() {
+        assert_eq!(plain_name("acme-2", "profile id").unwrap(), "acme-2");
+        for name in [
+            "", ".", "..", "a/b", "a\\b", "C:", "C:x", "a*", "a?", "a|b", "<a>", "a\"b", "a\tb",
+        ] {
+            assert!(plain_name(name, "language").is_err(), "{name:?}");
+        }
+        let error = plain_name("C:", "language").unwrap_err().to_string();
+        assert!(error.contains(r#"invalid language "C:""#), "{error}");
     }
 }

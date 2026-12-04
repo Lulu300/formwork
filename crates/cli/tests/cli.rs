@@ -1138,7 +1138,7 @@ fn tpl_23_profile_template_replace_prints_its_check_and_how_to_accept_or_restore
     assert!(
         replaced
             .stdout
-            .contains("  TPL-20: field access: the template has no text:ACCESS"),
+            .contains("  TPL-20: field access: the template has no « ACCESS »"),
         "{}",
         replaced.stdout
     );

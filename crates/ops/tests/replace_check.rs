@@ -9,9 +9,12 @@ use std::path::PathBuf;
 
 use common::{ACME_EN, ACME_FR, CORP, Home, acme, docx_of, docx_with_body};
 use formwork_core::profile::BodyStart;
+use std::collections::BTreeMap;
+
 use formwork_ops::{
-    CheckFix, Error, FamilyInfo, TemplateCheck, accept_template, check_template, export_profile,
-    export_profiles, new_profile, pending_templates, replace_template, restore_template,
+    CheckFix, Error, FamilyInfo, ImportChoice, TemplateCheck, accept_template, add_variant,
+    check_template, export_profile, export_profiles, import_profiles, new_profile,
+    pending_templates, remove_variant, replace_template, restore_template,
 };
 
 const ACME: &str = "acme";
@@ -49,6 +52,14 @@ fn toc_template(toc: bool) -> Vec<u8> {
     let heading = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Sample heading</w:t></w:r></w:p>"#;
     let toc = if toc { contents } else { "" };
     docx_with_body(&format!("{}{toc}{heading}{}", p("TITLE"), p("Sample text")))
+}
+
+/// The key of the usage error of `result`.
+fn usage<T: std::fmt::Debug>(result: Result<T, Error>) -> &'static str {
+    match result {
+        Err(error @ Error::Usage(_)) => error.text().key(),
+        other => panic!("expected Usage, got {other:?}"),
+    }
 }
 
 /// Installs the French Acme profile as `inspect` proposes it.
@@ -94,16 +105,12 @@ fn tpl_23_a_good_replace_checks_clean_and_accepting_deletes_the_previous_templat
     assert!(!home.root().join("profiles/.pending").exists());
     assert!(!check_template(&store, CORP, None).unwrap().pending);
     // Nothing is left to accept or to go back to.
-    let usage = |result: Result<(), Error>| match result {
-        Err(error @ Error::Usage(_)) => error.text().key(),
-        other => panic!("expected Usage, got {other:?}"),
-    };
     assert_eq!(
         usage(accept_template(&store, CORP, None)),
         "usage.no-pending"
     );
     assert_eq!(
-        usage(restore_template(&store, CORP, None).map(|_| ())),
+        usage(restore_template(&store, CORP, None)),
         "usage.no-pending"
     );
 }
@@ -179,7 +186,7 @@ fn tpl_23_a_lost_field_is_a_problem_with_its_fix() {
     );
     assert_eq!(
         replaced.value.check.problems[0].warning.message,
-        "field access: the template has no text:ACCESS, so the field writes nowhere; give it another place"
+        "field access: the template has no « ACCESS », so the field writes nowhere; give it another place"
     );
 }
 
@@ -259,4 +266,85 @@ fn tpl_23_a_restore_after_other_edits_puts_back_that_variant_only() {
     assert_eq!(restored.family.name, "Renamed", "the other edit stays");
     assert_eq!(restored.family.variants, before.family.variants);
     assert_eq!(restored.templates, before.templates);
+}
+
+/// Replaces the French template of the Acme profile with one without its title: the
+/// replace is pending.
+fn replace_french(home: &Home) {
+    let file = home.write("acme-fr-new.docx", toc_template(true));
+    replace_template(&home.store(), ACME, Some("fr"), &file, false).unwrap();
+    assert_eq!(pending_templates(&home.store(), ACME).unwrap(), ["fr"]);
+}
+
+/// Nothing of profile `id` is pending any more, and going back fails.
+fn nothing_pending(home: &Home, id: &str, lang: &str) {
+    let store = home.store();
+    assert!(pending_templates(&store, id).unwrap().is_empty());
+    assert!(!check_template(&store, id, Some(lang)).unwrap().pending);
+    assert_eq!(
+        usage(restore_template(&store, id, Some(lang))),
+        "usage.no-pending"
+    );
+}
+
+#[test]
+fn tpl_23_a_removed_language_added_again_has_nothing_to_go_back_to() {
+    let home = Home::new();
+    let store = home.store();
+    install_acme(&home, acme(&ACME_FR));
+    let english = home.write("acme-en.docx", acme(&ACME_EN));
+    add_variant(&store, ACME, "en", None, Some(&english)).unwrap();
+    let other = home.write("en-new.docx", toc_template(true));
+    replace_template(&store, ACME, Some("en"), &other, false).unwrap();
+    remove_variant(&store, ACME, "en").unwrap();
+    assert!(pending_templates(&store, ACME).unwrap().is_empty());
+
+    add_variant(&store, ACME, "en", None, Some(&english)).unwrap();
+    nothing_pending(&home, ACME, "en");
+}
+
+#[test]
+fn tpl_23_an_imported_profile_that_replaces_one_has_nothing_to_go_back_to() {
+    let home = Home::new();
+    install_acme(&home, acme(&ACME_FR));
+    replace_french(&home);
+    // A colleague's Acme profile.
+    let colleague = Home::new();
+    install_acme(&colleague, toc_template(false));
+    let file = home.work().join("colleague.formwork-profile");
+    export_profile(&colleague.store(), ACME, &file, false).unwrap();
+
+    let choices = BTreeMap::from([(ACME.to_owned(), ImportChoice::Replace)]);
+    import_profiles(&home.store(), &file, &choices).unwrap();
+    nothing_pending(&home, ACME, "fr");
+}
+
+#[test]
+fn tpl_23_a_new_profile_forced_over_one_has_nothing_to_go_back_to() {
+    let home = Home::new();
+    install_acme(&home, acme(&ACME_FR));
+    replace_french(&home);
+    let file = home.write("other.docx", toc_template(false));
+    let info = FamilyInfo {
+        lang: Some("fr".into()),
+        ..FamilyInfo::default()
+    };
+    new_profile(&home.store(), &file, ACME, "Other", &info, true).unwrap();
+    nothing_pending(&home, ACME, "fr");
+}
+
+#[test]
+fn tpl_23_a_template_changed_since_the_replace_ends_it() {
+    let home = Home::new();
+    let store = home.store();
+    install_acme(&home, acme(&ACME_FR));
+    replace_french(&home);
+    // A bake, or an older Formwork, writes another template for the variant.
+    let mut package = store.load(ACME).unwrap();
+    let path = package.family.variants["fr"].template.clone().unwrap();
+    package.templates.insert(path, toc_template(false));
+    store.save(&package).unwrap();
+
+    nothing_pending(&home, ACME, "fr");
+    assert!(!home.root().join("profiles/.pending").exists());
 }

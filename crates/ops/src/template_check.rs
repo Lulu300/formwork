@@ -4,14 +4,16 @@
 
 use formwork_core::family::built_in_default;
 use formwork_core::message::{self, Language};
+use formwork_core::pending::PendingTemplate;
 use formwork_core::profile::{ProfileStore, Target};
 use formwork_core::{Error, FamilyPackage, Output, ProfileFamily, Warning};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::document::today;
 use crate::previews::sample_markdown;
-use crate::profiles::variant_key;
-use crate::templates::{ReplacedField, TemplateReport};
+use crate::profiles::{shown_key, variant_key};
+use crate::templates::{ReplacedField, TemplateReport, place_name};
 
 /// What checking the Word template of a variant found.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -59,6 +61,69 @@ pub enum CheckFix {
 /// The others (a style added, a sample paragraph's look) only inform.
 const PROBLEM_IDS: [&str; 6] = ["TPL-01", "TPL-06", "TPL-07", "TPL-21", "WRD-09", "WRD-11"];
 
+/// What a replace records next to the previous template (`replace.json`).
+#[derive(Serialize, Deserialize)]
+struct ReplaceRecord {
+    /// SHA-256 of the Word template the replace installed: once the variant has another
+    /// template (a later bake, an import, an edit by an older Formwork), the replace is no
+    /// longer pending.
+    template: String,
+    #[serde(flatten)]
+    report: TemplateReport,
+}
+
+/// The record of a replace of the variant `key` that installed its template in `package`.
+pub(crate) fn replace_record(
+    package: &FamilyPackage,
+    key: &str,
+    report: &TemplateReport,
+) -> Result<Vec<u8>, Error> {
+    let template = template_hash(package, key).ok_or_else(|| no_word_template(key))?;
+    let record = ReplaceRecord {
+        template,
+        report: report.clone(),
+    };
+    Ok(serde_json::to_vec(&record).expect("a replace record serializes to JSON"))
+}
+
+/// The SHA-256 of the Word template of the variant `key` of `package`; `None` without one.
+fn template_hash(package: &FamilyPackage, key: &str) -> Option<String> {
+    let path = package.family.variants.get(key)?.template.as_ref()?;
+    Some(format!(
+        "{:x}",
+        Sha256::digest(package.templates.get(path)?)
+    ))
+}
+
+fn no_word_template(key: &str) -> Error {
+    Error::Profile(format!("the {key} variant has no Word template"))
+}
+
+/// The replace of the variant `key` of the installed `package` that waits to be accepted
+/// or undone, with its report. A pending state whose variant no longer has the template
+/// that replace installed is stale: it is dropped and `None` comes back, so that going
+/// back never puts an old variant over another one.
+fn live_pending(
+    store: &ProfileStore,
+    package: &FamilyPackage,
+    key: &str,
+) -> Result<Option<(PendingTemplate, TemplateReport)>, Error> {
+    let id = &package.family.id;
+    let Some(pending) = store.pending(id, key)? else {
+        return Ok(None);
+    };
+    let record = serde_json::from_slice::<ReplaceRecord>(&pending.record).ok();
+    match record {
+        Some(record) if Some(&record.template) == template_hash(package, key).as_ref() => {
+            Ok(Some((pending, record.report)))
+        }
+        _ => {
+            store.drop_pending(id, key)?;
+            Ok(None)
+        }
+    }
+}
+
 /// Checks the Word template of a variant of the installed profile `id` (`lang`, else the
 /// default variant), as a replace does ([`check_variant`]); while a replace of it is
 /// pending, with the fields it matched (`formwork profile template check`, MCP
@@ -70,12 +135,8 @@ pub fn check_template(
 ) -> Result<TemplateCheck, Error> {
     let package = store.load(id)?;
     let key = variant_key(&package.family, lang)?;
-    let pending = store.pending(id, &key)?;
-    // A record that cannot be read only loses the list of matched fields.
-    let report = pending
-        .as_ref()
-        .and_then(|pending| serde_json::from_slice::<TemplateReport>(&pending.record).ok());
-    let mut check = check_variant(&package, &key, report.as_ref())?;
+    let pending = live_pending(store, &package, &key)?;
+    let mut check = check_variant(&package, &key, pending.as_ref().map(|(_, report)| report))?;
     check.pending = pending.is_some();
     Ok(check)
 }
@@ -97,7 +158,7 @@ pub(crate) fn check_variant(
         matched: report.map(|r| r.matched.clone()).unwrap_or_default(),
         ..TemplateCheck::default()
     };
-    let missing_start = formwork_docx::missing_body_start(template, profile, key)?;
+    let missing_start = formwork_docx::missing_body_start(template, profile, &shown_key(key))?;
     check.add(missing_start.clone().into_iter());
 
     let targeted: Vec<(&String, &Target)> = (profile.fields.iter())
@@ -111,7 +172,7 @@ pub(crate) fn check_variant(
     let found = formwork_docx::match_targets(template, template, &targets, &filled)?;
     let lost = (targeted.iter().zip(found))
         .filter(|(_, found)| found.is_none())
-        .map(|((key, target), _)| Warning::new(message::tpl_20_no_target(key, target)));
+        .map(|((key, target), _)| Warning::new(message::tpl_20_no_target(key, place_name(target))));
     check.add(lost);
     let no_place = (report.iter().flat_map(|r| &r.disabled))
         .filter(|key| (profile.fields.get(*key)).is_some_and(|f| f.disabled && f.target.is_none()))
@@ -212,17 +273,28 @@ fn read_back_difference(input: &str, output: &str) -> Option<Warning> {
 }
 
 /// The languages of the installed profile `id` whose new template is not accepted yet
-/// (TPL-23).
+/// (TPL-23). Stale pending states are dropped on the way ([`live_pending`]).
 pub fn pending_templates(store: &ProfileStore, id: &str) -> Result<Vec<String>, Error> {
-    store.pending_languages(id)
+    let langs = store.pending_languages(id)?;
+    if langs.is_empty() {
+        return Ok(langs);
+    }
+    let package = store.load(id)?;
+    let mut live = Vec::new();
+    for lang in langs {
+        if live_pending(store, &package, &lang)?.is_some() {
+            live.push(lang);
+        }
+    }
+    Ok(live)
 }
 
 /// Accepts the new template of a variant of the installed profile `id` (`lang`, else the
 /// default variant): its previous template, fields and settings are deleted. Without a
 /// pending replace, fails with [`Error::Usage`].
 pub fn accept_template(store: &ProfileStore, id: &str, lang: Option<&str>) -> Result<(), Error> {
-    let key = pending_key(store, id, lang)?;
-    store.drop_pending(id, &key)
+    let (package, key, _) = pending_variant(store, id, lang)?;
+    store.drop_pending(&package.family.id, &key)
 }
 
 /// Goes back to the template, fields and settings a variant of the installed profile `id`
@@ -236,15 +308,11 @@ pub fn restore_template(
     id: &str,
     lang: Option<&str>,
 ) -> Result<Output<ProfileFamily>, Error> {
-    let key = pending_key(store, id, lang)?;
-    let pending = store
-        .pending(id, &key)?
-        .ok_or_else(|| no_pending(id, &key))?;
+    let (mut restored, key, pending) = pending_variant(store, id, lang)?;
     let previous = match &pending.previous {
         Some(bytes) => FamilyPackage::from_bytes(bytes)?,
         None => built_in_default()?,
     };
-    let mut restored = store.load(id)?;
     let variant =
         previous.family.variants.get(&key).ok_or_else(|| {
             Error::Profile(format!("the previous {id} profile has no {key} variant"))
@@ -278,18 +346,19 @@ pub fn restore_template(
     })
 }
 
-/// The key of the variant of profile `id` for `lang` (else the default one) when a replace
-/// of it is pending; else an [`Error::Usage`].
-fn pending_key(store: &ProfileStore, id: &str, lang: Option<&str>) -> Result<String, Error> {
-    let key = variant_key(&store.load(id)?.family, lang)?;
-    match store.pending(id, &key)? {
-        Some(_) => Ok(key),
-        None => Err(no_pending(id, &key)),
+/// The installed profile `id`, the key of its variant for `lang` (else the default one)
+/// and the replace of it that is pending; an [`Error::Usage`] when none is.
+fn pending_variant(
+    store: &ProfileStore,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<(FamilyPackage, String, PendingTemplate), Error> {
+    let package = store.load(id)?;
+    let key = variant_key(&package.family, lang)?;
+    match live_pending(store, &package, &key)? {
+        Some((pending, _)) => Ok((package, key, pending)),
+        None => Err(Error::Usage(message::usage_no_pending(id, shown_key(&key)))),
     }
-}
-
-fn no_pending(id: &str, key: &str) -> Error {
-    Error::Usage(message::usage_no_pending(id, key))
 }
 
 /// Whether two packages hold the same profile: its family apart from `modified`, the

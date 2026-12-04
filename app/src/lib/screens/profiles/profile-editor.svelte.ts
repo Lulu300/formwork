@@ -611,19 +611,20 @@ export class ProfileEditor {
     if (this.checked === pending) this.checked = { ...pending, check };
   }
 
-  /** Keeps the new template: its previous one is deleted. */
+  /** Keeps the new template: its previous one is deleted. Another language still pending shows next. */
   async acceptTemplate(): Promise<void> {
     const pending = this.checked;
     if (this.id === null || !pending) return;
     await api.acceptTemplate(this.id, pending.lang);
     this.checked = null;
     showToast({ message: t("check.kept", { lang: pending.lang.toUpperCase() }) });
+    await this.loadPending();
   }
 
   /**
    * Goes back to the previous template of the checked variant: its template, fields and
    * settings come back as installed, and a bake waiting for Save is dropped. The other
-   * edits of the draft stay.
+   * edits of the draft stay. Another language still pending shows next.
    */
   async restoreTemplate(): Promise<void> {
     const pending = this.checked;
@@ -638,6 +639,7 @@ export class ProfileEditor {
     this.checked = null;
     await reloadProfiles();
     showToast({ message: t("check.restored", { lang: lang.toUpperCase() }) });
+    await this.loadPending();
   }
 
   /** Leads to the fix of a problem of the check: its field in the Fields section, or the body start. */
