@@ -2,11 +2,11 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1**. WP-77 merged; next WP-78. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.1**. WP-78 in progress. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-78 | planned | — | 4.1 marked fields D, brief `docs/work/WP-78.md`: app "Marquer les champs", "Séparer" and "Associer à…" on marks, summaries in the WP-68 panel, export marked or original. After WP-77. |
+| WP-78 | in progress | `wp/78-mark-app` | Started 2026-12-04 in `../md2docx-wp78` (Sonnet, per PLAN). 4.1 marked fields D, brief `docs/work/WP-78.md`: app "Marquer les champs", "Séparer" and "Associer à…" on marks, summaries in the WP-68 panel, export marked or original. After WP-77. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
