@@ -23,6 +23,8 @@ formwork profile variant add <id> --lang <lang> [--copy <lang>] [--template <fil
 formwork profile variant remove <id> --lang <lang> | default <id> --lang <lang>
 formwork profile template replace <id> <file> [--lang <lang>] [--dry-run]
 formwork profile template check|accept|restore <id> [--lang <lang>]
+formwork profile template mark <id> [--lang <lang>] [--dry-run]
+formwork profile template export <id> [--lang <lang>] [--marked | --original] -o <file> [--force]
 formwork profile template bake <id> [--lang <lang>] [--dry-run] [-o <fixed.docx> [--force]]
                               [--align-language <style>]...
 formwork profile export <id>... | --all [-o <file>] [--force]

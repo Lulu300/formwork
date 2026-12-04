@@ -16,6 +16,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, read_text, write};
+use crate::marking::{mark_variant, remark_variant, set_original};
 use crate::themes::{ThemeEdit, apply_theme};
 
 /// The family data of a new profile that its mapping does not hold (D4, D5).
@@ -114,7 +115,8 @@ pub fn template_language(path: &Path) -> Result<String, Error> {
 }
 
 /// Creates a profile family from a template: inspects it, names the proposal and installs
-/// it as the only variant, in the language of `info` or of the template.
+/// it as the only variant, in the language of `info` or of the template. The file is kept as
+/// the variant's original and the profile works with a marked copy (TPL-28).
 ///
 /// An installed profile with the same id fails with [`Error::ProfileExists`] unless
 /// `force` is set. Returns the saved family and the inspection warnings.
@@ -217,7 +219,8 @@ pub fn save_mapping(
     edit_profile(store, id, Some(mapping), lang, None)
 }
 
-/// Edits the installed profile `id` in one save: `mapping` as [`save_mapping`] saves it,
+/// Edits the installed profile `id` in one save: `mapping` as [`save_mapping`] saves it
+/// (the marks of a marked variant whose fields changed follow them, TPL-29),
 /// then `theme` as [`crate::set_theme`] or [`crate::remove_theme`] applies it (MCP
 /// `save_profile` with both). Everything is checked before the save, so a failure leaves
 /// the profile as it was. Returns the saved family, with the PRF-05 warnings of previews
@@ -231,12 +234,35 @@ pub fn edit_profile(
 ) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
     if let Some(mapping) = mapping {
+        let before = package.family.variants.clone();
         apply_mapping(&mut package, id, mapping, lang)?;
+        remark_changed(&mut package, &before)?;
     }
     if let Some(theme) = theme {
         apply_theme(&mut package, theme)?;
     }
     saved_with_theme_warnings(store, package)
+}
+
+/// Brings the marks of each variant of `package` whose fields differ from those of
+/// `before` in step with its fields, in the same save (TPL-29).
+fn remark_changed(
+    package: &mut FamilyPackage,
+    before: &IndexMap<String, formwork_core::family::Variant>,
+) -> Result<(), Error> {
+    let keys: Vec<String> = (package.family.variants.iter())
+        .filter(|(key, variant)| {
+            before
+                .get(*key)
+                .is_none_or(|old| old.fields != variant.fields)
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in keys {
+        let remarked = remark_variant(package, &key)?;
+        package.warnings.extend(remarked.warnings);
+    }
+    Ok(())
 }
 
 /// Saves `package` and returns the family with the warnings of its load, the SMP-04 and
@@ -543,6 +569,7 @@ fn install_new(
     info: &FamilyInfo,
 ) -> Result<Output<ProfileFamily>, Error> {
     // The language comes from the template as the user made it, before styles are added.
+    let given = template.clone();
     let lang = match info.lang.as_deref().filter(|lang| !lang.trim().is_empty()) {
         Some(lang) => primary_subtag(lang),
         None => template_lang(&template),
@@ -555,9 +582,19 @@ fn install_new(
         template: Some(template_path(&lang, source)),
         ..profile
     };
-    let mut package = FamilyPackage::single(profile, lang, template);
+    let mut package = FamilyPackage::single(profile, lang.clone(), template);
     package.family.organization = non_blank(&info.organization);
     package.family.kind = non_blank(&info.kind);
+    // The file as the user gave it stays as the original; the copy is marked (D2, D3).
+    let path = package.family.variants[&lang].template.clone();
+    set_original(&mut package, &lang, &path.expect("a template path"), given);
+    let marked = mark_variant(&mut package, &lang)?;
+    let warnings = [
+        warnings,
+        marked.warnings,
+        package.size_warning().into_iter().collect(),
+    ]
+    .concat();
     Ok(Output {
         value: store.save(&package)?,
         warnings,

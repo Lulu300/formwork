@@ -5,14 +5,11 @@
 mod common;
 
 use std::fs;
-use std::io::Read;
-use std::path::Path;
 
-use common::{ACME_EN, ACME_FR, Acme, Home, acme, acme_body, minimal_docx};
+use common::{ACME_EN, ACME_FR, Acme, Home, acme, acme_body, convert_acme, minimal_docx};
 use formwork_core::profile::{FieldDefault, Target};
 use formwork_ops::{
-    ConvertRequest, FamilyInfo, ProfileStore, add_variant, convert, form, new_profile,
-    profile_suggestions, replace_template,
+    FamilyInfo, ProfileStore, add_variant, form, new_profile, profile_suggestions, replace_template,
 };
 
 const ACME: &str = "acme";
@@ -86,13 +83,15 @@ fn tpl_22_a_translated_language_keeps_every_field() {
     // The same keys, names, kinds and defaults; the places of the English template.
     assert_eq!(en.keys().collect::<Vec<_>>(), fr.keys().collect::<Vec<_>>());
     assert!(en.values().all(|field| !field.disabled));
-    assert_eq!(en["title"].target, Some(target("text:TITLE")));
-    assert_eq!(en["version"].target, Some(target("text:x.yz")));
+    // The places of the English template are marked (D3), checkboxes stay `choice:`.
+    for key in ["title", "version", "nom-et-role", "date"] {
+        assert_eq!(en[key].target, Some(target(&format!("cc:formwork:{key}"))));
+    }
     assert_eq!(
-        en["nom-et-role"].target,
-        Some(target("text:First Name LAST NAME and Title"))
+        report.marked,
+        ["title", "version", "nom-et-role", "date"],
+        "{report:?}"
     );
-    assert_eq!(en["date"].target, Some(target("text:YYYY-MM-DD")));
     assert_eq!(en["date"].format.as_deref(), Some("yyyy-MM-dd"));
     assert_eq!(fr["date"].format.as_deref(), Some("dd/MM/yyyy"));
     let access = &en["accessibilite"];
@@ -187,7 +186,7 @@ fn tpl_22_replace_and_its_dry_run_report_the_matched_fields() {
     assert_eq!(ids(&replaced.warnings), ["TPL-22"; 4]);
     let package = store.load(ACME).unwrap();
     let en = &package.family.variants["en"];
-    assert_eq!(en.fields["title"].target, Some(target("text:TITLE")));
+    assert_eq!(en.fields["title"].target, Some(target("cc:formwork:title")));
     assert_eq!(
         en.option_aliases["accessibilite"]["Limitée"], "Restricted",
         "{:?}",
@@ -211,49 +210,14 @@ fn tpl_20_a_template_of_another_structure_loses_the_fields_as_before() {
         .map(|(key, _)| key.as_str())
         .collect();
     assert_eq!(disabled, ["title", "nom-et-role", "date", "accessibilite"]);
-    assert_eq!(en.fields["title"].target, Some(target("text:TITRE")));
+    // A lost field keeps its target, the mark it had.
+    assert_eq!(en.fields["title"].target, Some(target("cc:formwork:title")));
     assert!(en.option_aliases.is_empty());
     assert!(added.value.family.variants["fr"].option_aliases.is_empty());
 
     let replaced = replace_template(&store, ACME, Some("fr"), &other, true).unwrap();
     assert!(replaced.value.report.matched.is_empty());
     assert_eq!(replaced.value.report.lost.len(), 4);
-}
-
-/// The text of the main document of the DOCX at `path`, one line per paragraph.
-fn docx_text(path: &Path) -> String {
-    let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
-    let mut xml = String::new();
-    zip.by_name("word/document.xml")
-        .unwrap()
-        .read_to_string(&mut xml)
-        .unwrap();
-    regex::Regex::new("<[^>]+>")
-        .unwrap()
-        .replace_all(&xml.replace("</w:p>", "\n"), "")
-        .into_owned()
-}
-
-/// Converts a Markdown file of the Acme profile with `access` in the language `lang`:
-/// the text of the document and the warning ids.
-fn convert_acme(
-    home: &Home,
-    store: &ProfileStore,
-    access: &str,
-    lang: &str,
-) -> (String, Vec<&'static str>) {
-    let markdown = format!(
-        "---\nprofile: acme\ntitle: Annual plan\nversion: \"1.00\"\nnom-et-role: Ada Martin, editor\ndate: 2026-12-03\naccessibilite: {access}\nhistory:\n  - {{ version: \"1.00\", date: 2026-11-15, author: Ada Martin, changes: First issue }}\n---\n\nBody.\n"
-    );
-    let input = home.write(&format!("{lang}-{access}.md"), markdown);
-    let request = ConvertRequest {
-        input,
-        lang: Some(lang.into()),
-        ..ConvertRequest::default()
-    };
-    let done = convert(store, &request).unwrap();
-    let ids = done.warnings.iter().map(|w| w.id).collect();
-    (docx_text(&done.value.output), ids)
 }
 
 #[test]
@@ -388,7 +352,7 @@ fn tpl_22_a_free_text_date_stays_free_text() {
     let file = home.write("acme-en.docx", acme(&ACME_EN));
     let added = add_variant(&store, ACME, "en", Some("fr"), Some(&file)).unwrap();
     let date = &added.value.family.variants["en"].fields["date"];
-    assert_eq!(date.target, Some(target("text:YYYY-MM-DD")));
+    assert_eq!(date.target, Some(target("cc:formwork:date")));
     assert_eq!(date.format.as_deref(), Some(""));
 }
 

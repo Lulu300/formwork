@@ -102,10 +102,12 @@ async fn lists_the_tools_with_schemas() {
             "document_info",
             "document_starter",
             "export_profiles",
+            "export_template",
             "get_profile",
             "import_profiles",
             "inspect_template",
             "list_profiles",
+            "mark_template",
             "remove_profile",
             "remove_variant",
             "render_profile_preview",
@@ -812,7 +814,7 @@ fn the_server_answers_initialize_and_tools_list() {
     let tools = receive();
     assert_eq!(
         tools["result"]["tools"].as_array().map(Vec::len),
-        Some(22),
+        Some(24),
         "{tools}"
     );
 
@@ -1037,6 +1039,42 @@ async fn bakes_the_layout_rules_into_the_template() {
     assert_eq!(installed["fields"]["lost"], json!([]));
     let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
     assert!(shown["profile"]["variants"]["en"]["layout"].is_null());
+}
+
+#[tokio::test]
+async fn marks_a_template_and_exports_its_original() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let dry = ok(
+        &client,
+        "mark_template",
+        json!({ "id": "corp", "dry_run": true }),
+    )
+    .await;
+    assert_eq!(dry["marked"], json!(["title", "version", "access"]));
+    assert_eq!(dry["original_stored"], true);
+    let done = ok(&client, "mark_template", json!({ "id": "corp" })).await;
+    assert_eq!(done["changed"], true);
+    let shown = ok(&client, "get_profile", json!({ "id": "corp" })).await;
+    let fields = &shown["profile"]["variants"]["en"]["fields"];
+    assert_eq!(fields["title"]["target"], "cc:formwork:title");
+
+    let original = home.work().join("original.docx");
+    let args = json!({ "id": "corp", "version": "original", "output": path(&original) });
+    ok(&client, "export_template", args.clone()).await;
+    assert_eq!(std::fs::read(&original).unwrap(), common::template());
+    assert!(
+        error(&client, "export_template", args)
+            .await
+            .contains("force")
+    );
+    let wrong =
+        json!({ "id": "corp", "version": "both", "output": path(&home.work().join("x.docx")) });
+    assert!(
+        error(&client, "export_template", wrong)
+            .await
+            .contains("marked")
+    );
 }
 
 #[tokio::test]
@@ -1560,7 +1598,7 @@ async fn the_theme_arguments_shape_the_tools() {
     let home = Home::new();
     let client = connect(&home).await;
     let tools = client.list_all_tools().await.expect("tools");
-    assert_eq!(tools.len(), 22);
+    assert_eq!(tools.len(), 24);
     let schema = |name: &str| {
         let tool = tools.iter().find(|t| t.name == name).expect(name);
         Value::Object(tool.input_schema.as_ref().clone()).to_string()

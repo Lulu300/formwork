@@ -301,7 +301,7 @@ pub fn accept_template(store: &ProfileStore, id: &str, lang: Option<&str>) -> Re
 /// (`lang`, else the default variant) had before the replace still pending (TPL-23), and
 /// returns the profile. When nothing else changed since, the package file is put back
 /// byte for byte, or the built-in profile comes back when it was not installed; else only
-/// that variant goes back, with its template and previews. Without a pending replace,
+/// that variant goes back, with its template, original and previews. Without a pending replace,
 /// fails with [`Error::Usage`].
 pub fn restore_template(
     store: &ProfileStore,
@@ -321,6 +321,22 @@ pub fn restore_template(
         let template = previous.templates.get(path);
         let template = template.ok_or_else(|| Error::Profile(format!("package has no {path}")))?;
         restored.templates.insert(path.clone(), template.clone());
+    }
+    // The original goes back with its template (D2).
+    let current = restored
+        .family
+        .variants
+        .get(&key)
+        .and_then(|v| v.original.clone());
+    if let Some(path) = current {
+        restored.unknown_files.remove(&path);
+    }
+    if let Some(path) = &variant.original
+        && let Some(original) = previous.unknown_files.get(path)
+    {
+        restored
+            .unknown_files
+            .insert(path.clone(), original.clone());
     }
     restored
         .family

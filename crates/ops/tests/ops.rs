@@ -1277,7 +1277,13 @@ fn a_dotx_template_gives_a_document_and_stays_as_given() {
     new_profile(&store, &dotx, "company", "Company", &none, false).unwrap();
     let variant = installed(&store, "company");
     let stored = variant.template.as_deref().unwrap();
-    assert_eq!(stored, given, "the stored template is the file as given");
+    // The profile keeps the file as given as its original (D2), a template still.
+    let package = store.load("company").unwrap();
+    assert_eq!(
+        package.unknown_files.values().collect::<Vec<_>>(),
+        [&given],
+        "the original is the file as given"
+    );
     assert_eq!(main_content_type(stored), TEMPLATE_MAIN);
 
     // A conversion declares the output a document, or Word refuses it (WRD-10).
@@ -1309,7 +1315,8 @@ fn a_dotx_template_gives_a_document_and_stays_as_given() {
     converted(&home, &back);
     let markdown = fs::read_to_string(home.work().join("back.md")).unwrap();
     assert!(markdown.contains("title: Spec") && markdown.contains("Body text"));
-    assert_eq!(installed(&store, "company").template, Some(given));
+    let kept = installed(&store, "company").template.unwrap();
+    assert_eq!(main_content_type(&kept), TEMPLATE_MAIN);
 }
 
 #[test]

@@ -832,6 +832,14 @@ catalog! {
         en: "profile {id}: options.pdf_engine of its {lang} variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         fr: "Profil {id} : options.pdf_engine de sa variante {lang} demande le thème, ce qu’une option de profil ne peut pas faire ; elle est ignorée et disparaîtra au prochain enregistrement ; indiquez plutôt `theme: { pdf: default }` dans la variante",
     }
+    prf_10_near_limit(id, size, limit) "PRF-10.near-limit" {
+        en: "profile {id}: its theme files and kept originals take {size} MB of the {limit} MB a profile keeps; past that, Formwork 4.0 leaves files out",
+        fr: "Profil {id} : ses fichiers de thème et ses originaux en gardent {size} Mo sur les {limit} Mo qu’un profil conserve ; au-delà, Formwork 4.0 omet des fichiers",
+    }
+    prf_11_original_missing(id, lang) "PRF-11.original-missing" {
+        en: "profile {id}: the original template of its {lang} variant is missing or belongs to another language; the variant has none",
+        fr: "Profil {id} : le modèle d’origine de sa variante {lang} est absent ou appartient à une autre langue ; la variante n’en a pas",
+    }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
         fr: "Les citations imbriquées ont été réunies en une seule citation",

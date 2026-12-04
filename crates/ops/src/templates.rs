@@ -3,6 +3,7 @@
 //! same position, lost and new and a check of the new template (SPEC §10, V3 D10, TPL-20,
 //! TPL-21, TPL-22, TPL-23), and baking the variant's layout rules into it (L5).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use formwork_core::layout::{Layout, LayoutReport, PageNumbers};
@@ -13,6 +14,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, write};
+use crate::marking::{has_marks, mark_variant, marks_as_text, set_original};
 use crate::profiles::{shown_key, template_path, variant_key, variant_template};
 use crate::template_check::{TemplateCheck, check_variant, replace_record};
 
@@ -44,6 +46,11 @@ pub struct TemplateReport {
     /// for: they become disabled and keep their settings. Empty for any other replace.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled: Vec<String>,
+    /// The fields whose places Formwork marked in the new copy of the template (4.1,
+    /// TPL-28), by key; empty when the new template carries its own marks or nothing was
+    /// marked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marked: Vec<String>,
 }
 
 /// What [`replace_template`] did: the report on the fields, and the check of the new
@@ -165,7 +172,9 @@ pub fn profile_suggestions(
 /// becomes disabled and keeps its target, with a TPL-20 warning. The fields the new
 /// template suggests are listed as new. The template gets the styles it lacks (TPL-15). A
 /// new template that lacks where the profile's `body.start` puts the body gives a TPL-21
-/// warning, also with `dry_run`, and the profile keeps its body start. The variant loses
+/// warning, also with `dry_run`, and the profile keeps its body start. The new file becomes
+/// the variant's original and its copy is marked, unless it holds marks of its own
+/// (TPL-28); the report lists the fields marked. The variant loses
 /// its preview images, which show the old template. A language that has the theme only
 /// gets its first Word template ([`add_word_template`]).
 ///
@@ -200,6 +209,7 @@ pub fn replace_template(
             old: &old,
             new,
             path,
+            given: true,
         };
         install_template(package, change, dry_run)?
     };
@@ -234,6 +244,9 @@ struct TemplateChange<'a> {
     new: Vec<u8>,
     /// Its file name inside the package.
     path: String,
+    /// `new` is a file the user gave, not a template Formwork made: it becomes the
+    /// variant's original and its copy is marked (D2, D3). A bake leaves both as they are.
+    given: bool,
 }
 
 /// A package with a new template, not saved yet, and what became of the fields.
@@ -257,6 +270,7 @@ fn install_template(
         old,
         new,
         path,
+        given,
     } = change;
     let Output {
         value: proposal,
@@ -277,16 +291,26 @@ fn install_template(
         warnings.extend(report.warnings());
         warnings.extend(styled.warnings);
     }
+    let new_marked = has_marks(&new)?;
     package.templates.insert(path.clone(), styled.value);
     // The images show the old template (D11).
     package.previews.remove(key);
     package.family.set_profile(
         key,
         Profile {
-            template: Some(path),
+            template: Some(path.clone()),
             ..profile
         },
     );
+    if given {
+        set_original(&mut package, key, &path, new);
+        if !new_marked {
+            let marked = mark_variant(&mut package, key)?;
+            report.marked = marked.value.keys;
+            warnings.extend(marked.warnings);
+        }
+        warnings.extend(package.size_warning());
+    }
     Ok(Staged {
         package,
         report: Output {
@@ -370,9 +394,17 @@ fn add_word_template(
         );
         warnings.extend(styled.warnings);
     }
-    package.templates.insert(path, styled.value);
+    let new_marked = has_marks(&new)?;
+    package.templates.insert(path.clone(), styled.value);
     package.previews.remove(key);
     package.family.set_profile(key, placed);
+    set_original(&mut package, key, &path, new);
+    if !new_marked {
+        let marked = mark_variant(&mut package, key)?;
+        report.marked = marked.value.keys;
+        warnings.extend(marked.warnings);
+    }
+    warnings.extend(package.size_warning());
     Ok(Staged {
         package,
         report: Output {
@@ -471,6 +503,7 @@ pub fn bake_template(
         old: &old,
         new: baked.template,
         path,
+        given: false,
     };
     let installed = install_template(package, change, false)?;
     store.save(&installed.package)?;
@@ -493,6 +526,10 @@ pub fn bake_template(
 /// new ones ([`OptionAliases`]), so a value in either language checks the same box. Any
 /// other field with a target is lost: it becomes disabled and keeps its target (TPL-20).
 /// The version table follows too ([`follow_version_table`]).
+///
+/// When `old` is marked and `new` has no marks of its own, the marks of `old` count as the
+/// sample texts they show, which are paired with `new` as above; a `new` with marks is
+/// paired by tag.
 pub(crate) fn follow_template(
     profile: &mut Profile,
     old: &[u8],
@@ -500,6 +537,14 @@ pub(crate) fn follow_template(
     proposal: &Profile,
 ) -> Result<TemplateReport, Error> {
     follow_version_table(profile, proposal);
+    // A new template with no marks of its own is paired with the old one without its
+    // marks, whose places are sample texts (STUDY-74 §1.4); a marked one is found by tag.
+    let (unmarked, marks) = if has_marks(new)? {
+        (old.to_vec(), BTreeMap::new())
+    } else {
+        marks_as_text(profile, old)?
+    };
+    let old = unmarked.as_slice();
     let targeted: Vec<(String, Target)> = profile
         .fields
         .iter()
@@ -517,7 +562,10 @@ pub(crate) fn follow_template(
     let mut report = TemplateReport::default();
     for ((key, target), found) in targeted.into_iter().zip(matched) {
         let Some(found) = found else {
+            // A lost field keeps the target it had, a mark included (TPL-20).
+            let target = marks.get(&key).cloned().unwrap_or(target);
             profile.fields[&key].disabled = true;
+            profile.fields[&key].target = Some(target.clone());
             report.lost.push(ReplacedField {
                 key,
                 target,

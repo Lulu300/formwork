@@ -1592,3 +1592,77 @@ fn tpl_22_a_profile_with_option_aliases_reads_in_formwork_4_0_2() {
         ]))
     );
 }
+
+/// The French Acme variant of [`family_package`] keeping `original` at `path`.
+fn with_original(path: &str, data: &[u8]) -> Vec<u8> {
+    let mut package = family_package();
+    package.family.variants["fr"].original = Some(path.to_owned());
+    package.unknown_files.insert(path.to_owned(), data.to_vec());
+    package.to_bytes().unwrap()
+}
+
+#[test]
+fn an_original_goes_through_a_save_with_its_variant() {
+    let bytes = with_original("originals/fr.docx", b"as given");
+    let package = FamilyPackage::from_bytes(&bytes).unwrap();
+    assert_eq!(
+        package.family.variants["fr"].original.as_deref(),
+        Some("originals/fr.docx")
+    );
+    assert_eq!(package.unknown_files["originals/fr.docx"], b"as given");
+    assert!(package.warnings.is_empty(), "{:?}", package.warnings);
+    assert_eq!(package.to_bytes().unwrap(), bytes);
+    assert_eq!(original_path("fr", "templates/x.DOTX"), "originals/fr.dotx");
+}
+
+#[test]
+fn an_original_no_variant_names_is_not_written() {
+    let mut package = family_package();
+    package
+        .unknown_files
+        .insert("originals/de.docx".into(), b"x".to_vec());
+    package
+        .unknown_files
+        .insert("other/kept.bin".into(), b"y".to_vec());
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(
+        again.unknown_files.keys().collect::<Vec<_>>(),
+        ["other/kept.bin"]
+    );
+}
+
+#[test]
+fn prf_11_a_lost_or_foreign_original_is_taken_off_its_variant() {
+    // Formwork 4.0 copies a variant with its unknown keys: `en` names the French original.
+    let mut package = family_package();
+    package.family.variants["fr"].original = Some("originals/fr.docx".into());
+    package.family.variants["en"].original = Some("originals/fr.docx".into());
+    package
+        .unknown_files
+        .insert("originals/fr.docx".into(), b"as given".to_vec());
+    let loaded = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert!(loaded.family.variants["fr"].original.is_some());
+    assert_eq!(loaded.family.variants["en"].original, None);
+    assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
+    assert_eq!(loaded.warnings[0].id, "PRF-11");
+
+    // The file went missing (left out past 64 MB by Formwork 4.0).
+    let mut missing = family_package();
+    missing.family.variants["fr"].original = Some("originals/fr.docx".into());
+    let loaded = FamilyPackage::from_bytes(&missing.to_bytes().unwrap()).unwrap();
+    assert_eq!(loaded.family.variants["fr"].original, None);
+    assert_eq!(loaded.warnings[0].id, "PRF-11");
+}
+
+#[test]
+fn prf_10_the_files_kept_warn_past_80_percent_of_the_bound() {
+    let mut package = family_package();
+    assert!(package.size_warning().is_none());
+    package
+        .unknown_files
+        .insert("originals/fr.docx".into(), zeros(40));
+    assert!(package.size_warning().is_none());
+    package.theme_files.insert("theme/a.bin".into(), zeros(12));
+    let warning = package.size_warning().expect("52 MB of 64");
+    assert_eq!(warning.text, message::prf_10_near_limit("corp", 52, 64));
+}

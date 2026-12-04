@@ -736,6 +736,14 @@ fn english_texts_are_unchanged() {
             "profile acme: options.pdf_engine of its fr variant asks for the theme, which a profile option cannot do; it is ignored and goes at the next save; set `theme: { pdf: default }` on the variant instead",
         ),
         (
+            prf_10_near_limit("acme", 52, 64),
+            "profile acme: its theme files and kept originals take 52 MB of the 64 MB a profile keeps; past that, Formwork 4.0 leaves files out",
+        ),
+        (
+            prf_11_original_missing("acme", "fr"),
+            "profile acme: the original template of its fr variant is missing or belongs to another language; the variant has none",
+        ),
+        (
             fmt_12_theme_engine("typst"),
             "`pdf_engine: typst` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         ),
