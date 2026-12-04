@@ -2,10 +2,12 @@
      template is kept, on each visit of the editor: the fields that took the place at the
      same position, with Undo while the rows of before are known (TPL-22), each problem
      with its fix (place a field again, change where the body starts), then "Keep the new
-     template" and "Go back to the previous template". -->
+     template" and "Go back to the previous template". A link opens the help on how fields
+     are found in a new template. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
+  import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import IconButton from "$lib/ui/IconButton.svelte";
@@ -69,6 +71,7 @@
             : plural(problems.length, "check.problemsOne", "check.problemsOther")}
         </p>
         {#if !pending.check.preview}<p>{t("check.noPreview")}</p>{/if}
+        <FieldsHelp links={[{ anchor: "auto", label: t("check.help") }]} />
       </div>
       {#if !pending.check.pending}
         <IconButton icon="close" size="small" label={t("dialog.close")} onclick={() => (editor.checked = null)} />

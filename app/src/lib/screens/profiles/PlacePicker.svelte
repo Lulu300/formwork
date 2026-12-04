@@ -1,12 +1,13 @@
 <!-- Where a field writes in the template (D10): the kind of place, then a click in the list
      of the places of that kind the template has, each with its part and the fields that
      already use it. The raw target stays visible, small. A kind the template has no place
-     of takes a typed name. -->
+     of takes a typed name. Links lead to the help on marking a place in Word or LibreOffice. -->
 <script lang="ts">
   import type * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { placeTargetKind, TARGET_KINDS, type TargetKind, targetKind, targetName } from "$lib/profiles";
+  import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import { PLACE_KINDS } from "./shared";
 
@@ -94,6 +95,13 @@
     />
   </label>
 {/if}
+<FieldsHelp
+  lead={t("place.help")}
+  links={[
+    { anchor: "mark-word", label: t("place.helpWord") },
+    { anchor: "mark-libreoffice", label: t("place.helpLibreOffice") },
+  ]}
+/>
 {#if target}<code class="raw">{target}</code>{/if}
 
 <style>

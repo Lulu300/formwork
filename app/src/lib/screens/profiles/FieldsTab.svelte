@@ -1,7 +1,8 @@
 <!-- The Fields tab of the editor (05-02, 05-06 to 05-08): the fields of the chosen variant
      with their label and key, place, format and state; one row opens to edit it. Below,
      the fields the template suggests, to add or to give to a field already there
-     ("Associer à…", TPL-22); "Add a field" opens a window (08-12). -->
+     ("Associer à…", TPL-22); "Add a field" opens a window (08-12). A link under the intro
+     opens the help on how Formwork finds and marks fields (Settings › Profiles and fields). -->
 <script lang="ts">
   import { tick } from "svelte";
 
@@ -19,6 +20,7 @@
     toField,
     uniqueKey,
   } from "$lib/profiles";
+  import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import Badge from "$lib/ui/Badge.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
@@ -185,6 +187,7 @@
   {/if}
 </div>
 <p class="hint">{t("fields.intro")}</p>
+<FieldsHelp links={[{ anchor: "auto", label: t("fields.help") }]} />
 
 {#if editor.languages.length === 0}
   <p class="empty">{t("editor.templateFirst")}</p>
