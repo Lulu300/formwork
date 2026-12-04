@@ -89,8 +89,11 @@ WRD-11: field version was changed in Word: version goes from "1.2" to "1.3"
 - An author list is split again with the separator it was joined with.
 - A field emptied in Word removes its key from the front matter.
 - When a field shows in several places, the first place that differs wins.
+- The title goes back where you wrote it: to the `title:` key, or, when the title came from the leading `# Heading`, to that heading at the top of the body, with no `title:` key added. A DOCX without Formwork data gives its title as a `# Heading` at the top of the body.
 
-A field is not read back when Formwork cannot find it again: a content control was deleted, the label around a placeholder (`Version : `) was changed too, several boxes of a choice are checked. A warning gives the reason, and the front matter keeps the value it had. The version table is never read back: `history` stays as it is in the front matter. Disabled fields are not read back either.
+A field is not read back when Formwork cannot find it again: a content control was deleted, the label around a placeholder (`Version : `) was changed too, several boxes of a choice are checked. A warning gives the reason, and the front matter keeps the value it had. Disabled fields are not read back.
+
+The version table is read back too: rows added, edited or removed in Word change `history`, with one `WRD-11` warning that lists them. Only the changed entries are rewritten, in the style of your `history` (`- { … }` or block). See [Version history](#version-history).
 
 Fields are read back only from a DOCX that holds the field record Formwork now stores in it. A DOCX made by Formwork 1.0, a plain Word file, or a file saved by LibreOffice or Google Docs (which drop the data Formwork stores in the file) gives the front matter it had, without a warning.
 
@@ -100,7 +103,7 @@ Options go under `formwork:` in the front matter. They override the options of t
 
 | Option | Values | What it does | Example |
 |---|---|---|---|
-| `first_h1` | `title` (default), `heading`, `keep` | What to do with a leading `# Heading`. `title` makes it the title when there is none, and drops it when it repeats the title. `keep` changes nothing. | `first_h1: keep` |
+| `first_h1` | `title` (default), `heading`, `keep` | What to do with a leading `# Heading`. `title` makes it the title when there is none, and drops it when it repeats the title. `keep` changes nothing. A title taken from the heading comes back as the heading, and the app's form shows it. | `first_h1: keep` |
 | `strip_heading_numbers` | `true`, `false` | Removes hand-written numbers like `1.2` from headings when the template numbers them. On by default in that case. | `strip_heading_numbers: false` |
 | `page_break_after_toc` | `true` (default), `false` | The body starts on a new page after the table of contents. | `page_break_after_toc: false` |
 | `thematic_break` | `rule` (default), `hidden` | How `---` shows in Word: a line, or nothing. | `thematic_break: hidden` |
@@ -471,7 +474,7 @@ Then the **work screen**, in four cards:
 
 1. **File**, with "Change…".
 2. **Profile**, with its cover (click it to see the template pages large), "Change", and the language switch, which reloads the fields and keeps what you typed.
-3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter.
+3. **Document fields**, under their labels, prefilled from the front matter, with how many are filled, and the box that writes the values back to the front matter. The title field shows the title the conversion will use: the front matter `title`, else the leading `# Heading`. Left as shown, that title stays in the heading; a title you type wins.
 4. **Output**: the formats (Word and PDF for a Markdown file, Markdown and PDF for a Word file), the folder with "Modify…", and the exact names of the files the conversion will write.
 
 Convert stays off while a required field is empty; "Convert anyway" converts with the template text left in place. The **result** lists each file written, with "Open" and "Show in folder", what else happened and the warnings by ID. When the document is written but its PDF fails, the result says so, shows the engine's message, and offers "Retry the PDF". When an output exists, the app asks whether to keep both (it shows the name the new file gets) or replace it; "Don't ask again" saves the answer in the Settings.
@@ -534,6 +537,20 @@ history:
 ```
 
 The version table of the template is filled from `history`, oldest first by default.
+
+The table also works the other way. When someone adds, edits or removes a row in Word, converting the DOCX back to Markdown updates `history`, with one warning that lists the changes:
+
+```
+WRD-11: the version table was changed in Word, and history follows it: added "1.3"; edited "1.1"; removed —
+```
+
+- Entries Word left unchanged keep their lines, comments included. An edited entry has only its changed values rewritten and keeps its comments, even when its version was changed. A new entry is written in the style of the last one, flow `- { … }` or block, where the table puts it. `history` keeps your order, oldest or newest first, whatever the table's order.
+- An entry removed in Word goes, its comment lines stay. When it had values the table does not show (an author without an author column), a warning says they go too.
+- A date is read like any date you write: in the table's date format or a usual form of the language (`3 décembre 2026`). With a day (`dd/MM/yyyy`) it comes back as `2026-12-03`; without one (`MM/yyyy`) it comes back as the table shows it, `12/2026`, which the next conversion shows the same. A table whose date format is free text (`date_format: ""`) shows and gives back its dates as written.
+- `version` follows the version rule below.
+- A table that cannot be read (merged cells, a row that does not fit the columns, a date that does not match the format) or that was deleted leaves `history` as it was, with a warning that names the row.
+
+**The version shown is always the higher one.** The document's version is the higher of `version` and the highest version in `history`, compared as numbers (`1.10` is higher than `1.9`). If you add a `history` entry but forget `version`, or the other way round, the cover never shows the old version: it shows the higher one, with an `FMT-10` warning that names both. Without `version`, the cover shows the highest history version. On the way back, `version` gets the higher of the cover, as edited in Word, and the history, with a `WRD-11` warning when they differ. A version with no history entry only gives a warning: Formwork never makes up a history entry.
 
 ## Profiles
 
@@ -854,7 +871,7 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 
 ## Known limitations
 
-- **Field values edited in Word are not read back from a DOCX made by Formwork 1.0**, nor from the version table. See [Fields edited in Word](#fields-edited-in-word).
+- **Field values edited in Word are not read back from a DOCX made by Formwork 1.0.** The version table of a DOCX made before 4.0.4 is found by its header and read back against the history embedded in it. See [Fields edited in Word](#fields-edited-in-word).
 - **Templates with no body marker, no table of contents and no `Heading 1` paragraph** are proposed `replace-all`: the whole template body is replaced. Add a `{{body}}` paragraph to the template, or set `body.start` yourself.
 - **A content control bound to data** (SharePoint columns, custom XML) keeps its binding, and Formwork writes the value into the bound node too. If it cannot find that node, the binding is removed with a TPL-19 warning, and the control no longer updates itself. Bindings that use a full XPath (attributes, `//`, predicates other than a position) are not understood.
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.

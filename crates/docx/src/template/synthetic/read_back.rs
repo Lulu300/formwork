@@ -258,9 +258,12 @@ fn wrd_11_text_values_edited_in_word_go_to_the_front_matter() {
     assert_eq!(text(&fm, "redacteur").as_deref(), Some("Jean Dupont"));
     assert_eq!(text(&fm, "verificateur").as_deref(), Some("Anne Roy"));
     assert_eq!(text(&fm, "classification").as_deref(), Some("Confidentiel"));
-    // `history` stays as embedded.
+    // `history` stays as embedded: its table was not edited.
     assert_eq!(fm.history.len(), 2);
-    assert_eq!(keys(&warnings), ["WRD-11.changed"; 6]);
+    // A cover version above the history is kept, with a warning (FMT-10).
+    let mut expected = vec!["WRD-11.changed"; 6];
+    expected.push("WRD-11.version-ahead");
+    assert_eq!(keys(&warnings), expected);
     assert!(warnings.iter().any(|w| w.message
         == r#"field date was changed in Word: date goes from "2026-10-20" to "2026-06-12""#));
 }
@@ -360,7 +363,7 @@ fn wrd_11_the_first_field_that_differs_wins_for_a_key() {
 }
 
 #[test]
-fn wrd_11_disabled_fields_history_and_files_without_record_are_not_read_back() {
+fn wrd_11_disabled_fields_and_files_without_record_are_not_read_back() {
     let mut package = profile_package();
     package.profile.fields["client"].disabled = true;
     let docx = replaced(
@@ -369,14 +372,8 @@ fn wrd_11_disabled_fields_history_and_files_without_record_are_not_read_back() {
         "Client name",
         "Globex",
     );
-    let docx = retyped(
-        &docx,
-        "word/document.xml",
-        &[("Création", "Première version")],
-    );
     let (fm, warnings) = back(&docx, &package.profile);
     assert_eq!(text(&fm, "client").as_deref(), Some("ACME & Co"));
-    assert_eq!(fm.history[1].changes.as_deref(), Some("Création"));
     assert_eq!(warnings, []);
     // A file written before the record existed (1.0.0).
     let package = profile_package();

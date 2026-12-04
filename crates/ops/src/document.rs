@@ -54,7 +54,10 @@ pub struct BumpRequest {
 /// Version format used when the profile has no `version` field format.
 const DEFAULT_VERSION_FORMAT: &str = "x.yz";
 
-/// Lists the fields of a Markdown file's profile with their current values.
+/// Lists the fields of a Markdown file's profile with their current values. A title field
+/// shows the title the conversion will use: the front matter `title`, else the leading
+/// `# Heading` by the `first_h1` option (HDG-05). A version field shows the version the
+/// cover will show: the higher of `version` and the highest `history` version (FMT-10).
 ///
 /// The profile is `profile`, else the front matter `profile`, else the default one; its
 /// variant is `lang`, else the front matter `lang`, else the profile's default.
@@ -71,8 +74,11 @@ pub fn form(
         )));
     }
     let markdown = read_text(input)?;
-    let (front_matter, _) = front_matter::parse(&markdown)?.value;
+    let (mut front_matter, _) = front_matter::parse(&markdown)?.value;
     let profile = document_variant(store, profile, lang, &front_matter)?;
+    // The title and the version the conversion will use (HDG-05, FMT-10).
+    front_matter.title = formwork_docx::document_title(&markdown, &profile.options)?;
+    front_matter.version = version::shown_version(&front_matter).0;
     Ok(Form {
         fields: form_fields(&profile, &front_matter, &default_dates(input)),
         profile: profile.id,

@@ -847,10 +847,10 @@ fn quo_01_no_warning_when_the_flattened_quote_is_restored() {
     assert!(back.warnings.is_empty(), "{:?}", back.warnings);
 }
 
-/// A first heading moved to the title leaves the body, and the rest keeps its source,
-/// footnote and link definitions included (HDG-05).
+/// A first heading moved to the title leaves the body, and comes back in place with the
+/// rest as written, footnote and link definitions included (HDG-05).
 #[test]
-fn a_heading_moved_to_the_title_leaves_the_rest_as_written() {
+fn a_heading_moved_to_the_title_comes_back_with_the_rest_as_written() {
     let mut package = profile_package();
     package.profile.options.first_h1 = None;
     let markdown = "# Title\n\nText\nwrapped.[^1] See [it][ref].\n\n[^1]: Note.\n\n[ref]: https://example.com\n";
@@ -858,10 +858,7 @@ fn a_heading_moved_to_the_title_leaves_the_rest_as_written() {
         .expect("MD → DOCX");
     let back =
         docx_to_markdown(&docx.value, &package.profile, Path::new("back.md")).expect("DOCX → MD");
-    assert_eq!(
-        back.value.markdown,
-        "---\ntitle: Title\n---\n\nText\nwrapped.[^1] See [it][ref].\n\n[^1]: Note.\n\n[ref]: https://example.com\n"
-    );
+    assert_eq!(back.value.markdown, markdown);
 }
 
 /// A file written by 1.0.0 has no block hashes: blocks Word holds as they are still

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::Target;
+use crate::profile::{HistoryColumn, HistoryOrder, Target};
 
 /// Namespace of the custom XML part that carries [`EmbeddedMetadata`].
 pub const NAMESPACE: &str = "urn:formwork:v1";
@@ -21,7 +21,9 @@ pub struct EmbeddedMetadata {
     pub tool_version: String,
     /// Profile used for the conversion.
     pub profile: Option<ProfileRef>,
-    /// The full front matter as YAML text, without `---` delimiters.
+    /// The full front matter as YAML text, without `---` delimiters: the resolved values
+    /// patched into the user's layout (FMT-09), so that DOCX → MD gives it back as
+    /// written. Files written before 4.0.4 hold it rendered canonical.
     pub front_matter: String,
     /// The source Markdown body.
     pub source: String,
@@ -48,6 +50,58 @@ pub struct EmbeddedMetadata {
     /// Written as `formulas`, for the same reason; the empty `equations` of 3.x still reads.
     #[serde(rename = "formulas", alias = "equations")]
     pub equations: Vec<Equation>,
+    /// Where the title came from when the leading `# Heading` gave it (HDG-05), so that
+    /// DOCX → MD gives it back there; `None` for a title from the front matter or an
+    /// explicit value, and in files written before 4.0.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_from: Option<TitleFrom>,
+    /// The version table as filled, to read rows edited in Word back into `history`
+    /// (SPEC §8, WRD-11). `None` without a version table, and in files written before 4.0.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_table: Option<HistoryTable>,
+}
+
+/// How the leading `# Heading` of the Markdown gave the title (HDG-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TitleFrom {
+    /// The heading became the title and left the body (`first_h1: title`).
+    Heading,
+    /// The heading became the title and stayed in the body (`first_h1: heading`).
+    KeptHeading,
+}
+
+/// The version table of a generated document: where it is and what each row showed
+/// (WRD-11). DOCX → MD reads it without the profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryTable {
+    /// Position of the table among the tables of the main document outside the
+    /// generated body, from 0.
+    pub table: usize,
+    /// The header row cells, as shown.
+    pub header: Vec<String>,
+    /// The `history` key of each column, in column order.
+    pub columns: Vec<HistoryColumn>,
+    /// Format the dates were written with; `None` when they show as in the front matter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_format: Option<String>,
+    /// Language of the month and day names in the dates; `None` for English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_lang: Option<String>,
+    /// Row order, which tells the newest entry.
+    pub order: HistoryOrder,
+    /// Each history row, in table order.
+    pub rows: Vec<HistoryRow>,
+}
+
+/// One row of the version table as generated.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoryRow {
+    /// Index of its entry in the front matter `history`.
+    pub entry: usize,
+    /// The text of each cell.
+    pub cells: Vec<String>,
 }
 
 /// A formula of the Markdown source as MD → DOCX wrote it: what DOCX → MD needs to give

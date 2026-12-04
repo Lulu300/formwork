@@ -328,6 +328,10 @@ fn summaries_read_markdown_and_word_files_without_converting() {
     );
     assert_eq!(summary.fields["client"], "ACME");
     assert_eq!(summary.fields["author"], "Jean, Marie");
+    // HDG-05: without a front matter title, the leading heading's, as a conversion uses it.
+    let headed = home.write("headed.md", "# From *heading*\n\nBody\n");
+    let summary = document_summary(&headed).unwrap();
+    assert_eq!(summary.title.as_deref(), Some("From heading"));
 
     // A DOCX made by Formwork: its embedded front matter, profile and variant.
     let without_lang = home.write("plain.md", markdown.replace("lang: fr-FR\n", ""));
