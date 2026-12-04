@@ -2,13 +2,17 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1**. WP-76 in progress, then WP-77 and WP-78. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.1**. WP-76 merged; next WP-77, then WP-78. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-76 | in progress | — | Started 2026-12-04, `wp/76-mark-engine` in `../md2docx-wp76`. On merge: PITFALLS.md was split on 2026-12-04, so its TPL-28 and TPL-29 rows go to `docs/pitfalls/TPL.md`. 4.1 marked fields B, brief `docs/work/WP-76.md`: the marking engine (`mark`, `remark`, `unmark`), hidden run-level controls, `w15` namespace, boxes hidden one by one; same look in LibreOffice PDFs. After WP-75. |
 | WP-77 | planned | — | 4.1 marked fields C, brief `docs/work/WP-77.md`: marking in profiles, CLI and MCP; the user's original kept as `originals/<lang>.docx` (D2, user choice), marks kept in step with field edits, replace by tag or WP-70 matching, previews (R4), bake on the marked copy, export marked or original, size warning. After WP-75 and WP-76. |
 | WP-78 | planned | — | 4.1 marked fields D, brief `docs/work/WP-78.md`: app "Marquer les champs", "Séparer" and "Associer à…" on marks, summaries in the WP-68 panel, export marked or original. After WP-77. |
+
+## Found during the WP-76 Word check (2026-12-04)
+
+- A LibreOffice save of a marked template sets `w15:appearance hidden` on every control, a SharePoint-bound one included (a LibreOffice save of the plain template does not). Only its frame in Word changes, but it touches another tool's control (R6): WP-77 should note it in TPL-27 or restore the appearance when it re-marks.
+- Word through COM in the VM's session 0 needs `C:\Windows\System32\config\systemprofile\Desktop` (and the SysWOW64 one) to open files; `ExportAsFixedFormat` and `SaveAs2` still hang there, `Save` works. The coordinator created the folders for the check and removed them after.
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
