@@ -6,6 +6,7 @@ Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-3
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
+| FIX-34 | in progress | `wp/fix-34-gate` | Brief `docs/work/FIX-34.md`: 4.1 gate review NO-GO (Opus, 2026-12-05): a field fix after a replace deleted the way back (blocker); a field marked in several places lost on replace; `mark` after a 4.0.x replace; upgrade docs. Sonnet. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
@@ -18,6 +19,12 @@ Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-3
 - 4.0.x reading a 4.1 profile: a 4.0.x replace leaves `originals/<lang>.docx` stale, and a 4.0.x variant removal leaves it orphaned (docs/spec/profile.md).
 - (Fixed in FIX-33.) Optional guard (WP-78 verifier): `remark` in `crates/docx/src/template/mark.rs` numbers every `w:sdt` with a tag, while the places listing numbers only text controls, so `cc:formwork:<key>#n` could point at another control if one key tags both text controls and a checkbox or a body control (only a hand-tagged template). Reuse the places filter when counting.
 - The WP-78 screenshot harness used playwright-core borrowed read-only from another project's tools; the app has no screenshot script of its own yet.
+
+## 4.1 gate notes (2026-12-05)
+
+- Word LTSC 2024 on the VM (session 0, no PDF): 17 synthetic outputs (marks, page numbers, bake, layout, formulas, diagrams, French typography, `.dotx`, no-styles) open with and without repair; marks, equations (OMath), diagram pictures, TOC and footers as expected; Word-saved copies read back identically, except LAY-04: tables inside a quote come out of the quote after a Word save, with no warning. Pre-existing (4.0.2 gives the same); later pass.
+- App idle memory 113.5 MB footprint (4.0: 99–105 MB; target 100 MB): backlog.
+- Gate review notes for later: `Package::open` reads zip entries with no cap (since 1.0); public API changes since v4.0.4 listed in the review (`Option` templates, `PdfEngine::Theme`, `read_bundle`, `replace_template` returning `Replaced`).
 
 ## Left by FIX-33 (2026-12-05)
 
