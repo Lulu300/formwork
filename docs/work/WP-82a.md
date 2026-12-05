@@ -29,7 +29,11 @@ Owns:
 1. **One integration test binary per crate.** Move each crate's `tests/*.rs` files into modules of one test target, for example `tests/all/main.rs` with `mod cli;`, `mod torture;`. Shared helpers become one module, not copies. Keep every test name readable, so `cargo test <name>` still finds it. Before and after, count the tests that run (`cargo test 2>&1 | grep 'test result'`) and make sure no test is lost. Keep tests that need their own process (a different stack size, global state, a `harness = false` target) as separate targets, and say why.
 2. **CI flags.** Every CI job sets `CARGO_INCREMENTAL=0` and builds dev and test without debug info, as Windows already does. Put this once at workflow level where the format allows it. Local builds keep their debug info.
 3. **Speed.** Time each test binary before and after. For any test above 5 s, find why. Shorten it without losing what it checks, for example by sharing a setup, using a smaller fixture, or running one conversion instead of several. Leave alone the corpus tests whose length is their purpose, and say so.
-4. **Duplicate dependencies.** Look at `cargo tree -d`. Remove a duplicate only when it takes a version bump or a feature change of a few lines and the tests still pass. List the rest with their cause, at most 10 lines.
+4. **Dependencies.**
+   - Run `cargo build --timings` and list the 10 crates that take the longest to build.
+   - Turn off the default features of heavy dependencies that Formwork does not use, for example image codecs, Tokio features, or optional features of Typst and Tauri. Do this only when the tests still pass.
+   - Look at `cargo tree -d`. Remove a duplicate only when it takes a version bump or a feature change of a few lines.
+   - List the rest with their cause, at most 10 lines.
 5. **AGENTS.md.** Add to principle 7 one sentence: "Keep tests fast and light: add tests to the crate's existing test binary, not a new `tests/*.rs` file, and share setup and fixtures."
 
 ## Acceptance

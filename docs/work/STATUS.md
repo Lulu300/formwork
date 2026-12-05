@@ -7,7 +7,7 @@ Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-3
 | WP | Status | Branch | Notes |
 |---|---|---|---|
 | WP-82a | ready | — | Brief `docs/work/WP-82a.md` (user decision 2026-12-05): one integration test binary per crate, no incremental or debug info in CI, slow tests shortened, easy duplicate dependencies removed, AGENTS.md principle 7. Starts after the 4.1.0 release run (it would slow the Mac runner). Sonnet. |
-| WP-82b | planned | — | User decision 2026-12-05: a shared sccache with a size cap on the Windows VM and the Mac runner (other Rust projects may use it), used by the workflows through `RUSTC_WRAPPER`; check the free-space floor before using it. Installing sccache on both machines is approved. After WP-82a. |
+| WP-82b | ready | — | Brief `docs/work/WP-82b.md` (user decisions 2026-12-05): skip docs-only pushes and tags, cancel superseded runs, a ready Linux CI image (`formwork-ci`), sccache on the Mac (10 GB) and the Windows VM (20 GB), no cache on Linux for now (it needs a host volume), heavy Linux and Windows jobs never at the same time, fully optimized `dist` profile only for a final release, `rust-lld` trial on Windows. After WP-82a. Sonnet. |
 | FIX-36 | planned (4.1.1) | — | User decision 2026-12-05: release 4.1.0 now, fix the Word PDF engine on Windows in 4.1.1. Drive Word through COM from Rust (`windows` crate) instead of `powershell.exe` 5.1, where `ExportAsFixedFormat` and `SaveAs2` hang with an empty PDF (PowerShell 7 works; 5.1 with `-MTA` or all arguments still hangs). Verify on the VM in a user session (RDP), then put Word back first in `auto` on Windows. |
 
 ## Found during the WP-76 Word check (2026-12-04)
