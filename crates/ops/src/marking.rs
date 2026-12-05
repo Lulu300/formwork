@@ -9,6 +9,7 @@ use std::path::Path;
 use formwork_core::family::original_path;
 use formwork_core::profile::{ProfileStore, Target};
 use formwork_core::{Error, FamilyPackage, Output, Profile, Warning, message};
+use indexmap::IndexMap;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -49,7 +50,8 @@ pub struct MarkReport {
 /// Marks the fields of a variant of the installed profile `id` (`lang`, else the default
 /// variant) in its template: `profile template mark`, MCP `mark_template`. The profile
 /// keeps the template as it is as the variant's original unless it has one, so the user's
-/// file is never lost. Fields whose place is marked target `cc:formwork:<key>`; a place
+/// file is never lost; one whose template lost its marks (a 4.0 replace) takes the
+/// template as it is for its original, with a PRF-11 warning. Fields whose place is marked target `cc:formwork:<key>`; a place
 /// that cannot be marked stays as it is with a TPL-28 warning. A variant already marked
 /// changes nothing. Marks are invisible, so the variant's previews stay current (R4).
 /// With `dry_run`, nothing is saved and the report tells what would be.
@@ -64,9 +66,19 @@ pub fn mark_template(
     // The template must exist before anything is changed.
     variant_template(&package, &key)?;
     let (word, all) = (package.word_hash()?, package.hash()?);
-    let original_stored = package.family.variants[&key].original.is_none();
+    let (profile, template) = variant_template(&package, &key)?;
+    // A template swapped by Formwork 4.0 has lost the marks its fields still target: its
+    // original is stale, and the template as it is takes its place (PRF-11).
+    let stale = package.family.variants[&key].original.is_some()
+        && profile.fields.values().any(is_marked)
+        && !has_marks(&template)?;
+    let original_stored = package.family.variants[&key].original.is_none() || stale;
+    let mut notes = Vec::new();
+    if stale {
+        notes.push(Warning::new(message::prf_11_original_missing(id, &key)));
+        notes.extend(disable_lost_marks(&mut package, &key, &template)?);
+    }
     if original_stored {
-        let (profile, template) = variant_template(&package, &key)?;
         let path = profile.template.expect("a variant with a template");
         set_original(&mut package, &key, &path, template);
     }
@@ -74,6 +86,7 @@ pub fn mark_template(
         value: marked,
         mut warnings,
     } = mark_variant(&mut package, &key)?;
+    warnings.splice(0..0, notes);
     let previews = keep_previews(&mut package, &key, &word, &all)?;
     warnings.extend(package.size_warning());
     let changed = original_stored || marked.changed;
@@ -186,8 +199,7 @@ pub(crate) fn remark_variant(
     key: &str,
 ) -> Result<Output<bool>, Error> {
     let variant = &package.family.variants[key];
-    let marked = variant.original.is_some() || variant.fields.values().any(is_marked);
-    if variant.template.is_none() || !marked {
+    if variant.template.is_none() || !is_marked_variant(variant) {
         return Ok(Output {
             value: false,
             warnings: Vec::new(),
@@ -197,6 +209,26 @@ pub(crate) fn remark_variant(
     Ok(Output {
         value: done.value.changed,
         warnings: done.warnings,
+    })
+}
+
+/// Whether a variant is marked: it keeps an original, or a field targets a mark.
+pub(crate) fn is_marked_variant(variant: &formwork_core::family::Variant) -> bool {
+    variant.original.is_some() || variant.fields.values().any(is_marked)
+}
+
+/// The key of the first field of `fields` that targets one control of a mark by its
+/// number, `cc:formwork:<key>#n`: only a marked template has such controls (TPL-29).
+pub(crate) fn numbered_mark(
+    fields: &IndexMap<String, formwork_core::profile::Field>,
+) -> Option<&str> {
+    fields.iter().find_map(|(key, field)| match &field.target {
+        Some(target @ Target::ContentControl(tag))
+            if is_mark_target(target) && mark_base(tag) != tag =>
+        {
+            Some(key.as_str())
+        }
+        _ => None,
     })
 }
 
@@ -230,6 +262,38 @@ fn rewrite(package: &mut FamilyPackage, key: &str, engine: Engine) -> Result<Out
         value: Marks { keys, changed },
         warnings,
     })
+}
+
+/// Disables the fields of the variant `key` whose mark `template` lacks, so that the user
+/// places them again, with a TPL-20 warning for each.
+fn disable_lost_marks(
+    package: &mut FamilyPackage,
+    key: &str,
+    template: &[u8],
+) -> Result<Vec<Warning>, Error> {
+    let present: Vec<String> = formwork_docx::template_places(template)?
+        .into_iter()
+        .filter_map(|place| match place.target {
+            Target::ContentControl(tag) => Some(mark_base(&tag).to_owned()),
+            _ => None,
+        })
+        .collect();
+    let mut warnings = Vec::new();
+    for (field, entry) in &mut package.family.variants[key].fields {
+        match &entry.target {
+            Some(target @ Target::ContentControl(tag))
+                if is_mark_target(target) && !present.iter().any(|p| p == mark_base(tag)) =>
+            {
+                entry.disabled = true;
+                warnings.push(Warning::new(message::tpl_20_lost(
+                    field,
+                    target.to_string(),
+                )));
+            }
+            _ => {}
+        }
+    }
+    Ok(warnings)
 }
 
 /// Whether `target` is a mark: `cc:formwork:<key>`.
@@ -282,22 +346,27 @@ pub(crate) fn marks_as_text(
         let Some(Target::ContentControl(tag)) = profile.fields[key].target.clone() else {
             continue;
         };
-        let Some(sample) = samples
-            .iter()
-            .find(|(name, _)| *name == tag)
-            .map(|(_, s)| s)
-        else {
+        // A field marked in several places has `formwork:<key>#n` places: it becomes one
+        // text target when they all show the same text, else it stays lost.
+        let shown: Vec<&String> = (samples.iter())
+            .filter(|(name, _)| mark_base(name) == tag)
+            .map(|(_, text)| text)
+            .collect();
+        let Some(&sample) = shown.first() else {
             continue;
         };
+        if shown.iter().any(|text| *text != sample) {
+            continue;
+        }
         // The other fields whose mark shows the same text share its occurrences, in
         // the order of their marks.
-        let same: Vec<&String> = samples
+        let same: Vec<&str> = samples
             .iter()
-            .filter(|(name, text)| text == sample && is_field_tag(profile, name))
-            .map(|(name, _)| name)
+            .filter(|(name, text)| text == sample && is_field_tag(profile, mark_base(name)))
+            .map(|(name, _)| name.as_str())
             .collect();
-        let rank = same.iter().position(|name| **name == tag).unwrap_or(0);
-        let occurrence = (same.len() > 1).then_some(rank + 1);
+        let rank = same.iter().position(|name| mark_base(name) == tag);
+        let occurrence = (same.len() > 1 && shown.len() == 1).then(|| rank.unwrap_or(0) + 1);
         let text = Target::Text {
             placeholder: sample.clone(),
             occurrence,
@@ -306,6 +375,15 @@ pub(crate) fn marks_as_text(
         was.extend(mark.map(|mark| (key.clone(), mark)));
     }
     Ok((clean, was))
+}
+
+/// The tag of a place name: `formwork:signature#2` is a place of the mark
+/// `formwork:signature`.
+fn mark_base(name: &str) -> &str {
+    match name.rsplit_once('#') {
+        Some((tag, n)) if n.parse::<usize>().is_ok() => tag,
+        _ => name,
+    }
 }
 
 /// Whether a field of `profile` targets the mark `tag`.

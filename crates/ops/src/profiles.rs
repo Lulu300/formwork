@@ -16,7 +16,10 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{ensure_absent, read, read_text, write};
-use crate::marking::{mark_variant, remark_variant, set_original};
+use crate::marking::{
+    is_marked_variant, mark_variant, numbered_mark, remark_variant, set_original,
+};
+use crate::template_check::{follow_replaces, pending_hashes};
 use crate::themes::{ThemeEdit, apply_theme};
 
 /// The family data of a new profile that its mapping does not hold (D4, D5).
@@ -233,6 +236,7 @@ pub fn edit_profile(
     theme: Option<ThemeEdit>,
 ) -> Result<Output<ProfileFamily>, Error> {
     let mut package = store.load(id)?;
+    let waiting = pending_hashes(store, &package)?;
     if let Some(mapping) = mapping {
         let before = package.family.variants.clone();
         apply_mapping(&mut package, id, mapping, lang)?;
@@ -241,7 +245,10 @@ pub fn edit_profile(
     if let Some(theme) = theme {
         apply_theme(&mut package, theme)?;
     }
-    saved_with_theme_warnings(store, package)
+    let after = pending_hashes(store, &package)?;
+    let saved = saved_with_theme_warnings(store, package)?;
+    follow_replaces(store, id, &waiting, &after)?;
+    Ok(saved)
 }
 
 /// Brings the marks of each variant of `package` whose fields differ from those of
@@ -326,7 +333,13 @@ fn apply_mapping(
                 "profile {id} has no {key} variant; add it with `formwork profile variant add`"
             ))
         })?;
+        let was_marked = is_marked_variant(variant);
         *variant = edited.apply(variant);
+        if let Some(field) = numbered_mark(&variant.fields).filter(|_| !was_marked) {
+            return Err(Error::Profile(format!(
+                "field {field:?} targets one control of a mark, but the {key} variant of profile {id} is not marked; mark it first with `formwork profile template mark`"
+            )));
+        }
         if let Some(profile) = family.profile(&key) {
             check_fields(&profile)?;
         }

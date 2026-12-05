@@ -99,6 +99,48 @@ fn no_word_template(key: &str) -> Error {
     Error::Profile(format!("the {key} variant has no Word template"))
 }
 
+/// The SHA-256 of the Word template of each variant of `package` whose replace waits to
+/// be accepted or undone, by language: taken before and after an edit that may re-mark
+/// templates, for [`follow_replaces`].
+pub(crate) fn pending_hashes(
+    store: &ProfileStore,
+    package: &FamilyPackage,
+) -> Result<Vec<(String, String)>, Error> {
+    let langs = store.pending_languages(&package.family.id)?;
+    Ok(langs
+        .into_iter()
+        .filter_map(|lang| Some((lang.clone(), template_hash(package, &lang)?)))
+        .collect())
+}
+
+/// Makes a replace that waits follow its variant's template when an edit re-marked it
+/// (TPL-29), so that fixing a lost field after a replace keeps the way back (TPL-23).
+/// `before` and `after` come from [`pending_hashes`], taken around the edit.
+pub(crate) fn follow_replaces(
+    store: &ProfileStore,
+    id: &str,
+    before: &[(String, String)],
+    after: &[(String, String)],
+) -> Result<(), Error> {
+    for (lang, old) in before {
+        let Some((_, new)) = after.iter().find(|(l, _)| l == lang) else {
+            continue;
+        };
+        let Some(pending) = store.pending(id, lang)? else {
+            continue;
+        };
+        let Ok(mut record) = serde_json::from_slice::<ReplaceRecord>(&pending.record) else {
+            continue;
+        };
+        if new != old && record.template == *old {
+            record.template.clone_from(new);
+            let bytes = serde_json::to_vec(&record).expect("a replace record serializes to JSON");
+            store.keep_previous(id, lang, &bytes)?;
+        }
+    }
+    Ok(())
+}
+
 /// The replace of the variant `key` of the installed `package` that waits to be accepted
 /// or undone, with its report. A pending state whose variant no longer has the template
 /// that replace installed is stale: it is dropped and `None` comes back, so that going

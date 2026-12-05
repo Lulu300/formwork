@@ -165,7 +165,7 @@ You can then ask: "Write a specification of the billing module and give it to me
 Install 4.1.0 over 4.0.x with the installer of your system. Then:
 
 - **Your profiles are kept** and work as before. A profile made with 4.0 is not changed until you ask: `formwork profile template mark <id>` (the app's "Marquer les champs") marks its fields, and keeps your template as given in `originals/`. A new profile, a language added with a template and a replaced template are marked by themselves.
-- **A 4.1 profile edited with 4.0.x** keeps its theme, its originals and its marks, because 4.0.x keeps the keys and files it does not know. Its original template, however, is not updated by 4.0.x, so it is stale: mark it again with 4.1.
+- **A 4.1 profile edited with 4.0.x** keeps its theme, its originals and its marks, because 4.0.x keeps the keys and files it does not know. Its original template, however, is not updated by 4.0.x, so it is stale. Replace the templates of 4.1 profiles with 4.1 only: a 4.0.x replace swaps the template, which loses the marks, and disables the text fields it cannot find. To recover, run `formwork profile template mark <id>` with 4.1: it takes the template as it is for the new original, marks a copy, and lists the fields whose marks are gone (TPL-20, disabled), which you place again.
 - **Theme outputs need no Word or LibreOffice.** The theme PDF (`--to pdf --pdf-engine theme`, or `--theme <id>`) and the web page (`--to html`) are made by Formwork itself; its fonts ship with it.
 - **Page numbers and baked rules** are written only when you ask (`page_numbers:` in a variant, `profile template bake`).
 - **Building from source** still needs Rust 1.95 or later.
