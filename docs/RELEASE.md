@@ -36,6 +36,8 @@ cargo run --release -p formwork-ops --example perf    # under 2 s each way
 
 Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (every push: tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `linux.yml` (pull requests and dispatch), the `macos` job of `ci.yml` on the Mac runner and `windows.yml` on the Windows runner (both by dispatch). Start the Mac runner before the macOS jobs and stop it after.
 
+A manual run of `ci.yml` or `windows.yml` takes a `jobs` input: `lint` (fmt and clippy; on `ci.yml` it runs the Linux job and no Mac job), `tests` (the tests and checks, no installer), `package` (the installer only) or `all` (the default: tests and installer; the probe of `windows.yml` too). Start a run from the Actions page of the repository, or by `POST /actions/workflows/<file>/dispatches` with `{"ref": "<branch>", "inputs": {"jobs": "tests"}}`. Rust is pinned by `rust-toolchain.toml`: when you raise it, the runners install it by themselves on the next run.
+
 Locally on the Mac, also run:
 
 - `scripts/samples-check.sh` on the real files in `samples/`, never committed or quoted. It prints only counts, exit codes and warning IDs.

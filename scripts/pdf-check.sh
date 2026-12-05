@@ -8,6 +8,8 @@
 #
 # Usage: scripts/pdf-check.sh
 # Environment: SOFFICE (path of soffice, else found on PATH or in the default install folder).
+#   FORMWORK_CARGO_PROFILE (default `release`; CI sets `dev` to reuse the debug build its
+#   tests already made).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,7 +20,7 @@ trap 'rm -rf "$work"' EXIT
 
 # FTR-15 and FTR-01 have table of contents entries; the others cover code, tables, images
 # and French typography.
-cargo run --quiet --release -p formwork-pdf --example pdf_check --manifest-path "$root/Cargo.toml" -- \
+cargo run --quiet --profile "${FORMWORK_CARGO_PROFILE:-release}" -p formwork-pdf --example pdf_check --manifest-path "$root/Cargo.toml" -- \
     --toc "$work/FTR-15-toc-marker.docx" \
     --toc "$work/FTR-01-headings.docx" \
     "$work/FTR-05-fenced-code.docx" \

@@ -2,11 +2,19 @@
 # manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so
 # a manual run starts only the Windows jobs and never queues jobs for the Mac runner,
 # which is started on demand.
+# A manual run starts what its `jobs` input names: `lint` (fmt and clippy), `tests`,
+# `package` (the installer) or `all` (the tests and the installer).
 name: Windows
 
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: "What to run: all, lint, tests or package"
+        type: choice
+        options: [all, lint, tests, package]
+        default: all
 
 env:
   CARGO_TERM_COLOR: always
@@ -14,9 +22,9 @@ env:
   PSExecutionPolicyPreference: Bypass
 
 jobs:
-  # Prints what the runner offers, to diagnose a failing job. Manual runs only.
+  # Prints what the runner offers, to diagnose a failing job. Manual runs of `all` only.
   probe:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.jobs == 'all'
     runs-on: windows
     defaults:
       run:
@@ -38,6 +46,10 @@ jobs:
           exit 0
 
   windows:
+    if: >-
+      github.event_name == 'pull_request'
+      || (github.event_name == 'workflow_dispatch'
+          && contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs))
     runs-on: windows
     # Cold builds of the engine and the Tauri app, no cache between runs: 40 min alone,
     # more when another job shares the VM (run 3143 ran out of 60).
@@ -55,8 +67,14 @@ jobs:
     steps:
       # The runner runs on the host with Node, so Node actions work.
       - uses: actions/checkout@v4
-      # Every failing test binary, not only the first.
-      - run: cargo test --no-fail-fast
+      # Installs the Rust that rust-toolchain.toml pins, if the runner lacks it.
+      - name: Install Rust
+        run: |
+          rustup show active-toolchain *> $null
+          if ($LASTEXITCODE -ne 0) { rustup toolchain install }
+          exit 0
+      # Lints first: a lint failure shows up in minutes, not after the tests.
+      - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - name: npm ci
         working-directory: app
@@ -64,29 +82,37 @@ jobs:
       - name: npm run check
         working-directory: app
         run: npm run check
-      - name: vitest
-        working-directory: app
-        run: npx vitest run
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
-      - run: cargo test -p formwork-app
-      # The PDF check builds in release: the debug builds go first, or the two fill the
-      # VM's disk (run 3147).
-      - name: Free the debug builds
-        run: Remove-Item -Recurse -Force target/debug
-      # SPEC §11: the LibreOffice PDF engine. The script runs in the Git Bash of the Git
-      # that checked out the code.
+      # The steps from here on are skipped by a manual `lint` run.
+      # Every failing test binary, not only the first.
+      - if: github.event.inputs.jobs != 'lint'
+        run: cargo test --no-fail-fast
+      # SPEC §11: the LibreOffice PDF engine, on the debug build of the tests. The script
+      # runs in the Git Bash of the Git that checked out the code.
       - name: PDF check
+        if: github.event.inputs.jobs != 'lint'
+        env:
+          FORMWORK_CARGO_PROFILE: dev
         run: |
           $bash = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'bin\bash.exe'
           & $bash scripts/pdf-check.sh
+      - name: vitest
+        if: github.event.inputs.jobs != 'lint'
+        working-directory: app
+        run: npx vitest run
+      - if: github.event.inputs.jobs != 'lint'
+        run: cargo test -p formwork-app
 
   # SPEC §4: builds the setup file, installs it silently in the runner account (the user
   # approved it), checks the install and uninstalls it. Manual runs only.
   package:
     # After the tests, which share the VM: run side by side, the CLI's release build took
-    # an hour (run 3133). Runs even when the tests fail.
+    # an hour (run 3133). Runs even when the tests fail or are skipped.
     needs: windows
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+    if: >-
+      !cancelled()
+      && github.event_name == 'workflow_dispatch'
+      && contains(fromJSON('["all", "package"]'), github.event.inputs.jobs)
     runs-on: windows
     # Two cold release builds with LTO: the CLI, then the app.
     timeout-minutes: 180
@@ -95,6 +121,11 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup show active-toolchain *> $null
+          if ($LASTEXITCODE -ne 0) { rustup toolchain install }
+          exit 0
       - run: ./scripts/package-windows.ps1
       # v3, because Forgejo does not support the artifact protocol of v4.
       - name: Keep the setup file

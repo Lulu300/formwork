@@ -3,6 +3,9 @@
 # dependency checks (advisories, licences, third-party notices).
 # macOS: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the user's Mac (started on demand).
+# A manual run starts what its `jobs` input names: `lint` (fmt and clippy on Linux),
+# `tests` (macOS tests), `package` (macOS installer) or `all` (the macOS tests and the
+# installer).
 # Windows: in windows.yml, so that its manual runs never queue Mac jobs.
 name: CI
 
@@ -10,9 +13,18 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: "What to run: all, lint, tests or package"
+        type: choice
+        options: [all, lint, tests, package]
+        default: all
 
 env:
   CARGO_TERM_COLOR: always
+  # Installs the Rust that rust-toolchain.toml pins, when the runner lacks it (rustup
+  # before 1.28 installs it by itself on first use). Runs in the checkout.
+  INSTALL_PINNED_RUST: rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install
   # Steps shared by the Mac jobs, which run them with `eval`.
   # The Mac runner runs on the host, without Node: fetch the commit with git instead of
   # actions/checkout. The step sets TOKEN to the job token.
@@ -35,43 +47,57 @@ env:
 
 jobs:
   linux:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'lint'
     runs-on: ubuntu-latest
+    env:
+      # The checks below reuse the debug build of the tests instead of a release build.
+      FORMWORK_CARGO_PROFILE: dev
     # The LibreOffice check alone can take minutes; stop a hung run.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      # The Docker-based runner image has no Rust toolchain.
+      # The Docker-based runner image has no Rust toolchain: install the pinned one.
       - name: Install Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --component rustfmt,clippy
+            | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          . "$HOME/.cargo/env"
+          rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      # The steps from here on are skipped by a manual `lint` run.
+      - if: github.event.inputs.jobs != 'lint'
+        run: cargo test
       # SPEC §15: a 100-page document converts in under 2 s.
       - name: Performance
+        if: github.event.inputs.jobs != 'lint'
         run: cargo run --release -p formwork-ops --example perf
       # xmllint, xsltproc and unzip are for the schema check.
       - name: Install LibreOffice and the XML tools
+        if: github.event.inputs.jobs != 'lint'
         run: |
           sudo=$([ "$(id -u)" -eq 0 ] || echo sudo)
           $sudo apt-get update -q
           $sudo apt-get install -y -q --no-install-recommends libreoffice-writer-nogui \
             libxml2-utils xsltproc unzip
       - name: LibreOffice check
+        if: github.event.inputs.jobs != 'lint'
         run: scripts/libreoffice-check.sh
       # SPEC §15: the XML parts against the ECMA-376 Transitional schemas.
       - name: Schema check
+        if: github.event.inputs.jobs != 'lint'
         run: scripts/schema-check.sh
       # The math corpus checks its equations against the schemas the step above downloaded.
       - name: Math corpus schema test
+        if: github.event.inputs.jobs != 'lint'
         run: cargo test -p formwork-math --test corpus
       # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
       - name: PDF engine tests
+        if: github.event.inputs.jobs != 'lint'
         run: cargo test -p formwork-pdf --test libreoffice
       - name: PDF check
+        if: github.event.inputs.jobs != 'lint'
         run: scripts/pdf-check.sh
 
   # The advisories and licences of every crate (deny.toml), and THIRD_PARTY_NOTICES.txt
@@ -86,8 +112,10 @@ jobs:
       - name: Install Rust, cargo-deny and cargo-about
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal
+            | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          . "$HOME/.cargo/env"
+          rustup toolchain install
           tools=$(mktemp -d -t formwork-XXXX)
           for tool in cargo-deny@0.20.2 cargo-about@0.9.3; do
             name=${tool%@*}
@@ -116,10 +144,14 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
             | sh -s -- -y --profile minimal --default-toolchain 1.95
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      # +1.95 overrides the pin of rust-toolchain.toml.
       - run: cargo +1.95 check
 
   macos:
-    if: github.event_name != 'push'
+    if: >-
+      github.event_name == 'pull_request'
+      || (github.event_name == 'workflow_dispatch'
+          && contains(fromJSON('["all", "tests"]'), github.event.inputs.jobs))
     runs-on: macos-arm64
     defaults:
       run:
@@ -131,22 +163,31 @@ jobs:
         run: eval "$MAC_CHECKOUT"
       - name: Find the tools
         run: eval "$MAC_FIND_TOOLS"
-      - run: cargo test
-      # SPEC §11: the LibreOffice PDF engine. The Word tests are opt-in and stay off here.
-      - name: PDF check
-        run: scripts/pdf-check.sh
+      - name: Install Rust
+        run: eval "$INSTALL_PINNED_RUST"
       - name: App front end
         working-directory: app
         run: |
           npm ci
           npm run check
-          npx vitest run
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
+      - run: cargo test
+      # SPEC §11: the LibreOffice PDF engine, on the debug build of the tests. The Word
+      # tests are opt-in and stay off here.
+      - name: PDF check
+        env:
+          FORMWORK_CARGO_PROFILE: dev
+        run: scripts/pdf-check.sh
+      - name: vitest
+        working-directory: app
+        run: npx vitest run
       - run: cargo test -p formwork-app
 
   # The macOS installer (scripts/package-macos.sh), on manual runs only.
   package:
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && contains(fromJSON('["all", "package"]'), github.event.inputs.jobs)
     runs-on: macos-arm64
     # A universal release build compiles everything twice, with LTO.
     timeout-minutes: 90
@@ -160,6 +201,8 @@ jobs:
         run: eval "$MAC_CHECKOUT"
       - name: Find the tools
         run: eval "$MAC_FIND_TOOLS"
+      - name: Install Rust
+        run: eval "$INSTALL_PINNED_RUST"
       - run: scripts/package-macos.sh
       # A Node action: it runs once the tool lookup has put Node in PATH.
       # v3, because Forgejo does not support the artifact protocol of v4.
