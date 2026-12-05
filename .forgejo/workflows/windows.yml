@@ -39,8 +39,9 @@ jobs:
 
   windows:
     runs-on: windows
-    # Cold builds of the engine and the Tauri app, no cache between runs: about 20 min.
-    timeout-minutes: 60
+    # Cold builds of the engine and the Tauri app, no cache between runs: 40 min alone,
+    # more when another job shares the VM (run 3143 ran out of 60).
+    timeout-minutes: 120
     # Without debug info, the debug builds stay well within the VM's free disk: with it,
     # the app's library archive filled the disk (run 594).
     env:
@@ -56,12 +57,6 @@ jobs:
       - uses: actions/checkout@v4
       # Every failing test binary, not only the first.
       - run: cargo test --no-fail-fast
-      # SPEC §11: the LibreOffice PDF engine. The script runs in the Git Bash of the Git
-      # that checked out the code.
-      - name: PDF check
-        run: |
-          $bash = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'bin\bash.exe'
-          & $bash scripts/pdf-check.sh
       - run: cargo clippy --all-targets -- -D warnings
       - name: npm ci
         working-directory: app
@@ -74,14 +69,27 @@ jobs:
         run: npx vitest run
       - run: cargo clippy -p formwork-app --all-targets -- -D warnings
       - run: cargo test -p formwork-app
+      # The PDF check builds in release: the debug builds go first, or the two fill the
+      # VM's disk (run 3147).
+      - name: Free the debug builds
+        run: Remove-Item -Recurse -Force target/debug
+      # SPEC §11: the LibreOffice PDF engine. The script runs in the Git Bash of the Git
+      # that checked out the code.
+      - name: PDF check
+        run: |
+          $bash = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'bin\bash.exe'
+          & $bash scripts/pdf-check.sh
 
   # SPEC §4: builds the setup file, installs it silently in the runner account (the user
   # approved it), checks the install and uninstalls it. Manual runs only.
   package:
-    if: github.event_name == 'workflow_dispatch'
+    # After the tests, which share the VM: run side by side, the CLI's release build took
+    # an hour (run 3133). Runs even when the tests fail.
+    needs: windows
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: windows
     # Two cold release builds with LTO: the CLI, then the app.
-    timeout-minutes: 90
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh

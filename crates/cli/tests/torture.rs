@@ -148,6 +148,7 @@ impl<'a> Document<'a> {
         let source = fs::read(self.dir.join(format!("{}.md", self.name))).expect("source");
         let markdown = format!("{}.md", self.name);
         let mut default_warnings = BTreeSet::new();
+        let equations = regex::Regex::new("<m:oMath[ >]").expect("regex");
         for profile in PROFILES {
             let docx = format!("{}.{profile}.docx", self.name);
             let run = formwork(
@@ -171,7 +172,6 @@ impl<'a> Document<'a> {
                     return Ok(());
                 }
                 compare_ids(&run.warnings(), &self.expect.ids("warnings", profile), &run)?;
-                let equations = regex::Regex::new("<m:oMath[ >]").expect("regex");
                 let mut count = 0;
                 for part in ["word/document.xml", "word/footnotes.xml"] {
                     let xml = docx_part(&self.dir.join(&docx), part).unwrap_or_default();
