@@ -809,8 +809,6 @@ impl<'a> Parsed<'a> {
     }
 }
 
-/// Adds `located` unless a place with its target is listed: a control, property or group
-/// found in several parts is one target.
 /// The content controls of a part that are places for text: with a tag or title, but not
 /// checkboxes, the body marker, nor those that are no place for text: around checkboxes (a
 /// group's mark), around other controls, or a repeating section (TPL-24). With their
@@ -832,6 +830,8 @@ pub(super) fn text_controls<'a>(
         .collect()
 }
 
+/// Adds `located` unless a place with its target is listed: a control, property or group
+/// found in several parts is one target.
 fn push_new(places: &mut Vec<Located>, located: Located) {
     if !places
         .iter()

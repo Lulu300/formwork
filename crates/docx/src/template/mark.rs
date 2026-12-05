@@ -462,8 +462,9 @@ impl Writer {
     /// Brings the marks of `cc:formwork:<key>` targets in step: retagged to the field's
     /// key, unless another field has the key they carry, with its label and type. A
     /// target `cc:formwork:<key>#n` addresses the n-th text control with that mark, as the
-    /// places listing numbers them, and always retags it, which splits a field into one field per control (TPL-29); those targets
-    /// go first, numbered as the template is, and a control taken is no other field's.
+    /// places listing numbers them, and always retags it, which splits a field into one
+    /// field per control (TPL-29); those targets go first, numbered as the template is,
+    /// and a control taken is no other field's.
     fn controls(
         &mut self,
         views: &[View],

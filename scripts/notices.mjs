@@ -38,16 +38,16 @@ function run(program, args, cwd = root) {
 
 /**
  * Like `run`, but fails when the program warns on stderr: cargo about warns, and exits 0,
- * when a clarification of about.toml could not be fetched or validated, which would leave
- * a licence text out of the file.
+ * e.g. when a clarification of about.toml could not be fetched or validated, which would
+ * leave a licence text out of the file. A clean run prints no warning.
  */
 function runStrict(program, args) {
   const result = spawnSync(program, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (result.error) throw result.error;
   process.stderr.write(result.stderr);
   if (result.status !== 0) throw new Error(`${program} failed (exit ${result.status})`);
-  const warning = result.stderr.split("\n").find((line) => /warn/i.test(line) && /clarif/i.test(line));
-  if (warning) throw new Error(`${program} could not use a clarification: ${warning.trim()}`);
+  const warning = result.stderr.split("\n").find((line) => /warn/i.test(line));
+  if (warning) throw new Error(`${program} warned: ${warning.trim()}`);
   return result.stdout;
 }
 

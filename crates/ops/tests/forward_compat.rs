@@ -375,7 +375,7 @@ fn prf_09_a_profile_with_the_typst_engine_of_4_0_loads_converts_and_saves() {
     assert!(Mapping::from_yaml("options: { pdf_engine: typst }\n").is_err());
 }
 
-/// PRF-07: a package of a bundle that unpacks to more than the entry bound is left out with a
+/// PRF-07: a package file in a bundle larger than the entry bound is left out with a
 /// warning, by the dry run and by the import, and is never read whole.
 #[test]
 fn prf_07_a_bundled_package_past_the_bound_is_left_out() {

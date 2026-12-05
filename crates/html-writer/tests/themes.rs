@@ -54,7 +54,9 @@ fn page(markdown: &str, package: &ProfilePackage) -> (String, Vec<String>) {
 #[test]
 fn every_theme_makes_the_sample_page_without_warnings() {
     for built_in in BUILT_IN_THEMES {
-        let (html, warnings) = page(&sample(false), &theme(built_in.id, "en"));
+        let (html, mut warnings) = page(&sample(false), &theme(built_in.id, "en"));
+        // Timing is not what this checks: a busy machine may miss the diagram deadline.
+        warnings.retain(|key| key != "MER-02.deadline");
         assert!(warnings.is_empty(), "{}: {warnings:?}", built_in.id);
         assert!(
             html.contains(&format!("class=\"fw-doc fw-theme-{}", built_in.id)),

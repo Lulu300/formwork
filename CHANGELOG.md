@@ -21,7 +21,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 
 ### Fixed
 
-- Importing a `.formwork-profiles` bundle leaves out a package larger than 100 MB with a warning (PRF-07) instead of reading it whole, and the dry run (MCP `dry_run`, the app's import window) now warns for the packages it leaves out.
+- Importing a `.formwork-profiles` bundle leaves out a package file larger than 100 MB with a warning (PRF-07) instead of reading it whole, and the dry run (MCP `dry_run`, the app's import window) now warns for the packages it leaves out.
 - Importing a profile with an enabled field that has no place in a Word template disables the field with a warning (PRF-12), so the profile can be saved afterwards.
 - Leaving the profile editor without edits no longer asks to save a field whose allowed values sit on a place that is not a checkbox group.
 - A field marked on a text control and on a checkbox with the same tag keeps `cc:formwork:<key>#n` pointing at the control the places listing numbers.
