@@ -2,10 +2,12 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1**. The marked-fields work (WP-75 to WP-79) is merged; no WP in progress. Next: the coordinator's check-in with the user on the rest of 4.1 (packaging, 4.1 gate). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-33 and WP-80 in parallel, then the 4.1 gate: Opus integration review, Word checks on the Windows VM, the user's install check, then tag 4.1.0 after the user confirms. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
+| FIX-33 | in progress | `wp/fix-33-polish` | Brief `docs/work/FIX-33.md`: triage and fix the rest of the 4.1 polish (bundle size cap, notices check, mark numbering guard, editor save prompt, import of a field without target, small review nits). Sonnet. |
+| WP-80 | in progress | `wp/80-release-4-1` | Brief `docs/work/WP-80.md`: version 4.1.0, validation table, README (Upgrading from 4.0), GUIDE, RELEASE.md, CHANGELOG. Sonnet. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
