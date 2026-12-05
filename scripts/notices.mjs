@@ -14,7 +14,7 @@
 // that about.toml clarifies from the crates' git commits, and, through npx, the npm licence
 // tool. Builds the front end with source maps in app/build.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +34,21 @@ function run(program, args, cwd = root) {
     maxBuffer: 256 * 1024 * 1024,
     stdio: ["ignore", "pipe", "inherit"],
   });
+}
+
+/**
+ * Like `run`, but fails when the program warns on stderr: cargo about warns, and exits 0,
+ * e.g. when a clarification of about.toml could not be fetched or validated, which would
+ * leave a licence text out of the file. A clean run prints no warning.
+ */
+function runStrict(program, args) {
+  const result = spawnSync(program, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  process.stderr.write(result.stderr);
+  if (result.status !== 0) throw new Error(`${program} failed (exit ${result.status})`);
+  const warning = result.stderr.split("\n").find((line) => /warn/i.test(line));
+  if (warning) throw new Error(`${program} warned: ${warning.trim()}`);
+  return result.stdout;
 }
 
 /** A section of the file: a title between rules, then its text. */
@@ -77,7 +92,7 @@ function copiedCode() {
 function rustCrates() {
   run("cargo", ["fetch", "--locked"]);
   const about = process.env.CARGO_ABOUT || "cargo-about";
-  const report = JSON.parse(run(about, ["generate", "--workspace", "--locked", "-c", "about.toml", "--format", "json"]));
+  const report = JSON.parse(runStrict(about, ["generate", "--workspace", "--locked", "-c", "about.toml", "--format", "json"]));
   const groups = new Map();
   for (const license of report.licenses) {
     const text = clean(license.text);

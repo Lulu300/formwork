@@ -472,6 +472,8 @@ export type Change =
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const text = (value: string | undefined) => value?.trim() ?? "";
+/** The allowed values a field keeps: only a checkbox group has them (`toField` drops the others). */
+const keptOptions = (field: api.ProfileField) => (targetKind(field.target ?? "") === "choice" ? field.options : undefined);
 
 /** The parts of a field that differ between `a` and `b`. */
 function fieldParts(a: api.ProfileField, b: api.ProfileField): FieldPart[] {
@@ -481,7 +483,7 @@ function fieldParts(a: api.ProfileField, b: api.ProfileField): FieldPart[] {
     ["state", !!a.required !== !!b.required || !!a.disabled !== !!b.disabled],
     ["format", text(a.format) !== text(b.format)],
     ["default", !same(a.default, b.default)],
-    ["options", !same(a.options ?? [], b.options ?? [])],
+    ["options", !same(keptOptions(a) ?? [], keptOptions(b) ?? [])],
   ];
   return parts.filter(([, changed]) => changed).map(([part]) => part);
 }

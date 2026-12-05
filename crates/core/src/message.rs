@@ -824,6 +824,10 @@ catalog! {
         en: "profile {id}: the file {name} in its package is left out, as the files this Formwork does not know would take more than {limit} MB",
         fr: "Profil {id} : le fichier {name} de son paquet est ignoré, car les fichiers que cette version de Formwork ne connaît pas dépasseraient {limit} Mo",
     }
+    prf_07_package_too_large(path, limit) "PRF-07.package-too-large" {
+        en: "skipped profile {path}: its package is larger than {limit} MB",
+        fr: "Profil {path} ignoré : son paquet dépasse {limit} Mo",
+    }
     prf_08_theme_pdf(id, lang, engine) "PRF-08.theme-pdf" {
         en: "profile {id} has no Word template for {lang}: the PDF is made from its theme, not with {engine}",
         fr: "Le profil {id} n’a pas de modèle Word pour {lang} : le PDF est fait d’après son thème, et non avec {engine}",
@@ -839,6 +843,10 @@ catalog! {
     prf_11_original_missing(id, lang) "PRF-11.original-missing" {
         en: "profile {id}: the original template of its {lang} variant is missing or belongs to another language; the variant has none",
         fr: "Profil {id} : le modèle d’origine de sa variante {lang} est absent ou appartient à une autre langue ; la variante n’en a pas",
+    }
+    prf_12_field_unplaced(id, lang, key) "PRF-12.field-unplaced" {
+        en: "profile {id}: the field {key} of its {lang} variant has no place in the Word template and is disabled",
+        fr: "Profil {id} : le champ {key} de sa variante {lang} n’a pas d’emplacement dans le modèle Word et est désactivé",
     }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",

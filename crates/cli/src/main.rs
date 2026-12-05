@@ -1089,6 +1089,7 @@ fn import(
         _ => None,
     };
     let installed: Vec<String> = formwork_ops::read_bundle(store, file)?
+        .value
         .into_iter()
         .filter(|entry| entry.status == BundleStatus::Installed)
         .map(|entry| entry.id)

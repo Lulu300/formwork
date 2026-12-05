@@ -402,6 +402,40 @@ fn tpl_29_a_place_split_into_its_own_field_retags_its_mark() {
     );
 }
 
+/// A checkbox control tagged like a text mark, as a hand-tagged template can have: the
+/// places listing does not number it, so neither does `cc:formwork:<key>#n`.
+#[test]
+fn tpl_29_numbered_marks_skip_a_checkbox_with_the_same_tag() {
+    let mut profile = marks_profile();
+    profile.fields.shift_remove("approver");
+    profile.fields["author"].target = Some(text("Prénom NOM et rôle", None));
+    let first = mark(&template(), &profile, "fr").unwrap().value;
+    let checkbox = r#"<w:p><w:sdt><w:sdtPr><w:tag w:val="formwork:author"/><w14:checkbox xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>X</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    let tagged = edit_parts(&first.template, |name, xml| match name {
+        "word/document.xml" => xml.replacen("<w:body>", &format!("<w:body>{checkbox}"), 1),
+        _ => xml,
+    });
+
+    let control = |n: usize| Some(Target::ContentControl(format!("formwork:author#{n}")));
+    profile.fields["author"].target = control(1);
+    profile.fields.insert(
+        "approver".into(),
+        field(control(2).unwrap(), None, &[], Some("Approbateur")),
+    );
+    let output = remark(&tagged, &profile, "fr").unwrap();
+    assert!(output.warnings.is_empty(), "{:?}", output.warnings);
+    let document = part(&output.value.template, "word/document.xml");
+    // The checkbox is no place `#1` counts: no field claims it, so marking takes its tag
+    // off, and the two text controls are the first and the second.
+    let first_control = &document[document.find("<w:sdt>").unwrap()..];
+    let first_control = &first_control[..first_control.find("</w:sdt>").unwrap()];
+    assert!(first_control.contains("w14:checkbox") && !first_control.contains("formwork:"));
+    for key in ["author", "approver"] {
+        let tag = format!(r#"<w:tag w:val="formwork:{key}"/>"#);
+        assert_eq!(document.matches(&tag).count(), 1, "{key}");
+    }
+}
+
 #[test]
 fn tpl_28_places_that_cannot_be_marked_warn() {
     let repeating = r#"<w:sdt><w:sdtPr><w:id w:val="1"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:id w:val="2"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>NOM</w:t></w:r></w:p></w:sdtContent></w:sdt></w:sdtContent></w:sdt>"#;

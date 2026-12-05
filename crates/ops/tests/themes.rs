@@ -101,7 +101,7 @@ fn a_theme_profile_has_no_word_template_and_lists_by_part() {
 
     let out = home.work().join("acme.formwork-profiles");
     formwork_ops::export_profiles(&store, None, &out, false).unwrap();
-    let entries = read_bundle(&store, &out).unwrap();
+    let entries = read_bundle(&store, &out).unwrap().value;
     let parts: Vec<_> = entries.iter().map(|e| (e.id.as_str(), e.parts)).collect();
     assert_eq!(parts[..2], [("acme", Parts::Theme), (CORP, Parts::Word)]);
 }
@@ -676,7 +676,7 @@ fn n10_a_custom_theme_is_flagged_before_and_after_an_import() {
     let out = home.work().join("acme.formwork-profile");
     formwork_ops::export_profile(&store, "acme", &out, false).unwrap();
     let other = Home::new();
-    let entries = read_bundle(&other.store(), &out).unwrap();
+    let entries = read_bundle(&other.store(), &out).unwrap().value;
     assert!(entries[0].custom_theme);
     let imported = formwork_ops::import_profiles(&other.store(), &out, &Default::default())
         .unwrap()

@@ -873,7 +873,7 @@ impl Formwork {
         let file = absolute(&args.path)?;
         if args.dry_run.unwrap_or(false) {
             let entries = formwork_ops::read_bundle(&store, &file).map_err(message)?;
-            return Ok(reply(Some("profiles"), plain(entries)));
+            return Ok(reply(Some("profiles"), entries));
         }
         let choices = args
             .choices

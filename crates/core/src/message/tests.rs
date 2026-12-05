@@ -760,6 +760,14 @@ fn english_texts_are_unchanged() {
             "profile acme: the file theme/huge.bin in its package is left out, as the files this Formwork does not know would take more than 64 MB",
         ),
         (
+            prf_07_package_too_large("team.formwork-profiles: a.formwork-profile", 100),
+            "skipped profile team.formwork-profiles: a.formwork-profile: its package is larger than 100 MB",
+        ),
+        (
+            prf_12_field_unplaced("acme", "fr", "title"),
+            "profile acme: the field title of its fr variant has no place in the Word template and is disabled",
+        ),
+        (
             quo_01_nested(),
             "nested quotes were flattened into one quote",
         ),

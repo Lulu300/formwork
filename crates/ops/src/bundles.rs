@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
-use formwork_core::family::{PROFILE_YAML, needs_later_formwork};
+use formwork_core::family::{MAX_ENTRY_BYTES, PROFILE_YAML, needs_later_formwork};
 use formwork_core::profile::{ProfileStore, package_file, package_id};
 use formwork_core::theme::Parts;
 use formwork_core::{Error, FamilyPackage, Output, ProfileFamily, Warning, message};
@@ -173,12 +173,17 @@ pub fn export_profiles(
 }
 
 /// The profiles of a bundle or of a single package, each with its status in `store`. A
-/// package of a bundle that needs a newer Formwork is left out of the list; the real
-/// import, [`import_profiles`], warns about it (PRF-06). An installed profile that cannot
-/// be loaded, such as one that needs a newer Formwork, has no `installed_modified`.
-pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>, Error> {
+/// package of a bundle that needs a newer Formwork is left out of the list with a PRF-06
+/// warning, and so is one larger than [`MAX_ENTRY_BYTES`] (PRF-07). An installed profile
+/// that cannot be loaded, such as one that needs a newer Formwork, has no
+/// `installed_modified`.
+pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Output<Vec<BundleEntry>>, Error> {
+    let Output {
+        value: packages,
+        warnings,
+    } = packages(file)?;
     let mut entries = Vec::new();
-    for package in packages(file)?.value {
+    for package in packages {
         let family = package.family;
         let installed = store.is_installed(&family.id)?;
         let installed_modified = if installed {
@@ -206,7 +211,10 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>
             modified: family.modified,
         });
     }
-    Ok(entries)
+    Ok(Output {
+        value: entries,
+        warnings,
+    })
 }
 
 /// Installs the profiles of a bundle or of a single package, keeping their `modified`.
@@ -216,7 +224,8 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Vec<BundleEntry>
 /// is skipped with a PRF-06 warning, and the others are imported; a single such package
 /// fails with [`Error::Unsupported`]. Returns what was done with each profile, in bundle
 /// order, with a PRF-05 warning for each imported variant whose previews cannot be read
-/// and are left out, and a PRF-07 warning for each file with an unsafe path.
+/// and are left out, a PRF-07 warning for each file with an unsafe path, and a PRF-12
+/// warning for each enabled field without a target, which is disabled.
 pub fn import_profiles(
     store: &ProfileStore,
     file: &Path,
@@ -251,6 +260,7 @@ pub fn import_profiles(
             // The profile it replaces, or one removed by an older Formwork, leaves no
             // pending template behind (TPL-23).
             store.drop_all_pending(&package.family.id)?;
+            warnings.extend(disable_unplaced_fields(&mut package.family));
             store.install(&package)?;
             warnings.append(&mut package.warnings);
         }
@@ -265,6 +275,25 @@ pub fn import_profiles(
         value: imported,
         warnings,
     })
+}
+
+/// Disables each enabled field without a target in a variant with a Word template, which
+/// a save would refuse (PRF-12), with a warning for each.
+fn disable_unplaced_fields(family: &mut ProfileFamily) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    for (lang, variant) in &mut family.variants {
+        if variant.template.is_none() {
+            continue;
+        }
+        for (key, field) in &mut variant.fields {
+            if field.target.is_none() && !field.disabled {
+                field.disabled = true;
+                let warning = message::prf_12_field_unplaced(&family.id, lang, key);
+                warnings.push(Warning::new(warning));
+            }
+        }
+    }
+    warnings
 }
 
 /// Whether the theme of `family` names custom Typst or CSS.
@@ -290,7 +319,8 @@ fn free_number(store: &ProfileStore, id: &str, bundled: &[String]) -> Result<u32
 
 /// The packages of a bundle, in its order, or the one package of a `.formwork-profile`
 /// file. A bundle that holds an id twice fails with [`Error::Profile`]. A package of a
-/// bundle that needs Formwork 4.1 is left out with a PRF-06 warning.
+/// bundle that needs Formwork 4.1 is left out with a PRF-06 warning, and one larger than
+/// [`MAX_ENTRY_BYTES`] with a PRF-07 warning.
 fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
     let bytes = read(file)?;
     let not_profiles = |e: zip::result::ZipError| {
@@ -315,8 +345,21 @@ fn packages(file: &Path) -> Result<Output<Vec<FamilyPackage>>, Error> {
         if package_id(file_name).is_none() {
             continue;
         }
+        // The size is checked before reading and while reading, as for the entries of a
+        // single package.
+        let limit = MAX_ENTRY_BYTES;
         let mut data = Vec::new();
-        entry.read_to_end(&mut data)?;
+        if entry.size() <= limit {
+            (&mut entry).take(limit + 1).read_to_end(&mut data)?;
+        }
+        if entry.size() > limit || data.len() as u64 > limit {
+            let path = format!("{}: {name}", file.display());
+            warnings.push(Warning::new(message::prf_07_package_too_large(
+                path,
+                limit / (1024 * 1024),
+            )));
+            continue;
+        }
         let package = match FamilyPackage::from_bytes(&data) {
             Ok(package) => package,
             Err(e) if needs_later_formwork(&e) => {
