@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.0. For installation and a first conversion, start with the [README](../README.md#install); the 4.0.4 installers are `Formwork-4.0.4-macos-universal.pkg` (macOS), `Formwork-4.0.4-windows-x64-setup.exe` (Windows), `formwork_4.0.4_amd64.deb` and `formwork-4.0.4-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.1. For installation and a first conversion, start with the [README](../README.md#install); the 4.1.0 installers are `Formwork-4.1.0-macos-universal.pkg` (macOS), `Formwork-4.1.0-windows-x64-setup.exe` (Windows), `formwork_4.1.0_amd64.deb` and `formwork-4.1.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -331,10 +331,11 @@ formwork convert report.md --layout off
 | Option | Meaning |
 |---|---|
 | `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. It names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, its extension must match the file it names (`.docx`, `.md` or `.pdf`). |
-| `--to <formats>` | Comma-separated: `docx`, `md`, `pdf`. A Markdown file gives `docx`, `pdf` or both; a Word file gives `md`, `pdf` or both. Default: `docx` from Markdown, `md` from Word. A format equal to the input type is an error. |
-| `--pdf-engine <engine>` | `auto`, `word` or `libreoffice`. Default: the `formwork: pdf_engine` option of the document, else the profile option, else `auto`. A named engine that is not installed is an error. |
+| `--to <formats>` | Comma-separated: `docx`, `md`, `pdf`, `html`. A Markdown file gives `docx`, `pdf`, `html` (a web page, from a [theme](#themes)) or any of them together; a Word file gives `md`, `pdf` or both. Default: `docx` from Markdown (`pdf` for a language without a Word template), `md` from Word. A format equal to the input type is an error. |
+| `--pdf-engine <engine>` | `auto`, `word`, `libreoffice` or `theme` (the PDF made from the theme, with no Word or LibreOffice). Default: the document's choice (`formwork: pdf: theme`, else its `pdf_engine`), else the language's theme default, else the profile option, else `auto`. A named engine that is not installed is an error. |
 | `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |
 | `--lang <lang>` | The language variant of the profile, e.g. `fr` or `fr-FR`. Default: the document's language, else the profile's default language. See [Language variants](#language-variants). |
+| `--theme <id>` | Convert with a built-in theme instead of a profile (`paper`, `article`, `report`, `memo`, `spec`, `docs` or `handout`), with the field values of the front matter. See [Themes](#themes). |
 | `--set key=value` | A field value that wins over the front matter. Repeat it for several fields. |
 | `--allow-missing` | Convert even if required fields are empty. |
 | `--write-back` | Write the `--set` values into the Markdown front matter. The body is not touched. |
@@ -508,11 +509,11 @@ See [Where profiles live](#where-profiles-live).
 formwork mcp
 ```
 
-Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 22 tools call the same code as the commands above:
+Starts the MCP server on stdin and stdout, for AI agents. You do not run it by hand; see the [README](../README.md#use-with-an-ai-agent). Its 24 tools call the same code as the commands above:
 
 | Tool | Same as |
 |---|---|
-| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`["docx"]`, `["pdf"]` or both), `pdf_engine`, `on_existing`, `force`, `typography` and `layout` (`false` skips those rules). |
+| `convert_markdown` | `convert` of a `.md` file. Takes `values` (embedded in the DOCX, not written to the Markdown), `lang`, `formats` (`docx`, `pdf`, `html`, alone or together), `pdf_engine` (including `theme`), `pdf` (`theme` or `word`: the PDF's source), `theme` (a built-in theme), `profile`, `on_existing`, `force`, `typography` and `layout` (`false` skips those rules). |
 | `convert_docx` | `convert` of a `.docx` file. Takes `lang`, `formats` (`["md"]`, `["pdf"]` or both), `pdf_engine`, `on_existing` and `force`; returns the `images` and the `review` file too. |
 | `document_info` | `info` |
 | `check_markdown` | `check`, on a file or a Markdown string (a string has no folder: its local images are not checked) |
@@ -522,13 +523,13 @@ Starts the MCP server on stdin and stdout, for AI agents. You do not run it by h
 | `list_profiles` | `profile list --json`, with the same filters, and `dir`, the profile folder in use |
 | `get_profile` | `profile show --suggestions --layout-report` |
 | `template_places` | `profile places`, for an installed variant or a template file |
-| `save_profile` | `profile new` with a `template`; `profile save` without one |
-| `add_variant`, `remove_variant` | `profile variant add`, `profile variant remove` |
+| `save_profile` | `profile new` with a `template` or a `theme`; `profile save` without one |
+| `add_variant`, `remove_variant` | `profile variant add` (with `no_template` for a language the theme alone serves), `profile variant remove` |
 | `replace_template` | `profile template replace`, with `dry_run`; returns the report and its `check` |
 | `check_template`, `accept_template`, `restore_template` | `profile template check`, `accept`, `restore` |
 | `bake_template` | `profile template bake`, with `dry_run`, `output`, `force` and `align_language` |
 | `mark_template`, `export_template` | `profile template mark`, with `dry_run`; `profile template export`, with `version` (`marked` or `original`), `output` and `force` |
-| `render_profile_preview` | `profile preview` without `-o` |
+| `render_profile_preview` | `profile preview` without `-o`, with `part` (`theme` draws the theme's pages) |
 | `export_profiles` | `profile export`; without `ids`, every installed profile |
 | `import_profiles` | `profile import`, with a `choices` entry (`replace`, `keep_both` or `skip`) for each installed id; `dry_run` lists the profiles of the file, new or installed, with both modification dates |
 | `remove_profile` | `profile remove` |
@@ -990,6 +991,20 @@ The warnings of the 4.0 features:
 | MER-03 | A diagram's text is drawn as outlines of Liberation Sans: the template's body font is not named, not installed, has no usable regular face, or forbids embedding. A note per diagram also says when something was not drawn as asked, such as a bold font file left out. |
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
+
+The warnings of the 4.1 features:
+
+| ID | When |
+|---|---|
+| SMP-01 to SMP-18 | The theme PDF and the web page: an HTML comment dropped (01), a remote image left out (02), a font that is not shipped (03), an unknown key in a `theme` record, kept (04), a built-in theme asked for next to a profile (05), a missing or failing helper (07), a script the fonts do not cover (08), a link that could run code (11), something the base theme cannot use (12), a theme file the package lacks (16), and custom Typst or CSS that tries to leave its sandbox (17, 18). [SMP.md](pitfalls/SMP.md) lists each. |
+| PRF-08 to PRF-11 | A language with no Word template asked for a Word document (08); a profile package near the 64 MB limit that Formwork 4.0 would cut (10); an original template that is missing or belongs to another language (11). PRF-09 reads a 4.0 `pdf_engine: typst` option as unset. |
+| TPL-23 | A replaced template is checked: a document that does not convert with it, a field that writes nowhere, a version table or body start that is gone. Each problem comes with its fix (`profile template check`). |
+| TPL-24 to TPL-26 | A repeating section left as it is (24), a value that is not a choice of a drop-down list (25), a date control in another language than the variant's (26). |
+| TPL-27 to TPL-29 | Marked fields: a mark that Word or LibreOffice moved or flattened (27), a template that cannot take the marks (28), and a field that no longer matches its mark after an edit (29). |
+| LAY-06 to LAY-11 | Page numbers and baking: a number that shares its line with other content is left as it is (06), a number that also reaches the cover (07), a number with its own text replaced (08), the table rules that stay in the profile (09), a style in another proofing language (10), a rule the template still contradicts after baking (11). |
+| LNK-10 | A link that runs code (`javascript:`, `vbscript:`, `data:`) keeps its text only, in every output. |
+| TXT-12 | Characters a Word document cannot hold become U+FFFD, with one warning that lists them. |
+| FMT-12 | `formwork: pdf_engine: theme` in the front matter, which 4.0 cannot read: ignored; write `pdf: theme`. |
 
 The layout rules give no warning of their own: `inspect` and `profile show --layout-report` say beforehand what each rule changes. The [LAY entries](pitfalls/LAY.md) explain how the rules are written into the Word file.
 

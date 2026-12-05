@@ -7,7 +7,7 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.0.0: `Formwork-4.0.0-macos-universal.pkg`, `Formwork-4.0.0-windows-x64-setup.exe`, `formwork_4.0.0_amd64.deb` and `formwork-4.0.0-linux-x64.tar.gz`.
+For 4.1.0: `Formwork-4.1.0-macos-universal.pkg`, `Formwork-4.1.0-windows-x64-setup.exe`, `formwork_4.1.0_amd64.deb` and `formwork-4.1.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
@@ -39,13 +39,14 @@ Check that the CI runs of the commit are green on the three systems: `ci.yml` on
 Locally on the Mac, also run:
 
 - `scripts/samples-check.sh` on the real files in `samples/`, never committed or quoted. It prints only counts, exit codes and warning IDs.
+- A round trip of each 4.1 feature with the CLI on synthetic files, in a temporary `FORMWORK_HOME`: a theme PDF and a web page with each of the seven built-in themes (`formwork convert x.md --theme <id> --to pdf,html`, no Word or LibreOffice needed), `profile template bake`, page numbers, `template check`, `accept` and `restore`, `template mark`, `template export --marked` and `--original`, and a marked field filled and read back. The theme PDF and web page of a 20-page document each take well under 2 s.
 - `scripts/app-memory.sh` on the release app (`cd app && npm run tauri build -- --bundles app` builds it), with `FORMWORK_HOME` set to an empty temporary folder so that your own settings and profiles stay out of it: idle memory, target under 100 MB of physical footprint.
 
 ## 3. Check the output in Word
 
 SPEC §15 asks for a manual check in Word before each release. Convert a few fixtures from `tests/fixtures/` with the default profile and with a synthetic template, and a document with `lang: fr` through a French variant, so that the typography rules show (`tests/fixtures/typ/`). Since 4.0, add the layout, formula and diagram fixtures: `tests/fixtures/lay/`, `tests/fixtures/mth/` and `tests/fixtures/mer/MER-01-families/`, plus one document converted with layout rules set in its profile (heading page breaks, `toc_levels`, `split_rows: false`). Open each DOCX in Word and look for repair prompts, broken numbering, the table of contents, fields, images, the no-break spaces and quotes of the French text, tables that fit their content, equations that Word can edit, and diagrams drawn in the template's font. Edit one equation and one diagram picture in Word, save, and convert back: the equation comes back as LaTeX, the picture as an image with an MER-01 warning. Also export a PDF through Word (`formwork convert report.md --to pdf --pdf-engine word`) and compare it with the Word page layout. Do it on macOS and on Windows.
 
-**Word on Windows (V4-D6).** The PDF through Word on Windows has never been verified, and 4.0 ships without that check (no Word licence on the Windows VM). If a licence becomes available: on the Windows VM, open the gate DOCX files in Word, run `formwork convert report.md --to pdf --pdf-engine word` and an app conversion with the PDF engine set to Word, and compare the PDFs with the Word page layout. Until this passes, the README and the GUIDE keep saying that the PDF through Word on Windows is not verified.
+**Word on Windows (V4-D6).** The Windows VM has a licensed Word LTSC 2024 since 2026-12-04. Open the gate DOCX files in Word there, run `formwork convert report.md --to pdf --pdf-engine word` and an app conversion with the PDF engine set to Word, and compare the PDFs with the Word page layout. Also open a DOCX with a marked field (content control tagged `formwork:<key>`), a baked template and a page number added by Formwork.
 
 ## 4. Build the package
 
@@ -114,6 +115,8 @@ Then check the upgrade from 3.0.x, where `/usr/local/bin/formwork` was a regular
 
 Also check, after that upgrade, that the profiles made with 3.0.4 are still listed (`formwork profile list`) and convert, and that a DOCX made with 3.0.4 converts back to the same Markdown. The other way: a DOCX made by the new version, with a formula and a diagram, converts back in Formwork 3.0.4 without an error, the equation as text and the diagram as an image.
 
+Then check the upgrade from 4.0.4 the same way: with 4.0.4 installed, install the new package over it, then check that `formwork --version` prints `formwork <version>`, that the 4.0.4 profiles are still listed and convert unchanged (they are marked only when you ask: `profile template mark`), and that a profile made or marked by the new version is still listed by 4.0.4, which keeps its new keys and files (`originals/`, `theme/`) and shows a stale original after an edit.
+
 To start again from scratch:
 
 ```sh
@@ -132,7 +135,7 @@ Then check that:
 - Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10) lists Formwork with the new version;
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
 - uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`;
-- installed over Formwork 3.0.4, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4 profiles are still listed and convert.
+- installed over Formwork 3.0.4 and over 4.0.4, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4 or 4.0.4 profiles are still listed and convert.
 
 ### Linux
 
@@ -142,7 +145,7 @@ On an Ubuntu 22.04 or Debian 12 machine that never had Formwork, run `sudo apt i
 - Formwork opens from the application menu and converts a Markdown file to DOCX and back;
 - the `.tar.gz` holds a `formwork` that runs on its own;
 - `sudo apt remove formwork` removes `/usr/bin/formwork`;
-- installed over `formwork_3.0.4_amd64.deb`, `formwork --version` prints the new version and the 3.0.4 profiles are still listed and convert.
+- installed over `formwork_3.0.4_amd64.deb` and over `formwork_4.0.4_amd64.deb`, `formwork --version` prints the new version and the 3.0.4 or 4.0.4 profiles are still listed and convert.
 
 ## 6. Tag and publish
 

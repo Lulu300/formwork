@@ -12,21 +12,21 @@ import {
 
 const MAC: CommandLine = {
   path: "/usr/local/bin/formwork",
-  version: "formwork 4.0.4",
+  version: "formwork 4.1.0",
   link: "/usr/local/bin/formwork",
   link_missing: false,
   os: "macos",
 };
 const WINDOWS: CommandLine = {
   path: "C:\\Users\\Jean Dupont\\AppData\\Local\\Formwork\\bin\\formwork.exe",
-  version: "formwork 4.0.4",
+  version: "formwork 4.1.0",
   link: null,
   link_missing: false,
   os: "windows",
 };
 const LINUX: CommandLine = {
   path: "/usr/bin/formwork",
-  version: "formwork 4.0.4",
+  version: "formwork 4.1.0",
   link: null,
   link_missing: false,
   os: "linux",
