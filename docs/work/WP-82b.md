@@ -41,7 +41,7 @@ Owns:
    - Push runs skip changes to `docs/**` and `*.md` only (`paths-ignore`).
    - Tags start no run.
    - Superseded runs of the same branch are cancelled, if Forgejo 17 supports `concurrency`. Check whether it does and report.
-   - Propose, in at most 5 lines of your report, the cheapest rule for `wp/*` branches that still gives a verifier a green run. Do not apply it.
+   - Choose and apply the cheapest rule for `wp/*` branches that still runs each needed check at one sensible moment. A verifier must still get a green run, and nothing reaches a release untested. Explain the rule in `docs/RELEASE.md` and in at most 5 lines of your report. The coordinator judges it at verification. The user delegated this choice on 2026-12-05.
 2. **Linux CI image.**
    - Write `ci/Dockerfile`: Ubuntu 22.04 (the oldest Ubuntu the `.deb` supports), the pinned Rust with rustfmt and clippy, Node, and the apt packages the jobs install today, LibreOffice included.
    - Build it and push it to the Forgejo container registry as `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>`, with a small workflow run by hand (`ci-image.yml`) on the Linux runner.
