@@ -6,7 +6,8 @@ Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-3
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-82 | planned (after 4.1.0) | — | User decision 2026-12-05: the Windows VM disk was grown; keep a Formwork build cache on the Windows VM and the Mac runner, with rules so it never fills a machine other projects share: one `formwork-` folder per job kind, a size cap (proposed 30 GB on the VM), and no cache use, or a clean, when the disk's free space is under a floor (proposed 20 GB). AGENTS.md needs a CI exception to "never an extra `CARGO_TARGET_DIR`". After WP-81. |
+| WP-82a | ready | — | Brief `docs/work/WP-82a.md` (user decision 2026-12-05): one integration test binary per crate, no incremental or debug info in CI, slow tests shortened, easy duplicate dependencies removed, AGENTS.md principle 7. Starts after the 4.1.0 release run (it would slow the Mac runner). Sonnet. |
+| WP-82b | planned | — | User decision 2026-12-05: a shared sccache with a size cap on the Windows VM and the Mac runner (other Rust projects may use it), used by the workflows through `RUSTC_WRAPPER`; check the free-space floor before using it. Installing sccache on both machines is approved. After WP-82a. |
 | FIX-36 | planned (4.1.1) | — | User decision 2026-12-05: release 4.1.0 now, fix the Word PDF engine on Windows in 4.1.1. Drive Word through COM from Rust (`windows` crate) instead of `powershell.exe` 5.1, where `ExportAsFixedFormat` and `SaveAs2` hang with an empty PDF (PowerShell 7 works; 5.1 with `-MTA` or all arguments still hangs). Verify on the VM in a user session (RDP), then put Word back first in `auto` on Windows. |
 
 ## Found during the WP-76 Word check (2026-12-04)
