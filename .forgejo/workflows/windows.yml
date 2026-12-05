@@ -51,8 +51,9 @@ jobs:
       || (github.event_name == 'workflow_dispatch'
           && contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs))
     runs-on: windows
-    # Cold builds of the engine and the Tauri app, no cache between runs: about 20 min.
-    timeout-minutes: 60
+    # Cold builds of the engine and the Tauri app, no cache between runs: 40 min alone,
+    # more when another job shares the VM (run 3143 ran out of 60).
+    timeout-minutes: 120
     # Without debug info, the debug builds stay well within the VM's free disk: with it,
     # the app's library archive filled the disk (run 594).
     env:
@@ -105,12 +106,16 @@ jobs:
   # SPEC §4: builds the setup file, installs it silently in the runner account (the user
   # approved it), checks the install and uninstalls it. Manual runs only.
   package:
+    # After the tests, which share the VM: run side by side, the CLI's release build took
+    # an hour (run 3133). Runs even when the tests fail or are skipped.
+    needs: windows
     if: >-
-      github.event_name == 'workflow_dispatch'
+      !cancelled()
+      && github.event_name == 'workflow_dispatch'
       && contains(fromJSON('["all", "package"]'), github.event.inputs.jobs)
     runs-on: windows
     # Two cold release builds with LTO: the CLI, then the app.
-    timeout-minutes: 90
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh

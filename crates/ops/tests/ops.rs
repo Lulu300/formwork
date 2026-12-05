@@ -437,7 +437,8 @@ fn img_01_check_markdown_skips_local_images_and_check_file_checks_each() {
     let not_image = home.write("notes.txt", "text");
     let markdown = format!(
         "Body ![m](missing.png) ![m](missing.png) ![n]({}) ![r](https://example.com/r.png)\n",
-        not_image.display()
+        // Forward slashes: a backslash in a Windows path would escape its next character.
+        not_image.display().to_string().replace('\\', "/")
     );
     let ids = |warnings: Vec<formwork_core::Warning>| -> Vec<&'static str> {
         warnings

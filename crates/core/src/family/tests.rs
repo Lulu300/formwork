@@ -791,12 +791,14 @@ variants:
     theme: { header: "{title} · {status}", footer: "{organization} · Internal", pdf: default }
 "##;
 
-/// [`THEME_YAML`] as Formwork 4.0 wrote it back, keeping the theme keys it did not know:
 /// [`FamilyPackage::hash`] of [`family_package`] in Formwork 4.0.0.
+#[cfg(not(windows))]
 const FAMILY_HASH_4_0: &str = "1cc5f83aa94486b2ff8102ef653cbe812bc55581a8459524f019b8807d4a1aec";
 /// [`FamilyPackage::hash`] of [`THEME_YAML`] with its templates, in Formwork 4.0.0.
+#[cfg(not(windows))]
 const THEME_HASH_4_0: &str = "4bb82202b17421df58b0caad0704262831bd08357f01c5d0c915e84dd2f72101";
 
+/// [`THEME_YAML`] as Formwork 4.0 wrote it back, keeping the theme keys it did not know:
 /// 4.1 writes the same bytes.
 const THEME_SAVED_YAML: &str = include_str!("fixtures/theme-profile.yaml");
 
@@ -1189,6 +1191,9 @@ fn an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     assert_ne!(relogoed.hash().unwrap(), package.hash().unwrap());
 }
 
+// Not on Windows: the pinned hashes cover the bytes of the test zips, whose "made by"
+// field the zip crate sets per OS.
+#[cfg(not(windows))]
 #[test]
 fn a_profile_without_theme_files_keeps_the_hash_it_had_before_4_1() {
     // Pinned from Formwork 4.0.0, which hashed `profile.yaml` and the templates only.
