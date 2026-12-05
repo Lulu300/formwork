@@ -47,6 +47,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         profiles::restore_template,
         profiles::bake_template,
         profiles::export_template,
+        profiles::mark_template,
         profiles::export_profile,
         profiles::template_copy,
         profiles::remove_profile,

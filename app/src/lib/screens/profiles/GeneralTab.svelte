@@ -3,7 +3,7 @@
      Word template and theme, and deleting the profile. A new profile starts here, from a
      dropped Word template, the blank one (D14) or a built-in theme. -->
 <script lang="ts">
-  import { open } from "@tauri-apps/plugin-dialog";
+  import { open, save } from "@tauri-apps/plugin-dialog";
   import { tick } from "svelte";
 
   import * as api from "$lib/api";
@@ -17,7 +17,7 @@
     patternKeys,
     usedValues,
   } from "$lib/profiles";
-  import { languageInText, profileList, reloadProfiles, renderOf } from "$lib/profiles.svelte";
+  import { languageInText, noteWarnings, profileList, reloadProfiles, renderOf } from "$lib/profiles.svelte";
   import { confirm } from "$lib/ui/alerts.svelte";
   import Button from "$lib/ui/Button.svelte";
   import DropZone from "$lib/ui/DropZone.svelte";
@@ -34,7 +34,9 @@
   import DeleteDialog from "./DeleteDialog.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import FieldsHelp from "$lib/screens/settings/FieldsHelp.svelte";
   import LanguageDialog from "./LanguageDialog.svelte";
+  import MarkDialog from "./MarkDialog.svelte";
   import ReplaceDialog from "./ReplaceDialog.svelte";
   import SuggestInput from "./SuggestInput.svelte";
   import { DEFAULT_THEME } from "$lib/parts";
@@ -62,6 +64,8 @@
     dryRun: api.Output<api.TemplateReport>;
     first: boolean;
   } | null>(null);
+  /** The language whose fields the window "Marquer les champs" marks. */
+  let marking = $state<string | null>(null);
   let deleting = $state(false);
   /** The window that adds a language to a profile with a theme is open. */
   let addingLanguage = $state(false);
@@ -204,6 +208,21 @@
     attempt(async () => {
       const file = editor.id === null ? editor.template?.file : await api.templateCopy(editor.id, lang);
       if (file) await api.openPath(file);
+    });
+
+  /** Writes a language's template, as marked or as the user gave it, to a file chosen in the save dialog. */
+  const exportTemplate = (lang: string, original: boolean) =>
+    attempt(async () => {
+      if (editor.id === null) return;
+      const extension = family.variants[lang]?.template?.split(".").pop() ?? "docx";
+      const out = await save({
+        defaultPath: `${editor.id}-${lang}${original ? "-original" : ""}.${extension}`,
+        filters: [{ name: t("bake.templateFilter"), extensions: [extension] }],
+      });
+      if (!out) return;
+      const written = await api.exportTemplate(editor.id, lang, out, original);
+      noteWarnings(written.warnings);
+      showToast({ message: t("export.done", { name: fileName(out) }) });
     });
 
   const remove = () =>
@@ -494,6 +513,23 @@
                 <Button size="small" onclick={() => openInWord(lang)}>{t("editor.openInWord")}</Button>
               {/if}
               <Button size="small" onclick={() => replace(lang)}>{t("editor.replace")}</Button>
+              {#if !editor.isNew && !editor.blank}
+                {#if !family.variants[lang]?.original}
+                  <Button size="small" onclick={() => (marking = lang)}>{t("mark.button")}</Button>
+                  <Button size="small" onclick={() => exportTemplate(lang, false)}>{t("export.button")}</Button>
+                {:else}
+                  <Menu
+                    heading={t("export.button")}
+                    align="right"
+                    items={[
+                      { label: t("export.marked"), hint: t("export.markedHint"), onselect: () => exportTemplate(lang, false) },
+                      { label: t("export.original"), hint: t("export.originalHint"), onselect: () => exportTemplate(lang, true) },
+                    ]}
+                  >
+                    {#snippet trigger()}{t("export.button")}{/snippet}
+                  </Menu>
+                {/if}
+              {/if}
             {/if}
             {#if !editor.isNew}
               <IconButton
@@ -511,6 +547,9 @@
     {#if editor.isNew}
       <p class="hint">{t("editor.languagesAfterSave")}</p>
     {:else}
+      {#if editor.languages.some((lang) => family.variants[lang]?.original)}
+        <FieldsHelp lead={t("mark.note")} links={[{ anchor: "auto", label: t("mark.noteLink") }]} />
+      {/if}
       <div class="language-actions">
         <Button size="small" onclick={addLanguage}><Icon name="plus" size={13} />{t("editor.addLanguage")}</Button>
         {#if editor.languages.length === 1}
@@ -648,6 +687,10 @@
     onconfirm={() => attempt(() => editor.replaceTemplate(lang, file, labels))}
     onclose={() => (replacing = null)}
   />
+{/if}
+
+{#if marking !== null && editor.id !== null}
+  <MarkDialog {editor} id={editor.id} lang={marking} {attempt} onclose={() => (marking = null)} />
 {/if}
 
 {#if deleting}

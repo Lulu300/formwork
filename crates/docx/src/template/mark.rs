@@ -21,7 +21,7 @@ use super::inspect::{kept_paragraphs, scan};
 use super::props::{full_tag, proofing_tags, related_part, text_part};
 use super::xml::{
     ControlKind, Edit, Element, MARK_PREFIX, Paragraph, control_mark, control_name, fields,
-    is_checkbox, marked_key, parse, set_attr, splice, text_element,
+    is_checkbox, marked_key, parse, set_attr, splice, split_index, text_element,
 };
 use crate::package::{Package, REL_STYLES};
 use crate::write::xml::{declare_w15, esc};
@@ -323,6 +323,8 @@ struct Writer {
     status: BTreeMap<String, bool>,
     /// Fields that share the marks of another field, which keep their target.
     shared: BTreeSet<String>,
+    /// The controls (part, start) that a `cc:formwork:<key>#n` target took.
+    taken: BTreeSet<(usize, usize)>,
     warnings: Vec<Warning>,
 }
 
@@ -333,6 +335,7 @@ impl Writer {
             ids: Ids::new(views),
             status: BTreeMap::new(),
             shared: BTreeSet::new(),
+            taken: BTreeSet::new(),
             warnings: Vec::new(),
         }
     }
@@ -456,24 +459,42 @@ impl Writer {
     }
 
     /// Brings the marks of `cc:formwork:<key>` targets in step: retagged to the field's
-    /// key, unless another field has the key they carry, with its label and type.
+    /// key, unless another field has the key they carry, with its label and type. A
+    /// target `cc:formwork:<key>#n` addresses the n-th control with that mark and always
+    /// retags it, which splits a field into one field per control (TPL-29); those targets
+    /// go first, numbered as the template is, and a control taken is no other field's.
     fn controls(&mut self, views: &[View], specs: &[Spec], profile: &Profile) {
-        for spec in specs {
-            let Target::ContentControl(name) = spec.target else {
+        let indexed = |spec: &&Spec| matches!(spec.target, Target::ContentControl(name) if split_index(name).1.is_some());
+        let (first, last): (Vec<&Spec>, Vec<&Spec>) = specs.iter().partition(indexed);
+        for spec in first.into_iter().chain(last) {
+            let Target::ContentControl(full) = spec.target else {
                 continue;
             };
+            let (name, nth) = split_index(full);
             let carried = marked_key(name).unwrap_or_default();
-            let shared = carried != spec.key && profile.fields.contains_key(&carried);
+            let shared =
+                nth.is_none() && carried != spec.key && profile.fields.contains_key(&carried);
             if shared {
                 self.shared.insert(spec.key.to_owned());
             }
             let mut found = false;
+            let mut count = 0;
             for (part, view) in views.iter().enumerate() {
                 for sdt in view.root.descendants() {
                     if sdt.name != "w:sdt" || control_name(sdt, view.xml).as_deref() != Some(name) {
                         continue;
                     }
+                    count += 1;
+                    if nth.is_some_and(|n| n != count) {
+                        continue;
+                    }
+                    if nth.is_none() && self.taken.contains(&(part, sdt.span.start)) {
+                        continue;
+                    }
                     found = true;
+                    if nth.is_some() {
+                        self.taken.insert((part, sdt.span.start));
+                    }
                     if shared {
                         self.parts[part].claimed.insert(sdt.span.start);
                     } else {

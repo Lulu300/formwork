@@ -2103,10 +2103,25 @@ fn the_bake_dialog_reports_exports_and_installs_the_rules_as_edited() {
     let copy = app.home.work().join("current.docx");
     app.invoke(
         "export_template",
-        json!({ "id": CORP, "lang": "en", "out": copy }),
+        json!({ "id": CORP, "lang": "en", "original": false, "out": copy }),
     )
     .expect("copy");
     assert!(copy.is_file());
+    // The file as given, and what marking would do, which a dry run never saves.
+    let given = app.home.work().join("given.docx");
+    app.invoke(
+        "export_template",
+        json!({ "id": CORP, "lang": "en", "original": true, "out": given }),
+    )
+    .expect("original");
+    assert!(given.is_file());
+    let dry = app
+        .invoke(
+            "mark_template",
+            json!({ "id": CORP, "lang": "en", "dryRun": true }),
+        )
+        .expect("dry run");
+    assert!(dry["value"]["marked"].is_array());
     let fixed = app.home.write("fixed.docx", "an older file");
     let written = app
         .invoke("bake_template", request(json!({ "out": fixed })))

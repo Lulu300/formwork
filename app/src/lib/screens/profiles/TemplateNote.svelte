@@ -1,5 +1,5 @@
 <!-- The note after a language is added with its own template: the fields that took the
-     place at the same position, each with Undo (TPL-22), then the fields disabled since the
+     place at the same position, each with Undo (TPL-22), the fields marked in the new copy (TPL-28), then the fields disabled since the
      template has no place for them (TPL-20), with the way to the Fields section. Closing it
      closes both. A replaced template has its check instead (ReplaceCheck). -->
 <script lang="ts">
@@ -26,11 +26,18 @@
   <IconButton icon="close" size="small" label={t("dialog.close")} onclick={() => (editor.replaced = null)} />
 {/snippet}
 
-{#if summary && summary.matched.length > 0}
+{#if summary && (summary.matched.length > 0 || summary.marked.length > 0)}
   {@const lang = summary.lang.toUpperCase()}
   <Banner>
-    {plural(summary.matched.length, "editor.matchedOne", "editor.matchedOther", { lang })}
-    <MatchedList {editor} matched={summary.matched} />
+    {#if summary.matched.length > 0}
+      {plural(summary.matched.length, "editor.matchedOne", "editor.matchedOther", { lang })}
+      <MatchedList {editor} matched={summary.matched} />
+    {/if}
+    {#if summary.marked.length > 0}
+      <span class="marked">
+        {plural(summary.marked.length, "mark.checkOne", "mark.checkOther", { names: summary.marked.join(", ") })}
+      </span>
+    {/if}
     {#snippet action()}
       {#if summary.disabled.length === 0}{@render close()}{/if}
     {/snippet}
@@ -54,6 +61,14 @@
 {/if}
 
 <style>
+  .marked {
+    display: block;
+  }
+
+  .marked:not(:first-child) {
+    margin-top: 8px;
+  }
+
   /* The way to the fields the new template disabled, and closing the note. */
   .actions {
     display: flex;

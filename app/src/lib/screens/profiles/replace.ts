@@ -27,6 +27,8 @@ export interface ReplaceSummary {
   disabled: string[];
   /** The TPL-21 messages: the new template lacks where the profile starts the body. */
   bodyStart: string[];
+  /** The labels of the fields Formwork marked in the new copy of the template, in mapping order (TPL-28). */
+  marked: string[];
 }
 
 /**
@@ -44,8 +46,9 @@ export function replaceSummary(
   // The fields lost to the new template, or that the first Word template of a language has no place for.
   const disabled = [...replaced.value.lost.map((field) => field.key), ...(replaced.value.disabled ?? [])].map(label);
   const bodyStart = replaced.warnings.filter((warning) => warning.id === "TPL-21").map((warning) => warning.message);
-  const any = matched.length > 0 || disabled.length > 0 || bodyStart.length > 0;
-  return any ? { lang, matched, disabled, bodyStart } : null;
+  const marked = (replaced.value.marked ?? []).map(label);
+  const any = matched.length > 0 || disabled.length > 0 || bodyStart.length > 0 || marked.length > 0;
+  return any ? { lang, matched, disabled, bodyStart, marked } : null;
 }
 
 /** The fields of `fields` matched at the same position, named by their `labels`, else their key. */
@@ -67,6 +70,8 @@ export interface PendingCheck {
   matched: MatchedField[];
   /** Each match can be undone: the rows of before the replace are known, which a restart forgets. */
   undoable: boolean;
+  /** The labels of the fields Formwork marked in the new copy; unknown after a restart. */
+  marked: string[];
 }
 
 /** The check `check` of the new template of the variant `lang`, its fields named by their `labels`. */
@@ -75,6 +80,7 @@ export function pendingCheck(
   check: api.TemplateCheck,
   labels: Record<string, string>,
   undoable: boolean,
+  marked: string[] = [],
 ): PendingCheck {
-  return { lang, check, matched: matchedFields(check.matched, labels), undoable };
+  return { lang, check, matched: matchedFields(check.matched, labels), undoable, marked: marked.map((key) => labels[key] ?? key) };
 }

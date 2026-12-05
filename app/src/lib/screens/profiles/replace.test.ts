@@ -22,7 +22,7 @@ const replaced = (
 describe("replace summary", () => {
   it("tpl_20 names the fields the replace disables, by label, in mapping order", () => {
     const summary = replaceSummary("en", replaced(["client", "date"]), { client: "Client", title: "Title" });
-    expect(summary).toEqual({ lang: "en", matched: [], disabled: ["Client", "date"], bodyStart: [] });
+    expect(summary).toEqual({ lang: "en", matched: [], disabled: ["Client", "date"], bodyStart: [], marked: [] });
   });
 
   it("tpl_20 counts the fields a first Word template has no place for", () => {
@@ -45,6 +45,7 @@ describe("replace summary", () => {
       matched: [{ key: "title", label: "Titre", from: "text:TITRE", to: "text:TITLE" }],
       disabled: [],
       bodyStart: [],
+      marked: [],
     });
   });
 
@@ -66,6 +67,15 @@ describe("pending check", () => {
       check,
       matched: [{ key: "date", label: "Date", from: "cc:datum", to: "cc:date" }],
       undoable: false,
+      marked: [],
     });
+  });
+
+  it("tpl_28 names the fields marked in the new copy, by label, and keeps them for the check", () => {
+    const marked = { ...replaced([]), value: { ...replaced([]).value, marked: ["title", "date"] } };
+    const labels = { title: "Titre" };
+    expect(replaceSummary("en", marked, labels)?.marked).toEqual(["Titre", "date"]);
+    const check = { problems: [], matched: [], preview: true, pending: true };
+    expect(pendingCheck("en", check, labels, true, ["title", "date"]).marked).toEqual(["Titre", "date"]);
   });
 });

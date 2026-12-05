@@ -42,4 +42,11 @@ describe("replace check panel", () => {
     expect(body).toContain("No problem found");
     expect(body).not.toContain("Keep the new template");
   });
+
+  it("tpl_28 lists the fields marked in the new copy inside the same panel", () => {
+    const check = { problems: [], matched: [], preview: true, pending: true };
+    const body = panel(pendingCheck("fr", check, { version: "Version" }, true, ["version"]));
+    expect(body).toContain("1 field marked in the new copy of the template: Version");
+    expect(body.match(/<section/g)).toHaveLength(1);
+  });
 });

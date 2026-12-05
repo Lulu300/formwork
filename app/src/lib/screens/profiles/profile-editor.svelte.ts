@@ -20,6 +20,7 @@ import {
   type FieldRow,
   fileStem,
   type OptionsMapping,
+  splitRow,
   toField,
   toFields,
   toRows,
@@ -239,7 +240,7 @@ export class ProfileEditor {
     const allRows: Record<string, FieldRow[]> = {};
     for (const [lang, variant] of Object.entries(stored.variants)) {
       const edited = this.family.variants[lang];
-      variants[lang] = edited ? { ...edited, template: variant.template } : clone(variant);
+      variants[lang] = edited ? { ...edited, template: variant.template, original: variant.original } : clone(variant);
       allRows[lang] = rows[lang] ?? this.rows[lang] ?? toRows(variant.fields);
     }
     this.family.variants = variants;
@@ -564,7 +565,7 @@ export class ProfileEditor {
     // It was made for the old template.
     this.dropBake(lang, "bake.dropped");
     this.replaced = null;
-    this.checked = pendingCheck(lang, replaced.value.check, labels, true);
+    this.checked = pendingCheck(lang, replaced.value.check, labels, true, replaced.value.marked);
     const report = replaced.value;
     await reloadProfiles();
     const stored = findProfile(this.id);
@@ -585,6 +586,29 @@ export class ProfileEditor {
     }
     if (report.check.preview) renderInBackground(this.id, lang);
     return report;
+  }
+
+  /**
+   * Marks the fields of the variant `lang` in its template (TPL-28), which the profile saves
+   * at once. The rows of the marked fields take their new place; the other edits wait for
+   * Save. A render is made again unless the previews stay current. Returns the report.
+   */
+  async markTemplate(lang: string): Promise<api.MarkReport | undefined> {
+    if (this.id === null) return undefined;
+    const marked = await api.markTemplate(this.id, lang, false);
+    this.warnings = marked.warnings;
+    await reloadProfiles();
+    const stored = findProfile(this.id);
+    if (stored) {
+      const fields = stored.variants[lang]?.fields ?? {};
+      const rows = (this.rows[lang] ?? []).map((row) => {
+        const field = row.origKey === null ? undefined : fields[row.origKey];
+        return field && marked.value.marked.includes(row.origKey ?? "") ? { ...row, target: field.target ?? row.target } : row;
+      });
+      this.sync(stored, { [lang]: rows });
+    }
+    if (marked.value.previews === "stale") renderInBackground(this.id, lang);
+    return marked.value;
   }
 
   // The check of a replaced template (TPL-23)
@@ -756,6 +780,20 @@ export class ProfileEditor {
     } else if (pending) {
       this.checked = { ...pending, matched: pending.matched.filter((field) => field.key !== key) };
     }
+  }
+
+  /**
+   * Splits the row `uid` of the shown variant into one field per place (`places` as
+   * [`splitPlaces`] gives them), the new fields following it. Returns the uids of the rows
+   * that took a place, the field's first; Save writes them to the marks.
+   */
+  split(uid: number, places: api.ProfilePlace[], name: string): number[] {
+    const rows = this.rows[this.lang] ?? [];
+    const at = rows.findIndex((row) => row.uid === uid);
+    if (at < 0 || places.length < 2) return [];
+    const split = splitRow(clone(rows[at]), places, rows.map((row) => row.key), name);
+    this.rows[this.lang] = [...rows.slice(0, at), ...split, ...rows.slice(at + 1)];
+    return split.map((row) => row.uid);
   }
 
   /**

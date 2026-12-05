@@ -35,6 +35,7 @@ vi.mock("$lib/api", async (original) => ({
   restoreTemplate: vi.fn(),
   saveProfile: vi.fn(),
   replaceTemplate: vi.fn(),
+  markTemplate: vi.fn(),
   removeVariant: vi.fn(),
   addThemeVariant: vi.fn(),
   saveThemeProfile: vi.fn(),
@@ -367,5 +368,83 @@ describe("the check of a replaced template", () => {
     expect(editor.rows.fr.map((row) => row.key)).toEqual(["title"]);
     expect(editor.checked).toBeNull();
     expect(toasts.current?.message).toContain("FR");
+  });
+
+  describe("marking the fields (TPL-28)", () => {
+    const report = (previews: api.PreviewsAfterMark): api.MarkReport => ({
+      lang: "fr",
+      marked: ["title"],
+      changed: true,
+      original_stored: true,
+      previews,
+    });
+
+    /** The profile as marking leaves it: the title is marked and the original kept. */
+    function marked() {
+      installed.variants.fr.fields = { title: { target: "cc:formwork:title" }, version: { target: "text:VERSION" } };
+      installed.variants.fr.original = "originals/fr.docx";
+    }
+
+    it("takes the new place of the marked fields and the original, and keeps the other rows", async () => {
+      const editor = new ProfileEditor("acme");
+      expect(editor.family.variants.fr.original).toBeUndefined();
+      marked();
+      vi.mocked(api.markTemplate).mockResolvedValue({ value: report("kept"), warnings: [] });
+      const done = await editor.markTemplate("fr");
+      expect(api.markTemplate).toHaveBeenCalledWith("acme", "fr", false);
+      expect(done?.marked).toEqual(["title"]);
+      expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
+        ["title", "cc:formwork:title"],
+        ["version", "text:VERSION"],
+      ]);
+      expect(editor.family.variants.fr.original).toBe("originals/fr.docx");
+      // The previews stay current: nothing is rendered again.
+      expect(renderInBackground).not.toHaveBeenCalled();
+    });
+
+    it("makes the previews again when marking left them stale", async () => {
+      const editor = new ProfileEditor("acme");
+      marked();
+      vi.mocked(api.markTemplate).mockResolvedValue({ value: report("stale"), warnings: [] });
+      await editor.markTemplate("fr");
+      expect(renderInBackground).toHaveBeenCalledWith("acme", "fr");
+    });
+
+    it("shows the fields marked by a replace in the check", async () => {
+      const editor = new ProfileEditor("acme");
+      const replaced: api.Replaced = { found: [], matched: [], lost: [], new: {}, marked: ["title"], check: check(false) };
+      vi.mocked(api.replaceTemplate).mockResolvedValue({ value: replaced, warnings: [] });
+      await editor.replaceTemplate("fr", "/w/new.docx", { title: "Titre" });
+      expect(editor.checked?.marked).toEqual(["Titre"]);
+    });
+  });
+
+  it("tpl_29 splits a field over its places, the new fields following it", () => {
+    installed.variants.fr.fields = { signature: { label: "Signature", target: "text:Prénom NOM et rôle" } };
+    const editor = new ProfileEditor("acme");
+    const place = (occurrence: number) =>
+      ({ target: "text:Prénom NOM et rôle", kind: "text", occurrence, used_by: ["signature"] }) as api.ProfilePlace;
+    const [first] = editor.rows.fr;
+    expect(editor.split(first.uid, [place(1)], "Signature")).toEqual([]);
+    const uids = editor.split(first.uid, [place(1), place(2)], "Signature");
+    expect(uids).toHaveLength(2);
+    expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
+      ["signature", "text:Prénom NOM et rôle#1"],
+      ["signature-2", "text:Prénom NOM et rôle#2"],
+    ]);
+    expect(editor.rows.fr.map((row) => row.uid)).toEqual(uids);
+  });
+
+  it("tpl_29 splits a marked field over its controls, each new field addressing its own", () => {
+    installed.variants.fr.fields = { signature: { label: "Signature", target: "cc:formwork:signature" } };
+    const editor = new ProfileEditor("acme");
+    const control = (occurrence: number) =>
+      ({ target: `cc:formwork:signature#${occurrence}`, kind: "control", occurrence, used_by: ["signature"] }) as api.ProfilePlace;
+    const [first] = editor.rows.fr;
+    editor.split(first.uid, [control(1), control(2)], "Signature");
+    expect(editor.rows.fr.map((row) => [row.key, row.target])).toEqual([
+      ["signature", "cc:formwork:signature#1"],
+      ["signature-2", "cc:formwork:signature#2"],
+    ]);
   });
 });

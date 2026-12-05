@@ -445,6 +445,20 @@ pub(crate) fn control_alias(sdt: &Element, xml: &str) -> Option<String> {
         .filter(|alias| !alias.trim().is_empty())
 }
 
+/// The tag `name` of a mark and the 1-based `#n` of the control it addresses among those
+/// with that tag, in document order (TPL-29): `formwork:signature#2` is the second control
+/// tagged `formwork:signature`. Any other name, or a tag without `#n`, has no index.
+pub(crate) fn split_index(name: &str) -> (&str, Option<usize>) {
+    if name.starts_with(MARK_PREFIX)
+        && let Some((tag, n)) = name.rsplit_once('#')
+        && let Ok(n) = n.parse::<usize>()
+        && n >= 1
+    {
+        return (tag, Some(n));
+    }
+    (name, None)
+}
+
 /// The field key a `formwork:<key>` mark names (a control's tag, or the text between
 /// `{{` and `}}`), else `None` (TPL-27). A key written as profile keys are (lower case,
 /// digits and `-`) is kept as it is, so that a mark gives back the key it was made for;
