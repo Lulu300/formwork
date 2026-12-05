@@ -27,7 +27,7 @@ pub struct CommandLine {
     /// when it leads to the app's CLI, else the app's CLI itself. `None` when the OS cannot
     /// say where the app is.
     pub path: Option<PathBuf>,
-    /// What `<path> --version` printed, e.g. `formwork 4.0.4`; `None` when the CLI is
+    /// What `<path> --version` printed, e.g. `formwork 4.1.0`; `None` when the CLI is
     /// missing or does not answer.
     pub version: Option<String>,
     /// macOS only: the link the installer makes on the terminal's `PATH`; `None` elsewhere.
