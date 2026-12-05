@@ -844,6 +844,10 @@ catalog! {
         en: "profile {id}: the original template of its {lang} variant is missing or belongs to another language; the variant has none",
         fr: "Profil {id} : le modèle d’origine de sa variante {lang} est absent ou appartient à une autre langue ; la variante n’en a pas",
     }
+    prf_12_field_unplaced(id, lang, key) "PRF-12.field-unplaced" {
+        en: "profile {id}: the field {key} of its {lang} variant has no place in the Word template and is disabled",
+        fr: "Profil {id} : le champ {key} de sa variante {lang} n’a pas d’emplacement dans le modèle Word et est désactivé",
+    }
     quo_01_nested() "QUO-01.nested" {
         en: "nested quotes were flattened into one quote",
         fr: "Les citations imbriquées ont été réunies en une seule citation",

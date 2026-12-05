@@ -24,6 +24,7 @@ import {
   splitPlaces,
   splitRow,
   targetName,
+  toField,
   toFields,
   toLdml,
   toRows,
@@ -141,6 +142,15 @@ describe("field rows", () => {
     const [row] = toRows({ status: { target: "text:XXX", options: ["A"], label: "Statut" } });
     const result = toFields([{ ...row, label: " " }]);
     expect(result).toEqual({ fields: { status: { target: "text:XXX" } } });
+  });
+
+  it("see no change in the allowed values of a field that is no checkbox group", () => {
+    // A hand-written profile: `toField` leaves them out, which is no edit.
+    const fields = { access: { target: "text:ACCESS", options: ["A", "B"] } };
+    const [row] = toRows(fields);
+    const saved = { variants: { en: { options: {}, fields } } };
+    const edited = { variants: { en: { options: {}, fields: { access: toField(row) } } } };
+    expect(changes(saved as never, edited as never)).toEqual([]);
   });
 
   it("need a unique key and a place unless disabled", () => {

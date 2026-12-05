@@ -405,3 +405,25 @@ fn prf_07_a_bundled_package_past_the_bound_is_left_out() {
     assert_eq!(imported.value.len(), 1);
     assert_eq!(imported.warnings[0].id, "PRF-07");
 }
+
+/// PRF-12: an enabled field without a target in a variant with a Word template is disabled
+/// at import, so that the profile can be saved.
+#[test]
+fn prf_12_an_import_disables_a_field_without_a_target() {
+    let home = Home::new();
+    let store = home.store();
+    let mut profile = corp_profile();
+    profile.id = "orbis".into();
+    profile.fields["title"].target = None;
+    let file = home.write(
+        "corp.formwork-profile",
+        package(profile).to_bytes().unwrap(),
+    );
+    let imported = import_profiles(&store, &file, &BTreeMap::new()).unwrap();
+    assert_eq!(imported.warnings.len(), 1);
+    assert_eq!(imported.warnings[0].id, "PRF-12");
+    let family = store.load("orbis").unwrap().family;
+    let variant = family.variants.values().next().unwrap();
+    assert!(variant.fields["title"].disabled);
+    assert!(!variant.fields["version"].disabled);
+}

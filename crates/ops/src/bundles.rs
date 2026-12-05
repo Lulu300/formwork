@@ -224,7 +224,8 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Output<Vec<Bundl
 /// is skipped with a PRF-06 warning, and the others are imported; a single such package
 /// fails with [`Error::Unsupported`]. Returns what was done with each profile, in bundle
 /// order, with a PRF-05 warning for each imported variant whose previews cannot be read
-/// and are left out, and a PRF-07 warning for each file with an unsafe path.
+/// and are left out, a PRF-07 warning for each file with an unsafe path, and a PRF-12
+/// warning for each enabled field without a target, which is disabled.
 pub fn import_profiles(
     store: &ProfileStore,
     file: &Path,
@@ -259,6 +260,7 @@ pub fn import_profiles(
             // The profile it replaces, or one removed by an older Formwork, leaves no
             // pending template behind (TPL-23).
             store.drop_all_pending(&package.family.id)?;
+            warnings.extend(disable_unplaced_fields(&mut package.family));
             store.install(&package)?;
             warnings.append(&mut package.warnings);
         }
@@ -273,6 +275,25 @@ pub fn import_profiles(
         value: imported,
         warnings,
     })
+}
+
+/// Disables each enabled field without a target in a variant with a Word template, which
+/// a save would refuse (PRF-12), with a warning for each.
+fn disable_unplaced_fields(family: &mut ProfileFamily) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    for (lang, variant) in &mut family.variants {
+        if variant.template.is_none() {
+            continue;
+        }
+        for (key, field) in &mut variant.fields {
+            if field.target.is_none() && !field.disabled {
+                field.disabled = true;
+                let warning = message::prf_12_field_unplaced(&family.id, lang, key);
+                warnings.push(Warning::new(warning));
+            }
+        }
+    }
+    warnings
 }
 
 /// Whether the theme of `family` names custom Typst or CSS.

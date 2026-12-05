@@ -429,14 +429,15 @@ pub fn remove_profile(
 }
 
 /// The profiles of a `.formwork-profiles` bundle or a `.formwork-profile` file, each new
-/// or already installed, with both modification dates.
+/// or already installed, with both modification dates, and a warning for each package left
+/// out.
 #[tauri::command(async)]
 pub fn read_bundle(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     file: PathBuf,
-) -> Result<Vec<BundleEntry>, CommandError> {
-    ui.value(formwork_ops::read_bundle(&store, &file))
+) -> Result<Output<Vec<BundleEntry>>, CommandError> {
+    ui.output(formwork_ops::read_bundle(&store, &file))
 }
 
 /// Installs the profiles of a bundle or a single package; an installed id follows its

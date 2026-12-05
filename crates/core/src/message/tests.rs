@@ -764,6 +764,10 @@ fn english_texts_are_unchanged() {
             "skipped profile team.formwork-profiles: a.formwork-profile: its package is larger than 100 MB",
         ),
         (
+            prf_12_field_unplaced("acme", "fr", "title"),
+            "profile acme: the field title of its fr variant has no place in the Word template and is disabled",
+        ),
+        (
             quo_01_nested(),
             "nested quotes were flattened into one quote",
         ),
