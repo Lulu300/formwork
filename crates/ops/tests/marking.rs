@@ -791,3 +791,147 @@ fn prf_06_a_marked_profile_converts_without_what_formwork_4_0_ignores() {
         "{yaml}"
     );
 }
+
+/// Replaces the template of the French Acme profile by one where no place is at the
+/// position of a field but `Acme` (the paragraph `title` can be placed on again).
+fn replace_losing_fields(home: &Home, store: &ProfileStore) {
+    let before = r#"<w:p><w:r><w:t>Acme</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Ref</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+    let file = home.write("other.docx", minimal_docx(&acme_body(&ACME_EN, before)));
+    replace_template(store, ACME, None, &file, false).unwrap();
+}
+
+/// Places the lost field `title` again on the text `Acme`, as a save does.
+fn fix_title(store: &ProfileStore) {
+    edit_fields(store, |fields| {
+        let title = fields.get_mut("title").unwrap();
+        title.disabled = false;
+        title.target = Some(target("text:Acme"));
+    });
+}
+
+#[test]
+fn tpl_23_fixing_a_field_after_a_replace_keeps_the_way_back() {
+    let home = Home::new();
+    let (store, first) = install(&home, ACME, &ACME_FR, "fr");
+    let path = home.root().join("profiles/acme.formwork-profile");
+    let before = fs::read(&path).unwrap();
+    replace_losing_fields(&home, &store);
+    let replaced = template_of(&store, "fr");
+    fix_title(&store);
+    assert_ne!(template_of(&store, "fr"), replaced, "the fix re-marks");
+    assert!(
+        formwork_ops::check_template(&store, ACME, None)
+            .unwrap()
+            .pending
+    );
+    restore_template(&store, ACME, Some("fr")).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(original_of(&store, "fr"), Some(first));
+}
+
+#[test]
+fn tpl_23_a_replace_stays_pending_after_a_field_fix_and_is_accepted() {
+    let home = Home::new();
+    let (store, _) = install(&home, ACME, &ACME_FR, "fr");
+    replace_losing_fields(&home, &store);
+    fix_title(&store);
+    formwork_ops::accept_template(&store, ACME, Some("fr")).unwrap();
+    assert!(
+        !formwork_ops::check_template(&store, ACME, None)
+            .unwrap()
+            .pending
+    );
+    assert!(restore_template(&store, ACME, Some("fr")).is_err());
+}
+
+#[test]
+fn tpl_22_a_field_marked_in_two_places_is_found_after_a_replace() {
+    let home = Home::new();
+    let store = home.store();
+    let file = home.write("acme-fr.docx", two_signatures());
+    let mut profile = formwork_ops::inspect_template(&file).unwrap().value;
+    profile.id = ACME.into();
+    profile.name = "Acme".into();
+    profile.fields = IndexMap::from([(
+        "signature".to_owned(),
+        Field {
+            target: Some(target("text:Prénom NOM et rôle")),
+            ..Field::default()
+        },
+    )]);
+    let info = FamilyInfo {
+        lang: Some("fr".into()),
+        ..FamilyInfo::default()
+    };
+    save_profile(&store, &file, profile, &info, false).unwrap();
+    let body = acme_body(&ACME_FR, "<w:p><w:r><w:t>Acme</w:t></w:r></w:p>").replacen(
+        ">Date</w:t>",
+        ">Prénom NOM et rôle</w:t>",
+        1,
+    );
+    let new = home.write("new-fr.docx", minimal_docx(&body));
+    let replaced = replace_template(&store, ACME, Some("fr"), &new, false).unwrap();
+    let report = &replaced.value.report;
+    assert!(report.lost.is_empty(), "{report:?}");
+    assert!(
+        report.found.iter().any(|f| f.key == "signature"),
+        "{report:?}"
+    );
+    assert_eq!(
+        tags(&template_of(&store, "fr")),
+        ["formwork:signature#1", "formwork:signature#2"]
+    );
+}
+
+#[test]
+fn prf_11_marking_after_a_formwork_4_0_replace_takes_the_template_as_original() {
+    let home = Home::new();
+    let (store, first) = install(&home, ACME, &ACME_FR, "fr");
+    // Formwork 4.0 swaps the template and keeps the original.
+    let version = minimal_docx(&acme_body(
+        &ACME_FR,
+        "<w:p><w:r><w:t>Acme</w:t></w:r></w:p>",
+    ));
+    let mut package = store.load(ACME).unwrap();
+    let path = package.family.variants["fr"].template.clone().unwrap();
+    package.templates.insert(path, version.clone());
+    store.save(&package).unwrap();
+    assert!(tags(&template_of(&store, "fr")).is_empty());
+
+    let marked = mark_template(&store, ACME, Some("fr"), false).unwrap();
+    assert!(marked.value.changed && marked.value.original_stored);
+    assert!(
+        marked.warnings.iter().any(|w| w.id == "PRF-11"),
+        "{:?}",
+        marked.warnings
+    );
+    assert_eq!(original_of(&store, "fr"), Some(version));
+    assert_ne!(original_of(&store, "fr"), Some(first));
+    // The fields whose marks are gone are disabled and listed, to be placed again.
+    let lost = marked.warnings.iter().filter(|w| w.id == "TPL-20").count();
+    assert_eq!(lost, TEXT_KEYS.len(), "{:?}", marked.warnings);
+    let fields = store.load(ACME).unwrap().family.variants["fr"]
+        .fields
+        .clone();
+    assert!(fields["title"].disabled);
+    assert!(marked.value.marked.is_empty());
+
+    // A second run finds the template as the original: nothing changes, no warning.
+    let again = mark_template(&store, ACME, Some("fr"), false).unwrap();
+    assert!(
+        !again.value.changed && !again.value.original_stored,
+        "{again:?}"
+    );
+    assert!(again.warnings.iter().all(|w| w.id != "PRF-11"));
+}
+
+#[test]
+fn tpl_29_a_numbered_mark_is_refused_on_an_unmarked_variant() {
+    let home = Home::new();
+    let (store, _) = legacy_profile(&home);
+    let mut family = store.load(ACME).unwrap().family;
+    let fields = &mut family.variants.get_mut("fr").unwrap().fields;
+    fields.get_mut("title").unwrap().target = Some(target("cc:formwork:title#2"));
+    let err = edit_profile(&store, ACME, Some(Mapping::Family(family)), None, None).unwrap_err();
+    assert!(err.to_string().contains("not marked"), "{err}");
+}

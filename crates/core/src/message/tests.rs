@@ -744,6 +744,10 @@ fn english_texts_are_unchanged() {
             "profile acme: the original template of its fr variant is missing or belongs to another language; the variant has none",
         ),
         (
+            prf_11_template_unmarked("acme", "fr"),
+            "profile acme: the template of its fr variant was replaced without its marks (by Formwork 4.0); it becomes the variant's original",
+        ),
+        (
             fmt_12_theme_engine("typst"),
             "`pdf_engine: typst` under `formwork` is ignored: a document asks for the PDF of its theme with `pdf: theme`",
         ),

@@ -844,6 +844,10 @@ catalog! {
         en: "profile {id}: the original template of its {lang} variant is missing or belongs to another language; the variant has none",
         fr: "Profil {id} : le modèle d’origine de sa variante {lang} est absent ou appartient à une autre langue ; la variante n’en a pas",
     }
+    prf_11_template_unmarked(id, lang) "PRF-11.template-unmarked" {
+        en: "profile {id}: the template of its {lang} variant was replaced without its marks (by Formwork 4.0); it becomes the variant's original",
+        fr: "Profil {id} : le modèle de sa variante {lang} a été remplacé sans ses marques (par Formwork 4.0) ; il devient le modèle d’origine de la variante",
+    }
     prf_12_field_unplaced(id, lang, key) "PRF-12.field-unplaced" {
         en: "profile {id}: the field {key} of its {lang} variant has no place in the Word template and is disabled",
         fr: "Profil {id} : le champ {key} de sa variante {lang} n’a pas d’emplacement dans le modèle Word et est désactivé",
