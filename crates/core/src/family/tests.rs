@@ -1189,6 +1189,9 @@ fn an_edit_keeps_the_theme_and_the_theme_counts_in_the_hash() {
     assert_ne!(relogoed.hash().unwrap(), package.hash().unwrap());
 }
 
+// Not on Windows: the pinned hashes cover the bytes of the test zips, whose "made by"
+// field the zip crate sets per OS.
+#[cfg(not(windows))]
 #[test]
 fn a_profile_without_theme_files_keeps_the_hash_it_had_before_4_1() {
     // Pinned from Formwork 4.0.0, which hashed `profile.yaml` and the templates only.

@@ -1,4 +1,5 @@
-//! PDF export through the engine chain: Microsoft Word, then LibreOffice. The PDF of a
+//! PDF export through the engine chain: Microsoft Word, then LibreOffice (the other way
+//! round on Windows, PDF-09). The PDF of a
 //! theme is made from Markdown by the theme engine, not exported from a DOCX. Also draws
 //! the pages of a PDF as images, for profile previews.
 //! See SPEC §11 (`docs/spec/pdf.md`) and docs/pitfalls/PDF.md.
@@ -51,7 +52,15 @@ impl Engine {
     }
 }
 
-/// The engines found on this computer, in the order `auto` tries them.
+/// The order `auto` tries the engines in. Windows PowerShell 5.1 hangs while Word exports
+/// (PDF-09), so on Windows LibreOffice goes first; an explicit `word` still runs Word.
+const AUTO_ORDER: [Engine; 2] = if cfg!(windows) {
+    [Engine::LibreOffice, Engine::Word]
+} else {
+    [Engine::Word, Engine::LibreOffice]
+};
+
+/// The engines found on this computer.
 pub fn available() -> Vec<Engine> {
     let mut engines = Vec::new();
     if word::is_installed() {
@@ -81,7 +90,7 @@ pub fn version(engine: Engine) -> Option<String> {
 /// Returns the engine used. Only one export runs at a time per engine, across processes,
 /// and each run stops after 120 s. Nothing is left behind in the temp folder.
 pub fn export(docx: &Path, pdf: &Path, choice: PdfEngine) -> Result<Output<Engine>, Error> {
-    let engine = choose(choice, &available())?;
+    let engine = choose(choice, &available(), &AUTO_ORDER)?;
     let _lock = process::lock(engine)?;
     match engine {
         Engine::Word => word::export(docx, pdf)?,
@@ -102,13 +111,15 @@ fn failed(engine: Engine, detail: &str) -> Error {
     Error::Pdf(message::pdf_failed(engine, detail))
 }
 
-/// The engine to use for `choice`, given the engines found on this computer.
-fn choose(choice: PdfEngine, available: &[Engine]) -> Result<Engine, Error> {
+/// The engine to use for `choice`, given the engines found on this computer and the order
+/// `auto` tries them in.
+fn choose(choice: PdfEngine, available: &[Engine], auto_order: &[Engine]) -> Result<Engine, Error> {
     let named = match choice {
         PdfEngine::Auto => {
-            return available
-                .first()
+            return auto_order
+                .iter()
                 .copied()
+                .find(|engine| available.contains(engine))
                 .ok_or_else(|| Error::Pdf(no_engine_help()));
         }
         // A theme PDF is rendered from Markdown, never exported from a DOCX.
@@ -137,19 +148,48 @@ mod tests {
     }
 
     #[test]
-    fn auto_takes_word_first_then_libreoffice() {
+    fn auto_takes_the_first_engine_of_its_order() {
         let both = [Engine::Word, Engine::LibreOffice];
-        assert_eq!(choose(PdfEngine::Auto, &both).unwrap(), Engine::Word);
+        let word_first = [Engine::Word, Engine::LibreOffice];
+        assert_eq!(
+            choose(PdfEngine::Auto, &both, &word_first).unwrap(),
+            Engine::Word
+        );
         let libreoffice = [Engine::LibreOffice];
         assert_eq!(
-            choose(PdfEngine::Auto, &libreoffice).unwrap(),
+            choose(PdfEngine::Auto, &libreoffice, &word_first).unwrap(),
             Engine::LibreOffice
+        );
+        let word = [Engine::Word];
+        assert_eq!(
+            choose(PdfEngine::Auto, &word, &word_first).unwrap(),
+            Engine::Word
+        );
+    }
+
+    /// PDF-09: on Windows `auto` tries LibreOffice before Word, which hangs there.
+    #[test]
+    fn pdf_09_auto_tries_libreoffice_first_on_windows_only() {
+        let both = [Engine::Word, Engine::LibreOffice];
+        let first = choose(PdfEngine::Auto, &both, &AUTO_ORDER).unwrap();
+        assert_eq!(
+            first,
+            if cfg!(windows) {
+                Engine::LibreOffice
+            } else {
+                Engine::Word
+            }
+        );
+        // Asking for Word by name still runs it.
+        assert_eq!(
+            choose(PdfEngine::Word, &both, &AUTO_ORDER).unwrap(),
+            Engine::Word
         );
     }
 
     #[test]
     fn auto_without_any_engine_says_how_to_install_libreoffice_on_this_os() {
-        let Error::Pdf(text) = choose(PdfEngine::Auto, &[]).unwrap_err() else {
+        let Error::Pdf(text) = choose(PdfEngine::Auto, &[], &AUTO_ORDER).unwrap_err() else {
             panic!("not a PDF error");
         };
         let command = libreoffice::install_command();
@@ -175,13 +215,19 @@ mod tests {
     fn a_named_engine_must_be_available() {
         let both = [Engine::Word, Engine::LibreOffice];
         assert_eq!(
-            choose(PdfEngine::Libreoffice, &both).unwrap(),
+            choose(PdfEngine::Libreoffice, &both, &AUTO_ORDER).unwrap(),
             Engine::LibreOffice
         );
-        assert_eq!(choose(PdfEngine::Word, &both).unwrap(), Engine::Word);
-        let error = choose(PdfEngine::Word, &[Engine::LibreOffice]);
+        assert_eq!(
+            choose(PdfEngine::Word, &both, &AUTO_ORDER).unwrap(),
+            Engine::Word
+        );
+        let error = choose(PdfEngine::Word, &[Engine::LibreOffice], &AUTO_ORDER);
         assert_eq!(key(error), "pdf.not-found");
-        assert_eq!(key(choose(PdfEngine::Libreoffice, &[])), "pdf.not-found");
+        assert_eq!(
+            key(choose(PdfEngine::Libreoffice, &[], &AUTO_ORDER)),
+            "pdf.not-found"
+        );
     }
 
     #[test]
@@ -204,7 +250,11 @@ mod tests {
     #[test]
     fn a_docx_is_never_exported_with_the_theme() {
         assert_eq!(
-            key(choose(PdfEngine::Theme, &[Engine::LibreOffice])),
+            key(choose(
+                PdfEngine::Theme,
+                &[Engine::LibreOffice],
+                &AUTO_ORDER
+            )),
             "unsupported.theme-engine"
         );
     }

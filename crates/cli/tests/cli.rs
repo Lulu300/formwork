@@ -2077,7 +2077,11 @@ fn theme_files_export_set_preview_and_a_first_word_template() {
     let files = first["value"]["files"].as_array().unwrap();
     assert!(!files.is_empty());
     let image = files[0].as_str().unwrap();
-    assert!(image.contains("/cache/previews/acme/theme/en/"), "{image}");
+    let slashed = image.replace('\\', "/");
+    assert!(
+        slashed.contains("/cache/previews/acme/theme/en/"),
+        "{image}"
+    );
     // From the cache: the same files, not written again.
     let modified = || fs::metadata(image).unwrap().modified().unwrap();
     let before = modified();
