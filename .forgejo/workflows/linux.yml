@@ -30,18 +30,21 @@ jobs:
       - name: Install Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --component clippy
+            | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          . "$HOME/.cargo/env"
+          rustup toolchain install
       - name: npm ci
         working-directory: app
         run: npm ci
       - name: npm run check
         working-directory: app
         run: npm run check
+      # Lints before the tests: a lint failure shows up in minutes.
+      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
       - name: vitest
         working-directory: app
         run: npx vitest run
-      - run: cargo clippy -p formwork-app --all-targets -- -D warnings
       - run: cargo test -p formwork-app
 
   package:
@@ -61,8 +64,10 @@ jobs:
       - name: Install Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal
+            | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          . "$HOME/.cargo/env"
+          rustup toolchain install
       - run: scripts/package-linux.sh
       # The container is thrown away: install the .deb for real and run the CLI from it.
       - name: Install check

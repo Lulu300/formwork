@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Writes the documents the DOCX validity checks open (SPEC §15): every fixture in
-# tests/fixtures/, converted with the built-in default profile (release CLI, throwaway
+# tests/fixtures/, converted with the built-in default profile (CLI of the cargo profile
+# below, release by default, throwaway
 # FORMWORK_HOME), plus the synthetic test templates and the documents made from them, the
 # documents with page numbers in the footer (crates/docx/examples/page_numbers.rs), the
 # template with every Word content control and a document made from it
@@ -10,6 +11,8 @@
 # (crates/cli/tests/torture.rs), which leaves out the known LibreOffice and schema failures.
 #
 # Usage: scripts/convert-fixtures.sh <folder>
+# Environment: FORMWORK_CARGO_PROFILE (default `release`; CI sets `dev` to reuse the debug
+# build its tests already made).
 # Writes `<name>.docx` files into <folder>. A conversion that fails is named on stderr
 # (`FAIL <name>: …`), and the script then exits with 1.
 set -euo pipefail
@@ -21,9 +24,11 @@ FORMWORK_HOME=$(mktemp -d -t formwork-XXXX)
 export FORMWORK_HOME
 trap 'rm -rf "$FORMWORK_HOME"' EXIT
 
-echo "Building the release CLI and the templates example..."
-cargo build --quiet --release -p formwork --manifest-path "$root/Cargo.toml"
-formwork="$root/target/release/formwork"
+profile=${FORMWORK_CARGO_PROFILE:-release}
+# The `dev` profile builds into target/debug.
+formwork="$root/target/$([[ $profile == dev ]] && echo debug || echo "$profile")/formwork"
+echo "Building the $profile CLI and the templates example..."
+cargo build --quiet --profile "$profile" -p formwork --manifest-path "$root/Cargo.toml"
 cargo run --quiet -p formwork-ops --example templates --manifest-path "$root/Cargo.toml" -- "$folder"
 cargo run --quiet -p formwork-docx --example page_numbers --manifest-path "$root/Cargo.toml" -- "$folder"
 cargo run --quiet -p formwork-docx --example controls --manifest-path "$root/Cargo.toml" -- "$folder"

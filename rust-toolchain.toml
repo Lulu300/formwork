@@ -1,0 +1,6 @@
+# One Rust for every job and every developer, so that clippy lints the same everywhere.
+# The `msrv` job of .forgejo/workflows/ci.yml checks `rust-version` of Cargo.toml apart.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
