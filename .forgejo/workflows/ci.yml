@@ -203,6 +203,9 @@ jobs:
         run: eval "$MAC_FIND_TOOLS"
       - name: Install Rust
         run: eval "$INSTALL_PINNED_RUST"
+      # The universal package builds both Mac targets with the pinned Rust (run 3164).
+      - name: Add the Mac targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: scripts/package-macos.sh
       # A Node action: it runs once the tool lookup has put Node in PATH.
       # v3, because Forgejo does not support the artifact protocol of v4.
