@@ -50,10 +50,12 @@ pub struct MarkReport {
 /// Marks the fields of a variant of the installed profile `id` (`lang`, else the default
 /// variant) in its template: `profile template mark`, MCP `mark_template`. The profile
 /// keeps the template as it is as the variant's original unless it has one, so the user's
-/// file is never lost; one whose template lost its marks (a 4.0 replace) takes the
-/// template as it is for its original, with a PRF-11 warning. Fields whose place is marked target `cc:formwork:<key>`; a place
-/// that cannot be marked stays as it is with a TPL-28 warning. A variant already marked
-/// changes nothing. Marks are invisible, so the variant's previews stay current (R4).
+/// file is never lost. A variant whose fields target marks that its template lost (a
+/// Formwork 4.0 replace) takes the template as it is for its original, with a PRF-11
+/// warning, and its fields without a mark are disabled (TPL-20). Fields whose place is
+/// marked target `cc:formwork:<key>`; a place that cannot be marked stays as it is with a
+/// TPL-28 warning. A variant already marked, or whose lost fields are disabled already, changes
+/// nothing. Marks are invisible, so the variant's previews stay current (R4).
 /// With `dry_run`, nothing is saved and the report tells what would be.
 pub fn mark_template(
     store: &ProfileStore,
@@ -70,12 +72,15 @@ pub fn mark_template(
     // A template swapped by Formwork 4.0 has lost the marks its fields still target: its
     // original is stale, and the template as it is takes its place (PRF-11).
     let stale = package.family.variants[&key].original.is_some()
-        && profile.fields.values().any(is_marked)
+        && profile
+            .fields
+            .values()
+            .any(|field| is_marked(field) && !field.disabled)
         && !has_marks(&template)?;
     let original_stored = package.family.variants[&key].original.is_none() || stale;
     let mut notes = Vec::new();
     if stale {
-        notes.push(Warning::new(message::prf_11_original_missing(id, &key)));
+        notes.push(Warning::new(message::prf_11_template_unmarked(id, &key)));
         notes.extend(disable_lost_marks(&mut package, &key, &template)?);
     }
     if original_stored {

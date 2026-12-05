@@ -915,6 +915,14 @@ fn prf_11_marking_after_a_formwork_4_0_replace_takes_the_template_as_original() 
         .clone();
     assert!(fields["title"].disabled);
     assert!(marked.value.marked.is_empty());
+
+    // A second run finds the template as the original: nothing changes, no warning.
+    let again = mark_template(&store, ACME, Some("fr"), false).unwrap();
+    assert!(
+        !again.value.changed && !again.value.original_stored,
+        "{again:?}"
+    );
+    assert!(again.warnings.iter().all(|w| w.id != "PRF-11"));
 }
 
 #[test]
