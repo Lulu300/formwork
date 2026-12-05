@@ -78,10 +78,13 @@ jobs:
   # SPEC §4: builds the setup file, installs it silently in the runner account (the user
   # approved it), checks the install and uninstalls it. Manual runs only.
   package:
-    if: github.event_name == 'workflow_dispatch'
+    # After the tests, which share the VM: run side by side, the CLI's release build took
+    # an hour (run 3133). Runs even when the tests fail.
+    needs: windows
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: windows
     # Two cold release builds with LTO: the CLI, then the app.
-    timeout-minutes: 90
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh
