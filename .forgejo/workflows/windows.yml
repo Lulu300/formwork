@@ -39,8 +39,9 @@ jobs:
 
   windows:
     runs-on: windows
-    # Cold builds of the engine and the Tauri app, no cache between runs: about 20 min.
-    timeout-minutes: 60
+    # Cold builds of the engine and the Tauri app, no cache between runs: 40 min alone,
+    # more when another job shares the VM (run 3143 ran out of 60).
+    timeout-minutes: 120
     # Without debug info, the debug builds stay well within the VM's free disk: with it,
     # the app's library archive filled the disk (run 594).
     env:
