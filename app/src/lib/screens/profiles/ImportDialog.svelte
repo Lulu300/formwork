@@ -49,7 +49,10 @@
   $effect(() => {
     api
       .readBundle(file)
-      .then((read) => (entries = read))
+      .then((read) => {
+        entries = read.value;
+        noteWarnings(read.warnings);
+      })
       .catch((e) => (error = api.commandError(e).message))
       .finally(() => (busy = false));
   });

@@ -505,19 +505,9 @@ impl<'a> Parsed<'a> {
         places
     }
 
-    /// The content controls of a part that are places for text: with a tag or title, but
-    /// not checkboxes, the body marker, nor those that are no place for text: around
-    /// checkboxes (a group's mark), around other controls, or a repeating section
-    /// (TPL-24). With their names.
+    /// The content controls of a part that are places for text ([`text_controls`]).
     fn text_controls(&self, part: usize) -> Vec<(&Element, String)> {
-        let xml = &self.parts[part].xml;
-        self.roots[part]
-            .descendants()
-            .into_iter()
-            .filter(|e| e.name == "w:sdt" && self.parts[part].keeps(e.span.start))
-            .filter(|sdt| !is_checkbox(sdt) && !holds_no_text(sdt, xml))
-            .filter_map(|sdt| Some((sdt, control_name(sdt, xml).filter(|name| name != BODY_TAG)?)))
-            .collect()
+        text_controls(&self.parts[part], &self.roots[part])
     }
 
     /// How many controls each mark `formwork:<key>` is on, over all the parts.
@@ -821,6 +811,27 @@ impl<'a> Parsed<'a> {
 
 /// Adds `located` unless a place with its target is listed: a control, property or group
 /// found in several parts is one target.
+/// The content controls of a part that are places for text: with a tag or title, but not
+/// checkboxes, the body marker, nor those that are no place for text: around checkboxes (a
+/// group's mark), around other controls, or a repeating section (TPL-24). With their
+/// names. Marking numbers `cc:formwork:<key>#n` over the same controls.
+pub(super) fn text_controls<'a>(
+    part: &ScannedPart,
+    root: &'a Element,
+) -> Vec<(&'a Element, String)> {
+    root.descendants()
+        .into_iter()
+        .filter(|e| e.name == "w:sdt" && part.keeps(e.span.start))
+        .filter(|sdt| !is_checkbox(sdt) && !holds_no_text(sdt, &part.xml))
+        .filter_map(|sdt| {
+            Some((
+                sdt,
+                control_name(sdt, &part.xml).filter(|name| name != BODY_TAG)?,
+            ))
+        })
+        .collect()
+}
+
 fn push_new(places: &mut Vec<Located>, located: Located) {
     if !places
         .iter()

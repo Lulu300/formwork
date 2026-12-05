@@ -1268,7 +1268,7 @@ fn an_imported_profile_is_listed_as_a_family() {
         .invoke("read_bundle", json!({ "file": file }))
         .expect("read");
     assert_eq!(
-        (&entries[0]["id"], &entries[0]["status"]),
+        (&entries["value"][0]["id"], &entries["value"][0]["status"]),
         (&json!("acme"), &json!("new"))
     );
     let imported = app
@@ -1801,7 +1801,7 @@ fn a_bundle_is_read_then_imported_with_a_choice_per_installed_profile() {
     let entries = app
         .invoke("read_bundle", json!({ "file": out }))
         .expect("read");
-    let entry = &entries[0];
+    let entry = &entries["value"][0];
     assert_eq!(
         (&entry["id"], &entry["status"], &entry["languages"]),
         (&json!(CORP), &json!("installed"), &json!(["en"]))

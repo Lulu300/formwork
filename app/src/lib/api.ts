@@ -838,7 +838,7 @@ export const templateCopy = (id: string, lang: string) =>
 export const removeProfile = (id: string) => invoke<void>("remove_profile", { id });
 
 /** The profiles of a `.formwork-profiles` bundle or a `.formwork-profile` file, new or installed. */
-export const readBundle = (file: string) => invoke<BundleEntry[]>("read_bundle", { file });
+export const readBundle = (file: string) => invoke<Output<BundleEntry[]>>("read_bundle", { file });
 
 /** Installs the profiles of a bundle; an installed id follows its choice, else is left out. */
 export const importProfiles = (file: string, choices: Record<string, ImportChoice>) =>

@@ -496,7 +496,7 @@ fn bundles_export_and_import_with_each_choice() {
     // In a fresh store, every profile is new and keeps its date.
     let fresh = Home::new();
     fresh.store().remove(CORP).unwrap();
-    let entries = read_bundle(&fresh.store(), &bundle).unwrap();
+    let entries = read_bundle(&fresh.store(), &bundle).unwrap().value;
     let corp = entries.iter().find(|e| e.id == CORP).unwrap();
     assert_eq!(corp.status, BundleStatus::New);
     assert_eq!(
@@ -516,7 +516,7 @@ fn bundles_export_and_import_with_each_choice() {
     // Both installed: no choice writes nothing.
     let other = Home::new();
     let installed_bytes = fs::read(other.root().join("profiles/corp.formwork-profile")).unwrap();
-    let entries = read_bundle(&other.store(), &bundle).unwrap();
+    let entries = read_bundle(&other.store(), &bundle).unwrap().value;
     assert!(entries.iter().all(|e| e.status == BundleStatus::Installed));
     assert!(entries.iter().all(|e| e.installed_modified.is_some()));
     let imported = import_profiles(&other.store(), &bundle, &BTreeMap::new())
@@ -581,7 +581,7 @@ fn a_single_package_goes_through_the_bundle_path_with_or_without_modified() {
     let bundle = home.work().join("one.formwork-profiles");
     export_profiles(&store, Some(&ids), &bundle, false).unwrap();
     assert!(FamilyPackage::from_bytes(&fs::read(&bundle).unwrap()).is_err());
-    assert_eq!(read_bundle(&store, &bundle).unwrap()[0].id, CORP);
+    assert_eq!(read_bundle(&store, &bundle).unwrap().value[0].id, CORP);
 
     // A package saved before 3.0.0 has no `modified`.
     let old = home.write(
@@ -590,7 +590,7 @@ fn a_single_package_goes_through_the_bundle_path_with_or_without_modified() {
     );
     let fresh = Home::new();
     fresh.store().remove(CORP).unwrap();
-    let entries = read_bundle(&fresh.store(), &old).unwrap();
+    let entries = read_bundle(&fresh.store(), &old).unwrap().value;
     assert_eq!(
         (entries[0].modified.as_deref(), entries[0].status),
         (None, BundleStatus::New)

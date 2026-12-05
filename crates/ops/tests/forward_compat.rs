@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{Cursor, Write};
 
 use common::{Home, corp_profile, docx_of, package, template};
+use formwork_core::family::MAX_ENTRY_BYTES;
 use formwork_core::theme::VariantTheme;
 use formwork_ops::{
     BundleStatus, Error, FamilyPackage, ImportChoice, ImportOutcome, Mapping, Parts, ProfileFamily,
@@ -128,12 +129,12 @@ fn prf_06_a_theme_survives_import_edit_template_replace_and_export() {
     // Import: Globex needs a later Formwork, so it is skipped with a warning; the rest goes
     // in.
     let bundle = home.write("team.formwork-profiles", team_bundle());
-    let listed: Vec<_> = read_bundle(&store, &bundle)
-        .unwrap()
-        .into_iter()
-        .map(|entry| entry.id)
-        .collect();
+    let dry_run = read_bundle(&store, &bundle).unwrap();
+    let listed: Vec<_> = dry_run.value.into_iter().map(|entry| entry.id).collect();
     assert_eq!(listed, ["acme", "orbis"]);
+    // The dry run warns for the package it leaves out, as the import does.
+    assert_eq!(dry_run.warnings.len(), 1);
+    assert_eq!(dry_run.warnings[0].id, "PRF-06");
     let imported = import_profiles(&store, &bundle, &BTreeMap::new()).unwrap();
     let outcomes: Vec<_> = imported
         .value
@@ -280,7 +281,7 @@ fn prf_06_an_installed_later_format_does_not_block_an_import() {
         .collect();
     let bundle = home.write("team.formwork-profiles", zip_of(&borrowed));
 
-    let listed = read_bundle(&store, &bundle).unwrap();
+    let listed = read_bundle(&store, &bundle).unwrap().value;
     let statuses: Vec<_> = listed
         .iter()
         .map(|entry| {
@@ -372,4 +373,35 @@ fn prf_09_a_profile_with_the_typst_engine_of_4_0_loads_converts_and_saves() {
     assert!(reloaded.warnings.is_empty(), "{:?}", reloaded.warnings);
     // A new mapping that asks for it is refused.
     assert!(Mapping::from_yaml("options: { pdf_engine: typst }\n").is_err());
+}
+
+/// PRF-07: a package of a bundle that unpacks to more than the entry bound is left out with a
+/// warning, by the dry run and by the import, and is never read whole.
+#[test]
+fn prf_07_a_bundled_package_past_the_bound_is_left_out() {
+    let home = Home::new();
+    let store = home.store();
+    // Zeros deflate to a few kilobytes, so the file stays small.
+    let huge = vec![0u8; MAX_ENTRY_BYTES as usize + 1];
+    let bundle = home.write(
+        "big.formwork-profiles",
+        zip_of(&[
+            ("acme.formwork-profile", &acme_package(ACME_YAML)),
+            ("huge.formwork-profile", &huge),
+        ]),
+    );
+    let dry_run = read_bundle(&store, &bundle).unwrap();
+    let ids: Vec<_> = dry_run.value.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids, ["acme"]);
+    assert_eq!(dry_run.warnings.len(), 1);
+    assert_eq!(dry_run.warnings[0].id, "PRF-07");
+    assert!(
+        dry_run.warnings[0]
+            .message
+            .contains("huge.formwork-profile")
+    );
+
+    let imported = import_profiles(&store, &bundle, &BTreeMap::new()).unwrap();
+    assert_eq!(imported.value.len(), 1);
+    assert_eq!(imported.warnings[0].id, "PRF-07");
 }

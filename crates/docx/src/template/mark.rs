@@ -17,7 +17,8 @@ use quick_xml::escape::unescape;
 use super::BODY_TAG;
 use super::checkbox::{self, Group, Mark, same_text};
 use super::fill::{find_placeholders, holds_no_text, text_parts, warn_once};
-use super::inspect::{kept_paragraphs, scan};
+use super::inspect::{ScannedPart, kept_paragraphs, scan};
+use super::places::text_controls;
 use super::props::{full_tag, proofing_tags, related_part, text_part};
 use super::xml::{
     ControlKind, Edit, Element, MARK_PREFIX, Paragraph, control_mark, control_name, fields,
@@ -229,7 +230,7 @@ fn run(
     let mut writer = Writer::new(&views);
     writer.texts(&views, &specs);
     writer.choices(&views, &specs, profile);
-    writer.controls(&views, &specs, profile);
+    writer.controls(&views, &scanned, &specs, profile);
 
     let kept: Option<BTreeSet<&str>> = prune.then(|| {
         profile
@@ -460,10 +461,27 @@ impl Writer {
 
     /// Brings the marks of `cc:formwork:<key>` targets in step: retagged to the field's
     /// key, unless another field has the key they carry, with its label and type. A
-    /// target `cc:formwork:<key>#n` addresses the n-th control with that mark and always
-    /// retags it, which splits a field into one field per control (TPL-29); those targets
+    /// target `cc:formwork:<key>#n` addresses the n-th text control with that mark, as the
+    /// places listing numbers them, and always retags it, which splits a field into one field per control (TPL-29); those targets
     /// go first, numbered as the template is, and a control taken is no other field's.
-    fn controls(&mut self, views: &[View], specs: &[Spec], profile: &Profile) {
+    fn controls(
+        &mut self,
+        views: &[View],
+        scanned: &[ScannedPart],
+        specs: &[Spec],
+        profile: &Profile,
+    ) {
+        // The controls the places listing numbers `#n` over.
+        let numbered: Vec<BTreeSet<usize>> = scanned
+            .iter()
+            .zip(views)
+            .map(|(part, view)| {
+                text_controls(part, view.root)
+                    .into_iter()
+                    .map(|(sdt, _)| sdt.span.start)
+                    .collect()
+            })
+            .collect();
         let indexed = |spec: &&Spec| matches!(spec.target, Target::ContentControl(name) if split_index(name).1.is_some());
         let (first, last): (Vec<&Spec>, Vec<&Spec>) = specs.iter().partition(indexed);
         for spec in first.into_iter().chain(last) {
@@ -484,9 +502,14 @@ impl Writer {
                     if sdt.name != "w:sdt" || control_name(sdt, view.xml).as_deref() != Some(name) {
                         continue;
                     }
-                    count += 1;
-                    if nth.is_some_and(|n| n != count) {
-                        continue;
+                    if let Some(n) = nth {
+                        if !numbered[part].contains(&sdt.span.start) {
+                            continue;
+                        }
+                        count += 1;
+                        if n != count {
+                            continue;
+                        }
                     }
                     if nth.is_none() && self.taken.contains(&(part, sdt.span.start)) {
                         continue;
