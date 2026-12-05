@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-33 and WP-80 merged (8f2861d, version 4.1.0). 4.1 gate in progress: 3-OS CI on 8f2861d, Opus integration review, app memory, Word checks on the Windows VM, the user's install check; tag 4.1.0 only after the user confirms. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.1.1** (4.1.0 released 2026-12-06, tag `v4.1.0`, Forgejo release 50). User-approved chain: WP-82a → WP-82b → FIX-36 → publish 4.1.1 once 3-OS CI and installers are green.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
