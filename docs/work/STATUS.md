@@ -6,7 +6,8 @@ Current phase: **4.1**, finishing (user go 2026-12-05: "terminer la 4.1"). FIX-3
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| FIX-34 | in progress | `wp/fix-34-gate` | Brief `docs/work/FIX-34.md`: 4.1 gate review NO-GO (Opus, 2026-12-05): a field fix after a replace deleted the way back (blocker); a field marked in several places lost on replace; `mark` after a 4.0.x replace; upgrade docs. Sonnet. |
+| FIX-35 | in progress | `wp/fix-35-windows` | Brief `docs/work/FIX-35.md`: `auto` tries LibreOffice before Word on Windows (the Word engine hangs under Windows PowerShell 5.1), docs say so, and the four `windows.yml` failures of main (never run on main during 4.1). Sonnet. |
+| FIX-36 | planned (4.1.1) | — | User decision 2026-12-05: release 4.1.0 now, fix the Word PDF engine on Windows in 4.1.1. Drive Word through COM from Rust (`windows` crate) instead of `powershell.exe` 5.1, where `ExportAsFixedFormat` and `SaveAs2` hang with an empty PDF (PowerShell 7 works; 5.1 with `-MTA` or all arguments still hangs). Verify on the VM in a user session (RDP), then put Word back first in `auto` on Windows. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
