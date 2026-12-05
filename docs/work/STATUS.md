@@ -2,22 +2,22 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1**. WP-78 in progress. Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
+Current phase: **4.1**. The marked-fields work (WP-75 to WP-79) is merged; no WP in progress. Next: the coordinator's check-in with the user on the rest of 4.1 (packaging, 4.1 gate). Finished work and the phase log: `docs/work/archive/STATUS-history.md`.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-78 | in progress | `wp/78-mark-app` | Started 2026-12-04 in `../md2docx-wp78` (Sonnet, per PLAN). 4.1 marked fields D, brief `docs/work/WP-78.md`: app "Marquer les champs", "Séparer" and "Associer à…" on marks, summaries in the WP-68 panel, export marked or original. After WP-77. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
 - A LibreOffice save of a marked template sets `w15:appearance hidden` on every control, a SharePoint-bound one included (a LibreOffice save of the plain template does not). Documented in TPL-27 by WP-77; Formwork itself never changes other tools' controls (R6).
 - Word through COM in the VM's session 0 needs `C:\Windows\System32\config\systemprofile\Desktop` (and the SysWOW64 one) to open files; `ExportAsFixedFormat` and `SaveAs2` still hang there, `Save` works. The coordinator created the folders for the check and removed them after.
 
-## Open after WP-77 (2026-12-04)
+## Open after WP-77 and WP-78 (2026-12-05)
 
-- For WP-78: the app TypeScript types do not know the profile's `marked` and `original` data yet.
 - A re-mark inside a field save leaves the previews stale like any edit, with no "why stale" line in the report; only `profile template mark` keeps current previews current (brief item 5, minor).
 - 4.0.x reading a 4.1 profile: a 4.0.x replace leaves `originals/<lang>.docx` stale, and a 4.0.x variant removal leaves it orphaned (docs/spec/profile.md).
+- Optional guard (WP-78 verifier): `remark` in `crates/docx/src/template/mark.rs` numbers every `w:sdt` with a tag, while the places listing numbers only text controls, so `cc:formwork:<key>#n` could point at another control if one key tags both text controls and a checkbox or a body control (only a hand-tagged template). Reuse the places filter when counting.
+- The WP-78 screenshot harness used playwright-core borrowed read-only from another project's tools; the app has no screenshot script of its own yet.
 
 ## Backlog from the phase 13 gate (2026-11-18), for a later pass
 
