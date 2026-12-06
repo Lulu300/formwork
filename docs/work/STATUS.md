@@ -6,7 +6,6 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-82b | in progress | `wp/82b-lean-ci` | Brief `docs/work/WP-82b.md` (user decisions 2026-12-05): skip docs-only pushes and tags, cancel superseded runs, a ready Linux CI image (`formwork-ci`), sccache on the Mac (10 GB) and the Windows VM (20 GB), no cache on Linux for now (it needs a host volume), heavy Linux and Windows jobs never at the same time, fully optimized `dist` profile only for a final release, `rust-lld` trial on Windows. After WP-82a. Sonnet. |
 | 4.2 | planned | — | User decisions 2026-12-05, `docs/work/V4.md` "4.2 plan": theme texts per language (fixed slots, editable theme words, more languages) and a clearer Word / Theme / language split on the profile page. A design proposal with mock-ups comes first. After 4.1.1. |
 
 ## Found during the WP-76 Word check (2026-12-04)
@@ -26,6 +25,12 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 - Word LTSC 2024 on the VM (session 0, no PDF): 17 synthetic outputs (marks, page numbers, bake, layout, formulas, diagrams, French typography, `.dotx`, no-styles) open with and without repair; marks, equations (OMath), diagram pictures, TOC and footers as expected; Word-saved copies read back identically, except LAY-04: tables inside a quote come out of the quote after a Word save, with no warning. Pre-existing (4.0.2 gives the same); later pass.
 - App idle memory 113.5 MB footprint (4.0: 99–105 MB; target 100 MB): backlog.
 - Gate review notes for later: `Package::open` reads zip entries with no cap (since 1.0); public API changes since v4.0.4 listed in the review (`Option` templates, `PdfEngine::Theme`, `read_bundle`, `replace_template` returning `Replaced`).
+
+## Found during WP-82b (2026-12-06)
+
+- LibreOffice 7.3.7 (Ubuntu 22.04's) cannot load the torture fixture `marks-output.docx` ("source file could not be loaded"); 24.2 opens it. A user on 22.04 with a marked document may hit it. The CI checks stay on 24.04; find which part 7.3 rejects and whether it needs a pitfall.
+- The Windows installer with the `dist` profile (`windows.yml` `release: true`) has not run yet: it first runs at the next release.
+- Old Docker images from the CI image builds stay in the home server's Docker (the runner builds there); removing them needs the user's go-ahead.
 
 ## Left by FIX-33 (2026-12-05)
 
