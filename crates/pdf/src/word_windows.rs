@@ -3,6 +3,12 @@
 //! Windows PowerShell 5.1 hangs while Word exports (PDF-09), so Formwork talks to Word
 //! itself.
 
+#[cfg(windows)]
+use std::path::Path;
+
+#[cfg(windows)]
+use formwork_core::Error;
+
 use crate::Engine;
 
 /// Exports `docx` to `pdf` with Word.
@@ -12,12 +18,9 @@ use crate::Engine;
 /// the thread's pending call.
 #[cfg(windows)]
 pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
-    use std::path::Path;
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
     use std::thread;
-
-    use formwork_core::Error;
 
     use crate::process;
     use crate::workspace::Workspace;
