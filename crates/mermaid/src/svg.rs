@@ -2,14 +2,12 @@
 //! embed: parsed and written again by `usvg`, with no CSS, no scripts, no external
 //! references, no images and no filters (WP-50 §2 and §5).
 
-use std::sync::Arc;
+use formwork_core::edit::{Edit, splice};
 
-use formwork_core::edit::splice;
-
-use usvg::{ImageHrefResolver, Options, Tree, WriteOptions, fontdb, roxmltree};
+use usvg::{ImageHrefResolver, Options, Tree, WriteOptions, roxmltree};
 
 use crate::Deadline;
-use crate::fonts::TextFont;
+use crate::fonts::{LoadedFont, TextFont};
 use crate::text;
 
 /// The SVG namespace, which every element `usvg` writes is in.
@@ -20,19 +18,19 @@ const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 /// outlines of the same font instead. Fails once `deadline` has passed.
 pub(crate) fn clean(
     svg: &str,
-    font: &TextFont,
+    font: &LoadedFont,
     deadline: Deadline,
 ) -> Result<(Vec<u8>, Option<String>), String> {
     let tree = parse(svg, font)?;
     deadline.check()?;
-    if let TextFont::Real { family, .. } = font
+    if let TextFont::Real { family, .. } = &font.text
         && let Some(out) = with_real_text(&tree, family, deadline)?
     {
         return Ok((out.into_bytes(), None));
     }
     let out = without_filters_and_css(&tree.to_string(&write_options(false)))?;
     deadline.check()?;
-    let note = matches!(font, TextFont::Real { .. })
+    let note = matches!(font.text, TextFont::Real { .. })
         .then(|| "text outlined: some labels cannot be kept as plain SVG text".to_string());
     Ok((out.into_bytes(), note))
 }
@@ -41,25 +39,24 @@ pub(crate) fn clean(
 /// [`text`](crate::text)), or `None` when some text cannot be written that way. Fails
 /// once `deadline` has passed.
 fn with_real_text(tree: &Tree, family: &str, deadline: Deadline) -> Result<Option<String>, String> {
-    let Ok(written) = without_filters_and_css(&tree.to_string(&write_options(true))) else {
-        return Ok(None);
-    };
+    let written = tree.to_string(&write_options(true));
     deadline.check()?;
     let Ok(document) = roxmltree::Document::parse(&written) else {
         return Ok(None);
     };
     let elements: Vec<_> = document
         .descendants()
-        .filter(|n| n.has_tag_name((SVG_NAMESPACE, "text")))
+        .filter(|n| n.has_tag_name((SVG_NAMESPACE, "text")) && !in_filter(n))
         .collect();
     let nodes = text::nodes(tree);
     if elements.len() != nodes.len() {
         return Ok(None);
     }
-    let mut edits = Vec::with_capacity(nodes.len());
+    let mut metrics = text::Metrics::new(tree.fontdb());
+    let mut edits = filters_and_css(&document);
     for (element, node) in elements.iter().zip(nodes) {
         deadline.check()?;
-        let Some(replacement) = text::elements(node, tree.fontdb(), family) else {
+        let Some(replacement) = text::elements(node, &mut metrics, family) else {
             return Ok(None);
         };
         edits.push((element.range(), replacement));
@@ -77,26 +74,11 @@ fn write_options(preserve_text: bool) -> WriteOptions {
 }
 
 /// The `usvg` tree of `svg`, its text laid out with `font` alone and every image refused.
-fn parse(svg: &str, font: &TextFont) -> Result<Tree, String> {
-    let mut fonts = fontdb::Database::new();
-    for face in font.faces() {
-        fonts.load_font_data(face);
-    }
-    // Any family the SVG names, generic or not, falls back to this font.
-    let family = fonts
-        .faces()
-        .next()
-        .and_then(|face| face.families.first())
-        .map(|(name, _)| name.clone())
-        .ok_or("the font file holds no usable font")?;
-    fonts.set_serif_family(&family);
-    fonts.set_sans_serif_family(&family);
-    fonts.set_monospace_family(&family);
-    fonts.set_cursive_family(&family);
-    fonts.set_fantasy_family(&family);
+fn parse(svg: &str, font: &LoadedFont) -> Result<Tree, String> {
+    let (fonts, family) = font.drawing.clone()?;
     let options = Options {
         font_family: family,
-        fontdb: Arc::new(fonts),
+        fontdb: fonts,
         image_href_resolver: ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),
             resolve_string: Box::new(|_, _| None),
@@ -106,19 +88,27 @@ fn parse(svg: &str, font: &TextFont) -> Result<Tree, String> {
     Tree::from_str(svg, &options).map_err(|e| format!("invalid SVG from the renderer: {e}"))
 }
 
-/// `svg` without its filters, which make Word drop the group (WP-50 §2), and without
-/// the `style` attributes `usvg` writes for blend modes, which Word ignores: no CSS is
-/// left.
+/// `svg` without its filters and CSS (see [`filters_and_css`]).
 fn without_filters_and_css(svg: &str) -> Result<String, String> {
     let document = roxmltree::Document::parse(svg).map_err(|e| e.to_string())?;
+    Ok(splice(svg, filters_and_css(&document)))
+}
+
+/// The cuts that remove the filters of `document`, which make Word drop the group
+/// (WP-50 §2), and the `style` attributes `usvg` writes for blend modes, which Word
+/// ignores: no CSS is left. A `<text>` is left whole, as it is replaced whole.
+fn filters_and_css(document: &roxmltree::Document) -> Vec<Edit> {
     let mut cuts = Vec::new();
-    let is_filter = |n: &roxmltree::Node| n.has_tag_name((SVG_NAMESPACE, "filter"));
     for node in document.descendants().filter(|n| n.is_element()) {
         if is_filter(&node) {
             cuts.push((node.range(), String::new()));
             continue;
         }
-        if node.ancestors().any(|a| is_filter(&a)) {
+        if in_filter(&node)
+            || node
+                .ancestors()
+                .any(|a| a.has_tag_name((SVG_NAMESPACE, "text")))
+        {
             continue;
         }
         for attribute in node
@@ -130,18 +120,36 @@ fn without_filters_and_css(svg: &str) -> Result<String, String> {
             cuts.push((range.start - 1..range.end, String::new()));
         }
     }
-    Ok(splice(svg, cuts))
+    cuts
+}
+
+/// Whether `node` is a filter.
+fn is_filter(node: &roxmltree::Node) -> bool {
+    node.has_tag_name((SVG_NAMESPACE, "filter"))
+}
+
+/// Whether `node` lies inside a filter, which is cut whole.
+fn in_filter(node: &roxmltree::Node) -> bool {
+    node.ancestors().skip(1).any(|a| is_filter(&a))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn real() -> TextFont {
-        TextFont::Real {
+    fn real() -> LoadedFont {
+        let font = formwork_core::diagram::DiagramFont {
             family: "Acme Sans".to_string(),
-            faces: vec![include_bytes!("../fonts/LiberationSans-Regular.ttf").to_vec()],
-        }
+            file: Some(
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/fonts/LiberationSans-Regular.ttf"
+                )
+                .into(),
+            ),
+            bold_file: None,
+        };
+        LoadedFont::load(&font, &merman::OperationControl::new()).unwrap()
     }
 
     fn cleaned(body: &str) -> String {

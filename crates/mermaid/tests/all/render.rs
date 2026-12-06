@@ -326,6 +326,34 @@ fn a_batch_keeps_its_order() {
     assert!(matches!(results[2], DiagramResult::Svg { .. }));
 }
 
+#[test]
+fn a_batch_draws_the_same_bytes_as_diagrams_drawn_alone() {
+    let bold = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/LiberationSans-Bold.ttf");
+    let mut batch: Vec<DiagramRequest> = FAMILIES
+        .iter()
+        .take(6)
+        .map(|(_, source)| request(source, Some(liberation())))
+        .collect();
+    // Fonts change within the batch, and come back.
+    batch.insert(2, request("pie\n  \"Acme\": 1", None));
+    batch.push(bold_request(Some(bold)));
+    batch.push(request(FAMILIES[0].1, Some(liberation())));
+    let drawn = MermaidRenderer.render(&batch);
+    assert!(drawn.iter().any(|result| matches!(
+        result,
+        DiagramResult::Svg { svg, .. } if String::from_utf8_lossy(svg).contains("<text")
+    )));
+    for (request, in_batch) in batch.iter().zip(&drawn) {
+        // A thread of its own loads the fonts afresh.
+        let request = request.clone();
+        let alone = std::thread::spawn(move || MermaidRenderer.render(&[request]).pop())
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_eq!(&alone, in_batch);
+    }
+}
+
 /// One small synthetic source per family merman draws: all 37 of Mermaid 12.3.0.
 pub const FAMILIES: [(&str, &str); 37] = [
     (

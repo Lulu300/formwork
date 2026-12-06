@@ -6,6 +6,8 @@
 //! resolved alphabetic baseline and centred on the width `usvg` laid out with the same
 //! font: no `dy`, no `tspan`, no baseline keyword.
 
+use std::collections::HashMap;
+
 use usvg::fontdb::{self, Database};
 use usvg::tiny_skia_path::Point;
 use usvg::{Node, Paint, Text, Transform, Tree};
@@ -27,7 +29,7 @@ struct Run {
 /// something plain SVG text cannot carry the same way (a stroke, a gradient, a
 /// decoration, a rotated glyph, a glyph outside the font) or does not read back as its
 /// source.
-pub(crate) fn elements(text: &Text, fonts: &Database, family: &str) -> Option<String> {
+pub(crate) fn elements(text: &Text, metrics: &mut Metrics, family: &str) -> Option<String> {
     let mut runs: Vec<Run> = Vec::new();
     for span in text.layouted().iter().filter(|span| span.visible) {
         let fill = span.fill.as_ref()?;
@@ -45,7 +47,7 @@ pub(crate) fn elements(text: &Text, fonts: &Database, family: &str) -> Option<St
             if glyph.id.0 == 0 {
                 return None;
             }
-            let (units_per_em, advance) = metrics(fonts, glyph.font, glyph.id.0)?;
+            let (units_per_em, advance) = metrics.of(glyph.font, glyph.id.0)?;
             let scale = glyph.font_size() / units_per_em;
             let frame = glyph.transform().pre_scale(1.0 / scale, 1.0 / scale);
             if !upright(frame) {
@@ -85,7 +87,7 @@ pub(crate) fn elements(text: &Text, fonts: &Database, family: &str) -> Option<St
     }
     Some(
         runs.iter()
-            .filter_map(|run| run.element(fonts, family))
+            .filter_map(|run| run.element(metrics.fonts, family))
             .collect(),
     )
 }
@@ -160,18 +162,43 @@ fn upright(frame: Transform) -> bool {
     near(frame.sx, 1.0) && near(frame.sy, 1.0) && near(frame.kx, 0.0) && near(frame.ky, 0.0)
 }
 
-/// The units per em of a face and the advance of one of its glyphs, in font units.
-fn metrics(fonts: &Database, face: fontdb::ID, glyph: u32) -> Option<(f32, f32)> {
-    fonts
-        .with_face_data(face, |data, index| {
-            let face = ttf_parser::Face::parse(data, index).ok()?;
-            let glyph = ttf_parser::GlyphId(u16::try_from(glyph).ok()?);
-            Some((
-                f32::from(face.units_per_em()),
-                f32::from(face.glyph_hor_advance(glyph)?),
-            ))
-        })
-        .flatten()
+/// The units per em and glyph advances of the faces of one layout, each face parsed once.
+pub(crate) struct Metrics<'a> {
+    fonts: &'a Database,
+    faces: HashMap<fontdb::ID, Option<ttf_parser::Face<'a>>>,
+}
+
+impl<'a> Metrics<'a> {
+    /// The metrics of the faces of `fonts`, each parsed when first asked for.
+    pub(crate) fn new(fonts: &'a Database) -> Self {
+        Self {
+            fonts,
+            faces: HashMap::new(),
+        }
+    }
+
+    /// The units per em of `face` and the advance of its glyph `glyph`, in font units.
+    /// Only fonts loaded from memory are read, as are all the fonts of a diagram.
+    fn of(&mut self, face: fontdb::ID, glyph: u32) -> Option<(f32, f32)> {
+        let fonts = self.fonts;
+        let parsed = self.faces.entry(face).or_insert_with(|| {
+            let info = fonts.face(face)?;
+            let data = match &info.source {
+                fontdb::Source::Binary(data) => data,
+                // File sources exist when another crate of the build turns on fontdb's
+                // `fs` feature; a diagram's fonts are never loaded from files.
+                #[allow(unreachable_patterns)]
+                _ => return None,
+            };
+            ttf_parser::Face::parse((**data).as_ref(), info.index).ok()
+        });
+        let parsed = parsed.as_ref()?;
+        let glyph = ttf_parser::GlyphId(u16::try_from(glyph).ok()?);
+        Some((
+            f32::from(parsed.units_per_em()),
+            f32::from(parsed.glyph_hor_advance(glyph)?),
+        ))
+    }
 }
 
 /// `text` without white space, to compare what was laid out with its source.
@@ -192,4 +219,26 @@ fn escape(text: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_face_is_parsed_once_with_the_metrics_of_each_glyph() {
+        let data = include_bytes!("../fonts/LiberationSans-Regular.ttf");
+        let mut fonts = Database::new();
+        fonts.load_font_data(data.to_vec());
+        let id = fonts.faces().next().unwrap().id;
+        let face = ttf_parser::Face::parse(data, 0).unwrap();
+        let mut metrics = Metrics::new(&fonts);
+        for glyph in 0..=face.number_of_glyphs() {
+            let expected = face
+                .glyph_hor_advance(ttf_parser::GlyphId(glyph))
+                .map(|advance| (f32::from(face.units_per_em()), f32::from(advance)));
+            assert_eq!(metrics.of(id, u32::from(glyph)), expected, "glyph {glyph}");
+        }
+        assert_eq!(metrics.faces.len(), 1);
+    }
 }

@@ -5,18 +5,19 @@ mod fonts;
 mod svg;
 mod text;
 
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use formwork_core::diagram::{DiagramRenderer, DiagramRequest, DiagramResult};
+use formwork_core::diagram::{DiagramFont, DiagramRenderer, DiagramRequest, DiagramResult};
 use merman::svg::SvgPipeline;
-use merman::svg::export::{NativeFontContext, NativeFontLimits};
 use merman::{
     MermaidEngine, OperationControl, RenderOutput, RenderRequest, Renderer,
     SourcePresentationConfig, SvgEnvironment, SvgRequest,
 };
 
-use crate::fonts::TextFont;
+use crate::fonts::LoadedFont;
 
 /// How long one diagram may take to lay out and draw.
 const DEADLINE: Duration = Duration::from_secs(2);
@@ -36,43 +37,59 @@ impl DiagramRenderer for MermaidRenderer {
 /// which abort).
 fn render_one(request: &DiagramRequest, deadline: Duration) -> DiagramResult {
     let deadline = Deadline::after(deadline);
-    let (font, mut notes) = TextFont::for_request(&request.font);
-    let drawn = catch_unwind(AssertUnwindSafe(|| draw(&request.source, &font, deadline)))
+    let drawn = catch_unwind(AssertUnwindSafe(|| draw(request, deadline)))
         .unwrap_or_else(|_| Err("the renderer crashed".to_string()));
     match drawn {
-        Ok((svg, note)) => {
-            notes.extend(note);
-            DiagramResult::Svg { svg, notes }
-        }
+        Ok((svg, notes)) => DiagramResult::Svg { svg, notes },
         Err(reason) => DiagramResult::Refused(reason),
     }
 }
 
-/// The safe SVG of `source`, with a note when real text had to be outlined, or why it
-/// cannot be drawn.
-fn draw(
-    source: &str,
-    font: &TextFont,
-    deadline: Deadline,
-) -> Result<(Vec<u8>, Option<String>), String> {
+/// The safe SVG of a diagram, with what did not come out as asked, or why it cannot be
+/// drawn.
+fn draw(request: &DiagramRequest, deadline: Deadline) -> Result<(Vec<u8>, Vec<String>), String> {
     let control = OperationControl::new().with_deadline(deadline.left()?);
-    let measuring =
-        NativeFontContext::from_font_bytes(font.faces(), NativeFontLimits::default(), &control)
-            .map_err(|e| format!("unusable font: {e}"))?;
-    let request = SvgRequest {
+    let font = loaded_font(&request.font, &control)?;
+    let svg_request = SvgRequest {
         environment: SvgEnvironment::deterministic()
-            .with_native_font_context(measuring)
+            .with_native_font_context(font.measuring(&control))
             .map_err(|e| format!("unusable font: {e}"))?,
         pipeline: Some(SvgPipeline::resvg_safe()),
         ..SvgRequest::default()
     };
-    let output = renderer(font.family())
-        .render(RenderRequest::svg(source, control, request))
+    let output = renderer(font.text.family())
+        .render(RenderRequest::svg(&request.source, control, svg_request))
         .map_err(|e| one_line(&e.to_string()))?;
     let RenderOutput::Svg(Some(svg)) = output else {
         return Err("no Mermaid diagram found".to_string());
     };
-    svg::clean(svg.svg(), font, deadline)
+    let (svg, note) = svg::clean(svg.svg(), &font, deadline)?;
+    let mut notes = font.notes.clone();
+    notes.extend(note);
+    Ok((svg, notes))
+}
+
+thread_local! {
+    /// The font of the last diagram drawn on this thread. The diagrams of a conversion
+    /// share one font and the helper draws them one call at a time, so its files are read
+    /// and parsed once per conversion. A file replaced at the same path is read again
+    /// once another font was asked for in between.
+    static LAST_FONT: RefCell<Option<Rc<LoadedFont>>> = const { RefCell::new(None) };
+}
+
+/// The loaded fonts of `request`: those of the last diagram when it asked for the same,
+/// else read within the time `control` allows.
+fn loaded_font(
+    request: &DiagramFont,
+    control: &OperationControl,
+) -> Result<Rc<LoadedFont>, String> {
+    let last = LAST_FONT.with_borrow(|last| last.clone().filter(|font| font.answers(request)));
+    if let Some(font) = last {
+        return Ok(font);
+    }
+    let font = Rc::new(LoadedFont::load(request, control)?);
+    LAST_FONT.set(Some(Rc::clone(&font)));
+    Ok(font)
 }
 
 /// The moment a diagram must be done by.
@@ -129,8 +146,6 @@ fn one_line(message: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use formwork_core::diagram::DiagramFont;
-
     use super::*;
 
     #[test]
