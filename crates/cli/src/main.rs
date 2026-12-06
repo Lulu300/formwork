@@ -568,6 +568,17 @@ enum ProfileThemeCommand {
 enum ThemeCommand {
     /// List the built-in themes: id, name and what each is for.
     List,
+    /// List the 26 words a theme writes on its own, each with its source: built-in, profile
+    /// or english (a language without built-in words).
+    Words {
+        /// The document's language, a primary subtag such as fr. Default: the profile's
+        /// default language, else en.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Take the words the profile sets for that language.
+        #[arg(long)]
+        profile: Option<String>,
+    },
 }
 
 /// A built-in theme as `theme list --json` prints it.
@@ -702,6 +713,19 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 themes
                     .iter()
                     .map(|theme| format!("{}\t{}\t{}\n", theme.id, theme.name, theme.purpose))
+                    .collect()
+            })
+        }
+        Command::Theme {
+            command: ThemeCommand::Words { lang, profile },
+        } => {
+            let family = profile
+                .map(|id| store.load(&id).map(|package| package.family))
+                .transpose()?;
+            let rows = formwork_ops::theme_words(family.as_ref(), lang.as_deref());
+            report(json, plain(rows), |rows| {
+                rows.iter()
+                    .map(|row| format!("{}\t{}\t{}\n", row.key, row.text, row.source))
                     .collect()
             })
         }

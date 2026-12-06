@@ -1,3 +1,4 @@
-# A language without month names: the theme dates fall back to English (FMT-07).
-pdf-warnings: FMT-07
-html-warnings: FMT-07
+# A language without month names: the theme dates fall back to English (FMT-07), and so do
+# its words, which have no built-in text in Japanese (SMP-19).
+pdf-warnings: FMT-07 SMP-19
+html-warnings: FMT-07 SMP-19

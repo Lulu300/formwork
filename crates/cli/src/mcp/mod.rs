@@ -634,7 +634,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, parts (word, theme or word+theme), its theme record when it has one (base, accent, fonts, logo, cover, toc, numbering, header, footer, page, html, custom), and each language variant with its template (none when the theme alone serves it), its theme override (header, footer, pdf), fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography, layout and page_numbers. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies; page_numbers is the page number its body pages show: part, format number, of_total, page_of_total or custom, position, text and alone, false when it shares its line and Formwork never changes it). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, parts (word, theme or word+theme), its theme record when it has one (base, accent, fonts, logo, cover, toc, numbering, header, footer, page, html, custom), and each language variant with its template (none when the theme alone serves it), its theme override (header, footer, pdf), theme_words (each of the 26 theme words as key: {text, source}, the source being profile, built-in or english), fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography, layout and page_numbers. Also returns, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies; page_numbers is the page number its body pages show: part, format number, of_total, page_of_total or custom, position, text and alone, false when it shares its line and Formwork never changes it). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
     )]
     fn get_profile(
         &self,
@@ -649,6 +649,17 @@ impl Formwork {
             "profile": profile[0],
             "suggestions": suggestions,
         });
+        for lang in package.family.variants.keys() {
+            let words = formwork_ops::theme_words(Some(&package.family), Some(lang));
+            let words: serde_json::Map<String, Value> = words
+                .into_iter()
+                .map(|row| {
+                    let shown = serde_json::json!({ "text": row.text, "source": row.source });
+                    (row.key.into(), shown)
+                })
+                .collect();
+            value["profile"]["variants"][lang]["theme_words"] = Value::Object(words);
+        }
         if let (Value::Object(fields), Value::Object(reports)) = (
             &mut value,
             serde_json::to_value(layouts).expect("reports serialize to JSON"),

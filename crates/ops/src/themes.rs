@@ -12,6 +12,7 @@ use formwork_core::family::{
 use formwork_core::profile::{Field, ProfileStore};
 use formwork_core::theme::{CustomFiles, Parts, THEME_FOLDER, Theme, ThemeFile, ThemeId};
 use formwork_core::{Error, Output, ProfileFamily, message};
+use formwork_docx::theme::words::{WordRow, Words};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,21 @@ pub struct ProfileSummary {
     pub family: ProfileFamily,
     /// What it can produce: `word`, `theme` or `word+theme`.
     pub parts: Parts,
+}
+
+/// The 26 theme words of the variant `lang` of `family`, each with its source: the
+/// variant's own words, else the built-in ones of its language, else English. `family`
+/// is `None` for the built-in words of `lang`; `lang` defaults to the family's default.
+pub fn theme_words(family: Option<&ProfileFamily>, lang: Option<&str>) -> Vec<WordRow> {
+    let lang = lang
+        .or(family.map(|family| family.default_lang.as_str()))
+        .unwrap_or(THEME_LANG);
+    let own = family
+        .and_then(|family| family.variants.get(lang))
+        .and_then(|variant| variant.theme.as_ref())
+        .map(|theme| theme.words.clone())
+        .unwrap_or_default();
+    Words::new(&primary_subtag(lang), &own).rows()
 }
 
 /// Each family with its [`Parts`].

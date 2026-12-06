@@ -643,6 +643,17 @@ async fn the_guide_explains_math() {
         .nth(1)
         .and_then(|rest| rest.split("\n## ").next())
         .expect("a Math section");
+    let words = guide
+        .split("\n## Theme words\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("a Theme words section");
+    for needle in ["SMP-19", "`theme_words`", "formwork theme words"] {
+        assert!(
+            words.contains(needle),
+            "the Theme words section misses {needle}"
+        );
+    }
     for needle in [
         "`$…$`",
         "`$$…$$`",
@@ -1638,6 +1649,40 @@ async fn the_theme_arguments_shape_the_tools() {
     assert_eq!(profiles[0]["parts"], "theme");
     let shown = ok(&client, "get_profile", json!({ "id": "acme" })).await;
     assert_eq!(shown["profile"]["parts"], "theme");
+    let words = &shown["profile"]["variants"]["fr"]["theme_words"];
+    assert_eq!(words.as_object().unwrap().len(), 26);
+    assert_eq!(
+        words["contents"],
+        json!({ "text": "Table des matières", "source": "built-in" })
+    );
+    // A profile's own word wins; a key Formwork does not know is kept, with SMP-04.
+    let own = json!({ "theme": { "words": { "contents": "Sommaire", "glow": "x" } } });
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "words", "theme": "memo", "lang": "fr" }),
+    )
+    .await;
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "words", "mapping": own, "lang": "fr" }),
+    )
+    .await;
+    let ids: Vec<_> = saved["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|warning| warning["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["SMP-04"], "{saved}");
+    let shown = ok(&client, "get_profile", json!({ "id": "words" })).await;
+    let words = &shown["profile"]["variants"]["fr"]["theme_words"];
+    assert_eq!(
+        words["contents"],
+        json!({ "text": "Sommaire", "source": "profile" })
+    );
+    assert!(words.get("glow").is_none());
 
     // The theme record of a Word profile, a language without a Word template, and back.
     let record = json!({ "id": "corp", "theme": { "base": "memo", "accent": "#5E3A8C" } });

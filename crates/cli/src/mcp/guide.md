@@ -95,9 +95,18 @@ A theme makes a PDF (`formats: ["pdf"]`) and a web page (`formats: ["html"]`) wi
   - `abstract`: a short summary under the title in `article`, `report` and `handout`; a list gives one paragraph per item.
   - `history`: the revision history table of `report` and `spec`.
   - `to` and `from`: the To and From lines of `memo` (From falls back on `author`); a list of names is joined with commas. A mapping is left out with an SMP-14 warning.
-- A theme ignores the keys it does not show. Its words ("Contents", "Revision history", "Page 3 of 4") follow the document's `lang`: French for `fr`, else English.
+- A theme ignores the keys it does not show. Its words ("Contents", "Revision history", "Page 3 of 4") follow the document's `lang` (see Theme words).
 - A theme setting the theme cannot use is ignored with an SMP-12 warning.
 - A profile's theme may show its logo, add its own Typst and CSS, and give each language its own header and footer: nothing to write in the Markdown for them. `render_profile_preview` with `part: "theme"` shows its pages.
+
+## Theme words
+
+A theme writes 26 words of its own: the alert titles, "Contents", "On this page", "Footnotes", "Abstract", "Revision history", the labels of the title block and of a memo, "Draft", "Figure", and "Page" and "of" in "Page 3 of 4".
+
+- **Built-in languages**: en, fr, de, es, it, nl and pt. The document's `lang` picks the words.
+- **A profile changes any of them** per language, in the variant's `theme.words`, keyed by word key (`contents`, `on-this-page`, `history`, `page`, `of`…). `get_profile` returns `theme_words` for each variant, each key with its `text` and `source`: `profile`, `built-in` or `english`. `formwork theme words [--lang] [--profile] [--json]` lists the same in the CLI.
+- **Any other language** (`pl`, `ja`…) shows English for each word the profile does not set, with one SMP-19 warning per conversion naming the language and the words shown. Set them in the profile's theme words to avoid it.
+- A word key Formwork does not know is kept and has no effect, with an SMP-04 warning.
 
 ## Front matter
 

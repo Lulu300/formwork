@@ -31,7 +31,7 @@ use crate::profile::{
 };
 use crate::theme::{
     CustomFiles, HtmlSettings, Parts, THEME_FOLDER, Theme, ThemeFonts, ThemeId, ThemePdf,
-    ThemeRecord, ThemeToc, VariantTheme,
+    ThemeRecord, ThemeToc, VariantTheme, WORD_KEYS,
 };
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
@@ -687,7 +687,14 @@ impl ProfileFamily {
             .variants
             .values()
             .filter_map(|variant| variant.theme.as_ref())
-            .flat_map(|theme| theme.unknown.keys().cloned());
+            .flat_map(|theme| {
+                let words = theme
+                    .words
+                    .keys()
+                    .filter(|key| !WORD_KEYS.contains(&key.as_str()))
+                    .map(|key| format!("words.{key}"));
+                theme.unknown.keys().cloned().chain(words)
+            });
         family
             .chain(variants)
             .map(|key| Warning::new(message::smp_04_unknown_key(&self.id, &key)))

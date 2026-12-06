@@ -14,6 +14,7 @@ use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::link_scheme;
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
 use formwork_docx::theme::look::{self, Front, Look, Role, Word};
+use formwork_docx::theme::words::Words;
 use formwork_docx::theme::{
     Diagram, TableGrid, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
     mathml_formula, table_grid,
@@ -74,9 +75,8 @@ pub(crate) struct Writer<'a> {
     base_dir: &'a Path,
     /// The document, whose headings `#slug` links name (LNK-01).
     input: &'a ThemeInput,
-    /// The document's language, a primary subtag such as `fr`, for the words the page
-    /// writes itself.
-    lang: String,
+    /// The words the page writes itself, in the document's language.
+    words: Words,
     /// The headings of the document, in the order the writer meets them (LNK-01).
     headings: Vec<Heading>,
     /// Headings written so far.
@@ -125,13 +125,12 @@ pub(crate) struct PageParts<'a> {
 
 impl<'a> Writer<'a> {
     /// A writer for `input`, read with the variant `package`, whose diagrams `renderer`
-    /// draws in one call (MER-01, MER-02); `lang` is the document's primary language
-    /// subtag.
+    /// draws in one call (MER-01, MER-02); `words` are the page's own words.
     pub(crate) fn new(
         input: &'a ThemeInput,
         package: &ProfilePackage,
         base_dir: &'a Path,
-        lang: &str,
+        words: &Words,
         renderer: &dyn DiagramRenderer,
     ) -> Result<Self, Error> {
         let headings: Vec<Heading> = input
@@ -157,7 +156,7 @@ impl<'a> Writer<'a> {
         Ok(Self {
             base_dir,
             input,
-            lang: lang.to_owned(),
+            words: words.clone(),
             first_heading: headings.first().map(|heading| heading.text.clone()),
             sidebar_toc: false,
             sidenotes: false,
@@ -193,8 +192,8 @@ impl<'a> Writer<'a> {
         }
         let mut out = format!("<div class=\"{classes}\"");
         if front.draft {
-            let word = Word::Draft.text(&self.lang);
-            out.push_str(&format!(" data-watermark=\"{}\"", self.text(word)));
+            let word = self.words.text(Word::Draft);
+            out.push_str(&format!(" data-watermark=\"{}\"", self.text(&word)));
         }
         out.push_str(">\n");
         let toc_shown = look.toc_show == TocShow::Always
@@ -281,7 +280,7 @@ impl<'a> Writer<'a> {
             out.push_str("<p class=\"fw-kicker\">");
             for (class, text) in [
                 ("fw-org", front.organization.as_deref()),
-                ("fw-kind", front.kind),
+                ("fw-kind", front.kind.as_deref()),
             ] {
                 if let Some(text) = text {
                     let shown = self.in_face(Role::Headings, BOLD, false, |w| w.text(text));
@@ -315,8 +314,8 @@ impl<'a> Writer<'a> {
             out.push_str("</dl>");
         }
         if !front.summary.is_empty() {
-            let word = Word::Abstract.text(&self.lang);
-            let title = self.in_face(Role::Text, BOLD, false, |w| w.text(word));
+            let word = self.words.text(Word::Abstract);
+            let title = self.in_face(Role::Text, BOLD, false, |w| w.text(&word));
             out.push_str(&format!(
                 "<div class=\"fw-abstract\"><p class=\"fw-abstract-title\">{title}</p>"
             ));
@@ -334,15 +333,15 @@ impl<'a> Writer<'a> {
         if front.history.is_empty() {
             return;
         }
-        let lang = self.lang.clone();
+        let words = self.words.clone();
         let title = self.in_face(Role::Headings, BOLD, false, |w| {
-            w.text(Word::History.text(&lang))
+            w.text(&words.text(Word::History))
         });
         out.push_str(&format!(
             "<section class=\"fw-history\"><p class=\"fw-section-title\">{title}</p><div class=\"table-wrap\"><table>\n<thead><tr>"
         ));
         for word in [Word::Version, Word::Date, Word::Author, Word::Changes] {
-            let cell = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(word.text(&lang)));
+            let cell = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(&words.text(word)));
             out.push_str(&format!("<th>{cell}</th>"));
         }
         out.push_str("</tr></thead>\n<tbody>\n");
@@ -365,11 +364,11 @@ impl<'a> Writer<'a> {
         } else {
             Word::Contents
         };
-        let title = word.text(&self.lang);
-        let shown = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(title));
+        let title = self.words.text(word);
+        let shown = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(&title));
         let mut html = format!(
             "<nav class=\"fw-toc\" aria-label=\"{}\"><p class=\"fw-toc-title\">{shown}</p>",
-            escape(title)
+            escape(&title)
         );
         let mut entries: Vec<(usize, u8, String, String)> = self
             .toc
@@ -502,10 +501,10 @@ impl<'a> Writer<'a> {
             let caption = match alt.trim().is_empty() {
                 true => String::new(),
                 false => {
-                    let label = Word::Figure.text(&self.lang);
+                    let label = self.words.text(Word::Figure);
                     format!(
                         "<figcaption data-label=\"{}\">{}</figcaption>",
-                        self.text(label),
+                        self.text(&label),
                         self.text(alt)
                     )
                 }
@@ -589,8 +588,8 @@ impl<'a> Writer<'a> {
 
     /// A GitHub alert: a `div` with its kind as a class and a title (QUO-03).
     fn alert(&mut self, out: &mut String, kind: AlertKind, content: &[Block]) {
-        let title = Word::Alert(kind).text(&self.lang);
-        let title = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(title));
+        let title = self.words.text(Word::Alert(kind));
+        let title = self.in_face(Role::Text, SEMIBOLD, false, |w| w.text(&title));
         out.push_str(&format!(
             "<div class=\"alert alert-{}\" role=\"note\"><p class=\"alert-title\">{title}</p>\n",
             look::alert_name(kind)
@@ -841,8 +840,8 @@ impl<'a> Writer<'a> {
         if self.footnotes.len() == self.beside.len() {
             return;
         }
-        let label = Word::Footnotes.text(&self.lang);
-        let back = Word::BackToText.text(&self.lang);
+        let label = self.words.text(Word::Footnotes);
+        let back = self.words.text(Word::BackToText);
         out.push_str(&format!(
             "<section class=\"footnotes\" role=\"doc-endnotes\" aria-label=\"{label}\"><ol>\n"
         ));
