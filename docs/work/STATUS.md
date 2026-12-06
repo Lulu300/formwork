@@ -2,11 +2,12 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. Next: the 4.2 design proposal with mock-ups.
+Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13); WP-84 first.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-83 | review | — | Brief `docs/work/WP-83.md`. Proposal and 36 mock-ups in the user's Downloads (`formwork-4.2-maquettes/`): slots Mention, Note de garde, Texte de fin; theme words per language (`theme.words`, de/es/it/nl, pt proposed, SMP-19); a new Langues section behind the shared selector; Général opens on the parts. 6 decisions waiting for the user. Work split WP-84–WP-89, about 13 agent-days. Opus. |
+| WP-84 | in progress | `wp/84-theme-contract` | Brief `docs/work/WP-84.md`: slots `notice`, `cover_note`, `closing`; `VariantTheme.words` and `.typography` (linked when absent); SMP-19, SMP-20; SPEC. Contract change approved by the coordinator. Opus. |
+| WP-85–WP-89 | todo | — | 4.2 per `docs/work/archive/WP-83-proposal.md` §5 (V4-D13): words table and `theme words` (Sonnet), slots in the outputs (Opus), export and ops (Sonnet), app structure (Opus), app texts and words (Sonnet). After WP-84. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
