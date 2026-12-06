@@ -147,9 +147,10 @@ try {
         ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM $config
     Invoke-Checked npm ci
     # npx.cmd, not `npm run tauri build -- …` or npx.ps1: PowerShell drops the `--` it would pass
-    # to a .ps1 script, and Tauri needs it to pass --profile on to Cargo.
+    # to a .ps1 script, and Tauri needs it to pass --profile on to Cargo. The `--` is quoted:
+    # bare, PowerShell takes it as the end of Invoke-Checked's parameters and drops it.
     $env:FORMWORK_CLI = $cli
-    Invoke-Checked npx.cmd tauri build --bundles nsis --config $config -- --profile $buildProfile
+    Invoke-Checked npx.cmd tauri build --bundles nsis --config $config '--' --profile $buildProfile
 } finally {
     Pop-Location
     Remove-Item -Recurse -Force $work
