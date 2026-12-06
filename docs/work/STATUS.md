@@ -4,6 +4,11 @@ Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
 Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13). WP-84 to WP-89 merged: 4.2 is feature-complete. Before a 4.2 release: the user's approval, a native-speaker review of the de, es, it, nl and pt theme words, and a Windows and macOS CI run.
 
+| WP | Status | Branch | Notes |
+|---|---|---|---|
+| WP-90 | in progress | `wp/90-release-4-2` | Brief `docs/work/WP-90.md`: version 4.2.0, validation, README, GUIDE, RELEASE, CHANGELOG. Sonnet. |
+| GATE-4.2 | in progress | — | Opus gate review of `v4.1.1..main`, read only. |
+
 ## Found during the WP-76 Word check (2026-12-04)
 
 - A LibreOffice save of a marked template sets `w15:appearance hidden` on every control, a SharePoint-bound one included (a LibreOffice save of the plain template does not). Documented in TPL-27 by WP-77; Formwork itself never changes other tools' controls (R6).
