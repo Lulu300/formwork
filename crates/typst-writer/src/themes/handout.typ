@@ -128,16 +128,18 @@
   set list(indent: 0.4em)
   set enum(indent: 0.4em)
 
-  if doc.title != none or doc.info.len() > 0 {
+  // Without a cover, the cover note sits in the margin beside the title.
+  let note = if not doc.cover and doc.cover-note != none { fw-margin(emph(doc.cover-note)) }
+  fw-front(doc, note: _ => none, if doc.title != none or doc.info.len() > 0 or note != none {
     block(below: 1.6em, {
+      note
       if doc.logo != none { block(below: 0.9em, fw-logo(doc)) }
       if doc.title != none { block(below: 0.35em, text(size: 2.3em, doc.title)) }
       if doc.subtitle != none { block(below: 1em, text(size: 1.4em, style: "italic", doc.subtitle)) }
       if doc.info.len() > 0 { text(size: 1.05em, style: "italic", fw-meta-line(doc)) }
     })
     if doc.summary != none { block(below: 1.6em, emph(doc.summary)) }
-    if doc.cover { pagebreak() }
-  }
+  })
   body
   [#metadata(none)<fw-margin-end>]
   fw-margin-rest(doc)

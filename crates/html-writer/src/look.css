@@ -49,6 +49,13 @@ hr { border: 0; border-top: 1px solid var(--fw-rule); margin: 2em 0; }
 .fw-band .fw-title { max-width: var(--fw-measure); margin: 0 auto; padding: 48px 16px 40px; }
 @media (min-width: 768px) { .fw-band .fw-title { padding: 72px 32px 56px; } }
 .fw-band .fw-title .subtitle, .fw-band .fw-info { color: inherit; opacity: 0.85; }
+.fw-notice { font-size: 0.75em; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--fw-muted); margin: 0 0 1.2em; }
+.fw-cover-note { font-size: 0.9em; color: var(--fw-muted); margin: 1.4em 0 0; }
+.fw-cover-note p, .fw-closing p { margin: 0 0 0.6em; } .fw-cover-note p:last-child, .fw-closing p:last-child { margin-bottom: 0; }
+.fw-band :is(.fw-notice, .fw-cover-note) { color: inherit; opacity: 0.85; }
+.fw-band .fw-cover-note { border-top: 1px solid currentColor; padding-top: 0.9em; margin-top: 2em; }
+.fw-closing { margin-top: 2.5em; font-size: 0.95em; }
+.fw-closing::before { content: ""; display: block; width: 22%; border-top: 1px solid var(--fw-rule); margin-bottom: 1em; }
 .fw-section-title { font-family: var(--fw-font-headings); font-weight: 600; margin: 0 0 0.5em; }
 .fw-history { margin: 0 0 2em; }
 .fw-toc { border: 1px solid var(--fw-rule); border-radius: 6px; padding: 12px 18px; margin: 0 0 2em; }

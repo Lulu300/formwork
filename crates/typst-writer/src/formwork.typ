@@ -8,7 +8,7 @@
 // `date`, `version`, `status`, `summary` (the abstract, its paragraphs), `history`
 // (version, date, author and changes rows), `draft`, `accent`, `paper`, `size`,
 // `numbering`, `cover`, `toc-depth`, `header` and `footer` (the theme part's own, or
-// none), `logo` (the path and alt text of the profile's logo, or none), `code-colors` (background, text and label of dark code blocks, or none),
+// none), `notice` and `cover-note` (the theme text slots, or none), `logo` (the path and alt text of the profile's logo, or none), `code-colors` (background, text and label of dark code blocks, or none),
 // `fonts` (a family list per role: text, headings, code, math), `strings` (every word, in
 // the document's language) and `alert-colors`. A theme reads what it shows and leaves the
 // rest.
@@ -97,6 +97,47 @@
   it,
 )
 
+// The notice: one line in small capitals above the title, or at the top of the cover;
+// nothing without one.
+#let fw-notice(doc, fill: fw-muted, below: 1.2em) = if doc.notice != none {
+  block(below: below, text(size: 0.78em, weight: "semibold", tracking: 0.12em, fill: fill, upper(doc.notice)))
+}
+
+// The cover note under the title block; nothing without one.
+#let fw-cover-note(doc, fill: fw-muted) = if doc.cover-note != none {
+  block(above: 0pt, below: 1.6em, text(size: 0.9em, fill: fill, doc.cover-note))
+}
+
+// The cover note at the foot of a cover page, above a rule; nothing without one. It
+// follows a `v(1fr)` that takes the rest of the page.
+#let fw-cover-foot(doc, fill: fw-muted, rule: luma(200)) = if doc.cover-note != none {
+  block(width: 100%, inset: (top: 0.8em), stroke: (top: 0.6pt + rule), text(size: 0.85em, fill: fill, doc.cover-note))
+}
+
+// The title block `front` of a theme with no cover of its own (`none` when the document
+// has none), the notice above it and the cover note under it. With `cover`, they are
+// alone on the first page, the cover note at its foot. `notice` and `note` place the
+// notice and, without a cover, the cover note: a theme that places them inside `front`
+// passes `_ => none`.
+#let fw-front(doc, front, notice: fw-notice, note: fw-cover-note) = {
+  if front == none and doc.notice == none and doc.cover-note == none { return }
+  notice(doc)
+  front
+  if doc.cover {
+    v(1fr)
+    fw-cover-foot(doc)
+    pagebreak()
+  } else {
+    note(doc)
+  }
+}
+
+// The closing text after the body, before the footnotes: a short rule, then the text.
+#let fw-closing(body) = block(above: 2.2em, width: 100%, {
+  line(length: 22%, stroke: 0.6pt + luma(190))
+  block(above: 0.9em, text(size: 0.92em, body))
+})
+
 // The title block of `paper`: title, subtitle and the values on one line.
 #let fw-title-block(doc) = {
   if doc.title == none and doc.info.len() == 0 and doc.logo == none { return }
@@ -147,8 +188,7 @@
   show raw.where(block: true): block.with(width: 100%, fill: luma(246), inset: 10pt, radius: 4pt)
   set list(indent: 0.5em)
   set enum(indent: 0.5em)
-  fw-title-block(doc)
-  if doc.cover { pagebreak() }
+  fw-front(doc, fw-title-block(doc))
   body
 }
 

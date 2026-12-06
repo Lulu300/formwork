@@ -1,0 +1,40 @@
+#import "theme.typ": *
+
+#show: fw-document.with((
+  lang: "en",
+  title: [Orbis Telemetry],
+  subtitle: [Rollout plan],
+  organization: [Acme],
+  kind: none,
+  info: (("author", [Author], [Jane Doe]), ("date", [Date], [20 November 2026]), ("version", [Version], [1\.2]),),
+  authors: ("Jane Doe",),
+  date: [20 November 2026],
+  version: [1\.2],
+  summary: none,
+  status: none,
+  history: (),
+  draft: false,
+  accent: rgb("#5E3A8C"),
+  paper: "a4",
+  size: 10.50pt,
+  numbering: true,
+  cover: true,
+  toc-depth: 2,
+  header: none,
+  footer: none,
+  notice: [Internal use only],
+  cover-note: [Prepared by #strong[Acme] for #emph[Orbis Telemetry]\.
+
+See #link(<fw-h1>)[the scope]\.],
+  strings: ("note": "Note", "tip": "Tip", "important": "Important", "warning": "Warning", "caution": "Caution", "contents": "Contents", "on-this-page": "On this page", "footnotes": "Footnotes", "back-to-text": "Back to the text", "abstract": "Abstract", "history": "Revision history", "version": "Version", "date": "Date", "author": "Author", "authors": "Authors", "status": "Status", "changes": "Changes", "memo": "Memo", "to": "To", "from": "From", "subject": "Subject", "specification": "Specification", "draft": "Draft", "figure": "Figure", "page": "Page", "of": "of", ),
+  alert-colors: (note: rgb("#115DF2"), tip: rgb("#1a7f37"), important: rgb("#8250df"), warning: rgb("#9a6700"), caution: rgb("#cf222e"), ),
+  code-colors: none,
+  logo: none,
+  fonts: (text: ("Source Serif 4",), headings: ("Inter",), code: ("IBM Plex Mono",), math: ("Libertinus Math",), ),
+))
+
+#heading(level: 1)[Scope]<fw-h1>
+
+The pipeline stores device events\.#fw-note[A footnote\.]
+
+#fw-closing[Questions\? #link("mailto:support@acme.example")[Ask us] or #raw("ops")\.]

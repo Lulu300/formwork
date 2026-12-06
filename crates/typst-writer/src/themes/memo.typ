@@ -30,25 +30,26 @@
   set list(indent: 0.2em, marker: [–])
   set enum(indent: 0.2em)
 
-  block(width: 100%, below: 0.9em, inset: (bottom: 0.5em), stroke: (bottom: 1.4pt + doc.accent), grid(
-    columns: (1fr, auto),
-    align: (left + bottom, right + bottom),
-    if doc.kind != none { text(size: 2.6em, weight: "bold", fill: doc.accent, upper(doc.kind)) },
-    stack(spacing: 0.6em, ..(
-      if doc.logo != none { align(right, fw-logo(doc, height: 1cm)) },
-      if doc.organization != none {
-        text(size: 0.85em, weight: "bold", tracking: 0.14em, fill: fw-muted, upper(doc.organization))
-      },
-    ).filter(item => item != none)),
-  ))
-  if doc.info.len() > 0 {
-    block(width: 100%, below: 1.6em, inset: (y: 0.4em, bottom: 1em), stroke: (bottom: 0.6pt + luma(190)), {
-      // The subject, the last row, stands out.
-      show grid.cell: it => if it.x == 1 and it.y == doc.info.len() - 1 { strong(it) } else { it }
-      fw-info-grid(doc, gutter: 3.2em)
-    })
-  }
-  if doc.cover { pagebreak() }
+  fw-front(doc, {
+    block(width: 100%, below: 0.9em, inset: (bottom: 0.5em), stroke: (bottom: 1.4pt + doc.accent), grid(
+      columns: (1fr, auto),
+      align: (left + bottom, right + bottom),
+      if doc.kind != none { text(size: 2.6em, weight: "bold", fill: doc.accent, upper(doc.kind)) },
+      stack(spacing: 0.6em, ..(
+        if doc.logo != none { align(right, fw-logo(doc, height: 1cm)) },
+        if doc.organization != none {
+          text(size: 0.85em, weight: "bold", tracking: 0.14em, fill: fw-muted, upper(doc.organization))
+        },
+      ).filter(item => item != none)),
+    ))
+    if doc.info.len() > 0 {
+      block(width: 100%, below: 1.6em, inset: (y: 0.4em, bottom: 1em), stroke: (bottom: 0.6pt + luma(190)), {
+        // The subject, the last row, stands out.
+        show grid.cell: it => if it.x == 1 and it.y == doc.info.len() - 1 { strong(it) } else { it }
+        fw-info-grid(doc, gutter: 3.2em)
+      })
+    }
+  })
   body
 }
 

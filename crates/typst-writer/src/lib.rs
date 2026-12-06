@@ -15,7 +15,7 @@ use formwork_core::message;
 use formwork_core::theme::{PageSize, TocShow};
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
-use formwork_docx::theme::look::{self, Front, Look, Role, Word};
+use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::words::Words;
 use formwork_docx::theme::{ThemeInput, theme_assets, theme_input};
 use unicode_normalization::UnicodeNormalization;
@@ -188,18 +188,32 @@ pub fn write(
     let words = Words::of(&theme, package, &lang);
     let front = Front::of(&input, look.manifest, &words);
     warnings.extend(front.warnings.iter().cloned());
-    let texts = look.page_texts(&input, &package.profile, &lang);
+    let texts = look.texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
+    let texts = texts.value;
+    let mut slot = |paragraphs: &[Vec<_>]| {
+        let markup = body::slot(&input, paragraphs);
+        warnings.extend(markup.warnings);
+        markup.value
+    };
+    let slots = Slots {
+        notice: match texts.notice.is_empty() {
+            true => None,
+            false => slot(std::slice::from_ref(&texts.notice)),
+        },
+        cover_note: slot(&texts.cover_note),
+        closing: slot(&texts.closing),
+    };
     let logo = assets.logo.as_ref().map(|logo| {
         let path = format!("{LOGO_NAME}.{}", logo.ext);
         let alt = input.organization.as_deref().unwrap_or("Logo");
         (path, alt)
     });
-    for word in shown_words(&input, &front, &look) {
+    for word in shown_words(&input, &front, &look, body.captions) {
         words.text(word);
     }
     warnings.extend(words.warning());
-    main += &document_settings(&front, &look, texts.value, &words);
+    main += &document_settings(&front, &look, &texts, &slots, &words);
     main += &format!(
         "  logo: {},\n",
         logo.as_ref().map_or_else(
@@ -214,6 +228,9 @@ pub fn write(
     main += &format!("  fonts: {fonts},\n");
     main += "))\n\n";
     main += &body.markup;
+    if let Some(closing) = &slots.closing {
+        main += &format!("#fw-closing[{closing}]\n");
+    }
     let mut files = vec![
         (LOOK_FILE.to_owned(), LOOK.as_bytes().to_vec()),
         (THEME_FILE.to_owned(), theme_file.as_bytes().to_vec()),
@@ -425,12 +442,20 @@ fn is_format(c: char) -> bool {
     )
 }
 
+/// The markup of the theme text slots of a document, `None` for an empty one.
+struct Slots {
+    notice: Option<String>,
+    cover_note: Option<String>,
+    closing: Option<String>,
+}
+
 /// The entries of the `fw-document` dictionary that come from the document and the
 /// theme.
 fn document_settings(
     front: &Front,
     look: &Look,
-    (header, footer): (Option<String>, Option<String>),
+    texts: &ThemeTexts,
+    slots: &Slots,
     words: &Words,
 ) -> String {
     let content = |text: &str| format!("[{}]", markup::text(text));
@@ -489,8 +514,14 @@ fn document_settings(
     set("numbering", look.numbering.to_string());
     set("cover", look.cover.to_string());
     set("toc-depth", look.toc_depth.to_string());
-    set("header", optional(header.as_deref()));
-    set("footer", optional(footer.as_deref()));
+    set("header", optional(texts.header.as_deref()));
+    set("footer", optional(texts.footer.as_deref()));
+    let markup = |slot: &Option<String>| {
+        slot.as_ref()
+            .map_or_else(|| "none".to_owned(), |m| format!("[{m}]"))
+    };
+    set("notice", markup(&slots.notice));
+    set("cover-note", markup(&slots.cover_note));
     set("strings", strings(words));
     set("alert-colors", alert_colours());
     set(
@@ -510,10 +541,15 @@ fn document_settings(
     settings
 }
 
+/// The themes whose figure captions are numbered with the word "Figure" (their Typst
+/// calls `fw-numbered-caption`).
+const NUMBERED_CAPTIONS: [&str; 3] = ["article", "report", "spec"];
+
 /// The words of the theme's own that this document shows, for SMP-19: the page numbers,
-/// the title of the contents, the title block's parts and the alerts of the body. A word
-/// of an alert nested in another block is not counted.
-fn shown_words(input: &ThemeInput, front: &Front, look: &Look) -> Vec<Word> {
+/// the title of the contents, the title block's parts, the alerts of the body and, with
+/// `captions` in a theme that numbers them, "Figure". A word of an alert nested in
+/// another block is not counted.
+fn shown_words(input: &ThemeInput, front: &Front, look: &Look, captions: bool) -> Vec<Word> {
     let mut shown = vec![Word::Page, Word::Of];
     let toc = look.toc_show == TocShow::Always
         || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
@@ -522,6 +558,10 @@ fn shown_words(input: &ThemeInput, front: &Front, look: &Look) -> Vec<Word> {
         (front.draft, Word::Draft),
         (!front.summary.is_empty(), Word::Abstract),
         (!front.history.is_empty(), Word::History),
+        (
+            captions && NUMBERED_CAPTIONS.contains(&look.manifest.id),
+            Word::Figure,
+        ),
     ];
     shown.extend(
         parts
@@ -749,6 +789,17 @@ mod tests {
             "{fonts}"
         );
         assert!(fonts.contains("math: (\"Libertinus Math\",)"), "{fonts}");
+    }
+
+    #[test]
+    fn the_themes_that_number_captions_are_those_whose_typst_does() {
+        for (id, typst) in THEMES {
+            assert_eq!(
+                typst.contains("fw-numbered-caption"),
+                NUMBERED_CAPTIONS.contains(&id),
+                "{id}"
+            );
+        }
     }
 
     #[test]

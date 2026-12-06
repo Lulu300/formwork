@@ -11,6 +11,7 @@
 // #let fw-quote(body) = block(inset: (left: 12pt), stroke: (left: 2pt + rgb("#5E3A8C")), emph(body))
 
 // A token changed for the whole document, by wrapping fw-document: the `doc` dictionary
-// holds accent, size, fonts, paper, numbering, cover, toc-depth, header, footer, logo…
+// holds accent, size, fonts, paper, numbering, cover, toc-depth, header, footer, notice,
+// cover-note, logo, strings (the theme words)…
 // #import "theme.typ": fw-document as fw-theme-document
 // #let fw-document(doc, body) = fw-theme-document((..doc, accent: rgb("#5E3A8C"), size: 11pt), body)

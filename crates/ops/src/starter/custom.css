@@ -6,7 +6,8 @@
    Tokens: --fw-accent, --fw-ink, --fw-muted, --fw-rule, --fw-canvas, --fw-bg,
    --fw-link, --fw-size, --fw-measure, --fw-font-text, --fw-font-headings,
    --fw-font-code, --fw-font-math. Classes: .fw-doc, .fw-theme-<id>, .fw-title,
-   .fw-logo, .fw-band, .fw-topbar, .fw-header, .fw-footer, .fw-body, .fw-toc.
+   .fw-logo, .fw-band, .fw-topbar, .fw-header, .fw-footer, .fw-body, .fw-toc, and the
+   theme texts .fw-notice, .fw-cover-note and .fw-closing.
 
    Every rule below is an example: move it out of this comment to use it.
 

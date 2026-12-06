@@ -72,6 +72,7 @@
   set list(indent: 0.5em)
   set enum(indent: 0.5em)
 
+  fw-notice(doc)
   block(width: 100%, below: 1.4em, inset: (bottom: 0.7em), stroke: (bottom: 1.5pt + doc.accent), {
     set text(font: doc.fonts.headings)
     place(top + right, fw-logo(doc))
@@ -89,6 +90,8 @@
       fw-control(doc)
     })
   }
+  // The cover note comes before the revision history, or at the foot of the cover.
+  if not doc.cover { fw-cover-note(doc) }
   if doc.history.len() > 0 {
     block(below: 0.8em, text(font: doc.fonts.headings, weight: "bold", fill: doc.accent, doc.strings.history))
     block(below: 1.6em, {
@@ -97,7 +100,11 @@
       fw-history-table(doc, header-fill: fw-spec-fill, stroke: fw-spec-rule)
     })
   }
-  if doc.cover { pagebreak() }
+  if doc.cover {
+    v(1fr)
+    fw-cover-foot(doc)
+    pagebreak()
+  }
   body
 }
 

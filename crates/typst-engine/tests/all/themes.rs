@@ -401,3 +401,59 @@ fn smp_13_sidenotes_never_overlap_and_never_vanish() {
         assert!(text.contains("Noteinatable.") && text.contains("Noteinalist."));
     }
 }
+
+/// The theme `id` in English with the three theme text slots set, and `cover` when given.
+fn with_slots(id: &str, cover: Option<bool>) -> ProfilePackage {
+    let mut package = theme(id, "en");
+    let theme = package.theme.as_mut().unwrap();
+    theme.notice = Some("Internal use".into());
+    theme.cover_note = Some("Prepared by **{organization}** for `ops`.\n\nSecond note.".into());
+    theme.closing = Some("Questions? [Ask us](mailto:support@acme.example).".into());
+    theme.cover = cover;
+    package
+}
+
+/// The text of page `page` of a PDF, without white space.
+fn page_text(pdf: &[u8], page: u32) -> String {
+    let document = lopdf::Document::load_mem(pdf).unwrap();
+    compact(&document.extract_text(&[page]).unwrap())
+}
+
+#[test]
+fn every_theme_shows_its_text_slots_with_and_without_a_cover() {
+    let markdown = "---\ntitle: Orbis Telemetry\norganization: Acme\n---\n\nBody text.[^n]\n\n[^n]: A footnote.\n";
+    let cases: Vec<(&str, bool)> = BUILT_IN_THEMES
+        .iter()
+        .flat_map(|built_in| [(built_in.id, false), (built_in.id, true)])
+        .collect();
+    for_each_in_parallel(&cases, |(id, cover)| {
+        let pdf = compiled(markdown, &with_slots(id, Some(*cover))).unwrap();
+        let text = pdf_text(&pdf);
+        for expected in [
+            "INTERNAL USE",
+            "Prepared by Acme for ops.",
+            "Second note.",
+            "Questions? Ask us.",
+        ] {
+            assert!(
+                text.contains(&compact(expected)),
+                "{id} cover {cover}: {expected} in {text}"
+            );
+        }
+        // The closing text comes after the body.
+        let body = text.find("Bodytext").unwrap();
+        assert!(
+            text.find("Questions?").unwrap() > body,
+            "{id} cover {cover}"
+        );
+        if *cover {
+            // The notice and the cover note are on the cover, the body after it.
+            let first = page_text(&pdf, 1);
+            assert!(
+                first.contains("INTERNALUSE") && first.contains("Secondnote."),
+                "{id}: {first}"
+            );
+            assert!(!first.contains("Bodytext"), "{id}: {first}");
+        }
+    });
+}
