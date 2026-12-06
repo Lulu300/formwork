@@ -179,7 +179,7 @@ Users check a download with `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum
 
 ### Linux image
 
-The Linux jobs run in `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>`, built from `ci/Dockerfile` (Ubuntu 22.04, the pinned Rust with rustfmt and clippy, Rust 1.95 for the `msrv` job, Node, the Tauri build dependencies, LibreOffice and the XML tools). When the Rust of `rust-toolchain.toml` or `ci/Dockerfile` changes, dispatch `ci-image.yml` with the next build number, then name the new tag in `container:` of `ci.yml` and `linux.yml`. Node is pinned in `ci/Dockerfile` with its SHA-256 from `SHASUMS256.txt` of the release. There is no cache for Cargo on the Linux runner.
+The Linux jobs run in `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>-<ubuntu version>`, built from `ci/Dockerfile` (the pinned Rust with rustfmt and clippy, Rust 1.95 for the `msrv` job, Node, the Tauri build dependencies, LibreOffice and the XML tools). `ci-image.yml` builds and pushes two tags from it: `-22.04` for the installer and app jobs of `linux.yml` (22.04 is the oldest release the installers support) and `-24.04` for the jobs of `ci.yml`, whose LibreOffice 24.2 is the one the checks were written against (LibreOffice 7.3 of 22.04 cannot load the `marks-output.docx` fixture). When the Rust of `rust-toolchain.toml` or `ci/Dockerfile` changes, dispatch `ci-image.yml` with the next build number, then name the new tags in `container:` of `ci.yml` (`-24.04`) and `linux.yml` (`-22.04`). Node is pinned in `ci/Dockerfile` with its SHA-256 from `SHASUMS256.txt` of the release. There is no cache for Cargo on the Linux runner.
 
 ### sccache (Mac and Windows)
 

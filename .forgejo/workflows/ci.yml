@@ -3,7 +3,8 @@
 # Rust version and the dependency checks (advisories, licences, third-party notices).
 # A push that touches only docs/ or *.md files starts nothing, and neither does a tag or
 # a push to another branch: run those checks by hand with the `linux` input (docs/RELEASE.md).
-# The jobs run in the CI image (ci/Dockerfile), which holds Rust, Node and LibreOffice.
+# The jobs run in the CI image (ci/Dockerfile), which holds Rust, Node and LibreOffice
+# (the Ubuntu 24.04 build, as the runner's default image).
 # A manual run starts what its `jobs` input names: `linux` (every Linux check) or `lint`
 # (fmt and clippy only). macOS is in macos.yml, Windows in windows.yml.
 name: CI
@@ -44,7 +45,7 @@ jobs:
       github.event_name != 'workflow_dispatch'
       || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-24.04
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
@@ -86,7 +87,7 @@ jobs:
   dependencies:
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +113,7 @@ jobs:
   msrv:
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2-24.04
     steps:
       - uses: actions/checkout@v4
       # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust

@@ -44,7 +44,7 @@ Owns:
    - Choose and apply the cheapest rule for `wp/*` branches that still runs each needed check at one sensible moment. A verifier must still get a green run, and nothing reaches a release untested. Explain the rule in `docs/RELEASE.md` and in at most 5 lines of your report. The coordinator judges it at verification. The user delegated this choice on 2026-12-05.
 2. **Linux CI image.**
    - Write `ci/Dockerfile`: Ubuntu 22.04 (the oldest Ubuntu the `.deb` supports), the pinned Rust with rustfmt and clippy, Node, and the apt packages the jobs install today, LibreOffice included.
-   - Build it and push it to the Forgejo container registry as `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>`, with a small workflow run by hand (`ci-image.yml`) on the Linux runner.
+   - Build it and push it to the Forgejo container registry as `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>-<ubuntu version>` (22.04 for `linux.yml`, 24.04 for `ci.yml`; fix round 2), with a small workflow run by hand (`ci-image.yml`) on the Linux runner.
    - The jobs use that image and drop their install steps.
    - If the runner cannot build images, stop and report what it lacks.
 3. **sccache on the Mac and Windows runners.**
