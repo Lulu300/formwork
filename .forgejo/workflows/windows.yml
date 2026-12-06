@@ -1,7 +1,6 @@
 # Windows: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so
-# a manual run starts only the Windows jobs and never queues jobs for the Mac runner,
-# which is started on demand.
+# a manual run starts only the Windows jobs.
 # A manual run starts what its `jobs` input names: `lint` (fmt and clippy), `tests`,
 # `package` (the installer) or `all` (the tests and the installer). `release: true` builds
 # the installer with the `dist` profile (full LTO), for the final release run only.
@@ -26,10 +25,12 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it supersedes. Manual runs never cancel
-# each other.
+# A new push to a pull request cancels the run it supersedes. Manual runs queue behind
+# each other, and behind the manual runs of the other home-server workflows: one heavy job
+# at a time on the home server, which hosts the Linux runner and the Windows VM. Forgejo
+# reads `concurrency` at the workflow level only.
 concurrency:
-  group: windows-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('windows-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
@@ -87,9 +88,6 @@ jobs:
       || (github.event_name == 'workflow_dispatch'
           && contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs))
     runs-on: windows
-    # One heavy job at a time on the home server, which also hosts the Linux runner.
-    concurrency:
-      group: formwork-home-server
     # Cold builds of the engine and the Tauri app: 40 min alone, less with sccache.
     timeout-minutes: 120
     env:
@@ -156,8 +154,6 @@ jobs:
       && github.event_name == 'workflow_dispatch'
       && contains(fromJSON('["all", "package"]'), github.event.inputs.jobs)
     runs-on: windows
-    concurrency:
-      group: formwork-home-server
     # Two cold release builds: the CLI, then the app (full LTO for `release: true`).
     timeout-minutes: 180
     env:

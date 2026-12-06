@@ -1,7 +1,6 @@
 # Linux: app checks on pull requests and manual runs, and the .deb and .tar.gz installers
 # on manual runs. The engine checks stay in ci.yml. A separate file from ci.yml, so a
-# manual run starts only these jobs and never queues jobs for the Mac runner, which is
-# started on demand. The jobs run in the CI image (ci/Dockerfile). A manual run with
+# manual run starts only these jobs. The jobs run in the CI image (ci/Dockerfile). A manual run with
 # `release: true` builds the installers with the `dist` profile (full LTO), for the final
 # release run only.
 name: Linux
@@ -16,10 +15,12 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it supersedes. Manual runs never cancel
-# each other.
+# A new push to a pull request cancels the run it supersedes. Manual runs queue behind
+# each other, and behind the manual runs of the other home-server workflows: one heavy job
+# at a time on the home server, which hosts the Linux runner and the Windows VM. Forgejo
+# reads `concurrency` at the workflow level only.
 concurrency:
-  group: linux-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('linux-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
@@ -34,10 +35,7 @@ jobs:
   app:
     runs-on: ubuntu-latest
     # Ubuntu 22.04: the oldest release the installers support, see package-linux.sh.
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-1
-    # One heavy job at a time on the home server, which also hosts the Windows VM.
-    concurrency:
-      group: formwork-home-server
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2
     # Cold build of the Tauri app, no cache between runs.
     timeout-minutes: 60
     steps:
@@ -58,9 +56,7 @@ jobs:
   package:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-1
-    concurrency:
-      group: formwork-home-server
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-2
     # Cold release build of the CLI and the app (full LTO for `release: true`).
     timeout-minutes: 90
     env:

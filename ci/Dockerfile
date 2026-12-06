@@ -6,7 +6,10 @@ FROM ubuntu:22.04
 
 # The Rust that rust-toolchain.toml pins.
 ARG RUST_VERSION
-ARG NODE_VERSION=20.18.1
+# Node 24 LTS: the app needs Node 22.12 or later (vite, vitest). The tarball is checked
+# against the SHA-256 of nodejs.org's SHASUMS256.txt for that release.
+ARG NODE_VERSION=24.22.3
+ARG NODE_SHA256=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RUSTUP_HOME=/usr/local/rustup \
@@ -24,9 +27,11 @@ RUN apt-get update -q \
     && rm -rf /var/lib/apt/lists/*
 
 # Node, for the app and for the JavaScript actions of the workflows.
-RUN curl --proto '=https' --tlsv1.2 -sSfL \
+RUN curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/node.tar.xz \
         "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
-    | tar -xJ -C /usr/local --transform "s|^node-v${NODE_VERSION}-linux-x64|node|"
+    && echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
+    && tar -xJ -f /tmp/node.tar.xz -C /usr/local --transform "s|^node-v${NODE_VERSION}-linux-x64|node|" \
+    && rm /tmp/node.tar.xz
 
 # The pinned Rust, plus 1.95 for the `msrv` job.
 RUN test -n "$RUST_VERSION" \
