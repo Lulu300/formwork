@@ -6,8 +6,11 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-84 | in progress | `wp/84-theme-contract` | Brief `docs/work/WP-84.md`: slots `notice`, `cover_note`, `closing`; `VariantTheme.words` and `.typography` (linked when absent); SMP-19, SMP-20; SPEC. Contract change approved by the coordinator. Opus. |
-| WP-85–WP-89 | todo | — | 4.2 per `docs/work/archive/WP-83-proposal.md` §5 (V4-D13): words table and `theme words` (Sonnet), slots in the outputs (Opus), export and ops (Sonnet), app structure (Opus), app texts and words (Sonnet). After WP-84. |
+| WP-85 | in progress | `wp/85-theme-words` | Brief `docs/work/WP-85.md`: words table (en fr de es it nl pt), resolution with SMP-19, `theme words`, `get_profile.theme_words`. Sonnet. |
+| WP-86 | in progress | `wp/86-theme-slots` | Brief `docs/work/WP-86.md`: the three slots in the 7 themes, PDF and web page, SMP-20. Opus. |
+| WP-87 | in progress | `wp/87-theme-ops` | Brief `docs/work/WP-87.md`: export `texts/`, `--look`, save, link/unlink, MCP, bundles, 4.1.0 check. Sonnet. |
+| WP-88 | in progress | `wp/88-editor-structure` | Brief `docs/work/WP-88.md`: Général cards and start area, Typographie link, Apparence blocks, preview rule. Opus. |
+| WP-89 | todo | — | App texts and words editors, after WP-85 and WP-88. Sonnet. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
