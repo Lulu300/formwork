@@ -3,6 +3,8 @@
 //! `data:` URIs. Only the `formwork` CLI links this crate, as the shipped fonts are large:
 //! other programs ask the CLI's helper.
 
+use std::sync::LazyLock;
+
 use base64::Engine;
 use formwork_fonts::SHIPPED;
 use formwork_html_writer::{EmbeddedFonts, FaceRequest, FontEmbedder, css_family};
@@ -24,9 +26,8 @@ impl FontEmbedder for ShippedFonts {
     /// style, once per shipped face; a family Formwork does not ship is replaced by its
     /// fallback and listed in `missing`.
     fn embed(&self, faces: &[FaceRequest]) -> Result<EmbeddedFonts, String> {
-        let shipped: Vec<Face> = SHIPPED.iter().filter_map(|data| read_face(data)).collect();
         let of = |name: &str| -> Vec<&Face> {
-            shipped
+            FACES
                 .iter()
                 .filter(|face| face.family.eq_ignore_ascii_case(name))
                 .collect()
@@ -67,6 +68,10 @@ impl FontEmbedder for ShippedFonts {
         Ok(EmbeddedFonts { css, missing })
     }
 }
+
+/// The shipped faces, read once per process: their names and styles, not their data.
+static FACES: LazyLock<Vec<Face>> =
+    LazyLock::new(|| SHIPPED.iter().filter_map(|data| read_face(data)).collect());
 
 /// One shipped face.
 #[derive(Debug, Clone)]
@@ -151,12 +156,18 @@ fn face_rule(face: &Face, family: &str, chars: &str) -> Result<String, String> {
     ))
 }
 
-/// The font `data` reduced to the glyphs of `chars`, with what shaping them needs.
-fn subset(data: &[u8], chars: &str) -> Option<Vec<u8>> {
-    let font = FontRef::new(data).ok()?;
-    let unicodes: IntSet<u32> = chars.chars().map(u32::from).collect();
-    // HarfBuzz's defaults (hb-subset-input.cc), as `skera` documents them.
-    let dropped: IntSet<Tag> = [
+/// What every subset keeps or drops besides its characters, built once per process.
+struct Options {
+    dropped_tables: IntSet<Tag>,
+    scripts: IntSet<Tag>,
+    features: IntSet<Tag>,
+    names: IntSet<NameId>,
+    languages: IntSet<u16>,
+}
+
+/// HarfBuzz's defaults (hb-subset-input.cc), as `skera` documents them.
+static OPTIONS: LazyLock<Options> = LazyLock::new(|| {
+    let dropped_tables = [
         MORX,
         MORT,
         KERX,
@@ -179,20 +190,32 @@ fn subset(data: &[u8], chars: &str) -> Option<Vec<u8>> {
     .collect();
     let mut scripts = IntSet::<Tag>::empty();
     scripts.invert();
-    let features: IntSet<Tag> = DEFAULT_LAYOUT_FEATURES.iter().copied().collect();
     let mut names = IntSet::<NameId>::empty();
     names.insert_range(NameId::from(0)..=NameId::from(6));
-    let languages: IntSet<u16> = [0x0409].into_iter().collect();
+    Options {
+        dropped_tables,
+        scripts,
+        features: DEFAULT_LAYOUT_FEATURES.iter().copied().collect(),
+        names,
+        languages: [0x0409].into_iter().collect(),
+    }
+});
+
+/// The font `data` reduced to the glyphs of `chars`, with what shaping them needs.
+fn subset(data: &[u8], chars: &str) -> Option<Vec<u8>> {
+    let font = FontRef::new(data).ok()?;
+    let unicodes: IntSet<u32> = chars.chars().map(u32::from).collect();
+    let options = &*OPTIONS;
     let plan = Plan::new(
         &IntSet::<GlyphId>::empty(),
         &unicodes,
         &font,
         SubsetFlags::default(),
-        &dropped,
-        &scripts,
-        &features,
-        &names,
-        &languages,
+        &options.dropped_tables,
+        &options.scripts,
+        &options.features,
+        &options.names,
+        &options.languages,
     );
     subset_font(&font, &plan).ok()
 }
@@ -215,7 +238,7 @@ mod tests {
 
     #[test]
     fn every_shipped_file_is_one_named_face() {
-        let faces: Vec<Face> = SHIPPED.iter().filter_map(|data| read_face(data)).collect();
+        let faces = &*FACES;
         assert_eq!(faces.len(), SHIPPED.len());
         let families: BTreeSet<&str> = faces.iter().map(|face| face.family.as_str()).collect();
         for family in [
@@ -254,6 +277,66 @@ mod tests {
         // The subset still maps its characters, as a browser needs.
         let cmap = reduced.cmap().unwrap();
         assert!(cmap.map_codepoint('H').is_some() && cmap.map_codepoint('Z').is_none());
+    }
+
+    /// The faces of each `@font-face` rule of `css`, in order: family, weight, style and
+    /// the decoded font.
+    fn rules(css: &str) -> Vec<(String, String, String, Vec<u8>)> {
+        let field = |rule: &str, name: &str| {
+            let start = rule.find(name).unwrap() + name.len();
+            rule[start..start + rule[start..].find(';').unwrap()].to_owned()
+        };
+        css.lines()
+            .map(|rule| {
+                let data = field(rule, "base64,");
+                let data = &data[..data.find(')').unwrap()];
+                (
+                    field(rule, "font-family: "),
+                    field(rule, "font-weight: "),
+                    field(rule, "font-style: "),
+                    base64::engine::general_purpose::STANDARD
+                        .decode(data)
+                        .unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rules_follow_the_requests_and_cover_their_characters_on_every_call() {
+        let faces = [
+            face("Source Serif 4", 700, true, "Serif"),
+            face("Inter", 400, false, "Body text"),
+            face("IBM Plex Mono", 400, false, "let x = 1;"),
+            face("Glossy Sans", 400, true, "Fallback"),
+        ];
+        let first = ShippedFonts.embed(&faces).unwrap();
+        // The cached faces and options give the same page each time.
+        assert_eq!(ShippedFonts.embed(&faces).unwrap(), first);
+        let rules = rules(&first.css);
+        let heads: Vec<_> = rules
+            .iter()
+            .map(|(family, weight, style, _)| format!("{family} {weight} {style}"))
+            .collect();
+        assert_eq!(
+            heads,
+            [
+                "\"Source Serif 4\" 700 italic",
+                "\"Inter\" 400 normal",
+                "\"IBM Plex Mono\" 400 normal",
+                "\"Inter\" 400 italic",
+            ]
+        );
+        for ((.., font), request) in rules.iter().zip(&faces) {
+            let cmap = FontRef::new(font).unwrap().cmap().unwrap();
+            for c in request.chars.chars() {
+                assert!(
+                    cmap.map_codepoint(c).is_some(),
+                    "{c:?} in {}",
+                    request.family
+                );
+            }
+        }
     }
 
     #[test]
