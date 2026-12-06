@@ -6,7 +6,7 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| 4.2 | planned | — | User decisions 2026-12-05, `docs/work/V4.md` "4.2 plan": theme texts per language (fixed slots, editable theme words, more languages) and a clearer Word / Theme / language split on the profile page. A design proposal with mock-ups comes first. After 4.1.1. |
+| WP-83 | in progress | — (scratchpad) | Brief `docs/work/WP-83.md`: 4.2 design proposal with mock-ups (theme texts per language: fixed slots, editable theme words, de/es/it/nl; a profile page that shows its Word and Thème parts, one place for theme settings and one for languages). The user validates before any code. Opus. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
