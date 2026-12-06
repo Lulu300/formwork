@@ -1,9 +1,10 @@
-<!-- The profile editor (05-01 to 05-08): a compact header (back, path, Cancel, Save), the
-     section rail, the section, and the preview. The rail shows "Pages" for a Word part and
-     "Appearance" for a theme part, under small WORD and THEME labels when the profile has
-     both (V4-D12); the preview column shows the Word template or the theme, with a switch
-     when both exist. In a narrow window the preview hides behind a button of the header.
-     Leaving with unsaved changes asks first (08-08), through the navigation guard. -->
+<!-- The profile editor (05-01 to 05-08): a compact header (back, path, what the profile
+     produces, Cancel, Save), the section rail, the section, and the preview. The rail shows
+     "Pages" for a Word part and "Appearance" for a theme part, under small WORD and THEME
+     labels when the profile has both (V4-D12); the preview column shows the Word template
+     or the theme, with a switch when both exist, by the rule of each section (4.2). In a
+     narrow window the preview hides behind a button of the header. Leaving with unsaved
+     changes asks first (08-08), through the navigation guard. -->
 <script lang="ts">
   import { onMount } from "svelte";
 
@@ -13,6 +14,7 @@
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
   import { type RenderFailure, fieldCounts, profileDetails } from "$lib/profiles";
+  import { type Parts } from "$lib/parts";
   import { renderOf, renders } from "$lib/profiles.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
@@ -27,10 +29,12 @@
   import GeneralTab from "./GeneralTab.svelte";
   import LayoutTab from "./LayoutTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
+  import { type PreviewPart, type Section, previewRule } from "./preview-state";
   import ReplaceCheck from "./ReplaceCheck.svelte";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
+  import { typographyLinked } from "./theme";
   import { loadCatalog } from "./theme-catalog.svelte";
   import ThemePreview from "./ThemePreview.svelte";
   import TypographyTab from "./TypographyTab.svelte";
@@ -42,8 +46,6 @@
   }
 
   let { id }: Props = $props();
-
-  type Section = "general" | "fields" | "typography" | "layout" | "appearance";
 
   // svelte-ignore state_referenced_locally
   const editor = new ProfileEditor(id);
@@ -67,7 +69,11 @@
   let leaving = false;
 
   const title = $derived(editor.isNew ? editor.family.name || t("editor.newTitle") : editor.family.name);
-  const subtitle = $derived(profileDetails(editor.family, editor.id));
+  /** How the header names what a profile produces. */
+  const OUTPUTS: Record<Parts, MessageKey> = { word: "parts.word", theme: "parts.theme", "word+theme": "parts.wordAndTheme" };
+  const subtitle = $derived(
+    profileDetails(editor.family, t(OUTPUTS[editor.parts]), editor.languages.map((lang) => lang.toUpperCase()).join(", ")),
+  );
   const counts = $derived(fieldCounts(editor.variant?.fields ?? {}));
   /** A section of the rail; `short` labels a narrow rail when the label is too long for it. */
   interface RailSection {
@@ -85,28 +91,35 @@
     { id: "layout", icon: "file", label: "editor.layout", short: "editor.layoutShort", part: "word" },
     { id: "appearance", icon: "palette", label: "editor.appearance", part: "theme" },
   ];
+  /** A profile that has a Word template, or a new one that has chosen one. */
+  const hasWord = $derived(editor.wordLanguages.length > 0);
   /** The sections of the profile's parts: "Pages" with Word templates, "Appearance" with a theme. */
   const sections = $derived(
-    SECTIONS.filter(
-      (item) => (item.part !== "word" || editor.hasWord) && (item.part !== "theme" || editor.hasTheme),
-    ),
+    SECTIONS.filter((item) => (item.part !== "word" || hasWord) && (item.part !== "theme" || editor.hasTheme)),
   );
   /** Both parts: their sections come under group labels. */
-  const grouped = $derived(editor.hasWord && editor.hasTheme);
+  const grouped = $derived(hasWord && editor.hasTheme);
   /** The part the preview column shows when the profile has both, chosen by its switch. */
-  let previewPart = $state<"word" | "theme">("word");
-  /** The part the preview shows: the one the section edits, else the chosen one, else the only one. */
-  const shownPart = $derived(
-    section === "layout"
-      ? "word"
-      : section === "appearance"
-        ? "theme"
-        : grouped
-          ? previewPart
-          : editor.hasWord
-            ? "word"
-            : "theme",
+  let previewPart = $state<PreviewPart>("word");
+  /** The rules Typographie edits while the language's Word and theme rules are unlinked. */
+  let typographyPart = $state<PreviewPart>("word");
+  /** Apparence opens scrolled to the texts of the language, from a language card. */
+  let toTexts = $state(false);
+  const preview = $derived(
+    previewRule(section, editor.parts, previewPart, {
+      linked: typographyLinked(editor.variant),
+      part: typographyPart,
+    }),
   );
+
+  /** Opens a section of a part; Apparence on the texts of `lang`. */
+  function open(next: "layout" | "appearance", lang?: string) {
+    if (lang) {
+      editor.lang = lang;
+      toTexts = true;
+    }
+    section = next;
+  }
 
   // The theme names and looks the sections show, in the UI language.
   $effect(() => {
@@ -292,15 +305,15 @@
       {#if editor.missing}
         <Banner tone="error">{t("editor.missing", { id: id ?? "" })}</Banner>
       {:else if section === "general"}
-        <GeneralTab {editor} {attempt} onremoved={leave} onsection={(next) => (section = next)} />
+        <GeneralTab {editor} {attempt} onremoved={leave} onsection={open} />
       {:else if section === "fields"}
         <FieldsTab {editor} {attempt} />
       {:else if section === "typography"}
-        <TypographyTab {editor} {attempt} />
+        <TypographyTab {editor} {attempt} bind:part={typographyPart} />
       {:else if section === "layout"}
         <LayoutTab {editor} {attempt} />
       {:else}
-        <AppearanceTab {editor} {attempt} />
+        <AppearanceTab {editor} {attempt} bind:toTexts />
       {/if}
     </main>
 
@@ -315,8 +328,8 @@
           label={t("preview.part")}
         />
       {/snippet}
-      {@const switcher = grouped && section !== "layout" && section !== "appearance" ? partSwitch : undefined}
-      {#if shownPart === "word"}
+      {@const switcher = preview.switcher ? partSwitch : undefined}
+      {#if preview.part === "word"}
         <TemplatePreview {editor} {attempt} {switcher} />
       {:else}
         <ThemePreview {editor} {switcher} />

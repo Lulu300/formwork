@@ -1,7 +1,9 @@
 // What the preview of a variant shows, for the editor's preview column and the preview
-// window: its pages, up to date or stale, a render, a failure, or nothing yet.
+// window: its pages, up to date or stale, a render, a failure, or nothing yet; and which
+// part the editor's column shows on each section.
 
 import type * as api from "$lib/api";
+import type { Parts } from "$lib/parts";
 import type { RenderState } from "$lib/profiles.svelte";
 
 /**
@@ -21,4 +23,30 @@ export function previewState(preview: api.Preview | null | undefined, render: Re
   if (preview?.files.length) return preview.stale ? "stale" : "ready";
   if (render?.status === "failed") return "failed";
   return preview === undefined ? "loading" : "none";
+}
+
+/** The part a preview shows: the Word template or the theme. */
+export type PreviewPart = "word" | "theme";
+
+/** A section of the profile editor. */
+export type Section = "general" | "fields" | "typography" | "layout" | "appearance";
+
+/**
+ * What the editor's preview column shows on `section` of a profile with `parts`, and
+ * whether it offers the Word | Thème switch, which chose `chosen`. Mise en page shows
+ * the Word preview and Apparence the theme's. Typographie, while the language's Word and
+ * theme rules are unlinked, shows the part its own control selects (`typography`); linked,
+ * it keeps the switch, as Général and Champs do.
+ */
+export function previewRule(
+  section: Section,
+  parts: Parts,
+  chosen: PreviewPart,
+  typography: { linked: boolean; part: PreviewPart },
+): { part: PreviewPart; switcher: boolean } {
+  if (parts !== "word+theme") return { part: parts === "word" ? "word" : "theme", switcher: false };
+  if (section === "layout") return { part: "word", switcher: false };
+  if (section === "appearance") return { part: "theme", switcher: false };
+  if (section === "typography" && !typography.linked) return { part: typography.part, switcher: false };
+  return { part: chosen, switcher: true };
 }

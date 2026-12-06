@@ -59,7 +59,7 @@
 
 <aside class="column" aria-label={t("preview.heading")}>
   <div class="head">
-    <h3>{t(switcher ? "preview.short" : "preview.heading")}</h3>
+    <h3>{t(switcher || languages.length === 0 ? "preview.short" : "preview.heading")}</h3>
     {@render switcher?.()}
   </div>
   {#if languages.length > 0}

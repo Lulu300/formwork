@@ -214,9 +214,9 @@ describe("the theme part", () => {
   it("starts a new profile from a theme and installs it as edited", async () => {
     const editor = new ProfileEditor(null);
     expect(editor.canSave).toBe(false);
-    await editor.startFrom("theme", "paper", "fr");
+    await editor.startFromTheme("paper", "fr");
     expect(editor.parts).toBe("theme");
-    expect(editor.hasWord).toBe(false);
+    expect(editor.wordLanguages).toEqual([]);
     expect(editor.rows.fr.map((row) => row.key)).toEqual(["title", "author"]);
     editor.setBase("memo");
     editor.addDraftLanguage("en");
@@ -234,7 +234,7 @@ describe("the theme part", () => {
 
   it("waits for the id made from the name before it can be saved", async () => {
     const editor = new ProfileEditor(null);
-    await editor.startFrom("theme", "paper", "fr");
+    await editor.startFromTheme("paper", "fr");
     let made: (id: string) => void = () => {};
     vi.mocked(api.slug).mockImplementation(() => new Promise((resolve) => (made = resolve)));
     editor.family.name = "Acme notes";
@@ -244,15 +244,6 @@ describe("the theme part", () => {
     await naming;
     expect(editor.family.id).toBe("acme-notes");
     expect(editor.canSave).toBe(true);
-  });
-
-  it("goes back to a Word template, without a theme", async () => {
-    const editor = new ProfileEditor(null);
-    await editor.startFrom("theme", "paper", "fr");
-    await editor.startFrom("word", "paper", "fr");
-    expect(editor.hasTheme).toBe(false);
-    expect(editor.languages).toEqual([]);
-    expect(editor.canSave).toBe(false);
   });
 
   it("adds a language without a Word template", async () => {
