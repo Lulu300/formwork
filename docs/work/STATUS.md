@@ -8,13 +8,13 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-91 | ready | `wp/91-profile-store-perf` | Wave 1 (Sonnet) |
-| WP-92a | ready | `wp/92a-mermaid-typst-perf` | Wave 1 (Opus) |
-| WP-93a | ready | `wp/93a-markdown-nesting-safety` | Wave 1 (Opus) |
-| WP-94a | ready | `wp/94a-theme-svg-syntect` | Wave 1 (Sonnet) |
-| WP-92b | ready | `wp/92b-fonts-pdf-perf` | Wave 2 (Opus) |
+| WP-91 | review | `wp/91-profile-store-perf` | Wave 1 (Sonnet) |
+| WP-92a | in progress | `wp/92a-mermaid-typst-perf` | Wave 1 (Opus) |
+| WP-93a | in progress | `wp/93a-markdown-nesting-safety` | Wave 1 (Opus) |
+| WP-94a | done | `wp/94a-theme-svg-syntect` | Wave 1 (Sonnet). Verifier PASS. WebP/TIFF logos now refused (SMP-16, as SPEC says) |
+| WP-92b | in progress | `wp/92b-fonts-pdf-perf` | Wave 2 (Opus) |
 | WP-93b | ready | `wp/93b-markdown-linear` | Wave 2 (Opus, needs 93a, 94a) |
-| WP-97a | ready | `wp/97a-app-front-memory` | Wave 2 (Sonnet) |
+| WP-97a | in progress | `wp/97a-app-front-memory` | Wave 2 (Sonnet) |
 | WP-94b | ready | `wp/94b-writers-nesting` | Wave 3 (Opus, needs 93b, 94a) |
 | WP-95 | ready | `wp/95-docx-package-pipeline` | Wave 3 (Opus, needs 93b) |
 | WP-96b | ready | `wp/96b-preview-cache` | Wave 3 (Opus, needs 91, 92b) |
