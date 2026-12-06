@@ -2,11 +2,8 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13). WP-84 to WP-90 and FIX-37 merged. The user said to go on to the release on 2026-12-06; the de, es, it, nl and pt theme words ship as new translations (CHANGELOG), to be reviewed by native speakers later.
+Current phase: **4.2 released** (4.2.0 on 2026-12-06, tag `v4.2.0`, Forgejo release 52). The de, es, it, nl and pt theme words ship as new translations, to be reviewed by native speakers. Next: the user's choice.
 
-| WP | Status | Branch | Notes |
-|---|---|---|---|
-| 4.2.0 | in progress | main | Release CI on three systems with installers (`release: true`), app memory check, then tag. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
