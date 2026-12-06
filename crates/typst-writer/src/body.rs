@@ -31,6 +31,8 @@ pub(crate) struct Body {
     pub markup: String,
     /// The pictures and diagrams, by path.
     pub files: Vec<(String, Vec<u8>)>,
+    /// Whether a figure has a caption, which some themes number ("Figure 1").
+    pub captions: bool,
 }
 
 /// The markup of the body of `input` for the variant `package`, its pictures read from
@@ -56,6 +58,7 @@ pub(crate) fn write(
         value: Body {
             markup,
             files: writer.files,
+            captions: writer.captions,
         },
         warnings: writer.warnings,
     })
@@ -101,6 +104,8 @@ struct Writer<'a> {
     headings: usize,
     /// The SMP-01 warning was given.
     comment_warned: bool,
+    /// A figure with a caption was written.
+    captions: bool,
 }
 
 /// A file of the job and the size it is shown at.
@@ -142,6 +147,7 @@ impl<'a> Writer<'a> {
             figures: HashMap::new(),
             headings: 0,
             comment_warned: false,
+            captions: false,
         }
     }
 
@@ -401,7 +407,10 @@ impl<'a> Writer<'a> {
     /// its alt text.
     fn figure(&mut self, out: &mut String, src: &str, alt: &str) {
         match self.placed(src) {
-            Some(placed) => *out += &format!("#fw-figure({})", placed.arguments(alt)),
+            Some(placed) => {
+                self.captions |= !alt.is_empty();
+                *out += &format!("#fw-figure({})", placed.arguments(alt));
+            }
             None => *out += &text(alt),
         }
     }

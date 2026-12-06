@@ -523,3 +523,29 @@ fn fmt_10_the_pdf_shows_the_higher_version_and_the_heading_title() {
     assert!(job.main.contains("title: [Bilan]"), "{}", job.main);
     assert_eq!(warnings, ["FMT-10"]);
 }
+
+#[test]
+fn smp_19_a_numbered_figure_caption_counts_its_word() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/themes");
+    let english_words = |id: &str, markdown: &str| {
+        let package = FamilyPackage::of_built_in_theme(id.parse().unwrap(), "pl")
+            .resolve(None)
+            .unwrap()
+            .value;
+        let output = write(markdown, &dir, &package, &[], false, &NoRenderer).unwrap();
+        let smp_19: Vec<String> = output
+            .warnings
+            .iter()
+            .filter(|w| w.id == "SMP-19")
+            .map(|w| w.message.clone())
+            .collect();
+        assert_eq!(smp_19.len(), 1, "{id}: {smp_19:?}");
+        smp_19[0].clone()
+    };
+    let captioned = "---\nlang: pl\n---\n![Site map](site.svg)\n";
+    assert!(english_words("report", captioned).contains("Figure"));
+    // paper shows no caption; a figure without alt text has none.
+    assert!(!english_words("paper", captioned).contains("Figure"));
+    let bare = "---\nlang: pl\n---\n![](site.svg)\n";
+    assert!(!english_words("report", bare).contains("Figure"));
+}

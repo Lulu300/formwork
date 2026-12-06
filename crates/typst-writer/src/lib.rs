@@ -209,7 +209,7 @@ pub fn write(
         let alt = input.organization.as_deref().unwrap_or("Logo");
         (path, alt)
     });
-    for word in shown_words(&input, &front, &look) {
+    for word in shown_words(&input, &front, &look, body.captions) {
         words.text(word);
     }
     warnings.extend(words.warning());
@@ -541,10 +541,15 @@ fn document_settings(
     settings
 }
 
+/// The themes whose figure captions are numbered with the word "Figure" (their Typst
+/// calls `fw-numbered-caption`).
+const NUMBERED_CAPTIONS: [&str; 3] = ["article", "report", "spec"];
+
 /// The words of the theme's own that this document shows, for SMP-19: the page numbers,
-/// the title of the contents, the title block's parts and the alerts of the body. A word
-/// of an alert nested in another block is not counted.
-fn shown_words(input: &ThemeInput, front: &Front, look: &Look) -> Vec<Word> {
+/// the title of the contents, the title block's parts, the alerts of the body and, with
+/// `captions` in a theme that numbers them, "Figure". A word of an alert nested in
+/// another block is not counted.
+fn shown_words(input: &ThemeInput, front: &Front, look: &Look, captions: bool) -> Vec<Word> {
     let mut shown = vec![Word::Page, Word::Of];
     let toc = look.toc_show == TocShow::Always
         || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
@@ -553,6 +558,10 @@ fn shown_words(input: &ThemeInput, front: &Front, look: &Look) -> Vec<Word> {
         (front.draft, Word::Draft),
         (!front.summary.is_empty(), Word::Abstract),
         (!front.history.is_empty(), Word::History),
+        (
+            captions && NUMBERED_CAPTIONS.contains(&look.manifest.id),
+            Word::Figure,
+        ),
     ];
     shown.extend(
         parts
@@ -780,6 +789,17 @@ mod tests {
             "{fonts}"
         );
         assert!(fonts.contains("math: (\"Libertinus Math\",)"), "{fonts}");
+    }
+
+    #[test]
+    fn the_themes_that_number_captions_are_those_whose_typst_does() {
+        for (id, typst) in THEMES {
+            assert_eq!(
+                typst.contains("fw-numbered-caption"),
+                NUMBERED_CAPTIONS.contains(&id),
+                "{id}"
+            );
+        }
     }
 
     #[test]
