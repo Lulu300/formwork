@@ -44,7 +44,13 @@
     const code = lang;
     const shown = view.mode;
     const key = `${shown}\n${code}\n${json}`;
-    if (json === "null" || !code || view.rendered === key) return;
+    if (json === "null" || !code) return;
+    // Already shown (e.g. a change undone before it rendered): the cleanup of the run
+    // that set `busy` cancelled its timer, so nothing else will clear it.
+    if (view.rendered === key) {
+      busy = false;
+      return;
+    }
     let current = true;
     busy = true;
     const timer = setTimeout(async () => {
