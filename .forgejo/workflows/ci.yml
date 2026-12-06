@@ -96,7 +96,7 @@ jobs:
       # The math corpus checks its equations against the schemas the step above downloaded.
       - name: Math corpus schema test
         if: github.event.inputs.jobs != 'lint'
-        run: cargo test -p formwork-math --test all corpus::
+        run: cargo test -p formwork-math --test all "corpus::"
       # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
       - name: PDF engine tests
         if: github.event.inputs.jobs != 'lint'
