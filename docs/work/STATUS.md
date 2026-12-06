@@ -7,7 +7,8 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 | WP | Status | Branch | Notes |
 |---|---|---|---|
 | WP-90 | in progress | `wp/90-release-4-2` | Brief `docs/work/WP-90.md`: version 4.2.0, validation, README, GUIDE, RELEASE, CHANGELOG. Sonnet. |
-| GATE-4.2 | in progress | — | Opus gate review of `v4.1.1..main`, read only. |
+| GATE-4.2 | done | NO-GO | Two blockers: HTML injection through theme words in the endnotes `aria-label`; an MCP override save replaces the installed override (texts and words lost). Fixes in FIX-37. |
+| FIX-37 | in progress | `fix/37-gate-4-2` | Brief `docs/work/FIX-37.md`: escape words, document override replace, `variant add --copy` without texts and words, SMP-19 completeness. Sonnet. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
