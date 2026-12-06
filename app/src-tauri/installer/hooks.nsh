@@ -6,8 +6,8 @@
 
 !include WinVer.nsh
 
-; The CLI that scripts/package-windows.ps1 builds, in its own target folder.
-!define FORMWORK_CLI "${__FILEDIR__}\..\..\..\target\x86_64-pc-windows-msvc\release\formwork.exe"
+; The CLI that scripts/package-windows.ps1 builds, in its own target folder: that script
+; puts its path in the environment variable FORMWORK_CLI, which NSIS reads at compile time.
 !define FORMWORK_USER_PATH_SCRIPT "${__FILEDIR__}\user-path.ps1"
 
 ; Shows a warning in the installer's language (English or French), unless silent.
@@ -52,7 +52,7 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   SetOutPath "$INSTDIR\bin"
-  File "${FORMWORK_CLI}"
+  File "$%FORMWORK_CLI%"
   SetOutPath "$INSTDIR"
   !insertmacro FORMWORK_USER_PATH Add
 !macroend

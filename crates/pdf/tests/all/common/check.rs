@@ -60,7 +60,7 @@ pub fn check_pages(pages: &[String], toc: bool) -> Result<usize, String> {
             .checked_sub(1)
             .filter(|&index| index != toc_index)
             .and_then(|index| pages.get(index))
-            .is_some_and(|text| text.contains(title.as_str()));
+            .is_some_and(|text| words(text).contains(&words(title)));
         if !shown {
             return Err(format!(
                 "TOC entry {title:?} points to page {page}, which does not show it"
@@ -68,6 +68,12 @@ pub fn check_pages(pages: &[String], toc: bool) -> Result<usize, String> {
         }
     }
     Ok(entries.len())
+}
+
+/// The words of `text` joined by single spaces: a PDF's text may break a heading between
+/// its number and its title, depending on the fonts.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The `(title, page)` entries of a table of contents: a title, a dot leader, then the

@@ -57,3 +57,15 @@ fn a_leader_broken_over_several_lines_still_reads_its_page_number() {
     ]);
     assert_eq!(check_pages(&word, true), Ok(2));
 }
+
+#[test]
+fn a_heading_broken_between_its_number_and_its_title_is_found() {
+    // The text of a PDF exported by LibreOffice with only the DejaVu fonts.
+    let libreoffice = pages(&[
+        "Cover",
+        "Table of Contents \n1. Alpha \n.......\n3\n2. Bravo \n.......\n4\n",
+        "PDF test \n1. \nAlpha \nText",
+        "PDF test \n2. \nBravo \nText",
+    ]);
+    assert_eq!(check_pages(&libreoffice, true), Ok(2));
+}

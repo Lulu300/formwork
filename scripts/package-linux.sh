@@ -8,6 +8,7 @@
 # or newer.
 #
 # Usage: scripts/package-linux.sh
+# Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: Rust, Node and npm, the Tauri build dependencies (WebKitGTK 4.1, GTK 3, librsvg,
 # patchelf), dpkg-deb and tar. Installs nothing but the app's npm packages.
 # Writes: target/package/formwork_<version>_amd64.deb, formwork-<version>-linux-x64.tar.gz
@@ -36,6 +37,8 @@ archive="$out/$archive_name.tar.gz"
 notices="$root/THIRD_PARTY_NOTICES.txt"
 installed_notices=usr/share/doc/formwork/THIRD_PARTY_NOTICES.txt
 [[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
+profile=release
+[[ -z ${FORMWORK_DIST:-} ]] || profile=dist
 work=$(mktemp -d -t formwork-XXXX)
 trap 'rm -rf "$work"' EXIT
 source "$root/scripts/package-paths.sh"
@@ -44,17 +47,17 @@ remap_build_paths x86_64-unknown-linux-gnu
 
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares. The deb
-# bundle takes this binary from target/release (see bundle.linux in tauri.conf.json).
-cargo build --release --locked -p formwork
+# bundle takes this binary from the profile's folder (`deb_files` below).
+cargo build --profile "$profile" --locked -p formwork
 
 echo "==> Building the app $version"
 # The notices go into the .deb beside the files tauri.conf.json names.
-deb_files=$(printf '{"bundle":{"linux":{"deb":{"files":{"/%s":"../../THIRD_PARTY_NOTICES.txt"}}}}}' \
-    "$installed_notices")
-(cd app && npm ci && npm run tauri build -- --bundles deb --config "$deb_files")
+deb_files=$(printf '{"bundle":{"linux":{"deb":{"files":{"/%s":"../../THIRD_PARTY_NOTICES.txt","/usr/bin/formwork":"../../target/%s/formwork"}}}}}' \
+    "$installed_notices" "$profile")
+(cd app && npm ci && npm run tauri build -- --bundles deb --config "$deb_files" -- --profile "$profile")
 
-built=("$root"/target/release/bundle/deb/*.deb)
-[[ ${#built[@]} -eq 1 && -f ${built[0]} ]] || fail "expected one .deb in target/release/bundle/deb"
+built=("$root/target/$profile"/bundle/deb/*.deb)
+[[ ${#built[@]} -eq 1 && -f ${built[0]} ]] || fail "expected one .deb in target/$profile/bundle/deb"
 rm -rf "$out"
 mkdir -p "$out"
 cp "${built[0]}" "$deb"
@@ -62,7 +65,7 @@ cp "${built[0]}" "$deb"
 echo "==> Building the archive"
 stage="$work/$archive_name"
 mkdir -p "$stage"
-install -m 755 "$root/target/release/formwork" "$stage/formwork"
+install -m 755 "$root/target/$profile/formwork" "$stage/formwork"
 install -m 644 "$root"/LICENSE-* "$notices" "$stage/"
 cat >"$stage/README.txt" <<EOF
 Formwork $version: the command-line tool, for Linux x86_64.

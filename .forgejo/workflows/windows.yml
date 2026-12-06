@@ -1,13 +1,14 @@
 # Windows: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the Windows VM (runner label `windows`). A separate file from ci.yml, so
-# a manual run starts only the Windows jobs and never queues jobs for the Mac runner,
-# which is started on demand.
+# a manual run starts only the Windows jobs.
 # A manual run starts what its `jobs` input names: `lint` (fmt and clippy), `tests`,
-# `package` (the installer) or `all` (the tests and the installer).
+# `package` (the installer) or `all` (the tests and the installer). `release: true` builds
+# the installer with the `dist` profile (full LTO), for the final release run only.
 name: Windows
 
 on:
   pull_request:
+    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
       jobs:
@@ -15,6 +16,18 @@ on:
         type: choice
         options: [all, lint, tests, package]
         default: all
+      release:
+        description: "Build the installer with the dist profile (final release run only)"
+        type: boolean
+        default: false
+
+# A new push to a pull request cancels the run it supersedes. Manual runs queue behind
+# each other, and behind the manual runs of the other home-server workflows: one heavy job
+# at a time on the home server, which hosts the Linux runner and the Windows VM. Forgejo
+# reads `concurrency` at the workflow level only.
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'formwork-home-server' || format('windows-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -25,6 +38,17 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   # The VM's execution policy blocks scripts, and each step runs as a script file.
   PSExecutionPolicyPreference: Bypass
+  # Reuses compiled crates between runs when sccache is installed on the runner
+  # (docs/RELEASE.md, CI machines). The cache lives in sccache's default folder, capped.
+  USE_SCCACHE: |
+    if (Get-Command sccache -ErrorAction SilentlyContinue) {
+      Add-Content $env:GITHUB_ENV 'RUSTC_WRAPPER=sccache'
+      Add-Content $env:GITHUB_ENV 'SCCACHE_CACHE_SIZE=20G'
+    }
+    exit 0
+  SCCACHE_STATS: |
+    if (Get-Command sccache -ErrorAction SilentlyContinue) { sccache --show-stats }
+    exit 0
 
 jobs:
   # Prints what the runner offers, to diagnose a failing job. Manual runs of `all` only.
@@ -56,8 +80,7 @@ jobs:
       || (github.event_name == 'workflow_dispatch'
           && contains(fromJSON('["all", "lint", "tests"]'), github.event.inputs.jobs))
     runs-on: windows
-    # Cold builds of the engine and the Tauri app, no cache between runs: 40 min alone,
-    # more when another job shares the VM (run 3143 ran out of 60).
+    # Cold builds of the engine and the Tauri app: 40 min alone, less with sccache.
     timeout-minutes: 120
     # The workflow-level env builds without debug info: with it, the app's library
     # archive filled the VM's disk (run 594).
@@ -75,6 +98,8 @@ jobs:
           rustup show active-toolchain *> $null
           if ($LASTEXITCODE -ne 0) { rustup toolchain install }
           exit 0
+      - name: Use sccache
+        run: Invoke-Expression $env:USE_SCCACHE
       # Lints first: a lint failure shows up in minutes, not after the tests.
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
@@ -104,6 +129,9 @@ jobs:
         run: npx vitest run
       - if: github.event.inputs.jobs != 'lint'
         run: cargo test -p formwork-app
+      - name: sccache statistics
+        if: always()
+        run: Invoke-Expression $env:SCCACHE_STATS
 
   # SPEC §4: builds the setup file, installs it silently in the runner account (the user
   # approved it), checks the install and uninstalls it. Manual runs only.
@@ -116,8 +144,10 @@ jobs:
       && github.event_name == 'workflow_dispatch'
       && contains(fromJSON('["all", "package"]'), github.event.inputs.jobs)
     runs-on: windows
-    # Two cold release builds with LTO: the CLI, then the app.
+    # Two cold release builds: the CLI, then the app (full LTO for `release: true`).
     timeout-minutes: 180
+    env:
+      FORMWORK_DIST: ${{ github.event.inputs.release == 'true' && '1' || '' }}
     defaults:
       run:
         shell: pwsh
@@ -128,7 +158,12 @@ jobs:
           rustup show active-toolchain *> $null
           if ($LASTEXITCODE -ne 0) { rustup toolchain install }
           exit 0
+      - name: Use sccache
+        run: Invoke-Expression $env:USE_SCCACHE
       - run: ./scripts/package-windows.ps1
+      - name: sccache statistics
+        if: always()
+        run: Invoke-Expression $env:SCCACHE_STATS
       # v3, because Forgejo does not support the artifact protocol of v4.
       - name: Keep the setup file
         uses: actions/upload-artifact@v3
