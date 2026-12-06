@@ -67,12 +67,13 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
 pub(crate) fn is_installed() -> bool {
     hidden("reg")
         .args(["query", r"HKCR\Word.Application\CLSID"])
+        .stdout(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
 }
 
-/// A command whose console output is discarded and that opens no console window, even
-/// when the app (which has none) runs it.
+/// A command whose input and error output are discarded and that opens no console window,
+/// even when the app (which has none) runs it. Its standard output is left to the caller.
 #[cfg(windows)]
 fn hidden(program: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
