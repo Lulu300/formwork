@@ -41,7 +41,7 @@ impl TypstEngine {
         let fonts = Fonts::load(&wanted, &job.main, &job.lang);
         let notes = Notes {
             missing_fonts: fonts.missing(&wanted),
-            uncovered: crate::fonts::scripts(&fonts.uncovered(&job.main)),
+            uncovered: crate::fonts::scripts(&fonts.uncovered),
             warnings: Vec::new(),
             notices: Vec::new(),
         };

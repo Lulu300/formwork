@@ -117,20 +117,21 @@ fn the_same_document_gives_the_same_pdf() {
 }
 
 #[test]
-fn png_pages_are_drawn_up_to_the_limit() {
+fn png_pages_are_drawn_up_to_the_limit_in_page_order() {
     let (job, _) = job("One.\n\n<!-- pagebreak -->\n\nTwo.\n\n<!-- pagebreak -->\n\nThree.\n");
-    let rendered = engine()
-        .compile(
-            &job,
-            Render::Png {
-                ppi: 30.0,
-                pages: 2,
-            },
-        )
-        .unwrap();
+    let png = |pages| {
+        engine()
+            .compile(&job, Render::Png { ppi: 30.0, pages })
+            .unwrap()
+    };
+    let rendered = png(2);
     assert_eq!(rendered.pages, 3);
     assert_eq!(rendered.files.len(), 2);
     assert!(rendered.files[0].starts_with(b"\x89PNG"));
+    // Each page keeps its place, run after run.
+    let all = png(3);
+    assert_eq!(all.files[..2], rendered.files[..]);
+    assert_ne!(all.files[1], all.files[2]);
 }
 
 #[test]
