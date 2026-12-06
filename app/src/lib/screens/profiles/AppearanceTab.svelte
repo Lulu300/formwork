@@ -349,7 +349,7 @@
       {#if part.logo}
         <span class="logo-file">
           {#if logoFile}
-            <img class="logo-picture" src={`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`} alt={t("appearance.logo")} />
+            <img class="logo-picture" src={`${imageUrl(logoFile)}?logo=${encodeURIComponent(editor.saved.modified ?? "")}`} alt={t("appearance.logo")} loading="lazy" decoding="async" />
           {:else}
             <Icon name="file" size={15} />
           {/if}

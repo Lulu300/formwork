@@ -6,7 +6,7 @@
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
-  import { loadCatalog, themes } from "./theme-catalog.svelte";
+  import { loadCatalog, loadGallery, themes } from "./theme-catalog.svelte";
 
   interface Props {
     /** The id of the chosen theme. */
@@ -20,7 +20,10 @@
 
   let { selected, onselect, purposes = false, label }: Props = $props();
 
-  $effect(() => loadCatalog(uiLanguage()));
+  $effect(() => {
+    loadCatalog(uiLanguage());
+    loadGallery(uiLanguage());
+  });
 
   /** What a theme is for, in a few words that fit under its page; the whole purpose is its tooltip. */
   function shortPurpose(theme: api.CatalogTheme): string {
@@ -44,7 +47,7 @@
     >
       <span class="paper">
         {#if thumb}
-          <img src={imageUrl(thumb)} alt="" draggable="false" />
+          <img src={imageUrl(thumb)} alt="" draggable="false" loading="lazy" decoding="async" />
         {:else}
           <span class="accent" style:background={theme.accent}></span>
         {/if}

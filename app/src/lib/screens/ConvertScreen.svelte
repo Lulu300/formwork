@@ -69,6 +69,7 @@
   import { appSettings, changeSettings } from "$lib/settings.svelte";
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
+  import { debounced } from "$lib/ui/debounce";
   import Icon from "$lib/ui/Icon.svelte";
   import { windowOpen } from "$lib/ui/Modal.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
@@ -93,6 +94,9 @@
   }
 
   let { active }: Props = $props();
+
+  /** How long the output paths wait after a change before they are read again, in milliseconds. */
+  const OUTPUT_PATHS_DELAY = 200;
 
   const settings = $derived(appSettings.settings);
   /** The PDF source chosen with "from Word / Theme", for a variant with both parts. */
@@ -261,28 +265,38 @@
     });
   });
 
+  /**
+   * The request as the output paths read it, as text: a change that leaves it the same,
+   * e.g. the "write back" switch, asks nothing again.
+   */
+  const pathsKey = $derived(request ? JSON.stringify({ ...request, write_back: undefined }) : "");
+
   // The exact files the conversion will write, from the same rules as the conversion, read
-  // again after each conversion and when the profile is saved; unknown while the input
-  // cannot be read. A stale answer is ignored.
+  // again after each conversion and when the profile is saved, a moment after the last
+  // keystroke; unknown while the input cannot be read. A stale answer is ignored.
   $effect(() => {
-    const current = request;
+    const key = pathsKey;
     void stamp;
     void written;
-    if (!current) {
+    if (!key) {
       planned = [];
       return;
     }
     let stale = false;
-    api.outputPaths(current).then(
-      (paths) => {
-        if (!stale) planned = paths;
-      },
-      () => {
-        if (!stale) planned = [];
-      },
-    );
+    const read = debounced(() => {
+      api.outputPaths(JSON.parse(key) as api.ConvertRequest).then(
+        (paths) => {
+          if (!stale) planned = paths;
+        },
+        () => {
+          if (!stale) planned = [];
+        },
+      );
+    }, OUTPUT_PATHS_DELAY);
+    read();
     return () => {
       stale = true;
+      read.cancel();
     };
   });
 
@@ -296,7 +310,7 @@
       if (payload.paths.length === 1) void openFile(payload.paths[0]);
       else showToast({ tone: "error", message: t("file.oneAtATime") });
     });
-    return () => unlisten.then((stop) => stop());
+    return () => void unlisten.then((stop) => stop());
   });
 
   /** The text shown for a failed command. */

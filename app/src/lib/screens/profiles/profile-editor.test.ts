@@ -260,6 +260,21 @@ describe("the theme part", () => {
     expect(editor.parts).toBe("word+theme");
   });
 
+  it("hands the theme preview the theme and the shown variant only", () => {
+    installed.theme = { base: "report" };
+    installed.variants.es = { body: null, fields: {}, options: {} };
+    const editor = new ProfileEditor("acme");
+    const before = JSON.stringify(editor.themeDraft("fr"));
+    expect(Object.keys(editor.themeDraft("fr")!.variants)).toEqual(["fr"]);
+    // Another language and its fields do not reach the preview.
+    editor.family.variants.es.options = { math: false };
+    editor.rows.es = [];
+    expect(JSON.stringify(editor.themeDraft("fr"))).toBe(before);
+    editor.family.theme!.accent = "#7A1F3D";
+    expect(JSON.stringify(editor.themeDraft("fr"))).not.toBe(before);
+    expect(editor.themeDraft("de")).toBeNull();
+  });
+
   it("keeps the look edited when a logo is saved at once", async () => {
     installed.theme = { base: "report" };
     const editor = new ProfileEditor("acme");

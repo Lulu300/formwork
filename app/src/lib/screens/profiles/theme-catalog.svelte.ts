@@ -14,24 +14,32 @@ export const themes = $state<{
   /** The built-in themes and the shipped fonts, in `language`. */
   catalog: api.ThemeCatalog | null;
   language: Language | null;
-  /** The first page of each built-in theme, by id, in `language`. */
+  /** The language of `thumbs`, read when a gallery is shown. */
+  galleryLanguage: Language | null;
+  /** The first page of each built-in theme, by id, in `galleryLanguage`. */
   thumbs: Record<string, string>;
   /** The font families of this computer; `null` until read. */
   system: string[] | null;
-}>({ catalog: null, language: null, thumbs: {}, system: null });
+}>({ catalog: null, language: null, galleryLanguage: null, thumbs: {}, system: null });
 
-/** Reads the built-in themes and their gallery pages in `language`, unless read already. */
+/** Reads the built-in themes in `language`, unless read already. */
 export function loadCatalog(language: Language): void {
   if (themes.language === language) return;
   themes.language = language;
-  themes.thumbs = {};
   api
     .themeCatalog()
     .then((catalog) => themes.language === language && (themes.catalog = catalog))
     .catch(() => {});
+}
+
+/** Reads the gallery pages of the built-in themes in `language`, unless read already: only a shown gallery needs them. */
+export function loadGallery(language: Language): void {
+  if (themes.galleryLanguage === language) return;
+  themes.galleryLanguage = language;
+  themes.thumbs = {};
   api
     .themeGallery(language)
-    .then((pages) => themes.language === language && (themes.thumbs = Object.fromEntries(pages)))
+    .then((pages) => themes.galleryLanguage === language && (themes.thumbs = Object.fromEntries(pages)))
     .catch(() => {});
 }
 
@@ -83,17 +91,44 @@ export function themeCover(profile: api.ProfileFamily, lang: string): string | n
   return covers.get(coverKey(profile, lang));
 }
 
-/** Makes the first theme page of the variant `lang` of `profile`, unless made since its last save. */
-export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
-  const key = coverKey(profile, lang);
-  if (covers.has(key) || making.has(key)) return;
-  making.add(key);
-  api
-    .themePreview(profile, lang)
-    .then((preview) => covers.set(key, preview.value.files[0] ?? null))
-    .catch(() => covers.set(key, null))
-    .finally(() => making.delete(key));
-}
+/** How many covers are made at once: each is a render by the `formwork` CLI. */
+export const MAX_COVERS = 3;
 
 /** The covers being made, by key, so that each is made once at a time. */
 const making = new Set<string>();
+
+/** The covers waiting for a free slot, in the order asked. */
+const waiting: { key: string; make: () => Promise<void> }[] = [];
+
+/** Starts the waiting covers while fewer than `MAX_COVERS` are being made. */
+function startCovers(): void {
+  while (making.size < MAX_COVERS && waiting.length > 0) {
+    const next = waiting.shift()!;
+    making.add(next.key);
+    void next.make().finally(() => {
+      making.delete(next.key);
+      startCovers();
+    });
+  }
+}
+
+/** Makes the first theme page of the variant `lang` of `profile`, unless made since its last save; at most `MAX_COVERS` at a time. */
+export function loadThemeCover(profile: api.ProfileFamily, lang: string): void {
+  const key = coverKey(profile, lang);
+  if (covers.has(key) || making.has(key) || waiting.some((cover) => cover.key === key)) return;
+  waiting.push({
+    key,
+    make: () =>
+      api
+        .themePreview(profile, lang)
+        .then((preview) => void covers.set(key, preview.value.files[0] ?? null))
+        .catch(() => void covers.set(key, null)),
+  });
+  startCovers();
+}
+
+/** Forgets every cover and cancels those not started: the profile list was read again, and each cover is asked for again. */
+export function clearCovers(): void {
+  covers.clear();
+  waiting.length = 0;
+}

@@ -4,7 +4,7 @@
      ("Associer à…", TPL-22); "Add a field" opens a window (08-12). A link under the intro
      opens the help on how Formwork finds and marks fields (Settings › Profiles and fields). -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
 
   import * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
@@ -69,20 +69,33 @@
     return row.label.trim() || fieldLabel(row.key);
   }
 
+  /**
+   * What decides which fields use which place: the keys and targets. A label, a default or
+   * a format edit leaves it the same, so the places are not read again for it.
+   */
+  const usage = $derived(JSON.stringify(rows.map((row) => [row.key, row.target.trim()])));
+
   // The places of the variant's template, with the fields being edited that use them.
   $effect(() => {
     const from = editor.placesFrom;
-    const fields = Object.fromEntries(rows.map((row) => [row.key, toField(row)]));
     const current = lang;
+    void usage;
     if (!from || !current) return;
+    const fields = untrack(() => Object.fromEntries(rows.map((row) => [row.key, toField(row)])));
+    let stale = false;
     const timer = setTimeout(() => {
       const request =
         "file" in from
           ? api.templatePlaces(from.file, fields)
           : api.profilePlaces(from.id, current, fields);
-      request.then((read) => (places = read)).catch(() => (places = []));
+      request
+        .then((read) => !stale && (places = read))
+        .catch(() => !stale && (places = []));
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
 
   // The suggested fields of an installed profile; they change with its templates.
@@ -99,7 +112,10 @@
   // The examples of the date formats in the list, written by the engine.
   $effect(() => {
     const formats = [...new Set(rows.map((row) => row.format).filter((format) => format && !isVersion(format)))];
-    void dateExamples(formats, lang).then((written) => (examples = written));
+    const current = lang;
+    let stale = false;
+    void dateExamples(formats, current).then((written) => !stale && (examples = written));
+    return () => (stale = true);
   });
 
   const isVersion = (format: string) => VERSION_FORMATS.some((version) => version.format === format);
@@ -131,13 +147,17 @@
     await show(row.uid);
   }
 
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(highlightTimer));
+
   /** Scrolls to a row, opens it and highlights it for a moment. */
   async function show(uid: number) {
     opened = uid;
     highlighted = uid;
     await tick();
     list?.querySelector(`[data-row="${uid}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-    setTimeout(() => {
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => {
       if (highlighted === uid) highlighted = null;
     }, 1200);
   }

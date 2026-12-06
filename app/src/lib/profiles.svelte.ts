@@ -9,6 +9,7 @@ import { SvelteMap } from "svelte/reactivity";
 import * as api from "./api";
 import { t } from "./i18n/current.svelte";
 import { languageName, PROFILE_EXTENSIONS, type RenderFailure, renderFailure } from "./profiles";
+import { clearCovers } from "./screens/profiles/theme-catalog.svelte";
 import { appSettings } from "./settings.svelte";
 
 /** What the profile list holds. */
@@ -39,6 +40,7 @@ export async function reloadProfiles(): Promise<void> {
   profileList.builtInDefault = !installed;
   profileList.notes = listed.warnings.map(warningLine);
   previews.clear();
+  clearCovers();
 }
 
 /** The name of a language as a sentence in the UI language writes it, e.g. `allemand`. */

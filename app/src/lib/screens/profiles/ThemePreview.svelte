@@ -16,36 +16,41 @@
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import type { ThemeView } from "./preview-state";
+  import { nav } from "$lib/nav.svelte";
 
   interface Props {
     editor: ProfileEditor;
+    /** What the column keeps across section switches. */
+    view: ThemeView;
     /** The Word / Theme switch, beside the heading. */
     switcher?: Snippet;
   }
 
-  let { editor, switcher }: Props = $props();
+  let { editor, view, switcher }: Props = $props();
 
   /** How long the preview waits after a change before it renders, in milliseconds. */
   const DEBOUNCE = 350;
 
-  let mode = $state<"pdf" | "page">("pdf");
-  let page = $state(0);
-  let preview = $state<api.Preview | null>(null);
-  /** The web page file and when it was written, which makes the frame load it again. */
-  let web = $state<{ file: string; at: number } | null>(null);
-  let warnings = $state<api.Warning[]>([]);
   let busy = $state(false);
   let failure = $state<string | null>(null);
 
   const lang = $derived(editor.languages.includes(editor.lang) ? editor.lang : editor.family.default_lang);
-  /** The profile as edited, as text: a change that leaves it the same renders nothing. */
-  const draft = $derived(editor.hasTheme ? JSON.stringify(editor.edited) : "");
+  /** The theme and the shown variant as edited, as text: a change that leaves it the same renders nothing. */
+  const draft = $derived(JSON.stringify(editor.themeDraft(lang)));
 
   $effect(() => {
     const json = draft;
     const code = lang;
-    const shown = mode;
-    if (!json || !code) return;
+    const shown = view.mode;
+    const key = `${shown}\n${code}\n${json}`;
+    if (json === "null" || !code) return;
+    // Already shown (e.g. a change undone before it rendered): the cleanup of the run
+    // that set `busy` cancelled its timer, so nothing else will clear it.
+    if (view.rendered === key) {
+      busy = false;
+      return;
+    }
     let current = true;
     busy = true;
     const timer = setTimeout(async () => {
@@ -54,14 +59,15 @@
         if (shown === "pdf") {
           const made = await api.themePreview(family, code);
           if (!current) return;
-          preview = made.value;
-          warnings = made.warnings;
+          view.preview = made.value;
+          view.warnings = made.warnings;
         } else {
           const made = await api.themePage(family, code);
           if (!current) return;
-          web = { file: made.value, at: Date.now() };
-          warnings = made.warnings;
+          view.web = { file: made.value, at: Date.now() };
+          view.warnings = made.warnings;
         }
+        view.rendered = key;
         failure = null;
       } catch (e) {
         if (current) failure = api.commandError(e).message;
@@ -75,13 +81,17 @@
     };
   });
 
+  // A language of its own starts at its first page; coming back to the column keeps the page.
+  // svelte-ignore state_referenced_locally
+  let previousLang = lang;
   $effect(() => {
-    void lang;
-    page = 0;
+    if (lang === previousLang) return;
+    previousLang = lang;
+    view.page = 0;
   });
 
-  const files = $derived(preview?.files ?? []);
-  const shownPage = $derived(Math.min(page, Math.max(files.length - 1, 0)));
+  const files = $derived(view.preview?.files ?? []);
+  const shownPage = $derived(Math.min(view.page, Math.max(files.length - 1, 0)));
 </script>
 
 <aside class="column" aria-label={t("themePreview.heading")}>
@@ -95,7 +105,7 @@
         { value: "pdf", label: t("themePreview.pdf") },
         { value: "page", label: t("themePreview.page") },
       ]}
-      bind:value={mode}
+      bind:value={view.mode}
       label={t("themePreview.mode")}
     />
   </div>
@@ -116,7 +126,7 @@
       <strong>{t("themePreview.failed")}</strong>
       <p>{failure}</p>
     </div>
-  {:else if mode === "pdf" && files.length > 0}
+  {:else if view.mode === "pdf" && files.length > 0}
     <div class="page" class:busy>
       <PreviewPage
         src={imageUrl(files[shownPage])}
@@ -124,14 +134,14 @@
       />
     </div>
     <div class="pager">
-      <IconButton icon="chevron-left" label={t("preview.previous")} size="small" disabled={shownPage === 0} onclick={() => (page = shownPage - 1)} />
-      <span>{t("preview.page", { page: shownPage + 1, pages: preview?.pages ?? files.length })}</span>
+      <IconButton icon="chevron-left" label={t("preview.previous")} size="small" disabled={shownPage === 0} onclick={() => (view.page = shownPage - 1)} />
+      <span>{t("preview.page", { page: shownPage + 1, pages: view.preview?.pages ?? files.length })}</span>
       <IconButton
         icon="chevron-right"
         label={t("preview.next")}
         size="small"
         disabled={shownPage >= files.length - 1}
-        onclick={() => (page = shownPage + 1)}
+        onclick={() => (view.page = shownPage + 1)}
       />
     </div>
     <div class="thumbs">
@@ -141,20 +151,21 @@
           class="thumb"
           aria-current={index === shownPage ? "true" : undefined}
           aria-label={t("preview.goTo", { page: index + 1 })}
-          onclick={() => (page = index)}
+          onclick={() => (view.page = index)}
         >
-          <img src={imageUrl(file)} alt="" draggable="false" />
+          <img src={imageUrl(file)} alt="" draggable="false" loading="lazy" decoding="async" />
         </button>
       {/each}
     </div>
-  {:else if mode === "page" && web}
+  {:else if view.mode === "page" && view.web}
     <div class="web" class:busy>
-      <iframe
+      <!-- Blank while another tab is shown: a hidden frame would keep the page in memory. -->
+      {#if nav.tab === "profiles"}<iframe
         sandbox=""
         referrerpolicy="no-referrer"
-        src={`${imageUrl(web.file)}?at=${web.at}`}
+        src={`${imageUrl(view.web.file)}?at=${view.web.at}`}
         title={t("themePreview.frame", { name: editor.family.name })}
-      ></iframe>
+      ></iframe>{/if}
     </div>
   {:else}
     <div class="state">
@@ -163,7 +174,7 @@
     </div>
   {/if}
 
-  {#each warnings as warning, index (index)}
+  {#each view.warnings as warning, index (index)}
     <p class="warning"><Icon name="warn" size={13} /><span>{warning.message}</span></p>
   {/each}
   <p class="note">{t("themePreview.note")}</p>

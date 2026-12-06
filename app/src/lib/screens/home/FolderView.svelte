@@ -38,7 +38,7 @@
   );
   let selected = $state<string | null>(null);
   let focused = $state<string | null>(null);
-  let lines = $state<Record<string, HTMLElement>>({});
+  let lines = $state<Record<string, HTMLElement | null>>({});
 
   // Read when shown, then each time the home page reads its lists again (window focus, the
   // Convert tab shown again, a PDF retried).
@@ -49,6 +49,14 @@
 
   const root = $derived(tree.listings.get(folder.path));
   const rows = $derived(tree.rows);
+
+  // A line that left the tree (folder closed, file gone) is forgotten, not kept as `null`.
+  $effect(() => {
+    const shown = new Set(rows.map((row) => row.item.path));
+    untrack(() => {
+      for (const path of Object.keys(lines)) if (!shown.has(path)) delete lines[path];
+    });
+  });
   const current = $derived(focused ?? selected ?? rows[0]?.item.path ?? null);
   const profile = $derived(profileOf(folder));
 

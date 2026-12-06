@@ -3,6 +3,7 @@
 // file and its profile, and the choices of the pin dialog.
 
 import type * as api from "$lib/api";
+import { listFormat, relativeTime } from "$lib/intl";
 import {
   type ExistingAnswer,
   type ExistingChoice,
@@ -85,7 +86,7 @@ export function conversionFormatName(
 
 /** The formats of a conversion as one phrase of `language`, e.g. "Word et PDF". */
 export function formatList(formats: Format[], language: string, name = (format: Format) => formatName(format, language)): string {
-  return new Intl.ListFormat(language, { type: "conjunction" }).format(formats.map(name));
+  return listFormat(language).format(formats.map(name));
 }
 
 /**
@@ -221,7 +222,7 @@ const HOUR = 60 * MINUTE;
  * it is not this year.
  */
 export function shortWhen(time: number, now: number, language: string): string {
-  const relative = new Intl.RelativeTimeFormat(language, { numeric: "auto", style: "short" });
+  const relative = relativeTime(language);
   const elapsed = now - time;
   const then = new Date(time);
   const today = new Date(now);

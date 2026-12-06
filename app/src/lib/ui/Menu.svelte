@@ -115,35 +115,36 @@
   >
     {@render trigger()}
   </button>
-  <div
-    bind:this={menu}
-    id={menuId}
-    class="menu {align}"
-    class:up={placement.up}
-    style:max-height={placement.maxHeight === null ? undefined : `${placement.maxHeight}px`}
-    role="menu"
-    hidden={!open}
-    aria-describedby={note ? noteId : undefined}
-  >
-    {#if heading}<p class="heading" aria-hidden="true">{heading}</p>{/if}
-    {#if note}<p class="note" id={noteId}>{note}</p>{/if}
-    {#each items as item, index (item.label)}
-      <button
-        bind:this={entries[index]}
-        type="button"
-        role="menuitem"
-        class="item"
-        class:danger={item.tone === "danger"}
-        tabindex="-1"
-        disabled={item.disabled}
-        onclick={() => run(item)}
-        onkeydown={(event) => onmenukey(event, index)}
-      >
-        <span>{item.label}</span>
-        {#if item.hint}<small>{item.hint}</small>{/if}
-      </button>
-    {/each}
-  </div>
+  {#if open}
+    <div
+      bind:this={menu}
+      id={menuId}
+      class="menu {align}"
+      class:up={placement.up}
+      style:max-height={placement.maxHeight === null ? undefined : `${placement.maxHeight}px`}
+      role="menu"
+      aria-describedby={note ? noteId : undefined}
+    >
+      {#if heading}<p class="heading" aria-hidden="true">{heading}</p>{/if}
+      {#if note}<p class="note" id={noteId}>{note}</p>{/if}
+      {#each items as item, index (item.label)}
+        <button
+          bind:this={entries[index]}
+          type="button"
+          role="menuitem"
+          class="item"
+          class:danger={item.tone === "danger"}
+          tabindex="-1"
+          disabled={item.disabled}
+          onclick={() => run(item)}
+          onkeydown={(event) => onmenukey(event, index)}
+        >
+          <span>{item.label}</span>
+          {#if item.hint}<small>{item.hint}</small>{/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -194,10 +195,6 @@
     border-radius: 10px;
     background: var(--menu-bg);
     box-shadow: var(--shadow-menu);
-  }
-
-  .menu[hidden] {
-    display: none;
   }
 
   .up {

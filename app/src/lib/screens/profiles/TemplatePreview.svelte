@@ -110,7 +110,7 @@
           aria-label={t("preview.goTo", { page: index + 1 })}
           onclick={() => (page = index)}
         >
-          <img src={imageUrl(file)} alt="" draggable="false" />
+          <img src={imageUrl(file)} alt="" draggable="false" loading="lazy" decoding="async" />
         </button>
       {/each}
     </div>

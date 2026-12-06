@@ -1,6 +1,8 @@
 <!-- An open field row (05-06, 05-08): label and Markdown key, place, state, format, default
      value (D8) and allowed values. -->
 <script lang="ts">
+  import { onDestroy } from "svelte";
+
   import * as api from "$lib/api";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import {
@@ -15,13 +17,14 @@
     targetKind,
     uniqueKey,
   } from "$lib/profiles";
+  import { debounced } from "$lib/ui/debounce";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import TagInput from "$lib/ui/TagInput.svelte";
   import { languageInText } from "$lib/profiles.svelte";
   import DateFormatDialog from "./DateFormatDialog.svelte";
   import PlacePicker from "./PlacePicker.svelte";
-  import { dateExamples, today } from "./shared";
+  import { dateExamples, SLUG_DELAY, today } from "./shared";
 
   interface Props {
     row: FieldRow;
@@ -91,11 +94,16 @@
     void dateExamples(dateFormats, lang).then((written) => (examples = written));
   });
 
-  async function labelTyped() {
-    if (row.origKey !== null || keyTyped) return;
+  // The key follows the label once typing pauses: the engine writes the slug.
+  const suggestKey = debounced(async () => {
     const label = row.label;
     const key = uniqueKey(await api.slug(label), taken);
     if (!keyTyped && row.label === label) row.key = key;
+  }, SLUG_DELAY);
+  onDestroy(suggestKey.cancel);
+
+  function labelTyped() {
+    if (row.origKey === null && !keyTyped) suggestKey();
   }
 
   function chooseFormat(format: string) {

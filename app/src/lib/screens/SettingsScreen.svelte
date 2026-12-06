@@ -28,6 +28,19 @@
   let { active }: Props = $props();
 
   let section = $state<Section>("appearance");
+  /** The sections shown so far: one not opened yet takes no memory. */
+  let opened = $state<Section[]>(["appearance"]);
+
+  /** Shows `next`, mounting it the first time. */
+  function show(next: Section) {
+    section = next;
+    if (!opened.includes(next)) opened.push(next);
+  }
+
+  $effect(() => {
+    const current = section;
+    untrack(() => show(current));
+  });
 
   $effect(() => {
     if (active) untrack(() => loadSettings().catch(showFailure));
@@ -39,7 +52,7 @@
     const place = helpRequest.place;
     if (!place) return;
     helpRequest.place = null;
-    section = place.section;
+    show(place.section);
     const anchor = place.anchor;
     if (!anchor) return;
     void tick().then(() => {
@@ -63,16 +76,28 @@
   <div class="layout">
     <SectionRail bind:section panel="settings-panel" />
     <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}">
-      <div class="grid" hidden={section !== "appearance"}><AppearanceSection /></div>
-      <div class="grid" hidden={section !== "home"}><HomeSection /></div>
-      <div class="grid" hidden={section !== "conversion"}><ConversionSection /></div>
-      <div class="grid" hidden={section !== "advanced"}>
-        <AdvancedSection active={active && section === "advanced"} />
-      </div>
-      <div class="grid" hidden={section !== "cli"}>
-        <CommandLineSection active={active && section === "cli"} />
-      </div>
-      <div class="grid" hidden={section !== "fields"}><FieldsSection /></div>
+      {#if opened.includes("appearance")}
+        <div class="grid" hidden={section !== "appearance"}><AppearanceSection /></div>
+      {/if}
+      {#if opened.includes("home")}
+        <div class="grid" hidden={section !== "home"}><HomeSection /></div>
+      {/if}
+      {#if opened.includes("conversion")}
+        <div class="grid" hidden={section !== "conversion"}><ConversionSection /></div>
+      {/if}
+      {#if opened.includes("advanced")}
+        <div class="grid" hidden={section !== "advanced"}>
+          <AdvancedSection active={active && section === "advanced"} />
+        </div>
+      {/if}
+      {#if opened.includes("cli")}
+        <div class="grid" hidden={section !== "cli"}>
+          <CommandLineSection active={active && section === "cli"} />
+        </div>
+      {/if}
+      {#if opened.includes("fields")}
+        <div class="grid" hidden={section !== "fields"}><FieldsSection /></div>
+      {/if}
     </div>
   </div>
 </div>
