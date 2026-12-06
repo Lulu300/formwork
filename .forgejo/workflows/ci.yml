@@ -67,12 +67,14 @@ env:
     echo "$node_bin" >> "$GITHUB_PATH"
   # Reuses compiled crates between runs when sccache is installed on the runner
   # (docs/RELEASE.md, CI machines). The cache lives in sccache's default folder, capped.
+  # Homebrew's folder is not on the runner's PATH.
   MAC_SCCACHE: |
-    if command -v sccache >/dev/null; then
-      echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+    sccache=$(command -v sccache || ls /opt/homebrew/bin/sccache 2>/dev/null || true)
+    if [ -n "$sccache" ]; then
+      echo "RUSTC_WRAPPER=$sccache" >> "$GITHUB_ENV"
       echo "SCCACHE_CACHE_SIZE=10G" >> "$GITHUB_ENV"
     fi
-  MAC_SCCACHE_STATS: command -v sccache >/dev/null && sccache --show-stats || true
+  MAC_SCCACHE_STATS: '[ -n "$RUSTC_WRAPPER" ] && "$RUSTC_WRAPPER" --show-stats || true'
 
 jobs:
   linux:

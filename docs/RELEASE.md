@@ -183,16 +183,21 @@ The Linux jobs run in `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>`, b
 
 ### sccache (Mac and Windows)
 
-The macOS and Windows jobs set `RUSTC_WRAPPER=sccache` when `sccache` is on the runner's `PATH`, with a size cap (10 GB on the Mac, 20 GB on the Windows VM), the default cache folder (so other projects share it) and print `sccache --show-stats` at the end. Without sccache they build as before. Install it once on each machine, as the account that runs the runner (it lands in `~/.cargo/bin`, which the jobs already put on `PATH`):
+The macOS and Windows jobs set `RUSTC_WRAPPER=sccache` when `sccache` is on the runner's `PATH`, with a size cap (10 GB on the Mac, 20 GB on the Windows VM), the default cache folder (so other projects share it) and print `sccache --show-stats` at the end. Without sccache they build as before. Install it once on each machine (sccache 0.21.0, done on 2026-12-06):
 
 ```sh
-# macOS (Terminal)
-cargo install sccache --locked --version 0.10.0
+# macOS: Homebrew; the job also looks in /opt/homebrew/bin, which is not on the runner's PATH
+brew install sccache
 ```
 
 ```powershell
-# Windows VM (PowerShell)
-cargo install sccache --locked --version 0.10.0
+# Windows VM, elevated: the official binary, checked against its .sha256, into C:\tools\cargo\bin
+# (on the machine PATH that the runner account sees)
+$v = '0.21.0'; $n = "sccache-v$v-x86_64-pc-windows-msvc"
+$u = "https://github.com/mozilla/sccache/releases/download/v$v/$n.zip"
+Invoke-WebRequest $u -OutFile s.zip; Invoke-WebRequest "$u.sha256" -OutFile s.sha256
+if ((Get-FileHash s.zip).Hash -ne (Get-Content s.sha256 -Raw).Trim().Split(' ')[0]) { throw 'checksum' }
+Expand-Archive s.zip .; Copy-Item "$n\sccache.exe" C:\tools\cargo\bin\
 ```
 
 To empty a cache: `sccache --stop-server`, then delete the folder printed as "Cache location" by `sccache --show-stats`.
