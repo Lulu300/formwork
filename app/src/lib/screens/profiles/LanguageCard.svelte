@@ -15,6 +15,10 @@
     remove: (lang: string) => void;
     /** Opens Apparence on the texts of the language. */
     texts: (lang: string) => void;
+    /** Opens the theme words window on the language. */
+    words: (lang: string) => void;
+    /** Gives the language the default language's texts, after asking when it has texts of its own. */
+    copyTexts: (lang: string) => void;
   }
 </script>
 
@@ -29,7 +33,8 @@
   import Select from "$lib/ui/Select.svelte";
   import Spinner from "$lib/ui/Spinner.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
-  import { ownTexts, resetTexts } from "./theme";
+  import { hasBuiltInWords, loadBuiltInWords } from "./theme-catalog.svelte";
+  import { ownTexts, resetTexts, themeLine } from "./theme";
 
   interface Props {
     editor: ProfileEditor;
@@ -37,12 +42,10 @@
     parts: Parts;
     /** The name the template is shown with. */
     template: string;
-    /** The theme's name, until the line shows the state of the language's texts and words (WP-89). */
-    themeName: string;
     actions: CardActions;
   }
 
-  let { editor, lang, parts, template, themeName, actions }: Props = $props();
+  let { editor, lang, parts, template, actions }: Props = $props();
 
   const family = $derived(editor.family);
   const installed = $derived(!editor.isNew);
@@ -74,7 +77,14 @@
   });
   const themeItems = $derived<MenuItem[]>([
     { label: t("card.resetTexts"), onselect: () => resetTexts(family, lang), disabled: !ownTexts(family, lang) },
+    {
+      label: t("card.copyTexts", { lang: family.default_lang.toUpperCase() }),
+      onselect: () => actions.copyTexts(lang),
+      disabled: lang === family.default_lang,
+    },
   ]);
+
+  $effect(() => loadBuiltInWords(lang));
 </script>
 
 {#snippet more(items: MenuItem[], label: string)}
@@ -132,10 +142,9 @@
   {#if hasTheme(parts)}
     <div class="row">
       <span class="part">{t("parts.theme")}</span>
-      <!-- WP-89 puts the state of the language's texts and words here. -->
-      <span class="info">{themeName}</span>
+      <span class="info">{themeLine(family, lang, hasBuiltInWords(lang))}</span>
       <Button size="small" onclick={() => actions.texts(lang)}>{t("card.texts")}</Button>
-      <Button size="small" onclick={() => actions.texts(lang)}>{t("card.words")}</Button>
+      <Button size="small" onclick={() => actions.words(lang)}>{t("card.words")}</Button>
       {@render more(themeItems, t("card.themeMenu", { language }))}
     </div>
   {/if}

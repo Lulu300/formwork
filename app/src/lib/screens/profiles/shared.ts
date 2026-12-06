@@ -3,7 +3,7 @@
 
 import * as api from "$lib/api";
 import type { MessageKey } from "$lib/i18n";
-import { t } from "$lib/i18n/current.svelte";
+import { t, uiLanguage } from "$lib/i18n/current.svelte";
 import { FREE_TEXT, type TargetKind } from "$lib/profiles";
 import type { IconName } from "$lib/ui/Icon.svelte";
 
@@ -44,6 +44,6 @@ export function plural(
   other: MessageKey,
   params: Record<string, string | number> = {},
 ): string {
-  const rule = new Intl.PluralRules(document.documentElement.lang || "en").select(count);
+  const rule = new Intl.PluralRules(uiLanguage()).select(count);
   return t(rule === "one" ? one : other, { count, ...params });
 }

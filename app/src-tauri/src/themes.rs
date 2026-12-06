@@ -10,7 +10,7 @@ use formwork_core::family::FamilyPackage;
 use formwork_core::theme::TocShow;
 use formwork_ops::{
     BUILT_IN_THEMES, Error, FamilyInfo, Mapping, Output, Preview, ProfileFamily, ProfileStore,
-    ThemeId, ThemeLook, ThemeSlot,
+    ThemeId, ThemeLook, ThemeSlot, WordRow, theme_words,
 };
 use serde::Serialize;
 use tauri::State;
@@ -202,6 +202,13 @@ pub fn set_theme_file(
         slot,
         file.as_deref(),
     ))
+}
+
+/// The built-in theme words of `lang`, each with its source: `built-in`, or `english` when the
+/// language has none (SMP-19). The profile's own words are the editor's draft, not read here.
+#[tauri::command]
+pub fn built_in_words(lang: String) -> Vec<WordRow> {
+    theme_words(None, Some(&lang))
 }
 
 /// Writes the theme part of an installed profile into `folder`, chosen in the folder

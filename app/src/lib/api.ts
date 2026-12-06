@@ -304,6 +304,12 @@ export interface ThemeRecord {
   /** With field tokens, e.g. `{title}`; a language may give its own. */
   header?: string;
   footer?: string;
+  /** One line above the title (4.2). */
+  notice?: string;
+  /** Under the title block, or at the foot of the cover (4.2). */
+  cover_note?: string;
+  /** After the body (4.2). */
+  closing?: string;
   page?: PageSize;
   html?: { color_scheme?: ColorScheme; fonts?: HtmlFonts };
   /** Typst and CSS files of the package that extend the theme (theme API 1). */
@@ -312,8 +318,14 @@ export interface ThemeRecord {
 
 /** The `theme` override of a variant (`formwork_core::theme::VariantTheme`): what differs in that language. */
 export interface VariantTheme {
+  /** The texts this language sets instead of the family's; `""` shows none (4.2). */
   header?: string;
   footer?: string;
+  notice?: string;
+  cover_note?: string;
+  closing?: string;
+  /** The theme words this language changes, by word key, and only those (4.2). */
+  words?: Record<string, string>;
   /**
    * The typography of this language's theme outputs (4.2). Absent, they follow the
    * variant's `typography` (linked); present, even empty, this record alone (unlinked).
@@ -927,6 +939,18 @@ export const setThemeFile = (id: string, slot: ThemeSlot, file: string | null) =
 
 /** Writes the theme record, its files and starter custom files into `folder`; returns the paths written. */
 export const exportTheme = (id: string, folder: string) => invoke<string[]>("export_theme", { id, folder });
+
+/** A theme word with its text and where the text comes from (`formwork_docx::theme::words::WordRow`). */
+export interface WordRow {
+  /** The word key, e.g. `contents`. */
+  key: string;
+  text: string;
+  /** `built-in`, or `english` for a language without built-in words (SMP-19). */
+  source: "profile" | "built-in" | "english";
+}
+
+/** The built-in theme words of the language `lang`, in the order of the 26 keys. */
+export const builtInWords = (lang: string) => invoke<WordRow[]>("built_in_words", { lang });
 
 /** Adds a language without a Word template, a copy of the variant `copyFrom`; saved at once. */
 export const addThemeVariant = (id: string, lang: string, copyFrom: string) =>

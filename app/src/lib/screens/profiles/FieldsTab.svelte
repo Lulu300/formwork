@@ -49,6 +49,8 @@
   let list = $state<HTMLElement>();
 
   const lang = $derived(editor.lang);
+  /** Only a language with a Word template has places in it: the column and the picker are hidden otherwise. */
+  const word = $derived(editor.wordLanguages.includes(lang));
   const rows = $derived(editor.rows[lang] ?? []);
   const labels = $derived(Object.fromEntries(rows.map((row) => [row.key, label(row)])));
   const suggested = $derived(
@@ -199,10 +201,10 @@
 {#if editor.languages.length === 0}
   <p class="empty">{t("editor.templateFirst")}</p>
 {:else}
-  <div class="table" bind:this={list}>
+  <div class="table" class:no-place={!word} bind:this={list}>
     <div class="row header" aria-hidden="true">
       <span>{t("fields.columnField")}</span>
-      <span>{t("fields.columnPlace")}</span>
+      {#if word}<span>{t("fields.columnPlace")}</span>{/if}
       <span>{t("fields.columnState")}</span>
     </div>
     {#each rows as row (row.uid)}
@@ -220,20 +222,22 @@
             <span>{label(row)}</span>
             <code>{row.key}</code>
           </span>
-          <span class="place">
-            <span class="icon"><Icon name={kind ? PLACE_KINDS[kind].icon : "warn"} size={14} /></span>
-            <span class="text">
-              <span>{placeText(row)}</span>
-              <small>{placeLine(row)}</small>
+          {#if word}
+            <span class="place">
+              <span class="icon"><Icon name={kind ? PLACE_KINDS[kind].icon : "warn"} size={14} /></span>
+              <span class="text">
+                <span>{placeText(row)}</span>
+                <small>{placeLine(row)}</small>
+              </span>
             </span>
-          </span>
+          {/if}
           <span class="state">
             <Badge tone={STATES[row.state].tone}>{t(STATES[row.state].label)}</Badge>
             <span class="chevron" class:turned={open}><Icon name="chevron-right" size={14} /></span>
           </span>
         </button>
         {#if open}
-          <FieldEditor {row} {places} taken={taken(row.uid)} {labels} {lang} onremove={() => removeRow(row.uid)} />
+          <FieldEditor {row} {word} {places} taken={taken(row.uid)} {labels} {lang} onremove={() => removeRow(row.uid)} />
           {@const parts = splitPlaces(row, places)}
           {#if parts.length > 1}
             <div class="split">
@@ -334,13 +338,18 @@
   }
 
   .table {
+    --field-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) auto;
     display: flex;
     flex-direction: column;
   }
 
+  .table.no-place {
+    --field-columns: minmax(0, 1fr) auto;
+  }
+
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) auto;
+    grid-template-columns: var(--field-columns);
     align-items: center;
     gap: 12px;
     width: 100%;

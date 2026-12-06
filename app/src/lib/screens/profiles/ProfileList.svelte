@@ -15,6 +15,7 @@
   import Banner from "$lib/ui/Banner.svelte";
   import Button from "$lib/ui/Button.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import SearchField from "$lib/ui/SearchField.svelte";
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
   import { exportProfileFile, isProfileFile } from "./actions";
@@ -97,11 +98,9 @@
     </header>
 
     <div class="toolbar">
-      <label class="search">
-        <span class="sr-only">{t("profiles.search")}</span>
-        <Icon name="search" size={14} />
-        <input type="search" bind:value={listView.search} placeholder={t("profiles.search")} />
-      </label>
+      <div class="search">
+        <SearchField bind:value={listView.search} label={t("profiles.search")} />
+      </div>
       <span class="caption" id="group-by">{t("profiles.groupBy")}</span>
       <SegmentedControl
         options={[
@@ -242,20 +241,7 @@
   }
 
   .search {
-    position: relative;
-    display: flex;
-    align-items: center;
     width: 220px;
-    color: var(--muted);
-  }
-
-  .search :global(svg) {
-    position: absolute;
-    left: 10px;
-  }
-
-  .search input {
-    padding-left: 30px;
   }
 
   .caption {

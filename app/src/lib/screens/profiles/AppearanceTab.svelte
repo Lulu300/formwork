@@ -3,7 +3,8 @@
      built-in theme it starts from, the accent, the fonts (shipped ones first), the logo, the
      cover, the table of contents, the heading numbers, the page size, the web page's
      colours and fonts, and advanced custom Typst and CSS. "Texts of the language": what the
-     theme writes in the language that the shared Variante selector shows. Then removing the
+     theme writes in the language that the shared Variante selector shows (its five texts,
+     taken from the default language until set) and the way to its words. Then removing the
      theme. A setting back at the base theme's value is left unset, so it follows the base.
      The logo, the custom files and removing the theme are saved at once; the rest waits for
      Save. -->
@@ -11,6 +12,7 @@
   import { open } from "@tauri-apps/plugin-dialog";
 
   import * as api from "$lib/api";
+  import type { MessageKey } from "$lib/i18n";
   import { fieldLabel, t } from "$lib/i18n/current.svelte";
   import { DEFAULT_THEME } from "$lib/parts";
   import Button from "$lib/ui/Button.svelte";
@@ -19,7 +21,7 @@
   import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
-  import { imageUrl } from "$lib/profiles.svelte";
+  import { imageUrl, languageInText } from "$lib/profiles.svelte";
   import { confirm } from "$lib/ui/alerts.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import { drops, takeDrops } from "./drops.svelte";
@@ -28,14 +30,17 @@
   import {
     baseOf,
     fontOptions,
+    inherits,
     isAccent,
     LOGO_EXTENSIONS,
     MAX_TOC_DEPTH,
+    PROSE_TEXTS,
     same,
     setText,
     swatches,
     textOf,
     type ThemeText,
+    THEME_TEXTS,
     themeFileName,
   } from "./theme";
   import { loadSystemFonts, themes } from "./theme-catalog.svelte";
@@ -152,9 +157,30 @@
     })),
   );
 
-  /** Inserts the token of the field `key` at the end of a header or footer. */
+  /** What the field of the text `which` holds: nothing while the language takes the default language's. */
+  const valueOf = (which: ThemeText) => (inherits(editor.family, shownLang, which) ? "" : textOf(editor.family, shownLang, which));
+
+  /** The title and hint of each text. */
+  const TEXTS: Record<ThemeText, { title: MessageKey; hint: MessageKey }> = {
+    header: { title: "appearance.header", hint: "appearance.headerHint" },
+    footer: { title: "appearance.footer", hint: "appearance.footerHint" },
+    notice: { title: "appearance.notice", hint: "appearance.noticeHint" },
+    cover_note: { title: "appearance.coverNote", hint: "appearance.coverNoteHint" },
+    closing: { title: "appearance.closing", hint: "appearance.closingHint" },
+  };
+
+  /** What an empty field says: the default language's text it takes, that it is empty on purpose, or an example. */
+  function placeholderOf(which: ThemeText): string {
+    const family = editor.family;
+    if (inherits(family, shownLang, which)) {
+      return t("appearance.asDefault", { lang: family.default_lang.toUpperCase(), text: family.theme?.[which] ?? "" });
+    }
+    return family.variants[shownLang]?.theme?.[which] === "" ? t("appearance.emptyHere") : t("appearance.textPlaceholder");
+  }
+
+  /** Inserts the token of the field `key` at the end of a text. */
   function insertToken(which: ThemeText, key: string) {
-    setText(editor.family, shownLang, which, `${textOf(editor.family, shownLang, which)}{${key}}`);
+    setText(editor.family, shownLang, which, `${valueOf(which)}{${key}}`);
   }
 
   /** Asks for a file with one of `extensions`; `null` when the user cancels. */
@@ -206,18 +232,33 @@
   </div>
 {/snippet}
 
-{#snippet tokens(which: ThemeText, label: string)}
-  <div class="field">
-    <span class="caption" id={`theme-${which}`}>{label}</span>
+{#snippet tokens(which: ThemeText)}
+  {@const prose = PROSE_TEXTS.includes(which)}
+  <div class="rule stack">
+    <div class="about" id={`theme-${which}`}>
+      <span class="title">{t(TEXTS[which].title)}</span>
+      <span class="hint">{t(TEXTS[which].hint)}</span>
+    </div>
     <div class="tokens">
-      <input
-        class="mono"
-        type="text"
-        aria-labelledby={`theme-${which}`}
-        placeholder={t("appearance.textPlaceholder")}
-        value={textOf(editor.family, shownLang, which)}
-        oninput={(event) => setText(editor.family, shownLang, which, event.currentTarget.value)}
-      />
+      {#if prose}
+        <textarea
+          class="mono"
+          rows="2"
+          aria-labelledby={`theme-${which}`}
+          placeholder={placeholderOf(which)}
+          value={valueOf(which)}
+          oninput={(event) => setText(editor.family, shownLang, which, event.currentTarget.value)}
+        ></textarea>
+      {:else}
+        <input
+          class="mono"
+          type="text"
+          aria-labelledby={`theme-${which}`}
+          placeholder={placeholderOf(which)}
+          value={valueOf(which)}
+          oninput={(event) => setText(editor.family, shownLang, which, event.currentTarget.value)}
+        />
+      {/if}
       <Menu
         heading={t("editor.insertField")}
         items={rows.map((row) => ({
@@ -230,6 +271,18 @@
         {#snippet trigger()}<span class="add-field"><Icon name="plus" size={13} />{t("editor.field")}</span>{/snippet}
       </Menu>
     </div>
+    {#if prose && inherits(editor.family, shownLang, which)}
+      <p class="trust">
+        <Icon name="warn" size={14} />
+        <span>
+          {t("appearance.inheritedProse", {
+            lang: editor.family.default_lang.toUpperCase(),
+            language: languageInText(editor.family.default_lang),
+            shown: languageInText(shownLang),
+          })}
+        </span>
+      </p>
+    {/if}
   </div>
 {/snippet}
 
@@ -422,12 +475,13 @@
     <h3>{t("appearance.texts")} <span class="hint">{t("appearance.textsHint")}</span></h3>
     <VariantSwitch {editor} {attempt} />
   </div>
-  <!-- WP-89 replaces these fields with the editor of the language's texts and its "Theme words…". -->
-  <div class="rule stack">
-    <div class="texts">
-      {@render tokens("header", t("appearance.header"))}
-      {@render tokens("footer", t("appearance.footer"))}
-    </div>
+  <p class="hint rule-hint">{t("appearance.textsRule")}</p>
+  {#each THEME_TEXTS as which (which)}
+    {@render tokens(which)}
+  {/each}
+  <div class="rule">
+    {@render about(t("appearance.wordsHeading"), t("appearance.wordsHint"))}
+    <Button size="small" onclick={() => (editor.wordsFor = shownLang)}>{t("card.words")}</Button>
   </div>
 
   {#if installed && editor.wordLanguages.length > 0}
@@ -622,25 +676,21 @@
     gap: 8px 10px;
   }
 
-  .texts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 16px;
+  /* The rule of the texts, between the block's heading and its first text. */
+  .rule-hint {
+    padding: 10px 0 0;
   }
 
   .tokens {
-    position: relative;
     display: flex;
     align-items: center;
+    gap: 8px;
   }
 
-  .tokens input {
-    padding-right: 86px;
-  }
-
+  /* The field button sits on the first line of the field, a textarea included. */
   .tokens :global(.menu-button) {
-    position: absolute;
-    right: 4px;
+    align-self: flex-start;
+    margin-top: 3px;
   }
 
   .add-field {
@@ -697,8 +747,7 @@
       margin: 2px 0 0;
     }
 
-    .fonts,
-    .texts {
+    .fonts {
       grid-template-columns: minmax(0, 1fr);
     }
   }
