@@ -314,6 +314,11 @@ export interface ThemeRecord {
 export interface VariantTheme {
   header?: string;
   footer?: string;
+  /**
+   * The typography of this language's theme outputs (4.2). Absent, they follow the
+   * variant's `typography` (linked); present, even empty, this record alone (unlinked).
+   */
+  typography?: Typography;
   /** `default`: the PDF of this language comes from the theme unless the conversion asks for another engine. */
   pdf?: "default";
   [setting: string]: unknown;

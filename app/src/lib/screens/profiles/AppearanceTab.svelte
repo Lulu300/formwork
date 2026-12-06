@@ -1,10 +1,12 @@
-<!-- The Appearance tab of the editor (V4-D12): the look of the theme part, for the PDF and
-     the web page of every language. The built-in theme it starts from, the accent, the
-     fonts (shipped ones first), the logo, the cover, the table of contents, the heading
-     numbers, the header and footer of each language with field tokens, the page size, the
-     web page's colours and fonts, and advanced custom Typst and CSS. A setting back at the
-     base theme's value is left unset, so it follows the base. The logo and the custom files
-     are saved at once; the rest waits for Save. -->
+<!-- The Appearance tab of the editor (V4-D12), in two blocks (4.2). "For every language":
+     the look of the theme part, for the PDF and the web page of every language: the
+     built-in theme it starts from, the accent, the fonts (shipped ones first), the logo, the
+     cover, the table of contents, the heading numbers, the page size, the web page's
+     colours and fonts, and advanced custom Typst and CSS. "Texts of the language": what the
+     theme writes in the language that the shared Variante selector shows. Then removing the
+     theme. A setting back at the base theme's value is left unset, so it follows the base.
+     The logo, the custom files and removing the theme are saved at once; the rest waits for
+     Save. -->
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
 
@@ -18,6 +20,7 @@
   import Select from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
+  import { confirm } from "$lib/ui/alerts.svelte";
   import { showToast } from "$lib/ui/toasts.svelte";
   import { drops, takeDrops } from "./drops.svelte";
   import type { ProfileEditor } from "./profile-editor.svelte";
@@ -37,25 +40,37 @@
   } from "./theme";
   import { loadSystemFonts, themes } from "./theme-catalog.svelte";
   import ThemeGallery from "./ThemeGallery.svelte";
+  import VariantSwitch from "./VariantSwitch.svelte";
 
   interface Props {
     editor: ProfileEditor;
     attempt: (action: () => Promise<unknown>) => Promise<void>;
+    /** Opens the tab scrolled to the texts of the language; cleared once there. */
+    toTexts: boolean;
   }
 
-  let { editor, attempt }: Props = $props();
+  let { editor, attempt, toTexts = $bindable() }: Props = $props();
 
   const part = $derived(editor.family.theme);
   const base = $derived(baseOf(part, themes.catalog));
   const accent = $derived(part?.accent ?? base?.accent ?? "");
   /** The hex field: what is typed, until it is a colour. */
   let typed = $state<string | null>(null);
-  /** The language whose header and footer are shown. */
-  let textLang = $state("");
-  const shownLang = $derived(editor.languages.includes(textLang) ? textLang : editor.family.default_lang);
+  /** The language whose texts are shown: the one of the shared Variante selector. */
+  const shownLang = $derived(editor.languages.includes(editor.lang) ? editor.lang : editor.family.default_lang);
   /** Logo and custom files go into the installed profile: a new one is saved first. */
   const installed = $derived(editor.id !== null);
   const rows = $derived(editor.rows[shownLang] ?? []);
+  /** The languages without a Word template: the theme cannot be removed while there are some. */
+  const themeOnly = $derived(editor.languages.filter((lang) => !editor.family.variants[lang]?.template));
+  let textsBlock = $state<HTMLElement>();
+
+  // A language card's "Texts…" opens the tab on that language's texts.
+  $effect(() => {
+    if (!toTexts || !textsBlock) return;
+    textsBlock.scrollIntoView({ block: "start" });
+    toTexts = false;
+  });
   /** The logo as a file the window shows, read again when the theme names another. */
   let logoFile = $state<string | null>(null);
 
@@ -169,6 +184,16 @@
       showToast({ message: plural(written.length, "appearance.exportedOne", "appearance.exportedOther") });
     });
 
+  const removeTheme = () =>
+    attempt(async () => {
+      const removing = await confirm({
+        title: t("parts.removeThemeTitle"),
+        message: `${t("parts.removeThemeText")}\n\n${t("editor.savedAtOnce")}`,
+        confirmLabel: t("parts.removeThemeConfirm"),
+      });
+      if (removing) await editor.removeTheme();
+    });
+
   const custom = $derived(
     [part?.custom?.typst, part?.custom?.css].filter((file): file is string => !!file).map(themeFileName),
   );
@@ -209,7 +234,7 @@
 {/snippet}
 
 <div class="head">
-  <h3>{t("editor.appearance")} <span class="hint">{t("appearance.intro")}</span></h3>
+  <h3>{t("appearance.allLanguages")} <span class="hint">{t("appearance.allLanguagesHint")}</span></h3>
 </div>
 
 {#if !part}
@@ -326,25 +351,6 @@
     </div>
   </div>
 
-  <div class="rule stack">
-    <div class="texts-head">
-      {@render about(t("appearance.texts"), "")}
-      {#if editor.languages.length > 1}
-        <span class="caption-inline" id="texts-lang">{t("appearance.textsIn")}</span>
-        <SegmentedControl
-          options={editor.languages.map((code) => ({ value: code, label: code.toUpperCase() }))}
-          value={shownLang}
-          onchange={(code) => (textLang = code)}
-          labelledby="texts-lang"
-        />
-      {/if}
-    </div>
-    <div class="texts">
-      {@render tokens("header", t("appearance.header"))}
-      {@render tokens("footer", t("appearance.footer"))}
-    </div>
-  </div>
-
   <div class="rule">
     {@render about(t("appearance.pageSize"), t("appearance.pageSizeHint"))}
     <div class="control">
@@ -411,6 +417,27 @@
     {/each}
     <p class="trust"><Icon name="warn" size={14} /><span>{t("appearance.trust")}</span></p>
   </div>
+
+  <div class="head texts-head" bind:this={textsBlock}>
+    <h3>{t("appearance.texts")} <span class="hint">{t("appearance.textsHint")}</span></h3>
+    <VariantSwitch {editor} {attempt} />
+  </div>
+  <!-- WP-89 replaces these fields with the editor of the language's texts and its "Theme words…". -->
+  <div class="rule stack">
+    <div class="texts">
+      {@render tokens("header", t("appearance.header"))}
+      {@render tokens("footer", t("appearance.footer"))}
+    </div>
+  </div>
+
+  {#if installed && editor.wordLanguages.length > 0}
+    <div class="rule">
+      {@render about(t("parts.removeThemeHeading"), t("parts.removeThemeHint"))}
+      <span title={themeOnly.length > 0 ? t("parts.removeThemeBlocked", { langs: themeOnly.map((lang) => lang.toUpperCase()).join(", ") }) : undefined}>
+        <Button size="small" disabled={themeOnly.length > 0} onclick={removeTheme}>{t("parts.removeTheme")}</Button>
+      </span>
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -498,11 +525,6 @@
     text-transform: uppercase;
   }
 
-  .caption-inline {
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-
   .swatches {
     gap: 7px;
   }
@@ -588,7 +610,11 @@
     width: 130px;
   }
 
-  .texts-head,
+  /* The second block starts after the last setting of the first, with room above. */
+  .texts-head {
+    margin-top: 12px;
+  }
+
   .advanced-head {
     display: flex;
     flex-wrap: wrap;

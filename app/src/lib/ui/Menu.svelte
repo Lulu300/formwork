@@ -32,9 +32,11 @@
     note?: string;
     /** The side the menu lines up with. */
     align?: "left" | "right";
+    /** A round button for an icon alone, e.g. "⋯" or "+"; `label` then names it. */
+    round?: boolean;
   }
 
-  let { items, trigger, label, heading, note, align = "left" }: Props = $props();
+  let { items, trigger, label, heading, note, align = "left", round = false }: Props = $props();
 
   const menuId = $props.id();
   const noteId = `${menuId}-note`;
@@ -102,6 +104,8 @@
     bind:this={button}
     type="button"
     class="trigger"
+    class:round
+    title={round ? label : undefined}
     aria-haspopup="menu"
     aria-expanded={open}
     aria-controls={menuId}
@@ -163,6 +167,12 @@
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
+  }
+
+  .round {
+    justify-content: center;
+    width: 30px;
+    padding: 0;
   }
 
   .trigger[aria-expanded="true"] {

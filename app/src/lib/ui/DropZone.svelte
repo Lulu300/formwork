@@ -1,7 +1,8 @@
 <!-- Where files are dropped: a jade dashed area in light, a thin jade edge in the dark
      themes, highlighted while a file is dragged over the window. The files themselves come
      through Tauri's drop events, which the screen listens to. A compact zone is one row,
-     e.g. above a folder on the home page. -->
+     e.g. above a folder on the home page; a large one is the start of a new profile, with a
+     note under its buttons. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -16,18 +17,23 @@
     children?: Snippet;
     /** One row: the icon, the texts, then the buttons on the right. */
     compact?: boolean;
+    /** More room around a larger title: the first step of a screen. */
+    large?: boolean;
+    /** A line under the buttons. */
+    note?: Snippet;
   }
 
-  let { dragging, title, hint, children, compact = false }: Props = $props();
+  let { dragging, title, hint, children, compact = false, large = false, note }: Props = $props();
 </script>
 
-<div class="drop-zone" class:dragging class:compact>
+<div class="drop-zone" class:dragging class:compact class:large>
   <span class="icon"><Icon name="file" size={22} /></span>
   <div class="texts">
     <p class="title">{title}</p>
     {#if hint}<p class="hint">{hint}</p>{/if}
   </div>
   {#if children}<div class="actions">{@render children()}</div>{/if}
+  {#if note}<p class="note">{@render note()}</p>{/if}
 </div>
 
 <style>
@@ -108,6 +114,24 @@
     color: var(--head);
     font-size: 15px;
     font-weight: 600;
+  }
+
+  .large {
+    gap: 10px;
+    padding: 44px 24px 36px;
+  }
+
+  .large .title {
+    font-size: 17px;
+  }
+
+  .large .actions {
+    margin-top: 6px;
+  }
+
+  .note {
+    color: var(--muted);
+    font-size: 12px;
   }
 
   .hint {

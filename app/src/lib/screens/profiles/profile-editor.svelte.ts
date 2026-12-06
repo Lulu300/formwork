@@ -138,11 +138,6 @@ export class ProfileEditor {
     return familyParts(this.family);
   }
 
-  /** The profile has Word templates, or a new one starts from one. */
-  get hasWord(): boolean {
-    return this.parts !== "theme";
-  }
-
   /** The profile has a theme part. */
   get hasTheme(): boolean {
     return this.family.theme !== undefined;
@@ -289,20 +284,11 @@ export class ProfileEditor {
   }
 
   /**
-   * Chooses what a new profile starts from. A theme starts it at once from the built-in
-   * theme `base`, in the languages it has, else `lang`; a Word template waits for its file.
+   * Starts a new profile from the built-in theme `base`, in the languages of a theme
+   * draft it replaces, else in `lang`. A Word template drops it (`chooseTemplate`).
    */
-  async startFrom(start: Start, base: string, lang: string): Promise<void> {
+  async startFromTheme(base: string, lang: string): Promise<void> {
     if (!this.isNew) return;
-    if (start === "word") {
-      this.start = "word";
-      delete this.family.theme;
-      this.family.variants = {};
-      this.rows = {};
-      this.family.default_lang = "";
-      this.lang = "";
-      return;
-    }
     const langs = this.start === "theme" && this.languages.length > 0 ? this.languages : [lang];
     const draft = await api.themeProfileDraft(base, langs);
     this.template = null;

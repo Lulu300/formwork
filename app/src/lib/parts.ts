@@ -38,6 +38,24 @@ export function variantParts(family: api.ProfileFamily, lang: string): Parts {
   return partsOf(family.variants[lang]?.template !== undefined, family.theme !== undefined);
 }
 
+/** A language card of the editor's Général: the parts its WORD and THÈME lines show. */
+export interface LanguageCard {
+  lang: string;
+  parts: Parts;
+}
+
+/**
+ * The language cards of the editor's Général, in profile order; none for a profile
+ * without a language, which shows the start area instead. `newWord`: a new profile
+ * started from a Word template, whose variant has no template path until it is saved.
+ */
+export function languageCards(family: api.ProfileFamily, newWord = false): LanguageCard[] {
+  return Object.keys(family.variants).map((lang) => ({
+    lang,
+    parts: newWord ? partsOf(true, family.theme !== undefined) : variantParts(family, lang),
+  }));
+}
+
 /** Whether `parts` include a Word template. */
 export const hasWord = (parts: Parts) => parts !== "theme";
 

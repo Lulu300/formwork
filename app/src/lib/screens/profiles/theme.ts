@@ -1,6 +1,7 @@
 // The theme part in the editor (V4-D12) without the UI: the value each setting shows, the
-// accent swatches, the font menus, the header and footer text of each language, and the
-// summary of unsaved theme changes.
+// accent swatches, the font menus, the header and footer text of each language, the link
+// between each language's Word and theme typography (4.2), and the summary of unsaved
+// theme changes.
 
 import type * as api from "$lib/api";
 import { DEFAULT_THEME } from "$lib/parts";
@@ -72,6 +73,23 @@ export function setText(family: api.ProfileFamily, lang: string, which: ThemeTex
   else delete variant.theme;
 }
 
+/** The texts of a theme a language can set: its header and footer. */
+const THEME_TEXTS: ThemeText[] = ["header", "footer"];
+
+/** Whether the language `lang` sets a theme text of its own. */
+export const ownTexts = (family: api.ProfileFamily, lang: string) =>
+  THEME_TEXTS.some((which) => family.variants[lang]?.theme?.[which] !== undefined);
+
+/** Drops the theme texts of the language `lang`: it takes the family's again. */
+export function resetTexts(family: api.ProfileFamily, lang: string): void {
+  const variant = family.variants[lang];
+  if (!variant?.theme) return;
+  const theme = { ...variant.theme };
+  for (const which of THEME_TEXTS) delete theme[which];
+  if (Object.keys(theme).length > 0) variant.theme = theme;
+  else delete variant.theme;
+}
+
 /** `part` without the records that set nothing, as the profile stores it. */
 export function pruned(part: api.ThemeRecord): api.ThemeRecord {
   const out: api.ThemeRecord = { ...part };
@@ -93,8 +111,65 @@ export function clearedTexts(saved: api.ProfileFamily, edited: api.ProfileFamily
   }
 }
 
+/** The typography rules the Typographie section edits, in its order. */
+export const TYPOGRAPHY_RULES = [
+  "space_before",
+  "quotes",
+  "apostrophe",
+  "ellipsis",
+  "em_dash",
+  "dates",
+  "numbers",
+  "hyphenation",
+] as const;
+
+/** A typography rule the Typographie section edits. */
+export type TypographyRule = (typeof TYPOGRAPHY_RULES)[number];
+
+/**
+ * Whether the theme outputs of `variant` follow its Word typography: linked, the default,
+ * while its theme has no `typography` of its own.
+ */
+export const typographyLinked = (variant: api.Variant | undefined) => variant?.theme?.typography === undefined;
+
+/** Unlinks the theme typography of `variant`: it gets a copy of the Word rules, so nothing changes yet. */
+export function unlinkTypography(variant: api.Variant): void {
+  variant.theme = { ...variant.theme, typography: { ...variant.typography } };
+}
+
+/** Relinks the theme typography of `variant` to Word: the theme's own rules go. */
+export function relinkTypography(variant: api.Variant): void {
+  if (!variant.theme) return;
+  const { typography: _own, ...rest } = variant.theme;
+  if (Object.keys(rest).length > 0) variant.theme = rest;
+  else delete variant.theme;
+}
+
+/** A rule whose value differs between Word and the theme of a language. */
+export interface RuleDifference {
+  rule: TypographyRule;
+  word: unknown;
+  theme: unknown;
+}
+
+/**
+ * The rules whose value differs between the Word and theme typography of `variant`, a
+ * rule unset taking the language default in `defaults`. None while they are linked.
+ */
+export function typographyDifferences(
+  variant: api.Variant | undefined,
+  defaults: api.Typography | null,
+): RuleDifference[] {
+  const own = variant?.theme?.typography;
+  if (!variant || own === undefined) return [];
+  const valueIn = (rules: api.Typography | undefined, rule: TypographyRule) => rules?.[rule] ?? defaults?.[rule];
+  return TYPOGRAPHY_RULES.map((rule) => ({ rule, word: valueIn(variant.typography, rule), theme: valueIn(own, rule) })).filter(
+    (difference) => difference.word !== difference.theme,
+  );
+}
+
 /** A theme change in the summary shown before leaving the editor. */
-export type ThemeChange = { kind: "theme" } | { kind: "themeText"; lang: string };
+export type ThemeChange = { kind: "theme" } | { kind: "themeText" | "themeTypography"; lang: string };
 
 /** What differs in the theme part between the profile as saved and as edited. */
 export function themeChanges(saved: api.ProfileFamily, edited: api.ProfileFamily): ThemeChange[] {
@@ -106,6 +181,7 @@ export function themeChanges(saved: api.ProfileFamily, edited: api.ProfileFamily
     if (!before) continue;
     const texts = (theme: api.VariantTheme | undefined) => json([theme?.header, theme?.footer]);
     if (texts(before.theme) !== texts(after.theme)) out.push({ kind: "themeText", lang });
+    if (json(before.theme?.typography) !== json(after.theme?.typography)) out.push({ kind: "themeTypography", lang });
   }
   return out;
 }

@@ -50,6 +50,7 @@
       case "layout":
       case "bake":
       case "themeText":
+      case "themeTypography":
         return t(`changes.${change.kind}`, { lang: change.lang.toUpperCase() });
       default:
         return t(`changes.${change.kind}`);

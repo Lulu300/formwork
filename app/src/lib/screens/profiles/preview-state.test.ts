@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type * as api from "$lib/api";
-import { previewState } from "./preview-state";
+import { type PreviewPart, type Section, previewRule, previewState } from "./preview-state";
 
 const pages = (stale?: boolean): api.Preview => ({
   lang: "fr",
@@ -30,5 +30,33 @@ describe("preview state", () => {
     expect(previewState(undefined, undefined)).toBe("loading");
     expect(previewState(null, undefined)).toBe("none");
     expect(previewState({ ...pages(true), files: [] }, undefined)).toBe("none");
+  });
+});
+
+describe("preview rule", () => {
+  const linked: { linked: boolean; part: PreviewPart } = { linked: true, part: "word" };
+  const rule = (section: Section, typography = linked) => previewRule(section, "word+theme", "theme", typography);
+
+  it("shows the only part of a profile without a switch", () => {
+    for (const section of ["general", "fields", "typography"] as const) {
+      expect(previewRule(section, "word", "theme", linked)).toEqual({ part: "word", switcher: false });
+      expect(previewRule(section, "theme", "word", linked)).toEqual({ part: "theme", switcher: false });
+    }
+  });
+
+  it("keeps the switch on Général, Champs and a linked Typographie", () => {
+    expect(rule("general")).toEqual({ part: "theme", switcher: true });
+    expect(rule("fields")).toEqual({ part: "theme", switcher: true });
+    expect(rule("typography")).toEqual({ part: "theme", switcher: true });
+  });
+
+  it("shows Word on Mise en page and the theme on Apparence", () => {
+    expect(rule("layout")).toEqual({ part: "word", switcher: false });
+    expect(rule("appearance")).toEqual({ part: "theme", switcher: false });
+  });
+
+  it("follows the selected segment of an unlinked Typographie", () => {
+    expect(rule("typography", { linked: false, part: "word" })).toEqual({ part: "word", switcher: false });
+    expect(rule("typography", { linked: false, part: "theme" })).toEqual({ part: "theme", switcher: false });
   });
 });

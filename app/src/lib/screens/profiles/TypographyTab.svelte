@@ -3,27 +3,43 @@
      sample sentence stays in view and shows the engine's result for the current rules.
      The last rows turn the variant's formulas (`math`, MTH-01) and Mermaid diagrams
      (`mermaid`, MER-01) on or off: like the rules, they change how the body text is
-     written, per language. -->
+     written, per language. With a theme, a Word | Thème control beside Variante links the
+     language's theme rules to Word's (the default: one set for both) or unlinks them: the
+     theme gets a copy it then edits, each rule that differs naming the other part's value,
+     and relinking asks first (4.2). -->
 <script lang="ts">
   import * as api from "$lib/api";
   import type { MessageKey } from "$lib/i18n";
   import { t } from "$lib/i18n/current.svelte";
   import { DATE_FORMATS, fromLdml, isOn, setOn } from "$lib/profiles";
+  import { languageInText } from "$lib/profiles.svelte";
+  import IconButton from "$lib/ui/IconButton.svelte";
+  import SegmentedControl from "$lib/ui/SegmentedControl.svelte";
   import Select, { type SelectOption } from "$lib/ui/Select.svelte";
   import Switch from "$lib/ui/Switch.svelte";
+  import type { PreviewPart } from "./preview-state";
   import type { ProfileEditor } from "./profile-editor.svelte";
+  import RelinkDialog from "./RelinkDialog.svelte";
   import { dateExamples } from "./shared";
+  import {
+    relinkTypography,
+    type TypographyRule as Rule,
+    typographyDifferences,
+    typographyLinked,
+    unlinkTypography,
+  } from "./theme";
   import VariantSwitch from "./VariantSwitch.svelte";
 
   interface Props {
     editor: ProfileEditor;
     attempt: (action: () => Promise<unknown>) => Promise<void>;
+    /** The rules edited while the language's Word and theme rules are unlinked. */
+    part: PreviewPart;
   }
 
-  let { editor, attempt }: Props = $props();
+  let { editor, attempt, part = $bindable() }: Props = $props();
 
   type Rules = Required<Omit<api.Typography, "enabled">>;
-  type Rule = keyof Rules;
 
   /** The sample sentence of each language, as typed: straight quotes, three dots, digits. */
   const SAMPLES: Record<string, string> = {
@@ -38,7 +54,21 @@
 
   const lang = $derived(editor.lang);
   const variant = $derived(editor.variant);
-  const typography = $derived(variant?.typography ?? {});
+  const linked = $derived(typographyLinked(variant));
+  /** The theme's own rules are edited: unlinked, with Thème selected. */
+  const editsTheme = $derived(editor.hasTheme && !linked && part === "theme");
+  const typography = $derived((editsTheme ? variant?.theme?.typography : variant?.typography) ?? {});
+  /** The value of each rule in the other part, by rule, where the two differ. */
+  const others = $derived(
+    new Map(
+      typographyDifferences(variant, defaults).map((difference) => [
+        difference.rule,
+        editsTheme ? difference.word : difference.theme,
+      ]),
+    ),
+  );
+  /** The relink question is open. */
+  let relinking = $state(false);
   const text = $derived(SAMPLES[lang] ?? SAMPLES.en);
 
   $effect(() => {
@@ -69,18 +99,64 @@
     return (typography[rule] as Rules[R] | undefined) ?? defaults?.[rule];
   }
 
-  /** Sets a rule for the variant. */
-  function set<R extends Rule>(rule: R, next: Rules[R]) {
+  /** Gives the rules edited, Word's or the theme's own, the record `rules`. */
+  function write(rules: api.Typography) {
     if (!variant) return;
-    variant.typography = { ...(variant.typography ?? {}), [rule]: next };
+    if (editsTheme) variant.theme = { ...variant.theme, typography: rules };
+    else variant.typography = rules;
+  }
+
+  /** Sets a rule of the rules edited. */
+  function set<R extends Rule>(rule: R, next: Rules[R]) {
+    write({ ...typography, [rule]: next });
   }
 
   /** Lets a rule follow the language again. */
   function reset(rule: Rule) {
-    if (!variant?.typography) return;
-    const { [rule]: _dropped, ...rest } = variant.typography;
-    variant.typography = rest;
+    const { [rule]: _dropped, ...rest } = typography;
+    write(rest);
   }
+
+  /** Gives the theme its own copy of the Word rules, then shows them. */
+  function unlink() {
+    if (!variant) return;
+    unlinkTypography(variant);
+    part = "theme";
+  }
+
+  /** The theme follows the Word rules again; its own go. */
+  function relink() {
+    if (!variant) return;
+    relinkTypography(variant);
+    part = "word";
+  }
+
+  /** A rule's value as its list or switch shows it. */
+  function valueLabel(rule: Rule, shown: unknown): string {
+    if (typeof shown === "boolean") return t(shown ? "typography.on" : "typography.off");
+    const lists: Partial<Record<Rule, SelectOption[]>> = {
+      space_before: SPACE,
+      quotes: QUOTES,
+      em_dash: DASH,
+      dates: DATES,
+      numbers: NUMBERS,
+    };
+    const found = lists[rule]?.find((option) => option.value === shown);
+    if (found) return found.label;
+    return shown === "keep" ? t("typography.keep") : String(shown ?? "");
+  }
+
+  /** The title of each rule, for the relink question. */
+  const TITLES: Record<Rule, MessageKey> = {
+    space_before: "typography.space",
+    quotes: "typography.quotes",
+    apostrophe: "typography.apostrophe",
+    ellipsis: "typography.ellipsis",
+    em_dash: "typography.dash",
+    dates: "typography.dates",
+    numbers: "typography.numbers",
+    hyphenation: "typography.hyphenation",
+  };
 
   const choices = (pairs: [string, MessageKey, MessageKey?][]): SelectOption[] =>
     pairs.map(([option, label, hint]) => ({ value: option, label: t(label), hint: hint ? t(hint) : undefined }));
@@ -127,9 +203,34 @@
   ]);
 </script>
 
+{#snippet linkButton()}
+  <IconButton
+    icon={linked ? "link" : "unlink"}
+    size="small"
+    label={t(linked ? "typography.linkedTip" : "typography.unlinkedTip", { language: languageInText(lang) })}
+    onclick={() => (linked ? unlink() : (relinking = true))}
+  />
+{/snippet}
+
 <div class="head">
   <h3>{t("editor.typography")} <span class="hint">{t("typography.intro")}</span></h3>
-  {#if editor.languages.length > 0}<VariantSwitch {editor} {attempt} />{/if}
+  {#if editor.languages.length > 0}
+    <div class="tools">
+      {#if editor.hasTheme && variant}
+        <SegmentedControl
+          options={[
+            { value: "word", label: t("parts.word") },
+            { value: "theme", label: t("parts.theme") },
+          ]}
+          bind:value={part}
+          joined={linked}
+          between={linkButton}
+          label={t("typography.part")}
+        />
+      {/if}
+      <VariantSwitch {editor} {attempt} />
+    </div>
+  {/if}
 </div>
 
 {#if !variant}
@@ -146,7 +247,16 @@
       {/if}
     {/snippet}
 
-    <div class="rule">
+    <!-- Where the other part's rules differ: its value, on the origin line. -->
+    {#snippet other(rule: Rule)}
+      {#if others.has(rule)}
+        <span class="other">
+          {t(editsTheme ? "typography.wordValue" : "typography.themeValue", { value: valueLabel(rule, others.get(rule)) })}
+        </span>
+      {/if}
+    {/snippet}
+
+    <div class="rule" class:differs={others.has("space_before")}>
       <div class="about">
         <span class="title">{t("typography.space")}</span>
         <span class="hint">{t("typography.spaceHint")}</span>
@@ -155,9 +265,10 @@
       <div class="control">
         <Select options={SPACE} value={value("space_before") ?? ""} onchange={(next) => set("space_before", next as api.SpaceBefore)} />
       </div>
+      {@render other("space_before")}
     </div>
 
-    <div class="rule">
+    <div class="rule" class:differs={others.has("quotes")}>
       <div class="about">
         <span class="title">{t("typography.quotes")}</span>
         <span class="hint">{t("typography.quotesHint")}</span>
@@ -166,6 +277,7 @@
       <div class="control">
         <Select options={QUOTES} value={value("quotes") ?? ""} onchange={(next) => set("quotes", next as api.Quotes)} />
       </div>
+      {@render other("quotes")}
     </div>
 
     <div class="rule">
@@ -177,6 +289,7 @@
         {t("typography.apostrophe")}
       </Switch>
       {@render origin("apostrophe")}
+      {@render other("apostrophe")}
     </div>
 
     <div class="rule">
@@ -184,9 +297,10 @@
         {t("typography.ellipsis")}
       </Switch>
       {@render origin("ellipsis")}
+      {@render other("ellipsis")}
     </div>
 
-    <div class="rule dash">
+    <div class="rule dash" class:differs={others.has("em_dash")}>
       <div class="about">
         <span class="title">{t("typography.dash")}</span>
         <span class="hint">{t("typography.dashHint")}</span>
@@ -208,9 +322,10 @@
           onchange={(next) => set("em_dash", next as api.EmDash)}
         />
       </div>
+      {@render other("em_dash")}
     </div>
 
-    <div class="rule">
+    <div class="rule" class:differs={others.has("dates")}>
       <div class="about">
         <span class="title">{t("typography.dates")}</span>
         <span class="hint">{t("typography.datesHint")}</span>
@@ -219,9 +334,10 @@
       <div class="control">
         <Select options={DATES} value={value("dates") ?? ""} onchange={(next) => set("dates", next)} />
       </div>
+      {@render other("dates")}
     </div>
 
-    <div class="rule">
+    <div class="rule" class:differs={others.has("numbers")}>
       <div class="about">
         <span class="title">{t("typography.numbers")}</span>
         <span class="hint">{t("typography.numbersHint")}</span>
@@ -230,6 +346,7 @@
       <div class="control">
         <Select options={NUMBERS} value={value("numbers") ?? ""} onchange={(next) => set("numbers", next as api.Numbers)} />
       </div>
+      {@render other("numbers")}
     </div>
 
     <div class="rule">
@@ -241,6 +358,7 @@
         {t("typography.hyphenation")}
       </Switch>
       {@render origin("hyphenation")}
+      {@render other("hyphenation")}
     </div>
 
     <div class="rule">
@@ -261,6 +379,20 @@
   </div>
 {/if}
 
+{#if relinking && variant}
+  <RelinkDialog
+    name={editor.family.name}
+    language={languageInText(lang)}
+    changes={typographyDifferences(variant, defaults).map((difference) => ({
+      title: t(TITLES[difference.rule]),
+      from: valueLabel(difference.rule, difference.theme),
+      to: valueLabel(difference.rule, difference.word),
+    }))}
+    onrelink={relink}
+    onclose={() => (relinking = false)}
+  />
+{/if}
+
 <style>
   .head {
     display: flex;
@@ -268,6 +400,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px 12px;
+  }
+
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
   }
 
   h3 {
@@ -300,21 +439,31 @@
     font-size: 14px;
   }
 
+  /* Two rules per row: a row has one height, its titles start at the same top, and its
+     divider runs across both columns, so the space between them is padding, not a gap. */
   .rules {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 24px;
+  }
+
+  .rules > :nth-child(odd) {
+    padding-right: 12px;
+  }
+
+  .rules > :nth-child(even) {
+    padding-left: 12px;
   }
 
   /* A rule: its text, then its list in a column of fixed width on the right, so the lists
      and the switches of every row line up. The dash switch sits just before its list. A
      switch row spans the columns, and its "Language default" note comes under its text, as
-     in the other rows. */
+     in the other rows. Every control is centred on the title line. */
   .rule {
+    --title-line: calc(13.5px * 1.45);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto clamp(150px, 48%, 200px);
-    align-items: center;
-    align-content: center;
+    align-items: start;
+    align-content: start;
     gap: 1px 12px;
     padding: 10px 0;
     border-bottom: 1px solid var(--rule);
@@ -322,6 +471,14 @@
 
   .rule > :global(.switch-row) {
     grid-column: 1 / -1;
+    align-items: flex-start;
+  }
+
+  .control,
+  .toggle {
+    display: grid;
+    align-content: center;
+    height: var(--title-line);
   }
 
   .about,
@@ -337,6 +494,19 @@
 
   .dash .about {
     grid-column: 1;
+  }
+
+  /* A rule whose value differs in the other part names that value on its origin line. */
+  .differs .about {
+    grid-row: span 2;
+  }
+
+  .other {
+    grid-column: 3;
+    align-self: end;
+    padding-left: 13px;
+    color: var(--muted);
+    font-size: 11px;
   }
 
   .toggle {
@@ -378,6 +548,11 @@
   @media (max-width: 1099.98px) {
     .rules {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rules > :nth-child(n) {
+      padding-right: 0;
+      padding-left: 0;
     }
   }
 
