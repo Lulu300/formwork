@@ -708,6 +708,10 @@ fn english_texts_are_unchanged() {
             "the theme file theme/logo.svg leads out of /acme/look: a theme reads its files only from the folder of its YAML file",
         ),
         (
+            usage_theme_texts_lang("acme", "de"),
+            "the theme texts file de.yaml has no language to go to: profile acme has no de language; add it first, or remove the file",
+        ),
+        (
             usage_theme_files_too_large(64),
             "the theme files would take more than 64 MB in the profile: use smaller files",
         ),

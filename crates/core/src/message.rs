@@ -408,6 +408,10 @@ catalog! {
         en: "the theme file {file} leads out of {folder}: a theme reads its files only from the folder of its YAML file",
         fr: "Le fichier de thème {file} sort de {folder} : un thème ne lit ses fichiers que dans le dossier de son fichier YAML",
     }
+    usage_theme_texts_lang(id, lang) "usage.theme-texts-lang" {
+        en: "the theme texts file {lang}.yaml has no language to go to: profile {id} has no {lang} language; add it first, or remove the file",
+        fr: "Le fichier de textes {lang}.yaml n’a pas de langue où aller : le profil {id} n’a pas de langue {lang} ; ajoutez-la d’abord, ou retirez le fichier",
+    }
     usage_theme_files_too_large(limit) "usage.theme-files-too-large" {
         en: "the theme files would take more than {limit} MB in the profile: use smaller files",
         fr: "Les fichiers du thème dépasseraient {limit} Mo dans le profil : utilisez des fichiers plus petits",

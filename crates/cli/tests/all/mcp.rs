@@ -1842,3 +1842,50 @@ async fn the_theme_arguments_shape_the_tools() {
     );
     assert!(!message.contains("SMP-01"), "{message}");
 }
+
+/// The 4.2 theme keys through `save_profile` and `get_profile`: texts, words and a
+/// typography of the theme in a language's override, which `typography: null` links again,
+/// and `typography_linked` for each language. Acme is made up.
+#[tokio::test]
+async fn theme_texts_words_and_typography_travel_through_the_tools() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "acme", "theme": "report", "lang": "fr" }),
+    )
+    .await;
+    let shown = ok(&client, "get_profile", json!({ "id": "acme" })).await;
+    assert_eq!(shown["typography_linked"], json!({ "fr": true }));
+
+    let own = json!({ "notice": "Confidentiel", "cover_note": "Interne", "closing": "Merci",
+        "words": { "contents": "Sommaire" }, "typography": { "quotes": "french" } });
+    let saved = ok(
+        &client,
+        "save_profile",
+        json!({ "id": "acme", "mapping": { "theme": own } }),
+    )
+    .await;
+    assert!(saved["warnings"].as_array().unwrap().is_empty());
+    let shown = ok(&client, "get_profile", json!({ "id": "acme" })).await;
+    assert_eq!(shown["typography_linked"], json!({ "fr": false }));
+    let theme = &shown["profile"]["variants"]["fr"]["theme"];
+    assert_eq!(theme["closing"], "Merci");
+    assert_eq!(theme["words"]["contents"], "Sommaire");
+
+    ok(
+        &client,
+        "save_profile",
+        json!({ "id": "acme", "mapping": { "theme": { "typography": null, "notice": "Confidentiel" } } }),
+    )
+    .await;
+    let shown = ok(&client, "get_profile", json!({ "id": "acme" })).await;
+    assert_eq!(shown["typography_linked"], json!({ "fr": true }));
+    assert!(shown["profile"]["variants"]["fr"]["theme"]["words"].is_null());
+
+    // A wrong value is refused with the key it is under.
+    let bad = json!({ "id": "acme", "mapping": { "theme": { "words": { "contents": [1] } } } });
+    let message = error(&client, "save_profile", bad).await;
+    assert!(message.contains("contents"), "{message}");
+}
