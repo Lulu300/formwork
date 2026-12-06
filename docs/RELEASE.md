@@ -7,7 +7,7 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.1.1: `Formwork-4.1.1-macos-universal.pkg`, `Formwork-4.1.1-windows-x64-setup.exe`, `formwork_4.1.1_amd64.deb` and `formwork-4.1.1-linux-x64.tar.gz`.
+For 4.2.0: `Formwork-4.2.0-macos-universal.pkg`, `Formwork-4.2.0-windows-x64-setup.exe`, `formwork_4.2.0_amd64.deb` and `formwork-4.2.0-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
@@ -41,7 +41,7 @@ A manual run takes a `jobs` input. `ci.yml`: `linux` (the default: every Linux c
 Locally on the Mac, also run:
 
 - `scripts/samples-check.sh` on the real files in `samples/`, never committed or quoted. It prints only counts, exit codes and warning IDs.
-- A round trip of each 4.1 feature with the CLI on synthetic files, in a temporary `FORMWORK_HOME`: a theme PDF and a web page with each of the seven built-in themes (`formwork convert x.md --theme <id> --to pdf,html`, no Word or LibreOffice needed), `profile template bake`, page numbers, `template check`, `accept` and `restore`, `template mark`, `template export --marked` and `--original`, and a marked field filled and read back. The theme PDF and web page of a 20-page document each take well under 2 s.
+- A round trip of each 4.1 and 4.2 feature with the CLI on synthetic files, in a temporary `FORMWORK_HOME`: a theme PDF and a web page with each of the seven built-in themes (`formwork convert x.md --theme <id> --to pdf,html`, no Word or LibreOffice needed), `profile template bake`, page numbers, `template check`, `accept` and `restore`, `template mark`, `template export --marked` and `--original`, a marked field filled and read back, and for 4.2 the five theme texts (`notice`, `cover_note`, `closing`, header, footer) in each built-in theme, `""` in one language, a language that inherits the default's texts, changed words and `formwork theme words` (a language with no built-in words warns SMP-19 once), `profile typography unlink` and `link`, and `profile theme export` then `profile theme set --look` giving the same hash. The theme PDF and web page of a 20-page document each take well under 2 s.
 - `scripts/app-memory.sh` on the release app (`cd app && npm run tauri build -- --bundles app` builds it), with `FORMWORK_HOME` set to an empty temporary folder so that your own settings and profiles stay out of it: idle memory, target under 100 MB of physical footprint.
 
 ## 3. Check the output in Word
@@ -121,6 +121,8 @@ Also check, after that upgrade, that the profiles made with 3.0.4 are still list
 
 Then check the upgrade from 4.0.4 the same way: with 4.0.4 installed, install the new package over it, then check that `formwork --version` prints `formwork <version>`, that the 4.0.4 profiles are still listed and convert unchanged (they are marked only when you ask: `profile template mark`), and that a profile made or marked by the new version is still listed by 4.0.4, which keeps its new keys and files (`originals/`, `theme/`) and shows a stale original after an edit.
 
+Then check the upgrade from 4.1.1 to 4.2 the same way: a profile made by 4.1.1 is used by the new version and, untouched, written back byte for byte; a 4.2 profile (texts, words, `typography`) read and saved by 4.1.1 keeps every new key (SMP-04 warnings).
+
 To start again from scratch:
 
 ```sh
@@ -139,7 +141,7 @@ Then check that:
 - Settings → Apps → Installed apps (Windows 11) or Apps & features (Windows 10) lists Formwork with the new version;
 - installing the same file again leaves one `Formwork\bin` entry in the user `PATH` (`[Environment]::GetEnvironmentVariable('Path', 'User')`);
 - uninstalling from there removes `%LOCALAPPDATA%\Formwork` and the `PATH` entry, and keeps `%APPDATA%\Formwork\config\profiles`;
-- installed over Formwork 3.0.4 and over 4.0.4, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4 or 4.0.4 profiles are still listed and convert.
+- installed over Formwork 3.0.4, 4.0.4 and 4.1.1, the setup file leaves one `Formwork\bin` entry in the user `PATH`, `formwork --version` prints the new version, and the 3.0.4, 4.0.4 or 4.1.1 profiles are still listed and convert.
 
 ### Linux
 
@@ -149,7 +151,7 @@ On an Ubuntu 22.04 or Debian 12 machine that never had Formwork, run `sudo apt i
 - Formwork opens from the application menu and converts a Markdown file to DOCX and back;
 - the `.tar.gz` holds a `formwork` that runs on its own;
 - `sudo apt remove formwork` removes `/usr/bin/formwork`;
-- installed over `formwork_3.0.4_amd64.deb` and over `formwork_4.0.4_amd64.deb`, `formwork --version` prints the new version and the 3.0.4 or 4.0.4 profiles are still listed and convert.
+- installed over `formwork_3.0.4_amd64.deb`, `formwork_4.0.4_amd64.deb` and `formwork_4.1.1_amd64.deb`, `formwork --version` prints the new version and the 3.0.4, 4.0.4 or 4.1.1 profiles are still listed and convert.
 
 ## 6. Tag and publish
 

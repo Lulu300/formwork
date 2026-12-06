@@ -2,6 +2,26 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.2.0] - unreleased
+
+### Added
+
+- Three theme texts per language next to the header and footer: `notice` (the "Mention", a line above the title), `cover_note` (the "Note de garde", under the title block) and `closing` (the "Texte de fin", after the body). The seven themes place them in the PDF and the web page (on the cover when the theme has one). They take field tokens and inline Markdown; a picture, raw HTML or a block is shown as plain text with an SMP-20 warning. `""` shows nothing in that language, and a language that sets none shows the profile's text.
+- The words a theme writes (Contents, Page, Revision history, the alert titles, 26 in all) are built in for English, French, German, Spanish, Italian, Dutch and Portuguese, and a profile can change any of them per language (`words` in the language's theme settings). The German, Spanish, Italian, Dutch and Portuguese words are new translations. A language without built-in words shows the English ones with an SMP-19 warning. `formwork theme words [--lang] [--profile]` lists them with their source; MCP `get_profile` returns `theme_words`.
+- Theme typography per language, linked to the Word typography by default: `formwork profile typography unlink <id> --lang <l>` gives the theme outputs a copy to edit, `link` goes back (MCP `get_profile` returns `typography_linked`).
+- `formwork profile theme export` writes `texts/<lang>.yaml` for each language (texts and words), and `profile theme set --look` reads them back.
+- The app's profile editor is reorganized. General has a "Commencez ici" start area and one card per language with a Word line and a Theme line. Typography has a `Word ⛓ Theme` control. Appearance has "Textes de la langue" with the five texts per language and a "Mots du thème" dialog (search, modified only, reset). "Ajouter une langue" can open the theme words afterwards.
+
+### Changed
+
+- The theme's own typography rules also stop with `--typography off`.
+- A theme record with an unknown word key keeps it and warns (SMP-04).
+- In the app, "Emplacement (Word)" is hidden for a language without a Word template.
+
+### Fixed
+
+- The SMP-19 warning lists the figure caption word among the words shown in English.
+
 ## [4.1.1] - 2026-12-06
 
 ### Fixed

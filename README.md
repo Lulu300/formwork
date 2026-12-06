@@ -7,12 +7,12 @@
 
 Formwork turns Markdown into Word documents that follow your company template, and turns the Word file back into Markdown. It runs on your computer, offline. People use the app, scripts use the CLI, and AI agents use the MCP server.
 
-Version 4.1 covers:
+Version 4.2 covers:
 
 - Markdown ⇄ DOCX, with cover page, fields, version table and table of contents filled from the Markdown front matter;
 - the way back: unchanged blocks return as you wrote them, field values edited in Word return to the front matter, and comments and tracked changes go to a review file;
 - PDF, through Microsoft Word or LibreOffice;
-- themes: seven built-in looks (`paper`, `article`, `report`, `memo`, `spec`, `docs`, `handout`) that make a PDF with Typst and a self-contained web page, with no Word or LibreOffice and no Word template; a profile can hold a theme of its own (accent, fonts, logo, header and footer per language, custom Typst and CSS), edited in the app's Apparence tab;
+- themes: seven built-in looks (`paper`, `article`, `report`, `memo`, `spec`, `docs`, `handout`) that make a PDF with Typst and a self-contained web page, with no Word or LibreOffice and no Word template; a profile can hold a theme of its own (accent, fonts, logo, custom Typst and CSS), edited in the app's Apparence tab, with per language a header, a footer, a notice, a cover note and a closing text, the theme's words (Contents, Page, alert titles…, built in for English, French, German, Spanish, Italian, Dutch and Portuguese) and, if you want, typography of their own instead of the Word one;
 - profiles: a Word template plus its settings, with one variant per language (`fr`, `en`…), an organization and a kind of document, field labels and default values, and preview images of their pages; shared as a `.formwork-profile` file, or several at once as a `.formwork-profiles` file;
 - layout rules per profile language: tables that fit their content, table rows kept whole, page breaks before chosen heading levels, headings kept with the next paragraph, widow control, the depth of the table of contents and the page break after it, each shown against what the template already does;
 - page numbers per language (number, 3 / 12 or Page 3 of 12, and where), and "bake into the template", which writes the layout rules into the Word template itself so that everyone who uses it in Word gets them;
@@ -32,34 +32,34 @@ Version 4.1 covers:
 
 **macOS (app and CLI).**
 
-1. Download `Formwork-4.1.1-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
+1. Download `Formwork-4.2.0-macos-universal.pkg` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Apple Silicon and Intel Macs, macOS 11 or later.
 2. Open it. The package is not signed, so macOS may block it the first time. Then either:
    - open System Settings → Privacy & Security, scroll down and click "Open Anyway"; or
-   - run `xattr -d com.apple.quarantine Formwork-4.1.1-macos-universal.pkg` in a terminal, then open the package again.
+   - run `xattr -d com.apple.quarantine Formwork-4.2.0-macos-universal.pkg` in a terminal, then open the package again.
 3. Follow the installer. It installs `/Applications/Formwork.app`, with the CLI inside it, and `/usr/local/bin/formwork`, a link to that CLI.
 
 Or install from a terminal, which skips the Gatekeeper prompt:
 
 ```sh
-sudo installer -pkg ~/Downloads/Formwork-4.1.1-macos-universal.pkg -target /
+sudo installer -pkg ~/Downloads/Formwork-4.2.0-macos-universal.pkg -target /
 formwork --version
 ```
 
 **Windows (app and CLI).**
 
-1. Download `Formwork-4.1.1-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
+1. Download `Formwork-4.2.0-windows-x64-setup.exe` from the [releases page](https://<forgejo-host>/Lulu300/formwork/releases). It runs on Windows 10 or later, 64-bit.
 2. Open it. The file is not signed, so Microsoft Defender SmartScreen may warn you: click "More info", then "Run anyway".
 3. Follow the installer. It installs Formwork for your account only, without administrator rights, in `%LOCALAPPDATA%\Formwork`, and adds `%LOCALAPPDATA%\Formwork\bin` (the `formwork` CLI) to your user `PATH`.
 4. Open a new terminal to get the `formwork` command: terminals opened before the install keep the old `PATH`.
 
 **Linux (app and CLI).** Debian 12 or later, Ubuntu 22.04 or later, x86_64.
 
-1. Download `formwork_4.1.1_amd64.deb` from the releases page.
-2. Run `sudo apt install ./formwork_4.1.1_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
+1. Download `formwork_4.2.0_amd64.deb` from the releases page.
+2. Run `sudo apt install ./formwork_4.2.0_amd64.deb`. It installs the app (`formwork-app`, with its menu entry) and `/usr/bin/formwork`, and pulls WebKitGTK and GTK from your distribution.
 
 The `.deb` is not signed: `apt` installs a local file without a signature check, and nothing else warns you. Check the download against its `.sha256` file if you want to be sure.
 
-For the CLI alone, download `formwork-4.1.1-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
+For the CLI alone, download `formwork-4.2.0-linux-x64.tar.gz`, unpack it and copy `formwork` to a folder on your `PATH`.
 
 Each file comes with a `.sha256` file on the releases page. To check a download, run `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows PowerShell) and compare.
 
@@ -160,9 +160,19 @@ The app shows these setups with the path of your computer filled in, ready to co
 
 You can then ask: "Write a specification of the billing module and give it to me as a Word document with the `corp` profile." Paths given to the tools must be absolute.
 
+## Upgrading from 4.1
+
+Install 4.2.0 over 4.1.x with the installer of your system. Then:
+
+- **Your profiles are kept** and are written back unchanged until you edit them. A profile with a theme keeps its look.
+- **New in a profile:** per language, the `notice`, `cover_note` and `closing` texts, `words` and `typography` of the language's theme override. A 4.2 profile edited with 4.1.x keeps all of them, because 4.1.x keeps the keys it does not know (with an SMP-04 warning); it does not show them. Edit and replace such profiles with 4.2.
+- **Theme words in German, Spanish, Italian, Dutch and Portuguese are new translations** (English and French were already there), not yet reviewed by native speakers. A language without built-in words shows the English ones, with an SMP-19 warning; the profile can set its own (`formwork theme words`, the app's "Mots du thème").
+- **The theme follows the Word typography** by default, as in 4.1. `formwork profile typography unlink` gives a language its own theme rules.
+- **Building from source** still needs Rust 1.95 or later.
+
 ## Upgrading from 4.0
 
-Install 4.1.1 over 4.0.x with the installer of your system. Then:
+Install 4.2.0 over 4.0.x with the installer of your system. Then:
 
 - **Your profiles are kept** and work as before. A profile made with 4.0 is not changed until you ask: `formwork profile template mark <id>` (the app's "Marquer les champs") marks its fields, and keeps your template as given in `originals/`. A new profile, a language added with a template and a replaced template are marked by themselves.
 - **A 4.1 profile edited with 4.0.x** keeps its theme, its originals and its marks, because 4.0.x keeps the keys and files it does not know. Its original template, however, is not updated by 4.0.x, so it is stale. Replace the templates of 4.1 profiles with 4.1 only: a 4.0.x replace swaps the template, which loses the marks, and disables the text fields it cannot find. To recover, run `formwork profile template mark <id>` with 4.1: it takes the template as it is for the new original, marks a copy, and lists the fields whose marks are gone (TPL-20, disabled), which you place again.
@@ -172,7 +182,7 @@ Install 4.1.1 over 4.0.x with the installer of your system. Then:
 
 ## Upgrading from 3.0
 
-Install 4.1.1 over 3.0.x with the installer of your system (read the 4.0 section above too). Then:
+Install 4.2.0 over 3.0.x with the installer of your system (read the 4.0 section above too). Then:
 
 - **Your profiles are kept** and read as they are. The new `layout:` part is optional; Formwork 3.0.x converts with such a profile without its layout rules, and drops them if it imports or saves it.
 - **Tables now fit their content**, instead of spanning the page with equal columns, in every profile, so existing documents get new tables at their next conversion. To keep the 3.0 tables, set `layout: { tables: { width: page } }` in the variant (or "Full width" in the app's Layout tab), or convert once with `formwork convert report.md --layout off` (MCP `layout: false`), which skips every layout rule.
