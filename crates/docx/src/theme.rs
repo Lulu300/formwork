@@ -3,7 +3,7 @@
 //! tables, the pictures and the diagrams of a DOCX conversion, without a Word template.
 //! Each function reuses the DOCX path, so that a document reads the same in every output.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::Path;
 
@@ -20,6 +20,7 @@ use crate::math::Display;
 use crate::model::{Alignment, Block, Inline};
 use crate::package::Package;
 use crate::template::convert::{Document, read_document};
+pub use crate::write::code::syntect_sets;
 use crate::write::slug::Slugger;
 use crate::write::{ensure_styles_part, html_only_table, image, plain_text, visit_blocks};
 use crate::{diagram, math};
@@ -352,32 +353,38 @@ pub struct Picture {
 /// ([`is_remote`], SMP-02).
 pub fn load_picture(src: &str, base_dir: &Path) -> Output<Option<Picture>> {
     let mut warnings = Vec::new();
-    let picture = image::load(src, base_dir, &mut warnings).and_then(|picture| {
-        let (data, ext) = match (picture.svg, picture.ext) {
-            (Some(svg), _) => {
-                let folder = match image::find_file(src, base_dir) {
-                    Some((file, _)) => file.parent().map(Path::to_path_buf),
-                    None => Some(base_dir.to_path_buf()),
-                };
-                (
-                    self_contained(src, &svg, folder.as_deref(), &mut warnings)?,
-                    "svg",
-                )
-            }
-            (None, "bmp") => (to_png(&picture.raster)?, "png"),
-            (None, ext) => (picture.raster, ext),
-        };
-        Some(Picture {
-            data,
-            ext,
-            width: picture.width,
-            height: picture.height,
-        })
-    });
+    let picture = read_picture(src, base_dir, &mut warnings);
     Output {
         value: picture,
         warnings,
     }
+}
+
+/// The picture of [`load_picture`], its warnings pushed to `warnings`. An SVG is only
+/// redrawn and measured, never rasterized: no theme output uses a PNG of it.
+fn read_picture(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
+    let source = image::read_source(src, base_dir, warnings)?;
+    if image::is_svg(&source.bytes, source.svg_hint) {
+        let folder = source.file.as_deref().and_then(Path::parent);
+        let redrawn = self_contained(src, &source.bytes, folder.or(Some(base_dir)), warnings)?;
+        return Some(Picture {
+            data: redrawn.svg,
+            ext: "svg",
+            width: redrawn.width,
+            height: redrawn.height,
+        });
+    }
+    let picture = image::convert_or_warn(src, source.bytes, source.svg_hint, warnings)?;
+    let (data, ext) = match picture.ext {
+        "bmp" => (to_png(&picture.raster)?, "png"),
+        ext => (picture.raster, ext),
+    };
+    Some(Picture {
+        data,
+        ext,
+        width: picture.width,
+        height: picture.height,
+    })
 }
 
 /// The files of a theme part that both theme outputs use (theme API 1), read from the
@@ -454,34 +461,42 @@ fn named_file<'a>(
 /// format, or a file that cannot be read whole, gives `None` and an SMP-16 warning.
 pub fn theme_logo(file: &str, data: &[u8]) -> Output<Option<Picture>> {
     let mut warnings = Vec::new();
-    let refused = |detail: String| Warning::new(message::smp_16_logo(file, detail));
-    let picture = match image::convert(file, data.to_vec(), false) {
-        Ok(picture) => match (picture.svg, picture.ext) {
-            (Some(svg), _) => {
-                self_contained(file, &svg, None, &mut warnings).map(|svg| (svg, "svg"))
-            }
-            // Decoded whole: a broken picture would make the theme PDF fail.
-            (None, ext @ ("png" | "jpeg")) => match ::image::load_from_memory(&picture.raster) {
-                Ok(_) => Some((picture.raster, ext)),
-                Err(_) => {
-                    warnings.push(refused("it cannot be decoded".to_owned()));
-                    None
+    let refused = |detail: &str| Warning::new(message::smp_16_logo(file, detail.to_owned()));
+    let picture = if image::is_svg(data, false) {
+        match image::self_contained_svg(file, data, None) {
+            Ok(redrawn) => {
+                if redrawn.dropped {
+                    warnings.push(Warning::new(message::img_04_svg_link(file)));
                 }
-            },
-            (None, _) => {
-                warnings.push(refused("it is not SVG, PNG or JPEG".to_owned()));
+                Some(Picture {
+                    data: redrawn.svg,
+                    ext: "svg",
+                    width: redrawn.width,
+                    height: redrawn.height,
+                })
+            }
+            Err(_) => {
+                warnings.push(refused("it cannot be read as a picture"));
                 None
             }
         }
-        .map(|(data, ext)| Picture {
-            data,
-            ext,
-            width: picture.width,
-            height: picture.height,
-        }),
-        Err(_) => {
-            warnings.push(refused("it cannot be read as a picture".to_owned()));
-            None
+    } else {
+        // The header gives the size: a broken body is not decoded here.
+        match image::convert(file, data.to_vec(), false) {
+            Ok(picture) if matches!(picture.ext, "png" | "jpeg") => Some(Picture {
+                data: picture.raster,
+                ext: picture.ext,
+                width: picture.width,
+                height: picture.height,
+            }),
+            Ok(_) => {
+                warnings.push(refused("it is not SVG, PNG or JPEG"));
+                None
+            }
+            Err(_) => {
+                warnings.push(refused("it cannot be read as a picture"));
+                None
+            }
         }
     };
     Output {
@@ -490,20 +505,20 @@ pub fn theme_logo(file: &str, data: &[u8]) -> Output<Option<Picture>> {
     }
 }
 
-/// The SVG of the image `src` redrawn self-contained, with the IMG-04 warning of a linked
-/// picture left out, or of an SVG that cannot be redrawn (then `None`).
+/// The SVG of the image `src` redrawn self-contained and measured, with the IMG-04
+/// warning of a linked picture left out, or of an SVG that cannot be redrawn (then `None`).
 fn self_contained(
     src: &str,
     svg: &[u8],
     resources: Option<&Path>,
     warnings: &mut Vec<Warning>,
-) -> Option<Vec<u8>> {
+) -> Option<image::Redrawn> {
     match image::self_contained_svg(src, svg, resources) {
-        Ok((svg, dropped)) => {
-            if dropped {
+        Ok(redrawn) => {
+            if redrawn.dropped {
                 warnings.push(Warning::new(message::img_04_svg_link(src)));
             }
-            Some(svg)
+            Some(redrawn)
         }
         Err(text) => {
             warnings.push(Warning::new(text));
@@ -582,8 +597,11 @@ pub fn draw_diagrams(
     let lang = &package.lang;
     let drawn = diagram::draw(&sources, renderer, &font);
     let mut diagrams = HashMap::new();
-    let mut warned = HashSet::new();
     for (index, source) in sources.iter().enumerate() {
+        // A source repeated in the document is drawn, and warned about, once.
+        if diagrams.contains_key(*source) {
+            continue;
+        }
         let number = index + 1;
         let result = &drawn[*source];
         let warn = |text: Text, warnings: &mut Vec<Warning>| warnings.push(Warning::new(text));
@@ -593,20 +611,16 @@ pub fn draw_diagrams(
                 Diagram::Refused
             }
             DiagramResult::Svg { svg, notes } => {
-                if warned.insert(*source) {
-                    for note in notes {
-                        warn(diagram::note(number, source, note), &mut warnings);
-                    }
+                for note in notes {
+                    warn(diagram::note(number, source, note), &mut warnings);
                 }
-                let redrawn = image::self_contained_svg(source, svg, None)
-                    .and_then(|(svg, _)| Ok((image::render_svg(source, svg.clone())?, svg)));
-                match redrawn {
-                    Ok((picture, svg)) => {
+                match image::self_contained_svg(source, svg, None) {
+                    Ok(redrawn) => {
                         let (alt, title) = diagram::alt_and_title(source, lang);
                         Diagram::Drawn {
-                            svg,
-                            width: picture.width,
-                            height: picture.height,
+                            svg: redrawn.svg,
+                            width: redrawn.width,
+                            height: redrawn.height,
                             alt,
                             title,
                         }
@@ -650,5 +664,66 @@ fn display_of(display: bool) -> Display {
         Display::Block
     } else {
         Display::Inline
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>"#;
+
+    /// A PNG or GIF of 3 × 2 pixels.
+    fn raster(format: ::image::ImageFormat) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        ::image::RgbaImage::new(3, 2)
+            .write_to(&mut Cursor::new(&mut bytes), format)
+            .unwrap();
+        bytes
+    }
+
+    fn keys(warnings: &[Warning]) -> Vec<&'static str> {
+        warnings.iter().map(|w| w.text.key()).collect()
+    }
+
+    #[test]
+    fn img_04_a_theme_svg_keeps_its_native_size_without_a_raster() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.svg"), SVG).unwrap();
+        let loaded = load_picture("a.svg", dir.path());
+        let picture = loaded.value.expect("a picture");
+        assert_eq!(
+            (picture.ext, picture.width, picture.height),
+            ("svg", 40.0, 20.0)
+        );
+        assert!(String::from_utf8(picture.data).unwrap().contains("<svg"));
+        assert!(loaded.warnings.is_empty());
+
+        std::fs::write(dir.path().join("b.svg"), "<svg").unwrap();
+        let broken = load_picture("b.svg", dir.path());
+        assert!(broken.value.is_none());
+        assert_eq!(keys(&broken.warnings), ["IMG-04.invalid-svg"]);
+        let missing = load_picture("c.svg", dir.path());
+        assert!(missing.value.is_none());
+        assert_eq!(keys(&missing.warnings), ["IMG-01.not-found"]);
+    }
+
+    #[test]
+    fn img_04_a_theme_logo_is_an_svg_png_or_jpeg() {
+        let svg = theme_logo("logo.svg", SVG.as_bytes());
+        let logo = svg.value.expect("an SVG logo");
+        assert_eq!((logo.ext, logo.width, logo.height), ("svg", 40.0, 20.0));
+        assert!(svg.warnings.is_empty());
+
+        let png = theme_logo("logo.png", &raster(::image::ImageFormat::Png));
+        let logo = png.value.expect("a PNG logo");
+        assert_eq!((logo.ext, logo.width, logo.height), ("png", 3.0, 2.0));
+
+        let gif = theme_logo("logo.gif", &raster(::image::ImageFormat::Gif));
+        assert!(gif.value.is_none());
+        assert_eq!(keys(&gif.warnings), ["SMP-16.logo"]);
+        let junk = theme_logo("logo.svg", b"<svg");
+        assert!(junk.value.is_none());
+        assert_eq!(keys(&junk.warnings), ["SMP-16.logo"]);
     }
 }

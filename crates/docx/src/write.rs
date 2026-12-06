@@ -1,6 +1,6 @@
 //! Document model → DOCX body (WP-07, SPEC §7).
 
-mod code;
+pub(crate) mod code;
 mod grid;
 pub(crate) mod image;
 mod numbering;

@@ -396,3 +396,28 @@ fn lst_06_a_task_item_of_several_blocks_keeps_its_box_on_its_first_line() {
         "{html}"
     );
 }
+
+#[test]
+fn a_repeated_picture_is_loaded_once_and_written_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("dot.png"), PNG).unwrap();
+    let markdown = "![one](dot.png) ![two](dot.png)\n\n![a](gone.png) ![b](gone.png)\n";
+    let (html, warnings) = page_with(markdown, &paper("en"), dir.path());
+    let uris: Vec<&str> = html
+        .split("<img src=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap())
+        .collect();
+    assert_eq!(uris.len(), 2);
+    assert_eq!(uris[0], uris[1]);
+    // The missing picture keeps its alt text and warns once (IMG-01).
+    assert!(html.contains("a b"), "{html}");
+    assert_eq!(
+        warnings
+            .iter()
+            .filter(|id| id.starts_with("IMG-01"))
+            .count(),
+        1,
+        "{warnings:?}"
+    );
+}
