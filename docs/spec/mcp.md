@@ -45,6 +45,8 @@ V4 changes: `convert_markdown` takes `layout?` (`false` skips the layout rules o
 - `render_profile_preview`: `part?`, `word` by default; `theme` renders the theme previews (§12, `profile preview --part theme`), not with `pdf_engine`.
 - `import_profiles` with `dry_run`: each profile has `parts`, and `custom_theme: true` when its theme carries custom Typst or CSS; so does each profile of the import result. A package of a later format than 3 is left out, as format 3 was by 4.0.
 
+4.2 changes (V4-D13): new keys only, still the same tools. The family `theme` record takes the strings `notice`, `cover_note` and `closing`; each variant's `theme` override takes them too, with `words` (an object from a word key to its text, the changed words only: `{ "contents": "Table of contents" }`) and `typography` (an object of the shape of the variant's `typography`: present, even `{}`, the theme uses it alone; absent or `null`, the variant's). `get_profile` and `list_profiles` return them as stored (§6.1); `save_profile` accepts them in `theme` and in each override, where `""` means "nothing in this language" and an unset key takes the family's text. An override with only `words` or only `typography` stays one.
+
 Server instructions point to the resource `formwork://guide`: a short Markdown guide for agents covering supported syntax, markers (`<!-- pagebreak -->`, `<!-- toc -->`), front matter keys, and what to avoid. It lives in `crates/cli/src/mcp/guide.md`; a test checks it against the reserved keys and `formwork:` options of `formwork-core`.
 
 All paths are local and must be absolute: a relative path is a tool error asking for an absolute one. Tools read and write only the paths they are given, and the files those reference (images next to the Markdown).

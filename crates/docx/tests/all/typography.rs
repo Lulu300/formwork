@@ -9,8 +9,10 @@ use std::path::Path;
 use common::Sketch;
 use common::check_fixtures;
 use formwork_core::profile::{BodyStart, FirstH1, ProfileStore};
+use formwork_core::theme::Theme;
 use formwork_core::typography::{Quotes, Typography};
 use formwork_core::{FamilyPackage, ProfilePackage, Warning};
+use formwork_docx::theme::theme_input;
 use formwork_docx::{docx_to_markdown, markdown_to_docx};
 
 /// U+202F and U+00A0, as Word stores them.
@@ -291,4 +293,34 @@ fn typ_04_every_fixture_comes_back_as_written_with_french_typography() {
             ))
         }
     });
+}
+
+/// 4.2: the theme outputs use the theme's own typography when its language has one
+/// (unlinked), else the variant's (linked).
+#[test]
+fn theme_outputs_use_the_theme_typography_when_it_is_present() {
+    let title = |word: Typography, theme: Option<Typography>| {
+        let mut package = package("fr", word);
+        package.theme = Some(Theme {
+            typography: theme,
+            ..Theme::default()
+        });
+        let input = theme_input(MARKDOWN, &package, &[], false).expect("theme input");
+        input.value.field("title").expect("title").to_owned()
+    };
+    let typeset = title(Typography::default(), None);
+    assert_ne!(typeset, "L'été \"chaud\"");
+    assert_eq!(
+        title(Typography::default(), Some(Typography::off())),
+        "L'été \"chaud\""
+    );
+    assert_eq!(
+        title(Typography::off(), Some(Typography::default())),
+        typeset
+    );
+    let kept = Typography {
+        quotes: Some(Quotes::Keep),
+        ..Typography::default()
+    };
+    assert_eq!(title(Typography::off(), Some(kept)), "L’été \"chaud\"");
 }

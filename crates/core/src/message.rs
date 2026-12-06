@@ -936,6 +936,14 @@ catalog! {
         en: "The theme {theme} has light colours only: `{setting}` is ignored in the web page",
         fr: "Le thème {theme} n’a que des couleurs claires : `{setting}` est ignoré dans la page web",
     }
+    smp_19_english_words(lang, words) "SMP-19.english-words" {
+        en: "{lang}: no built-in theme words; English used for {words}: set them in the profile's theme words",
+        fr: "{lang} : aucun mot de thème intégré ; l’anglais est utilisé pour {words} : définissez-les dans les mots du thème du profil",
+    }
+    smp_20_not_inline(slot) "SMP-20.not-inline" {
+        en: "The theme text `{slot}` holds a picture, raw HTML or a block (heading, list, table), which it cannot show: that part shows as plain text",
+        fr: "Le texte de thème `{slot}` contient une image, du HTML brut ou un bloc (titre, liste, tableau), qu’il ne peut pas afficher : cette partie apparaît en texte simple",
+    }
     tbl_01_footnote() "TBL-01.footnote" {
         en: "A footnote in a table kept as HTML is dropped: an HTML table cannot hold footnotes",
         fr: "Une note de bas de page dans un tableau gardé en HTML est supprimée : un tableau HTML ne peut pas contenir de notes",

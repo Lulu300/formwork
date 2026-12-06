@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use formwork_core::family::primary_subtag;
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::message::{self, Language, Text};
-use formwork_core::profile::{PdfEngine, Profile, ProfileStore};
+use formwork_core::profile::{PdfEngine, ProfileStore};
 use formwork_core::theme::{Part, ThemeId};
 use formwork_core::typography::Typography;
 use formwork_core::{EmbeddedMetadata, Error, FamilyPackage, Output, ProfilePackage, Warning};
@@ -885,13 +885,17 @@ fn markdown_output(request: &ConvertRequest) -> PathBuf {
     }
 }
 
-/// Turns off, in the `profile` used for one conversion, the rules `request` skips.
-fn skip_rules(request: &ConvertRequest, profile: &mut Profile) {
+/// Turns off, in the `package` used for one conversion, the rules `request` skips: the
+/// typography also in the theme's own rules, when its language has them.
+fn skip_rules(request: &ConvertRequest, package: &mut ProfilePackage) {
     if request.skip_typography {
-        profile.typography = Typography::off();
+        package.profile.typography = Typography::off();
+        if let Some(theme) = &mut package.theme {
+            theme.typography = theme.typography.as_ref().map(|_| Typography::off());
+        }
     }
     if request.skip_layout {
-        profile.layout.enabled = false;
+        package.profile.layout.enabled = false;
     }
 }
 
@@ -901,7 +905,7 @@ fn from_markdown(
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
     let mut job = markdown_job(store, request, &markdown)?;
-    skip_rules(request, &mut job.package.profile);
+    skip_rules(request, &mut job.package);
     let policy = request.on_existing();
     let paths = job.plan.paths(request, &job.output)?.keeping_both(policy);
     paths.check(&request.input, policy)?;
@@ -1485,29 +1489,46 @@ mod tests {
 
     #[test]
     fn skip_layout_turns_the_layout_off_for_one_conversion() {
-        let mut profile = built_in_default()
-            .unwrap()
-            .family
-            .default_profile()
-            .unwrap();
-        profile.layout = Layout {
+        let mut package = variant(true, false);
+        package.profile.layout = Layout {
             widow_control: Some(true),
             ..Layout::default()
         };
-        let installed = profile.clone();
+        let installed = package.profile.clone();
 
-        skip_rules(&ConvertRequest::default(), &mut profile);
-        assert_eq!(profile, installed);
-        assert_eq!(profile.layout.rules().table_width, TableWidth::Content);
+        skip_rules(&ConvertRequest::default(), &mut package);
+        assert_eq!(package.profile, installed);
+        assert_eq!(
+            package.profile.layout.rules().table_width,
+            TableWidth::Content
+        );
 
         let request = ConvertRequest {
             skip_layout: true,
             ..ConvertRequest::default()
         };
-        skip_rules(&request, &mut profile);
+        skip_rules(&request, &mut package);
+        let profile = &package.profile;
         assert_eq!(profile.layout.rules(), LayoutRules::OFF);
         // The rules stay in the record; the typography is untouched.
         assert_eq!(profile.layout.widow_control, Some(true));
         assert_eq!(profile.typography, installed.typography);
+    }
+
+    #[test]
+    fn skip_typography_also_turns_off_the_theme_s_own_rules() {
+        let request = ConvertRequest {
+            skip_typography: true,
+            ..ConvertRequest::default()
+        };
+        let mut linked = variant(true, true);
+        skip_rules(&request, &mut linked);
+        assert_eq!(linked.profile.typography, Typography::off());
+        assert_eq!(linked.theme.unwrap().typography, None);
+
+        let mut unlinked = variant(true, true);
+        unlinked.theme.as_mut().unwrap().typography = Some(Typography::default());
+        skip_rules(&request, &mut unlinked);
+        assert_eq!(unlinked.theme.unwrap().typography, Some(Typography::off()));
     }
 }
