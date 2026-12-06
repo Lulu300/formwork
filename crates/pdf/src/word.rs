@@ -4,8 +4,23 @@ use std::path::Path;
 
 use formwork_core::Error;
 
-/// Whether Word is installed on this computer.
+use crate::found::Found;
+
+/// Whether Word was found by the last search.
+static INSTALLED: Found<bool> = Found::new();
+
+/// Whether Word is installed on this computer, as the last search found.
 pub(crate) fn is_installed() -> bool {
+    INSTALLED.get(scan, |_| true)
+}
+
+/// Whether Word is installed on this computer, looked up now.
+pub(crate) fn search() -> bool {
+    INSTALLED.refresh(scan)
+}
+
+/// Looks for Word: its app on macOS, its COM class on Windows.
+fn scan() -> bool {
     #[cfg(target_os = "macos")]
     return crate::word_macos::is_installed();
     #[cfg(windows)]

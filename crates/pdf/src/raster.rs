@@ -19,15 +19,25 @@ pub struct PageImages {
     pub images: Vec<Vec<u8>>,
 }
 
-/// Draws the first `max_pages` pages of `pdf` as PNG images about `width` pixels wide, on
-/// white paper. `engine` exported the PDF: a PDF that cannot be read is its failure.
+/// [`page_images_owned`] of a PDF the caller keeps: it is copied first.
 pub fn page_images(
     pdf: &[u8],
     engine: Engine,
     max_pages: usize,
     width: u32,
 ) -> Result<PageImages, Error> {
-    let pdf = Pdf::new(pdf.to_vec()).map_err(|_| Error::Pdf(message::pdf_unreadable(engine)))?;
+    page_images_owned(pdf.to_vec(), engine, max_pages, width)
+}
+
+/// Draws the first `max_pages` pages of `pdf` as PNG images about `width` pixels wide, on
+/// white paper. `engine` exported the PDF: a PDF that cannot be read is its failure.
+pub fn page_images_owned(
+    pdf: Vec<u8>,
+    engine: Engine,
+    max_pages: usize,
+    width: u32,
+) -> Result<PageImages, Error> {
+    let pdf = Pdf::new(pdf).map_err(|_| Error::Pdf(message::pdf_unreadable(engine)))?;
     let pages = pdf.pages();
     let cache = RenderCache::new();
     let settings = InterpreterSettings::default();
@@ -126,9 +136,13 @@ mod tests {
     }
 
     #[test]
-    fn a_short_pdf_gives_all_its_pages() {
+    fn a_short_pdf_gives_all_its_pages_borrowed_or_owned() {
         let pages = page_images(&pdf(2), Engine::Word, 4, 800).unwrap();
         assert_eq!((pages.pages, pages.images.len()), (2, 2));
+        assert_eq!(
+            page_images_owned(pdf(2), Engine::Word, 4, 800).unwrap(),
+            pages
+        );
     }
 
     #[test]
