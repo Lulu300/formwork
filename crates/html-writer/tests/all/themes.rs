@@ -326,6 +326,26 @@ fn each_language_takes_its_own_header_and_footer_else_the_family_ones() {
 }
 
 #[test]
+fn theme_words_are_escaped_in_the_endnotes_attributes() {
+    let mut family = FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en");
+    let en = family.family.variants.get_mut("en").unwrap();
+    en.theme = Some(VariantTheme {
+        words: [
+            ("footnotes".to_owned(), "N\"<&".to_owned()),
+            ("back-to-text".to_owned(), "B\"<&".to_owned()),
+        ]
+        .into_iter()
+        .collect(),
+        ..VariantTheme::default()
+    });
+    let package = family.resolve(Some("en")).unwrap().value;
+    let (html, _) = page("Text.[^1]\n\n[^1]: Note.\n", &package);
+    assert!(html.contains("aria-label=\"N&quot;&lt;&amp;\""), "{html}");
+    assert!(html.contains("aria-label=\"B&quot;&lt;&amp;\""), "{html}");
+    assert!(!html.contains("N\"<&"), "{html}");
+}
+
+#[test]
 fn a_custom_typst_that_is_not_utf8_leaves_the_web_page_alone() {
     let mut package = theme("paper", "en");
     package.theme.as_mut().unwrap().custom = Some(CustomFiles {

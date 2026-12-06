@@ -941,3 +941,52 @@ fn a_bundle_keeps_every_theme_text_word_and_typography() {
     assert_eq!(theirs.family.variants, ours.family.variants);
     assert_eq!(theirs.hash().unwrap(), ours.hash().unwrap());
 }
+
+#[test]
+fn a_copied_language_follows_the_family_texts_and_words() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    save_fr(&store, TEXTS);
+    add_theme_variant(&store, "acme", "de", Some("fr")).unwrap();
+    let own = store.load("acme").unwrap().family.variants["de"]
+        .theme
+        .clone()
+        .unwrap();
+    // No text or word of French; the typography and the PDF choice are copied.
+    assert_eq!(
+        (
+            own.header,
+            own.footer,
+            own.notice,
+            own.cover_note,
+            own.closing
+        ),
+        (None, None, None, None, None)
+    );
+    assert!(own.words.is_empty());
+    assert!(own.typography.is_some());
+    assert_eq!(own.pdf, Some(formwork_core::theme::ThemePdf::Default));
+}
+
+#[test]
+fn smp_19_is_one_warning_for_a_pdf_and_a_web_page() {
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    add_theme_variant(&store, "acme", "pl", None).unwrap();
+    let input = home.write(
+        "pl.md",
+        "---\nprofile: acme\nlang: pl\n---\n# Tytul\n\n> [!NOTE]\n> Tekst.[^1]\n\n[^1]: Przypis.\n",
+    );
+    let both = request(input, &[Format::Pdf, Format::Html]);
+    let warnings = convert(&store, &both).unwrap().warnings;
+    let smp_19: Vec<_> = warnings.iter().filter(|w| w.id == "SMP-19").collect();
+    assert_eq!(smp_19.len(), 1, "{warnings:?}");
+    // The PDF's footer shows "Page" and "of"; only the page shows the alert as well.
+    let message = &smp_19[0].message;
+    assert!(
+        message.contains("Note") && message.contains("Page"),
+        "{message}"
+    );
+}

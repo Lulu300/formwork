@@ -12,6 +12,7 @@ use crate::files::read;
 use crate::marking::{has_marks, mark_variant, original_of, remark_variant, set_original};
 use crate::profiles::{shown_key, template_path, variant_key, variant_template};
 use crate::templates::{TemplateReport, follow_template};
+use crate::themes::without_texts;
 
 /// What [`add_variant`] did.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -26,7 +27,7 @@ pub struct AddedVariant {
 
 /// Adds the variant `lang` to the installed profile `id`: a copy of the variant
 /// `copy_from`, else of the default one, with its fields, body start, version table,
-/// styles, options, theme override and Word template; a copy of a language without a Word
+/// styles, options, theme override without its texts and words, and Word template; a copy of a language without a Word
 /// template has none either. With `template`, the new variant gets that file instead,
 /// with the styles it lacks (TPL-15 warning). The fields of a copied Word variant follow
 /// it as when a template is replaced: a field whose place the new template has at the
@@ -62,6 +63,7 @@ pub fn add_variant(
     }
     let from = variant_key(&package.family, copy_from)?;
     let mut variant = package.family.variants[&from].clone();
+    variant.theme = variant.theme.and_then(without_texts);
     let mut warnings = Vec::new();
     let mut report = None;
     // The file the user gave, which becomes the variant's original and is marked.

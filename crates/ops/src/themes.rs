@@ -626,10 +626,26 @@ fn one_line(text: &str) -> String {
     text.replace('\n', " ")
 }
 
+/// The theme override of a language added as a copy of another, as the app makes it: the
+/// texts and words are those of the source's language, so the new one has none of its own
+/// and follows the family (SMP-19 names the words it lacks). `None` when nothing is left.
+pub(crate) fn without_texts(theme: VariantTheme) -> Option<VariantTheme> {
+    VariantTheme {
+        header: None,
+        footer: None,
+        notice: None,
+        cover_note: None,
+        closing: None,
+        words: IndexMap::new(),
+        ..theme
+    }
+    .over(None)
+}
+
 /// Adds the language `lang` without a Word template to the installed profile `id`
 /// (`profile variant add --no-template`, MCP `add_variant` with `no_template`): a copy of
 /// the variant `copy_from`, else of the default one, with its fields, options, typography
-/// and theme override, and none of the Word settings (template, body location, version
+/// and the settings of its theme override but its texts and words, and none of the Word settings (template, body location, version
 /// table, styles, layout). The profile needs a theme ([`Error::Usage`]); it becomes format
 /// 3. `lang` is reduced to its primary subtag; a language the profile has already, or
 /// that is not a language code, fails with [`Error::Usage`]. Returns the saved family,
@@ -656,7 +672,7 @@ pub fn add_theme_variant(
     let variant = Variant {
         options: source.options,
         typography: source.typography,
-        theme: source.theme,
+        theme: source.theme.and_then(without_texts),
         unknown: source.unknown,
         ..Variant::theme_only(source.fields)
     };

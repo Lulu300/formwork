@@ -7,7 +7,7 @@ use std::path::Path;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
-use formwork_docx::model::{Alignment, Block, Inline, List, ListKind};
+use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
 use formwork_docx::theme::look;
 use formwork_docx::theme::{
     Diagram, Picture, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture, table_grid,
@@ -33,6 +33,8 @@ pub(crate) struct Body {
     pub files: Vec<(String, Vec<u8>)>,
     /// Whether a figure has a caption, which some themes number ("Figure 1").
     pub captions: bool,
+    /// The kind of each alert, nested ones included, in document order.
+    pub alerts: Vec<AlertKind>,
 }
 
 /// The markup of the body of `input` for the variant `package`, its pictures read from
@@ -59,6 +61,7 @@ pub(crate) fn write(
             markup,
             files: writer.files,
             captions: writer.captions,
+            alerts: writer.alerts,
         },
         warnings: writer.warnings,
     })
@@ -106,6 +109,8 @@ struct Writer<'a> {
     comment_warned: bool,
     /// A figure with a caption was written.
     captions: bool,
+    /// The kind of each alert written.
+    alerts: Vec<AlertKind>,
 }
 
 /// A file of the job and the size it is shown at.
@@ -148,6 +153,7 @@ impl<'a> Writer<'a> {
             headings: 0,
             comment_warned: false,
             captions: false,
+            alerts: Vec::new(),
         }
     }
 
@@ -184,6 +190,7 @@ impl<'a> Writer<'a> {
                 *out += "]";
             }
             Block::Alert { kind, content } => {
+                self.alerts.push(*kind);
                 *out += &format!("#fw-alert({})[\n", string(look::alert_name(*kind)));
                 self.blocks(out, content);
                 *out += "]";

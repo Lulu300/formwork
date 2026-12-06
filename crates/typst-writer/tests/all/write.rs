@@ -524,24 +524,44 @@ fn fmt_10_the_pdf_shows_the_higher_version_and_the_heading_title() {
     assert_eq!(warnings, ["FMT-10"]);
 }
 
+/// The words the SMP-19 warning of the theme `id` names for `markdown` in Polish, which
+/// has no built-in words; empty when it shows none in English.
+fn english_words(id: &str, markdown: &str) -> String {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/themes");
+    let package = FamilyPackage::of_built_in_theme(id.parse().unwrap(), "pl")
+        .resolve(None)
+        .unwrap()
+        .value;
+    let output = write(markdown, &dir, &package, &[], false, &NoRenderer).unwrap();
+    let smp_19: Vec<String> = output
+        .warnings
+        .iter()
+        .filter(|w| w.id == "SMP-19")
+        .map(|w| w.message.clone())
+        .collect();
+    assert!(smp_19.len() <= 1, "{id}: {smp_19:?}");
+    smp_19.into_iter().next().unwrap_or_default()
+}
+
+#[test]
+fn smp_19_names_nested_alerts_and_page_of_only_where_they_show() {
+    let nested = "---\nlang: pl\n---\n- item\n\n  > [!TIP]\n  > Inside.\n";
+    // The report's footer reads "Page 1 of 1"; the paper's shows no word.
+    let report = english_words("report", nested);
+    assert!(
+        report.contains("Tip") && report.contains("Page"),
+        "{report}"
+    );
+    let paper = english_words("paper", nested);
+    assert!(paper.contains("Tip"), "{paper}");
+    assert!(
+        !paper.contains("Page") && !paper.contains(", of"),
+        "{paper}"
+    );
+}
+
 #[test]
 fn smp_19_a_numbered_figure_caption_counts_its_word() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/themes");
-    let english_words = |id: &str, markdown: &str| {
-        let package = FamilyPackage::of_built_in_theme(id.parse().unwrap(), "pl")
-            .resolve(None)
-            .unwrap()
-            .value;
-        let output = write(markdown, &dir, &package, &[], false, &NoRenderer).unwrap();
-        let smp_19: Vec<String> = output
-            .warnings
-            .iter()
-            .filter(|w| w.id == "SMP-19")
-            .map(|w| w.message.clone())
-            .collect();
-        assert_eq!(smp_19.len(), 1, "{id}: {smp_19:?}");
-        smp_19[0].clone()
-    };
     let captioned = "---\nlang: pl\n---\n![Site map](site.svg)\n";
     assert!(english_words("report", captioned).contains("Figure"));
     // paper shows no caption; a figure without alt text has none.
