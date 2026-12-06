@@ -73,9 +73,18 @@
     const stopFocus = getCurrentWindow().onFocusChanged(({ payload: focus }) => {
       if (focus) readAgain();
     });
+    return () => {
+      homeView.shown = false;
+      void stopFocus.then((stop) => stop());
+    };
+  });
+
+  // Files dropped on the window open on this screen while the Convert tab is shown; the
+  // other tabs take their own drops.
+  $effect(() => {
+    if (!active) return;
     const stopDrops = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      // The Profiles tab takes its own drops; an open window keeps the screen it is on.
-      if (nav.tab === "profiles") return;
+      // An open window keeps the screen it is on.
       if (windowOpen()) {
         dragging = false;
         return;
@@ -91,8 +100,7 @@
       }
     });
     return () => {
-      homeView.shown = false;
-      void stopFocus.then((stop) => stop());
+      dragging = false;
       void stopDrops.then((stop) => stop());
     };
   });

@@ -50,3 +50,28 @@ export function previewRule(
   if (section === "typography" && !typography.linked) return { part: typography.part, switcher: false };
   return { part: chosen, switcher: true };
 }
+
+/**
+ * What the theme preview column keeps while the editor is open, so that switching sections
+ * (which swaps the column for the Word preview and back) does not start it again.
+ */
+export interface ThemeView {
+  mode: "pdf" | "page";
+  page: number;
+  preview: api.Preview | null;
+  /** The web page file and when it was written, which makes the frame load it again. */
+  web: { file: string; at: number } | null;
+  warnings: api.Warning[];
+  /** What `preview` or `web` was rendered from (draft, language, mode); nothing is rendered again for the same. */
+  rendered: string;
+}
+
+/** A theme preview column that has rendered nothing yet. */
+export const newThemeView = (): ThemeView => ({
+  mode: "pdf",
+  page: 0,
+  preview: null,
+  web: null,
+  warnings: [],
+  rendered: "",
+});

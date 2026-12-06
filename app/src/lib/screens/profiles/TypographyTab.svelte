@@ -72,12 +72,15 @@
   const text = $derived(SAMPLES[lang] ?? SAMPLES.en);
 
   $effect(() => {
-    if (!lang) return;
+    const current = lang;
+    if (!current) return;
+    let stale = false;
     api
-      .typographyDefaults(lang)
-      .then((read) => (defaults = read))
-      .catch(() => (defaults = null));
-    void dateExamples(DATE_FORMATS, lang).then((written) => (examples = written));
+      .typographyDefaults(current)
+      .then((read) => !stale && (defaults = read))
+      .catch(() => !stale && (defaults = null));
+    void dateExamples(DATE_FORMATS, current).then((written) => !stale && (examples = written));
+    return () => (stale = true);
   });
 
   // The sample as the engine writes it with the rules shown.
@@ -85,13 +88,17 @@
     const rules = $state.snapshot(typography);
     const current = lang;
     if (!current) return;
+    let stale = false;
     const timer = setTimeout(() => {
       api
         .typesetSample(rules, current, text)
-        .then((written) => (sample = written.value))
-        .catch(() => (sample = text));
+        .then((written) => !stale && (sample = written.value))
+        .catch(() => !stale && (sample = text));
     }, 120);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
 
   /** The value a rule has: the variant's, else the language default. */

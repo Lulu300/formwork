@@ -1,12 +1,16 @@
 <!-- "Add a field" (08-12): the label, the key made from it (editable) and the place. The
      field is added as optional. -->
 <script lang="ts">
+  import { onDestroy } from "svelte";
+
   import * as api from "$lib/api";
   import { t } from "$lib/i18n/current.svelte";
   import { uniqueKey } from "$lib/profiles";
   import Button from "$lib/ui/Button.svelte";
+  import { debounced } from "$lib/ui/debounce";
   import Modal from "$lib/ui/Modal.svelte";
   import PlacePicker from "./PlacePicker.svelte";
+  import { SLUG_DELAY } from "./shared";
 
   interface Props {
     places: api.ProfilePlace[];
@@ -30,11 +34,16 @@
 
   const valid = $derived(label.trim() !== "" && key.trim() !== "" && target.trim() !== "" && !taken.includes(key.trim()));
 
-  async function labelTyped() {
-    if (keyTyped) return;
+  // The key follows the label once typing pauses: the engine writes the slug.
+  const suggestKey = debounced(async () => {
     const typed = label;
     const slug = uniqueKey(await api.slug(typed), taken);
     if (!keyTyped && label === typed) key = slug;
+  }, SLUG_DELAY);
+  onDestroy(suggestKey.cancel);
+
+  function labelTyped() {
+    if (!keyTyped) suggestKey();
   }
 </script>
 

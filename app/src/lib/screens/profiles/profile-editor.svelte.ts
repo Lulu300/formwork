@@ -54,7 +54,11 @@ export type Start = "word" | "theme";
 /** Why saving did not happen: a command error, or rows that cannot become fields. */
 export type SaveFailure = { message: string } | { key: MessageKey; params: Record<string, string> };
 
-const clone = <T>(value: T): T => structuredClone($state.snapshot(value) as T);
+/** A deep copy: `$state.snapshot` already copies plain data, so no second clone. */
+const clone = <T>(value: T): T => $state.snapshot(value) as T;
+
+/** The fields of `rows`, by trimmed key; with the same key the last row wins. */
+const fieldsOf = (rows: FieldRow[]) => Object.fromEntries(rows.map((row) => [row.key.trim(), toField(row)]));
 
 /** A profile family with no variant yet: the start of a new profile. */
 function emptyFamily(): api.ProfileFamily {
@@ -171,9 +175,29 @@ export class ProfileEditor {
     }
     for (const [lang, rows] of Object.entries(this.rows)) {
       const variant = family.variants[lang];
-      if (variant) variant.fields = Object.fromEntries(rows.map((row) => [row.key.trim(), toField(row)]));
+      if (variant) variant.fields = fieldsOf(rows);
     }
     if (family.theme) family.theme = pruned(family.theme);
+    clearedTexts(this.saved, family);
+    return family;
+  }
+
+  /**
+   * What the theme preview of `lang` renders from: the family data, the theme and the
+   * variant `lang` alone with its fields. Other languages and the Word part are left out,
+   * so editing them changes nothing here and the preview is not rendered again. `null`
+   * without a theme or without that variant.
+   */
+  themeDraft(lang: string): api.ProfileFamily | null {
+    const { theme, variants, ...rest } = this.family;
+    const variant = variants[lang];
+    if (!theme || !variant) return null;
+    const family: api.ProfileFamily = {
+      ...clone(rest),
+      default_lang: lang,
+      theme: pruned(clone(theme)),
+      variants: { [lang]: { ...clone(variant), fields: fieldsOf(this.rows[lang] ?? []) } },
+    };
     clearedTexts(this.saved, family);
     return family;
   }

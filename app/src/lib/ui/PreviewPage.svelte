@@ -11,7 +11,7 @@
 </script>
 
 <figure class="page">
-  <img {src} {alt} draggable="false" />
+  <img {src} {alt} draggable="false" loading="lazy" decoding="async" />
 </figure>
 
 <style>

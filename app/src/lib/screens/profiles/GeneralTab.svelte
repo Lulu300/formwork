@@ -111,13 +111,17 @@
               : label(key, row?.label ?? "");
     }
     const edited = editor.edited;
+    let stale = false;
     const timer = setTimeout(() => {
       api
         .outputNamePreview(edited, lang, values)
-        .then((name) => (example = name))
-        .catch(() => (example = null));
+        .then((name) => !stale && (example = name))
+        .catch(() => !stale && (example = null));
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
 
   $effect(() =>

@@ -4,6 +4,7 @@
 import * as api from "$lib/api";
 import type { MessageKey } from "$lib/i18n";
 import { t, uiLanguage } from "$lib/i18n/current.svelte";
+import { pluralRules } from "$lib/intl";
 import { FREE_TEXT, type TargetKind } from "$lib/profiles";
 import type { IconName } from "$lib/ui/Icon.svelte";
 
@@ -14,6 +15,9 @@ export const PLACE_KINDS: Record<TargetKind, { icon: IconName; label: MessageKey
   text: { icon: "text", label: "place.text" },
   choice: { icon: "checkbox", label: "place.choice" },
 };
+
+/** How long a key waits after the last keystroke of its label before the engine writes it, in milliseconds. */
+export const SLUG_DELAY = 200;
 
 /** Today as an ISO date, the day the examples show. */
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -44,6 +48,6 @@ export function plural(
   other: MessageKey,
   params: Record<string, string | number> = {},
 ): string {
-  const rule = new Intl.PluralRules(uiLanguage()).select(count);
+  const rule = pluralRules(uiLanguage()).select(count);
   return t(rule === "one" ? one : other, { count, ...params });
 }

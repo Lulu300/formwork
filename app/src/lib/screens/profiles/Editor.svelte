@@ -29,7 +29,7 @@
   import GeneralTab from "./GeneralTab.svelte";
   import LayoutTab from "./LayoutTab.svelte";
   import PreviewFailed from "./PreviewFailed.svelte";
-  import { type PreviewPart, type Section, previewRule } from "./preview-state";
+  import { type PreviewPart, type Section, newThemeView, previewRule } from "./preview-state";
   import ReplaceCheck from "./ReplaceCheck.svelte";
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
@@ -51,6 +51,8 @@
   // svelte-ignore state_referenced_locally
   const editor = new ProfileEditor(id);
   let section = $state<Section>("general");
+  /** What the theme preview column keeps when a section swaps it for the Word preview. */
+  const themeView = $state(newThemeView());
   let error = $state<string | null>(null);
   let saving = $state(false);
   /**
@@ -333,7 +335,7 @@
       {#if preview.part === "word"}
         <TemplatePreview {editor} {attempt} {switcher} />
       {:else}
-        <ThemePreview {editor} {switcher} />
+        <ThemePreview {editor} view={themeView} {switcher} />
       {/if}
     {/if}
   </div>
