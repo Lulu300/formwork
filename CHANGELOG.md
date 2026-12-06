@@ -17,10 +17,13 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The theme's own typography rules also stop with `--typography off`.
 - A theme record with an unknown word key keeps it and warns (SMP-04).
 - In the app, "Emplacement (Word)" is hidden for a language without a Word template.
+- MCP `save_profile`: a language's `theme` settings replace the installed ones (unknown keys stay); read them with `get_profile` and send them back whole.
 
 ### Fixed
 
-- The SMP-19 warning lists the figure caption word among the words shown in English.
+- The SMP-19 warning names exactly the words shown in English (the figure caption word and nested alerts included; Page and of only where the theme shows them), once per conversion even with `--to pdf,html`.
+- A theme word with `"`, `<` or `&` can no longer break the web page's endnotes markup.
+- `formwork profile variant add --copy` and MCP `add_variant` no longer copy the source language's theme texts and words: the new language follows the profile's texts and its own built-in words.
 
 ## [4.1.1] - 2026-12-06
 

@@ -2,13 +2,11 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13). WP-84 to WP-89 merged: 4.2 is feature-complete. Before a 4.2 release: the user's approval, a native-speaker review of the de, es, it, nl and pt theme words, and a Windows and macOS CI run.
+Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13). WP-84 to WP-90 and FIX-37 merged. The user said to go on to the release on 2026-12-06; the de, es, it, nl and pt theme words ship as new translations (CHANGELOG), to be reviewed by native speakers later.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-90 | in progress | `wp/90-release-4-2` | Brief `docs/work/WP-90.md`: version 4.2.0, validation, README, GUIDE, RELEASE, CHANGELOG. Sonnet. |
-| GATE-4.2 | done | NO-GO | Two blockers: HTML injection through theme words in the endnotes `aria-label`; an MCP override save replaces the installed override (texts and words lost). Fixes in FIX-37. |
-| FIX-37 | in progress | `fix/37-gate-4-2` | Brief `docs/work/FIX-37.md`: escape words, document override replace, `variant add --copy` without texts and words, SMP-19 completeness. Sonnet. |
+| 4.2.0 | in progress | main | Release CI on three systems with installers (`release: true`), app memory check, then tag. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
@@ -30,7 +28,6 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 
 ## Left by 4.2 (2026-12-06)
 
-- The Typst SMP-19 list misses nested alerts and always lists Page and Of (WP-85).
 - WP-89: an inherited theme text shows as a "Comme FR : …" placeholder, not a separate tag; no screenshot of the words dialog for a language without built-in words (SMP-19), and that dialog has no component test.
 - Later, not 4.2: copy another language's Word template and edit its texts from the app.
 
