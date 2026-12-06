@@ -20,10 +20,6 @@ on:
         description: "Build the installer with the dist profile (final release run only)"
         type: boolean
         default: false
-      lld:
-        description: "Link with rust-lld instead of link.exe (WP-82b trial)"
-        type: boolean
-        default: false
 
 # A new push to a pull request cancels the run it supersedes. Manual runs queue behind
 # each other, and behind the manual runs of the other home-server workflows: one heavy job
@@ -48,10 +44,6 @@ env:
     if (Get-Command sccache -ErrorAction SilentlyContinue) {
       Add-Content $env:GITHUB_ENV 'RUSTC_WRAPPER=sccache'
       Add-Content $env:GITHUB_ENV 'SCCACHE_CACHE_SIZE=20G'
-    }
-    if ($env:LINKER_LLD -eq 'true') {
-      Add-Content $env:GITHUB_ENV 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld'
-      Add-Content $env:GITHUB_ENV 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=-Clinker-flavor=lld-link'
     }
     exit 0
   SCCACHE_STATS: |
@@ -90,8 +82,6 @@ jobs:
     runs-on: windows
     # Cold builds of the engine and the Tauri app: 40 min alone, less with sccache.
     timeout-minutes: 120
-    env:
-      LINKER_LLD: ${{ github.event.inputs.lld }}
     # The workflow-level env builds without debug info: with it, the app's library
     # archive filled the VM's disk (run 594).
     defaults:
