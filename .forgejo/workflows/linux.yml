@@ -10,6 +10,11 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Dev and test builds carry no debug info, and CI never reuses incremental state:
+  # smaller target folders and faster builds. Local builds keep both.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
   app:

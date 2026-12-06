@@ -5,7 +5,7 @@
 //! Usage: `pdf_check [--toc] <docx>...`. Each PDF is written next to its DOCX. `--toc`
 //! makes the next file fail when its PDF has no table of contents entries.
 
-#[path = "../tests/common/check.rs"]
+#[path = "../tests/all/common/check.rs"]
 mod check;
 
 use std::path::Path;

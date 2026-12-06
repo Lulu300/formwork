@@ -18,6 +18,11 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Dev and test builds carry no debug info, and CI never reuses incremental state:
+  # smaller target folders and faster builds. Local builds keep both.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   # The VM's execution policy blocks scripts, and each step runs as a script file.
   PSExecutionPolicyPreference: Bypass
 
@@ -54,11 +59,8 @@ jobs:
     # Cold builds of the engine and the Tauri app, no cache between runs: 40 min alone,
     # more when another job shares the VM (run 3143 ran out of 60).
     timeout-minutes: 120
-    # Without debug info, the debug builds stay well within the VM's free disk: with it,
-    # the app's library archive filled the disk (run 594).
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    # The workflow-level env builds without debug info: with it, the app's library
+    # archive filled the VM's disk (run 594).
     defaults:
       run:
         # pwsh, not bash: Git for Windows' bash is not on PATH, and the bash.exe in

@@ -15,7 +15,7 @@ use formwork_core::profile::{Field, Target};
 use formwork_docx::{inspect, markdown_to_docx};
 
 #[allow(dead_code, reason = "the example uses a few of the test helpers")]
-#[path = "../tests/common/mod.rs"]
+#[path = "../tests/all/common/mod.rs"]
 mod common;
 
 const MARKDOWN: &str = "---

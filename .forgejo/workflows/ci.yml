@@ -22,6 +22,11 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Dev and test builds carry no debug info, and CI never reuses incremental state:
+  # smaller target folders and faster builds. Local builds keep both.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   # Installs the Rust that rust-toolchain.toml pins, when the runner lacks it (rustup
   # before 1.28 installs it by itself on first use). Runs in the checkout.
   INSTALL_PINNED_RUST: rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install
@@ -91,7 +96,7 @@ jobs:
       # The math corpus checks its equations against the schemas the step above downloaded.
       - name: Math corpus schema test
         if: github.event.inputs.jobs != 'lint'
-        run: cargo test -p formwork-math --test corpus
+        run: cargo test -p formwork-math --test all corpus::
       # SPEC §11: the LibreOffice PDF engine, now that LibreOffice is installed.
       - name: PDF engine tests
         if: github.event.inputs.jobs != 'lint'

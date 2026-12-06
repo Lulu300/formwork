@@ -1,6 +1,7 @@
 //! LibreOffice exports, where LibreOffice is installed. Alone in its test binary: it
 //! points the temp folder at a private one, to see what the export leaves behind.
 
+#[path = "all/common/mod.rs"]
 mod common;
 
 use formwork_core::profile::PdfEngine;
