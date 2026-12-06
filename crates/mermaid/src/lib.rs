@@ -72,8 +72,11 @@ fn draw(request: &DiagramRequest, deadline: Deadline) -> Result<(Vec<u8>, Vec<St
 thread_local! {
     /// The font of the last diagram drawn on this thread. The diagrams of a conversion
     /// share one font and the helper draws them one call at a time, so its files are read
-    /// and parsed once per conversion. A file replaced at the same path is read again
-    /// once another font was asked for in between.
+    /// and parsed once per conversion. This assumes the only caller is the short-lived
+    /// helper process (`render-diagrams`, through `formwork_ops::diagram::serve`): an
+    /// in-process caller would keep one font set, up to two font files, alive for the
+    /// life of its thread. A file replaced at the same path is read again once another
+    /// font was asked for in between.
     static LAST_FONT: RefCell<Option<Rc<LoadedFont>>> = const { RefCell::new(None) };
 }
 

@@ -15,6 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 pub use formwork_core::diagram::{
@@ -42,6 +43,9 @@ const TIME_TO_START: Duration = Duration::from_secs(5);
 /// How long the helper may take per diagram, well above the renderer's own 2 s limit per
 /// diagram, so that slow diagrams do not use up the time of the others.
 const TIME_PER_DIAGRAM: Duration = Duration::from_secs(5);
+
+/// How long a helper that sent every result may take to exit before it is stopped.
+const TIME_TO_EXIT: Duration = Duration::from_secs(1);
 
 /// What the client writes on the helper's stdin.
 #[derive(Serialize, Deserialize)]
@@ -334,12 +338,26 @@ impl CliRenderer {
         let (results, reason) = receive(&lines, deadline, requests.len());
         // A helper that sent every result exits by itself; a slow or confused one is
         // stopped.
-        if !reason.is_empty() {
-            let _ = child.kill();
-        }
-        let _ = child.wait();
+        let grace = if reason.is_empty() {
+            TIME_TO_EXIT
+        } else {
+            Duration::ZERO
+        };
+        stop(&mut child, Instant::now() + grace);
         (results, reason)
     }
+}
+
+/// Waits for the helper to exit until `exit_by`, then kills it if it still runs.
+fn stop(child: &mut Child, exit_by: Instant) {
+    let running = |child: &mut Child| matches!(child.try_wait(), Ok(None));
+    while running(child) && Instant::now() < exit_by {
+        thread::sleep(Duration::from_millis(10));
+    }
+    if running(child) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 /// Writes the request on the helper's stdin, beside the reading, so that neither pipe
@@ -600,6 +618,25 @@ mod tests {
                 .all(|result| matches!(result, DiagramResult::Svg { .. })),
             "{results:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_does_not_exit_after_its_results_is_stopped() {
+        let result = r#"echo '{"svg":{"svg":"<svg/>"}}'"#;
+        let body = format!(
+            "{}\n{result}\nexec sleep 30",
+            header_and_one_result(VERSION)
+        );
+        let started = Instant::now();
+        let results = render_with(&body, TIME_PER_DIAGRAM);
+        assert!(
+            results
+                .iter()
+                .all(|result| matches!(result, DiagramResult::Svg { .. })),
+            "{results:?}"
+        );
+        assert!(started.elapsed() < TIME_TO_EXIT + Duration::from_secs(3));
     }
 
     #[cfg(unix)]

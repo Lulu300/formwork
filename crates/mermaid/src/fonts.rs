@@ -82,7 +82,9 @@ impl TextFont {
         }
     }
 
-    /// The font files that measure and draw the text, shared rather than copied.
+    /// The font files that measure and draw the text, shared with the `usvg` fonts
+    /// without a copy. merman takes owned bytes only, so [`LoadedFont::load`] copies them
+    /// once more for it, once per font rather than per diagram.
     pub(crate) fn faces(&self) -> Vec<Arc<dyn AsRef<[u8]> + Send + Sync>> {
         match self {
             Self::Real { faces, .. } => faces
