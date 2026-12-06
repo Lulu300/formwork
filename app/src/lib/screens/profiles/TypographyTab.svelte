@@ -439,21 +439,31 @@
     font-size: 14px;
   }
 
+  /* Two rules per row: a row has one height, its titles start at the same top, and its
+     divider runs across both columns, so the space between them is padding, not a gap. */
   .rules {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 24px;
+  }
+
+  .rules > :nth-child(odd) {
+    padding-right: 12px;
+  }
+
+  .rules > :nth-child(even) {
+    padding-left: 12px;
   }
 
   /* A rule: its text, then its list in a column of fixed width on the right, so the lists
      and the switches of every row line up. The dash switch sits just before its list. A
      switch row spans the columns, and its "Language default" note comes under its text, as
-     in the other rows. */
+     in the other rows. Every control is centred on the title line. */
   .rule {
+    --title-line: calc(13.5px * 1.45);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto clamp(150px, 48%, 200px);
-    align-items: center;
-    align-content: center;
+    align-items: start;
+    align-content: start;
     gap: 1px 12px;
     padding: 10px 0;
     border-bottom: 1px solid var(--rule);
@@ -461,6 +471,14 @@
 
   .rule > :global(.switch-row) {
     grid-column: 1 / -1;
+    align-items: flex-start;
+  }
+
+  .control,
+  .toggle {
+    display: grid;
+    align-content: center;
+    height: var(--title-line);
   }
 
   .about,
@@ -530,6 +548,11 @@
   @media (max-width: 1099.98px) {
     .rules {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rules > :nth-child(n) {
+      padding-right: 0;
+      padding-left: 0;
     }
   }
 
