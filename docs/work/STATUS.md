@@ -2,7 +2,25 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.2 released** (4.2.0 on 2026-12-06, tag `v4.2.0`, Forgejo release 52). The de, es, it, nl and pt theme words ship as new translations, to be reviewed by native speakers. Next: the user's choice.
+Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, approved by the user on 2026-12-06, WP-91 to WP-98 ready; WP-92, 93, 96 and 97 split into a/b). Previous release: 4.2.0 on 2026-12-06 (tag `v4.2.0`, Forgejo release 52; de, es, it, nl and pt theme words shipped as new translations, to be reviewed by native speakers).
+
+## Current work
+
+| WP | Status | Branch | Notes |
+|---|---|---|---|
+| WP-91 | ready | `wp/91-profile-store-perf` | Wave 1 (Sonnet) |
+| WP-92a | ready | `wp/92a-mermaid-typst-perf` | Wave 1 (Opus) |
+| WP-93a | ready | `wp/93a-markdown-nesting-safety` | Wave 1 (Opus) |
+| WP-94a | ready | `wp/94a-theme-svg-syntect` | Wave 1 (Sonnet) |
+| WP-92b | ready | `wp/92b-fonts-pdf-perf` | Wave 2 (Opus) |
+| WP-93b | ready | `wp/93b-markdown-linear` | Wave 2 (Opus, needs 93a, 94a) |
+| WP-97a | ready | `wp/97a-app-front-memory` | Wave 2 (Sonnet) |
+| WP-94b | ready | `wp/94b-writers-nesting` | Wave 3 (Opus, needs 93b, 94a) |
+| WP-95 | ready | `wp/95-docx-package-pipeline` | Wave 3 (Opus, needs 93b) |
+| WP-96b | ready | `wp/96b-preview-cache` | Wave 3 (Opus, needs 91, 92b) |
+| WP-96a | ready | `wp/96a-shared-pipeline` | Wave 4 (Opus, needs 95) |
+| WP-97b | ready | `wp/97b-app-backend-previews` | Wave 4 (Sonnet, needs 91, 96b, 97a) |
+| WP-98 | ready | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
 
 
 ## Found during the WP-76 Word check (2026-12-04)
