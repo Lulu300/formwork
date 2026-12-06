@@ -59,6 +59,7 @@ env:
     fi
   MAC_SCCACHE_STATS: '[ -n "$RUSTC_WRAPPER" ] && "$RUSTC_WRAPPER" --show-stats || true'
 
+jobs:
   macos:
     if: contains(fromJSON('["all", "tests"]'), github.event.inputs.jobs)
     runs-on: macos-arm64
