@@ -9,6 +9,7 @@
 # (package-paths.sh). The script then checks the package it wrote.
 #
 # Usage: scripts/package-macos.sh
+# Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: the Xcode command line tools, rustup with the aarch64-apple-darwin and
 # x86_64-apple-darwin targets, Node and npm. Installs nothing but the app's npm packages.
 # Writes: target/package/Formwork-<version>-macos-universal.pkg and its .sha256 file.
@@ -25,6 +26,8 @@ installed_cli=/Applications/Formwork.app/Contents/MacOS/formwork
 installed_notices=/Applications/Formwork.app/Contents/Resources/THIRD_PARTY_NOTICES.txt
 cli_link=/usr/local/bin/formwork
 export MACOSX_DEPLOYMENT_TARGET=11.0
+profile=release
+[[ -z ${FORMWORK_DIST:-} ]] || profile=dist
 
 fail() {
     echo "error: $*" >&2
@@ -45,7 +48,7 @@ done
 version=$(cargo pkgid -p formwork | sed 's/.*@//')
 out="$root/target/package"
 pkg="$out/Formwork-$version-macos-universal.pkg"
-app="$root/target/universal-apple-darwin/release/bundle/macos/Formwork.app"
+app="$root/target/universal-apple-darwin/$profile/bundle/macos/Formwork.app"
 notices="$root/THIRD_PARTY_NOTICES.txt"
 [[ -f $notices ]] || fail "$notices is missing; write it with: node scripts/notices.mjs"
 work=$(mktemp -d -t formwork-XXXX)
@@ -57,14 +60,15 @@ remap_build_paths "${targets[@]}"
 echo "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
 for target in "${targets[@]}"; do
-    cargo build --release --locked -p formwork --target "$target"
+    cargo build --profile "$profile" --locked -p formwork --target "$target"
 done
 
 echo "==> Building the app $version"
 # The notices go into Contents/Resources, inside the bundle's seal.
 resources='{"bundle":{"resources":{"../../THIRD_PARTY_NOTICES.txt":"THIRD_PARTY_NOTICES.txt"}}}'
 (cd app && npm ci &&
-    npm run tauri build -- --target universal-apple-darwin --bundles app --config "$resources")
+    npm run tauri build -- --target universal-apple-darwin --bundles app --config "$resources" \
+        -- --profile "$profile")
 
 echo "==> Staging the payload"
 stage="$work/root"
@@ -73,7 +77,7 @@ ditto "$app" "$stage/Applications/Formwork.app"
 cli="$stage$installed_cli"
 slices=()
 for target in "${targets[@]}"; do
-    slices+=("$root/target/$target/release/formwork")
+    slices+=("$root/target/$target/$profile/formwork")
 done
 lipo -create -output "$cli" "${slices[@]}"
 # The CLI first, then the bundle again, whose seal now covers the CLI as nested code.

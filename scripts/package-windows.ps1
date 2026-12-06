@@ -8,6 +8,7 @@
 # the setup file it wrote, without installing it.
 #
 # Usage: scripts/package-windows.ps1 (PowerShell 7)
+# Builds the `release` profile; FORMWORK_DIST=1 builds `dist` (full LTO), for a final release.
 # Needs: rustup with the x86_64-pc-windows-msvc target, the Visual Studio C++ build tools,
 # Node and npm. 7-Zip is optional: with it, the script lists the files of the setup file.
 # Installs nothing but the app's npm packages; Tauri downloads NSIS on its first build.
@@ -16,6 +17,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $target = 'x86_64-pc-windows-msvc'
+$buildProfile = if ($env:FORMWORK_DIST) { 'dist' } else { 'release' }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -98,12 +100,12 @@ $version = (Invoke-Checked cargo pkgid -p formwork) -replace '.*@', ''
 $out = Join-Path $root 'target\package'
 $name = "Formwork-$version-windows-x64-setup.exe"
 $setup = Join-Path $out $name
-# The CLI has its own target folder, apart from the app build in target\release: should the
+# The CLI has its own target folder, apart from the app build in target\<profile>: should the
 # app binary ever be named Formwork.exe, it would overwrite formwork.exe, since Windows names
-# ignore case. installer/hooks.nsh reads the CLI from there.
-$cli = Join-Path $root "target\$target\release\formwork.exe"
+# ignore case. installer/hooks.nsh reads the CLI from `FORMWORK_CLI`.
+$cli = Join-Path $root "target\$target\$buildProfile\formwork.exe"
 # Tauri keeps the Cargo binary name, and the setup file installs it under that name.
-$app = Join-Path $root 'target\release\formwork-app.exe'
+$app = Join-Path $root "target\$buildProfile\formwork-app.exe"
 $notices = Join-Path $root 'THIRD_PARTY_NOTICES.txt'
 if (-not (Test-Path $notices)) {
     throw "$notices is missing; write it with: node scripts/notices.mjs"
@@ -132,7 +134,7 @@ $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $rustflags -join ' '
 
 Write-Host "==> Building the CLI $version"
 # `--locked` fails on an outdated Cargo.lock, which the whole workspace shares.
-Invoke-Checked cargo build --release --locked -p formwork --target $target
+Invoke-Checked cargo build --profile $buildProfile --locked -p formwork --target $target
 
 Write-Host "==> Building the app $version and the setup file"
 # The notices go into the install folder (`bundle.resources`), through a config file that
@@ -144,8 +146,10 @@ try {
     @{ bundle = @{ resources = @{ $notices = 'THIRD_PARTY_NOTICES.txt' } } } |
         ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM $config
     Invoke-Checked npm ci
-    # npx, not `npm run tauri build -- …`: PowerShell drops the `--` it would pass to npm.ps1.
-    Invoke-Checked npx tauri build --bundles nsis --config $config
+    # npx.cmd, not `npm run tauri build -- …` or npx.ps1: PowerShell drops the `--` it would pass
+    # to a .ps1 script, and Tauri needs it to pass --profile on to Cargo.
+    $env:FORMWORK_CLI = $cli
+    Invoke-Checked npx.cmd tauri build --bundles nsis --config $config -- --profile $buildProfile
 } finally {
     Pop-Location
     Remove-Item -Recurse -Force $work
@@ -154,7 +158,7 @@ if (Test-Path $out) {
     Remove-Item -Recurse -Force $out
 }
 New-Item -ItemType Directory $out | Out-Null
-Copy-Item (Join-Path $root "target\release\bundle\nsis\Formwork_${version}_x64-setup.exe") $setup
+Copy-Item (Join-Path $root "target\$buildProfile\bundle\nsis\Formwork_${version}_x64-setup.exe") $setup
 
 Write-Host '==> Checking the setup file'
 $info = (Get-Item $setup).VersionInfo

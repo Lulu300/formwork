@@ -1,24 +1,40 @@
 # Linux: fmt, clippy, tests, the speed target, the LibreOffice, schema and PDF checks on
-# every push and pull request, plus a build with the minimum Rust version and the
-# dependency checks (advisories, licences, third-party notices).
+# every push to main and release/* and on pull requests, plus a build with the minimum
+# Rust version and the dependency checks (advisories, licences, third-party notices).
+# A push that touches only docs/ or *.md files starts nothing, and neither does a tag or
+# a push to another branch: run those checks by hand with the `linux` input (docs/RELEASE.md).
+# The jobs run in the CI image (ci/Dockerfile), which holds Rust, Node and LibreOffice.
 # macOS: engine and app checks on pull requests and manual runs, and the installer on
 # manual runs, on the user's Mac (started on demand).
-# A manual run starts what its `jobs` input names: `lint` (fmt and clippy on Linux),
-# `tests` (macOS tests), `package` (macOS installer) or `all` (the macOS tests and the
-# installer).
+# A manual run starts what its `jobs` input names: `linux` (every Linux check), `lint`
+# (fmt and clippy on Linux), `tests` (macOS tests), `package` (macOS installer) or `all`
+# (the macOS tests and the installer). `release: true` builds the installer with the
+# `dist` profile (full LTO), for the final release run only.
 # Windows: in windows.yml, so that its manual runs never queue Mac jobs.
 name: CI
 
 on:
   push:
+    branches: [main, "release/**"]
+    paths-ignore: ["docs/**", "**.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
       jobs:
-        description: "What to run: all, lint, tests or package"
+        description: "What to run: all, lint, linux, tests or package"
         type: choice
-        options: [all, lint, tests, package]
+        options: [all, lint, linux, tests, package]
         default: all
+      release:
+        description: "Build the installer with the dist profile (final release run only)"
+        type: boolean
+        default: false
+
+# A new push to a branch cancels the run it supersedes. Manual runs never cancel each other.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -49,11 +65,25 @@ env:
     fi
     echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
     echo "$node_bin" >> "$GITHUB_PATH"
+  # Reuses compiled crates between runs when sccache is installed on the runner
+  # (docs/RELEASE.md, CI machines). The cache lives in sccache's default folder, capped.
+  MAC_SCCACHE: |
+    if command -v sccache >/dev/null; then
+      echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+      echo "SCCACHE_CACHE_SIZE=10G" >> "$GITHUB_ENV"
+    fi
+  MAC_SCCACHE_STATS: command -v sccache >/dev/null && sccache --show-stats || true
 
 jobs:
   linux:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'lint'
+    if: >-
+      github.event_name != 'workflow_dispatch'
+      || contains(fromJSON('["lint", "linux"]'), github.event.inputs.jobs)
     runs-on: ubuntu-latest
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-1
+    # One heavy job at a time on the home server, which also hosts the Windows VM.
+    concurrency:
+      group: formwork-home-server
     env:
       # The checks below reuse the debug build of the tests instead of a release build.
       FORMWORK_CARGO_PROFILE: dev
@@ -61,14 +91,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      # The Docker-based runner image has no Rust toolchain: install the pinned one.
-      - name: Install Rust
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          . "$HOME/.cargo/env"
-          rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       # The steps from here on are skipped by a manual `lint` run.
@@ -78,14 +100,6 @@ jobs:
       - name: Performance
         if: github.event.inputs.jobs != 'lint'
         run: cargo run --release -p formwork-ops --example perf
-      # xmllint, xsltproc and unzip are for the schema check.
-      - name: Install LibreOffice and the XML tools
-        if: github.event.inputs.jobs != 'lint'
-        run: |
-          sudo=$([ "$(id -u)" -eq 0 ] || echo sudo)
-          $sudo apt-get update -q
-          $sudo apt-get install -y -q --no-install-recommends libreoffice-writer-nogui \
-            libxml2-utils xsltproc unzip
       - name: LibreOffice check
         if: github.event.inputs.jobs != 'lint'
         run: scripts/libreoffice-check.sh
@@ -109,18 +123,14 @@ jobs:
   # against the dependencies (scripts/notices.mjs). cargo-deny and cargo-about are their
   # release binaries, in a temporary folder.
   dependencies:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
     runs-on: ubuntu-latest
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-1
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust, cargo-deny and cargo-about
+      - name: Install cargo-deny and cargo-about
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          . "$HOME/.cargo/env"
-          rustup toolchain install
           tools=$(mktemp -d -t formwork-XXXX)
           for tool in cargo-deny@0.20.2 cargo-about@0.9.3; do
             name=${tool%@*}
@@ -139,17 +149,13 @@ jobs:
         run: node scripts/notices.mjs --check
 
   msrv:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.jobs == 'linux'
     runs-on: ubuntu-latest
+    container: <forgejo-host>/lulu300/formwork-ci:1.100.1-1
     steps:
       - uses: actions/checkout@v4
-      # Keep in step with `rust-version` in Cargo.toml.
-      - name: Install Rust 1.95
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain 1.95
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      # +1.95 overrides the pin of rust-toolchain.toml.
+      # Keep in step with `rust-version` in Cargo.toml: the image holds that Rust
+      # (ci/Dockerfile). +1.95 overrides the pin of rust-toolchain.toml.
       - run: cargo +1.95 check
 
   macos:
@@ -170,6 +176,8 @@ jobs:
         run: eval "$MAC_FIND_TOOLS"
       - name: Install Rust
         run: eval "$INSTALL_PINNED_RUST"
+      - name: Use sccache
+        run: eval "$MAC_SCCACHE"
       - name: App front end
         working-directory: app
         run: |
@@ -187,6 +195,9 @@ jobs:
         working-directory: app
         run: npx vitest run
       - run: cargo test -p formwork-app
+      - name: sccache statistics
+        if: always()
+        run: eval "$MAC_SCCACHE_STATS"
 
   # The macOS installer (scripts/package-macos.sh), on manual runs only.
   package:
@@ -194,8 +205,10 @@ jobs:
       github.event_name == 'workflow_dispatch'
       && contains(fromJSON('["all", "package"]'), github.event.inputs.jobs)
     runs-on: macos-arm64
-    # A universal release build compiles everything twice, with LTO.
+    # A universal release build compiles everything twice (with full LTO for `release: true`).
     timeout-minutes: 90
+    env:
+      FORMWORK_DIST: ${{ github.event.inputs.release == 'true' && '1' || '' }}
     defaults:
       run:
         shell: bash --noprofile --norc -e -o pipefail {0}
@@ -208,10 +221,15 @@ jobs:
         run: eval "$MAC_FIND_TOOLS"
       - name: Install Rust
         run: eval "$INSTALL_PINNED_RUST"
+      - name: Use sccache
+        run: eval "$MAC_SCCACHE"
       # The universal package builds both Mac targets with the pinned Rust (run 3164).
       - name: Add the Mac targets
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: scripts/package-macos.sh
+      - name: sccache statistics
+        if: always()
+        run: eval "$MAC_SCCACHE_STATS"
       # A Node action: it runs once the tool lookup has put Node in PATH.
       # v3, because Forgejo does not support the artifact protocol of v4.
       - name: Keep the package
