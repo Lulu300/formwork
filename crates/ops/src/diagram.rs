@@ -10,10 +10,12 @@
 //! received and refuses only the rest.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 pub use formwork_core::diagram::{
@@ -41,6 +43,9 @@ const TIME_TO_START: Duration = Duration::from_secs(5);
 /// How long the helper may take per diagram, well above the renderer's own 2 s limit per
 /// diagram, so that slow diagrams do not use up the time of the others.
 const TIME_PER_DIAGRAM: Duration = Duration::from_secs(5);
+
+/// How long a helper that sent every result may take to exit before it is stopped.
+const TIME_TO_EXIT: Duration = Duration::from_secs(1);
 
 /// What the client writes on the helper's stdin.
 #[derive(Serialize, Deserialize)]
@@ -234,7 +239,8 @@ pub(crate) fn renderer(cli: Option<&Path>) -> Box<dyn DiagramRenderer> {
 /// process.
 pub(crate) struct Shared<'r> {
     renderer: &'r dyn DiagramRenderer,
-    drawn: RefCell<Vec<(DiagramRequest, DiagramResult)>>,
+    /// What was drawn, by source, then by font: the diagrams of a document share one.
+    drawn: RefCell<HashMap<String, Vec<(DiagramFont, DiagramResult)>>>,
 }
 
 impl<'r> Shared<'r> {
@@ -242,16 +248,22 @@ impl<'r> Shared<'r> {
     pub(crate) fn new(renderer: &'r dyn DiagramRenderer) -> Self {
         Self {
             renderer,
-            drawn: RefCell::new(Vec::new()),
+            drawn: RefCell::new(HashMap::new()),
         }
     }
 
-    fn known(&self, request: &DiagramRequest) -> Option<DiagramResult> {
+    /// What `look` reads from the result of `request`, when drawn already.
+    fn known<T>(
+        &self,
+        request: &DiagramRequest,
+        look: impl FnOnce(&DiagramResult) -> T,
+    ) -> Option<T> {
         self.drawn
             .borrow()
+            .get(&request.source)?
             .iter()
-            .find(|(drawn, _)| drawn == request)
-            .map(|(_, result)| result.clone())
+            .find(|(font, _)| *font == request.font)
+            .map(|(_, result)| look(result))
     }
 }
 
@@ -259,19 +271,26 @@ impl DiagramRenderer for Shared<'_> {
     fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
         let new: Vec<DiagramRequest> = requests
             .iter()
-            .filter(|request| self.known(request).is_none())
+            .filter(|request| self.known(request, |_| ()).is_none())
             .cloned()
             .collect();
         if !new.is_empty() {
             let results = self.renderer.render(&new);
-            self.drawn.borrow_mut().extend(new.into_iter().zip(results));
+            let mut drawn = self.drawn.borrow_mut();
+            for (request, result) in new.into_iter().zip(results) {
+                drawn
+                    .entry(request.source)
+                    .or_default()
+                    .push((request.font, result));
+            }
         }
         requests
             .iter()
             .map(|request| {
-                self.known(request).unwrap_or_else(|| {
-                    DiagramResult::Refused("no result from the renderer".to_owned())
-                })
+                self.known(request, DiagramResult::clone)
+                    .unwrap_or_else(|| {
+                        DiagramResult::Refused("no result from the renderer".to_owned())
+                    })
             })
             .collect()
     }
@@ -316,12 +335,29 @@ impl CliRenderer {
         let lines = helper::read_lines(&mut child);
         let count = u32::try_from(requests.len()).unwrap_or(u32::MAX);
         let deadline = Instant::now() + TIME_TO_START + self.time_per_diagram.saturating_mul(count);
-        let outcome = receive(&lines, deadline, requests.len());
-        // A finished helper exits by itself; a slow or confused one is stopped.
-        let _ = child.kill();
-        let _ = child.wait();
-        outcome
+        let (results, reason) = receive(&lines, deadline, requests.len());
+        // A helper that sent every result exits by itself; a slow or confused one is
+        // stopped.
+        let grace = if reason.is_empty() {
+            TIME_TO_EXIT
+        } else {
+            Duration::ZERO
+        };
+        stop(&mut child, Instant::now() + grace);
+        (results, reason)
     }
+}
+
+/// Waits for the helper to exit until `exit_by`, then kills it if it still runs.
+fn stop(child: &mut Child, exit_by: Instant) {
+    let running = |child: &mut Child| matches!(child.try_wait(), Ok(None));
+    while running(child) && Instant::now() < exit_by {
+        thread::sleep(Duration::from_millis(10));
+    }
+    if running(child) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 /// Writes the request on the helper's stdin, beside the reading, so that neither pipe
@@ -510,24 +546,36 @@ mod tests {
         assert_eq!(cli_beside(&exe).as_ref(), Some(installed));
     }
 
-    /// Counts its calls, drawing as [`Echo`] does.
-    struct Counting(std::cell::Cell<usize>);
+    /// Counts its calls and the requests it draws, drawing as [`Echo`] does.
+    #[derive(Default)]
+    struct Counting {
+        calls: std::cell::Cell<usize>,
+        drawn: std::cell::Cell<usize>,
+    }
 
     impl DiagramRenderer for Counting {
         fn render(&self, requests: &[DiagramRequest]) -> Vec<DiagramResult> {
-            self.0.set(self.0.get() + 1);
+            self.calls.set(self.calls.get() + 1);
+            self.drawn.set(self.drawn.get() + requests.len());
             Echo.render(requests)
         }
     }
 
     #[test]
     fn a_shared_renderer_draws_each_request_once() {
-        let counting = Counting(std::cell::Cell::new(0));
+        let counting = Counting::default();
         let shared = Shared::new(&counting);
         let first = shared.render(&requests());
         assert_eq!(shared.render(&requests()), first);
-        assert_eq!(counting.0.get(), 1);
+        assert_eq!(counting.calls.get(), 1);
         assert!(matches!(first[1], DiagramResult::Refused(_)));
+        // The same source in another font is another request; the known ones are not
+        // drawn again.
+        let mut other_font = requests()[0].clone();
+        other_font.font.file = Some("orbis.ttf".into());
+        let mixed = [requests(), vec![other_font]].concat();
+        assert_eq!(shared.render(&mixed), Echo.render(&mixed));
+        assert_eq!((counting.calls.get(), counting.drawn.get()), (2, 3));
     }
 
     #[test]
@@ -556,6 +604,39 @@ mod tests {
         format!(
             "echo '{{\"protocol\":1,\"version\":\"{version}\"}}'\necho '{{\"svg\":{{\"svg\":\"<svg/>\"}}}}'"
         )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_draws_every_diagram_exits_by_itself() {
+        let result = r#"echo '{"svg":{"svg":"<svg/>"}}'"#;
+        let body = format!("{}\n{result}", header_and_one_result(VERSION));
+        let results = render_with(&body, TIME_PER_DIAGRAM);
+        assert!(
+            results
+                .iter()
+                .all(|result| matches!(result, DiagramResult::Svg { .. })),
+            "{results:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_does_not_exit_after_its_results_is_stopped() {
+        let result = r#"echo '{"svg":{"svg":"<svg/>"}}'"#;
+        let body = format!(
+            "{}\n{result}\nexec sleep 30",
+            header_and_one_result(VERSION)
+        );
+        let started = Instant::now();
+        let results = render_with(&body, TIME_PER_DIAGRAM);
+        assert!(
+            results
+                .iter()
+                .all(|result| matches!(result, DiagramResult::Svg { .. })),
+            "{results:?}"
+        );
+        assert!(started.elapsed() < TIME_TO_EXIT + Duration::from_secs(3));
     }
 
     #[cfg(unix)]
