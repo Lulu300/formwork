@@ -100,7 +100,7 @@ WP-00 owns the contracts: public types and signatures. Later WPs implement the b
 | `docx::write` (`write_body`, `toc_entries_xml`) | Model → DOCX body, TOC entries | WP-07 |
 | `docx::template` (`body_range`, `BODY_BOOKMARK`), `docx::inspect`, `docx::markdown_to_docx` | Template inspection and filling, body location, MD → DOCX pipeline | WP-08 |
 | `docx::read`, `docx::docx_to_markdown` | DOCX → model, DOCX → MD pipeline | WP-09 |
-| `crates/docx/tests/common` | Fixture harness | WP-00 |
+| `crates/docx/tests/all/common` | Fixture harness | WP-00 |
 | `tests/fixtures/` | Fixture corpus | WP-06 |
 | `crates/ops` | File operations shared by CLI, MCP and app: profile store, convert, form, check, inspect, version bump, profile import/export | WP-10 |
 | `crates/cli` (commands) | CLI | WP-10 |

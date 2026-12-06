@@ -368,7 +368,7 @@ mod tests {
             key("No Mermaid diagram type detected"),
             "MER-02.unknown-type"
         );
-        // merman's own reasons, as `crates/mermaid/tests/render.rs` gets them.
+        // merman's own reasons, as `crates/mermaid/tests/all/render.rs` gets them.
         assert_eq!(
             key(
                 "Diagram parse error (flowchart-v2): Flowchart edge limit exceeded: this edge group would create 1 edges, but only 0 of the maxEdges budget remain"

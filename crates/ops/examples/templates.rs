@@ -19,7 +19,7 @@ use formwork_ops::{
     convert, new_profile,
 };
 
-#[path = "../tests/common/mod.rs"]
+#[path = "../tests/all/common/mod.rs"]
 mod common;
 
 fn main() {

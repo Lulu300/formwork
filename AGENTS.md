@@ -15,7 +15,7 @@ Formwork converts Markdown to Office documents that follow company templates. Wh
 4. Leave no dead code: no unused functions, imports, files or commented-out code. Check this after every refactor.
 5. Comments state the purpose of the code, not how it works. Every public item gets a doc comment. Add inline comments only where the intent is not obvious.
 6. When you change code, update its comments and docs in the same commit.
-7. Test what matters: each pitfall ID, the main paths of each public function, and each fixed bug. Do not test trivial code.
+7. Test what matters: each pitfall ID, the main paths of each public function, and each fixed bug. Do not test trivial code. Keep tests fast and light: add tests to the crate's existing test binary, not a new `tests/*.rs` file, and share setup and fixtures.
 8. Never lose content silently. Every drop or fallback emits a warning with its pitfall ID.
 9. No network calls at runtime.
 
@@ -69,7 +69,7 @@ These rules cover this project only. Agents must clean up after themselves so th
 - **Keep temporary files in known places.**
   - Use your session scratchpad, or a `mktemp` folder that the script removes on exit (`trap 'rm -rf "$work"' EXIT`).
   - Tests use `tempfile`.
-  - Build in the `target/` of your own worktree, never in an extra `CARGO_TARGET_DIR`.
+  - Build in the `target/` of your own worktree, never in an extra `CARGO_TARGET_DIR`. Each crate has one integration test binary (`tests/all/main.rs`), so `target/` stays small.
 - **Clean up when your task ends**, whether it is a work package, a verification or a check. Remove what you created and no longer need:
   - your worktree, with its `target/`;
   - merged branches, local and remote;

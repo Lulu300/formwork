@@ -1,14 +1,14 @@
 # Torture corpus
 
 Synthetic Markdown documents that stress every construct Formwork reads, its extensions, the
-text traps and deep nesting (WP-69). The harness is `crates/cli/tests/torture.rs`; it runs
+text traps and deep nesting (WP-69). The harness is `crates/cli/tests/all/torture.rs`; it runs
 each document end to end through the `formwork` binary with two profiles: the built-in
 `default`, and `torture`, a synthetic French profile with a template of its own (numbered
 headings, a cover, a TOC, a version table and a header).
 
 ```sh
-cargo test -p formwork --test torture                  # the corpus
-FORMWORK_TORTURE_KEEP=1 cargo test -p formwork --test torture -- --nocapture
+cargo test -p formwork --test all torture::                # the corpus
+FORMWORK_TORTURE_KEEP=1 cargo test -p formwork --test all torture:: -- --nocapture
                                                        # keeps every output and names the folder
 ```
 

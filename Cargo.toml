@@ -44,7 +44,8 @@ quick-xml = "0.42"
 # Font tables for subsetting; the version `skera` uses.
 read-fonts = { version = "0.47", default-features = false, features = ["std"] }
 regex = "1"
-rmcp = { version = "3.12", features = ["macros", "server", "transport-io"] }
+# No default features: Formwork needs neither `base64` nor `chrono` support in rmcp.
+rmcp = { version = "3.12", default-features = false, features = ["macros", "server", "transport-io"] }
 same-file = "1"
 schemars = "1"
 # `memmap-fonts`: indexing the system fonts and drawing SVG text map the font files

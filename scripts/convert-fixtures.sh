@@ -8,7 +8,7 @@
 # (crates/docx/examples/controls.rs), the synthetic template of the marking cases, plain
 # and marked, and a document made from it (crates/docx/examples/marks.rs), and the
 # torture corpus (tests/fixtures/torture/) converted with both of its profiles by its test
-# (crates/cli/tests/torture.rs), which leaves out the known LibreOffice and schema failures.
+# (crates/cli/tests/all/torture.rs), which leaves out the known LibreOffice and schema failures.
 #
 # Usage: scripts/convert-fixtures.sh <folder>
 # Environment: FORMWORK_CARGO_PROFILE (default `release`; CI sets `dev` to reuse the debug
@@ -36,7 +36,7 @@ cargo run --quiet -p formwork-docx --example marks --manifest-path "$root/Cargo.
 
 failures=0
 echo "Converting the torture corpus..."
-if ! FORMWORK_TORTURE_DOCX="$folder" cargo test --quiet -p formwork --test torture \
+if ! FORMWORK_TORTURE_DOCX="$folder" cargo test --quiet -p formwork --test all torture:: \
     --manifest-path "$root/Cargo.toml" >"$folder/torture.log" 2>&1; then
     echo "FAIL torture corpus: see the test output below" >&2
     cat "$folder/torture.log" >&2

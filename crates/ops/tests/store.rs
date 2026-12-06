@@ -1,5 +1,6 @@
 //! `profile_store` follows `FORMWORK_HOME`. Alone in its test binary: it changes the environment.
 
+#[path = "all/common/mod.rs"]
 mod common;
 
 use formwork_ops::{HOME_VARIABLE, profile_store};

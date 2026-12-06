@@ -13,7 +13,7 @@ use formwork_core::diagram::NoRenderer;
 use formwork_docx::{mark, markdown_to_docx, unmark};
 
 #[allow(dead_code, reason = "the example uses a few of the test helpers")]
-#[path = "../tests/common/mod.rs"]
+#[path = "../tests/all/common/mod.rs"]
 mod common;
 
 use common::marks::{MARKDOWN, marks_profile, template};
