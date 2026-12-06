@@ -635,7 +635,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, parts (word, theme or word+theme), its theme record when it has one (base, accent, fonts, logo, cover, toc, numbering, header, footer, notice, cover_note, closing, page, html, custom), and each language variant with its template (none when the theme alone serves it), its theme override (header, footer, notice, cover_note, closing, words, typography, pdf), fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography, layout and page_numbers. Also returns typography_linked by language (true while the theme outputs of that language follow the variant's typography, false when its theme override has a typography of its own), and, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies; page_numbers is the page number its body pages show: part, format number, of_total, page_of_total or custom, position, text and alone, false when it shares its line and Formwork never changes it). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
+        description = "Show one profile: id, name, organization, kind, output_name, default_lang, modified, parts (word, theme or word+theme), its theme record when it has one (base, accent, fonts, logo, cover, toc, numbering, header, footer, notice, cover_note, closing, page, html, custom), and each language variant with its template (none when the theme alone serves it), its theme override (header, footer, notice, cover_note, closing, words, typography, pdf), fields (label, target, required, disabled, format, options, default), body, version table, styles, options, typography, layout and page_numbers. Also returns theme_words by language (each of the 26 theme words as key: {text, source}, the source being profile, built-in or english) and typography_linked by language (true while the theme outputs of that language follow the variant's typography, false when its theme override has a typography of its own), and, for each variant by language, suggestions (the fields its template suggests that no field uses yet) and layout_report (what its template already does for each layout rule: state on, off, unset or mixed, and its sources; table_width and split_rows come from the template's sample tables, a hint only, since Formwork writes its own tables, so setting them always applies; page_numbers is the page number its body pages show: part, format number, of_total, page_of_total or custom, position, text and alone, false when it shares its line and Formwork never changes it). A variant whose template cannot be prepared has layout_report null and its error in layout_errors."
     )]
     fn get_profile(
         &self,
@@ -655,6 +655,7 @@ impl Formwork {
             serde_json::to_value(layouts).expect("reports serialize to JSON"),
         ) {
             fields.extend(reports);
+            fields.insert("theme_words".to_owned(), theme_words(&package.family));
             fields.insert(
                 "typography_linked".to_owned(),
                 typography_linked(&package.family),
@@ -1172,6 +1173,24 @@ fn pdf_choice(
         (Some(PartName::Word), engine) => Ok(Some(engine.unwrap_or(PdfEngine::Auto))),
         (None, engine) => Ok(engine),
     }
+}
+
+/// The 26 theme words of each language of `family` with their text and source, by language.
+fn theme_words(family: &formwork_ops::ProfileFamily) -> Value {
+    family
+        .variants
+        .keys()
+        .map(|lang| {
+            let words = formwork_ops::theme_words(Some(family), Some(lang))
+                .into_iter()
+                .map(|row| {
+                    let shown = serde_json::json!({ "text": row.text, "source": row.source });
+                    (row.key.to_owned(), shown)
+                })
+                .collect();
+            (lang.clone(), Value::Object(words))
+        })
+        .collect()
 }
 
 /// Whether the theme outputs of each language follow the variant's typography, by language.

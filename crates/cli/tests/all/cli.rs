@@ -1752,6 +1752,22 @@ fn theme_commands_edit_list_and_refuse_what_the_rules_refuse() {
     let json = run(&["theme", "list", "--json"]).json();
     assert_eq!(json["value"][2]["id"], "report");
 
+    // The 26 theme words: built-in, then English for a language without any.
+    let words = run(&["theme", "words", "--lang", "de"]);
+    assert_eq!(words.stdout.lines().count(), 26);
+    assert!(
+        words
+            .stdout
+            .contains("contents\tInhaltsverzeichnis\tbuilt-in\n"),
+        "{}",
+        words.stdout
+    );
+    let words = run(&["theme", "words", "--lang", "pl", "--json"]).json();
+    assert_eq!(
+        words["value"][5],
+        serde_json::json!({ "key": "contents", "text": "Contents", "source": "english" })
+    );
+
     let created = run(&[
         "profile",
         "new",

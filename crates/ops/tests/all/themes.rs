@@ -758,7 +758,9 @@ fn a_theme_profile_form_lists_its_fields_and_their_values_reach_the_page() {
 fn save_fr(store: &ProfileStore, yaml: &str) {
     let mapping = Mapping::from_yaml(yaml).unwrap();
     let saved = save_mapping(store, "acme", mapping, Some("fr")).unwrap();
-    assert!(saved.warnings.is_empty(), "{:?}", saved.warnings);
+    // The word key of a later Formwork is kept, with SMP-04 as its only warning.
+    let ids: Vec<_> = saved.warnings.iter().map(|w| w.id).collect();
+    assert!(ids.iter().all(|id| *id == "SMP-04"), "{:?}", saved.warnings);
 }
 
 /// Every 4.2 key in the French override of `acme`, and the PDF choice of English.

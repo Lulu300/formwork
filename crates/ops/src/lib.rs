@@ -51,6 +51,7 @@ pub use formwork_core::warning::Location;
 pub use formwork_core::{
     Error, FamilyPackage, Output, Profile, ProfileFamily, ProfilePackage, Warning,
 };
+pub use formwork_docx::theme::words::WordRow;
 pub use formwork_docx::{
     BakeChange, BakeReport, KeptReason, KeptRule, LayoutKey, Place, PlaceKind, PlacePart,
     StyleLanguage, StyleProperty,
@@ -85,7 +86,7 @@ pub use templates::{
 pub use themes::{
     ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,
     new_theme_profile, profile_summaries, read_theme, remove_theme, set_theme, set_theme_file,
-    set_typography_link,
+    set_typography_link, theme_words,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{AddedVariant, add_variant, remove_variant, set_default_lang};
