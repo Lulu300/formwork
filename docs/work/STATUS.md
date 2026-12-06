@@ -8,7 +8,7 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-91 | review | `wp/91-profile-store-perf` | Wave 1 (Sonnet) |
+| WP-91 | done | `wp/91-profile-store-perf` | Wave 1 (Sonnet). Verifier PASS after one FIX (PRF-01 on corrupt template at listing). `resolve()` keeps `hash()`; variant and theme YAML still multi-pass |
 | WP-92a | in progress | `wp/92a-mermaid-typst-perf` | Wave 1 (Opus) |
 | WP-93a | in progress | `wp/93a-markdown-nesting-safety` | Wave 1 (Opus) |
 | WP-94a | done | `wp/94a-theme-svg-syntect` | Wave 1 (Sonnet). Verifier PASS. WebP/TIFF logos now refused (SMP-16, as SPEC says) |
