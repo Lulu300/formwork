@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{Cursor, Read, Write};
 use std::marker::PhantomData;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use indexmap::IndexMap;
@@ -18,9 +19,9 @@ use regex::Regex;
 use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
-use zip::ZipArchive;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::Error;
 use crate::layout::{Layout, PageNumbers};
@@ -803,7 +804,7 @@ impl Mapping {
     /// A whole family read from an edited `profile.yaml`; an option that asks for the theme
     /// PDF is refused, as new input.
     fn family(yaml: &str) -> Result<Self, Error> {
-        let family = read_family(yaml.as_bytes())
+        let family = read_family(yaml.as_bytes(), serde_saphyr::from_slice(yaml.as_bytes()))
             .map_err(|e| Error::Profile(format!("{PROFILE_YAML}: {e}")))?;
         for (lang, variant) in &family.variants {
             refuse_theme_engine(&variant.options, Some(lang))?;
@@ -896,13 +897,36 @@ impl FamilyPackage {
     /// [`MAX_ENTRY_BYTES`] is an error. A later format fails with [`Error::Unsupported`]
     /// ([`needs_later_formwork`], PRF-06).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        Self::read(bytes, true)
+    }
+
+    /// The family of a `.formwork-profile` zip and the warnings reading it gives, without
+    /// decompressing the templates, the originals, the preview images or the theme files:
+    /// what a listing needs. Same checks and warnings as [`FamilyPackage::from_bytes`]
+    /// (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04, SMP-16), except that a format 2 or 3
+    /// template is checked to be present and within [`MAX_ENTRY_BYTES`], not to be a zip,
+    /// and a preview image only for its size and PNG signature.
+    pub fn family_from_bytes(bytes: &[u8]) -> Result<Output<ProfileFamily>, Error> {
+        let package = Self::read(bytes, false)?;
+        Ok(Output {
+            value: package.family,
+            warnings: package.warnings,
+        })
+    }
+
+    /// Reads a package; without `payloads`, the entries it keeps are left empty
+    /// ([`FamilyPackage::family_from_bytes`]).
+    fn read(bytes: &[u8], payloads: bool) -> Result<Self, Error> {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
         let yaml = read_entry(&mut archive, PROFILE_YAML)?;
-        let mut package = Self::from_yaml(&yaml, |path| read_entry(&mut archive, path))?;
+        let mut package = Self::from_yaml(&yaml, payloads, |path, whole| match whole {
+            true => read_entry(&mut archive, path),
+            false => check_entry(&mut archive, path).map(|()| Vec::new()),
+        })?;
         package.warnings.extend(package.family.theme_warnings());
-        package.read_previews(&mut archive);
-        package.read_unknown_files(&mut archive)?;
+        package.read_previews(&mut archive, payloads);
+        package.read_unknown_files(&mut archive, payloads)?;
         package.drop_lost_originals();
         package.warnings.extend(package.missing_theme_files());
         Ok(package)
@@ -916,9 +940,8 @@ impl FamilyPackage {
         let templates = self.used_templates()?;
         let previews = self.preview_entries()?;
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let options = SimpleFileOptions::default();
         let mut add = |name: &str, data: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
-            writer.start_file(name, options)?;
+            writer.start_file(name, entry_options(name))?;
             writer.write_all(data)?;
             Ok(())
         };
@@ -1090,35 +1113,50 @@ impl FamilyPackage {
         }
     }
 
-    /// Reads `profile.yaml` in either format; `template` gives a template's bytes by path.
+    /// Reads `profile.yaml` in either format; `template` gives a template's bytes by path
+    /// when its second argument is true, else only checks that the template is there. A
+    /// format 2 or 3 template is kept, and checked to be a zip, only with `payloads`.
     fn from_yaml(
         yaml: &[u8],
-        mut template: impl FnMut(&str) -> Result<Vec<u8>, Error>,
+        payloads: bool,
+        mut template: impl FnMut(&str, bool) -> Result<Vec<u8>, Error>,
     ) -> Result<Self, Error> {
         let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("{PROFILE_YAML}: {e}"));
-        let version = serde_saphyr::from_slice::<Format>(yaml)
-            .map_err(parse_error)?
-            .format_version;
+        // One pass reads the format and the keys this Formwork does not know; the format
+        // alone is read again only when that pass fails, so that the error is the typed one.
+        let extras = serde_saphyr::from_slice::<Extras>(yaml);
+        let version = match &extras {
+            Ok(extras) => extras.nested.format_version,
+            Err(_) => {
+                serde_saphyr::from_slice::<Format>(yaml)
+                    .map_err(parse_error)?
+                    .format_version
+            }
+        };
         match version {
             None | Some(1) => {
                 let profile: Profile = serde_saphyr::from_slice(yaml).map_err(parse_error)?;
                 let path = profile.template.clone().ok_or_else(|| {
                     Error::Profile(format!("{PROFILE_YAML} of format 1 has no template"))
                 })?;
-                let data = checked_template(&path, template(&path)?)?;
+                let data = checked_template(&path, template(&path, true)?)?;
                 let lang = template_lang(&data);
                 let mut package = Self::single(profile, lang, data);
                 package.warnings = drop_theme_engine_options(&mut package.family);
                 Ok(package)
             }
             Some(FORMAT_VERSION | THEME_FORMAT_VERSION) => {
-                let mut family = read_family(yaml).map_err(parse_error)?;
+                let mut family = read_family(yaml, extras).map_err(parse_error)?;
                 let warnings = drop_theme_engine_options(&mut family);
                 family.check()?;
                 let mut templates = BTreeMap::new();
                 for path in family.variants.values().filter_map(|v| v.template.as_ref()) {
                     if !templates.contains_key(path) {
-                        let data = checked_template(path, template(path)?)?;
+                        let data = template(path, payloads)?;
+                        let data = match payloads {
+                            true => checked_template(path, data)?,
+                            false => data,
+                        };
                         templates.insert(path.clone(), data);
                     }
                 }
@@ -1173,7 +1211,8 @@ impl FamilyPackage {
 
     /// Reads the previews of the family's variants from `archive`. Those that cannot be
     /// read are left out with a PRF-05 warning: the profile stays usable without them.
-    fn read_previews(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) {
+    /// Without `payloads`, an image is read only as far as its PNG signature.
+    fn read_previews(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>, payloads: bool) {
         for lang in self.family.variants.keys() {
             let name = preview_record(lang);
             if archive.index_for_name(&name).is_none() {
@@ -1185,7 +1224,7 @@ impl FamilyPackage {
                     Previews::read(&record, |n| {
                         let image = preview_image(lang, n);
                         match archive.index_for_name(&image) {
-                            Some(_) => read_entry(archive, &image).map(Some),
+                            Some(_) => read_preview_image(archive, &image, payloads).map(Some),
                             None => Ok(None),
                         }
                     })
@@ -1209,8 +1248,13 @@ impl FamilyPackage {
     /// would take the kept entries past [`MAX_UNKNOWN_BYTES`] in all, is left out with a
     /// PRF-07 warning: Formwork 4.0 keeps the theme files within the same bound. Past
     /// [`MAX_THEME_FILES`] theme files, the others are left out with one PRF-07 warning
-    /// that counts them.
-    fn read_unknown_files(&mut self, archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<(), Error> {
+    /// that counts them. Without `payloads`, the files are kept empty, by the sizes their
+    /// entries declare.
+    fn read_unknown_files(
+        &mut self,
+        archive: &mut ZipArchive<Cursor<&[u8]>>,
+        payloads: bool,
+    ) -> Result<(), Error> {
         let names: Vec<_> = archive
             .file_names()
             .zip(archive.file_names_raw())
@@ -1245,9 +1289,13 @@ impl FamilyPackage {
                 continue;
             }
             let room = MAX_UNKNOWN_BYTES - kept;
-            match read_limited(archive, &name, room)? {
-                Some(data) => {
-                    kept += data.len() as u64;
+            let read = match payloads {
+                true => read_limited(archive, &name, room)?.map(|data| (data.len() as u64, data)),
+                false => declared_size(archive, &name, room)?.map(|size| (size, Vec::new())),
+            };
+            match read {
+                Some((size, data)) => {
+                    kept += size;
                     let files = match is_theme_file(&name) {
                         true => &mut self.theme_files,
                         false => &mut self.unknown_files,
@@ -1363,44 +1411,71 @@ fn drop_theme_engine_options(family: &mut ProfileFamily) -> Vec<Warning> {
     warnings
 }
 
-/// Reads a format 2 or 3 `profile.yaml`, with the keys this Formwork does not know on the
-/// family, on each variant and in their `theme` records.
-fn read_family(yaml: &[u8]) -> Result<ProfileFamily, serde_saphyr::Error> {
-    /// The unknown keys of each variant.
-    #[derive(Deserialize)]
-    struct Variants {
-        variants: IndexMap<String, Unknown<Variant>>,
-    }
-    /// The unknown keys of the family's theme and of the variants' theme overrides.
-    #[derive(Deserialize)]
-    struct Themes {
-        #[serde(default)]
-        theme: Option<ThemeUnknown>,
-        variants: IndexMap<String, VariantThemes>,
-    }
-    /// The unknown keys of a variant's theme override.
-    #[derive(Deserialize)]
-    struct VariantThemes {
-        #[serde(default)]
-        theme: Option<Unknown<VariantTheme>>,
-    }
-    let mut family: ProfileFamily = serde_saphyr::from_slice(yaml)?;
-    family.unknown = serde_saphyr::from_slice::<Unknown<ProfileFamily>>(yaml)?.keys;
-    for (lang, unknown) in serde_saphyr::from_slice::<Variants>(yaml)?.variants {
-        if let Some(variant) = family.variants.get_mut(&lang) {
-            variant.unknown = unknown.keys;
+/// What a `profile.yaml` holds besides what [`ProfileFamily`] reads: its `format_version`
+/// and the keys this Formwork does not know, on the family, on each variant and in their
+/// `theme` records. One pass reads them all.
+type Extras = Unknown<ProfileFamily, FamilyExtras>;
+
+/// The keys of a family that hold more keys to keep, and its `format_version`.
+#[derive(Default)]
+struct FamilyExtras {
+    format_version: Option<u32>,
+    theme: Option<ThemeUnknown>,
+    variants: IndexMap<String, VariantExtras>,
+}
+
+impl Nested for FamilyExtras {
+    fn read<'de, A: MapAccess<'de>>(&mut self, key: &str, map: &mut A) -> Result<bool, A::Error> {
+        match key {
+            "format_version" => self.format_version = map.next_value()?,
+            "theme" => self.theme = map.next_value()?,
+            "variants" => self.variants = map.next_value()?,
+            _ => return Ok(false),
         }
+        Ok(true)
     }
-    let themes = serde_saphyr::from_slice::<Themes>(yaml)?;
-    if let (Some(theme), Some(unknown)) = (family.theme.as_mut(), themes.theme) {
+}
+
+/// The unknown keys of a variant and of its `theme` override.
+type VariantExtras = Unknown<Variant, VariantThemeExtras>;
+
+/// The `theme` override of a variant, which holds more keys to keep.
+#[derive(Default)]
+struct VariantThemeExtras(Option<Unknown<VariantTheme>>);
+
+impl Nested for VariantThemeExtras {
+    fn read<'de, A: MapAccess<'de>>(&mut self, key: &str, map: &mut A) -> Result<bool, A::Error> {
+        if key != "theme" {
+            return Ok(false);
+        }
+        self.0 = map.next_value()?;
+        Ok(true)
+    }
+}
+
+/// Reads a format 2 or 3 `profile.yaml`, with the keys this Formwork does not know
+/// (`extras`, read from the same text) on the family, on each variant and in their `theme`
+/// records. A mapping the family cannot be read from fails with the error of that reading,
+/// before any error of `extras`.
+fn read_family(
+    yaml: &[u8],
+    extras: Result<Extras, serde_saphyr::Error>,
+) -> Result<ProfileFamily, serde_saphyr::Error> {
+    let mut family: ProfileFamily = serde_saphyr::from_slice(yaml)?;
+    let extras = extras?;
+    family.unknown = extras.keys;
+    let FamilyExtras {
+        theme, variants, ..
+    } = extras.nested;
+    if let (Some(theme), Some(unknown)) = (family.theme.as_mut(), theme) {
         unknown.keep_in(theme);
     }
-    for (lang, records) in themes.variants {
-        let theme = family
-            .variants
-            .get_mut(&lang)
-            .and_then(|v| v.theme.as_mut());
-        if let (Some(theme), Some(unknown)) = (theme, records.theme) {
+    for (lang, extra) in variants {
+        let Some(variant) = family.variants.get_mut(&lang) else {
+            continue;
+        };
+        variant.unknown = extra.keys;
+        if let (Some(theme), Some(unknown)) = (variant.theme.as_mut(), extra.nested.0) {
             theme.unknown = unknown.keys;
         }
     }
@@ -1442,37 +1517,59 @@ impl ThemeUnknown {
 
 /// The keys of a YAML mapping that the derived `Deserialize` of `T` does not read, with
 /// their values. `format_version` is never one: Formwork writes it apart from the family.
-struct Unknown<T> {
+/// `nested` reads in the same pass the keys that hold more keys to keep.
+struct Unknown<T, N = ()> {
     keys: UnknownKeys,
+    nested: N,
     record: PhantomData<T>,
 }
 
-impl<'de, T: DeserializeOwned> Deserialize<'de> for Unknown<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// Sorts the keys of the mapping into known and unknown.
-        struct UnknownVisitor(&'static [&'static str]);
+/// Reads the keys of a mapping that [`Unknown`] leaves to its caller.
+trait Nested {
+    /// Reads the value of `key` from `map` and returns true, or returns false and leaves
+    /// the value when `key` is not one of its own.
+    fn read<'de, A: MapAccess<'de>>(&mut self, key: &str, map: &mut A) -> Result<bool, A::Error>;
+}
 
-        impl<'de> Visitor<'de> for UnknownVisitor {
-            type Value = UnknownKeys;
+impl Nested for () {
+    fn read<'de, A: MapAccess<'de>>(&mut self, _: &str, _: &mut A) -> Result<bool, A::Error> {
+        Ok(false)
+    }
+}
+
+impl<'de, T: DeserializeOwned, N: Nested + Default> Deserialize<'de> for Unknown<T, N> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Sorts the keys of the mapping into nested, known and unknown.
+        struct UnknownVisitor<N>(&'static [&'static str], PhantomData<N>);
+
+        impl<'de, N: Nested + Default> Visitor<'de> for UnknownVisitor<N> {
+            type Value = (UnknownKeys, N);
 
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("a mapping")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<UnknownKeys, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut keys = UnknownKeys::new();
+                let mut nested = N::default();
                 while let Some(key) = map.next_key::<String>()? {
+                    if nested.read(&key, &mut map)? {
+                        continue;
+                    }
                     if key == "format_version" || self.0.contains(&key.as_str()) {
                         map.next_value::<IgnoredAny>()?;
                     } else {
                         keys.insert(key, map.next_value()?);
                     }
                 }
-                Ok(keys)
+                Ok((keys, nested))
             }
         }
+        let visitor = UnknownVisitor(known_keys::<T>(), PhantomData);
+        let (keys, nested) = deserializer.deserialize_map(visitor)?;
         Ok(Self {
-            keys: deserializer.deserialize_map(UnknownVisitor(known_keys::<T>()))?,
+            keys,
+            nested,
             record: PhantomData,
         })
     }
@@ -1557,8 +1654,9 @@ fn yaml_of(family: &ProfileFamily) -> Result<String, Error> {
 /// with the previews rendered when it last changed, so it shows its pages at once.
 /// Previews that cannot be read are left out with a PRF-05 warning.
 pub fn built_in_default() -> Result<FamilyPackage, Error> {
-    let mut package = FamilyPackage::from_yaml(DEFAULT_PROFILE, |_| Ok(DEFAULT_TEMPLATE.to_vec()))
-        .map_err(|e| Error::Profile(format!("built-in profile: {e}")))?;
+    let mut package =
+        FamilyPackage::from_yaml(DEFAULT_PROFILE, true, |_, _| Ok(DEFAULT_TEMPLATE.to_vec()))
+            .map_err(|e| Error::Profile(format!("built-in profile: {e}")))?;
     let previews = Previews::read(DEFAULT_PREVIEW_RECORD, |n| {
         Ok(DEFAULT_PREVIEW_IMAGES
             .get(n - 1)
@@ -1636,12 +1734,67 @@ pub fn primary_subtag(tag: &str) -> String {
 /// Reads one named entry of a package, at most [`MAX_ENTRY_BYTES`], or fails with a message
 /// naming it.
 fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, Error> {
-    read_limited(archive, name, MAX_ENTRY_BYTES)?.ok_or_else(|| {
-        Error::Profile(format!(
-            "{name} in the package is larger than {} MB",
-            MAX_ENTRY_BYTES / MEGABYTE
-        ))
-    })
+    read_limited(archive, name, MAX_ENTRY_BYTES)?.ok_or_else(|| too_large(name))
+}
+
+/// The error of a known entry past [`MAX_ENTRY_BYTES`].
+fn too_large(name: &str) -> Error {
+    Error::Profile(format!(
+        "{name} in the package is larger than {} MB",
+        MAX_ENTRY_BYTES / MEGABYTE
+    ))
+}
+
+/// Fails as [`read_entry`] does when `name` is missing or too large, without reading it.
+fn check_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<(), Error> {
+    declared_size(archive, name, MAX_ENTRY_BYTES)?
+        .map(drop)
+        .ok_or_else(|| too_large(name))
+}
+
+/// The size an entry declares, `None` past `limit`, without reading it.
+fn declared_size(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    limit: u64,
+) -> Result<Option<u64>, Error> {
+    let entry = archive
+        .by_name(name)
+        .map_err(|_| Error::Profile(format!("package has no {name}")))?;
+    Ok((entry.size() <= limit).then_some(entry.size()))
+}
+
+/// A preview image as [`read_entry`] reads it, or, without `payloads`, only its first
+/// bytes: the PNG signature that tells it from another file.
+fn read_preview_image(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    payloads: bool,
+) -> Result<Vec<u8>, Error> {
+    if payloads {
+        return read_entry(archive, name);
+    }
+    check_entry(archive, name)?;
+    let mut head = Vec::new();
+    let entry = archive.by_name(name).expect("the entry was just checked");
+    entry
+        .take(PNG_SIGNATURE.len() as u64)
+        .read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// How an entry is stored: the formats that are compressed already as they are, the text
+/// and the vector files deflated.
+fn entry_options(name: &str) -> SimpleFileOptions {
+    let compressed = Path::new(name).extension().is_some_and(|ext| {
+        ["docx", "dotx", "png", "jpg", "jpeg", "webp"]
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    });
+    match compressed {
+        true => SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        false => SimpleFileOptions::default(),
+    }
 }
 
 /// Reads one named entry of a package; `None` when it holds more than `limit` bytes. The

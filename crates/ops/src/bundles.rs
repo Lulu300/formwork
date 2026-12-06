@@ -130,12 +130,12 @@ pub fn export_profiles(
         None => {
             let listed = store.list()?;
             warnings = listed.warnings;
-            let mut installed = Vec::new();
-            for family in listed.value {
-                if store.is_installed(&family.id)? {
-                    installed.push(family.id);
-                }
-            }
+            // The built-in `default` is listed too, but is not a file to export.
+            let files = store.list_ids()?;
+            let installed: Vec<String> = (listed.value.into_iter())
+                .map(|family| family.id)
+                .filter(|id| files.contains(id))
+                .collect();
             if installed.is_empty() {
                 return Err(Error::Usage(message::usage_nothing_to_export()));
             }
@@ -182,15 +182,16 @@ pub fn read_bundle(store: &ProfileStore, file: &Path) -> Result<Output<Vec<Bundl
         value: packages,
         warnings,
     } = packages(file)?;
+    let store = store.pinned()?;
     let mut entries = Vec::new();
     for package in packages {
         let family = package.family;
         let installed = store.is_installed(&family.id)?;
         let installed_modified = if installed {
             store
-                .load(&family.id)
+                .load_family(&family.id)
                 .ok()
-                .and_then(|installed| installed.family.modified)
+                .and_then(|installed| installed.modified)
         } else {
             None
         };
@@ -235,6 +236,7 @@ pub fn import_profiles(
         value: packages,
         mut warnings,
     } = packages(file)?;
+    let store = &store.pinned()?;
     let bundled: Vec<String> = packages.iter().map(|p| p.family.id.clone()).collect();
     let mut imported = Vec::new();
     for mut package in packages {

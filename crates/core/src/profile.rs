@@ -677,20 +677,20 @@ impl ProfileStore {
                     };
                     let loaded = fs::read(&path)
                         .map_err(Error::from)
-                        .and_then(|bytes| FamilyPackage::from_bytes(&bytes));
+                        .and_then(|bytes| FamilyPackage::family_from_bytes(&bytes));
                     match loaded {
                         // `load` finds a package by its file name, so `list` must agree.
-                        Ok(package) if file_id != package.family.id => {
-                            let id = &package.family.id;
+                        Ok(read) if file_id != read.value.id => {
+                            let id = &read.value.id;
                             warnings.push(Warning::new(message::prf_01_misnamed(
                                 path.display(),
                                 format!("{id:?}"),
                                 format!("{id}.{PACKAGE_EXTENSION}"),
                             )));
                         }
-                        Ok(package) => {
-                            warnings.extend(package.warnings);
-                            profiles.push(package.family);
+                        Ok(read) => {
+                            warnings.extend(read.warnings);
+                            profiles.push(read.value);
                         }
                         Err(e) if needs_later_formwork(&e) => warnings
                             .push(Warning::new(message::prf_06_newer_format(path.display()))),
@@ -710,6 +710,46 @@ impl ProfileStore {
             value: profiles,
             warnings,
         })
+    }
+
+    /// The ids of the installed profile packages, sorted, from their file names alone: a
+    /// package is not opened, so one that `list` would skip is named here. The built-in
+    /// `default` is not in it unless installed. A missing folder lists as empty.
+    pub fn list_ids(&self) -> Result<Vec<String>, Error> {
+        let mut ids = Vec::new();
+        match fs::read_dir(self.dir()?) {
+            Ok(entries) => {
+                for entry in entries {
+                    let name = entry?.file_name();
+                    ids.extend(package_id(&name.to_string_lossy()).map(str::to_owned));
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        ids.sort();
+        Ok(ids)
+    }
+
+    /// This store with its folder resolved now: for an operation that tests many profiles,
+    /// so that `config.json` is read once, not at each test.
+    pub fn pinned(&self) -> Result<Self, Error> {
+        Ok(Self::new(self.dir()?))
+    }
+
+    /// The family of an installed profile, as [`ProfileStore::load`] reads it but without
+    /// the templates and the other files, and with the same errors: what a caller that
+    /// needs only its settings, such as `modified`, opens. The id `default` gives the
+    /// built-in profile when none is installed.
+    pub fn load_family(&self, id: &str) -> Result<ProfileFamily, Error> {
+        match fs::read(self.path_of(id)?) {
+            Ok(bytes) => Ok(FamilyPackage::family_from_bytes(&bytes)?.value),
+            Err(e) if e.kind() == ErrorKind::NotFound && id == DEFAULT_PROFILE_ID => {
+                Ok(built_in_default()?.family)
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::ProfileNotFound(id.to_owned())),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Loads one profile family with its templates; [`Error::ProfileNotFound`] if absent.
@@ -888,10 +928,10 @@ fn is_false(flag: &bool) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::io::{Cursor, Write};
+    use std::io::{Cursor, Read, Write};
 
-    use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
+    use zip::{ZipArchive, ZipWriter};
 
     use super::*;
 
@@ -1248,6 +1288,44 @@ options:
                 .message
                 .contains("broken.formwork-profile")
         );
+    }
+
+    #[test]
+    fn list_gives_the_families_and_warnings_of_a_full_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProfileStore::new(dir.path());
+        let acme = package("acme");
+        let (path, template) = acme.templates.iter().next().unwrap();
+        let bytes = acme.to_bytes().unwrap();
+        let mut yaml = Vec::new();
+        let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+        archive
+            .by_name("profile.yaml")
+            .unwrap()
+            .read_to_end(&mut yaml)
+            .unwrap();
+        // A bad preview record (PRF-05) and an unsafe entry (PRF-07) next to the template.
+        let broken = zip_of(&[
+            ("profile.yaml", &yaml),
+            (path, template),
+            ("notes.txt", &[1; 99]),
+            ("previews/en/previews.yaml", b"pages: many"),
+            ("../x", b"x"),
+        ]);
+        fs::write(dir.path().join("acme.formwork-profile"), &broken).unwrap();
+        let full = FamilyPackage::from_bytes(&broken).unwrap();
+        let listed = store.list().unwrap();
+        assert_eq!(listed.value[0], full.family);
+        let texts = |warnings: &[Warning]| {
+            warnings
+                .iter()
+                .map(|w| w.message.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(texts(&listed.warnings), texts(&full.warnings));
+        assert!(listed.warnings.iter().any(|w| w.id == "PRF-07"));
+        assert_eq!(store.list_ids().unwrap(), ["acme"]);
+        assert_eq!(store.load_family("acme").unwrap(), full.family);
     }
 
     #[test]
