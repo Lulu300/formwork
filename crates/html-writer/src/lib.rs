@@ -18,6 +18,7 @@ use base64::Engine;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::{Error, Output, ProfilePackage, Warning, message};
 use formwork_docx::theme::look::{self as theme_look, Front, Look, Role};
+use formwork_docx::theme::words::Words;
 use formwork_docx::theme::{Picture, theme_assets, theme_input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -104,7 +105,8 @@ pub fn write(
     warnings.extend(assets.warnings);
     let assets = assets.value;
     let (tag, lang) = theme_look::language(&input, package);
-    let front = Front::of(&input, look.manifest, &lang);
+    let words = Words::of(&theme, package, &lang);
+    let front = Front::of(&input, look.manifest, &words);
     warnings.extend(front.warnings.iter().cloned());
     let texts = look.texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
@@ -116,9 +118,10 @@ pub fn write(
         logo: assets.logo.as_ref().map(|logo| logo_element(logo, alt)),
     };
 
-    let mut writer = Writer::new(&input, package, base_dir, &lang, diagrams)?;
+    let mut writer = Writer::new(&input, package, base_dir, &words, diagrams)?;
     let body = writer.page_body(&input, &parts);
     warnings.extend(writer.warnings);
+    warnings.extend(words.warning());
     let faces = match look.embed_fonts {
         true => text_faces(&writer.chars)
             .iter()

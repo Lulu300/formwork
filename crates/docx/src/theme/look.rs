@@ -10,6 +10,7 @@ use formwork_core::message;
 use formwork_core::theme::{ColorScheme, HtmlFonts, PageSize, Theme, TocShow};
 use formwork_core::{Output, Profile, ProfilePackage, Warning};
 
+use super::words::Words;
 use super::{ThemeInput, html_lines, table_grid};
 use crate::markdown::parse_with_math;
 use crate::model::{AlertKind, Block, Inline, push_inline};
@@ -689,7 +690,7 @@ pub struct Front {
     /// The organization above the title (`organization`).
     pub organization: Option<String>,
     /// The kind of document above the title, in the document's language.
-    pub kind: Option<&'static str>,
+    pub kind: Option<String>,
     /// The rows of the title block. A memo has To, From, Date and Subject; any other
     /// theme the fields but the title and subtitle.
     pub info: Vec<InfoRow>,
@@ -723,9 +724,10 @@ pub struct InfoRow {
 }
 
 impl Front {
-    /// The front of `input` for the theme `manifest`, its words and dates in `lang`, a
-    /// primary subtag such as `fr`.
-    pub fn of(input: &ThemeInput, manifest: &Manifest, lang: &str) -> Self {
+    /// The front of `input` for the theme `manifest`, its words and dates in the language
+    /// of `words`.
+    pub fn of(input: &ThemeInput, manifest: &Manifest, words: &Words) -> Self {
+        let lang = words.lang();
         let fm = &input.front_matter;
         let reads = |key: &str| manifest.keys.contains(&key);
         let mut warnings = Vec::new();
@@ -753,7 +755,7 @@ impl Front {
             let from = from.or_else(|| input.field("author").map(str::to_owned));
             let dated = match (&date, &version) {
                 (Some(date), Some(version)) => {
-                    Some(format!("{date} · {} {version}", Word::Version.text(lang)))
+                    Some(format!("{date} · {} {version}", words.text(Word::Version)))
                 }
                 (date, _) => date.clone(),
             };
@@ -771,7 +773,7 @@ impl Front {
             .filter_map(|(word, value)| {
                 Some(InfoRow {
                     key: None,
-                    label: word.text(lang).to_owned(),
+                    label: words.text(word),
                     value: value?,
                 })
             })
@@ -783,10 +785,8 @@ impl Front {
                 .filter(|field| field.key != "title" && field.key != "subtitle")
                 .map(|field| {
                     let label = match (&field.label, field.key.as_str()) {
-                        (None, "author") if fm.author.len() > 1 => {
-                            Word::Authors.text(lang).to_owned()
-                        }
-                        _ => field.shown_label(lang),
+                        (None, "author") if fm.author.len() > 1 => words.text(Word::Authors),
+                        _ => field.shown_label(words),
                     };
                     let value = match field.key.as_str() {
                         "date" => long_date(&field.text, lang),
@@ -817,7 +817,7 @@ impl Front {
         };
         Self {
             organization: input.organization.clone().filter(|_| reads("organization")),
-            kind: manifest.kind.map(|word| word.text(lang)),
+            kind: manifest.kind.map(|word| words.text(word)),
             authors: fm.author.clone(),
             summary,
             status: input.field("status").map(str::to_owned),
@@ -1035,40 +1035,6 @@ impl Word {
             Word::Of => "of",
         }
     }
-
-    /// The word in the document's language `lang`, a primary subtag such as `fr`:
-    /// French for `fr`, else English.
-    pub fn text(self, lang: &str) -> &'static str {
-        let (en, fr) = match self {
-            Word::Alert(AlertKind::Note) => ("Note", "Remarque"),
-            Word::Alert(AlertKind::Tip) => ("Tip", "Astuce"),
-            Word::Alert(AlertKind::Important) => ("Important", "Important"),
-            Word::Alert(AlertKind::Warning) => ("Warning", "Avertissement"),
-            Word::Alert(AlertKind::Caution) => ("Caution", "Attention"),
-            Word::Contents => ("Contents", "Table des matières"),
-            Word::OnThisPage => ("On this page", "Sur cette page"),
-            Word::Footnotes => ("Footnotes", "Notes"),
-            Word::BackToText => ("Back to the text", "Retour au texte"),
-            Word::Abstract => ("Abstract", "Résumé"),
-            Word::History => ("Revision history", "Historique des versions"),
-            Word::Version => ("Version", "Version"),
-            Word::Date => ("Date", "Date"),
-            Word::Author => ("Author", "Auteur"),
-            Word::Authors => ("Authors", "Auteurs"),
-            Word::Status => ("Status", "Statut"),
-            Word::Changes => ("Changes", "Modifications"),
-            Word::Memo => ("Memo", "Note"),
-            Word::To => ("To", "À"),
-            Word::From => ("From", "De"),
-            Word::Subject => ("Subject", "Objet"),
-            Word::Specification => ("Specification", "Spécification"),
-            Word::Draft => ("Draft", "Brouillon"),
-            Word::Figure => ("Figure", "Figure"),
-            Word::Page => ("Page", "Page"),
-            Word::Of => ("of", "sur"),
-        };
-        if lang == "fr" { fr } else { en }
-    }
 }
 
 #[cfg(test)]
@@ -1154,14 +1120,9 @@ mod tests {
     }
 
     #[test]
-    fn every_word_has_english_and_french() {
-        for word in Word::ALL {
-            assert!(!word.text("en").is_empty() && !word.text("fr").is_empty());
-        }
+    fn every_word_has_its_own_key() {
         let keys: std::collections::BTreeSet<_> = Word::ALL.iter().map(|w| w.key()).collect();
         assert_eq!(keys.len(), Word::ALL.len());
-        assert_eq!(Word::Of.text("fr"), "sur");
-        assert_eq!(Word::Contents.text("de"), "Contents");
     }
 
     #[test]

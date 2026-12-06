@@ -24,6 +24,7 @@ use crate::write::slug::Slugger;
 use crate::write::{ensure_styles_part, html_only_table, image, plain_text, visit_blocks};
 use crate::{diagram, math};
 use look::Word;
+use words::Words;
 
 /// The front matter keys a theme shows when its profile has no fields, as a built-in
 /// theme has none (V4-D12): fields from the front matter only.
@@ -76,8 +77,8 @@ pub struct ThemeField {
 
 impl ThemeField {
     /// The label a theme output shows: the profile label, else the name of a front matter
-    /// key in the document's language `lang` (a primary subtag such as `fr`), else the key.
-    pub fn shown_label(&self, lang: &str) -> String {
+    /// key in the document's language, else the key.
+    pub fn shown_label(&self, words: &Words) -> String {
         if let Some(label) = &self.label {
             return label.clone();
         }
@@ -88,7 +89,7 @@ impl ThemeField {
             "status" => Word::Status,
             key => return key.to_owned(),
         };
-        word.text(lang).to_owned()
+        words.text(word)
     }
 }
 
@@ -246,6 +247,7 @@ fn slugs(blocks: &[Block]) -> Vec<String> {
 }
 
 pub mod look;
+pub mod words;
 
 /// A table laid out on its grid: a pipe table, or an HTML table with merged cells (TBL-09).
 #[derive(Debug, Clone, PartialEq)]

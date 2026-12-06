@@ -181,6 +181,37 @@ fn theme_ids() -> String {
 /// know, a later Formwork's word, is kept as written (SMP-04).
 pub type ThemeWords = IndexMap<String, String>;
 
+/// The 26 keys of the theme words Formwork knows, in the order of the built-in table;
+/// any other key of a `words` record is unknown (SMP-04).
+pub const WORD_KEYS: [&str; 26] = [
+    "note",
+    "tip",
+    "important",
+    "warning",
+    "caution",
+    "contents",
+    "on-this-page",
+    "footnotes",
+    "back-to-text",
+    "abstract",
+    "history",
+    "version",
+    "date",
+    "author",
+    "authors",
+    "status",
+    "changes",
+    "memo",
+    "to",
+    "from",
+    "subject",
+    "specification",
+    "draft",
+    "figure",
+    "page",
+    "of",
+];
+
 /// The family `theme` record (SPEC §6.1): the look of the theme part, for every language.
 /// Each setting left unset takes the value of the `base` theme. Its presence, even empty
 /// (`theme: {}`), gives the family a theme part.
@@ -794,7 +825,14 @@ mod tests {
                  typography:\n        space_before: nbsp\n        quotes: keep\n      pdf: default",
             );
         let package = package(&yaml);
-        assert!(package.warnings.is_empty(), "{:?}", package.warnings);
+        // A word key this Formwork does not know is kept, with SMP-04.
+        assert_eq!(
+            package.warnings,
+            [crate::Warning::new(crate::message::smp_04_unknown_key(
+                "acme-rapport",
+                "words.later_word"
+            ))]
+        );
         let family = &package.family;
         let theme = family.theme.as_ref().unwrap();
         assert_eq!(theme.notice.as_deref(), Some("DIFFUSION INTERNE"));

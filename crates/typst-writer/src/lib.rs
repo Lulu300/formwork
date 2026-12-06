@@ -16,7 +16,8 @@ use formwork_core::theme::{PageSize, TocShow};
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
-use formwork_docx::theme::{theme_assets, theme_input};
+use formwork_docx::theme::words::Words;
+use formwork_docx::theme::{ThemeInput, theme_assets, theme_input};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -184,7 +185,8 @@ pub fn write(
     main += "\n";
     main += "#show: fw-document.with((\n";
     main += &format!("  lang: {},\n", markup::string(&lang));
-    let front = Front::of(&input, look.manifest, &lang);
+    let words = Words::of(&theme, package, &lang);
+    let front = Front::of(&input, look.manifest, &words);
     warnings.extend(front.warnings.iter().cloned());
     let texts = look.texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
@@ -207,7 +209,11 @@ pub fn write(
         let alt = input.organization.as_deref().unwrap_or("Logo");
         (path, alt)
     });
-    main += &document_settings(&front, &look, &texts, &slots, &lang);
+    for word in shown_words(&input, &front, &look) {
+        words.text(word);
+    }
+    warnings.extend(words.warning());
+    main += &document_settings(&front, &look, &texts, &slots, &words);
     main += &format!(
         "  logo: {},\n",
         logo.as_ref().map_or_else(
@@ -450,7 +456,7 @@ fn document_settings(
     look: &Look,
     texts: &ThemeTexts,
     slots: &Slots,
-    lang: &str,
+    words: &Words,
 ) -> String {
     let content = |text: &str| format!("[{}]", markup::text(text));
     let optional = |text: Option<&str>| text.map_or_else(|| "none".to_owned(), content);
@@ -486,7 +492,7 @@ fn document_settings(
     set("title", optional(front.title.as_deref()));
     set("subtitle", optional(front.subtitle.as_deref()));
     set("organization", optional(front.organization.as_deref()));
-    set("kind", optional(front.kind));
+    set("kind", optional(front.kind.as_deref()));
     set("info", array(info));
     set("authors", array(authors));
     set("date", optional(front.date.as_deref()));
@@ -516,7 +522,7 @@ fn document_settings(
     };
     set("notice", markup(&slots.notice));
     set("cover-note", markup(&slots.cover_note));
-    set("strings", strings(lang));
+    set("strings", strings(words));
     set("alert-colors", alert_colours());
     set(
         "code-colors",
@@ -535,16 +541,43 @@ fn document_settings(
     settings
 }
 
-/// Every word the themes show, in the document's language `lang`, as a Typst dictionary
-/// keyed as `fw-string` asks: the alert kinds, `contents`, `page`…
-fn strings(lang: &str) -> String {
+/// The words of the theme's own that this document shows, for SMP-19: the page numbers,
+/// the title of the contents, the title block's parts and the alerts of the body. A word
+/// of an alert nested in another block is not counted.
+fn shown_words(input: &ThemeInput, front: &Front, look: &Look) -> Vec<Word> {
+    let mut shown = vec![Word::Page, Word::Of];
+    let toc = look.toc_show == TocShow::Always
+        || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
+    let parts = [
+        (toc, Word::Contents),
+        (front.draft, Word::Draft),
+        (!front.summary.is_empty(), Word::Abstract),
+        (!front.history.is_empty(), Word::History),
+    ];
+    shown.extend(
+        parts
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, word)| word),
+    );
+    for block in &input.blocks {
+        if let Block::Alert { kind, .. } = block {
+            shown.push(Word::Alert(*kind));
+        }
+    }
+    shown
+}
+
+/// Every word the themes show, in the document's language, as a Typst dictionary keyed
+/// as `fw-string` asks: the alert kinds, `contents`, `page`…
+fn strings(words: &Words) -> String {
     let entries: String = Word::ALL
         .iter()
         .map(|word| {
             format!(
                 "{}: {}, ",
                 markup::string(word.key()),
-                markup::string(word.text(lang))
+                markup::string(&words.resolve(*word).0)
             )
         })
         .collect();

@@ -31,7 +31,7 @@ use crate::profile::{
 };
 use crate::theme::{
     CustomFiles, HtmlSettings, Parts, THEME_FOLDER, Theme, ThemeFonts, ThemeId, ThemePdf,
-    ThemeRecord, ThemeToc, VariantTheme,
+    ThemeRecord, ThemeToc, VariantTheme, WORD_KEYS,
 };
 use crate::typography::Typography;
 use crate::warning::{Output, Warning};
@@ -687,7 +687,14 @@ impl ProfileFamily {
             .variants
             .values()
             .filter_map(|variant| variant.theme.as_ref())
-            .flat_map(|theme| theme.unknown.keys().cloned());
+            .flat_map(|theme| {
+                let words = theme
+                    .words
+                    .keys()
+                    .filter(|key| !WORD_KEYS.contains(&key.as_str()))
+                    .map(|key| format!("words.{key}"));
+                theme.unknown.keys().cloned().chain(words)
+            });
         family
             .chain(variants)
             .map(|key| Warning::new(message::smp_04_unknown_key(&self.id, &key)))
@@ -834,6 +841,30 @@ pub fn theme_from_yaml(yaml: &str) -> Result<Theme, Error> {
 /// last.
 pub fn theme_to_yaml(theme: &Theme) -> Result<String, Error> {
     serde_saphyr::to_string(theme).map_err(|e| Error::Profile(format!("theme: {e}")))
+}
+
+/// A language's `theme` override on its own, as `formwork profile theme export` writes it
+/// to `texts/<lang>.yaml`, with the keys this Formwork does not know (SMP-04). A file with
+/// no setting, such as one of comments only, is an empty override.
+pub fn variant_theme_from_yaml(yaml: &str) -> Result<VariantTheme, Error> {
+    let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("theme texts: {e}"));
+    if yaml.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty() || line.starts_with('#')
+    }) {
+        return Ok(VariantTheme::default());
+    }
+    let mut theme: VariantTheme = serde_saphyr::from_str(yaml).map_err(parse_error)?;
+    theme.unknown = serde_saphyr::from_str::<Unknown<VariantTheme>>(yaml)
+        .map_err(parse_error)?
+        .keys;
+    Ok(theme)
+}
+
+/// A language's `theme` override as YAML, as [`variant_theme_from_yaml`] reads it back,
+/// unknown keys last.
+pub fn variant_theme_to_yaml(theme: &VariantTheme) -> Result<String, Error> {
+    serde_saphyr::to_string(theme).map_err(|e| Error::Profile(format!("theme texts: {e}")))
 }
 
 impl FamilyPackage {

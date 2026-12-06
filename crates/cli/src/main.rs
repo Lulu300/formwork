@@ -289,6 +289,12 @@ enum ProfileCommand {
         #[arg(long)]
         lang: Option<String>,
     },
+    /// Link or unlink the typography of a language's theme outputs (PDF and web page) from
+    /// the variant's typography.
+    Typography {
+        #[command(subcommand)]
+        command: TypographyLinkCommand,
+    },
     /// Add or remove a language variant, or choose the default one.
     Variant {
         #[command(subcommand)]
@@ -527,6 +533,28 @@ struct VariantArgs {
 }
 
 #[derive(Subcommand)]
+enum TypographyLinkCommand {
+    /// Give the theme outputs of a language their own typography: a copy of the variant's,
+    /// stored in the language's theme override (`theme.typography`).
+    Unlink {
+        /// Profile id.
+        id: String,
+        /// Language. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+    },
+    /// Make the theme outputs of a language follow the variant's typography again: drops
+    /// `theme.typography`, without asking.
+    Link {
+        /// Profile id.
+        id: String,
+        /// Language. Default: the profile's default language.
+        #[arg(long)]
+        lang: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum ProfileThemeCommand {
     /// Add the theme part, or change it: start it from a built-in theme, or take a whole
     /// theme record from a YAML file, as `profile show` prints the value of `theme:` and
@@ -539,7 +567,9 @@ enum ProfileThemeCommand {
         base: Option<ThemeId>,
         /// The theme record, which replaces the installed one. The files it names (logo,
         /// custom Typst and CSS, as theme/logo.svg) are read from beside it; one not there
-        /// stays as installed.
+        /// stays as installed. The texts/<lang>.yaml files beside it, when there are
+        /// some, replace the texts and words of their languages (a language the profile
+        /// lacks is an error).
         #[arg(long, value_name = "FILE")]
         look: Option<PathBuf>,
     },
@@ -550,7 +580,8 @@ enum ProfileThemeCommand {
     },
     /// Write the theme to a folder, to edit it: theme.yaml, the profile's theme/ files,
     /// and commented starters theme/custom.typ and theme/custom.css (theme API 1) when
-    /// the profile has none. `profile theme set <id> --look <folder>/theme.yaml` reads
+    /// the profile has none, and texts/<lang>.yaml for each language (texts and words).
+    /// `profile theme set <id> --look <folder>/theme.yaml` reads
     /// it back.
     Export {
         /// Profile id.
@@ -568,6 +599,17 @@ enum ProfileThemeCommand {
 enum ThemeCommand {
     /// List the built-in themes: id, name and what each is for.
     List,
+    /// List the 26 words a theme writes on its own, each with its source: built-in, profile
+    /// or english (a language without built-in words).
+    Words {
+        /// The document's language, a primary subtag such as fr. Default: the profile's
+        /// default language, else en.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Take the words the profile sets for that language.
+        #[arg(long)]
+        profile: Option<String>,
+    },
 }
 
 /// A built-in theme as `theme list --json` prints it.
@@ -705,6 +747,19 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     .collect()
             })
         }
+        Command::Theme {
+            command: ThemeCommand::Words { lang, profile },
+        } => {
+            let family = profile
+                .map(|id| store.load(&id).map(|package| package.family))
+                .transpose()?;
+            let rows = formwork_ops::theme_words(family.as_ref(), lang.as_deref());
+            report(json, plain(rows), |rows| {
+                rows.iter()
+                    .map(|row| format!("{}\t{}\t{}\n", row.key, row.text, row.source))
+                    .collect()
+            })
+        }
         Command::Profile { command } => match command {
             ProfileCommand::List {
                 organization,
@@ -752,6 +807,15 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let mapping = formwork_ops::read_mapping(&mapping)?;
                 let saved = formwork_ops::save_mapping(&store, &id, mapping, lang.as_deref())?;
                 report(json, saved, |p| format!("{}\n", p.id))
+            }
+            ProfileCommand::Typography { command } => {
+                let (id, lang, unlink) = match command {
+                    TypographyLinkCommand::Unlink { id, lang } => (id, lang, true),
+                    TypographyLinkCommand::Link { id, lang } => (id, lang, false),
+                };
+                let saved =
+                    formwork_ops::set_typography_link(&store, &id, lang.as_deref(), unlink)?;
+                report(json, summary(saved), row)
             }
             ProfileCommand::Variant { command } => run_variant(&store, command, json)?,
             ProfileCommand::Template {
