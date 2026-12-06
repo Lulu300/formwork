@@ -86,7 +86,7 @@ pub use templates::{
 pub use themes::{
     ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,
     new_theme_profile, profile_summaries, read_theme, remove_theme, set_theme, set_theme_file,
-    theme_words,
+    set_typography_link, theme_words,
 };
 pub use typography::{typeset_sample, typography_defaults};
 pub use variants::{AddedVariant, add_variant, remove_variant, set_default_lang};

@@ -843,6 +843,30 @@ pub fn theme_to_yaml(theme: &Theme) -> Result<String, Error> {
     serde_saphyr::to_string(theme).map_err(|e| Error::Profile(format!("theme: {e}")))
 }
 
+/// A language's `theme` override on its own, as `formwork profile theme export` writes it
+/// to `texts/<lang>.yaml`, with the keys this Formwork does not know (SMP-04). A file with
+/// no setting, such as one of comments only, is an empty override.
+pub fn variant_theme_from_yaml(yaml: &str) -> Result<VariantTheme, Error> {
+    let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("theme texts: {e}"));
+    if yaml.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty() || line.starts_with('#')
+    }) {
+        return Ok(VariantTheme::default());
+    }
+    let mut theme: VariantTheme = serde_saphyr::from_str(yaml).map_err(parse_error)?;
+    theme.unknown = serde_saphyr::from_str::<Unknown<VariantTheme>>(yaml)
+        .map_err(parse_error)?
+        .keys;
+    Ok(theme)
+}
+
+/// A language's `theme` override as YAML, as [`variant_theme_from_yaml`] reads it back,
+/// unknown keys last.
+pub fn variant_theme_to_yaml(theme: &VariantTheme) -> Result<String, Error> {
+    serde_saphyr::to_string(theme).map_err(|e| Error::Profile(format!("theme texts: {e}")))
+}
+
 impl FamilyPackage {
     /// A package of one variant `lang`, e.g. a profile made from one template, stored
     /// under `profile.template`, else `templates/<lang>.docx`.
