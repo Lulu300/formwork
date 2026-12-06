@@ -2,11 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13); WP-84 first.
-
-| WP | Status | Branch | Notes |
-|---|---|---|---|
-| WP-89 | in progress | `wp/89-theme-texts-app` | Brief `docs/work/WP-89.md`: Textes de la langue editor, Mots du thème dialog, card THÈME state and menu, Ajouter une langue notes, Champs column for theme-only languages. Sonnet. |
+Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). WP-82b merged the same day. 4.2 design approved (V4-D13). WP-84 to WP-89 merged: 4.2 is feature-complete. Before a 4.2 release: the user's approval, a native-speaker review of the de, es, it, nl and pt theme words, and a Windows and macOS CI run.
 
 ## Found during the WP-76 Word check (2026-12-04)
 
@@ -25,6 +21,12 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 - Word LTSC 2024 on the VM (session 0, no PDF): 17 synthetic outputs (marks, page numbers, bake, layout, formulas, diagrams, French typography, `.dotx`, no-styles) open with and without repair; marks, equations (OMath), diagram pictures, TOC and footers as expected; Word-saved copies read back identically, except LAY-04: tables inside a quote come out of the quote after a Word save, with no warning. Pre-existing (4.0.2 gives the same); later pass.
 - App idle memory 113.5 MB footprint (4.0: 99–105 MB; target 100 MB): backlog.
 - Gate review notes for later: `Package::open` reads zip entries with no cap (since 1.0); public API changes since v4.0.4 listed in the review (`Option` templates, `PdfEngine::Theme`, `read_bundle`, `replace_template` returning `Replaced`).
+
+## Left by 4.2 (2026-12-06)
+
+- The Typst SMP-19 list misses nested alerts and always lists Page and Of (WP-85).
+- WP-89: an inherited theme text shows as a "Comme FR : …" placeholder, not a separate tag; no screenshot of the words dialog for a language without built-in words (SMP-19), and that dialog has no component test.
+- Later, not 4.2: copy another language's Word template and edit its texts from the app.
 
 ## Found during WP-82b (2026-12-06)
 
