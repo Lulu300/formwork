@@ -6,7 +6,7 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
-| WP-83 | in progress | — (scratchpad) | Brief `docs/work/WP-83.md`: 4.2 design proposal with mock-ups (theme texts per language: fixed slots, editable theme words, de/es/it/nl; a profile page that shows its Word and Thème parts, one place for theme settings and one for languages). The user validates before any code. Opus. |
+| WP-83 | review | — | Brief `docs/work/WP-83.md`. Proposal and 36 mock-ups in the user's Downloads (`formwork-4.2-maquettes/`): slots Mention, Note de garde, Texte de fin; theme words per language (`theme.words`, de/es/it/nl, pt proposed, SMP-19); a new Langues section behind the shared selector; Général opens on the parts. 6 decisions waiting for the user. Work split WP-84–WP-89, about 13 agent-days. Opus. |
 
 ## Found during the WP-76 Word check (2026-12-04)
 
