@@ -1671,3 +1671,154 @@ fn prf_10_the_files_kept_warn_past_80_percent_of_the_bound() {
     let warning = package.size_warning().expect("52 MB of 64");
     assert_eq!(warning.text, message::prf_10_near_limit("corp", 52, 64));
 }
+
+/// [`THEME_YAML`] with unknown keys on the family, on a variant, in the family theme, in
+/// a nested theme record and in a variant theme, and a theme engine option (PRF-09).
+fn later_theme_yaml() -> String {
+    THEME_YAML
+        .replace(
+            "default_lang: fr\n",
+            "default_lang: fr\nslides: { on: false }\n",
+        )
+        .replace("depth: 2 }", "depth: 2, title: false }")
+        .replace(
+            "  numbering: true\n",
+            "  numbering: true\n  later: [1, x]\n",
+        )
+        .replace(
+            "    layout: {",
+            "    slides: { notes: true }\n    options: { pdf_engine: typst }\n    layout: {",
+        )
+        .replace("pdf: default }", "pdf: default, future: 1 }")
+}
+
+#[test]
+fn family_from_bytes_gives_the_family_and_warnings_of_from_bytes() {
+    let with_files: Entries = vec![
+        ("previews/fr/previews.yaml".into(), b"pages: many".to_vec()),
+        ("../logo.svg".into(), b"x".to_vec()),
+        ("originals/fr.docx".into(), docx_in("fr-FR")),
+        ("notes.txt".into(), b"kept".to_vec()),
+    ];
+    let packages = [
+        theme_zip(&later_theme_yaml()),
+        theme_zip(&theme_only_yaml()),
+        // The logo and the custom files the theme names are missing: SMP-16.
+        zip_of(&[
+            ("profile.yaml", THEME_YAML.as_bytes()),
+            ("templates/fr.docx", &docx_in("fr-FR")),
+            ("templates/en.docx", &docx_in("en-GB")),
+        ]),
+        zip_of(&[
+            ("profile.yaml", FAMILY_YAML.as_bytes()),
+            ("templates/fr.docx", &docx_in("fr-FR")),
+            ("templates/en.docx", &docx_in("en-GB")),
+            ("previews/fr/previews.yaml", b"pages: 1"),
+            ("previews/fr/1.png", b"GIF89a"),
+        ]),
+        format_1_zip(&docx_in("fr-FR")),
+        {
+            let mut entries: Entries = vec![
+                ("profile.yaml".into(), FAMILY_YAML.as_bytes().to_vec()),
+                ("templates/fr.docx".into(), docx_in("fr-FR")),
+                ("templates/en.docx".into(), docx_in("en-GB")),
+            ];
+            entries.extend(with_files);
+            let borrowed: Vec<(&str, &[u8])> = entries
+                .iter()
+                .map(|(name, data)| (name.as_str(), data.as_slice()))
+                .collect();
+            zip_of(&borrowed)
+        },
+    ];
+    for zip in &packages {
+        let full = FamilyPackage::from_bytes(zip).unwrap();
+        let light = FamilyPackage::family_from_bytes(zip).unwrap();
+        assert_eq!(light.value, full.family);
+        let ids = |warnings: &[Warning]| warnings.iter().map(|w| w.id).collect::<Vec<_>>();
+        assert_eq!(ids(&light.warnings), ids(&full.warnings));
+        let texts =
+            |warnings: &[Warning]| warnings.iter().map(|w| w.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&light.warnings), texts(&full.warnings));
+    }
+    // PRF-01 and PRF-06 fail alike.
+    let later = theme_zip(&THEME_YAML.replace("format_version: 2", "format_version: 4"));
+    assert!(needs_later_formwork(
+        &FamilyPackage::family_from_bytes(&later).unwrap_err()
+    ));
+    let no_template = zip_of(&[("profile.yaml", FAMILY_YAML.as_bytes())]);
+    assert!(FamilyPackage::family_from_bytes(&no_template).is_err());
+    // PRF-01: a template that is not a zip fails both reads, so `list` skips the package.
+    let corrupt = zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", b"not a zip"),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let full = FamilyPackage::from_bytes(&corrupt).unwrap_err().to_string();
+    let light = FamilyPackage::family_from_bytes(&corrupt)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(light, full);
+}
+
+#[test]
+fn one_pass_keeps_the_unknown_keys_of_every_level_and_the_hashes() {
+    let zip = theme_zip(&later_theme_yaml());
+    let package = FamilyPackage::from_bytes(&zip).unwrap();
+    let family = &package.family;
+    assert_eq!(
+        family.unknown["slides"],
+        YamlValue::Map(IndexMap::from([("on".into(), YamlValue::Bool(false))]))
+    );
+    assert!(family.variants["fr"].unknown.contains_key("slides"));
+    let theme = family.theme.as_ref().unwrap();
+    assert_eq!(theme.unknown_keys(), ["later", "toc.title"]);
+    assert!(
+        family.variants["en"]
+            .theme
+            .as_ref()
+            .unwrap()
+            .unknown
+            .contains_key("future")
+    );
+    // The mapping `profile show` prints reads back as the same family.
+    let Mapping::Family(mapped) = Mapping::from_yaml(&package.yaml().unwrap()).unwrap() else {
+        panic!("a family");
+    };
+    assert_eq!(mapped, package.family);
+    let again = FamilyPackage::from_bytes(&package.to_bytes().unwrap()).unwrap();
+    assert_eq!(again.family, package.family);
+    assert_eq!(again.hash().unwrap(), package.hash().unwrap());
+    assert_eq!(again.word_hash().unwrap(), package.word_hash().unwrap());
+}
+
+#[test]
+fn documents_and_images_are_stored_and_text_is_deflated() {
+    let mut package = package_with(Vec::new());
+    package
+        .theme_files
+        .insert("theme/logo.svg".into(), LOGO.repeat(50));
+    let bytes = package.to_bytes().unwrap();
+    let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let method =
+        |archive: &mut ZipArchive<_>, name: &str| archive.by_name(name).unwrap().compression();
+    assert_eq!(
+        method(&mut archive, "templates/fr.docx"),
+        CompressionMethod::Stored
+    );
+    assert_eq!(
+        method(&mut archive, "previews/en/1.png"),
+        CompressionMethod::Stored
+    );
+    assert_eq!(
+        method(&mut archive, "profile.yaml"),
+        CompressionMethod::Deflated
+    );
+    assert_eq!(
+        method(&mut archive, "theme/logo.svg"),
+        CompressionMethod::Deflated
+    );
+    let again = FamilyPackage::from_bytes(&bytes).unwrap();
+    assert_eq!(again.templates, package.templates);
+    assert_eq!(again.previews, package.previews);
+}
