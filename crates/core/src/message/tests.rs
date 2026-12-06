@@ -653,7 +653,7 @@ fn english_texts_are_unchanged() {
         ),
         (
             smp_15_token("{nosuch}"),
-            "The theme's header or footer names `{nosuch}`, which is no field or front matter key of the document: it shows nothing there",
+            "A theme text (header, footer, notice, cover note or closing text) names `{nosuch}`, which is no field or front matter key of the document: it shows nothing there",
         ),
         (
             smp_14_not_text("to"),

@@ -39,8 +39,9 @@
   set enum(indent: 1em)
   show footnote.entry: set text(size: 0.85em)
 
-  if doc.title != none or doc.info.len() > 0 {
+  let front = if doc.title != none or doc.info.len() > 0 or doc.notice != none {
     v(2.5cm)
+    if doc.notice != none { align(center, fw-notice(doc)) }
     align(center, {
       if doc.logo != none { block(below: 1.2em, fw-logo(doc)) }
       if doc.title != none {
@@ -64,9 +65,12 @@
         align(left, text(size: 0.9em, doc.summary))
       }))
     }
+    if not doc.cover and doc.cover-note != none {
+      align(center, block(width: 80%, above: 1.4em, fw-cover-note(doc)))
+    }
     v(1.6em)
-    if doc.cover { pagebreak() }
   }
+  fw-front(doc, front, notice: _ => none, note: _ => none)
   body
 }
 

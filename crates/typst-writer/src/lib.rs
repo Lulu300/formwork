@@ -15,7 +15,7 @@ use formwork_core::message;
 use formwork_core::theme::{PageSize, TocShow};
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
-use formwork_docx::theme::look::{self, Front, Look, Role, Word};
+use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::{theme_assets, theme_input};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -186,14 +186,28 @@ pub fn write(
     main += &format!("  lang: {},\n", markup::string(&lang));
     let front = Front::of(&input, look.manifest, &lang);
     warnings.extend(front.warnings.iter().cloned());
-    let texts = look.page_texts(&input, &package.profile, &lang);
+    let texts = look.texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
+    let texts = texts.value;
+    let mut slot = |paragraphs: &[Vec<_>]| {
+        let markup = body::slot(&input, paragraphs);
+        warnings.extend(markup.warnings);
+        markup.value
+    };
+    let slots = Slots {
+        notice: match texts.notice.is_empty() {
+            true => None,
+            false => slot(std::slice::from_ref(&texts.notice)),
+        },
+        cover_note: slot(&texts.cover_note),
+        closing: slot(&texts.closing),
+    };
     let logo = assets.logo.as_ref().map(|logo| {
         let path = format!("{LOGO_NAME}.{}", logo.ext);
         let alt = input.organization.as_deref().unwrap_or("Logo");
         (path, alt)
     });
-    main += &document_settings(&front, &look, texts.value, &lang);
+    main += &document_settings(&front, &look, &texts, &slots, &lang);
     main += &format!(
         "  logo: {},\n",
         logo.as_ref().map_or_else(
@@ -208,6 +222,9 @@ pub fn write(
     main += &format!("  fonts: {fonts},\n");
     main += "))\n\n";
     main += &body.markup;
+    if let Some(closing) = &slots.closing {
+        main += &format!("#fw-closing[{closing}]\n");
+    }
     let mut files = vec![
         (LOOK_FILE.to_owned(), LOOK.as_bytes().to_vec()),
         (THEME_FILE.to_owned(), theme_file.as_bytes().to_vec()),
@@ -419,12 +436,20 @@ fn is_format(c: char) -> bool {
     )
 }
 
+/// The markup of the theme text slots of a document, `None` for an empty one.
+struct Slots {
+    notice: Option<String>,
+    cover_note: Option<String>,
+    closing: Option<String>,
+}
+
 /// The entries of the `fw-document` dictionary that come from the document and the
 /// theme.
 fn document_settings(
     front: &Front,
     look: &Look,
-    (header, footer): (Option<String>, Option<String>),
+    texts: &ThemeTexts,
+    slots: &Slots,
     lang: &str,
 ) -> String {
     let content = |text: &str| format!("[{}]", markup::text(text));
@@ -483,8 +508,14 @@ fn document_settings(
     set("numbering", look.numbering.to_string());
     set("cover", look.cover.to_string());
     set("toc-depth", look.toc_depth.to_string());
-    set("header", optional(header.as_deref()));
-    set("footer", optional(footer.as_deref()));
+    set("header", optional(texts.header.as_deref()));
+    set("footer", optional(texts.footer.as_deref()));
+    let markup = |slot: &Option<String>| {
+        slot.as_ref()
+            .map_or_else(|| "none".to_owned(), |m| format!("[{m}]"))
+    };
+    set("notice", markup(&slots.notice));
+    set("cover-note", markup(&slots.cover_note));
     set("strings", strings(lang));
     set("alert-colors", alert_colours());
     set(

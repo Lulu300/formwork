@@ -49,17 +49,7 @@ pub(crate) fn write(
             warnings: Vec::new(),
         }
     };
-    let mut writer = Writer {
-        input,
-        base_dir,
-        diagrams: drawn.value,
-        warnings: drawn.warnings,
-        files: Vec::new(),
-        pictures: HashMap::new(),
-        figures: HashMap::new(),
-        headings: 0,
-        comment_warned: false,
-    };
+    let mut writer = Writer::new(input, base_dir, drawn);
     let mut markup = String::new();
     writer.blocks(&mut markup, &input.blocks);
     Ok(Output {
@@ -69,6 +59,29 @@ pub(crate) fn write(
         },
         warnings: writer.warnings,
     })
+}
+
+/// The markup of the paragraphs of a theme text slot ([`look::ThemeTexts`]), a blank
+/// line between two; `None` for none. Its links reach the body's headings as the body's
+/// do (LNK-01).
+pub(crate) fn slot(input: &ThemeInput, paragraphs: &[Vec<Inline>]) -> Output<Option<String>> {
+    let no_diagrams = Output {
+        value: HashMap::new(),
+        warnings: Vec::new(),
+    };
+    let mut writer = Writer::new(input, Path::new(""), no_diagrams);
+    let markup: Vec<String> = paragraphs
+        .iter()
+        .map(|paragraph| {
+            let mut markup = String::new();
+            writer.inlines(&mut markup, paragraph);
+            markup
+        })
+        .collect();
+    Output {
+        value: (!markup.is_empty()).then(|| markup.join("\n\n")),
+        warnings: writer.warnings,
+    }
 }
 
 /// The state of one body being written.
@@ -111,7 +124,27 @@ impl Placed {
     }
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
+    /// A writer of `input` that reads its pictures from `base_dir`, with the `drawn`
+    /// diagrams and the warnings of drawing them.
+    fn new(
+        input: &'a ThemeInput,
+        base_dir: &'a Path,
+        drawn: Output<HashMap<String, Diagram>>,
+    ) -> Self {
+        Self {
+            input,
+            base_dir,
+            diagrams: drawn.value,
+            warnings: drawn.warnings,
+            files: Vec::new(),
+            pictures: HashMap::new(),
+            figures: HashMap::new(),
+            headings: 0,
+            comment_warned: false,
+        }
+    }
+
     fn warn(&mut self, text: message::Text) {
         self.warnings.push(Warning::new(text));
     }

@@ -13,7 +13,7 @@ use formwork_core::theme::TocShow;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::link_scheme;
 use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
-use formwork_docx::theme::look::{self, Front, Look, Role, Word};
+use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::{
     Diagram, TableGrid, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture,
     mathml_formula, table_grid,
@@ -110,15 +110,17 @@ pub(crate) struct Writer<'a> {
     /// Whether a table is being written: its notes stay at the end, as a note beside a
     /// cell would cover the next one.
     in_table: bool,
+    /// Whether the text being written shows in capitals, as the notice does: the
+    /// capitals of its characters are recorded too.
+    capitals: bool,
 }
 
 /// What a page shows around the document: its theme's look, the title block and history
-/// ([`Front`]), and the theme part's header and footer texts.
+/// ([`Front`]), and the theme part's texts: header, footer and text slots.
 pub(crate) struct PageParts<'a> {
     pub look: &'a Look,
     pub front: Front,
-    pub header: Option<String>,
-    pub footer: Option<String>,
+    pub texts: ThemeTexts,
     /// The profile's logo as an `<img>` element, shown in the title block and the top bar.
     pub logo: Option<String>,
 }
@@ -163,6 +165,7 @@ impl<'a> Writer<'a> {
             sidenotes: false,
             beside: BTreeSet::new(),
             in_table: false,
+            capitals: false,
             headings,
             headings_seen: 0,
             toc: Vec::new(),
@@ -204,7 +207,7 @@ impl<'a> Writer<'a> {
         }
         if look.cover {
             out.push_str("<div class=\"fw-band\">");
-            self.title_block(&mut out, front, page.logo.as_deref());
+            self.title_block(&mut out, front, &page.texts, page.logo.as_deref());
             out.push_str("</div>\n");
         }
         out.push_str("<div class=\"fw-layout\">\n");
@@ -212,12 +215,12 @@ impl<'a> Writer<'a> {
             out.push_str(&format!("<aside class=\"fw-sidebar\">{TOC_MARK}</aside>\n"));
         }
         out.push_str("<div class=\"fw-page\">\n");
-        if let Some(header) = &page.header {
+        if let Some(header) = &page.texts.header {
             let header = self.text(header);
             out.push_str(&format!("<p class=\"fw-header\">{header}</p>\n"));
         }
         if !look.cover {
-            self.title_block(&mut out, front, page.logo.as_deref());
+            self.title_block(&mut out, front, &page.texts, page.logo.as_deref());
         }
         self.history(&mut out, front);
         if !manifest.sidebar
@@ -231,9 +234,10 @@ impl<'a> Writer<'a> {
         self.sidebar_toc = manifest.sidebar;
         self.sidenotes = manifest.sidenotes;
         self.blocks(&mut out, &input.blocks);
+        self.slot(&mut out, "fw-closing", &page.texts.closing);
         self.endnotes(&mut out);
         out.push_str("</main>\n");
-        if let Some(footer) = &page.footer {
+        if let Some(footer) = &page.texts.footer {
             let footer = self.text(footer);
             out.push_str(&format!("<footer class=\"fw-footer\">{footer}</footer>\n"));
         }
@@ -262,20 +266,35 @@ impl<'a> Writer<'a> {
         out.push_str("</header>\n");
     }
 
-    /// The title block: the logo, the kind and organization above the title, the title
-    /// and subtitle, the rows of the title block with their labels, and the abstract;
-    /// nothing when the document has none of them.
-    fn title_block(&mut self, out: &mut String, front: &Front, logo: Option<&str>) {
+    /// The title block: the notice, the logo, the kind and organization above the title,
+    /// the title and subtitle, the rows of the title block with their labels, the
+    /// abstract and the cover note; nothing when the document has none of them.
+    fn title_block(
+        &mut self,
+        out: &mut String,
+        front: &Front,
+        texts: &ThemeTexts,
+        logo: Option<&str>,
+    ) {
         let kicker = front.kind.is_some() || front.organization.is_some();
         if !kicker
             && logo.is_none()
             && front.title.is_none()
             && front.info.is_empty()
             && front.summary.is_empty()
+            && texts.notice.is_empty()
+            && texts.cover_note.is_empty()
         {
             return;
         }
         out.push_str("<header class=\"fw-title\">");
+        if !texts.notice.is_empty() {
+            // Its CSS shows it in capitals: their glyphs travel too.
+            self.capitals = true;
+            let notice = self.in_face(Role::Text, SEMIBOLD, false, |w| w.inlines(&texts.notice));
+            self.capitals = false;
+            out.push_str(&format!("<p class=\"fw-notice\">{notice}</p>"));
+        }
         out.push_str(logo.unwrap_or_default());
         if kicker {
             out.push_str("<p class=\"fw-kicker\">");
@@ -326,7 +345,22 @@ impl<'a> Writer<'a> {
             }
             out.push_str("</div>");
         }
+        self.slot(out, "fw-cover-note", &texts.cover_note);
         out.push_str("</header>\n");
+    }
+
+    /// A theme text slot as a `div` of class `class`, one `p` per paragraph; nothing
+    /// for an empty one.
+    fn slot(&mut self, out: &mut String, class: &str, paragraphs: &[Vec<Inline>]) {
+        if paragraphs.is_empty() {
+            return;
+        }
+        out.push_str(&format!("<div class=\"{class}\">"));
+        for paragraph in paragraphs {
+            let html = self.inlines(paragraph);
+            out.push_str(&format!("<p>{html}</p>"));
+        }
+        out.push_str("</div>\n");
     }
 
     /// The revision history, as a table under its title; nothing without one.
@@ -896,7 +930,11 @@ impl<'a> Writer<'a> {
             weight,
             italic,
         };
-        self.chars.entry(face).or_default().extend(text.chars());
+        let chars = self.chars.entry(face).or_default();
+        chars.extend(text.chars());
+        if self.capitals {
+            chars.extend(text.to_uppercase().chars());
+        }
     }
 
     /// Records the characters a formula's MathML shows: its text, its references decoded,

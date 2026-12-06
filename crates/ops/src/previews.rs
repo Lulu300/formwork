@@ -15,7 +15,7 @@ use formwork_core::message;
 use formwork_core::profile::{DEFAULT_PROFILE_ID, Field, FieldDefault, PdfEngine, ProfileStore};
 use formwork_core::theme::PageSize;
 use formwork_core::version::{Bump, bump};
-use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, Warning};
+use formwork_core::{Error, FamilyPackage, FrontMatter, Output, Profile, ProfilePackage, Warning};
 use formwork_typst_writer::{Render, Rendered, TypstCompiler, compile_warnings};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -244,6 +244,7 @@ pub fn render_theme_preview(
     if variant.theme.is_none() {
         return Err(Error::Usage(message::usage_no_theme(id)));
     }
+    let variant = with_sample_slots(variant, Words::of(&key));
     let mut warnings = package.warnings.clone();
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let markdown = sample_markdown(&variant.profile, &key, &today)?;
@@ -310,6 +311,19 @@ pub fn render_theme_preview(
         value: preview_in(&folder, key, previews.record),
         warnings,
     })
+}
+
+/// `variant` with the sample text of each theme text slot its theme leaves unset, in the
+/// language of `words`, so that its theme previews show where each slot goes. A slot set
+/// to `""` (none in this language) stays empty.
+fn with_sample_slots(mut variant: ProfilePackage, words: &Words) -> ProfilePackage {
+    if let Some(theme) = variant.theme.as_mut() {
+        let slots = [&mut theme.notice, &mut theme.cover_note, &mut theme.closing];
+        for (slot, sample) in slots.into_iter().zip(words.slots) {
+            slot.get_or_insert_with(|| sample.to_owned());
+        }
+    }
+    variant
 }
 
 /// The web page of the sample document of a profile variant (`lang`, else the default
@@ -600,6 +614,9 @@ pub(crate) struct Words {
     text: &'static str,
     /// The changes of the first version, in the version table.
     first_version: &'static str,
+    /// The sample notice, cover note and closing text a theme preview shows where the
+    /// theme leaves them unset.
+    slots: [&'static str; 3],
 }
 
 const ENGLISH: Words = Words {
@@ -616,6 +633,7 @@ const ENGLISH: Words = Words {
     text: "This sample document shows the look of the template: cover page, version table, \
            table of contents, headings and body text.",
     first_version: "First version",
+    slots: ["Notice", "Cover note", "Closing text"],
 };
 
 const FRENCH: Words = Words {
@@ -638,6 +656,7 @@ const FRENCH: Words = Words {
     text: "Ce document d’exemple montre l’aspect du modèle\u{a0}: page de garde, tableau des \
            versions, table des matières, titres et texte courant.",
     first_version: "Première version",
+    slots: ["Mention", "Note de garde", "Texte de fin"],
 };
 
 const GERMAN: Words = Words {
@@ -660,6 +679,7 @@ const GERMAN: Words = Words {
     text: "Dieses Beispieldokument zeigt das Aussehen der Vorlage: Deckblatt, \
            Versionstabelle, Inhaltsverzeichnis, Überschriften und Fließtext.",
     first_version: "Erste Version",
+    slots: ["Vermerk", "Deckblattnotiz", "Schlusstext"],
 };
 
 impl Words {
@@ -928,6 +948,22 @@ mod tests {
         profile.fields.insert("footer_title".into(), footer);
         let fm = front_matter(&sample_markdown(&profile, "fr", "2026-11-16").unwrap());
         assert_eq!(fm.title.as_deref(), Some("Titre du document"));
+    }
+
+    #[test]
+    fn a_theme_preview_shows_every_unset_slot_with_its_sample_text() {
+        let mut variant = FamilyPackage::of_built_in_theme("report".parse().unwrap(), "fr")
+            .resolve(None)
+            .unwrap()
+            .value;
+        let theme = variant.theme.as_mut().unwrap();
+        theme.notice = Some("DIFFUSION INTERNE".into());
+        theme.closing = Some(String::new());
+        let theme = with_sample_slots(variant, Words::of("fr")).theme.unwrap();
+        assert_eq!(theme.notice.as_deref(), Some("DIFFUSION INTERNE"));
+        assert_eq!(theme.cover_note.as_deref(), Some("Note de garde"));
+        // None in this language stays none.
+        assert_eq!(theme.closing.as_deref(), Some(""));
     }
 
     #[test]

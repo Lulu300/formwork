@@ -909,8 +909,8 @@ catalog! {
         fr: "Un lien `{scheme}:` est omis de la page web, car il pourrait exécuter du code ; son texte est gardé",
     }
     smp_15_token(token) "SMP-15.token" {
-        en: "The theme's header or footer names `{token}`, which is no field or front matter key of the document: it shows nothing there",
-        fr: "L’en-tête ou le pied de page du thème cite `{token}`, qui n’est ni un champ ni une clé de l’en-tête du document : il n’y affiche rien",
+        en: "A theme text (header, footer, notice, cover note or closing text) names `{token}`, which is no field or front matter key of the document: it shows nothing there",
+        fr: "Un texte du thème (en-tête, pied de page, mention, note de garde ou texte de fin) cite `{token}`, qui n’est ni un champ ni une clé de l’en-tête du document : il n’y affiche rien",
     }
     smp_14_not_text(key) "SMP-14.not-text" {
         en: "The front matter key `{key}` holds a mapping or nested lists, which the theme cannot show: it is left out of the theme outputs",

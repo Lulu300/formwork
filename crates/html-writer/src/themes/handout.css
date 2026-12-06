@@ -35,5 +35,8 @@
 .fw-theme-handout figure.picture { position: relative; text-align: left; }
 .fw-theme-handout figure.picture figcaption { display: block; font-style: italic; }
 @media (min-width: 760px) { .fw-theme-handout figure.picture figcaption { position: absolute; left: 105%; bottom: 0; width: 60%; } }
+.fw-theme-handout .fw-title { position: relative; }
+.fw-theme-handout .fw-cover-note { font-style: italic; }
+@media (min-width: 760px) { .fw-theme-handout .fw-page .fw-cover-note { position: absolute; left: 105%; top: 0; width: 60%; margin: 0; } }
 /* @dark */
 .fw-theme-handout { --fw-ink: #ddd; --fw-muted: #aaa; --fw-bg: #151515; --fw-rule: #444; }

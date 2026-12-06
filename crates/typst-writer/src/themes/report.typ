@@ -8,8 +8,9 @@
 // A lighter shade of the accent, for zebra rows and code.
 #let fw-light(accent) = accent.lighten(92%)
 
-// The cover: the band with the organization, title and subtitle, then the abstract
-// and the info grid; the footer names the organization and status.
+// The cover: the band with the notice, organization, title and subtitle, then the
+// abstract and the info grid, and the cover note at the foot; the footer names the
+// organization and status.
 #let fw-cover-page(doc) = page(margin: (x: 0pt, top: 0pt, bottom: 2.4cm), header: none, footer: pad(
   x: 2.4cm,
   text(size: 0.8em, fill: fw-muted, doc.footer),
@@ -17,6 +18,7 @@
   #stack(block(width: 100%, height: 10.5cm, fill: doc.accent, inset: (x: 2.4cm, top: 2.2cm, bottom: 1.4cm), {
     set text(fill: white, font: doc.fonts.headings)
     place(top + right, fw-logo(doc, height: 1.4cm))
+    fw-notice(doc, fill: white.transparentize(15%), below: 1em)
     if doc.organization != none {
       text(size: 0.85em, weight: "bold", tracking: 0.14em, upper(doc.organization))
     }
@@ -35,6 +37,10 @@
     set text(font: doc.fonts.headings, size: 0.9em)
     fw-info-grid(doc, gutter: 3em)
   })
+  #if doc.cover-note != none {
+    v(1fr)
+    pad(x: 2.4cm, bottom: 0.6cm, fw-cover-foot(doc))
+  }
 ]
 
 #let fw-document(doc, body) = {
@@ -85,17 +91,21 @@
   if doc.cover {
     fw-cover-page((..doc, footer: footer-left))
     counter(page).update(1)
-  } else if doc.title != none or doc.info.len() > 0 {
-    block(width: 100%, below: 1.8em, inset: (bottom: 1em), stroke: (bottom: 1.5pt + doc.accent), {
-      set text(font: doc.fonts.headings)
-      place(top + right, fw-logo(doc))
-      if doc.organization != none {
-        block(below: 0.8em, text(size: 0.8em, weight: "bold", tracking: 0.14em, fill: doc.accent, upper(doc.organization)))
-      }
-      if doc.title != none { block(below: 0.4em, text(size: 2.1em, weight: "bold", fill: doc.accent, doc.title)) }
-      if doc.subtitle != none { block(below: 0.9em, text(size: 1.2em, fill: fw-muted, doc.subtitle)) }
-      text(size: 0.85em, fw-info-grid(doc))
-    })
+  } else {
+    fw-notice(doc)
+    if doc.title != none or doc.info.len() > 0 {
+      block(width: 100%, below: 1.8em, inset: (bottom: 1em), stroke: (bottom: 1.5pt + doc.accent), {
+        set text(font: doc.fonts.headings)
+        place(top + right, fw-logo(doc))
+        if doc.organization != none {
+          block(below: 0.8em, text(size: 0.8em, weight: "bold", tracking: 0.14em, fill: doc.accent, upper(doc.organization)))
+        }
+        if doc.title != none { block(below: 0.4em, text(size: 2.1em, weight: "bold", fill: doc.accent, doc.title)) }
+        if doc.subtitle != none { block(below: 0.9em, text(size: 1.2em, fill: fw-muted, doc.subtitle)) }
+        text(size: 0.85em, fw-info-grid(doc))
+      })
+    }
+    fw-cover-note(doc)
     if doc.summary != none { block(below: 1.6em, emph(doc.summary)) }
   }
   if doc.history.len() > 0 {

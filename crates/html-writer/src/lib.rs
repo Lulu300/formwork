@@ -106,15 +106,13 @@ pub fn write(
     let (tag, lang) = theme_look::language(&input, package);
     let front = Front::of(&input, look.manifest, &lang);
     warnings.extend(front.warnings.iter().cloned());
-    let texts = look.page_texts(&input, &package.profile, &lang);
+    let texts = look.texts(&input, &package.profile, &lang);
     warnings.extend(texts.warnings);
-    let (header, footer) = texts.value;
     let alt = input.organization.as_deref().unwrap_or("Logo");
     let parts = PageParts {
         look: &look,
         front,
-        header,
-        footer,
+        texts: texts.value,
         logo: assets.logo.as_ref().map(|logo| logo_element(logo, alt)),
     };
 

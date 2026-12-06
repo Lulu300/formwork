@@ -48,7 +48,7 @@
   set list(indent: 0.5em)
   set enum(indent: 0.5em)
 
-  if doc.title != none or doc.info.len() > 0 {
+  fw-front(doc, if doc.title != none or doc.info.len() > 0 {
     block(width: 100%, below: 1.8em, {
       if doc.logo != none { block(below: 0.9em, fw-logo(doc)) }
       if doc.title != none {
@@ -57,8 +57,7 @@
       if doc.subtitle != none { block(below: 0.9em, text(size: 1.25em, fill: fw-muted, doc.subtitle)) }
       if doc.info.len() > 0 { text(size: 0.85em, fill: fw-muted, fw-meta-line(doc)) }
     })
-    if doc.cover { pagebreak() }
-  }
+  })
   body
 }
 
