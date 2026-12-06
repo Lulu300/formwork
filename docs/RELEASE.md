@@ -7,7 +7,7 @@ Steps for the maintainer, in order. One release ships four files, each with its 
 - `formwork_<version>_amd64.deb`;
 - `formwork-<version>-linux-x64.tar.gz`.
 
-For 4.1.0: `Formwork-4.1.0-macos-universal.pkg`, `Formwork-4.1.0-windows-x64-setup.exe`, `formwork_4.1.0_amd64.deb` and `formwork-4.1.0-linux-x64.tar.gz`.
+For 4.1.1: `Formwork-4.1.1-macos-universal.pkg`, `Formwork-4.1.1-windows-x64-setup.exe`, `formwork_4.1.1_amd64.deb` and `formwork-4.1.1-linux-x64.tar.gz`.
 
 ## 1. Bump the version
 
