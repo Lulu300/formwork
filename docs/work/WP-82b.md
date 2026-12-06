@@ -74,3 +74,15 @@ Owns:
   - `docker` only through the `ci-image.yml` workflow;
   - never write a real organization name.
 - Branch `wp/82b-lean-ci` from `main`, after WP-82a is merged, in `../md2docx-wp82b`. Report in at most 15 lines. Clean up per Disk hygiene.
+
+## Fix round 1 (coordinator, 2026-12-06)
+
+Runs 3212–3214 on `85f0b51` found two problems.
+
+1. **Node.** The image has Node 20.18.1. The app needs Node ≥ 22.12 (vitest 5, vite 8, rolldown), so `npm ci` fails in `linux.yml` `app`. Set `NODE_VERSION=24.22.3` (LTS) in `ci/Dockerfile`, and verify the download against the release's `SHASUMS256.txt`. Bump the image tag to `1.100.1-2` in every workflow and doc that names it. The coordinator builds and pushes the image.
+2. **The shared group does nothing.** Forgejo 17 ignores job-level `concurrency`: run 3213 `linux` and run 3214 `package` ran at the same time. Forgejo supports `concurrency` only at the workflow level. There, a shared `group` with `cancel-in-progress: false` queues every run, across files of the same repository. Apply:
+   - **Manual runs** (`workflow_dispatch`) of `ci.yml`, `linux.yml` and `windows.yml` use the workflow-level group `formwork-home-server`, with `cancel-in-progress: false`. They queue behind each other.
+   - **Push and pull-request runs** keep their per-ref group, with `cancel-in-progress: true`.
+   - **Job level.** Remove the job-level `concurrency` blocks. They are dead config.
+   - **macOS.** Move the macOS jobs (`macos`, `package`) from `ci.yml` to a new `macos.yml`, manual only, with no shared group. The Mac jobs then never wait behind the home server. `ci.yml` keeps the Linux jobs. Its inputs become `all|lint|linux`, or whatever stays meaningful.
+   - **Docs.** Update `docs/RELEASE.md` and any doc or brief that names the dispatch inputs. Document the one overlap left: a push run of `ci.yml` can still run beside a manual Windows run.
