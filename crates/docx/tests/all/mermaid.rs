@@ -1,6 +1,6 @@
 //! Mermaid diagrams: MD → DOCX draws each fence as a picture, DOCX → MD gives the fence
 //! of each unchanged picture back (MER-01, MER-02, MER-03). The renderer is a stand-in:
-//! only the CLI links the real one (`crates/cli/tests/diagrams.rs`).
+//! only the CLI links the real one (`crates/cli/tests/all/diagrams.rs`).
 
 use crate::common;
 
