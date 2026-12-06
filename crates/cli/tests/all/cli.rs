@@ -2036,7 +2036,8 @@ fn theme_files_export_set_preview_and_a_first_word_template() {
         "fr,en",
     ]);
     let exported = run(&["profile", "theme", "export", "acme", "-o", "look"]);
-    assert_eq!(exported.stdout.lines().count(), 3, "{}", exported.stdout);
+    assert_eq!(exported.stdout.lines().count(), 5, "{}", exported.stdout);
+    assert!(home.work().join("look/texts/fr.yaml").is_file());
     let look = home.work().join("look");
     assert!(look.join("theme/custom.typ").is_file() && look.join("theme/custom.css").is_file());
     let again = formwork(&home, &["profile", "theme", "export", "acme", "-o", "look"]);
@@ -2248,4 +2249,64 @@ fn new_writes_a_starter_that_converts_and_overwrites_only_with_force() {
     let docx = formwork(&home, &["new", "doc.docx", "--profile", "corp"]);
     assert_eq!(docx.code, 1);
     assert!(docx.stderr.contains("give a .md path"), "{}", docx.stderr);
+}
+
+/// The 4.2 theme texts without the app: a language's texts and words are edited in the
+/// `texts/` files that `profile theme export` writes, and its theme typography is unlinked
+/// from the variant's and linked again. Acme is made up.
+#[test]
+fn theme_texts_are_edited_in_files_and_the_typography_is_linked_and_unlinked() {
+    let home = Home::new();
+    let run = |args: &[&str]| {
+        let run = formwork(&home, args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run
+    };
+    let owns = |saved: &Run| saved.json()["value"]["id"] == "acme";
+    run(&[
+        "profile", "new", "--theme", "report", "--id", "acme", "--lang", "fr,en",
+    ]);
+    run(&["profile", "theme", "export", "acme", "-o", "look"]);
+    home.write(
+        "look/texts/fr.yaml",
+        "notice: Confidentiel\nwords:\n  contents: Sommaire\n",
+    );
+    let set = run(&[
+        "profile",
+        "theme",
+        "set",
+        "acme",
+        "--look",
+        "look/theme.yaml",
+        "--json",
+    ]);
+    assert!(owns(&set));
+    let shown = run(&["profile", "show", "acme"]).stdout;
+    assert!(shown.contains("notice: Confidentiel") && shown.contains("contents: Sommaire"));
+
+    // A file for a language the profile lacks is an error, and nothing changes.
+    home.write("look/texts/de.yaml", "notice: Vertraulich\n");
+    let refused = formwork(
+        &home,
+        &[
+            "profile",
+            "theme",
+            "set",
+            "acme",
+            "--look",
+            "look/theme.yaml",
+        ],
+    );
+    assert_eq!(refused.code, 1);
+    assert!(refused.stderr.contains("de"), "{}", refused.stderr);
+    assert_eq!(run(&["profile", "show", "acme"]).stdout, shown);
+
+    run(&["profile", "typography", "unlink", "acme", "--lang", "en"]);
+    assert!(
+        run(&["profile", "show", "acme"])
+            .stdout
+            .contains("typography: {}")
+    );
+    run(&["profile", "typography", "link", "acme", "--lang", "en"]);
+    assert_eq!(run(&["profile", "show", "acme"]).stdout, shown);
 }
