@@ -2,7 +2,7 @@
 //! slugs, endnotes, and every text and attribute escaped (SPEC §12). It also records the
 //! characters each font face shows, so that only those faces travel, reduced to them.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -41,6 +41,26 @@ const PAGE_CHARS: &str = " 0123456789.·↩";
 /// An `id` attribute in an SVG.
 static SVG_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\bid="([^"]+)""#).expect("valid regex"));
+
+/// A `#` reference in an SVG, up to the end of the token it sits in: `url(#id)`,
+/// `href="#id"`, `xlink:href="#id"`.
+static SVG_REF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"#[^"'()\s<>]+"#).expect("valid regex"));
+
+/// The `width` and `height` attributes of an SVG root.
+static SVG_WIDTH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\swidth="([0-9.]+)(px)?""#).expect("valid regex"));
+static SVG_HEIGHT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\sheight="([0-9.]+)(px)?""#).expect("valid regex"));
+
+/// A picture of the page as its `<img>` needs it, loaded once per source.
+#[derive(Clone)]
+struct PageImage {
+    /// The `data:` URI of the file.
+    uri: String,
+    width: f64,
+    height: f64,
+}
 
 /// One face of a family: its role, weight and style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,6 +107,9 @@ pub(crate) struct Writer<'a> {
     diagrams: HashMap<String, Diagram>,
     /// Diagrams written so far, to give each one its own ids.
     diagrams_seen: usize,
+    /// The pictures loaded so far by source, `None` for one that could not be loaded, so
+    /// that a repeated picture is read, encoded and warned about once.
+    images: HashMap<String, Option<PageImage>>,
     /// The HTML of each footnote, numbered from 1, written at its reference.
     footnotes: Vec<String>,
     /// The footnote being written, 0 in the body.
@@ -170,6 +193,7 @@ impl<'a> Writer<'a> {
             toc: Vec::new(),
             diagrams: drawn.value,
             diagrams_seen: 0,
+            images: HashMap::new(),
             footnotes: Vec::new(),
             note: 0,
             face,
@@ -817,29 +841,47 @@ impl<'a> Writer<'a> {
             }
             return;
         }
-        let loaded = load_picture(src, self.base_dir);
-        self.warnings.extend(loaded.warnings);
-        let Some(picture) = loaded.value else {
+        let Some(picture) = self.page_image(src) else {
             let text = self.text(alt);
             out.push_str(&text);
             return;
         };
-        let media_type = match picture.ext {
-            "svg" => "image/svg+xml",
-            "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            _ => "image/png",
-        };
-        let data = base64::engine::general_purpose::STANDARD.encode(&picture.data);
         let title = title
             .map(|title| format!(" title=\"{}\"", escape(title)))
             .unwrap_or_default();
         out.push_str(&format!(
-            "<img src=\"data:{media_type};base64,{data}\" alt=\"{}\"{title} width=\"{}\" height=\"{}\">",
+            "<img src=\"{}\" alt=\"{}\"{title} width=\"{}\" height=\"{}\">",
+            picture.uri,
             escape(alt),
             picture.width.round(),
             picture.height.round()
         ));
+    }
+
+    /// The local picture `src`, loaded and encoded on its first use, with the loader's
+    /// warnings.
+    fn page_image(&mut self, src: &str) -> Option<PageImage> {
+        if let Some(image) = self.images.get(src) {
+            return image.clone();
+        }
+        let loaded = load_picture(src, self.base_dir);
+        self.warnings.extend(loaded.warnings);
+        let image = loaded.value.map(|picture| {
+            let media_type = match picture.ext {
+                "svg" => "image/svg+xml",
+                "jpeg" => "image/jpeg",
+                "gif" => "image/gif",
+                _ => "image/png",
+            };
+            let data = base64::engine::general_purpose::STANDARD.encode(&picture.data);
+            PageImage {
+                uri: format!("data:{media_type};base64,{data}"),
+                width: picture.width,
+                height: picture.height,
+            }
+        });
+        self.images.insert(src.to_owned(), image.clone());
+        image
     }
 
     /// The escaped `href` of a link, `None` for a scheme that could run code (SMP-11). A
@@ -1040,25 +1082,41 @@ fn comment_text(text: &str) -> String {
 /// an id, nor a diagram and a heading.
 fn inline_svg(svg: &str, number: usize) -> String {
     let start = svg.find("<svg").unwrap_or(0);
-    let mut svg = with_view_box(svg[start..].trim_end());
-    let ids: BTreeSet<String> = SVG_ID
+    let svg = with_view_box(svg[start..].trim_end());
+    let ids: HashSet<&str> = SVG_ID
         .captures_iter(&svg)
-        .map(|captures| captures[1].to_owned())
+        .map(|captures| captures.get(1).expect("one group").as_str())
         .collect();
-    // The longest first, so that an id is never replaced inside a longer one.
-    let mut ids: Vec<String> = ids.into_iter().collect();
-    ids.sort_by_key(|id| std::cmp::Reverse(id.len()));
-    for id in ids {
-        let new = format!("fw-d{number}-{id}");
-        svg = svg.replace(&format!("id=\"{id}\""), &format!("id=\"{new}\""));
-        // A reference ends where the id's characters end.
-        let reference =
-            Regex::new(&format!(r"#{}([^\w-]|$)", regex::escape(&id))).expect("valid regex");
-        svg = reference
-            .replace_all(&svg, format!("#{new}${{1}}").as_str())
-            .into_owned();
+    if ids.is_empty() {
+        return svg;
     }
-    svg
+    let scoped = SVG_ID.replace_all(&svg, |captures: &regex::Captures| {
+        format!("id=\"fw-d{number}-{}\"", &captures[1])
+    });
+    SVG_REF
+        .replace_all(&scoped, |captures: &regex::Captures| {
+            let token = &captures[0][1..];
+            match names_id(token, &ids) {
+                true => format!("#fw-d{number}-{token}"),
+                false => captures[0].to_owned(),
+            }
+        })
+        .into_owned()
+}
+
+/// Whether the reference `token` (after its `#`) starts with one of `ids`, which must end
+/// where the id's characters end.
+fn names_id(token: &str, ids: &HashSet<&str>) -> bool {
+    token
+        .char_indices()
+        .map(|(i, c)| i + c.len_utf8())
+        .any(|end| {
+            ids.contains(&token[..end])
+                && !token[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+        })
 }
 
 /// An SVG whose root gives a size but no `viewBox`, given one, so that the page can scale
@@ -1069,13 +1127,12 @@ fn with_view_box(svg: &str) -> String {
     if root.contains("viewBox") {
         return svg.to_owned();
     }
-    let size = |name: &str| {
-        let pattern = Regex::new(&format!(r#"\s{name}="([0-9.]+)(px)?""#)).expect("valid regex");
+    let size = |pattern: &Regex| {
         pattern
             .captures(root)
             .map(|captures| captures[1].to_owned())
     };
-    match (size("width"), size("height")) {
+    match (size(&SVG_WIDTH), size(&SVG_HEIGHT)) {
         (Some(width), Some(height)) => format!(
             "<svg viewBox=\"0 0 {width} {height}\"{}",
             &svg["<svg".len().min(svg.len())..]
@@ -1094,6 +1151,32 @@ mod tests {
             escape(r#"<a href="x">&'"#),
             "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
         );
+    }
+
+    #[test]
+    fn inline_svg_scopes_every_id_and_its_references() {
+        let svg = r##"<?xml version="1.0"?><svg width="10" height="5"><defs><g id="a"/><g id="a1"/><g id="a.b"/></defs><use href="#a"/><use xlink:href="#a1"/><rect fill="url(#a)" stroke="url(#a1)" style="fill:url(#a.b)"/><use href="#a-x"/><use href="#other"/></svg>"##;
+        let scoped = inline_svg(svg, 2);
+        assert!(
+            scoped.starts_with(r#"<svg viewBox="0 0 10 5" "#),
+            "{scoped}"
+        );
+        for expected in [
+            r#"id="fw-d2-a""#,
+            r#"id="fw-d2-a1""#,
+            r#"id="fw-d2-a.b""#,
+            r##"href="#fw-d2-a""##,
+            r##"xlink:href="#fw-d2-a1""##,
+            "url(#fw-d2-a)",
+            "url(#fw-d2-a1)",
+            "url(#fw-d2-a.b)",
+            // A longer name that merely starts with an id is no reference to it.
+            r##"href="#a-x""##,
+            r##"href="#other""##,
+        ] {
+            assert!(scoped.contains(expected), "missing {expected}\n{scoped}");
+        }
+        assert_eq!(inline_svg("<svg/>", 1), "<svg/>");
     }
 
     #[test]

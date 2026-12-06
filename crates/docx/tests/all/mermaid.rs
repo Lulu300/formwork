@@ -721,3 +721,19 @@ fn mer_03_a_template_that_names_no_font_is_reported() {
     let docx = convert("No diagram.\n", &Sketch);
     assert!(docx.warnings.iter().all(|w| w.id != "MER-03"));
 }
+
+#[test]
+fn mer_01_a_source_repeated_in_the_document_is_drawn_and_warned_about_once() {
+    use formwork_docx::theme::{Diagram, draw_diagrams};
+
+    let markdown = "```mermaid\npie\n```\n\n```mermaid\nfail:no good\n```\n\n```mermaid\npie\n```\n\n```mermaid\nfail:no good\n```\n";
+    let blocks = parse_markdown(markdown).value;
+    let drawn = draw_diagrams(&blocks, &Sketch, &package(Options::default())).unwrap();
+    assert_eq!(drawn.value.len(), 2);
+    assert_eq!(keys(&drawn.warnings).len(), 1, "{:?}", drawn.warnings);
+    match &drawn.value["pie"] {
+        Diagram::Drawn { width, height, .. } => assert_eq!((*width, *height), (320.0, 120.0)),
+        other => panic!("not drawn: {other:?}"),
+    }
+    assert_eq!(drawn.value["fail:no good"], Diagram::Refused);
+}

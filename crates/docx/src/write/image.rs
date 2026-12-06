@@ -74,7 +74,17 @@ pub(super) fn content_type(ext: &str) -> &'static str {
 /// Loads the image `src` as written in Markdown. Remote, missing and
 /// unsupported images give `None` and a warning (IMG-08, IMG-01, IMG-04).
 pub(crate) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<Picture> {
-    let (bytes, svg_hint) = read_source(src, base_dir, warnings)?;
+    let source = read_source(src, base_dir, warnings)?;
+    convert_or_warn(src, source.bytes, source.svg_hint, warnings)
+}
+
+/// [`convert`] the bytes of the image `src`; a failure is warned about, not returned.
+pub(crate) fn convert_or_warn(
+    src: &str,
+    bytes: Vec<u8>,
+    svg_hint: bool,
+    warnings: &mut Vec<Warning>,
+) -> Option<Picture> {
     match convert(&short(src), bytes, svg_hint) {
         Ok(picture) => Some(picture),
         Err(text) => {
@@ -84,14 +94,33 @@ pub(crate) fn load(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> O
     }
 }
 
-/// Bytes of the image and whether its name or MIME type says SVG.
-fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Option<(Vec<u8>, bool)> {
+/// The bytes of an image as written in Markdown.
+pub(crate) struct Source {
+    /// The bytes.
+    pub bytes: Vec<u8>,
+    /// Whether the name or MIME type says SVG.
+    pub svg_hint: bool,
+    /// The file they were read from, `None` for a `data:` URI.
+    pub file: Option<PathBuf>,
+}
+
+/// Reads the image `src`: remote, missing and unreadable images give `None` and a warning
+/// (IMG-08, IMG-01, IMG-04, IMG-10).
+pub(crate) fn read_source(
+    src: &str,
+    base_dir: &Path,
+    warnings: &mut Vec<Warning>,
+) -> Option<Source> {
     if let Some(data) = src.strip_prefix("data:") {
         let decoded = decode_data_uri(data);
         if decoded.is_none() {
             warnings.push(Warning::new(message::img_04_bad_data_uri()));
         }
-        return decoded;
+        return decoded.map(|(bytes, svg_hint)| Source {
+            bytes,
+            svg_hint,
+            file: None,
+        });
     }
     if is_remote(src) {
         warnings.push(Warning::new(message::img_08_remote_alt(src)));
@@ -106,7 +135,11 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
         warnings.push(Warning::new(message::img_10_case(src, file.display())));
     }
     match fs::read(&file) {
-        Ok(bytes) => Some((bytes, svg_hint)),
+        Ok(bytes) => Some(Source {
+            bytes,
+            svg_hint,
+            file: Some(file),
+        }),
         Err(e) => {
             warnings.push(Warning::new(message::img_01_unreadable(src, e)));
             None
@@ -118,16 +151,39 @@ fn read_source(src: &str, base_dir: &Path, warnings: &mut Vec<Warning>) -> Optio
 /// `base_dir`, and whether it was found with a different case (IMG-01, ENC-04, IMG-10).
 pub(crate) fn find_file(src: &str, base_dir: &Path) -> Option<(PathBuf, bool)> {
     let path = normalize_path(src);
-    // Joining an absolute path replaces the base folder.
+    let (root, relative) = match path.strip_prefix('/') {
+        Some(rest) => (Path::new("/"), rest),
+        None => (base_dir, path.as_str()),
+    };
+    if let Some(file) = exact_file(root, relative) {
+        return Some((file, false));
+    }
     // Walk the real folder entries, so a case mismatch is caught even on a
     // case-insensitive file system (IMG-10). A path the walk cannot follow,
     // e.g. a Windows drive path, is tried as is.
-    let walked = match path.strip_prefix('/') {
-        Some(rest) => find_ignoring_case(Path::new("/"), rest),
-        None => find_ignoring_case(base_dir, &path),
-    };
+    let walked = find_ignoring_case(root, relative);
     let direct = base_dir.join(&path);
     walked.or_else(|| direct.is_file().then_some((direct, false)))
+}
+
+/// The file `relative` from `root` when it exists and is written with the case and
+/// normalization it has on disk, found without listing any folder: the path then equals
+/// its canonical form. Anything else, such as a case mismatch on a case-insensitive file
+/// system or a symlink, is left to [`find_ignoring_case`] (IMG-10, ENC-04).
+fn exact_file(root: &Path, relative: &str) -> Option<PathBuf> {
+    let file = root.join(relative);
+    let real = file.canonicalize().ok()?;
+    let mut expected = root.canonicalize().ok()?;
+    for part in relative.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                expected.pop();
+            }
+            _ => expected.push(part),
+        }
+    }
+    (real == expected && real.is_file()).then_some(file)
 }
 
 /// Image path as a file path: percent-decoded, `/` separators, Unicode NFC (IMG-01, ENC-04).
@@ -241,6 +297,12 @@ pub(crate) fn convert(src: &str, bytes: Vec<u8>, svg_hint: bool) -> Result<Pictu
     }
 }
 
+/// Whether `bytes` are an SVG rather than a raster format: no raster signature, and a
+/// `.svg` name or MIME type (`svg_hint`) or an `<svg` tag.
+pub(crate) fn is_svg(bytes: &[u8], svg_hint: bool) -> bool {
+    image::guess_format(bytes).is_err() && (svg_hint || looks_like_svg(bytes))
+}
+
 fn looks_like_svg(bytes: &[u8]) -> bool {
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
     head.contains("<svg")
@@ -282,13 +344,14 @@ pub(crate) fn render_svg(src: &str, svg: Vec<u8>) -> Result<Picture, Text> {
 /// theme PDF's engine: its linked pictures are embedded and its text becomes outlines
 /// drawn with the system fonts. A linked picture is read only inside `folder`, the SVG's
 /// own folder ([`linked_picture`]). Also says whether a linked picture was left out, or a
-/// nested SVG, linked or held as `data:`, lost its own links (IMG-04). An SVG usvg cannot
-/// read is the IMG-04 warning naming `src`.
+/// nested SVG, linked or held as `data:`, lost its own links, and gives the native size
+/// from the same parse, with nothing rasterized (IMG-04). An SVG usvg cannot read is the
+/// IMG-04 warning naming `src`.
 pub(crate) fn self_contained_svg(
     src: &str,
     svg: &[u8],
     folder: Option<&Path>,
-) -> Result<(Vec<u8>, bool), Text> {
+) -> Result<Redrawn, Text> {
     let dropped = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&dropped);
     let seen_nested = Arc::clone(&dropped);
@@ -316,7 +379,25 @@ pub(crate) fn self_contained_svg(
     let tree =
         usvg::Tree::from_data(svg, &options).map_err(|e| message::img_04_invalid_svg(src, e))?;
     let written = tree.to_string(&usvg::WriteOptions::default());
-    Ok((written.into_bytes(), dropped.load(Ordering::Relaxed)))
+    let size = tree.size();
+    Ok(Redrawn {
+        svg: written.into_bytes(),
+        dropped: dropped.load(Ordering::Relaxed),
+        width: f64::from(size.width()),
+        height: f64::from(size.height()),
+    })
+}
+
+/// An SVG redrawn self-contained ([`self_contained_svg`]).
+pub(crate) struct Redrawn {
+    /// The new SVG.
+    pub svg: Vec<u8>,
+    /// Whether a linked picture was left out or lost its own links.
+    pub dropped: bool,
+    /// Native width in pixels.
+    pub width: f64,
+    /// Native height in pixels.
+    pub height: f64,
 }
 
 /// The picture an SVG links to with `href`, read only when it is a relative path to a
