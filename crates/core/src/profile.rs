@@ -1326,6 +1326,12 @@ options:
         assert!(listed.warnings.iter().any(|w| w.id == "PRF-07"));
         assert_eq!(store.list_ids().unwrap(), ["acme"]);
         assert_eq!(store.load_family("acme").unwrap(), full.family);
+        // A corrupt Word template is skipped with PRF-01, as a full read fails.
+        let corrupt = zip_of(&[("profile.yaml", &yaml), (path, b"not a zip")]);
+        fs::write(dir.path().join("acme.formwork-profile"), &corrupt).unwrap();
+        let listed = store.list().unwrap();
+        assert_eq!(listed.value.len(), 1, "only the built-in default");
+        assert_eq!(listed.warnings[0].id, "PRF-01");
     }
 
     #[test]

@@ -1748,6 +1748,17 @@ fn family_from_bytes_gives_the_family_and_warnings_of_from_bytes() {
     ));
     let no_template = zip_of(&[("profile.yaml", FAMILY_YAML.as_bytes())]);
     assert!(FamilyPackage::family_from_bytes(&no_template).is_err());
+    // PRF-01: a template that is not a zip fails both reads, so `list` skips the package.
+    let corrupt = zip_of(&[
+        ("profile.yaml", FAMILY_YAML.as_bytes()),
+        ("templates/fr.docx", b"not a zip"),
+        ("templates/en.docx", &docx_in("en-GB")),
+    ]);
+    let full = FamilyPackage::from_bytes(&corrupt).unwrap_err().to_string();
+    let light = FamilyPackage::family_from_bytes(&corrupt)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(light, full);
 }
 
 #[test]

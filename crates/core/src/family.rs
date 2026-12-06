@@ -901,11 +901,11 @@ impl FamilyPackage {
     }
 
     /// The family of a `.formwork-profile` zip and the warnings reading it gives, without
-    /// decompressing the templates, the originals, the preview images or the theme files:
+    /// keeping the templates (each is checked to be a zip) or reading the originals, the
+    /// preview images and the theme files:
     /// what a listing needs. Same checks and warnings as [`FamilyPackage::from_bytes`]
-    /// (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04, SMP-16), except that a format 2 or 3
-    /// template is checked to be present and within [`MAX_ENTRY_BYTES`], not to be a zip,
-    /// and a preview image only for its size and PNG signature.
+    /// (PRF-01, PRF-05, PRF-06, PRF-07, PRF-09, SMP-04, SMP-16), except that a preview image
+    /// is checked only for its size and PNG signature.
     pub fn family_from_bytes(bytes: &[u8]) -> Result<Output<ProfileFamily>, Error> {
         let package = Self::read(bytes, false)?;
         Ok(Output {
@@ -920,10 +920,7 @@ impl FamilyPackage {
         let mut archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| Error::Profile(format!("not a zip file: {e}")))?;
         let yaml = read_entry(&mut archive, PROFILE_YAML)?;
-        let mut package = Self::from_yaml(&yaml, payloads, |path, whole| match whole {
-            true => read_entry(&mut archive, path),
-            false => check_entry(&mut archive, path).map(|()| Vec::new()),
-        })?;
+        let mut package = Self::from_yaml(&yaml, payloads, |path| read_entry(&mut archive, path))?;
         package.warnings.extend(package.family.theme_warnings());
         package.read_previews(&mut archive, payloads);
         package.read_unknown_files(&mut archive, payloads)?;
@@ -1113,13 +1110,12 @@ impl FamilyPackage {
         }
     }
 
-    /// Reads `profile.yaml` in either format; `template` gives a template's bytes by path
-    /// when its second argument is true, else only checks that the template is there. A
-    /// format 2 or 3 template is kept, and checked to be a zip, only with `payloads`.
+    /// Reads `profile.yaml` in either format; `template` gives a template's bytes by path.
+    /// Each template is checked to be a zip, but kept only with `payloads`.
     fn from_yaml(
         yaml: &[u8],
         payloads: bool,
-        mut template: impl FnMut(&str, bool) -> Result<Vec<u8>, Error>,
+        mut template: impl FnMut(&str) -> Result<Vec<u8>, Error>,
     ) -> Result<Self, Error> {
         let parse_error = |e: serde_saphyr::Error| Error::Profile(format!("{PROFILE_YAML}: {e}"));
         // One pass reads the format and the keys this Formwork does not know; the format
@@ -1139,7 +1135,7 @@ impl FamilyPackage {
                 let path = profile.template.clone().ok_or_else(|| {
                     Error::Profile(format!("{PROFILE_YAML} of format 1 has no template"))
                 })?;
-                let data = checked_template(&path, template(&path, true)?)?;
+                let data = checked_template(&path, template(&path)?)?;
                 let lang = template_lang(&data);
                 let mut package = Self::single(profile, lang, data);
                 package.warnings = drop_theme_engine_options(&mut package.family);
@@ -1152,12 +1148,8 @@ impl FamilyPackage {
                 let mut templates = BTreeMap::new();
                 for path in family.variants.values().filter_map(|v| v.template.as_ref()) {
                     if !templates.contains_key(path) {
-                        let data = template(path, payloads)?;
-                        let data = match payloads {
-                            true => checked_template(path, data)?,
-                            false => data,
-                        };
-                        templates.insert(path.clone(), data);
+                        let data = checked_template(path, template(path)?)?;
+                        templates.insert(path.clone(), if payloads { data } else { Vec::new() });
                     }
                 }
                 Ok(Self {
@@ -1655,7 +1647,7 @@ fn yaml_of(family: &ProfileFamily) -> Result<String, Error> {
 /// Previews that cannot be read are left out with a PRF-05 warning.
 pub fn built_in_default() -> Result<FamilyPackage, Error> {
     let mut package =
-        FamilyPackage::from_yaml(DEFAULT_PROFILE, true, |_, _| Ok(DEFAULT_TEMPLATE.to_vec()))
+        FamilyPackage::from_yaml(DEFAULT_PROFILE, true, |_| Ok(DEFAULT_TEMPLATE.to_vec()))
             .map_err(|e| Error::Profile(format!("built-in profile: {e}")))?;
     let previews = Previews::read(DEFAULT_PREVIEW_RECORD, |n| {
         Ok(DEFAULT_PREVIEW_IMAGES
