@@ -67,13 +67,13 @@ pub(crate) fn export(docx: &Path, pdf: &Path) -> Result<(), Error> {
 pub(crate) fn is_installed() -> bool {
     hidden("reg")
         .args(["query", r"HKCR\Word.Application\CLSID"])
-        .stdout(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
 }
 
-/// A command whose input and error output are discarded and that opens no console window,
-/// even when the app (which has none) runs it. Its standard output is left to the caller.
+/// A command whose console input and output are discarded, so nothing it prints reaches
+/// Formwork's own output (`--json`), and that opens no console window, even when the app
+/// (which has none) runs it.
 #[cfg(windows)]
 fn hidden(program: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
@@ -85,6 +85,7 @@ fn hidden(program: &str) -> std::process::Command {
     command
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
+        .stdout(Stdio::null())
         .stderr(Stdio::null());
     command
 }
@@ -94,6 +95,7 @@ fn hidden(program: &str) -> std::process::Command {
 fn word_pids() -> Vec<u32> {
     let output = hidden("tasklist")
         .args(["/FO", "CSV", "/NH", "/FI", "IMAGENAME eq WINWORD.EXE"])
+        .stdout(std::process::Stdio::piped())
         .output();
     output.map_or_else(
         |_| Vec::new(),
