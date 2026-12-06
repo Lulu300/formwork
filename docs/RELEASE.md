@@ -34,9 +34,9 @@ scripts/libreoffice-check.sh                          # finds soffice via $SOFFI
 cargo run --release -p formwork-ops --example perf    # under 2 s each way
 ```
 
-Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (every push: tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `linux.yml` (pull requests and dispatch), the `macos` job of `ci.yml` on the Mac runner and `windows.yml` on the Windows runner (both by dispatch). Start the Mac runner before the macOS jobs and stop it after.
+Check that the CI runs of the commit are green on the three systems: `ci.yml` on Linux (tests, speed, LibreOffice, schema and PDF checks, and the build with the minimum Rust version), the `app` job of `linux.yml`, the `macos` job of `ci.yml` on the Mac runner and `windows.yml` on the Windows runner. See "CI runs" below for what starts each of them. Start the Mac runner before the macOS jobs and stop it after.
 
-A manual run of `ci.yml` or `windows.yml` takes a `jobs` input: `lint` (fmt and clippy; on `ci.yml` it runs the Linux job and no Mac job), `tests` (the tests and checks, no installer), `package` (the installer only) or `all` (the default: tests and installer; the probe of `windows.yml` too). Start a run from the Actions page of the repository, or by `POST /actions/workflows/<file>/dispatches` with `{"ref": "<branch>", "inputs": {"jobs": "tests"}}`. Rust is pinned by `rust-toolchain.toml`: when you raise it, the runners install it by themselves on the next run.
+A manual run of `ci.yml` or `windows.yml` takes a `jobs` input: `lint` (fmt and clippy; on `ci.yml` it runs the Linux job and no Mac job), `tests` (the tests and checks, no installer), `package` (the installer only) or `all` (the default: tests and installer; the probe of `windows.yml` too). `ci.yml` also accepts `linux`: every Linux check (the Linux job, the dependency checks and the minimum Rust build), which no other value starts. Start a run from the Actions page of the repository, or by `POST /actions/workflows/<file>/dispatches` with `{"ref": "<branch>", "inputs": {"jobs": "tests"}}`. Rust is pinned by `rust-toolchain.toml`: when you raise it, build a new CI image first (see "CI machines" below).
 
 Locally on the Mac, also run:
 
@@ -51,6 +51,8 @@ SPEC §15 asks for a manual check in Word before each release. Convert a few fix
 **Word on Windows (V4-D6).** The Windows VM has a licensed Word LTSC 2024 since 2026-12-04. Open the gate DOCX files in Word there, run `formwork convert report.md --to pdf --pdf-engine word` and an app conversion with the PDF engine set to Word, and compare the PDFs with the Word page layout. Also open a DOCX with a marked field (content control tagged `formwork:<key>`), a baked template and a page number added by Formwork.
 
 ## 4. Build the package
+
+Set the dispatch input `release: true` on the three package runs (`ci.yml` with `jobs: package`, `windows.yml` with `jobs: package`, `linux.yml`): the installers are then built with the `dist` profile (full LTO, one codegen unit: slower to build, smaller and faster binaries). Without the input they use the quicker `release` profile (thin LTO), which is right for every test run. Locally, `FORMWORK_DIST=1 scripts/package-<os>` does the same.
 
 The three package scripts build without the build machine's folder paths: they pass `--remap-path-prefix` to rustc for the home folder, the checkout, `$CARGO_HOME` and `$RUSTUP_HOME`, so that panic messages show `~`, `/formwork`, `/cargo` or `/rustup` and the path inside (macOS and Linux: `scripts/package-paths.sh`). Each script then fails if the CLI or the app still holds a path under the home folder, the checkout, Cargo's or rustup's folder, `/Users/`, `/home/` or `C:\Users\`. These folders must not hold a space, since Cargo splits its flags there. Local `cargo build` runs keep the full paths.
 
@@ -165,3 +167,32 @@ On https://<forgejo-host>/Lulu300/formwork/releases, create a release from the t
 - attach the four files and their `.sha256` files: the artifacts `formwork-macos-package`, `formwork-windows-package` and `formwork-linux-package` of the three `package` jobs, from runs on the release commit.
 
 Users check a download with `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows).
+
+## CI runs
+
+- A push to `main` or `release/*` runs the Linux checks of `ci.yml`, unless it touches only `docs/` or `*.md` files. Tags and pushes to other branches start nothing; neither does a documentation-only push.
+- Pull requests run `ci.yml` (Linux and macOS), the `app` job of `linux.yml` and `windows.yml`, under the same documentation rule. A newer push to the same branch or pull request cancels the run it supersedes (`concurrency`); manual runs never cancel each other.
+- Rule for work-package branches (`wp/*`): a push starts nothing, so a branch is tested once, when it is worth it. The verifier (or the author, before asking for a verification) dispatches `ci.yml` with `jobs: linux` on the branch and, when the work touches the app or a platform, the Windows, macOS and `linux.yml` runs. The merge to `main` then runs the Linux checks once more on the merged tree, so nothing reaches a release untested.
+- One heavy job at a time on the home server, which hosts the Linux runner and the Windows VM: the Linux jobs of `ci.yml` and `linux.yml` and the Windows jobs of `windows.yml` share the `concurrency` group `formwork-home-server` and queue behind each other. The macOS jobs run on the Mac and are not in the group.
+
+## CI machines
+
+### Linux image
+
+The Linux jobs run in `<forgejo-host>/lulu300/formwork-ci:<rust version>-<n>`, built from `ci/Dockerfile` (Ubuntu 22.04, the pinned Rust with rustfmt and clippy, Rust 1.95 for the `msrv` job, Node, the Tauri build dependencies, LibreOffice and the XML tools). When the Rust of `rust-toolchain.toml` or `ci/Dockerfile` changes, dispatch `ci-image.yml` with the next build number, then name the new tag in `container:` of `ci.yml` and `linux.yml`. There is no cache for Cargo on the Linux runner.
+
+### sccache (Mac and Windows)
+
+The macOS and Windows jobs set `RUSTC_WRAPPER=sccache` when `sccache` is on the runner's `PATH`, with a size cap (10 GB on the Mac, 20 GB on the Windows VM), the default cache folder (so other projects share it) and print `sccache --show-stats` at the end. Without sccache they build as before. Install it once on each machine, as the account that runs the runner (it lands in `~/.cargo/bin`, which the jobs already put on `PATH`):
+
+```sh
+# macOS (Terminal)
+cargo install sccache --locked --version 0.10.0
+```
+
+```powershell
+# Windows VM (PowerShell)
+cargo install sccache --locked --version 0.10.0
+```
+
+To empty a cache: `sccache --stop-server`, then delete the folder printed as "Cache location" by `sccache --show-stats`.

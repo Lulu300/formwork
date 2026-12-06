@@ -70,6 +70,7 @@ These rules cover this project only. Agents must clean up after themselves so th
   - Use your session scratchpad, or a `mktemp` folder that the script removes on exit (`trap 'rm -rf "$work"' EXIT`).
   - Tests use `tempfile`.
   - Build in the `target/` of your own worktree, never in an extra `CARGO_TARGET_DIR`. Each crate has one integration test binary (`tests/all/main.rs`), so `target/` stays small.
+  - The one exception is the CI sccache on the Mac and Windows runners: its default folder, capped at 10 GB (Mac) and 20 GB (Windows).
 - **Clean up when your task ends**, whether it is a work package, a verification or a check. Remove what you created and no longer need:
   - your worktree, with its `target/`;
   - merged branches, local and remote;
