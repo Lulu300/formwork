@@ -986,11 +986,9 @@ fn from_markdown(
     }
     if let (Some(path), Some(html)) = (&paths.html, html) {
         // The document's own warnings were given by the DOCX, if any, once.
-        for warning in html.warnings {
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
-            }
-        }
+        html.warnings
+            .into_iter()
+            .for_each(|warning| add_once(&mut warnings, warning));
         write(path, html.value.as_bytes())?;
         converted.html = Some(path.clone());
     }
@@ -1017,11 +1015,10 @@ fn from_markdown(
     }
     if let (Some(pdf), Some(theme_job)) = (&paths.pdf, theme_job) {
         // The document's own warnings were given by the DOCX, if any, once.
-        for warning in theme_job.warnings {
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
-            }
-        }
+        theme_job
+            .warnings
+            .into_iter()
+            .for_each(|warning| add_once(&mut warnings, warning));
         let rendered =
             crate::theme_pdf::render_pdf(request.diagram_cli.as_deref(), &theme_job.value)
                 .and_then(|rendered| {
@@ -1061,6 +1058,37 @@ fn from_markdown(
         value: converted,
         warnings,
     })
+}
+
+/// Adds `warning` unless `warnings` has it. Two outputs of one conversion that each show
+/// English words (SMP-19) give one warning that names the words of both.
+fn add_once(warnings: &mut Vec<Warning>, warning: Warning) {
+    if warnings.contains(&warning) {
+        return;
+    }
+    let smp_19 = message::smp_19_english_words("", "").key();
+    let same_language = |given: &Warning| {
+        given.text.key() == smp_19
+            && given.text.key() == warning.text.key()
+            && given.text.arg("lang") == warning.text.arg("lang")
+    };
+    let Some(given) = warnings.iter_mut().find(|given| same_language(given)) else {
+        warnings.push(warning);
+        return;
+    };
+    let mut words: Vec<&str> = given
+        .text
+        .arg("words")
+        .unwrap_or_default()
+        .split(", ")
+        .collect();
+    let more = warning.text.arg("words").unwrap_or_default().split(", ");
+    words.extend(
+        more.filter(|word| !words.contains(word))
+            .collect::<Vec<_>>(),
+    );
+    let lang = given.text.arg("lang").unwrap_or_default();
+    *given = Warning::new(message::smp_19_english_words(lang, words.join(", ")));
 }
 
 /// The Markdown files of a DOCX, ready to write.

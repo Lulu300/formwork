@@ -429,7 +429,7 @@ enum VariantCommand {
         /// Language of the new variant, e.g. de.
         #[arg(long)]
         lang: String,
-        /// Variant to copy. Default: the default variant.
+        /// Variant to copy, but for its theme texts and words. Default: the default variant.
         #[arg(long, value_name = "LANG")]
         copy: Option<String>,
         /// Word template of the new variant. Default: a copy of the copied variant's.

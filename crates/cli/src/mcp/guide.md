@@ -106,6 +106,7 @@ A theme writes 26 words of its own: the alert titles, "Contents", "On this page"
 - **Built-in languages**: en, fr, de, es, it, nl and pt. The document's `lang` picks the words.
 - **A profile changes any of them** per language, in the variant's `theme.words`, keyed by word key (`contents`, `on-this-page`, `history`, `page`, `of`…). `get_profile` returns `theme_words` for each variant, each key with its `text` and `source`: `profile`, `built-in` or `english`. `formwork theme words [--lang] [--profile] [--json]` lists the same in the CLI.
 - **Any other language** (`pl`, `ja`…) shows English for each word the profile does not set, with one SMP-19 warning per conversion naming the language and the words shown. Set them in the profile's theme words to avoid it.
+- **Saving a language's `theme` override replaces the installed one**, except its keys Formwork does not know. To change one key (say `words`), read the override with `get_profile` and send it back whole: `{theme: {typography: null}}` alone would drop the language's texts and words.
 - A word key Formwork does not know is kept and has no effect, with an SMP-04 warning.
 
 ## Front matter

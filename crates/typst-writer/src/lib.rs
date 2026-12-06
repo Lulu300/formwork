@@ -10,6 +10,7 @@ mod markup;
 
 use std::path::Path;
 
+use crate::body::Body;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
 use formwork_core::theme::{PageSize, TocShow};
@@ -209,7 +210,7 @@ pub fn write(
         let alt = input.organization.as_deref().unwrap_or("Logo");
         (path, alt)
     });
-    for word in shown_words(&input, &front, &look, body.captions) {
+    for word in shown_words(&input, &front, &look, &body) {
         words.text(word);
     }
     warnings.extend(words.warning());
@@ -545,12 +546,18 @@ fn document_settings(
 /// calls `fw-numbered-caption`).
 const NUMBERED_CAPTIONS: [&str; 3] = ["article", "report", "spec"];
 
-/// The words of the theme's own that this document shows, for SMP-19: the page numbers,
-/// the title of the contents, the title block's parts, the alerts of the body and, with
-/// `captions` in a theme that numbers them, "Figure". A word of an alert nested in
-/// another block is not counted.
-fn shown_words(input: &ThemeInput, front: &Front, look: &Look, captions: bool) -> Vec<Word> {
-    let mut shown = vec![Word::Page, Word::Of];
+/// The themes whose footer reads "Page 3 of 4" (their Typst calls `fw-page-of`).
+const PAGE_OF_THEMES: [&str; 1] = ["report"];
+
+/// The words of the theme's own that this document shows, for SMP-19: "Page" and "of"
+/// in a theme that writes them, the title of the contents, the title block's parts, the
+/// alerts of the body (nested ones too) and, with a caption in a theme that numbers
+/// them, "Figure".
+fn shown_words(input: &ThemeInput, front: &Front, look: &Look, body: &Body) -> Vec<Word> {
+    let mut shown = Vec::new();
+    if PAGE_OF_THEMES.contains(&look.manifest.id) {
+        shown.extend([Word::Page, Word::Of]);
+    }
     let toc = look.toc_show == TocShow::Always
         || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
     let parts = [
@@ -559,7 +566,7 @@ fn shown_words(input: &ThemeInput, front: &Front, look: &Look, captions: bool) -
         (!front.summary.is_empty(), Word::Abstract),
         (!front.history.is_empty(), Word::History),
         (
-            captions && NUMBERED_CAPTIONS.contains(&look.manifest.id),
+            body.captions && NUMBERED_CAPTIONS.contains(&look.manifest.id),
             Word::Figure,
         ),
     ];
@@ -569,11 +576,7 @@ fn shown_words(input: &ThemeInput, front: &Front, look: &Look, captions: bool) -
             .filter(|(on, _)| *on)
             .map(|(_, word)| word),
     );
-    for block in &input.blocks {
-        if let Block::Alert { kind, .. } = block {
-            shown.push(Word::Alert(*kind));
-        }
-    }
+    shown.extend(body.alerts.iter().map(|kind| Word::Alert(*kind)));
     shown
 }
 
@@ -797,6 +800,17 @@ mod tests {
             assert_eq!(
                 typst.contains("fw-numbered-caption"),
                 NUMBERED_CAPTIONS.contains(&id),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_themes_that_write_page_of_are_those_whose_typst_does() {
+        for (id, typst) in THEMES {
+            assert_eq!(
+                typst.contains("fw-page-of"),
+                PAGE_OF_THEMES.contains(&id),
                 "{id}"
             );
         }

@@ -874,8 +874,8 @@ impl<'a> Writer<'a> {
         if self.footnotes.len() == self.beside.len() {
             return;
         }
-        let label = self.words.text(Word::Footnotes);
-        let back = self.words.text(Word::BackToText);
+        let label = escape(&self.words.text(Word::Footnotes));
+        let back = escape(&self.words.text(Word::BackToText));
         out.push_str(&format!(
             "<section class=\"footnotes\" role=\"doc-endnotes\" aria-label=\"{label}\"><ol>\n"
         ));

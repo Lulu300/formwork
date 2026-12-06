@@ -665,7 +665,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings, and its template or the given one; with no_template, a language the profile's theme alone serves. With a template, the fields of a copied Word variant follow it: a field whose text it lacks takes the place at the same position (TPL-22 warning naming both targets), else it becomes disabled (TPL-20). Returns the saved profile."
+        description = "Add a language variant to an installed profile: a copy of another variant (copy_from, else the default one) with its fields and settings but not its theme texts and words, and its template or the given one; with no_template, a language the profile's theme alone serves. With a template, the fields of a copied Word variant follow it: a field whose text it lacks takes the place at the same position (TPL-22 warning naming both targets), else it becomes disabled (TPL-20). Returns the saved profile."
     )]
     fn add_variant(
         &self,
@@ -906,7 +906,7 @@ impl Formwork {
     }
 
     #[tool(
-        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography, layout (the layout rules: tables, headings, widow_control, toc_levels, enabled), page_numbers (enabled, format, position) or theme (the language's override: header, footer, notice, cover_note and closing, which replace the family's; words, an object of the theme words it changes; typography, its own rules for the theme outputs, null to follow the variant's again; and pdf), or a whole profile with variants. theme adds, changes or (null) removes the theme part; with no template, mapping or installed id, it creates a profile with that theme and no Word template. Returns the saved profile."
+        description = "Install a profile from a Word template and a mapping, as a profile with one language variant; without a mapping, the inspect proposal is saved, and an installed profile with the same id is replaced only with force. Without a template, save an edited mapping over an installed profile, which keeps its templates: the settings of one variant (lang, else the default one), which may hold only the parts that change, such as typography, layout (the layout rules: tables, headings, widow_control, toc_levels, enabled), page_numbers (enabled, format, position) or theme (the language's override: header, footer, notice, cover_note and closing, which replace the family's; words, an object of the theme words it changes; typography, its own rules for the theme outputs, null to follow the variant's again; and pdf; the override replaces the installed one but for its unknown keys, so to change one key, read the override with get_profile and send it back whole), or a whole profile with variants. theme adds, changes or (null) removes the theme part; with no template, mapping or installed id, it creates a profile with that theme and no Word template. Returns the saved profile."
     )]
     fn save_profile(
         &self,
