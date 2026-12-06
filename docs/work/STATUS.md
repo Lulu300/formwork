@@ -7,7 +7,6 @@ Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release
 | WP | Status | Branch | Notes |
 |---|---|---|---|
 | WP-86 | in progress | `wp/86-theme-slots` | Brief `docs/work/WP-86.md`: the three slots in the 7 themes, PDF and web page, SMP-20. Opus. |
-| WP-88 | in progress | `wp/88-editor-structure` | Brief `docs/work/WP-88.md`: Général cards and start area, Typographie link, Apparence blocks, preview rule. Opus. |
 | WP-89 | todo | — | App texts and words editors, after WP-85 and WP-88. Sonnet. |
 
 ## Found during the WP-76 Word check (2026-12-04)
