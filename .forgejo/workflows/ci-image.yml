@@ -1,0 +1,37 @@
+# Builds the image of the Linux CI jobs (ci/Dockerfile) and pushes it to the Forgejo
+# container registry. Manual runs only: run it when ci/Dockerfile or the Rust of
+# rust-toolchain.toml changes, then name the new tag in the `container` of ci.yml,
+# linux.yml and this file's docs (docs/RELEASE.md, CI machines).
+name: CI image
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number: the image tag is <rust version>-<build>"
+        type: string
+        default: "1"
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    # The docker CLI of this image talks to the host's daemon through its socket.
+    container:
+      image: catthehacker/ubuntu:act-22.04
+      options: -v /var/run/docker.sock:/var/run/docker.sock
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN || github.token }}
+          BUILD: ${{ github.event.inputs.build }}
+        run: |
+          set -euo pipefail
+          rust=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          image="<forgejo-host>/lulu300/formwork-ci:$rust-$BUILD"
+          echo "$TOKEN" | docker login <forgejo-host> -u "${{ github.actor }}" --password-stdin
+          docker build --build-arg "RUST_VERSION=$rust" -t "$image" ci
+          docker push "$image"
+          docker logout <forgejo-host>
+          echo "pushed $image"
