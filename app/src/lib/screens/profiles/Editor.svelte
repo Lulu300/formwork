@@ -34,9 +34,10 @@
   import { plural } from "./shared";
   import TemplateNote from "./TemplateNote.svelte";
   import TemplatePreview from "./TemplatePreview.svelte";
-  import { typographyLinked } from "./theme";
-  import { loadCatalog } from "./theme-catalog.svelte";
+  import { ownWords, setWords, typographyLinked } from "./theme";
+  import { builtInTexts, loadCatalog } from "./theme-catalog.svelte";
   import ThemePreview from "./ThemePreview.svelte";
+  import ThemeWordsDialog from "./ThemeWordsDialog.svelte";
   import TypographyTab from "./TypographyTab.svelte";
   import UnsavedDialog from "./UnsavedDialog.svelte";
 
@@ -337,6 +338,19 @@
     {/if}
   </div>
 </div>
+
+{#if editor.wordsFor !== null}
+  <ThemeWordsDialog
+    name={editor.family.name}
+    languages={editor.languages}
+    lang={editor.wordsFor}
+    words={Object.fromEntries(editor.languages.map((lang) => [lang, ownWords(editor.family, lang)]))}
+    onapply={(words) => {
+      for (const [lang, own] of Object.entries(words)) setWords(editor.family, lang, own, builtInTexts(lang));
+    }}
+    onclose={() => (editor.wordsFor = null)}
+  />
+{/if}
 
 {#if asking}
   {@const answer = asking}

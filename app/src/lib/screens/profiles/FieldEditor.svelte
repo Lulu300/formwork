@@ -30,10 +30,12 @@
     taken: string[];
     labels: Record<string, string>;
     lang: string;
+    /** The language has a Word template: without one, a field has no place to pick. */
+    word: boolean;
     onremove: () => void;
   }
 
-  let { row, places, taken, labels, lang, onremove }: Props = $props();
+  let { row, word, places, taken, labels, lang, onremove }: Props = $props();
 
   const id = $props.id();
   /** A new field's key follows its label until the key is typed (D7). */
@@ -124,10 +126,12 @@
     </div>
     <p class="hint">{t("fields.yamlHint")} <code>{yaml}</code></p>
 
-    <span class="caption" id="{id}-place">{t("fields.place")}</span>
-    <div class="place" role="group" aria-labelledby="{id}-place">
-      <PlacePicker {places} target={row.target} self={row.key} {labels} {lang} onchange={(target) => (row.target = target)} />
-    </div>
+    {#if word}
+      <span class="caption" id="{id}-place">{t("fields.place")}</span>
+      <div class="place" role="group" aria-labelledby="{id}-place">
+        <PlacePicker {places} target={row.target} self={row.key} {labels} {lang} onchange={(target) => (row.target = target)} />
+      </div>
+    {/if}
   </div>
 
   <div class="column">

@@ -3,20 +3,28 @@ import { describe, expect, it } from "vitest";
 import type * as api from "$lib/api";
 import { familyParts, languageCards, partsMatch } from "$lib/parts";
 import {
+  changedWords,
   clearedTexts,
+  copyTexts,
   fontOptions,
+  inherits,
   ownTexts,
   pruned,
   relinkTypography,
   resetTexts,
+  resetWord,
   setText,
+  setWords,
   swatches,
   textOf,
   themeChanges,
+  themeLine,
   typographyDifferences,
   typographyLinked,
   unlinkTypography,
+  withoutTexts,
 } from "./theme";
+import { builtInTexts, builtInWords, hasBuiltInWords } from "./theme-catalog.svelte";
 
 /** A profile with a French and an English variant and a theme. Acme is made up. */
 function acme(): api.ProfileFamily {
@@ -192,5 +200,96 @@ describe("the look controls", () => {
     expect(options.map((option) => option.value)).toEqual(["Inter", "Source Serif 4", "Arial", "Futura"]);
     expect(options[0].hint).toBe("Formwork");
     expect(options[2].hint).toBeUndefined();
+  });
+});
+
+describe("the five texts of a language", () => {
+  it("are inherited from the default language until the language sets one", () => {
+    const family = acme();
+    family.theme = { ...family.theme, notice: "INTERNAL" };
+    expect(inherits(family, "en", "notice")).toBe(true);
+    expect(inherits(family, "fr", "notice")).toBe(false);
+    expect(inherits(family, "en", "closing")).toBe(false);
+    setText(family, "en", "notice", "PRIVATE");
+    expect(inherits(family, "en", "notice")).toBe(false);
+    expect(textOf(family, "en", "notice")).toBe("PRIVATE");
+  });
+
+  it("store an empty string when an inherited text is cleared", () => {
+    const family = acme();
+    family.theme = { ...family.theme, closing: "Questions? Ask us." };
+    setText(family, "en", "closing", "");
+    expect(family.variants.en.theme).toEqual({ closing: "" });
+    expect(inherits(family, "en", "closing")).toBe(false);
+    expect(textOf(family, "en", "closing")).toBe("");
+  });
+
+  it("copy from the default language as the language's own, to translate", () => {
+    const family = acme();
+    family.theme = { ...family.theme, header: "{title}", notice: "INTERNAL" };
+    family.variants.en.theme = { notice: "PRIVATE", typography: {} };
+    copyTexts(family, "en");
+    expect(family.variants.en.theme).toEqual({ header: "{title}", footer: "{organization}", notice: "INTERNAL", typography: {} });
+    const before = structuredClone(family.variants.fr);
+    copyTexts(family, "fr");
+    expect(family.variants.fr).toEqual(before);
+  });
+
+  it("are dropped, with the words, from a language added as a copy", () => {
+    expect(withoutTexts({ header: "A", words: { contents: "X" }, typography: {}, pdf: "default" })).toEqual({
+      typography: {},
+      pdf: "default",
+    });
+    expect(withoutTexts({ footer: "A" })).toBeUndefined();
+  });
+});
+
+describe("the theme words of a language", () => {
+  it("store only the changed ones, and drop a word back at the built-in one", () => {
+    const family = acme();
+    const builtIn = { contents: "Table des matières", page: "Page" };
+    setWords(family, "fr", { contents: "Sommaire", page: "Page", date: "" }, builtIn);
+    expect(family.variants.fr.theme).toEqual({ words: { contents: "Sommaire" } });
+    setWords(family, "fr", {}, builtIn);
+    expect(family.variants.fr.theme).toBeUndefined();
+  });
+
+  it("keep the language's other settings", () => {
+    const family = acme();
+    family.variants.fr.theme = { footer: "Interne", words: { contents: "Sommaire" } };
+    setWords(family, "fr", { page: "Feuillet" }, {});
+    expect(family.variants.fr.theme).toEqual({ footer: "Interne", words: { page: "Feuillet" } });
+  });
+
+  it("reset one word of the draft, and count the changed ones", () => {
+    const draft = { contents: "Sommaire", page: "Page", memo: "" };
+    expect(resetWord(draft, "contents")).toEqual({ page: "Page", memo: "" });
+    expect(changedWords(draft, { page: "Page" })).toBe(1);
+  });
+
+  it("are listed in the unsaved changes", () => {
+    const edited = acme();
+    edited.variants.fr.theme = { words: { contents: "Sommaire" } };
+    expect(themeChanges(acme(), edited)).toEqual([{ kind: "themeWords", lang: "fr" }]);
+  });
+});
+
+describe("the theme line of a language card", () => {
+  it("counts the texts the language sets and those it takes from the default", () => {
+    const family = acme();
+    family.theme = { ...family.theme, header: "{title}", notice: "INTERNAL", closing: "Thanks" };
+    expect(themeLine(family, "fr", true)).toBe("Texts: 4/5 · Words: built in");
+    family.variants.en.theme = { footer: "Internal", words: { contents: "Table of contents", page: "Sheet" } };
+    expect(themeLine(family, "en", true)).toBe("Texts: 1/5, 3 as FR · Words: built in, 2 changed");
+  });
+
+  it("says English with SMP-19 for a language without built-in words (SMP-19)", () => {
+    builtInWords.set("pl", [{ key: "contents", text: "Contents", source: "english" }]);
+    builtInWords.set("en", [{ key: "contents", text: "Contents", source: "built-in" }]);
+    expect(hasBuiltInWords("pl")).toBe(false);
+    expect(hasBuiltInWords("en")).toBe(true);
+    expect(builtInTexts("pl")).toEqual({});
+    expect(builtInTexts("en")).toEqual({ contents: "Contents" });
+    expect(themeLine(acme(), "pl", hasBuiltInWords("pl"))).toContain("Words: English (SMP-19)");
   });
 });

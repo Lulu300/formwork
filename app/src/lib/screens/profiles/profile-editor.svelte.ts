@@ -39,7 +39,7 @@ import { familyParts, type Parts } from "$lib/parts";
 import { type Rules, windowDraft } from "./bake";
 import { type EditorChange, layoutChanges } from "./layout";
 import { type MatchedField, type PendingCheck, type ReplaceSummary, pendingCheck, replaceSummary } from "./replace";
-import { clearedTexts, pruned, themeChanges } from "./theme";
+import { clearedTexts, pruned, themeChanges, withoutTexts } from "./theme";
 
 /** The template file of a profile not installed yet. */
 export interface NewTemplate {
@@ -98,6 +98,8 @@ export class ProfileEditor {
   checked = $state<PendingCheck | null>(null);
   /** What a fix of the check asks the sections to show; the section clears it once shown. */
   focus = $state<api.CheckFix | null>(null);
+  /** The language whose theme words window is open, from a card or Apparence; `null` when closed. */
+  wordsFor = $state<string | null>(null);
   /** The rows of the variant before its last new template, by key: what undoing a match brings back. */
   private beforeTemplate: Record<string, FieldRow> = {};
   /** The option aliases of the variant before its last new template. */
@@ -476,7 +478,9 @@ export class ProfileEditor {
    * With a template, its fields are the installed ones, which follow the template (TPL-22,
    * TPL-20), and `replaced` names them by their `labels`. Its preview is made in the
    * background. With `noTemplate`, or from a variant without a Word template, the language
-   * has the theme only (V4-D12): its fields are copied as they are.
+   * has the theme only (V4-D12): its fields are copied as they are. The new language's
+   * theme texts and words are not copied: its texts follow the default language until
+   * they are translated.
    */
   async addLanguage(
     lang: string,
@@ -502,8 +506,8 @@ export class ProfileEditor {
     const variant = this.family.variants[lang];
     if (variant && source) {
       this.family.variants[lang] = themeOnly
-        ? { ...variant, options: clone(source.options), typography: clone(source.typography), theme: clone(source.theme) }
-        : { ...clone(source), template: variant.template };
+        ? { ...variant, options: clone(source.options), typography: clone(source.typography), theme: withoutTexts(clone(source.theme)) }
+        : { ...clone(source), template: variant.template, theme: withoutTexts(clone(source.theme)) };
     }
     this.takeFollowed(stored, lang);
     if (report) this.replaced = replaceSummary(lang, { value: report, warnings: added.warnings }, labels);

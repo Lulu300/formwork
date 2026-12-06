@@ -33,8 +33,7 @@
   import type { ProfileEditor } from "./profile-editor.svelte";
   import ReplaceDialog from "./ReplaceDialog.svelte";
   import SuggestInput from "./SuggestInput.svelte";
-  import { baseOf, type TemplateChoice } from "./theme";
-  import { themes } from "./theme-catalog.svelte";
+  import { copyTexts, ownTexts, type TemplateChoice } from "./theme";
 
   interface Props {
     editor: ProfileEditor;
@@ -66,7 +65,6 @@
   /** The theme gallery is open: to add a theme, or to start a new profile from one. */
   let addingTheme = $state(false);
 
-  const themeName = $derived(baseOf(family.theme, themes.catalog)?.name ?? "");
   const cards = $derived(languageCards(family, editor.isNew && editor.start === "word"));
   /** The short line of the Langues heading, by what the profile produces. */
   const LANGUAGES_HINT: Record<Parts, MessageKey> = {
@@ -155,13 +153,31 @@
       if (file) await useTemplate(file);
     });
 
-  /** Adds a language to a profile with a theme, with the Word template chosen in its window. */
-  const addThemedLanguage = (lang: string, template: TemplateChoice) =>
-    attempt(() =>
-      template.kind === "file"
+  /**
+   * Adds a language to a profile with a theme, with the Word template chosen in its window,
+   * then opens its theme words when asked.
+   */
+  const addThemedLanguage = (lang: string, template: TemplateChoice, openWords: boolean) =>
+    attempt(async () => {
+      await (template.kind === "file"
         ? editor.addLanguage(lang, template.file, labelsOf(editor.lang))
-        : editor.addLanguage(lang, undefined, {}, template.kind === "none"),
-    );
+        : editor.addLanguage(lang, undefined, {}, template.kind === "none"));
+      if (openWords) editor.wordsFor = lang;
+    });
+
+  /** Gives a language the default language's theme texts, after asking when it would replace its own. */
+  const copyDefaultTexts = (lang: string) =>
+    attempt(async () => {
+      const from = family.default_lang.toUpperCase();
+      const replacing =
+        !ownTexts(family, lang) ||
+        (await confirm({
+          title: t("card.copyTitle", { lang: from }),
+          message: t("card.copyText", { lang: from }),
+          confirmLabel: t("card.copyConfirm"),
+        }));
+      if (replacing) copyTexts(family, lang);
+    });
 
   const replace = (lang: string) =>
     attempt(async () => {
@@ -270,6 +286,8 @@
     bodyStart: (lang) => (bodyStart = lang),
     remove: removeLanguage,
     texts: (lang) => onsection("appearance", lang),
+    words: (lang) => (editor.wordsFor = lang),
+    copyTexts: copyDefaultTexts,
   };
 </script>
 
@@ -289,7 +307,7 @@
     <h3>{t("editor.languagesHeading")} <span class="hint">{t(LANGUAGES_HINT[editor.parts])}</span></h3>
     <ul class="cards">
       {#each cards as card (card.lang)}
-        <LanguageCard {editor} lang={card.lang} parts={card.parts} template={templateName(card.lang)} {themeName} {actions} />
+        <LanguageCard {editor} lang={card.lang} parts={card.parts} template={templateName(card.lang)} {actions} />
       {/each}
       {#if !editor.hasTheme && !editor.isNew}
         <li class="add-theme">
@@ -450,6 +468,7 @@
     {from}
     fromTemplate={family.variants[from]?.template ? templateName(from) : null}
     taken={editor.languages}
+    defaultLang={family.default_lang}
     onadd={addThemedLanguage}
     onclose={() => (addingLanguage = false)}
   />

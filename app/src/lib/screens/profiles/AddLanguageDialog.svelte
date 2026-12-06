@@ -1,7 +1,9 @@
 <!-- Adding a language to a profile with a theme (V4-D12): the language, then its Word
      template: a copy of the shown variant's, a template file, or none, when the language
-     has the theme only. The fields and typography come from the shown variant. The
-     language is saved at once. -->
+     has the theme only. The fields and typography come from the shown variant. The state of
+     the theme words in the language (built in, or English with SMP-19) and a switch to open
+     them after the language is added. Its texts follow the default language until translated.
+     The language is saved at once. -->
 <script lang="ts">
   import { open as openFile } from "@tauri-apps/plugin-dialog";
 
@@ -13,6 +15,8 @@
   import Icon from "$lib/ui/Icon.svelte";
   import Modal from "$lib/ui/Modal.svelte";
   import Select from "$lib/ui/Select.svelte";
+  import Switch from "$lib/ui/Switch.svelte";
+  import { builtInWords, hasBuiltInWords, loadBuiltInWords } from "./theme-catalog.svelte";
   import type { TemplateChoice } from "./theme";
 
   interface Props {
@@ -24,11 +28,14 @@
     fromTemplate: string | null;
     /** The languages the profile has. */
     taken: string[];
-    onadd: (lang: string, template: TemplateChoice) => void;
+    /** The profile's default language: the new language's texts follow it. */
+    defaultLang: string;
+    /** `openWords`: the theme words window opens once the language is added. */
+    onadd: (lang: string, template: TemplateChoice, openWords: boolean) => void;
     onclose: () => void;
   }
 
-  let { name, from, fromTemplate, taken, onadd, onclose }: Props = $props();
+  let { name, from, fromTemplate, taken, defaultLang, onadd, onclose }: Props = $props();
 
   let open = $state(true);
   const free = $derived(LANGUAGES.filter((code) => !taken.includes(code)));
@@ -38,6 +45,14 @@
   let choice = $state<"copy" | "file" | "none">(fromTemplate ? "copy" : "none");
   let file = $state<string | null>(null);
   const language = $derived(languageInText(lang));
+  let openWords = $state(false);
+  const builtIn = $derived(hasBuiltInWords(lang));
+  /** The built-in word `key` of the language, for the example. */
+  const word = (key: string) => builtInWords.get(lang)?.find((row) => row.key === key)?.text ?? "";
+
+  $effect(() => {
+    if (lang) loadBuiltInWords(lang);
+  });
 
   async function chooseFile() {
     const chosen = await openFile({
@@ -57,7 +72,7 @@
     open = false;
     const template: TemplateChoice =
       choice === "file" && file ? { kind: "file", file } : choice === "copy" ? { kind: "copy" } : { kind: "none" };
-    onadd(lang, template);
+    onadd(lang, template, openWords);
   }
 </script>
 
@@ -103,7 +118,24 @@
     )}
     {@render option("none", t("addLanguage.none"), t("addLanguage.noneHint", { language }), false)}
   </div>
-  <p class="note"><Icon name="info" size={14} /><span>{t("addLanguage.themeNote")}</span></p>
+  <p class="note">
+    <Icon name={builtIn ? "info" : "warn"} size={14} />
+    <span>
+      {#if builtIn}
+        {t("addLanguage.wordsBuiltIn", {
+          language,
+          contents: word("contents"),
+          page: word("page"),
+          of: word("of"),
+          default: defaultLang.toUpperCase(),
+        })}
+      {:else}
+        <b>{t("words.noBuiltInTitle", { language })}</b>
+        {t("addLanguage.wordsNone", { default: defaultLang.toUpperCase() })}
+      {/if}
+    </span>
+  </p>
+  <Switch bind:checked={openWords}>{t("addLanguage.openWords")}</Switch>
   <p class="note">{t("editor.savedAtOnce")}</p>
   {#snippet footer()}
     <Button onclick={() => (open = false)}>{t("dialog.cancel")}</Button>
