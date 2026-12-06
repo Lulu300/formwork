@@ -256,7 +256,11 @@ formwork convert plan.md --theme report --to pdf,html
 
 **Settings.** A theme part (`theme:` in `profile.yaml`) can change the `accent` colour, the `fonts` of the text, headings and code, the `cover`, the contents (`toc: { show: auto | always | never, depth: 1–6 }`), heading `numbering`, the `header` and `footer` text (with field tokens such as `{title}` or `{date}`; an unknown token gives an SMP-15 warning), three texts that every theme shows (4.2: the `notice`, one line in capitals above the title; the `cover_note`, under the title block; the `closing` text, after the body; with a cover, the notice and the cover note go on it), which take field tokens and inline Markdown (emphasis, strong, code, links) but no picture, raw HTML or block (SMP-20), the `page` size (`a4`, `letter`), the web page's `html: { color_scheme, fonts }`, a `logo` and `custom` files (below). A setting the theme cannot use is ignored with an SMP-12 warning: dark colours for `report` and `article`, which are light only.
 
-**One look, a header and footer per language.** The theme part is the same for every language of the profile. Only the `header` and `footer` can differ: a language's own `theme: { header, footer }` (in its settings, `profile save --lang en`) replaces the profile's in that language.
+**One look, texts per language.** The theme's look is the same for every language of the profile. What a language can set for itself (in its settings, `profile save --lang en`):
+
+- its texts: `header`, `footer`, `notice`, `cover_note` and `closing`, each replacing the profile's in that language (`""` shows nothing there);
+- its theme words: `words`, only the ones it changes (`formwork theme words --profile <id> --lang en` lists them);
+- its own typography rules for the theme: `typography`, absent while the theme follows the Word rules (`formwork profile typography unlink|link`).
 
 **Logo and theme files.** The logo is an SVG, PNG or JPEG file kept in the profile, under `theme/`. It shows at the top of the title block or cover of every theme, and in the running header of `report`, `spec`, `docs` and `handout` (the top bar of the `docs` web page). The easiest way to add one is to export the theme, put the file beside it and read it back:
 
