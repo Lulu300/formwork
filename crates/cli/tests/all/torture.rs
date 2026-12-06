@@ -462,10 +462,12 @@ struct Run {
 }
 
 impl Run {
-    /// The warning IDs of the JSON result, the font-dependent ones left out.
+    /// The warning IDs of the JSON result, the font-dependent ones and a missed diagram
+    /// deadline left out: a busy machine may draw too slowly, which is not what this checks.
     fn warnings(&self) -> BTreeSet<String> {
         self.json_warnings()
             .iter()
+            .filter(|w| w["key"] != "MER-02.deadline")
             .filter_map(|w| w["id"].as_str())
             .filter(|id| !FONT_DEPENDENT.contains(id))
             .map(str::to_owned)

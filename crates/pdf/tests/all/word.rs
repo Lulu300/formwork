@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 use formwork_core::profile::PdfEngine;
 use formwork_pdf::{Engine, available, export};
 
+// On Windows Word needs a user session, which CI does not have: run it by hand with
+// `$env:FORMWORK_TEST_WORD=1; cargo test -p formwork-pdf --test all word_exports -- --ignored`.
 #[test]
+#[cfg_attr(windows, ignore = "opens Word: needs a user session")]
 fn word_exports_a_pdf_with_toc_page_numbers_and_leaves_word_as_it_was() {
     if std::env::var_os("FORMWORK_TEST_WORD").is_none_or(|v| v != "1") {
         eprintln!("skipped: set FORMWORK_TEST_WORD=1 to run the Word tests (they open Word)");

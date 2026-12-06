@@ -2,12 +2,11 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1.1** (4.1.0 released 2026-12-06, tag `v4.1.0`, Forgejo release 50). User-approved chain: WP-82a → WP-82b → FIX-36 → publish 4.1.1 once 3-OS CI and installers are green.
+Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). Next: merge WP-82b once the `REGISTRY_TOKEN` secret exists, then the 4.2 design proposal with mock-ups.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
 | WP-82b | in progress | `wp/82b-lean-ci` | Brief `docs/work/WP-82b.md` (user decisions 2026-12-05): skip docs-only pushes and tags, cancel superseded runs, a ready Linux CI image (`formwork-ci`), sccache on the Mac (10 GB) and the Windows VM (20 GB), no cache on Linux for now (it needs a host volume), heavy Linux and Windows jobs never at the same time, fully optimized `dist` profile only for a final release, `rust-lld` trial on Windows. After WP-82a. Sonnet. |
-| FIX-36 | planned (4.1.1) | — | User decision 2026-12-05: release 4.1.0 now, fix the Word PDF engine on Windows in 4.1.1. Drive Word through COM from Rust (`windows` crate) instead of `powershell.exe` 5.1, where `ExportAsFixedFormat` and `SaveAs2` hang with an empty PDF (PowerShell 7 works; 5.1 with `-MTA` or all arguments still hangs). Verify on the VM in a user session (RDP), then put Word back first in `auto` on Windows. |
 | 4.2 | planned | — | User decisions 2026-12-05, `docs/work/V4.md` "4.2 plan": theme texts per language (fixed slots, editable theme words, more languages) and a clearer Word / Theme / language split on the profile page. A design proposal with mock-ups comes first. After 4.1.1. |
 
 ## Found during the WP-76 Word check (2026-12-04)

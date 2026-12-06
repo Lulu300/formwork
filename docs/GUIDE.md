@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.1. For installation and a first conversion, start with the [README](../README.md#install); the 4.1.0 installers are `Formwork-4.1.0-macos-universal.pkg` (macOS), `Formwork-4.1.0-windows-x64-setup.exe` (Windows), `formwork_4.1.0_amd64.deb` and `formwork-4.1.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.1. For installation and a first conversion, start with the [README](../README.md#install); the 4.1.1 installers are `Formwork-4.1.1-macos-universal.pkg` (macOS), `Formwork-4.1.1-windows-x64-setup.exe` (Windows), `formwork_4.1.1_amd64.deb` and `formwork-4.1.1-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -1018,7 +1018,7 @@ The layout rules give no warning of their own: `inspect` and `profile show --lay
 - **After a table of contents, an explicit `<!-- pagebreak -->`** comes back from Word as the page break Formwork added. The Word output is the same.
 - **A block changed in Word comes back as canonical Markdown, whole.** Change one item and the whole list is rewritten in one style. When kept text would read differently next to an edited block (for example, a footnote label used both by a kept block and by an edited one), the whole body is canonical, with a TXT-05 warning. A DOCX made by Formwork 1.0.0 keeps the text of unchanged blocks, but not nested quotes or remote images.
 - **Colors, fonts and layout edited in Word are dropped** on the way back, with a warning.
-- **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet. The PDF through Word does not work on Windows yet (Word hangs under Windows PowerShell 5.1): `auto` takes LibreOffice there; install it, or use a theme, which needs neither.
+- **PDF needs Word or LibreOffice.** Formwork drives an installed engine; it has no PDF engine of its own yet. On Windows, Word exports only in a user session (not from a service); otherwise use LibreOffice or a theme, which needs neither.
 - **No updates yet.** The "automatic updates" switch and the "Check" button of the app's Settings are disabled until a later version. Download each new version from the releases page.
 - **Formulas in Word and LibreOffice** have the limits listed under [Formulas](#formulas): a heading's formula becomes flat text when Word updates the table of contents, and LibreOffice draws equations with its own fonts and spacing.
 - **Gantt charts** draw their labels at about 6 pt on an A4 portrait page, with no warning (see [Mermaid diagrams](#mermaid-diagrams)).

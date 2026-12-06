@@ -2,6 +2,12 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.1.1] - 2026-12-06
+
+### Fixed
+
+- On Windows, the PDF through Word works: Formwork drives Word through COM instead of Windows PowerShell 5.1, which hung (PDF-09). `auto` tries Word first again, as on macOS. Word exports only in a user session.
+
 ## [4.1.0] - 2026-12-06
 
 ### Added
