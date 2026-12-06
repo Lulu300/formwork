@@ -680,6 +680,14 @@ fn english_texts_are_unchanged() {
             "The theme report has light colours only: `html.color_scheme: dark` is ignored in the web page",
         ),
         (
+            smp_19_english_words("pl", "Contents, Page, of"),
+            "pl: no built-in theme words; English used for Contents, Page, of: set them in the profile's theme words",
+        ),
+        (
+            smp_20_not_inline("cover_note"),
+            "The theme text `cover_note` holds a picture, raw HTML or a block (heading, list, table), which it cannot show: that part shows as plain text",
+        ),
+        (
             usage_unknown_theme("glossy", "paper, article"),
             "glossy is not a built-in theme; the themes are paper, article",
         ),

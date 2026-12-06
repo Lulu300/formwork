@@ -144,7 +144,7 @@ pub fn theme_input(
         value: document,
         mut warnings,
     } = read_document(markdown, package, values, allow_missing, |fm| {
-        theme_profile(&package.profile, fm)
+        theme_profile(package, fm)
     })?;
     for warning in &mut warnings {
         theme_wording(warning);
@@ -205,8 +205,10 @@ fn theme_wording(warning: &mut Warning) {
 
 /// The profile a theme output reads the document with: the document's options win, and
 /// each field has a place, since a theme shows every field by its label rather than in a
-/// template (V4-D12). Without fields, the front matter's own keys stand in.
-fn theme_profile(profile: &Profile, fm: &FrontMatter) -> Profile {
+/// template (V4-D12). Without fields, the front matter's own keys stand in. The theme's
+/// own typography, when the language unlinked it, replaces the variant's (4.2).
+fn theme_profile(package: &ProfilePackage, fm: &FrontMatter) -> Profile {
+    let profile = &package.profile;
     let mut fields = profile.fields.clone();
     if fields.is_empty() {
         fields = FRONT_MATTER_FIELDS
@@ -222,6 +224,11 @@ fn theme_profile(profile: &Profile, fm: &FrontMatter) -> Profile {
     Profile {
         options: profile.options.with_overrides(&fm.formwork),
         fields,
+        typography: package
+            .theme
+            .as_ref()
+            .and_then(|theme| theme.typography.clone())
+            .unwrap_or_else(|| profile.typography.clone()),
         ..profile.clone()
     }
 }
