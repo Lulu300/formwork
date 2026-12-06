@@ -7,7 +7,6 @@ Current phase: **4.1.1** (4.1.0 released 2026-12-06, tag `v4.1.0`, Forgejo relea
 | WP | Status | Branch | Notes |
 |---|---|---|---|
 | WP-82b | in progress | `wp/82b-lean-ci` | Brief `docs/work/WP-82b.md` (user decisions 2026-12-05): skip docs-only pushes and tags, cancel superseded runs, a ready Linux CI image (`formwork-ci`), sccache on the Mac (10 GB) and the Windows VM (20 GB), no cache on Linux for now (it needs a host volume), heavy Linux and Windows jobs never at the same time, fully optimized `dist` profile only for a final release, `rust-lld` trial on Windows. After WP-82a. Sonnet. |
-| FIX-36 | in progress | `wp/fix-36-word-com` | Brief `docs/work/FIX-36.md`: Word PDF on Windows through COM from Rust (`windows` crate, STA thread, own hidden Word, 120 s timeout, kill only its Word), Word first again in `auto`, PDF-09 updated; the coordinator checks the export on the VM in a user session. Sonnet. Runs while WP-82b waits for the `REGISTRY_TOKEN` secret. |
 | 4.2 | planned | — | User decisions 2026-12-05, `docs/work/V4.md` "4.2 plan": theme texts per language (fixed slots, editable theme words, more languages) and a clearer Word / Theme / language split on the profile page. A design proposal with mock-ups comes first. After 4.1.1. |
 
 ## Found during the WP-76 Word check (2026-12-04)
