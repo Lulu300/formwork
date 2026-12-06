@@ -1,5 +1,4 @@
-//! PDF export through the engine chain: Microsoft Word, then LibreOffice (the other way
-//! round on Windows, PDF-09). The PDF of a
+//! PDF export through the engine chain: Microsoft Word, then LibreOffice. The PDF of a
 //! theme is made from Markdown by the theme engine, not exported from a DOCX. Also draws
 //! the pages of a PDF as images, for profile previews.
 //! See SPEC §11 (`docs/spec/pdf.md`) and docs/pitfalls/PDF.md.
@@ -52,13 +51,9 @@ impl Engine {
     }
 }
 
-/// The order `auto` tries the engines in. Windows PowerShell 5.1 hangs while Word exports
-/// (PDF-09), so on Windows LibreOffice goes first; an explicit `word` still runs Word.
-const AUTO_ORDER: [Engine; 2] = if cfg!(windows) {
-    [Engine::LibreOffice, Engine::Word]
-} else {
-    [Engine::Word, Engine::LibreOffice]
-};
+/// The order `auto` tries the engines in: Word, whose PDF is the one of the template, then
+/// LibreOffice.
+const AUTO_ORDER: [Engine; 2] = [Engine::Word, Engine::LibreOffice];
 
 /// The engines found on this computer.
 pub fn available() -> Vec<Engine> {
@@ -167,22 +162,12 @@ mod tests {
         );
     }
 
-    /// PDF-09: on Windows `auto` tries LibreOffice before Word, which hangs there.
+    /// PDF-09: `auto` tries Word first on every OS, Windows included since 4.1.1.
     #[test]
-    fn pdf_09_auto_tries_libreoffice_first_on_windows_only() {
-        let both = [Engine::Word, Engine::LibreOffice];
-        let first = choose(PdfEngine::Auto, &both, &AUTO_ORDER).unwrap();
+    fn pdf_09_auto_tries_word_first_on_every_os() {
+        let both = [Engine::LibreOffice, Engine::Word];
         assert_eq!(
-            first,
-            if cfg!(windows) {
-                Engine::LibreOffice
-            } else {
-                Engine::Word
-            }
-        );
-        // Asking for Word by name still runs it.
-        assert_eq!(
-            choose(PdfEngine::Word, &both, &AUTO_ORDER).unwrap(),
+            choose(PdfEngine::Auto, &both, &AUTO_ORDER).unwrap(),
             Engine::Word
         );
     }

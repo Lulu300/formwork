@@ -63,7 +63,7 @@ For the CLI alone, download `formwork-4.1.0-linux-x64.tar.gz`, unpack it and cop
 
 Each file comes with a `.sha256` file on the releases page. To check a download, run `shasum -a 256 -c <file>.sha256` (macOS), `sha256sum -c <file>.sha256` (Linux) or `Get-FileHash <file>` (Windows PowerShell) and compare.
 
-**PDF.** To write PDFs, Formwork needs Microsoft Word (macOS, Windows) or LibreOffice (all three). On the first PDF, macOS asks twice: let the calling app control Word, and let Word read the Formwork folder. The PDF through Word does not work on Windows yet (Word hangs under Windows PowerShell 5.1): there, `auto` uses LibreOffice, so install it, or use a theme (`--theme`, no Word or LibreOffice needed).
+**PDF.** To write PDFs, Formwork needs Microsoft Word (macOS, Windows) or LibreOffice (all three). On the first PDF, macOS asks twice: let the calling app control Word, and let Word read the Formwork folder. On Windows, Word exports in a user session (a logged-in user, not a service); without it, use LibreOffice or a theme (`--theme`, no Word or LibreOffice needed).
 
 **From source (developers).** You need Rust 1.95 or later.
 

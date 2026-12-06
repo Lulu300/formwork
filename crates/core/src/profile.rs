@@ -424,7 +424,7 @@ pub enum ThematicBreak {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PdfEngine {
-    /// First available engine: Word, then LibreOffice (the other way round on Windows, PDF-09). Never the theme (V4-D10).
+    /// First available engine: Word, then LibreOffice. Never the theme (V4-D10).
     Auto,
     /// Microsoft Word.
     Word,
