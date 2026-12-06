@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **4.1.1** (4.1.0 released 2026-12-06, tag `v4.1.0`, Forgejo release 50). User-approved chain: WP-82a → WP-82b → FIX-36 → publish 4.1.1 once 3-OS CI and installers are green.
+Current phase: **4.2** (4.1.1 released 2026-12-06, tag `v4.1.1`, Forgejo release 51). Next: merge WP-82b once the `REGISTRY_TOKEN` secret exists, then the 4.2 design proposal with mock-ups.
 
 | WP | Status | Branch | Notes |
 |---|---|---|---|
