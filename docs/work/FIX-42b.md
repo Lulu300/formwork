@@ -23,7 +23,7 @@ Owns:
 5. **A re-mark inside a field save** gives no "previews stale" line. Show the line, as other changes that make previews stale do.
 6. **`ThemeWordsDialog`** has no component test. Add one in the existing vitest setup.
 7. **An app screenshot script** (`scripts/app-screenshots.sh`): WP-99 and WP-101 each built their own. It launches the release bundle in the background with a temporary `FORMWORK_HOME`, uses the `FORMWORK_TOUR` mode of `app-memory.sh` to reach a screen, and saves a window capture resized with `sips -Z 1000`. It never sends clicks or keys and never takes over the screen. Reuse `app-memory.sh`'s helpers; do not duplicate them.
-8. **The proofing option** of FIX-42a: a switch in the profile editor where the other variant options are, in French and English, with one line saying what it does.
+8. **The proofing option** of FIX-42a: the variant key `align_proofing` (bool, absent = off; not under `options:`), which `get_profile` shows only when true and a save that leaves it out keeps. Add a switch for it on each language of the profile editor, in French and English, with one line saying what it does. The `TPL-14.other-languages` problem that `check_template` and replace report has no `fix` yet: if the app shows that problem, offer turning the switch on from there.
 9. **A visual pass at the minimum window size (900 × 600)** with the script: every screen, and the language row of a built-in theme's work screen. Fix what is cut or overlaps. List the screens checked in the report.
 
 ## Tests
@@ -36,5 +36,5 @@ Owns:
 - "Done means" passes, with `cargo test -p formwork-app`, `cd app && npm run check` and vitest.
 - The screenshots of item 9 are reviewed by you before the report; attach their paths (in your scratchpad, not the repository).
 - Never touch `/Applications/Formwork.app`, `/usr/local/bin/formwork` or the real Formwork folder. Never start Word on the Mac: previews with `--pdf-engine libreoffice` or a theme only.
-- Branch `fix/42b-app-polish` from `main` after FIX-42a is merged, in `../md2docx-fix42b`.
+- Branch `fix/42b-app-polish` from `main` after FIX-42a and FIX-39 are merged (FIX-39 also changes `app/src`), in `../md2docx-fix42b`.
 - Report in at most 15 lines, with the changelog lines and what you cleaned up.
