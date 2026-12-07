@@ -12,14 +12,13 @@
 
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use formwork_core::{Output, Warning, message};
 use formwork_html_writer::{FontEmbedder, PageJob};
 use serde::{Deserialize, Serialize};
 
-use crate::helper;
+use crate::helper::{self, NoLine};
 
 /// The hidden CLI subcommand that finishes web pages for another process.
 pub const HELPER_COMMAND: &str = "render-page";
@@ -181,13 +180,14 @@ fn receive(
     deadline: Instant,
     limit: Duration,
 ) -> Result<(String, Vec<String>), String> {
-    let next = || match lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    let next = || match helper::next_line(lines, deadline) {
         Ok(line) => Ok(line),
-        Err(RecvTimeoutError::Timeout) => Err(format!(
+        Err(NoLine::TimedOut) => Err(format!(
             "the page helper took longer than {} s",
             limit.as_secs()
         )),
-        Err(RecvTimeoutError::Disconnected) => Err("the page helper stopped early".to_owned()),
+        Err(NoLine::Cancelled) => Err("the page helper was cancelled".to_owned()),
+        Err(NoLine::Closed) => Err("the page helper stopped early".to_owned()),
     };
     let unreadable = |_| "the page helper gave an unreadable answer".to_owned();
     let header: WireHeader = serde_json::from_str(&next()?).map_err(unreadable)?;

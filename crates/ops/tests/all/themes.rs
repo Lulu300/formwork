@@ -990,3 +990,62 @@ fn smp_19_is_one_warning_for_a_pdf_and_a_web_page() {
         "{message}"
     );
 }
+
+/// Whether the process `pid` still runs.
+#[cfg(unix)]
+fn running(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let home = Home::new();
+    let store = home.store();
+    acme(&store);
+    // A helper that never answers: it tells its pid, then waits.
+    let started = home.root().join("helper.pid");
+    let cli = home.root().join("formwork");
+    std::fs::write(
+        &cli,
+        format!(
+            "#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n",
+            started.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let cancel = formwork_ops::Cancel::default();
+    let render = std::thread::scope(|scope| {
+        let render = scope.spawn(|| {
+            cancel.scope(|| {
+                formwork_ops::render_theme_pages(&store, home.root(), "acme", None, Some(&cli), 1)
+            })
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::fs::read_to_string(&started).is_ok_and(|pid| pid.trim().is_empty())
+            || !started.exists()
+        {
+            assert!(Instant::now() < deadline, "the helper never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cancel.cancel();
+        render.join().unwrap()
+    });
+    assert!(formwork_ops::Cancel::caused(&render.unwrap_err()));
+    let pid = std::fs::read_to_string(&started).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while running(pid.trim()) {
+        assert!(Instant::now() < deadline, "the helper was not killed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!home.root().join("cache/previews/acme/theme").exists());
+}

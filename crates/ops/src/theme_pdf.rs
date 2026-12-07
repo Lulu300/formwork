@@ -11,7 +11,6 @@
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -22,7 +21,7 @@ use formwork_typst_writer::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::helper;
+use crate::helper::{self, NoLine};
 
 /// The hidden CLI subcommand that compiles Typst jobs for another process.
 pub const HELPER_COMMAND: &str = "render-theme";
@@ -207,6 +206,8 @@ fn write_line(output: &mut impl Write, value: &impl Serialize) -> io::Result<()>
 pub enum HelperError {
     /// It did not answer within the time limit and was stopped.
     TimedOut(Duration),
+    /// The caller cancelled the render ([`crate::Cancel`]) and the helper was stopped.
+    Cancelled,
     /// It could not run, answered for another version, stopped early, or failed: why.
     Failed(String),
 }
@@ -258,6 +259,7 @@ impl TypstCompiler for CliCompiler {
             HelperError::TimedOut(limit) => {
                 format!("the theme helper took longer than {} s", limit.as_secs())
             }
+            HelperError::Cancelled => "the theme helper was cancelled".to_owned(),
             HelperError::Failed(reason) => reason,
         })
     }
@@ -301,10 +303,11 @@ fn receive(
     deadline: Instant,
     limit: Duration,
 ) -> Result<Rendered, HelperError> {
-    let next = || match lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    let next = || match helper::next_line(lines, deadline) {
         Ok(line) => Ok(line),
-        Err(RecvTimeoutError::Timeout) => Err(HelperError::TimedOut(limit)),
-        Err(RecvTimeoutError::Disconnected) => Err(HelperError::Failed(
+        Err(NoLine::TimedOut) => Err(HelperError::TimedOut(limit)),
+        Err(NoLine::Cancelled) => Err(HelperError::Cancelled),
+        Err(NoLine::Closed) => Err(HelperError::Failed(
             "the theme helper stopped early".to_owned(),
         )),
     };
@@ -365,6 +368,7 @@ pub(crate) fn render_pdf(cli: Option<&Path>, job: &TypstJob) -> Result<Output<Ve
         Err(HelperError::TimedOut(limit)) => {
             Err(Error::Pdf(message::pdf_timeout(ENGINE, limit.as_secs())))
         }
+        Err(HelperError::Cancelled) => Err(helper::Cancel::error()),
         Err(HelperError::Failed(reason)) => Err(Error::Pdf(message::pdf_failed(ENGINE, reason))),
     }
 }

@@ -49,7 +49,7 @@ impl TestApp {
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
             .manage(formwork_app_lib::DiagramCli(cli))
-            .manage(formwork_app_lib::GalleryRequests::default())
+            .manage(formwork_app_lib::ThemeRequests::default())
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
             .manage(formwork_app_lib::FormworkHome(home.root().to_path_buf()))
             .invoke_handler(formwork_app_lib::handler())

@@ -17,7 +17,7 @@ mod themes;
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
 pub use profiles::FormworkHome;
 pub use settings::{LoadedSettings, Settings, SettingsFile};
-pub use themes::GalleryRequests;
+pub use themes::ThemeRequests;
 
 use tauri::ipc::Invoke;
 use tauri::{Manager, Runtime, generate_handler};
@@ -145,7 +145,7 @@ pub fn run() {
         .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
-        .manage(themes::GalleryRequests::default())
+        .manage(themes::ThemeRequests::default())
         .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
         .invoke_handler(handler())
         .run(tauri::generate_context!())

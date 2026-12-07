@@ -8,13 +8,12 @@ use std::path::{Path, PathBuf};
 use formwork_core::layout::{Layout, PageNumbers};
 use formwork_core::profile::Field;
 use formwork_ops::{
-    AddedVariant, BakeOutcome, BakeRequest, BundleEntry, Error, FamilyInfo, ImportChoice,
-    ImportedProfile, LayoutReport, Mapping, MarkReport, Output, PdfEngine, Preview, Profile,
-    ProfileFamily, ProfilePlace, ProfileStore, Replaced, TemplateCheck, TemplateVersion,
+    AddedVariant, BakeOutcome, BakeRequest, BundleEntry, CurrentPreview, Error, FamilyInfo,
+    ImportChoice, ImportedProfile, LayoutReport, Mapping, MarkReport, Output, PdfEngine, Preview,
+    Profile, ProfileFamily, ProfilePlace, ProfileStore, Replaced, TemplateCheck, TemplateVersion,
     Typography,
 };
 use indexmap::IndexMap;
-use serde::Serialize;
 use tauri::State;
 
 use crate::commands::{CommandError, OpenablePaths, UiLanguage};
@@ -456,18 +455,6 @@ pub fn import_profiles(
     ui.output(formwork_ops::import_profiles(&store, &file, &choices))
 }
 
-/// Preview images as the editor shows them: with whether they still show the profile.
-#[derive(Debug, Serialize)]
-pub struct ShownPreview {
-    /// The images and their record.
-    #[serde(flatten)]
-    preview: Preview,
-    /// The images were rendered from the profile before a change counted in its hash
-    /// (template, styles, typography, layout…), or their record names no hash: the window
-    /// offers to render them again.
-    stale: bool,
-}
-
 /// The preview images of a variant as files under the Formwork folder, which the window
 /// shows through the asset protocol; `None` when the variant has none.
 #[tauri::command(async)]
@@ -477,24 +464,13 @@ pub fn profile_previews(
     home: State<'_, FormworkHome>,
     id: String,
     lang: String,
-) -> Result<Output<Option<ShownPreview>>, CommandError> {
-    let Output { value, warnings } = ui.output(formwork_ops::preview_files(
+) -> Result<Output<Option<CurrentPreview>>, CommandError> {
+    ui.output(formwork_ops::current_previews(
         &store,
         &home.0,
         &id,
         Some(&lang),
-    ))?;
-    let value = match value {
-        Some(preview) => {
-            // The staleness rule of the shipped previews: the record names the current hash
-            // of what the Word pages draw, which a theme edit leaves as it was.
-            let hash = ui.value(store.load(&id).and_then(|package| package.word_hash()))?;
-            let stale = preview.record.hash.as_deref() != Some(hash.as_str());
-            Some(ShownPreview { preview, stale })
-        }
-        None => None,
-    };
-    Ok(Output { value, warnings })
+    ))
 }
 
 /// Renders the preview images of a variant through Word or LibreOffice (`engine`, else the

@@ -12,8 +12,8 @@ use std::thread;
 use formwork_core::family::FamilyPackage;
 use formwork_core::theme::TocShow;
 use formwork_ops::{
-    BUILT_IN_THEMES, Error, FamilyInfo, Mapping, Output, PREVIEW_PAGES, Preview, ProfileFamily,
-    ProfileStore, ThemeId, ThemeLook, ThemeSlot, WordRow, theme_words,
+    BUILT_IN_THEMES, Cancel, Error, FamilyInfo, Mapping, Output, PREVIEW_PAGES, Preview,
+    ProfileFamily, ProfileStore, ThemeId, ThemeLook, ThemeSlot, WordRow, theme_words,
 };
 use serde::Serialize;
 use tauri::State;
@@ -247,25 +247,30 @@ pub fn add_theme_variant(
 
 /// Renders the theme pages of the variant `lang` of `family`, the profile as edited, or
 /// finds them in the cache: PNG images in the Formwork folder. A family not saved yet is
-/// rendered from a copy, so the preview follows each edit before Save.
+/// rendered from a copy, so the preview follows each edit before Save. A newer request for
+/// the same profile and language, with another edit, stops this one.
 #[tauri::command(async)]
 pub fn theme_preview(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
+    requests: State<'_, ThemeRequests>,
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<Preview>, CommandError> {
+    let cancel = requests.start("preview", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(render_draft(
-        Some(&store),
-        &home.0,
-        cli.0.as_deref(),
-        family,
-        &lang,
-        PREVIEW_PAGES,
-    ))
+    ui.output(cancel.scope(|| {
+        render_draft(
+            Some(&store),
+            &home.0,
+            cli.0.as_deref(),
+            family,
+            &lang,
+            PREVIEW_PAGES,
+        )
+    }))
 }
 
 /// [`theme_preview`]: `family` installed in a theme-only store of its own, with the theme
@@ -288,6 +293,20 @@ fn render_draft(
         Some(store) if !is_draft(&family) => store.is_installed(&family.id)?,
         _ => false,
     };
+    // An installed profile as it is renders from the store itself, in the cache the CLI and
+    // the MCP server share.
+    if let Some(store) = store.filter(|_| installed)
+        && store.load_family(&family.id)? == family
+    {
+        return formwork_ops::render_theme_pages(
+            store,
+            home,
+            &family.id,
+            Some(lang),
+            cli,
+            max_pages,
+        );
+    }
     let renders = if installed {
         home.to_path_buf()
     } else {
@@ -320,25 +339,26 @@ pub fn theme_files(home: &Path) -> PathBuf {
 pub fn theme_gallery(
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
-    requests: State<'_, GalleryRequests>,
+    requests: State<'_, ThemeRequests>,
     lang: String,
 ) -> Vec<(String, PathBuf)> {
-    let ticket = requests.0.fetch_add(1, Ordering::SeqCst) + 1;
-    let superseded = || requests.0.load(Ordering::SeqCst) != ticket;
+    let cancel = requests.start("gallery", &serde_json::Value::Null, &lang);
     let next = AtomicUsize::new(0);
     let pages: Mutex<Vec<Option<PathBuf>>> = Mutex::new(vec![None; BUILT_IN_THEMES.len()]);
     thread::scope(|scope| {
         for _ in 0..GALLERY_RENDERS {
             scope.spawn(|| {
-                loop {
-                    let n = next.fetch_add(1, Ordering::SeqCst);
-                    if n >= BUILT_IN_THEMES.len() || superseded() {
-                        return;
+                cancel.scope(|| {
+                    loop {
+                        let n = next.fetch_add(1, Ordering::SeqCst);
+                        if n >= BUILT_IN_THEMES.len() || cancel.is_cancelled() {
+                            return;
+                        }
+                        let theme = BUILT_IN_THEMES[n].id;
+                        let page = gallery_page(&home.0, cli.0.as_deref(), theme, &lang);
+                        pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
                     }
-                    let page =
-                        gallery_page(&home.0, cli.0.as_deref(), BUILT_IN_THEMES[n].id, &lang);
-                    pages.lock().unwrap_or_else(PoisonError::into_inner)[n] = page;
-                }
+                });
             });
         }
     });
@@ -353,9 +373,29 @@ pub fn theme_gallery(
 /// How many gallery themes render at the same time.
 const GALLERY_RENDERS: usize = 3;
 
-/// The ticket of the latest [`theme_gallery`] request: each request takes the next number.
+/// The latest request of each kind of theme render, so that a newer one stops the older.
 #[derive(Debug, Default)]
-pub struct GalleryRequests(AtomicUsize);
+pub struct ThemeRequests(Mutex<BTreeMap<(&'static str, String, String), (String, Cancel)>>);
+
+impl ThemeRequests {
+    /// Starts a request of `kind` for the profile named by `edit["id"]` in `lang`, and
+    /// stops the previous one of that profile and language if it came with another `edit`:
+    /// the older render has been superseded, and its helper is killed. The same edit twice
+    /// is left to run, e.g. a cover and the editor asking for one profile as saved.
+    fn start(&self, kind: &'static str, edit: &serde_json::Value, lang: &str) -> Cancel {
+        let id = edit["id"].as_str().unwrap_or_default().to_owned();
+        let edit = edit.to_string();
+        let cancel = Cancel::default();
+        let mut latest = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = latest.insert((kind, id, lang.to_owned()), (edit.clone(), cancel.clone()));
+        if let Some((earlier, older)) = before
+            && earlier != edit
+        {
+            older.cancel();
+        }
+        cancel
+    }
+}
 
 /// The page 1 image of the built-in theme `id` in `lang`; `None` when it cannot be rendered.
 /// A page seen before in this run is returned without building a draft package.
@@ -397,11 +437,13 @@ pub fn theme_page(
     store: State<'_, ProfileStore>,
     home: State<'_, FormworkHome>,
     cli: State<'_, DiagramCli>,
+    requests: State<'_, ThemeRequests>,
     family: serde_json::Value,
     lang: String,
 ) -> Result<Output<PathBuf>, CommandError> {
+    let cancel = requests.start("page", &family, &lang);
     let family = ui.value(crate::profiles::parsed_family(family))?;
-    ui.output(web_page(&store, &home.0, cli.0.as_deref(), family, &lang))
+    ui.output(cancel.scope(|| web_page(&store, &home.0, cli.0.as_deref(), family, &lang)))
 }
 
 /// [`theme_page`]: the page of `family` installed in a store of its own, written with a
@@ -546,6 +588,22 @@ mod tests {
         let page = closed_page("<!doctype html><html><head><title>x</title></head></html>");
         assert!(page.contains("<head><meta http-equiv=\"Content-Security-Policy\""));
         assert!(page.contains("default-src 'none'"));
+    }
+
+    #[test]
+    fn a_newer_edit_of_the_same_profile_and_language_cancels_the_older_request() {
+        let requests = ThemeRequests::default();
+        let edit = |accent: &str| serde_json::json!({ "id": "acme", "accent": accent });
+        let first = requests.start("preview", &edit("#111111"), "fr");
+        let other_language = requests.start("preview", &edit("#111111"), "en");
+        let other_kind = requests.start("page", &edit("#111111"), "fr");
+        let same_edit = requests.start("preview", &edit("#111111"), "fr");
+        assert!(!first.is_cancelled(), "the same edit is left to run");
+        let newer = requests.start("preview", &edit("#222222"), "fr");
+        assert!(first.is_cancelled() && same_edit.is_cancelled());
+        assert!(
+            !newer.is_cancelled() && !other_language.is_cancelled() && !other_kind.is_cancelled()
+        );
     }
 
     #[test]

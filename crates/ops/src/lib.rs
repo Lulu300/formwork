@@ -11,6 +11,7 @@ pub mod diagram;
 mod document;
 mod files;
 mod helper;
+pub use helper::Cancel;
 mod marking;
 mod naming;
 mod previews;
@@ -61,9 +62,9 @@ pub use marking::{
 };
 pub use naming::output_name_preview;
 pub use previews::{
-    PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, export_theme_previews,
-    preview_files, prune_stale_previews, render_preview, render_theme_page,
-    render_theme_page_cached, render_theme_pages, render_theme_preview,
+    CurrentPreview, PREVIEW_WIDTH, Preview, check_preview_outputs, current_previews,
+    export_previews, export_theme_previews, preview_files, prune_stale_previews, render_preview,
+    render_theme_page, render_theme_page_cached, render_theme_pages, render_theme_preview,
 };
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,

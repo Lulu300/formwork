@@ -45,6 +45,8 @@ pub enum ErrorKind {
     OutputExists,
     /// The profile is installed: the window asks before importing again with `force`.
     ProfileExists,
+    /// A newer request superseded this one: the window ignores it.
+    Cancelled,
     /// Any other failure: the window shows its message.
     Other,
 }
@@ -57,6 +59,7 @@ impl CommandError {
                 (ErrorKind::OutputExists, Some(path.display().to_string()))
             }
             Error::ProfileExists(id) => (ErrorKind::ProfileExists, Some(id.clone())),
+            _ if formwork_ops::Cancel::caused(error) => (ErrorKind::Cancelled, None),
             _ => (ErrorKind::Other, None),
         };
         Self::with_text(&error.text(), language, kind, subject)

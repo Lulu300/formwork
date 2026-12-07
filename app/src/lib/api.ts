@@ -688,8 +688,8 @@ export type FolderChange =
   /** Both folders hold these ids: nothing changed until each has a choice. */
   | { status: "conflicts"; ids: string[] };
 
-/** What failed: the window asks before retrying an existing output or profile (`ErrorKind`). */
-export type ErrorKind = "output_exists" | "profile_exists" | "other";
+/** What failed: the window asks before retrying an existing output or profile (`ErrorKind`); a `cancelled` request was superseded by a newer one. */
+export type ErrorKind = "output_exists" | "profile_exists" | "cancelled" | "other";
 
 /** A failed command (`CommandError`). */
 export interface CommandError {

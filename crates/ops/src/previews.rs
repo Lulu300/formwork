@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::convert::local_time;
 use crate::document::today;
 use crate::files::{ensure_absent, read, write};
+use crate::helper;
 use crate::profiles::variant_key;
 use crate::theme_pdf::CliCompiler;
 
@@ -190,7 +191,50 @@ pub fn preview_files(
     id: &str,
     lang: Option<&str>,
 ) -> Result<Output<Option<Preview>>, Error> {
-    let mut package = store.load(id)?;
+    let package = store.load(id)?;
+    shown_files(store, home, package, lang)
+}
+
+/// A variant's previews with whether they are stale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CurrentPreview {
+    /// The images and their record.
+    #[serde(flatten)]
+    pub preview: Preview,
+    /// The images were rendered before a change counted in the hash of what the Word pages
+    /// draw (template, styles, typography, layout; not the theme), or their record names no
+    /// hash: they should be rendered again.
+    pub stale: bool,
+}
+
+/// [`preview_files`] with whether the previews are stale, from one load of the profile.
+pub fn current_previews(
+    store: &ProfileStore,
+    home: &Path,
+    id: &str,
+    lang: Option<&str>,
+) -> Result<Output<Option<CurrentPreview>>, Error> {
+    let package = store.load(id)?;
+    let word_hash = package.word_hash()?;
+    let shown = shown_files(store, home, package, lang)?;
+    Ok(Output {
+        value: shown.value.map(|preview| CurrentPreview {
+            stale: preview.record.hash.as_deref() != Some(word_hash.as_str()),
+            preview,
+        }),
+        warnings: shown.warnings,
+    })
+}
+
+/// [`preview_files`] of the loaded `package`.
+fn shown_files(
+    store: &ProfileStore,
+    home: &Path,
+    mut package: FamilyPackage,
+    lang: Option<&str>,
+) -> Result<Output<Option<Preview>>, Error> {
+    let id = package.family.id.clone();
+    let id = id.as_str();
     let lang = variant_key(&package.family, lang)?;
     let profile_dir = cache_root(home).join(id);
     let variants = &package.family.variants;
@@ -344,7 +388,13 @@ pub fn render_theme_pages(
     };
     let rendered = CliCompiler::new(cli)
         .compile(&job.value, render)
-        .map_err(|reason| Error::Pdf(message::pdf_failed("Typst", reason)))?;
+        .map_err(|reason| {
+            if helper::cancelled() {
+                helper::Cancel::error()
+            } else {
+                Error::Pdf(message::pdf_failed("Typst", reason))
+            }
+        })?;
     let writer_warned = !job.warnings.is_empty();
     warnings.extend(job.warnings);
     warnings.extend(compile_warnings(&job.value, &rendered));
@@ -448,6 +498,10 @@ fn theme_page(
             ..crate::ConvertRequest::default()
         },
     )?;
+    // A cancelled helper leaves a page without its fonts: it is never shown nor cached.
+    if helper::cancelled() {
+        return Err(helper::Cancel::error());
+    }
     Ok(Output {
         value: crate::files::read_text(&converted.value.output)?,
         warnings: converted.warnings,
