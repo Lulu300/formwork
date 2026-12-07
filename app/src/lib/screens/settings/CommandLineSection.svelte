@@ -3,7 +3,7 @@
      connect Claude Code, Claude Desktop or Codex, with the path of this computer filled in.
      Each card is rows of a text and its box to copy, on one grid for the whole section.
      It only shows and copies text: it edits no agent's configuration and calls no network.
-     The CLI is looked up when the section is first shown. -->
+     The CLI is looked up when the section is first shown in the session. -->
 <script lang="ts">
   import { untrack } from "svelte";
 
@@ -19,10 +19,10 @@
     agentSetups,
     basicCommands,
     cliState,
-    commandLine,
     unknownCommandLine,
   } from "./agents";
   import CopyBlock from "./CopyBlock.svelte";
+  import { lookUpCommandLineOnce, lookups } from "./lookups.svelte";
 
   interface Props {
     /** The section is shown: the CLI is looked up the first time. */
@@ -31,9 +31,7 @@
 
   let { active }: Props = $props();
 
-  /** The CLI found; `null` while looking, `"failed"` when the look-up failed. */
-  let found = $state<CommandLine | "failed" | null>(null);
-  let looked = false;
+  const found = $derived(lookups.cli);
   const instructions = new CopyFeedback();
 
   /** Without an answer from the app, the setups still show, with a placeholder path. */
@@ -45,10 +43,7 @@
   const commands = $derived(basicCommands(uiLanguage()));
 
   $effect(() => {
-    if (active && !looked) {
-      looked = true;
-      untrack(() => commandLine().then((value) => (found = value), () => (found = "failed")));
-    }
+    if (active) untrack(lookUpCommandLineOnce);
   });
 </script>
 

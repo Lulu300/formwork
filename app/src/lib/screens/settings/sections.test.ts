@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type * as api from "$lib/api";
+import * as api from "$lib/api";
+import { commandLine } from "./agents";
+import { detectEngines, detectEnginesOnce, lookUpCommandLineOnce, lookups } from "./lookups.svelte";
 import {
   bundleName,
   confirmationMatches,
@@ -9,6 +11,15 @@ import {
   sectionForKey,
   withFormat,
 } from "./sections";
+
+vi.mock("$lib/api", async (original) => ({
+  ...(await original<typeof import("$lib/api")>()),
+  detectPdfEngines: vi.fn(),
+}));
+vi.mock("./agents", async (original) => ({
+  ...(await original<typeof import("./agents")>()),
+  commandLine: vi.fn(),
+}));
 
 describe("sectionForKey", () => {
   it("steps through the sections with the arrows and wraps around", () => {
@@ -112,5 +123,28 @@ describe("recentCountChoices", () => {
   it("keeps a number from the settings file that the list lacks, in order", () => {
     expect(recentCountChoices(8)).toEqual([3, 5, 8, 10, 20]);
     expect(recentCountChoices(50)).toEqual([3, 5, 10, 20, 50]);
+  });
+});
+
+// Only the section shown is mounted: what a section looks up on this computer is kept, so
+// that a section shown again does not look again.
+describe("the look-ups of the sections", () => {
+  it("find the PDF engines once, and again on Redetect", async () => {
+    vi.mocked(api.detectPdfEngines).mockResolvedValue({ found: [] } as unknown as api.PdfEngines);
+    detectEnginesOnce();
+    detectEnginesOnce();
+    await vi.waitFor(() => expect(lookups.enginesAt).not.toBeNull());
+    expect(api.detectPdfEngines).toHaveBeenCalledOnce();
+    await detectEngines();
+    detectEnginesOnce();
+    expect(api.detectPdfEngines).toHaveBeenCalledTimes(2);
+  });
+
+  it("find the CLI once", async () => {
+    vi.mocked(commandLine).mockRejectedValue(new Error("no answer"));
+    lookUpCommandLineOnce();
+    lookUpCommandLineOnce();
+    await vi.waitFor(() => expect(lookups.cli).toBe("failed"));
+    expect(commandLine).toHaveBeenCalledOnce();
   });
 });

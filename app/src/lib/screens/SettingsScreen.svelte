@@ -2,7 +2,9 @@
      Advanced, Command line and AI, and Profiles and fields, and one card per group of
      settings. Each change is saved and applies at once. The cards sit side by side from the
      very large layout (1800) up, except the tables and the help cards. A link from another
-     screen opens it at a section and scrolls to its anchor (`help.svelte.ts`). -->
+     screen opens it at a section and scrolls to its anchor (`help.svelte.ts`). Only the
+     section shown is mounted: one left takes no memory, and what it looked up on this
+     computer stays in `lookups.svelte.ts`, so it comes back at once. -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
@@ -28,19 +30,6 @@
   let { active }: Props = $props();
 
   let section = $state<Section>("appearance");
-  /** The sections shown so far: one not opened yet takes no memory. */
-  let opened = $state<Section[]>(["appearance"]);
-
-  /** Shows `next`, mounting it the first time. */
-  function show(next: Section) {
-    section = next;
-    if (!opened.includes(next)) opened.push(next);
-  }
-
-  $effect(() => {
-    const current = section;
-    untrack(() => show(current));
-  });
 
   $effect(() => {
     if (active) untrack(() => loadSettings().catch(showFailure));
@@ -52,7 +41,7 @@
     const place = helpRequest.place;
     if (!place) return;
     helpRequest.place = null;
-    show(place.section);
+    section = place.section;
     const anchor = place.anchor;
     if (!anchor) return;
     void tick().then(() => {
@@ -76,28 +65,21 @@
   <div class="layout">
     <SectionRail bind:section panel="settings-panel" />
     <div class="panel" id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}">
-      {#if opened.includes("appearance")}
-        <div class="grid" hidden={section !== "appearance"}><AppearanceSection /></div>
-      {/if}
-      {#if opened.includes("home")}
-        <div class="grid" hidden={section !== "home"}><HomeSection /></div>
-      {/if}
-      {#if opened.includes("conversion")}
-        <div class="grid" hidden={section !== "conversion"}><ConversionSection /></div>
-      {/if}
-      {#if opened.includes("advanced")}
-        <div class="grid" hidden={section !== "advanced"}>
-          <AdvancedSection active={active && section === "advanced"} />
-        </div>
-      {/if}
-      {#if opened.includes("cli")}
-        <div class="grid" hidden={section !== "cli"}>
-          <CommandLineSection active={active && section === "cli"} />
-        </div>
-      {/if}
-      {#if opened.includes("fields")}
-        <div class="grid" hidden={section !== "fields"}><FieldsSection /></div>
-      {/if}
+      <div class="grid">
+        {#if section === "appearance"}
+          <AppearanceSection />
+        {:else if section === "home"}
+          <HomeSection />
+        {:else if section === "conversion"}
+          <ConversionSection />
+        {:else if section === "advanced"}
+          <AdvancedSection {active} />
+        {:else if section === "cli"}
+          <CommandLineSection {active} />
+        {:else}
+          <FieldsSection />
+        {/if}
+      </div>
     </div>
   </div>
 </div>
@@ -140,10 +122,6 @@
     align-content: start;
     gap: var(--gap);
     max-width: var(--settings-max);
-  }
-
-  .grid[hidden] {
-    display: none;
   }
 
   /* A card that takes the whole width, e.g. one with a row of pictures. */
