@@ -2,7 +2,7 @@
 
 Values: `todo` · `ready` (brief written) · `in progress` · `review` · `done`
 
-Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, approved by the user on 2026-12-06, WP-91 to WP-98 ready; WP-92, 93, 96 and 97 split into a/b). Previous release: 4.2.0 on 2026-12-06 (tag `v4.2.0`, Forgejo release 52; de, es, it, nl and pt theme words shipped as new translations, to be reviewed by native speakers).
+Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, approved by the user on 2026-12-06, WP-91 to WP-98 ready; WP-92, 93, 96 and 97 split into a/b). Previous release: 4.3.0 on 2026-12-07 (tag `v4.3.0` on e25a7c2, Forgejo release 53: efficiency, nesting, app memory, Settings help layout). Before it, 4.2.0 on 2026-12-06 (release 52; de, es, it, nl and pt theme words shipped as new translations, to be reviewed by native speakers).
 
 ## Current work
 
