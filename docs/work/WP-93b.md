@@ -22,7 +22,10 @@ Owns:
 2. **`parse_cells` (`markdown.rs:900-915`):** pass a line offset instead of prepending `"\n".repeat(line - 3)` into the shared `Arena`.
 3. **`decode_entity` (`html_table.rs:492-501`):** it runs a full `comrak` parse per `&entity;`. Use a direct decoder (numeric `&#…;` / `&#x…;` plus named entities), preferably from a crate already in the dependency tree.
 4. **Typography (`typography.rs`).** Make `Line::matches` (`444-455`), `Line::apply` (`459-485`, one forward rebuild instead of `Vec::splice` per edit), `Line::text_of` (`396-402`) and `Line::em_dash` (`568-569, 605-606`, `sentence_ends()` computed once) linear. Add an in-place form (`apply(&self, blocks: &mut [Block])` or consuming `Vec<Block>`) so callers that own the blocks stop deep-cloning the AST (`161-165`); switch the callers and remove the cloning form if nothing else uses it.
-5. **Emitter and reader (`emit.rs`, `read/inline.rs`).** Remove the O(N²) scans in `needs_escape` on `[`, `delimiter_run_is_active`, `merge_inline`, and `nest` (`read/inline.rs:1331-1358`).
+5. **Left by WP-93a.**
+   - `Line::literal_matches` (`typography.rs`, the literal scan that replaced the `keep_code_tags` regex) tries every code text at every character: make it linear in the text (e.g. Aho-Corasick from a crate already in the tree, or a first-char index) for documents with thousands of `<code>` texts.
+   - In `html_table.rs`, closing a tag whose end tag matches no open tag scans every open tag: make it bounded.
+6. **Emitter and reader (`emit.rs`, `read/inline.rs`).** Remove the O(N²) scans in `needs_escape` on `[`, `delimiter_run_is_active`, `merge_inline`, and `nest` (`read/inline.rs:1331-1358`).
 
 ## Tests
 

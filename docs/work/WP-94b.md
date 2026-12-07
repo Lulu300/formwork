@@ -25,6 +25,7 @@ Owns:
    - **Lists inside alerts & nested alerts (`write.rs:934-1013`):** keep lists inside `Block::Alert` within the callout border/shading instead of breaking out to plain `ListBullet`, and indent nested `Block::Alert` inside another `Block::Alert`.
    - **Numbering levels (`write/numbering.rs:71-80`):** verify that a reused `template_abstract` actually defines levels `1..=8` (or synthesize missing levels) so deeply nested lists never emit `ilvl` pointing to undefined levels.
    - **Footnotes (`write.rs:551-575, 626-629, 1469-1490`):** do not index headings inside footnotes into document TOC/bookmarks (Word TOC cannot target `footnotes.xml`); ensure `<w:footnoteRef/>` is emitted in a visible leading paragraph rather than landing inside cell `(0,0)` of a leading table or inside a `w:vanish` comment paragraph.
+   - **Footnote starting with a code block (left by WP-93a):** after a round trip through Word without the stored Markdown source, the first code line gains one leading space, from the space run written after the footnote mark. Fix it in `write.rs` (or in `crates/docx/src/read/inline.rs`, which this WP may change for this point only) and add a round-trip test.
    - **Perf nits in `write.rs`:**
      - Lazy `code::theme(...)` (`805-808`): skip initializing `THEMES` when `language` is `None`.
      - Check `ends_with_code` *before* evaluating `starts_with_code` (`1554`, which runs LaTeX→OMML on every `Block::Math`).
