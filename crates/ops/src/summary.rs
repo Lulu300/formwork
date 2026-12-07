@@ -1,9 +1,10 @@
 //! What a document says about itself, read without converting it: its summary for a
 //! file list, and its language (V3 D19, D20).
 
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::Path;
 
+use formwork_core::archive::{MAX_DOCX_PART_BYTES, docx_part_too_large, read_limited};
 use formwork_core::family::{UNDETERMINED, template_lang};
 use formwork_core::front_matter::{self, FrontMatter};
 use formwork_core::profile::Options;
@@ -224,15 +225,26 @@ const CORE_PART: &str = "docProps/core.xml";
 /// The main document part of a DOCX.
 const DOCUMENT_PART: &str = "word/document.xml";
 
-/// The text of a zip part, empty when the package has no such part.
+/// The text of a zip part, empty when the package has no such part. A part past
+/// [`MAX_DOCX_PART_BYTES`] unpacked is an error.
 fn part(zip: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<String, Error> {
-    let mut text = String::new();
-    if let Ok(mut entry) = zip.by_name(name) {
-        entry
-            .read_to_string(&mut text)
-            .map_err(|e| Error::Docx(format!("{name}: {e}")))?;
-    }
-    Ok(text)
+    part_within(zip, name, MAX_DOCX_PART_BYTES)
+}
+
+/// The text of a zip part as [`part`] reads it, at most `limit` bytes.
+fn part_within(
+    zip: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    limit: u64,
+) -> Result<String, Error> {
+    let Ok(entry) = zip.by_name(name) else {
+        return Ok(String::new());
+    };
+    let size = entry.size();
+    let data = read_limited(entry, size, limit)
+        .map_err(|e| Error::Docx(format!("{name}: {e}")))?
+        .ok_or_else(|| docx_part_too_large(name, limit))?;
+    String::from_utf8(data).map_err(|e| Error::Docx(format!("{name}: {e}")))
 }
 
 /// The text inside every `element` of the XML part `name`, its entities and character
@@ -297,5 +309,28 @@ mod tests {
         let text = element_text("x.xml", xml, "w:t", Some("w:p")).unwrap();
         assert_eq!(text, "A & Bé\u{2019} c\nD\n");
         assert!(element_text("x.xml", "<a><b></a>", "b", None).is_err());
+    }
+
+    /// A part past the cap is an error naming it, read no further than the cap; a missing
+    /// part is empty.
+    #[test]
+    fn a_part_past_the_cap_fails_naming_it() {
+        use std::io::Write;
+        const MEGABYTE: u64 = 1024 * 1024;
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(DOCUMENT_PART, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(&[b'0'; MEGABYTE as usize + 1]).unwrap();
+        let docx = writer.finish().unwrap().into_inner();
+        let mut zip = ZipArchive::new(Cursor::new(docx.as_slice())).unwrap();
+        let error = part_within(&mut zip, DOCUMENT_PART, MEGABYTE).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("word/document.xml is larger than 1 MB unpacked"),
+            "{error}"
+        );
+        assert_eq!(part_within(&mut zip, CORE_PART, MEGABYTE).unwrap(), "");
     }
 }

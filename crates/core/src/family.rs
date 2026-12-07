@@ -24,6 +24,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive};
 
 use crate::Error;
+use crate::archive::MAX_DOCX_PART_BYTES;
 use crate::layout::{Layout, PageNumbers};
 use crate::message;
 use crate::profile::{
@@ -1673,7 +1674,7 @@ pub fn built_in_default() -> Result<FamilyPackage, Error> {
 /// `fr`): the `w:lang` of its `Normal` style (the default paragraph style) in
 /// `word/styles.xml`, else the one of the default run properties, else [`UNDETERMINED`].
 /// Word users set the proofing language on `Normal`, and often leave English in the
-/// defaults.
+/// defaults. A styles part past [`MAX_DOCX_PART_BYTES`] counts as missing.
 pub fn template_lang(docx: &[u8]) -> String {
     static STYLE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?s)<w:style\b([^>]*)>(.*?)</w:style>").expect("valid regex")
@@ -1688,12 +1689,10 @@ pub fn template_lang(docx: &[u8]) -> String {
     static LANG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<w:lang\b[^>]*?\sw:val="([^"]*)""#).expect("valid regex"));
     let Some(styles) = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
-        let mut xml = String::new();
-        zip.by_name("word/styles.xml")
-            .ok()?
-            .read_to_string(&mut xml)
-            .ok()?;
-        Some(xml)
+        let entry = zip.by_name("word/styles.xml").ok()?;
+        let size = entry.size();
+        let xml = crate::archive::read_limited(entry, size, MAX_DOCX_PART_BYTES).ok()??;
+        String::from_utf8(xml).ok()
     }) else {
         return UNDETERMINED.to_owned();
     };
@@ -1800,12 +1799,8 @@ fn read_limited(
     let entry = archive
         .by_name(name)
         .map_err(|_| Error::Profile(format!("package has no {name}")))?;
-    if entry.size() > limit {
-        return Ok(None);
-    }
-    let mut data = Vec::new();
-    entry.take(limit + 1).read_to_end(&mut data)?;
-    Ok((data.len() as u64 <= limit).then_some(data))
+    let size = entry.size();
+    Ok(crate::archive::read_limited(entry, size, limit)?)
 }
 
 /// Path of the preview record of variant `lang` inside a package.

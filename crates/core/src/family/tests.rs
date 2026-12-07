@@ -248,6 +248,27 @@ fn template_language_is_the_default_run_language() {
     assert_eq!(template_lang(&styled), UNDETERMINED);
 }
 
+/// `zip` with its entry `name` declaring `size` bytes unpacked, as a crafted file may.
+fn declaring(mut zip: Vec<u8>, name: &str, size: u32) -> Vec<u8> {
+    // The size field and the name of a local file header, then of a central directory one.
+    for (signature, size_at, name_at) in [(b"PK\x03\x04", 22, 30), (b"PK\x01\x02", 24, 46)] {
+        let header = (0..zip.len())
+            .find(|&i| {
+                zip[i..].starts_with(signature) && zip[i + name_at..].starts_with(name.as_bytes())
+            })
+            .expect("the entry has both headers");
+        zip[header + size_at..][..4].copy_from_slice(&size.to_le_bytes());
+    }
+    zip
+}
+
+#[test]
+fn a_styles_part_past_the_cap_has_no_language() {
+    let size = u32::try_from(MAX_DOCX_PART_BYTES + 1).unwrap();
+    let docx = declaring(docx_in("fr-FR"), "word/styles.xml", size);
+    assert_eq!(template_lang(&docx), UNDETERMINED);
+}
+
 #[test]
 fn template_language_of_the_normal_style_comes_before_the_defaults() {
     // D1: English proofing in the defaults, French on Normal, as many company templates.

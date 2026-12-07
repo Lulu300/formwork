@@ -17,8 +17,10 @@ use super::{edit_parts, profile};
 /// saved by Word 2010.
 const ROOT: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14""#;
 
-/// The control bound to a SharePoint column, which marking never touches (R6).
-pub const SHAREPOINT: &str = r#"<w:sdt><w:sdtPr><w:alias w:val="Client"/><w:tag w:val="ows_Client"/><w:id w:val="5101"/><w:dataBinding w:prefixMappings="xmlns:ns0='http://schemas.microsoft.com/office/2006/metadata/properties'" w:xpath="/ns0:properties[1]/documentManagement[1]/ns3:Client[1]" w:storeItemID="{6C1B0A51-7A0B-4C2E-9E43-3B0D7A1C5E11}"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Client name</w:t></w:r></w:sdtContent></w:sdt>"#;
+/// The control bound to a SharePoint column, which marking never touches (R6). Its
+/// binding declares every prefix of its XPath, as SharePoint writes it: LibreOffice 7.3
+/// cannot load a document with custom XML whose binding uses an undeclared prefix.
+pub const SHAREPOINT: &str = r#"<w:sdt><w:sdtPr><w:alias w:val="Client"/><w:tag w:val="ows_Client"/><w:id w:val="5101"/><w:dataBinding w:prefixMappings="xmlns:ns0='http://schemas.microsoft.com/office/2006/metadata/properties' xmlns:ns3='a7d2c6e4-5b1f-4c3a-9e8d-1f2a3b4c5d6e'" w:xpath="/ns0:properties[1]/documentManagement[1]/ns3:Client[1]" w:storeItemID="{6C1B0A51-7A0B-4C2E-9E43-3B0D7A1C5E11}"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Client name</w:t></w:r></w:sdtContent></w:sdt>"#;
 
 /// A legacy `AUTOTEXTLIST` box; the unchecked one is split across runs, as Word does.
 pub fn legacy_box(checked: bool) -> String {

@@ -188,6 +188,11 @@ fn tpl_28_every_case_fills_and_reads_back() {
         let (output, warnings) = convert(profile.clone(), marked.template.clone(), MARKDOWN);
         assert!(warnings.is_empty(), "{warnings:?}");
         let document = part(&output, "word/document.xml");
+        // LibreOffice 7.3 cannot load a document with custom XML (the Formwork metadata)
+        // whose data binding uses an undeclared prefix: the SharePoint binding declares
+        // `ns3`, and the output keeps it as written.
+        assert!(SHAREPOINT.contains("xmlns:ns3=") && SHAREPOINT.contains("/ns3:Client"));
+        assert!(document.contains(SHAREPOINT));
         for (shown, ..) in EDITS {
             let part_name = if shown.contains("REF") {
                 "word/header1.xml"
