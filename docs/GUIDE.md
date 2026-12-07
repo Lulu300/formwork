@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.3. For installation and a first conversion, start with the [README](../README.md#install); the 4.3.0 installers are `Formwork-4.3.0-macos-universal.pkg` (macOS), `Formwork-4.3.0-windows-x64-setup.exe` (Windows), `formwork_4.3.0_amd64.deb` and `formwork-4.3.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.4. For installation and a first conversion, start with the [README](../README.md#install); the 4.4.0 installers are `Formwork-4.4.0-macos-universal.pkg` (macOS), `Formwork-4.4.0-windows-x64-setup.exe` (Windows), `formwork_4.4.0_amd64.deb` and `formwork-4.4.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -336,7 +336,7 @@ formwork convert report.md --layout off
 |---|---|
 | `-o, --output <file>` | Output file. By default it goes next to the input. A DOCX is named by the `output_name` pattern of the profile, if it has one. It names the document (the DOCX from Markdown, the Markdown from Word) when one is asked for, and the PDF otherwise; the PDF next to a document takes its name with `.pdf`. With a PDF, its extension must match the file it names (`.docx`, `.md` or `.pdf`). |
 | `--to <formats>` | Comma-separated: `docx`, `md`, `pdf`, `html`. A Markdown file gives `docx`, `pdf`, `html` (a web page, from a [theme](#themes)) or any of them together; a Word file gives `md`, `pdf` or both. Default: `docx` from Markdown (`pdf` for a language without a Word template), `md` from Word. A format equal to the input type is an error. |
-| `--pdf-engine <engine>` | `auto`, `word`, `libreoffice` or `theme` (the PDF made from the theme, with no Word or LibreOffice). Default: the document's choice (`formwork: pdf: theme`, else its `pdf_engine`), else the language's theme default, else the profile option, else `auto`. A named engine that is not installed is an error. |
+| `--pdf-engine <engine>` | `auto`, `word`, `libreoffice` or `theme` (the PDF made from the theme, with no Word or LibreOffice). Default: the document's choice (`formwork: pdf: theme`, else its `pdf_engine`), else the language's theme default, else the profile option, else `auto`. A named engine that is not installed is an error. Given with no PDF output (`--to docx`), it has no effect and warns PDF-10. |
 | `--profile <id>` | Profile to use. Default: the `profile` of the front matter, else the profile stored in the DOCX, else `default`. |
 | `--lang <lang>` | The language variant of the profile, e.g. `fr` or `fr-FR`. Default: the document's language, else the profile's default language. See [Language variants](#language-variants). |
 | `--theme <id>` | Convert with a built-in theme instead of a profile (`paper`, `article`, `report`, `memo`, `spec`, `docs` or `handout`), with the field values of the front matter. See [Themes](#themes). |
@@ -369,7 +369,7 @@ formwork info report.md
 formwork info report.docx --json
 ```
 
-It reads the front matter of a Markdown file, the data Formwork stores in its DOCX, or the title and author of a plain Word file. The language line names where the language comes from: the front matter (`front_matter`), the variant a Formwork DOCX was made with (`variant`), the proofing language of a plain Word file (`proofing`), or a guess from the text (`guess`). Formwork guesses only for a text of 20 words or more, among English, French, German, Spanish, Italian, Dutch and Portuguese, offline.
+It reads the front matter of a Markdown file, the data Formwork stores in its DOCX, or the title and author of a plain Word file. The language line names where the language comes from: the front matter (`front_matter`), the variant a Formwork DOCX was made with (`variant`), the proofing language of a plain Word file (`proofing`, with its region: `en-GB`), or a guess from the text (`guess`). Formwork guesses only for a text of 20 words or more, among English, French, German, Spanish, Italian, Dutch and Portuguese, offline.
 
 ### check
 
@@ -549,7 +549,7 @@ The app does what the CLI does, in three tabs, in English or French. It shares t
 The Convert tab opens on a **home page**:
 
 - a drop zone: drop a `.md` or `.docx` file on it, or choose one;
-- the **recent files**: the last conversion of each file, newest first, with its profile, language, state (up to date, modified since the conversion, not found), a button per output that still exists, and "Convert again", which converts at once with the same profile, language, formats and output folder. A file that was moved or deleted can be removed from the list or located again;
+- the **recent files**: the last conversion of each file, newest first, with its profile, language, state (up to date, modified since the conversion, not found), a button per output that still exists, and "Convert again", which converts at once with the same profile, language, formats and output folder (for a built-in theme, the language you picked). A file that was moved or deleted can be removed from the list or located again;
 - the **pinned folders**, in a column on the side: "Pin a folder…" adds one, with its own profile (and language) and its own output folder (next to the file, the general output folder of the Settings, or a folder of its own). A pinned folder shows its Markdown and Word files as a tree, with their last conversion, and the detail of the file you pick: its profile's cover, its title, author and date, and its outputs. A badge counts the files modified since their conversion. The column button of the top bar hides the column.
 
 Only conversions made in the app show here, not those of the CLI or MCP.
@@ -974,6 +974,21 @@ The command also lists the styles whose spell-check language differs from the va
 
 In the app, "Intégrer au modèle…" in the Layout tab shows the same lists with a box for each, saves a copy of the current template first unless you untick it, and can export the fixed template. The result is a draft until you click Save.
 
+### One proofing language
+
+Word checks the spelling of each style in the language set on that style, and the style's own language wins over the document's. A French template whose `Heading 2` or `Quote` style says English (US) therefore has those headings proofed as English. Formwork never changes this on its own, since some templates do it on purpose (a bilingual abstract, code). It warns instead, at `formwork inspect`, `profile new`, `profile template check` and a template replace, and in the app's template check: `TPL-14: styles of the template proof their text in another language than fr-FR: Heading 2; the variant option align_proofing proofs them in the document's language`.
+
+To have every style proofed in the document's language, set `align_proofing: true` on the variant, next to `layout`:
+
+```yaml
+variants:
+  fr:
+    template: templates/fr.docx
+    align_proofing: true
+```
+
+Edit it with `formwork profile show` and `profile save`, with the MCP `save_profile` (`mapping` `{"align_proofing": true}`), or with the "One proofing language" switch of the app's Layout tab (the language shown; the template check offers "Check every style in <language>", "Tout vérifier en <language>" in French). Code styles and styles that turn spell-checking off keep theirs. It is off by default and not an `options:` key, so Formwork 4.3 and older keep it as an unknown key and convert without it. The warning is given when you add or check a template, not at each conversion. To change only some styles, or to write the language into the template file itself, use [`profile template bake`](#layout) instead.
+
 ## Warnings
 
 Formwork never drops or changes content silently. When it does, it prints a warning: `ID: message`. The ID is the code of a conversion trap, for instance `IMG-01` or `HDG-04`. [The pitfall list](pitfalls/README.md) explains each ID: what goes wrong between Markdown and Word, and what Formwork does about it.
@@ -998,6 +1013,13 @@ The warnings of the 4.0 features:
 | MER-03 | A diagram's text is drawn as outlines of Liberation Sans: the template's body font is not named, not installed, has no usable regular face, or forbids embedding. A note per diagram also says when something was not drawn as asked, such as a bold font file left out. |
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
+
+The warnings of 4.4:
+
+| ID | When |
+|---|---|
+| TPL-14 | A template style proofs its text in another language than the variant's, listed at `inspect`, `profile new`, `profile template check`, a template replace and in the app's template check. `align_proofing: true` on the variant aligns them (see [One proofing language](#one-proofing-language)). |
+| PDF-10 | `--pdf-engine` (MCP `pdf_engine`) given when no PDF is made, for instance `--to docx --pdf-engine theme`: the engine has no effect. The app does not give it, since it always sends its Settings engine. |
 
 The warnings of 4.3, for nested or looping Markdown (the text is always kept):
 
