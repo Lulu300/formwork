@@ -423,9 +423,13 @@ pub fn template_copy(
 pub fn remove_profile(
     ui: State<'_, UiLanguage>,
     store: State<'_, ProfileStore>,
+    home: State<'_, FormworkHome>,
     id: String,
 ) -> Result<(), CommandError> {
-    ui.value(formwork_ops::remove_profile(&store, &id))
+    ui.value(formwork_ops::remove_profile(&store, &id))?;
+    // The previews of a profile are a convenience: they never fail the removal.
+    let _ = formwork_ops::prune_stale_previews(&store, &home.0);
+    Ok(())
 }
 
 /// The profiles of a `.formwork-profiles` bundle or a `.formwork-profile` file, each new

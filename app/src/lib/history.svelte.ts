@@ -15,7 +15,7 @@ import { showToast } from "./ui/toasts.svelte";
 import { pdfMadeBy, pickerHooks } from "./work.svelte";
 
 /** The most recent files a list may show (Settings › Home). */
-const MOST_RECENTS = 20;
+export const MOST_RECENTS = 20;
 
 /**
  * The recent files, newest first, with their status, and how many conversions used each

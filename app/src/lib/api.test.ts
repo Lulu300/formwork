@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { commandError, exportTemplate, markTemplate } from "./api";
+import { commandError, exportTemplate, homeSnapshot, markTemplate } from "./api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => ({ value: null, warnings: [] })) }));
 
@@ -32,5 +32,12 @@ describe("marking commands", () => {
   it("marks with a dry run first", async () => {
     await markTemplate("acme", "fr", true);
     expect(invoke).toHaveBeenLastCalledWith("mark_template", { id: "acme", lang: "fr", dryRun: true });
+  });
+});
+
+describe("home snapshot", () => {
+  it("reads the history and the pinned folders with one command", async () => {
+    await homeSnapshot(20);
+    expect(invoke).toHaveBeenLastCalledWith("home_snapshot", { limit: 20 });
   });
 });

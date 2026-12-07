@@ -12,10 +12,10 @@
 
   import * as api from "$lib/api";
   import { INPUT_EXTENSIONS, fileName, inputFormat } from "$lib/convert";
-  import { reloadHistory } from "$lib/history.svelte";
+  import { MOST_RECENTS, history } from "$lib/history.svelte";
   import { t } from "$lib/i18n/current.svelte";
   import { nav } from "$lib/nav.svelte";
-  import { openFromHome, pinned, reloadPinned } from "$lib/pinned.svelte";
+  import { openFromHome, pinned } from "$lib/pinned.svelte";
   import PickerScreen from "$lib/screens/picker/PickerScreen.svelte";
   import { newMarkdownDocument } from "$lib/screens/profiles/actions";
   import { showFailure } from "$lib/screens/settings/save.svelte";
@@ -52,9 +52,15 @@
     column ? pinned.folders.find((pinnedFolder) => pinnedFolder.path === homeView.place) : undefined,
   );
 
-  // One read of each list at a time, however many reasons to read come at once.
-  const readHistory = oneAtATime(reloadHistory);
-  const readPinned = oneAtATime(reloadPinned);
+  // One read of the lists at a time, however many reasons to read come at once: the history
+  // and the pinned folders come from one snapshot, which reads each file once.
+  const readLists = oneAtATime(async () => {
+    const snapshot = await api.homeSnapshot(MOST_RECENTS);
+    history.recents = snapshot.recents;
+    history.uses = snapshot.uses;
+    pinned.folders = snapshot.folders;
+    pinned.states = Object.fromEntries(snapshot.states.map((state) => [state.path, state]));
+  });
 
   // The lists are read again on each place chosen in the column, on window focus, and when
   // the Convert tab shows the home page again.
@@ -63,8 +69,7 @@
     void homeView.reads;
     if (!active) return;
     untrack(() => {
-      void readHistory().catch(showFailure);
-      void readPinned().catch(showFailure);
+      void readLists().catch(showFailure);
     });
   });
 

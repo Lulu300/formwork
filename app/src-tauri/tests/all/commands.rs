@@ -49,6 +49,7 @@ impl TestApp {
             .manage(formwork_app_lib::OpenablePaths::default())
             .manage(formwork_app_lib::UiLanguage::default())
             .manage(formwork_app_lib::DiagramCli(cli))
+            .manage(formwork_app_lib::GalleryRequests::default())
             .manage(formwork_app_lib::SettingsFile::in_folder(home.root()))
             .manage(formwork_app_lib::FormworkHome(home.root().to_path_buf()))
             .invoke_handler(formwork_app_lib::handler())
@@ -2016,6 +2017,26 @@ fn previews_are_listed_and_rendered_into_the_formwork_folder() {
 }
 
 #[test]
+fn removing_a_profile_prunes_its_previews() {
+    let app = TestApp::new();
+    let cache = app.home.root().join("cache/previews");
+    let store = app.home.store();
+    let mut other = store.load(CORP).expect("installed");
+    other.family.id = "other".into();
+    store.install(&other).expect("second profile");
+    for id in [CORP, "other"] {
+        fs::create_dir_all(cache.join(id).join("en")).expect("cache");
+    }
+    app.invoke("remove_profile", json!({ "id": "other" }))
+        .expect("remove");
+    assert!(!cache.join("other").exists());
+    assert!(
+        cache.join(CORP).exists(),
+        "an installed profile keeps its cache"
+    );
+}
+
+#[test]
 fn removing_default_brings_the_built_in_one_back_and_it_cannot_be_removed() {
     let app = TestApp::new();
     app.invoke("remove_profile", json!({ "id": CORP }))
@@ -2253,6 +2274,18 @@ fn only_pinned_folders_are_listed_with_the_status_of_their_files() {
         (states[0]["files"].clone(), states[0]["modified"].clone()),
         (json!(2), json!(1))
     );
+
+    // One snapshot gives what the four commands of the window focus give apart.
+    let snapshot = app
+        .invoke("home_snapshot", json!({ "limit": 5 }))
+        .expect("snapshot");
+    assert_eq!(snapshot["recents"], recents(&app));
+    assert_eq!(
+        snapshot["uses"],
+        app.invoke("most_used_profiles", json!({})).expect("uses")
+    );
+    assert_eq!(snapshot["folders"], folders);
+    assert_eq!(snapshot["states"], states);
 
     for cmd in ["open_path", "reveal_path"] {
         let error = app
@@ -2553,6 +2586,49 @@ fn the_cli_renders_the_theme_of_a_draft_and_its_closed_web_page() {
     assert!(path.starts_with(&theme_files), "{path:?}");
     assert_eq!(path.file_name().expect("name"), "fr.html");
     assert!(!app.home.root().join("probe-escaped.html").exists());
+}
+
+/// A stand-in for the CLI `cli` that logs each helper it is run with, one line a run, in
+/// `log`, then does what `cli` does.
+#[cfg(unix)]
+fn counting_cli(home: &Home, cli: &Path, log: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        cli.display()
+    );
+    let path = home.root().join("formwork-counting");
+    fs::write(&path, script).expect("script");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn the_gallery_renders_page_one_once_and_then_makes_nothing() {
+    let Some(cli) = built_cli() else {
+        return;
+    };
+    let log = std::env::temp_dir().join(format!("formwork-gallery-{}.log", std::process::id()));
+    let _ = fs::remove_file(&log);
+    let app = TestApp::with_cli(|home| Some(counting_cli(home, &cli, &log)));
+    let runs = || fs::read_to_string(&log).map_or(0, |text| text.lines().count());
+    let gallery = || {
+        app.invoke("theme_gallery", json!({ "lang": "en" }))
+            .expect("gallery")
+    };
+    let first = gallery();
+    let themes = first.as_array().expect("pages").len();
+    assert_eq!(runs(), themes, "one helper run a theme, for page 1 only");
+    assert!(
+        first[0][1]
+            .as_str()
+            .is_some_and(|page| page.ends_with("1.png"))
+    );
+    assert_eq!(gallery(), first);
+    assert_eq!(runs(), themes, "the second call is a cache hit");
+    let _ = fs::remove_file(&log);
 }
 
 #[test]

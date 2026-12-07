@@ -365,9 +365,13 @@ pub fn recent_files(
     openable: State<'_, OpenablePaths>,
     limit: usize,
 ) -> Vec<Recent> {
-    let entries = read(file.home());
-    allow_all(&openable, &entries);
-    recent(&entries, limit)
+    shown_recents(&openable, &read(file.home()), limit)
+}
+
+/// [`recent_files`] of `entries` already read: the files of the history become openable.
+pub fn shown_recents(openable: &OpenablePaths, entries: &[Entry], limit: usize) -> Vec<Recent> {
+    allow_all(openable, entries);
+    recent(entries, limit)
         .into_iter()
         .map(Recent::from)
         .collect()

@@ -17,6 +17,7 @@ mod themes;
 pub use commands::{DiagramCli, OpenablePaths, UiLanguage};
 pub use profiles::FormworkHome;
 pub use settings::{LoadedSettings, Settings, SettingsFile};
+pub use themes::GalleryRequests;
 
 use tauri::ipc::Invoke;
 use tauri::{Manager, Runtime, generate_handler};
@@ -107,6 +108,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         pinned::pinned_folders,
         pinned::save_pinned_folders,
         pinned::pinned_states,
+        pinned::home_snapshot,
         pinned::list_folder,
         pinned::document_summary,
         pinned::is_folder,
@@ -117,6 +119,14 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let home = formwork_core::home::formwork_home();
+    let store = formwork_ops::profile_store();
+    // Previews of profiles removed while the app was closed; off the start-up path.
+    {
+        let (store, home) = (store.clone(), home.clone());
+        std::thread::spawn(move || {
+            let _ = formwork_ops::prune_stale_previews(&store, &home);
+        });
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         // The window shows the preview images and the theme files of the Formwork folder
@@ -130,11 +140,12 @@ pub fn run() {
                 Ok(scope.allow_directory(theme_files, true)?)
             }
         })
-        .manage(formwork_ops::profile_store())
+        .manage(store)
         .manage(SettingsFile::in_folder(&home))
         .manage(FormworkHome(home.clone()))
         .manage(OpenablePaths::default())
         .manage(UiLanguage::default())
+        .manage(themes::GalleryRequests::default())
         .manage(DiagramCli(formwork_ops::diagram::installed_cli()))
         .invoke_handler(handler())
         .run(tauri::generate_context!())

@@ -1242,6 +1242,17 @@ export const savePinnedFolders = (folders: PinnedFolder[]) =>
 /** The state of each pinned folder, for the column badges. */
 export const pinnedStates = () => invoke<FolderState[]>("pinned_states");
 
+/** What the home page shows, read at once: the four lists of the window focus. */
+export interface HomeSnapshot {
+  recents: Conversion[];
+  uses: ProfileUse[];
+  folders: PinnedFolder[];
+  states: FolderState[];
+}
+
+/** The recent files, the most used profiles, the pinned folders and their states, from one read. */
+export const homeSnapshot = (limit: number) => invoke<HomeSnapshot>("home_snapshot", { limit });
+
 /** One level of a pinned folder or of a folder inside one. */
 export const listFolder = (dir: string) => invoke<Listing>("list_folder", { dir });
 
