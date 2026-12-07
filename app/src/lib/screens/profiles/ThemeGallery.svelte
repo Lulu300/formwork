@@ -6,6 +6,7 @@
   import { t, uiLanguage } from "$lib/i18n/current.svelte";
   import { imageUrl } from "$lib/profiles.svelte";
   import Icon from "$lib/ui/Icon.svelte";
+  import { picture } from "$lib/ui/picture.svelte";
   import { loadCatalog, loadGallery, themes } from "./theme-catalog.svelte";
 
   interface Props {
@@ -47,7 +48,7 @@
     >
       <span class="paper">
         {#if thumb}
-          <img src={imageUrl(thumb)} alt="" draggable="false" loading="lazy" decoding="async" />
+          <img {@attach picture(imageUrl(thumb))} alt="" draggable="false" loading="lazy" decoding="async" />
         {:else}
           <span class="accent" style:background={theme.accent}></span>
         {/if}

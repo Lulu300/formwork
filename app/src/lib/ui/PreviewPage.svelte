@@ -1,6 +1,8 @@
 <!-- A picture of a document page (D11): always white paper, in every theme, a little dimmed
      in the dark ones. It is a static image: nothing in it can be selected. -->
 <script lang="ts">
+  import { picture } from "./picture.svelte";
+
   interface Props {
     /** The image, e.g. an asset URL of a preview PNG in the Formwork folder. */
     src: string;
@@ -11,7 +13,7 @@
 </script>
 
 <figure class="page">
-  <img {src} {alt} draggable="false" loading="lazy" decoding="async" />
+  <img {@attach picture(src)} {alt} draggable="false" loading="lazy" decoding="async" />
 </figure>
 
 <style>
