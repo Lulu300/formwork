@@ -21,8 +21,9 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 | WP-96a | done | `wp/96a-shared-pipeline` | Wave 4 (Opus). Verifier PASS. `--to docx,pdf,html` 565 → 481 ms, `check` 80 → 43 ms and 71 → 37 MB; render-page protocol 2 (faces only); theme PDF compiles in parallel, cancelled when another output fails. Backlog: `check` 2 parses (lint tree not shared), front matter YAML parsed twice |
 | WP-97b | done | `wp/97b-app-backend-previews` | Wave 4 (Sonnet). Verifier PASS after one FIX (supersede bug, explicit cancel). `formwork_ops::Cancel` in `helper.rs`; `ConvertRequest` gained a `#[serde(skip)] cancel` field (wire unchanged, approved by the coordinator) |
 | WP-98 | done | `wp/98-efficiency-gate` | Wave 5 (Sonnet). perf 100 p (main, Apple M5 Pro): MD→DOCX 0.149–0.154 s (baseline 0.256–0.264), DOCX→MD 0.119–0.128 s (0.141–0.154), peak 116 MiB (117.7); `--full`: rich document DOCX + Theme PDF + HTML 0.134 s warm (1.09 s cold), 20-profile listing 1.8 ms, nesting stress 2.5 / 16 / 2 ms with no panic. App idle footprint 99.4 / 97.7 / 95.0 MB (RSS 221–224). fmt, clippy, cargo test (1688 + 97 app), `npm run check`, vitest 351, LibreOffice 288/288, schema 0/1348 parts, samples 0 failed commands: all pass. Not done: screenshots (WP-97a visual check) and `--browse`: the Mac screen was locked. Word was started once by a `profile preview` with the auto engine in the setup, stopped at once: previews for the check must use `--pdf-engine libreoffice` |
-| WP-99 | ready | (proposal, scratchpad) | Opus: Settings "CLI et IA" and "Champs" layout, mock-ups for the user first |
-| WP-100 | ready | `wp/100-app-memory-browse` | Opus: app memory after browsing (236–349 MB vs 97.5 idle) |
+| WP-99 | done | (proposal, scratchpad) | Opus: mock-ups approved by the user on 2026-12-07 with the 3 recommended decisions (one card per row also at 1800 px and more, after a 1920 px comparison). Result: `WP-101-design.md` |
+| WP-100 | in progress | `wp/100-app-memory-browse` | Opus: app memory after browsing (236–349 MB vs 97.5 idle) |
+| WP-101 | in progress | `wp/101-settings-help-layout` | Opus: build the approved Settings "CLI et IA" and "Champs" layout (`WP-101-design.md`) |
 
 
 ## Found during the WP-76 Word check (2026-12-04)
