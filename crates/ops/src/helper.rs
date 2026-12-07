@@ -37,6 +37,23 @@ pub(crate) fn spawn(cli: &Path, command: &str) -> io::Result<Child> {
     }
 }
 
+/// How long a helper that sent its whole answer may take to exit before it is stopped.
+pub(crate) const TIME_TO_EXIT: Duration = Duration::from_secs(1);
+
+/// Ends the helper `child`. After a `clean` exchange it exits by itself and is given up to
+/// [`TIME_TO_EXIT`]; a slow, confused or cancelled one is killed at once.
+pub(crate) fn stop(child: &mut Child, clean: bool) {
+    let exit_by = Instant::now() + if clean { TIME_TO_EXIT } else { Duration::ZERO };
+    let running = |child: &mut Child| matches!(child.try_wait(), Ok(None));
+    while running(child) && Instant::now() < exit_by {
+        thread::sleep(Duration::from_millis(10));
+    }
+    if running(child) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
 /// Writes `input` on the helper's stdin from another thread, beside the reading, so that
 /// neither pipe fills up; the stdin closes once written.
 pub(crate) fn send(child: &mut Child, input: Vec<u8>) {

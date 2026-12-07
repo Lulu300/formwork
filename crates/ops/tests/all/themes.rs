@@ -1002,9 +1002,11 @@ fn running(pid: &str) -> bool {
 }
 
 /// Runs `render` while a fake helper that tells its pid and then waits is the CLI, cancels
-/// it once the helper started, and checks that the helper is killed.
+/// it once the helper started, and checks that the helper is killed and that no file
+/// named `cached` (the render's cache entry) was kept.
 #[cfg(unix)]
 fn cancelled_render_kills_its_helper(
+    cached: &str,
     render: impl FnOnce(&ProfileStore, &Path, &Path, &formwork_ops::Cancel) -> Result<(), Error> + Send,
 ) {
     use std::os::unix::fs::PermissionsExt;
@@ -1043,13 +1045,29 @@ fn cancelled_render_kills_its_helper(
         assert!(Instant::now() < deadline, "the helper was not killed");
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!home.root().join("cache/previews/acme/theme").exists());
+    let kept = files_under(&home.root().join("cache/previews/acme"));
+    assert!(!kept.iter().any(|path| path.ends_with(cached)), "{kept:?}");
+}
+
+/// The files anywhere under `folder`, none when it does not exist.
+#[cfg(unix)]
+fn files_under(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => files_under(&entry.path()),
+            _ => vec![entry.path()],
+        })
+        .collect()
 }
 
 #[cfg(unix)]
 #[test]
 fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
-    cancelled_render_kills_its_helper(|store, home, cli, cancel| {
+    cancelled_render_kills_its_helper("render.json", |store, home, cli, cancel| {
         formwork_ops::render_theme_pages(store, home, "acme", None, Some(cli), 1, cancel).map(drop)
     });
 }
@@ -1057,7 +1075,7 @@ fn a_cancelled_theme_render_kills_its_helper_and_fails_quietly() {
 #[cfg(unix)]
 #[test]
 fn a_cancelled_web_page_render_kills_its_helper_and_is_never_cached() {
-    cancelled_render_kills_its_helper(|store, home, cli, cancel| {
+    cancelled_render_kills_its_helper("page.html", |store, home, cli, cancel| {
         formwork_ops::render_theme_page_cached(store, home, "acme", None, Some(cli), cancel)
             .map(drop)
     });
