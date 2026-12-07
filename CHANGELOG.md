@@ -2,6 +2,40 @@
 
 All notable changes to Formwork are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [4.3.0] - unreleased
+
+### Added
+
+- A prepared Markdown and an opened DOCX can be reused by the library, so `--to docx,pdf,html` parses the Markdown once.
+- `scripts/app-memory.sh --tour` measures the app's memory after an unattended tour of its screens.
+- New warnings for hostile or looping Markdown, which is now cut instead of crashing, with the text kept: HTM-01 (tags nested more than 64 deep), FTN-01 (a footnote that refers to itself, or nests too deep), FTN-02 (a footnote that nothing refers to, or that a later one replaces) and INL-09 (an image, a footnote or a comment inside `<kbd>`).
+- FTN-03: a footnote that starts with a table, a code block, a comment or a formula gets its number in a paragraph of its own.
+
+### Changed
+
+- Speed, on a 53-section document (about 290 KB of Markdown, 100 pages): Markdown to DOCX takes about 0.15 s instead of 0.26 s (about 40 % less), DOCX to Markdown about 0.12 s instead of 0.15 s, and the work is linear in the size of the document, with no slow case left in long paragraphs, many links or many dollar signs.
+- `--to docx,pdf,html` parses the Markdown once (0.57 s down to 0.48 s on the rich test document), and the theme PDF is compiled while the DOCX and the web page are written. The theme PDF of a 20-section, 41-page document takes about 0.5 s and its web page about 0.05 s.
+- `formwork check` takes about half the time and half the memory (80 ms down to 43 ms, 71 MB down to 37 MB).
+- Listing profiles reads only `profile.yaml`, so a folder of 20 profiles lists in under 2 ms. The theme previews of the app are cached and stopped when an edit makes them out of date; the gallery covers are cheaper to draw.
+- The Mermaid and Typst engines read each font once, and LibreOffice starts once per export.
+- HDG-04 removes the typed number of a heading in a quote, an alert, a list item or a footnote, as it does at the top level.
+- The theme logo in WebP or TIFF is refused with SMP-16, as the specification says.
+- App memory: after browsing every screen, the app holds about 125 to 145 MB instead of 200 to 240 MB, and about 95 to 100 MB when idle. Preview pictures are freed when no screen shows them, and the macOS WebKit page cache is kept small; a cover on the Profiles screen reappears in about 20 ms instead of 5 ms.
+- Settings: "CLI et IA" and "Champs" show one card per row at every width, with aligned code boxes and Copy buttons; commands wrap only between arguments, and paths and JSON blocks scroll.
+- On macOS, a double-click on the top bar zooms the window.
+
+### Fixed
+
+- A link inside a link is split and the outer one reopened after it, in DOCX, the web page and the theme PDF, so no address is lost (INL-10).
+- A table of contents inside a quote or an alert no longer breaks the report and spec theme PDF.
+- A theme preview no longer stays busy after a change is undone.
+- Nested links, lists in alerts, footnote numbers and list levels stay valid in the DOCX.
+- A very long or very deep document (quotes nested past 64 levels, tags past 64 levels, footnotes that refer to each other) no longer crashes or loses text: the excess is flattened or cut with a warning.
+
+### Security
+
+- `serde_json` is upgraded to 1.0.157 (RUSTSEC-2026-0649 and RUSTSEC-2026-0650).
+
 ## [4.2.0] - 2026-12-06
 
 ### Added

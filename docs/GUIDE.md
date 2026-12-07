@@ -1,6 +1,6 @@
 # Formwork guide
 
-Reference for Formwork 4.2. For installation and a first conversion, start with the [README](../README.md#install); the 4.2.0 installers are `Formwork-4.2.0-macos-universal.pkg` (macOS), `Formwork-4.2.0-windows-x64-setup.exe` (Windows), `formwork_4.2.0_amd64.deb` and `formwork-4.2.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
+Reference for Formwork 4.3. For installation and a first conversion, start with the [README](../README.md#install); the 4.3.0 installers are `Formwork-4.3.0-macos-universal.pkg` (macOS), `Formwork-4.3.0-windows-x64-setup.exe` (Windows), `formwork_4.3.0_amd64.deb` and `formwork-4.3.0-linux-x64.tar.gz` (Linux). Coming from 3.0? Read [Upgrading from 3.0](../README.md#upgrading-from-30).
 
 Contents: [Front matter](#front-matter) · [Markdown features](#markdown-features) · [Formulas](#formulas) · [Mermaid diagrams](#mermaid-diagrams) · [Commands](#commands) · [Desktop app](#desktop-app) · [Version history](#version-history) · [Profiles](#profiles) · [Typography](#typography) · [Layout](#layout) · [Warnings](#warnings) · [Known limitations](#known-limitations)
 
@@ -593,8 +593,8 @@ Six sections. Each change is saved and applies at once.
 - **Home**: the start view (with or without the folder column), the side of the folder column, the number of recent files shown, "Clear history…", and the pinned folders table.
 - **Conversion**: the default profile, the formats checked at first, where the outputs go (next to the original file, or a folder you choose), what to do when an output exists (ask, add a number, replace) and after a conversion (show the result, open the file, show it in its folder, or nothing).
 - **Advanced**: the PDF engine (Automatic, Word or LibreOffice, with what was found on this computer and its version); the profile folder, with "Open" and "Change…", which uses the new folder as it is or copies or moves your profiles there; export, import or delete all profiles; the version of Formwork; and export, import or reset the settings.
-- **Command line and AI**: what the CLI and the [MCP server](#mcp) are for, the path of the CLI installed with the app (and whether it answers), the basic commands, and the setup of Claude Code, Claude Desktop and Codex with that path filled in, each ready to copy, with "Copy instructions for my AI agent".
-- **Profiles and fields**: what a field is; what Formwork does by itself (it marks the fields in its own copy of the template, keeps your file as you gave it, and marks again after a replace); how to mark a field in Word (a content control tagged `formwork:<key>`) or in LibreOffice (`{{formwork:<key>}}`, or a content control with that tag); where the body starts; and how keys are written. The Fields tab, the place picker and the check after a replace link to it.
+- **CLI et IA**: what the CLI and the [MCP server](#mcp) are for, the path of the CLI installed with the app (and whether it answers), the basic commands, and the setup of Claude Code, Claude Desktop and Codex with that path filled in, each ready to copy, with "Copy instructions for my AI agent". Each command or setup is one card, with its code box and a Copy button; a command wraps only between arguments, and a path or a JSON block scrolls instead of wrapping.
+- **Champs** ("Profiles and fields"): what a field is; what Formwork does by itself (it marks the fields in its own copy of the template, keeps your file as you gave it, and marks again after a replace); how to mark a field in Word (a content control tagged `formwork:<key>`) or in LibreOffice (`{{formwork:<key>}}`, or a content control with that tag); where the body starts; and how keys are written. The Fields tab, the place picker and the check after a replace link to it.
 
 The settings live in `settings.json` in the Formwork folder, next to `history.json` (the conversions) and `pinned.json` (the pinned folders). Only the app reads them. The profile folder setting lives in `config.json`, which the CLI and the MCP server read too.
 
@@ -998,6 +998,15 @@ The warnings of the 4.0 features:
 | MER-03 | A diagram's text is drawn as outlines of Liberation Sans: the template's body font is not named, not installed, has no usable regular face, or forbids embedding. A note per diagram also says when something was not drawn as asked, such as a bold font file left out. |
 | PRF-06 | A profile needs a later Formwork (format 3, written by Formwork 4.1 or later): `profile list` and a bundle import skip it; importing it alone is an error. |
 | PRF-07 | A file of a profile package that this version does not know has an unsafe name, or would take those files past 64 MB in all: it is left out. |
+
+The warnings of 4.3, for nested or looping Markdown (the text is always kept):
+
+| ID | When |
+|---|---|
+| HTM-01 | HTML tags and formatting nested more than 64 deep are flattened, once per document. |
+| FTN-01 | A footnote that refers to itself, or footnotes nested more than 16 deep or past the budget, are cut at the repeat. |
+| FTN-02 | A footnote that nothing refers to, or that a later one of the same label replaces, is dropped. |
+| INL-09 | In `<kbd>` or in `<code>` of an HTML table cell, an image, a footnote or a comment is dropped. |
 
 The warnings of the 4.1 and 4.2 features:
 
