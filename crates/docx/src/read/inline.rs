@@ -1633,20 +1633,14 @@ mod tests {
 
     #[test]
     fn inl_01_many_formatted_runs_nest_in_linear_time() {
-        let time = |count: usize| {
+        crate::linear_time::assert_linear(20_000, |count| {
             let atoms: Vec<Atom> = (0..count)
                 .map(|i| Atom {
                     fmt: [BOLD, 0, ITALIC, 0, BOLD | ITALIC, 0][i % 6],
                     leaf: Leaf::Text(format!("w{i} ")),
                 })
                 .collect();
-            let start = std::time::Instant::now();
             nest(atoms);
-            start.elapsed().as_secs_f64()
-        };
-        time(1000);
-        let (small, large) = (time(20_000), time(40_000));
-        // Quadratic work would take 4 times as long; leave room for a busy machine.
-        assert!(large < small * 3.0 + 0.05, "{small} s, then {large} s");
+        });
     }
 }

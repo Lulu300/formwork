@@ -1,27 +1,10 @@
 //! Linear-time parsing and emission: inputs twice as long take about twice as long, and
 //! the output does not change (MTH-01, TBL-08, TBL-09, HTM-01, TXT-01, INL-06).
 
-use std::time::Instant;
-
 use formwork_docx::model::{Block, Inline};
 use formwork_docx::{emit_markdown, parse_markdown};
 
-/// Asserts that `run(2 n)` takes about twice as long as `run(n)`, not four times: the best
-/// of two runs each, with room for a busy machine.
-fn assert_linear(n: usize, run: impl Fn(usize)) {
-    let time = |n: usize| {
-        (0..2)
-            .map(|_| {
-                let start = Instant::now();
-                run(n);
-                start.elapsed().as_secs_f64()
-            })
-            .fold(f64::MAX, f64::min)
-    };
-    run(n / 10);
-    let (small, large) = (time(n), time(2 * n));
-    assert!(large < small * 3.0 + 0.05, "{small} s, then {large} s");
-}
+use crate::linear_time::assert_linear;
 
 /// The text of inlines, failing on anything else.
 fn text_only(inlines: &[Inline]) -> String {
