@@ -111,8 +111,11 @@ struct Writer<'a> {
     captions: bool,
     /// The kind of each alert written.
     alerts: Vec<AlertKind>,
-    /// Whether a link is being written: a link holds no other link.
-    in_link: bool,
+    /// The opening of the link being written, to close and reopen it around a link
+    /// inside it.
+    link_open: Option<String>,
+    /// The functions opened inside that link, innermost last.
+    link_tags: Vec<&'static str>,
     /// Whether a footnote is being written: its pictures are no numbered figures.
     in_note: bool,
 }
@@ -158,7 +161,8 @@ impl<'a> Writer<'a> {
             comment_warned: false,
             captions: false,
             alerts: Vec::new(),
-            in_link: false,
+            link_open: None,
+            link_tags: Vec::new(),
             in_note: false,
         }
     }
@@ -385,9 +389,11 @@ impl<'a> Writer<'a> {
     }
 
     fn inline(&mut self, out: &mut String, inline: &Inline) {
-        let wrap = |writer: &mut Self, out: &mut String, function: &str, content| {
+        let wrap = |writer: &mut Self, out: &mut String, function: &'static str, content| {
             *out += &format!("#{function}[");
+            writer.link_tags.push(function);
             writer.inlines(out, content);
+            writer.link_tags.pop();
             *out += "]";
         };
         match inline {
@@ -404,12 +410,13 @@ impl<'a> Writer<'a> {
             Inline::Footnote(content) => {
                 // The note is no part of a link its reference sits in.
                 let outer = (
-                    std::mem::take(&mut self.in_link),
+                    self.link_open.take(),
+                    std::mem::take(&mut self.link_tags),
                     std::mem::replace(&mut self.in_note, true),
                 );
                 let mut note = String::new();
                 self.blocks(&mut note, content);
-                (self.in_link, self.in_note) = outer;
+                (self.link_open, self.link_tags, self.in_note) = outer;
                 *out += &format!("#fw-note[{}]", note.trim_end());
             }
             Inline::LineBreak => *out += "#linebreak()",
@@ -422,10 +429,11 @@ impl<'a> Writer<'a> {
     }
 
     /// A link: `#slug` to its heading (LNK-01), anything else to its address. A link
-    /// without an address gives its text, as in the DOCX (LNK-04), and so does a link
-    /// inside another.
+    /// without an address gives its text, as in the DOCX (LNK-04). A link inside another
+    /// closes the outer link, and the functions open in it, and opens them again after
+    /// itself (INL-10), so both keep their address.
     fn link(&mut self, out: &mut String, url: &str, content: &[Inline]) {
-        if url.is_empty() || self.in_link {
+        if url.is_empty() {
             self.inlines(out, content);
             return;
         }
@@ -441,11 +449,22 @@ impl<'a> Writer<'a> {
             },
             None => string(url),
         };
-        *out += &format!("#link({target})[");
-        self.in_link = true;
-        self.inlines(out, content);
-        self.in_link = false;
-        *out += "]";
+        let open = format!("#link({target})[");
+        let outer = (
+            self.link_open.replace(open.clone()),
+            std::mem::take(&mut self.link_tags),
+        );
+        let mut link = open.clone();
+        self.inlines(&mut link, content);
+        link += "]";
+        (self.link_open, self.link_tags) = outer;
+        let Some(outer) = &self.link_open else {
+            *out += &without_empty_pieces(&link, &open);
+            return;
+        };
+        let close = "]".repeat(self.link_tags.len());
+        let reopen: String = self.link_tags.iter().map(|f| format!("#{f}[")).collect();
+        *out += &format!("{close}]{reopen}{link}{close}{outer}{reopen}");
     }
 
     /// A picture at its native size at 96 DPI, scaled down to fit (IMG-02). A remote
@@ -455,9 +474,9 @@ impl<'a> Writer<'a> {
         if is_remote(src) {
             self.warn(message::smp_02_remote_image(src));
             let shown = text(if alt.trim().is_empty() { src } else { alt });
-            *out += &match self.in_link {
-                true => shown,
-                false => format!("#link({})[{shown}]", string(src)),
+            *out += &match self.link_open {
+                Some(_) => shown,
+                None => format!("#link({})[{shown}]", string(src)),
             };
             return;
         }
@@ -511,4 +530,33 @@ fn alignment(align: Alignment) -> Option<&'static str> {
         Alignment::Center => Some("center"),
         Alignment::Right => Some("right"),
     }
+}
+
+/// `link` without the pieces of it left empty by closing and opening it again around
+/// inner links: `open`, the functions opened right after it, and their closing brackets.
+fn without_empty_pieces(link: &str, open: &str) -> String {
+    const FUNCTIONS: [&str; 6] = ["emph", "strong", "strike", "underline", "sub", "super"];
+    let mut kept = String::new();
+    let mut rest = link;
+    while let Some(start) = rest.find(open) {
+        kept += &rest[..start];
+        let mut after = &rest[start + open.len()..];
+        let mut opened = 1;
+        while let Some(inner) = FUNCTIONS
+            .iter()
+            .find_map(|f| after.strip_prefix(&format!("#{f}[")))
+        {
+            after = inner;
+            opened += 1;
+        }
+        let closed = after.len() - after.trim_start_matches(']').len();
+        if closed >= opened {
+            // Brackets past the empty piece close what holds it.
+            rest = &after[opened..];
+        } else {
+            kept += open;
+            rest = &rest[start + open.len()..];
+        }
+    }
+    kept + rest
 }

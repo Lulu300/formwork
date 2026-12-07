@@ -641,6 +641,21 @@ fn a_link_holds_no_other_link() {
 }
 
 #[test]
+fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+    let (markup, _) = body(
+        "<table><tr><td><a href=\"https://a.example\"><b>a <a href=\"https://b.example\">b</a> c</b></a></td></tr></table>\n",
+    );
+    assert!(
+        markup.contains(concat!(
+            "#link(\"https://a.example\")[#strong[a] ]",
+            "#link(\"https://b.example\")[#strong[b]]",
+            "#link(\"https://a.example\")[ #strong[c]]"
+        )),
+        "{markup}"
+    );
+}
+
+#[test]
 fn a_picture_alone_in_a_footnote_is_no_numbered_figure() {
     let png = STANDARD.encode([
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,

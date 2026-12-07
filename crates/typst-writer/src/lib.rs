@@ -18,7 +18,7 @@ use formwork_core::{Error, Output, ProfilePackage, Warning};
 use formwork_docx::model::Block;
 use formwork_docx::theme::look::{self, Front, Look, Role, ThemeTexts, Word};
 use formwork_docx::theme::words::Words;
-use formwork_docx::theme::{ThemeInput, theme_assets, theme_input};
+use formwork_docx::theme::{ThemeInput, has_toc, theme_assets, theme_input};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -713,16 +713,6 @@ fn iso_date(text: &str) -> Option<(i32, u8, u8)> {
     Some((year, month, day))
 }
 
-/// Whether `blocks` hold a `<!-- toc -->` marker, also in quotes, alerts and list items.
-fn has_toc(blocks: &[Block]) -> bool {
-    blocks.iter().any(|block| match block {
-        Block::Toc => true,
-        Block::Quote(content) | Block::Alert { content, .. } => has_toc(content),
-        Block::List(list) => list.items.iter().any(|item| has_toc(&item.content)),
-        _ => false,
-    })
-}
-
 /// Removes every `<!-- toc -->` marker of `blocks`, also in quotes, alerts and list items.
 fn remove_toc(blocks: &mut Vec<Block>) {
     blocks.retain(|block| *block != Block::Toc);
@@ -763,6 +753,7 @@ fn hoist_toc(blocks: &mut Vec<Block>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use formwork_docx::model::Inline;
 
     #[test]
     fn smp_18_typst_text_cannot_pass_for_formwork() {
@@ -876,5 +867,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// INL-10: a link inside a link, also under formatting, closes the outer link and
+    /// the functions open in it, and opens them again after itself.
+    #[test]
+    fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+        let package =
+            formwork_core::family::FamilyPackage::of_built_in_theme("paper".parse().unwrap(), "en")
+                .resolve(None)
+                .unwrap()
+                .value;
+        let input = theme_input("# X\n", &package, &[], true).unwrap().value;
+        let text = |text: &str| Inline::Text(text.into());
+        let link = |url: &str, content| Inline::Link {
+            url: url.into(),
+            title: None,
+            content,
+        };
+        let nested = link(
+            "https://a.example",
+            vec![Inline::Strong(vec![
+                text("a "),
+                link("https://b.example", vec![text("b")]),
+                text(" c"),
+            ])],
+        );
+        // An inner link at either end leaves no empty piece of the outer one.
+        let ends = link(
+            "https://a.example",
+            vec![Inline::Emphasis(vec![
+                link("https://b.example", vec![text("b")]),
+                text(" c "),
+                link("https://d.example", vec![text("d")]),
+            ])],
+        );
+        let markup = body::slot(&input, &[vec![nested], vec![ends]]).value;
+        assert_eq!(
+            markup.as_deref(),
+            Some(concat!(
+                "#link(\"https://a.example\")[#strong[a ]]",
+                "#strong[#link(\"https://b.example\")[b]]",
+                "#link(\"https://a.example\")[#strong[ c]]",
+                "\n\n",
+                "#emph[#link(\"https://b.example\")[b]]",
+                "#link(\"https://a.example\")[#emph[ c ]]",
+                "#emph[#link(\"https://d.example\")[d]]"
+            ))
+        );
     }
 }

@@ -162,7 +162,7 @@ pub fn theme_input(
     } = document;
     // The theme shows the version the Word document shows (FMT-10).
     fm.version = version;
-    if fm.toc == Some(true) && !blocks.contains(&Block::Toc) {
+    if fm.toc == Some(true) && !has_toc(&blocks) {
         blocks.insert(0, Block::Toc);
     }
     let slugs = slugs(&blocks);
@@ -324,6 +324,16 @@ pub fn html_lines(html: &str) -> Vec<String> {
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// Whether `blocks` hold a `<!-- toc -->` marker, also in quotes, alerts and list items.
+pub fn has_toc(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Toc => true,
+        Block::Quote(content) | Block::Alert { content, .. } => has_toc(content),
+        Block::List(list) => list.items.iter().any(|item| has_toc(&item.content)),
+        _ => false,
+    })
 }
 
 /// Whether an image or link address points to the network (IMG-08, SMP-02).

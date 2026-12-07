@@ -492,3 +492,18 @@ fn a_picture_alone_in_a_list_item_is_a_figure() {
         "{html}"
     );
 }
+
+#[test]
+fn inl_10_a_link_in_a_link_closes_and_reopens_the_outer_one() {
+    let markdown = "<table><tr><td><a href=\"https://a.example\"><b>a <a href=\"https://b.example\">b</a> c</b></a></td></tr></table>\n";
+    let (html, _) = page(markdown);
+    super::assert_valid_nesting(&html);
+    assert!(
+        html.contains(concat!(
+            "<a href=\"https://a.example\"><strong>a</strong> </a>",
+            "<a href=\"https://b.example\"><strong>b</strong></a>",
+            "<a href=\"https://a.example\"> <strong>c</strong></a>"
+        )),
+        "{html}"
+    );
+}

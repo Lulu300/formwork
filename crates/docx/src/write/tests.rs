@@ -1833,7 +1833,7 @@ fn quo_03_a_nested_alert_is_one_step_deeper() {
 }
 
 #[test]
-fn ftn_the_number_never_lands_in_a_table_a_comment_or_code() {
+fn ftn_03_the_number_never_lands_in_a_table_a_comment_or_code() {
     for markdown in [
         "Text[^1]\n\n[^1]: | A |\n    | --- |\n    | 1 |\n",
         "Text[^1]\n\n[^1]: <!-- c -->\n\n    Note.\n",
