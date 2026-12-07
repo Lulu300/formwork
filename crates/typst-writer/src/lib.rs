@@ -163,12 +163,12 @@ pub fn write(
         _ => None,
     };
     match look.toc_show {
-        TocShow::Auto => {}
-        TocShow::Always if !input.blocks.contains(&Block::Toc) => {
+        TocShow::Auto => hoist_toc(&mut input.blocks),
+        TocShow::Always if !has_toc(&input.blocks) => {
             input.blocks.insert(0, Block::Toc);
         }
-        TocShow::Always => {}
-        TocShow::Never => input.blocks.retain(|block| *block != Block::Toc),
+        TocShow::Always => hoist_toc(&mut input.blocks),
+        TocShow::Never => remove_toc(&mut input.blocks),
     }
     let (tag, lang) = look::language(&input, package);
     let body = body::write(&input, base_dir, package, diagrams)?;
@@ -559,7 +559,7 @@ fn shown_words(input: &ThemeInput, front: &Front, look: &Look, body: &Body) -> V
         shown.extend([Word::Page, Word::Of]);
     }
     let toc = look.toc_show == TocShow::Always
-        || look.toc_show == TocShow::Auto && input.blocks.contains(&Block::Toc);
+        || look.toc_show == TocShow::Auto && has_toc(&input.blocks);
     let parts = [
         (toc, Word::Contents),
         (front.draft, Word::Draft),
@@ -711,6 +711,53 @@ fn iso_date(text: &str) -> Option<(i32, u8, u8)> {
         .ok()
         .filter(|d| (1..=31).contains(d))?;
     Some((year, month, day))
+}
+
+/// Whether `blocks` hold a `<!-- toc -->` marker, also in quotes, alerts and list items.
+fn has_toc(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Toc => true,
+        Block::Quote(content) | Block::Alert { content, .. } => has_toc(content),
+        Block::List(list) => list.items.iter().any(|item| has_toc(&item.content)),
+        _ => false,
+    })
+}
+
+/// Removes every `<!-- toc -->` marker of `blocks`, also in quotes, alerts and list items.
+fn remove_toc(blocks: &mut Vec<Block>) {
+    blocks.retain(|block| *block != Block::Toc);
+    blocks.iter_mut().for_each(remove_nested_toc);
+}
+
+/// Removes the `<!-- toc -->` markers that `block` holds.
+fn remove_nested_toc(block: &mut Block) {
+    match block {
+        Block::Quote(content) | Block::Alert { content, .. } => remove_toc(content),
+        Block::List(list) => {
+            for item in &mut list.items {
+                remove_toc(&mut item.content);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Moves each `<!-- toc -->` marker that a quote, an alert or a list holds right before
+/// the top-level block that holds it: a theme's contents may start a page, which no
+/// container allows. A quote left empty goes.
+fn hoist_toc(blocks: &mut Vec<Block>) {
+    let mut placed = Vec::with_capacity(blocks.len());
+    for mut block in std::mem::take(blocks) {
+        if block != Block::Toc && has_toc(std::slice::from_ref(&block)) {
+            remove_nested_toc(&mut block);
+            placed.push(Block::Toc);
+            if block == Block::Quote(Vec::new()) {
+                continue;
+            }
+        }
+        placed.push(block);
+    }
+    *blocks = placed;
 }
 
 #[cfg(test)]

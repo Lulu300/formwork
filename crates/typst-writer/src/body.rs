@@ -7,7 +7,7 @@ use std::path::Path;
 use formwork_core::diagram::DiagramRenderer;
 use formwork_core::message;
 use formwork_core::{Error, Output, ProfilePackage, Warning};
-use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListKind};
+use formwork_docx::model::{AlertKind, Alignment, Block, Inline, List, ListItem, ListKind};
 use formwork_docx::theme::look;
 use formwork_docx::theme::{
     Diagram, Picture, ThemeInput, draw_diagrams, html_lines, is_remote, load_picture, table_grid,
@@ -111,6 +111,10 @@ struct Writer<'a> {
     captions: bool,
     /// The kind of each alert written.
     alerts: Vec<AlertKind>,
+    /// Whether a link is being written: a link holds no other link.
+    in_link: bool,
+    /// Whether a footnote is being written: its pictures are no numbered figures.
+    in_note: bool,
 }
 
 /// A file of the job and the size it is shown at.
@@ -154,6 +158,8 @@ impl<'a> Writer<'a> {
             comment_warned: false,
             captions: false,
             alerts: Vec::new(),
+            in_link: false,
+            in_note: false,
         }
     }
 
@@ -172,14 +178,19 @@ impl<'a> Writer<'a> {
         let start = out.len();
         match block {
             Block::Heading { level, content } => {
+                // Its number comes before the headings of the footnotes it holds.
                 self.headings += 1;
+                let n = self.headings;
                 *out += &format!("#heading(level: {})[", level.clamp(&1, &6));
                 self.inlines(out, content);
-                *out += &format!("]<fw-h{}>", self.headings);
+                *out += &format!("]<fw-h{n}>");
             }
             Block::Paragraph(content) => match content.as_slice() {
-                // A picture alone in its paragraph is a figure, its alt text a caption.
-                [Inline::Image { src, alt, .. }] if !is_remote(src) => self.figure(out, src, alt),
+                // A picture alone in its paragraph is a figure, its alt text a caption; in
+                // a footnote it stays a picture.
+                [Inline::Image { src, alt, .. }] if !is_remote(src) && !self.in_note => {
+                    self.figure(out, src, alt);
+                }
                 _ => self.inlines(out, content),
             },
             Block::CodeBlock { language, code } => self.code_block(out, language.as_deref(), code),
@@ -256,27 +267,61 @@ impl<'a> Writer<'a> {
         *out += &format!("#fw-code({language}, {})", string(code));
     }
 
-    /// A bullet or ordered list; a list whose items are all tasks shows their boxes
-    /// instead of bullets (LST-06).
+    /// A bullet or ordered list, tight unless an item holds several blocks other than
+    /// its text and a sublist (LST-05). Tasks show their boxes instead of bullets: a bullet
+    /// list that mixes tasks and plain items is written as one list per run of each, so
+    /// that no item shows both (LST-06).
     fn list(&mut self, out: &mut String, list: &List) {
-        let all_tasks = list.items.iter().all(|item| item.task.is_some());
-        let tight = list.items.iter().all(|item| item.content.len() <= 1);
-        *out += &match list.kind {
-            ListKind::Ordered { start } => format!("#enum(start: {start}, tight: {tight},\n"),
-            ListKind::Bullet if all_tasks => format!("#fw-tasks(tight: {tight},\n"),
-            ListKind::Bullet => format!("#list(tight: {tight},\n"),
+        let tight = list.items.iter().all(|item| {
+            matches!(
+                item.content.as_slice(),
+                [] | [_] | [Block::Paragraph(_), Block::List(_)]
+            )
+        });
+        let runs: Vec<&[ListItem]> = match list.kind {
+            ListKind::Bullet => list
+                .items
+                .chunk_by(|a, b| a.task.is_some() == b.task.is_some())
+                .collect(),
+            ListKind::Ordered { .. } => vec![&list.items],
         };
-        for item in &list.items {
-            *out += "  [";
-            if let Some(done) = item.task {
-                *out += &format!("#fw-task({done}) ");
+        for (index, items) in runs.into_iter().enumerate() {
+            if index > 0 {
+                *out += "\n\n";
             }
-            let mut content = String::new();
-            self.blocks(&mut content, &item.content);
-            *out += content.trim_end();
-            *out += "],\n";
+            *out += &match list.kind {
+                ListKind::Ordered { start } => format!("#enum(start: {start}, tight: {tight},\n"),
+                ListKind::Bullet if items[0].task.is_some() => {
+                    format!("#fw-tasks(tight: {tight},\n")
+                }
+                ListKind::Bullet => format!("#list(tight: {tight},\n"),
+            };
+            for item in items {
+                self.item(out, item, tight);
+            }
+            *out += ")";
         }
-        *out += ")";
+    }
+
+    /// One list item; in a tight list its blocks follow one another without a blank
+    /// line, as a sublist does in Markdown.
+    fn item(&mut self, out: &mut String, item: &ListItem, tight: bool) {
+        *out += "  [";
+        if let Some(done) = item.task {
+            *out += &format!("#fw-task({done}) ");
+        }
+        let blocks: Vec<String> = item
+            .content
+            .iter()
+            .map(|block| {
+                let mut markup = String::new();
+                self.block(&mut markup, block);
+                markup.trim_end().to_owned()
+            })
+            .filter(|markup| !markup.is_empty())
+            .collect();
+        *out += &blocks.join(if tight { "\n" } else { "\n\n" });
+        *out += "],\n";
     }
 
     /// A table, with its merged cells (TBL-09) and its header rows.
@@ -357,8 +402,14 @@ impl<'a> Writer<'a> {
             Inline::Link { url, content, .. } => self.link(out, url, content),
             Inline::Image { src, alt, .. } => self.image(out, src, alt),
             Inline::Footnote(content) => {
+                // The note is no part of a link its reference sits in.
+                let outer = (
+                    std::mem::take(&mut self.in_link),
+                    std::mem::replace(&mut self.in_note, true),
+                );
                 let mut note = String::new();
                 self.blocks(&mut note, content);
+                (self.in_link, self.in_note) = outer;
                 *out += &format!("#fw-note[{}]", note.trim_end());
             }
             Inline::LineBreak => *out += "#linebreak()",
@@ -371,9 +422,10 @@ impl<'a> Writer<'a> {
     }
 
     /// A link: `#slug` to its heading (LNK-01), anything else to its address. A link
-    /// without an address gives its text, as in the DOCX (LNK-04).
+    /// without an address gives its text, as in the DOCX (LNK-04), and so does a link
+    /// inside another.
     fn link(&mut self, out: &mut String, url: &str, content: &[Inline]) {
-        if url.is_empty() {
+        if url.is_empty() || self.in_link {
             self.inlines(out, content);
             return;
         }
@@ -390,18 +442,23 @@ impl<'a> Writer<'a> {
             None => string(url),
         };
         *out += &format!("#link({target})[");
+        self.in_link = true;
         self.inlines(out, content);
+        self.in_link = false;
         *out += "]";
     }
 
     /// A picture at its native size at 96 DPI, scaled down to fit (IMG-02). A remote
-    /// picture is not fetched: its alt text links to it (SMP-02). A picture that cannot
-    /// be read leaves its alt text, as in the DOCX.
+    /// picture is not fetched: its alt text links to it, or shows in the link it sits in
+    /// (SMP-02). A picture that cannot be read leaves its alt text, as in the DOCX.
     fn image(&mut self, out: &mut String, src: &str, alt: &str) {
         if is_remote(src) {
             self.warn(message::smp_02_remote_image(src));
-            let shown = if alt.trim().is_empty() { src } else { alt };
-            *out += &format!("#link({})[{}]", string(src), text(shown));
+            let shown = text(if alt.trim().is_empty() { src } else { alt });
+            *out += &match self.in_link {
+                true => shown,
+                false => format!("#link({})[{shown}]", string(src)),
+            };
             return;
         }
         match self.placed(src) {
