@@ -1707,12 +1707,14 @@ pub fn proofing_tag(docx: &[u8]) -> Option<String> {
     });
     static LANG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<w:lang\b[^>]*?\sw:val="([^"]*)""#).expect("valid regex"));
-    let styles = ZipArchive::new(Cursor::new(docx)).ok().and_then(|mut zip| {
-        let entry = zip.by_name("word/styles.xml").ok()?;
-        let size = entry.size();
-        let xml = crate::archive::read_limited(entry, size, MAX_DOCX_PART_BYTES).ok()??;
-        String::from_utf8(xml).ok()
-    })?;
+    let styles = ZipArchive::new(Cursor::new(docx))
+        .ok()
+        .and_then(|mut zip| {
+            let entry = zip.by_name("word/styles.xml").ok()?;
+            let size = entry.size();
+            let xml = crate::archive::read_limited(entry, size, MAX_DOCX_PART_BYTES).ok()??;
+            String::from_utf8(xml).ok()
+        })?;
     let normal = STYLE
         .captures_iter(&styles)
         .find(|style| PARAGRAPH.is_match(&style[1]) && DEFAULT.is_match(&style[1]))

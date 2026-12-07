@@ -86,12 +86,12 @@ pub fn document_summary(path: &Path) -> Result<DocumentSummary, Error> {
     })
 }
 
-/// The language of a `.md` or `.docx` file, and its source: the front matter `lang`, else
-/// for a DOCX the variant it records, as the document proofs it (`en-GB`), its embedded front matter `lang` or its default
-/// proofing language, else a guess from the text when it has at least 20 words and the
-/// guess is reliable. `None` when nothing tells. A guess only picks among the languages
-/// Formwork writes dates in: English, French, German, Spanish, Italian, Dutch and
-/// Portuguese.
+/// The language of a `.md` or `.docx` file, and where it comes from. In order: the front
+/// matter `lang`; for a DOCX, the variant it records, with the region of its proofing
+/// language (`en-GB`), then its embedded front matter `lang`, then its default proofing
+/// language; else a guess from the text, when it has at least 20 words and the guess is
+/// reliable. `None` when nothing tells. A guess only picks among the languages Formwork
+/// writes dates in: English, French, German, Spanish, Italian, Dutch and Portuguese.
 pub fn detect_language(path: &Path) -> Result<Option<DetectedLanguage>, Error> {
     Ok(Document::read(path)?.language())
 }
