@@ -221,6 +221,21 @@ pub fn convert(store: &ProfileStore, request: &ConvertRequest) -> Result<Output<
     }
 }
 
+/// Warns, in the result of [`convert`] for `request`, that the PDF engine it names has no
+/// effect when the conversion made no PDF (PDF-10). For the CLI and the MCP server, where
+/// the engine is given for this conversion; the app passes its Settings engine with every
+/// conversion, so it leaves this out.
+pub fn warn_unused_pdf_engine(request: &ConvertRequest, converted: &mut Output<Converted>) {
+    // A PDF asked for records its engine, also when it failed.
+    if let (Some(engine), None) = (request.pdf_engine, &converted.value.pdf_engine) {
+        converted
+            .warnings
+            .push(Warning::new(message::pdf_10_engine_unused(engine_id(
+                engine,
+            ))));
+    }
+}
+
 /// Exports the PDF of an existing DOCX next to it, e.g. to retry the PDF of a partial
 /// result (D18): a DOCX → PDF [`convert`]. The engine is `engine`, else the one the DOCX
 /// records in its front matter, else its profile's, else auto. `on_existing` applies to

@@ -620,6 +620,10 @@ fn english_texts_are_unchanged() {
             "skipped profile /p/acme.formwork-profile: it needs a later Formwork",
         ),
         (
+            pdf_10_engine_unused("word"),
+            "the PDF engine word has no effect: this conversion makes no PDF",
+        ),
+        (
             prf_08_theme_pdf("acme", "es", "word"),
             "profile acme has no Word template for es: the PDF is made from its theme, not with word",
         ),

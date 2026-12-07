@@ -659,7 +659,9 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             ExitCode::SUCCESS
         }
         Command::Convert(args) => {
-            let output = formwork_ops::convert(&store, &args.request())?;
+            let request = args.request();
+            let mut output = formwork_ops::convert(&store, &request)?;
+            formwork_ops::warn_unused_pdf_engine(&request, &mut output);
             // A failed PDF next to a written document still fails the command (D18).
             let pdf_error = output.value.pdf_error.clone();
             let code = report(json, output, written);
