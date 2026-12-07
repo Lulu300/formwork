@@ -1,6 +1,6 @@
 // The pure rules of Settings › Command line and AI: the CLI the app found, the basic
-// commands, the setup of each AI agent with the real path filled in, and the text an agent
-// can follow to set itself up. The section only shows and copies these texts: it never
+// commands and where they may wrap, the setup of each AI agent with the real path filled in,
+// and the text an agent can follow to set itself up. The section only shows and copies these texts: it never
 // edits an agent's configuration.
 
 import { invoke } from "@tauri-apps/api/core";
@@ -65,6 +65,43 @@ export function cliState(found: CommandLine): "ready" | "link" | "missing" {
 export function shellWord(path: string, os: string): string {
   if (/^[\w@%+=:,./\\-]+$/.test(path)) return path;
   return os === "windows" ? `"${path}"` : `'${path.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * The arguments of a shell command, the places where a narrow box may wrap it: the words
+ * outside quotes, each option kept with the value after it (`--profile <id>`, `-- /path`).
+ * A flag before a plain word is taken as its option too; that only moves a wrap.
+ */
+export function commandArgs(command: string): string[] {
+  const words: string[] = [];
+  let word = "";
+  let quote = "";
+  let escaped = false;
+  for (const char of command) {
+    if (!quote && !escaped && /\s/.test(char)) {
+      if (word) words.push(word);
+      word = "";
+      continue;
+    }
+    if (escaped) escaped = false;
+    else if (quote) quote = char === quote ? "" : quote;
+    else if (char === "'" || char === '"') quote = char;
+    else escaped = char === "\\";
+    word += char;
+  }
+  if (word) words.push(word);
+
+  const args: string[] = [];
+  for (let index = 0; index < words.length; index++) {
+    const next = words[index + 1];
+    if (words[index].startsWith("-") && next !== undefined && !next.startsWith("-")) {
+      args.push(`${words[index]} ${next}`);
+      index++;
+    } else {
+      args.push(words[index]);
+    }
+  }
+  return args;
 }
 
 /** The setup of each AI agent for the CLI at `path`. */

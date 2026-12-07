@@ -6,6 +6,7 @@ import {
   agentSetups,
   basicCommands,
   cliState,
+  commandArgs,
   shellWord,
   unknownCommandLine,
 } from "./agents";
@@ -55,6 +56,41 @@ describe("shellWord", () => {
     expect(shellWord("/Users/jo/My Apps/formwork", "macos")).toBe("'/Users/jo/My Apps/formwork'");
     expect(shellWord("/home/o'neil/formwork", "linux")).toBe("'/home/o'\\''neil/formwork'");
     expect(shellWord(WINDOWS.path!, "windows")).toBe(`"${WINDOWS.path}"`);
+  });
+});
+
+describe("commandArgs", () => {
+  it("keeps each option with its value", () => {
+    expect(commandArgs("formwork convert rapport.md --profile <id>")).toEqual([
+      "formwork",
+      "convert",
+      "rapport.md",
+      "--profile <id>",
+    ]);
+    expect(commandArgs("formwork convert rapport.docx --to md")).toEqual(["formwork", "convert", "rapport.docx", "--to md"]);
+  });
+
+  it("keeps `--` with the path after it", () => {
+    expect(commandArgs(agentSetups(MAC).claudeCode)).toEqual([
+      "claude",
+      "mcp",
+      "add",
+      "--scope user",
+      "formwork",
+      "-- /usr/local/bin/formwork",
+      "mcp",
+    ]);
+  });
+
+  it("keeps a quoted path with spaces in one argument", () => {
+    expect(commandArgs(agentSetups(WINDOWS).claudeCode).slice(-2)).toEqual([`-- "${WINDOWS.path}"`, "mcp"]);
+    const quoted = shellWord("/home/o'neil/My Apps/formwork", "linux");
+    expect(commandArgs(`${quoted} --help`)).toEqual([quoted, "--help"]);
+  });
+
+  it("splits a plain command at each word", () => {
+    expect(commandArgs("formwork profile list")).toEqual(["formwork", "profile", "list"]);
+    expect(commandArgs("formwork --help")).toEqual(["formwork", "--help"]);
   });
 });
 

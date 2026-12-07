@@ -1,8 +1,8 @@
 <!-- The Settings screen (SPEC §14): a rail with the sections Appearance, Home, Conversion,
      Advanced, Command line and AI, and Profiles and fields, and one card per group of
      settings. Each change is saved and applies at once. The cards sit side by side from the
-     very large layout (1800) up, except the tables. A link from another screen opens it at
-     a section and scrolls to its anchor (`help.svelte.ts`). -->
+     very large layout (1800) up, except the tables and the help cards. A link from another
+     screen opens it at a section and scrolls to its anchor (`help.svelte.ts`). -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
@@ -151,6 +151,13 @@
     grid-column: 1 / -1;
   }
 
+  /* A help card (Command line and AI, Profiles and fields): one per row at every width, so
+     none is stretched beside a taller one, and not `.full`, so the pairing below never
+     reaches it. From the very large layout up, its lines would grow too long: it is capped. */
+  .grid > :global(.help) {
+    grid-column: 1 / -1;
+  }
+
   @media (max-width: 1099.98px) {
     .grid {
       grid-template-columns: minmax(0, 1fr);
@@ -161,6 +168,10 @@
   @media (min-width: 1800px) {
     .grid > :global(.full:not(.table)) {
       grid-column: auto;
+    }
+
+    .grid > :global(.help) {
+      max-width: 1200px;
     }
   }
 </style>
