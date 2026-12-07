@@ -27,7 +27,7 @@ Owns:
 3. **Fewer copies and opens.**
    - `export_to` (`629-638`): rename the PDF from the temp folder to the destination; copy only on a cross-device error.
    - `docx_to_markdown` (`1113-1162`) and `Document::read` (`summary.rs`, left by WP-96b): open the DOCX ZIP once, using WP-95's API.
-   - Helper clients (`web_page.rs:173`, `theme_pdf.rs:249`): WP-92a added `stop` in `diagram.rs` (wait up to a short grace after a clean exchange, then kill; kill at once on timeout or error). Move it to `helper.rs` and use it in all three clients.
+   - Helper clients (`web_page.rs:173`, `theme_pdf.rs:249`): WP-92a added `stop` in `diagram.rs` (wait up to a short grace after a clean exchange, then kill; kill at once on timeout or error). Move it to `helper.rs` and use it in all three clients. WP-97b already added `Cancel` and `next_line` there: build on them. Also fix the web-page cancel test in `crates/ops/tests/all/themes.rs`, whose "nothing cached" assert looks at the theme PDF cache instead of the page cache.
 
 ## Tests
 
