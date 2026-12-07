@@ -153,7 +153,7 @@
 
   /* A help card (Command line and AI, Profiles and fields): one per row at every width, so
      none is stretched beside a taller one, and not `.full`, so the pairing below never
-     reaches it. From the very large layout up, its lines would grow too long: it is capped. */
+     reaches it. */
   .grid > :global(.help) {
     grid-column: 1 / -1;
   }
@@ -168,10 +168,6 @@
   @media (min-width: 1800px) {
     .grid > :global(.full:not(.table)) {
       grid-column: auto;
-    }
-
-    .grid > :global(.help) {
-      max-width: 1200px;
     }
   }
 </style>

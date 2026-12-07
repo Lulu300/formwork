@@ -134,6 +134,7 @@ becomes 13 px ink. Same strings, same anchors, same actions, no new i18n key.
 1. **Long commands** wrap only between arguments, the next line indented by two characters.
    Paths, JSON and TOML never wrap: their box scrolls horizontally.
 2. **Commandes de base**: one row per command.
-3. **Windows of 1800 px and more**: one card per row in both sections, width capped (about
-   1 200 px of card), not paired like the other sections. The user compared both at 1920 px:
-   pairing works for "CLI et IA" but leaves large blanks in "Champs".
+3. **Windows of 1800 px and more**: one card per row in both sections, full width, as the
+   other sections (the grid's `--settings-max`), not paired like the other sections. The
+   user compared both at 1920 px: pairing works for "CLI et IA" but leaves large blanks in
+   "Champs".
