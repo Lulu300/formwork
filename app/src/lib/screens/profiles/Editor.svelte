@@ -260,6 +260,7 @@
         <button
           type="button"
           class="section"
+          data-section={item.id}
           aria-current={section === item.id ? "page" : undefined}
           onclick={() => (section = item.id)}
         >
