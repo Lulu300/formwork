@@ -156,7 +156,7 @@ claude mcp add --scope user formwork -- /usr/local/bin/formwork mcp
 }
 ```
 
-The app shows these setups with the path of your computer filled in, ready to copy, in Settings → "CLI et IA".
+The app shows these setups with the path of your computer filled in, ready to copy, in Settings → "CLI & AI" ("CLI et IA" in French).
 
 You can then ask: "Write a specification of the billing module and give it to me as a Word document with the `corp` profile." Paths given to the tools must be absolute.
 
