@@ -22,11 +22,15 @@ formwork-pdf = { path = "crates/pdf" }
 formwork-ops = { path = "crates/ops" }
 formwork-typst-engine = { path = "crates/typst-engine" }
 formwork-typst-writer = { path = "crates/typst-writer" }
+# Leftmost-longest search for many literal texts at once; already in the tree through `regex`.
+aho-corasick = "1"
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 comrak = { version = "0.59", default-features = false }
 directories = "6"
+# The HTML character references comrak decodes; already in the tree as its build dependency.
+entities = "1"
 # System fonts for the theme PDF, only when a theme names a font Formwork does not ship.
 # `memmap`: the font files are mapped, not read whole, as for `resvg` below (FIX-25).
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig", "memmap"] }

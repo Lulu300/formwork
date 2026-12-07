@@ -36,6 +36,13 @@ fn apply(typographer: &Typographer, text: &str) -> String {
     typographer.text(text, true)
 }
 
+/// The blocks of `markdown` after the rules.
+fn typeset(typographer: &Typographer, markdown: &str) -> Vec<crate::model::Block> {
+    let mut blocks = parse_markdown(markdown).value;
+    typographer.apply(&mut blocks);
+    blocks
+}
+
 /// Asserts that each text comes out unchanged.
 fn unchanged(typographer: &Typographer, texts: &[&str]) {
     for text in texts {
@@ -192,8 +199,9 @@ fn typ_03_doubtful_numbers_stay() {
 #[test]
 fn typ_03_dates_and_numbers_skip_code_and_urls() {
     let t = rules("fr", |_| {});
-    let blocks = t.blocks(
-        &parse_markdown("`2026-11-12` and `1234,56` at <https://x.org/2026-11-12/1234,56>\n").value,
+    let blocks = typeset(
+        &t,
+        "`2026-11-12` and `1234,56` at <https://x.org/2026-11-12/1234,56>\n",
     );
     let text = crate::write::plain_text(match &blocks[0] {
         crate::model::Block::Paragraph(content) => content,
@@ -413,7 +421,7 @@ fn em_dash_choices() {
     // Three dashes in a sentence: the third closes at the end of the sentence.
     assert_eq!(apply(&parentheses, "A — b — c — d. E"), "A (b) c (d). E");
     // A lone dash in a sentence that ends in code stays.
-    let code = parentheses.blocks(&parse_markdown("A — b `c`\n").value);
+    let code = typeset(&parentheses, "A — b `c`\n");
     assert_eq!(code, parse_markdown("A — b `c`\n").value);
     // With French spacing, the semicolon gets its thin space.
     assert_eq!(apply(&fr(), "Il pleut — encore"), ws("Il pleut^; encore"));
@@ -450,7 +458,7 @@ fn em_dash_only_as_punctuation() {
 
 /// The paragraph texts of `markdown` after French typography, code kept apart.
 fn typed(markdown: &str) -> Vec<crate::model::Block> {
-    fr().blocks(&parse_markdown(markdown).value)
+    typeset(&fr(), markdown)
 }
 
 #[test]
@@ -651,7 +659,7 @@ fn typ_01_code_like_html_tags_are_left_and_other_tags_typeset() {
                     <pre>\nlet a = \"b\"; // l'été...\n</pre>\n\n\
                     <div><code>x: \"y\"</code> puis c'est fini...</div>\n";
     let typographer = fr().keep_code_tags(markdown);
-    let blocks = typographer.blocks(&parse_markdown(markdown).value);
+    let blocks = typeset(&typographer, markdown);
     let texts: Vec<String> = blocks
         .iter()
         .map(|block| match block {
@@ -667,4 +675,82 @@ fn typ_01_code_like_html_tags_are_left_and_other_tags_typeset() {
     );
     assert!(texts[2].contains("x: \"y\""), "{:?}", texts[2]);
     assert!(texts[2].ends_with("puis c’est fini…"), "{:?}", texts[2]);
+}
+
+/// [`Line::apply`] as it was: one `Vec::splice` per edit, from the last.
+fn apply_by_splice(line: &mut Line, mut edits: Vec<Edit>) {
+    edits.sort_by_key(|(range, _)| Reverse(range.start));
+    let mut limit = usize::MAX;
+    for (range, text) in edits {
+        if range.end > limit {
+            continue;
+        }
+        let neighbour = if range.is_empty() {
+            [Some(range.start), range.start.checked_sub(1)]
+                .into_iter()
+                .flatten()
+                .find_map(|i| line.chars.get(i).and_then(|ch| ch.slot))
+        } else {
+            line.chars[range.start].slot
+        };
+        let Some(slot) = neighbour else {
+            continue;
+        };
+        limit = range.start;
+        let new = text.chars().map(|c| Ch {
+            c,
+            slot: Some(slot),
+            free: true,
+        });
+        line.chars.splice(range, new);
+    }
+}
+
+#[test]
+fn edits_made_in_one_pass_are_those_made_one_by_one() {
+    let mut seed: u64 = 11;
+    let mut next = |below: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % below
+    };
+    for _ in 0..3000 {
+        let chars: Vec<Ch> = (0..next(8))
+            .map(|i| Ch {
+                c: char::from(b'a' + i as u8),
+                slot: (next(4) > 0).then(|| next(3)),
+                free: true,
+            })
+            .collect();
+        let edits: Vec<Edit> = (0..next(5))
+            .map(|_| {
+                let start = next(chars.len() + 1);
+                let end = start + next(chars.len() + 1 - start).min(2);
+                let text = ["", "X", "YZ"][next(3)].to_owned();
+                (start..end, text)
+            })
+            .collect();
+        let (mut fast, mut slow) = (
+            Line {
+                chars: chars.clone(),
+            },
+            Line { chars },
+        );
+        fast.apply(edits.clone());
+        apply_by_splice(&mut slow, edits.clone());
+        let view = |line: &Line| -> Vec<(char, Option<usize>)> {
+            line.chars.iter().map(|ch| (ch.c, ch.slot)).collect()
+        };
+        assert_eq!(view(&fast), view(&slow), "{edits:?}");
+    }
+}
+
+#[test]
+fn typ_01_many_rules_in_one_paragraph_run_in_linear_time() {
+    let typographer = fr().keep_code_tags(&"<code>x'y</code> <kbd>a — b</kbd> ".repeat(2000));
+    crate::linear_time::assert_linear(1000, |count| {
+        let text = "l'été — « x » \"a\" 'bb' 1234,5 € 2026-11-12... ok ; ".repeat(count);
+        typographer.text(&text, true);
+    });
 }

@@ -8,6 +8,9 @@ mod default_profile;
 mod docx_round_trip;
 mod field_read_back;
 mod fixtures;
+mod linear;
+#[path = "../../src/linear_time.rs"]
+mod linear_time;
 mod marks;
 mod marks_libreoffice;
 mod mermaid;

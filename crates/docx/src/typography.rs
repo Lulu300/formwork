@@ -11,6 +11,7 @@ use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use aho_corasick::{AhoCorasick, MatchKind};
 use formwork_core::front_matter::{format_date, parse_date};
 use formwork_core::typography::{Dates, EmDash, Numbers, Quotes, SpaceBefore, TypographyRules};
 use formwork_core::{Error, Output};
@@ -104,9 +105,9 @@ static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").expect("va
 pub(crate) struct Typographer {
     rules: TypographyRules,
     lang: String,
-    /// The texts of the code-like HTML elements of the Markdown, left as written, the
-    /// longest first.
-    verbatim: Vec<Vec<char>>,
+    /// Finds the texts of the code-like HTML elements of the Markdown, left as written:
+    /// at each place, the longest one that starts there.
+    verbatim: Option<AhoCorasick>,
 }
 
 impl Typographer {
@@ -124,7 +125,7 @@ impl Typographer {
             value: Self {
                 rules,
                 lang: lang.to_owned(),
-                verbatim: Vec::new(),
+                verbatim: None,
             },
             warnings,
         }
@@ -134,34 +135,32 @@ impl Typographer {
     /// `markdown`, wherever the body shows it: Formwork writes the text of HTML as text, and
     /// the model no longer knows which tag held it (TYP-01).
     pub fn keep_code_tags(mut self, markdown: &str) -> Self {
-        let mut texts: Vec<Vec<char>> = CODE_TAG
+        let texts: Vec<String> = CODE_TAG
             .captures_iter(markdown)
             .filter(|tags| tags[1].eq_ignore_ascii_case(&tags[3]))
             .flat_map(|tags| {
                 TAG.replace_all(&tags[2], "")
                     .lines()
-                    .map(|line| line.trim().chars().collect::<Vec<_>>())
+                    .map(|line| line.trim().to_owned())
                     .filter(|line| !line.is_empty())
                     .collect::<Vec<_>>()
             })
             .collect();
-        // The longest text first, so a text that holds a shorter one wins.
-        texts.sort_by_key(|text| Reverse(text.len()));
-        texts.dedup();
-        self.verbatim = texts;
+        // The longest text wins, so that a text that holds a shorter one is kept whole.
+        self.verbatim = (!texts.is_empty())
+            .then(|| {
+                AhoCorasick::builder()
+                    .match_kind(MatchKind::LeftmostLongest)
+                    .build(&texts)
+                    .ok()
+            })
+            .flatten();
         self
     }
 
     /// Whether Word's automatic hyphenation is on.
     pub fn hyphenation(&self) -> bool {
         self.rules.hyphenation
-    }
-
-    /// The body with the rules applied to its text (TYP-01).
-    pub fn blocks(&self, blocks: &[Block]) -> Vec<Block> {
-        let mut blocks = blocks.to_vec();
-        self.blocks_mut(&mut blocks);
-        blocks
     }
 
     /// A field value with the rules applied. `dates_and_numbers` is off for a value that a
@@ -172,7 +171,8 @@ impl Typographer {
         plain_text(&inlines)
     }
 
-    fn blocks_mut(&self, blocks: &mut [Block]) {
+    /// Applies the rules to the text of `blocks`, in place (TYP-01).
+    pub fn apply(&self, blocks: &mut [Block]) {
         for block in blocks {
             match block {
                 Block::Heading { content, .. } | Block::Paragraph(content) => {
@@ -180,10 +180,10 @@ impl Typographer {
                 }
                 Block::List(list) => {
                     for item in &mut list.items {
-                        self.blocks_mut(&mut item.content);
+                        self.apply(&mut item.content);
                     }
                 }
-                Block::Quote(content) | Block::Alert { content, .. } => self.blocks_mut(content),
+                Block::Quote(content) | Block::Alert { content, .. } => self.apply(content),
                 Block::Table(table) => {
                     for cell in table
                         .header
@@ -213,7 +213,7 @@ impl Typographer {
         let mut slots = Vec::new();
         let mut notes = Vec::new();
         collect(inlines, &mut slots, &mut notes);
-        let mut line = Line::new(&slots, &self.verbatim);
+        let mut line = Line::new(&slots, self.verbatim.as_ref());
         let rules = &self.rules;
         if rules.em_dash != EmDash::Keep {
             line.em_dash(rules.em_dash);
@@ -238,13 +238,14 @@ impl Typographer {
         if rules.space_before != SpaceBefore::Keep {
             line.space_before(rules.space_before);
         }
-        for (index, slot) in slots.into_iter().enumerate() {
+        let mut texts = line.slot_texts(slots.len());
+        for (slot, new) in slots.into_iter().zip(&mut texts) {
             if let Slot::Text(text) = slot {
-                *text = line.text_of(index);
+                *text = std::mem::take(new);
             }
         }
         for note in notes {
-            self.blocks_mut(note);
+            self.apply(note);
         }
     }
 }
@@ -363,7 +364,7 @@ type Edit = (Range<usize>, String);
 
 impl Line {
     /// The characters of `slots`, those of `PROTECTED` and of the `verbatim` texts kept.
-    fn new(slots: &[Slot], verbatim: &[Vec<char>]) -> Self {
+    fn new(slots: &[Slot], verbatim: Option<&AhoCorasick>) -> Self {
         let mut chars = Vec::new();
         for (index, slot) in slots.iter().enumerate() {
             match slot {
@@ -380,8 +381,11 @@ impl Line {
             }
         }
         let mut line = Self { chars };
-        let mut kept = line.matches(&PROTECTED);
-        kept.extend(line.literal_matches(verbatim));
+        let text = line.text();
+        let mut kept = line.char_ranges(&text, PROTECTED.find_iter(&text).map(|m| m.range()));
+        if let Some(verbatim) = verbatim {
+            kept.extend(line.char_ranges(&text, verbatim.find_iter(&text).map(|m| m.range())));
+        }
         for range in kept {
             for ch in &mut line.chars[range] {
                 ch.free = false;
@@ -390,13 +394,20 @@ impl Line {
         line
     }
 
-    /// The text of one slot after the rules.
-    fn text_of(&self, slot: usize) -> String {
-        self.chars
-            .iter()
-            .filter(|ch| ch.slot == Some(slot))
-            .map(|ch| ch.c)
-            .collect()
+    /// The text of each of the first `count` slots after the rules.
+    fn slot_texts(&self, count: usize) -> Vec<String> {
+        let mut texts = vec![String::new(); count];
+        for ch in &self.chars {
+            if let Some(text) = ch.slot.and_then(|slot| texts.get_mut(slot)) {
+                text.push(ch.c);
+            }
+        }
+        texts
+    }
+
+    /// The paragraph text.
+    fn text(&self) -> String {
+        self.chars.iter().map(|ch| ch.c).collect()
     }
 
     fn get(&self, index: usize) -> Option<char> {
@@ -440,67 +451,78 @@ impl Line {
 
     /// The character ranges of the matches of `re` in the paragraph text.
     fn matches(&self, re: &Regex) -> Vec<Range<usize>> {
-        let mut text = String::new();
-        let mut starts = Vec::with_capacity(self.chars.len());
-        for ch in &self.chars {
-            starts.push(text.len());
-            text.push(ch.c);
-        }
-        let index = |byte: usize| starts.partition_point(|&start| start < byte);
-        re.find_iter(&text)
-            .map(|m| index(m.start())..index(m.end()))
+        let text = self.text();
+        self.char_ranges(&text, re.find_iter(&text).map(|m| m.range()))
+    }
+
+    /// The character ranges of byte `ranges` of `text`, the paragraph text, which go up
+    /// without overlap.
+    fn char_ranges(
+        &self,
+        text: &str,
+        ranges: impl Iterator<Item = Range<usize>>,
+    ) -> Vec<Range<usize>> {
+        // The byte and character offsets reached so far.
+        let (mut byte, mut char) = (0, 0);
+        let mut index = |to: usize| {
+            char += text[byte..to].chars().count();
+            byte = to;
+            char
+        };
+        ranges
+            .map(|range| index(range.start)..index(range.end))
             .collect()
     }
 
-    /// The character ranges where `texts` occur, from left to right without overlap: at
-    /// each place the first text of `texts` that starts there.
-    fn literal_matches(&self, texts: &[Vec<char>]) -> Vec<Range<usize>> {
-        if texts.is_empty() {
-            return Vec::new();
-        }
-        let chars: Vec<char> = self.chars.iter().map(|ch| ch.c).collect();
-        let mut ranges = Vec::new();
-        let mut at = 0;
-        while at < chars.len() {
-            match texts.iter().find(|text| chars[at..].starts_with(text)) {
-                Some(text) => {
-                    ranges.push(at..at + text.len());
-                    at += text.len();
-                }
-                None => at += 1,
-            }
-        }
-        ranges
-    }
-
     /// Applies non-overlapping edits. New characters join the slot of the characters they
-    /// replace; an insertion joins the slot of its neighbour, else it is dropped.
+    /// replace; an insertion joins the slot of its neighbour, else it is dropped. From the
+    /// last edit to the first, an edit that overlaps one kept after it is dropped.
     fn apply(&mut self, mut edits: Vec<Edit>) {
         edits.sort_by_key(|(range, _)| Reverse(range.start));
+        // The slot of the character at `limit` once the kept edits are made: `None` past
+        // the end, `Some(None)` for an opaque one.
+        let slot_at = |at: usize, limit: usize, head: Option<Option<usize>>| match at < limit {
+            true => self.chars.get(at).map(|ch| ch.slot),
+            false => head,
+        };
+        let mut kept = Vec::new();
         let mut limit = usize::MAX;
+        let mut head = None;
         for (range, text) in edits {
             if range.end > limit {
                 continue;
             }
             let neighbour = if range.is_empty() {
-                [Some(range.start), range.start.checked_sub(1)]
-                    .into_iter()
+                let before = range.start.checked_sub(1);
+                slot_at(range.start, limit, head)
                     .flatten()
-                    .find_map(|i| self.chars.get(i).and_then(|ch| ch.slot))
+                    .or_else(|| before.and_then(|i| self.chars[i].slot))
             } else {
                 self.chars[range.start].slot
             };
             let Some(slot) = neighbour else {
                 continue;
             };
+            head = match text.is_empty() {
+                true => slot_at(range.end, limit, head),
+                false => Some(Some(slot)),
+            };
             limit = range.start;
-            let new = text.chars().map(|c| Ch {
+            kept.push((range, text, slot));
+        }
+        let mut chars = Vec::with_capacity(self.chars.len());
+        let mut at = 0;
+        for (range, text, slot) in kept.into_iter().rev() {
+            chars.extend_from_slice(&self.chars[at..range.start]);
+            chars.extend(text.chars().map(|c| Ch {
                 c,
                 slot: Some(slot),
                 free: true,
-            });
-            self.chars.splice(range, new);
+            }));
+            at = range.end;
         }
+        chars.extend_from_slice(&self.chars[at..]);
+        self.chars = chars;
     }
 
     /// Rewrites each match of `re` that stands alone (TYP-03) and that `rewrite` reads.
@@ -584,7 +606,8 @@ impl Line {
             }
             EmDash::Parentheses => {
                 // Dashes pair up within their sentence only.
-                let sentence = |at: usize| self.sentence_ends().partition_point(|&end| end < at);
+                let ends = self.sentence_ends();
+                let sentence = |at: usize| ends.partition_point(|&end| end < at);
                 for in_sentence in dashes.chunk_by(|a, b| sentence(a.1) == sentence(b.1)) {
                     for pair in in_sentence.chunks(2) {
                         let (_, open, open_end) = pair[0];
@@ -593,7 +616,7 @@ impl Line {
                                 edits.push((close_start..close + 1, ")".to_owned()));
                             }
                             // A lone dash: its remark ends with the sentence, else it stays.
-                            None => match self.sentence_end(open_end) {
+                            None => match self.sentence_end(&ends, open_end) {
                                 Some(at) => edits.push((at..at, ")".to_owned())),
                                 None => continue,
                             },
@@ -619,13 +642,12 @@ impl Line {
     }
 
     /// Where the sentence that goes on at `from` ends: before its final `.`, `!`, `?` or
-    /// `…`, else at the end of the paragraph when it ends in text.
-    fn sentence_end(&self, from: usize) -> Option<usize> {
-        let end = self
-            .sentence_ends()
-            .into_iter()
-            .find(|&i| i >= from)
-            .map(|end| self.spaces_before(end));
+    /// `…`, else at the end of the paragraph when it ends in text. `ends` are the
+    /// [`Self::sentence_ends`].
+    fn sentence_end(&self, ends: &[usize], from: usize) -> Option<usize> {
+        let end = ends
+            .get(ends.partition_point(|&i| i < from))
+            .map(|&end| self.spaces_before(end));
         end.or_else(|| {
             let last = self.chars.len().checked_sub(1)?;
             self.is_free(last).then_some(self.chars.len())
@@ -802,7 +824,9 @@ impl Line {
             opens(open)
                 && closes(close)
                 && letters >= 2
-                && !ends.iter().any(|&end| open < end && end < close)
+                && ends
+                    .get(ends.partition_point(|&end| end <= open))
+                    .is_none_or(|&end| end >= close)
         };
         let pairs: Vec<(usize, usize)> = candidates
             .chunks(2)
@@ -832,7 +856,7 @@ impl Line {
                 let (before, after) = (self.before(i), self.get(i + 1));
                 self.chars[i].c == '\''
                     && self.is_free(i)
-                    && !quotes.contains(&i)
+                    && quotes.binary_search(&i).is_err()
                     && (before.is_some_and(char::is_alphabetic)
                         || (before.is_none_or(|c| !c.is_ascii_digit())
                             && after.is_some_and(char::is_alphanumeric)))

@@ -1904,9 +1904,11 @@ dependencies = [
 name = "formwork-docx"
 version = "4.2.0"
 dependencies = [
+ "aho-corasick",
  "base64 0.23.1",
  "chrono",
  "comrak",
+ "entities",
  "formwork-core",
  "formwork-math",
  "image",

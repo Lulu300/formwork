@@ -27,6 +27,8 @@ pub use crate::write::default_styles;
 pub(crate) mod diagram;
 pub(crate) mod emit;
 pub(crate) mod html_table;
+#[cfg(test)]
+mod linear_time;
 pub(crate) mod markdown;
 pub(crate) mod math;
 pub mod model;

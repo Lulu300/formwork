@@ -52,11 +52,11 @@ pub(crate) fn add_block_hashes(
         .0
         .value;
     read.splice(0..0, moved_title.map(title_heading));
-    let source = parse_with_math(&metadata.source, crate::math::enabled(&profile.options)).value;
-    let source = match typography {
-        Some(typographer) => typographer.blocks(&source),
-        None => source,
-    };
+    let mut source =
+        parse_with_math(&metadata.source, crate::math::enabled(&profile.options)).value;
+    if let Some(typographer) = typography {
+        typographer.apply(&mut source);
+    }
     metadata.block_hashes = read_back_hashes(&source, &read);
     docx.set_metadata(&metadata)
 }
