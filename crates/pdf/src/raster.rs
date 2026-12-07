@@ -19,16 +19,6 @@ pub struct PageImages {
     pub images: Vec<Vec<u8>>,
 }
 
-/// [`page_images_owned`] of a PDF the caller keeps: it is copied first.
-pub fn page_images(
-    pdf: &[u8],
-    engine: Engine,
-    max_pages: usize,
-    width: u32,
-) -> Result<PageImages, Error> {
-    page_images_owned(pdf.to_vec(), engine, max_pages, width)
-}
-
 /// Draws the first `max_pages` pages of `pdf` as PNG images about `width` pixels wide, on
 /// white paper. `engine` exported the PDF: a PDF that cannot be read is its failure.
 pub fn page_images_owned(
@@ -119,7 +109,7 @@ mod tests {
 
     #[test]
     fn pdf_06_the_first_pages_become_pngs_of_the_asked_width() {
-        let pages = page_images(&pdf(6), Engine::LibreOffice, 4, 800).unwrap();
+        let pages = page_images_owned(pdf(6), Engine::LibreOffice, 4, 800).unwrap();
         assert_eq!(pages.pages, 6);
         assert_eq!(pages.images.len(), 4);
         let image = image::load_from_memory(&pages.images[0]).unwrap().to_rgb8();
@@ -136,18 +126,14 @@ mod tests {
     }
 
     #[test]
-    fn a_short_pdf_gives_all_its_pages_borrowed_or_owned() {
-        let pages = page_images(&pdf(2), Engine::Word, 4, 800).unwrap();
+    fn a_short_pdf_gives_all_its_pages() {
+        let pages = page_images_owned(pdf(2), Engine::Word, 4, 800).unwrap();
         assert_eq!((pages.pages, pages.images.len()), (2, 2));
-        assert_eq!(
-            page_images_owned(pdf(2), Engine::Word, 4, 800).unwrap(),
-            pages
-        );
     }
 
     #[test]
     fn a_broken_pdf_is_the_engine_failure() {
-        let error = page_images(b"not a pdf", Engine::Word, 4, 800).unwrap_err();
+        let error = page_images_owned(b"not a pdf".to_vec(), Engine::Word, 4, 800).unwrap_err();
         assert_eq!(error.to_string(), "Word wrote a PDF that cannot be read");
     }
 }

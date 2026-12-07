@@ -11,8 +11,9 @@ use common::{CORP, Home, libreoffice_available, template};
 use formwork_ops::{
     DEFAULT_PROFILE_ID, Error, ImportChoice, Mapping, PdfEngine, PreviewRecord, Previews,
     ProfileStore, Warning, add_variant, check_preview_outputs, export_previews, export_profile,
-    export_profiles, import_profiles, list_profiles, preview_files, remove_profile, remove_variant,
-    render_preview, replace_template, save_mapping, set_default_lang,
+    export_profiles, import_profiles, list_profiles, preview_files, prune_stale_previews,
+    remove_profile, remove_variant, render_preview, replace_template, save_mapping,
+    set_default_lang,
 };
 
 /// The first bytes of every PNG file.
@@ -140,9 +141,7 @@ fn the_built_in_default_keeps_its_previews_in_the_cache_and_stays_uninstalled() 
         .value;
     assert_eq!(shown, Some(preview.clone()));
     let out = home.work().join("out");
-    let copied = export_previews(&store, home.root(), DEFAULT_PROFILE_ID, None, &out, false)
-        .unwrap()
-        .value;
+    let copied = export_previews(&preview, DEFAULT_PROFILE_ID, &out, false).unwrap();
     assert_eq!(copied.len(), preview.files.len());
 
     // An installed default is a profile like any other: it shows its own previews, the
@@ -184,9 +183,7 @@ fn the_uninstalled_built_in_default_shows_its_shipped_previews_without_a_render(
     assert!(!store.is_installed(DEFAULT_PROFILE_ID).unwrap());
 
     let out = home.work().join("out");
-    let copied = export_previews(&store, home.root(), DEFAULT_PROFILE_ID, None, &out, false)
-        .unwrap()
-        .value;
+    let copied = export_previews(&preview, DEFAULT_PROFILE_ID, &out, false).unwrap();
     assert_eq!(copied.len(), shipped.images.len());
 }
 
@@ -297,13 +294,24 @@ fn the_cache_is_keyed_by_hash_language_and_images_and_cleaned() {
     assert_eq!(entries(&variant_dir).len(), 1);
     assert!(!first[0].exists());
 
-    // A variant the profile no longer has, and a profile no longer installed, go too.
+    // A variant the profile no longer has goes too.
     fs::create_dir_all(variant_dir.with_file_name("xx").join("old")).unwrap();
     files(None);
     assert_eq!(entries(&home.root().join("cache/previews/corp")), ["en"]);
+    // A cached image of the right size is not written again, nor read back.
+    let image = fs::read(&second[0]).unwrap();
+    fs::write(&second[0], vec![b'x'; image.len()]).unwrap();
+    assert_eq!(files(None), second);
+    assert_eq!(fs::read(&second[0]).unwrap(), vec![b'x'; image.len()]);
+
+    // A profile no longer installed goes when the cache is pruned, not when another
+    // profile's previews are shown.
     remove_profile(&store, CORP).unwrap();
     preview_files(&store, home.root(), DEFAULT_PROFILE_ID, None).unwrap();
-    assert!(!home.root().join("cache/previews/corp").exists());
+    assert!(home.root().join("cache/previews/corp").exists());
+    fs::create_dir_all(home.root().join("cache/previews/default/en")).unwrap();
+    prune_stale_previews(&store, home.root()).unwrap();
+    assert_eq!(entries(&home.root().join("cache/previews")), ["default"]);
 }
 
 #[test]
@@ -327,14 +335,16 @@ fn previews_are_written_to_a_folder_only_over_nothing_unless_forced() {
     store_previews(&store, CORP, previews(2, "out"));
     let folder = home.work().join("images");
 
-    let paths = export_previews(&store, home.root(), CORP, None, &folder, false)
+    let preview = preview_files(&store, home.root(), CORP, None)
         .unwrap()
-        .value;
+        .value
+        .unwrap();
+    let paths = export_previews(&preview, CORP, &folder, false).unwrap();
     assert_eq!(entries(&folder), ["corp-en-1.png", "corp-en-2.png"]);
     assert!(fs::read(&paths[1]).unwrap().ends_with(b"out 2"));
-    let error = export_previews(&store, home.root(), CORP, None, &folder, false).unwrap_err();
+    let error = export_previews(&preview, CORP, &folder, false).unwrap_err();
     assert!(matches!(error, Error::OutputExists(_)), "{error:?}");
-    export_previews(&store, home.root(), CORP, None, &folder, true).unwrap();
+    export_previews(&preview, CORP, &folder, true).unwrap();
 
     // Every name a render may give is checked, before any render.
     fs::remove_dir_all(&folder).unwrap();

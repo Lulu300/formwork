@@ -1488,6 +1488,15 @@ async fn reports_the_layout_and_saves_its_rules() {
     assert_eq!(report["page_break_before"].as_array().unwrap().len(), 6);
     assert_eq!(report["toc_levels"], Value::Null);
     assert_eq!(report["outside_body"], json!([]));
+    // What the store-level calls give, from the profile loaded once.
+    let store = home.store();
+    let suggestions = formwork_ops::profile_suggestions(&store, "corp").unwrap();
+    assert_eq!(
+        shown["suggestions"],
+        serde_json::to_value(suggestions).unwrap()
+    );
+    let layout = formwork_ops::template_layout(&store, "corp", Some("en")).unwrap();
+    assert_eq!(*report, serde_json::to_value(layout).unwrap());
 
     // `inspect_template` reports the template with the proposed profile.
     let template_path = home.write("model.docx", template());
@@ -1933,4 +1942,18 @@ async fn theme_texts_words_and_typography_travel_through_the_tools() {
     let bad = json!({ "id": "acme", "mapping": { "theme": { "words": { "contents": [1] } } } });
     let message = error(&client, "save_profile", bad).await;
     assert!(message.contains("contents"), "{message}");
+}
+
+/// `remove_profile` removes the preview cache of the profile and keeps the others'.
+#[tokio::test]
+async fn remove_profile_removes_its_preview_cache() {
+    let home = Home::new();
+    let client = connect(&home).await;
+    let cache = home.root().join("cache/previews");
+    for id in ["corp", "default"] {
+        std::fs::create_dir_all(cache.join(id).join("en")).unwrap();
+    }
+    ok(&client, "remove_profile", json!({ "id": "corp" })).await;
+    assert!(!cache.join("corp").exists());
+    assert!(cache.join("default/en").is_dir());
 }

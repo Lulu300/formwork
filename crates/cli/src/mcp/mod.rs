@@ -641,10 +641,9 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<GetProfileArgs>,
     ) -> Result<CallToolResult, String> {
-        let store = profile_store();
-        let package = store.load(&args.id).map_err(message)?;
-        let suggestions = formwork_ops::profile_suggestions(&store, &args.id).map_err(message)?;
-        let layouts = crate::layout_reports(&store, &package.family);
+        let package = profile_store().load(&args.id).map_err(message)?;
+        let suggestions = formwork_ops::package_suggestions(&package).map_err(message)?;
+        let layouts = crate::layout_reports(&package);
         let profile = formwork_ops::profile_summaries(vec![package.family.clone()]);
         let mut value = serde_json::json!({
             "profile": profile[0],
@@ -899,9 +898,10 @@ impl Formwork {
         Parameters(args): Parameters<InspectTemplateArgs>,
     ) -> Result<CallToolResult, String> {
         let path = absolute(&args.path)?;
-        let Output { value, warnings } = formwork_ops::inspect_template(&path).map_err(message)?;
-        let layout_report = formwork_ops::template_file_layout(&path, &value).map_err(message)?;
-        let value = serde_json::json!({ "profile": value, "layout_report": layout_report });
+        let Output { value, warnings } =
+            formwork_ops::inspect_template_file(&path).map_err(message)?;
+        let value =
+            serde_json::json!({ "profile": value.profile, "layout_report": value.layout_report });
         Ok(reply(None, Output { value, warnings }))
     }
 
@@ -997,7 +997,10 @@ impl Formwork {
         &self,
         Parameters(args): Parameters<RemoveProfileArgs>,
     ) -> Result<CallToolResult, String> {
-        formwork_ops::remove_profile(&profile_store(), &args.id).map_err(message)?;
+        let store = profile_store();
+        formwork_ops::remove_profile(&store, &args.id).map_err(message)?;
+        formwork_ops::prune_stale_previews(&store, &formwork_ops::formwork_home())
+            .map_err(message)?;
         Ok(reply(Some("removed"), plain(args.id)))
     }
 

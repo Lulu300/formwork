@@ -23,7 +23,7 @@ mod word_macos;
 mod word_windows;
 mod workspace;
 
-pub use raster::{PageImages, page_images, page_images_owned};
+pub use raster::{PageImages, page_images_owned};
 
 /// A PDF engine Formwork can drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
