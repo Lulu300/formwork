@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use common::{Home, libreoffice_available, plain_docx, reviewed_docx, template};
+use common::{CORP, Home, libreoffice_available, plain_docx, reviewed_docx, template};
 use formwork_docx::parse_markdown;
 use serde_json::Value;
 
@@ -1728,6 +1728,80 @@ fn a_variant_without_a_layout_report_still_shows_the_profile() {
     let error = json["value"]["layout_errors"]["en"].as_str().unwrap();
     assert!(error.contains("table of contents"), "{error}");
     assert!(json["value"]["layout_errors"].get("de").is_none());
+}
+
+/// `profile show --suggestions --layout-report` loads the profile once and shows what the
+/// store-level calls give for it.
+#[test]
+fn profile_show_reports_what_the_store_level_calls_give() {
+    let home = Home::new();
+    let store = home.store();
+    let added = formwork(
+        &home,
+        &["profile", "variant", "add", "corp", "--lang", "fr"],
+    );
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let args = [
+        "profile",
+        "show",
+        "corp",
+        "--suggestions",
+        "--layout-report",
+        "--json",
+    ];
+    let shown = formwork(&home, &args).json();
+    let suggestions = formwork_ops::profile_suggestions(&store, CORP).unwrap();
+    assert_eq!(
+        shown["value"]["suggestions"],
+        serde_json::to_value(suggestions).unwrap()
+    );
+    for lang in ["en", "fr"] {
+        let report = formwork_ops::template_layout(&store, CORP, Some(lang)).unwrap();
+        let report = serde_json::to_value(report).unwrap();
+        assert_eq!(shown["value"]["layout_report"][lang], report, "{lang}");
+    }
+}
+
+/// Theme previews and the theme page come from the cache first (WP-96b): a hit runs no
+/// helper, so a call without one succeeds, and a page limit draws only that many pages.
+#[test]
+fn theme_previews_and_page_come_from_the_cache_without_a_helper() {
+    let home = Home::new();
+    let store = home.store();
+    let cli = Path::new(env!("CARGO_BIN_EXE_formwork"));
+    let report = Some("report".parse().unwrap());
+    formwork_ops::set_theme(&store, CORP, report, None).unwrap();
+    let pages = |cli: Option<&Path>, max| {
+        formwork_ops::render_theme_pages(&store, home.root(), CORP, None, cli, max)
+    };
+
+    let first = pages(Some(cli), 1).unwrap();
+    assert_eq!(first.value.files.len(), 1);
+    assert!(first.value.record.pages > 1, "{:?}", first.value);
+    let folder = first.value.files[0].parent().unwrap().to_path_buf();
+    assert!(!folder.join("2.png").exists(), "only page 1 is drawn");
+    assert_eq!(pages(None, 1).unwrap(), first, "a hit, without a helper");
+    // More pages than were drawn: a render, which needs the helper.
+    assert!(pages(None, 4).is_err());
+    let all = pages(Some(cli), 4).unwrap();
+    assert_eq!(all.value.files.len(), all.value.record.pages.min(4));
+    assert_eq!(all.value.files[0], first.value.files[0]);
+    assert_eq!(pages(None, 1).unwrap().value.files, first.value.files);
+
+    // The page: made once, then read back beside the images, with no helper to run.
+    let page = |cli: Option<&Path>| {
+        formwork_ops::render_theme_page_cached(&store, home.root(), CORP, None, cli).unwrap()
+    };
+    let made = page(Some(cli));
+    assert!(made.warnings.is_empty(), "{:?}", made.warnings);
+    assert!(folder.join("page.html").is_file());
+    let missing = home.work().join("no-formwork");
+    let hit = page(Some(&missing));
+    assert_eq!(hit, made);
+    assert!(
+        folder.join("1.png").is_file(),
+        "the images stay beside the page"
+    );
 }
 
 /// The theme commands (V4-D12): a theme profile without a Word template, the theme part

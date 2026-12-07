@@ -104,16 +104,49 @@ pub fn template_layout(
     id: &str,
     lang: Option<&str>,
 ) -> Result<LayoutReport, Error> {
-    let package = store.load(id)?;
+    variant_layout(&store.load(id)?, lang)
+}
+
+/// [`template_layout`] of a variant of `package`, a profile already loaded.
+pub fn variant_layout(package: &FamilyPackage, lang: Option<&str>) -> Result<LayoutReport, Error> {
     let key = variant_key(&package.family, lang)?;
-    let (profile, template) = variant_template(&package, &key)?;
+    let (profile, template) = variant_template(package, &key)?;
     formwork_docx::template_layout(&template, &profile)
 }
 
 /// What the template file at `path` already does for each layout rule of `profile`, such
-/// as the profile `inspect` proposes for it (SPEC §10, `formwork inspect`).
+/// as the profile `inspect` proposes for it (SPEC §10).
 pub fn template_file_layout(path: &Path, profile: &Profile) -> Result<LayoutReport, Error> {
     formwork_docx::template_layout(&read(path)?, profile)
+}
+
+/// A template file inspected (`formwork inspect`, MCP `inspect_template`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InspectedTemplate {
+    /// The profile `inspect` proposes for it.
+    #[serde(flatten)]
+    pub profile: Profile,
+    /// What the template already does for each layout rule of that profile (SPEC §10).
+    pub layout_report: LayoutReport,
+}
+
+/// Inspects the template file at `path`, read once: the profile it proposes, with the
+/// warnings of inspecting it, and what it already does for each layout rule of that
+/// profile.
+pub fn inspect_template_file(path: &Path) -> Result<Output<InspectedTemplate>, Error> {
+    let template = read(path)?;
+    let Output {
+        value: profile,
+        warnings,
+    } = formwork_docx::inspect(&template)?;
+    let layout_report = formwork_docx::template_layout(&template, &profile)?;
+    Ok(Output {
+        value: InspectedTemplate {
+            profile,
+            layout_report,
+        },
+        warnings,
+    })
 }
 
 /// `places` with the keys of the `fields` whose target reaches each one, in mapping order:
@@ -149,11 +182,17 @@ pub fn profile_suggestions(
     store: &ProfileStore,
     id: &str,
 ) -> Result<IndexMap<String, IndexMap<String, Field>>, Error> {
-    let package = store.load(id)?;
+    package_suggestions(&store.load(id)?)
+}
+
+/// [`profile_suggestions`] of `package`, a profile already loaded.
+pub fn package_suggestions(
+    package: &FamilyPackage,
+) -> Result<IndexMap<String, IndexMap<String, Field>>, Error> {
     let mut all = IndexMap::new();
     for (key, variant) in &package.family.variants {
         let suggested = match variant.template {
-            Some(_) => variant_suggestions(&package, key)?,
+            Some(_) => variant_suggestions(package, key)?,
             None => IndexMap::new(),
         };
         all.insert(key.clone(), suggested);

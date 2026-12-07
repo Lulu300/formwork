@@ -16,10 +16,11 @@ use std::process::ExitCode;
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use formwork_ops::{
     BUILT_IN_THEMES, BUNDLE_EXTENSION, BumpRequest, BundleStatus, ConvertRequest, Converted,
-    DocumentSummary, Error, FamilyInfo, FolderMode, Format, ImportChoice, ImportedProfile,
-    Language, LanguageSource, LayoutReport, Location, OnConflict, OnExisting, Output, Part,
-    PdfEngine, Profile, ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore, ProfileSummary,
-    RuleReport, RuleSource, TemplateState, ThemeId, Warning, message, profile_store,
+    DocumentSummary, Error, FamilyInfo, FamilyPackage, FolderMode, Format, ImportChoice,
+    ImportedProfile, Language, LanguageSource, LayoutReport, Location, OnConflict, OnExisting,
+    Output, Part, PdfEngine, ProfileFamily, ProfileFilter, ProfilePlace, ProfileStore,
+    ProfileSummary, RuleReport, RuleSource, TemplateState, ThemeId, Warning, message,
+    profile_store,
 };
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -699,16 +700,8 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
             )
         }
         Command::Inspect { template } => {
-            let Output { value, warnings } = formwork_ops::inspect_template(&template)?;
-            let inspected = Inspected {
-                layout_report: formwork_ops::template_file_layout(&template, &value)?,
-                profile: value,
-            };
-            let output = Output {
-                value: inspected,
-                warnings,
-            };
-            report(json, output, |inspected| {
+            let inspected = formwork_ops::inspect_template_file(&template)?;
+            report(json, inspected, |inspected| {
                 yaml(&inspected.profile) + &layout_text(&inspected.layout_report, None)
             })
         }
@@ -785,13 +778,13 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 suggestions,
                 layout_report,
             } => {
-                let family = store.load(&id)?.family;
+                let package = store.load(&id)?;
                 let suggested = suggestions
-                    .then(|| formwork_ops::profile_suggestions(&store, &id))
+                    .then(|| formwork_ops::package_suggestions(&package))
                     .transpose()?;
-                let layouts = layout_report.then(|| layout_reports(&store, &family));
+                let layouts = layout_report.then(|| layout_reports(&package));
                 let shown = Shown {
-                    profile: &family,
+                    profile: &package.family,
                     suggestions: suggested.as_ref(),
                     layouts: layouts.as_ref(),
                 };
@@ -957,6 +950,7 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                     }
                     _ => formwork_ops::remove_all_profiles(&store)?,
                 };
+                formwork_ops::prune_stale_previews(&store, &formwork_ops::formwork_home())?;
                 report(json, plain(removed), |ids| {
                     ids.iter().map(|id| format!("{id}\n")).collect()
                 })
@@ -1029,11 +1023,8 @@ fn run(command: Command, json: bool) -> Result<ExitCode, Error> {
                 let mut rendered =
                     formwork_ops::render_preview(&store, &home, &id, lang.as_deref(), engine)?;
                 if let Some(folder) = output {
-                    let lang = Some(rendered.value.lang.as_str());
-                    // Its warnings are those of the render, already in `rendered`.
                     rendered.value.files =
-                        formwork_ops::export_previews(&store, &home, &id, lang, &folder, force)?
-                            .value;
+                        formwork_ops::export_previews(&rendered.value, &id, &folder, force)?;
                 }
                 report(json, rendered, |preview| {
                     preview
@@ -1184,14 +1175,6 @@ struct Shown<'a, S> {
     layouts: Option<&'a LayoutReports>,
 }
 
-/// The profile `inspect` proposes, with what its template already does for each layout rule.
-#[derive(Serialize)]
-struct Inspected {
-    #[serde(flatten)]
-    profile: Profile,
-    layout_report: LayoutReport,
-}
-
 /// The layout report of each variant of a profile (`profile show --layout-report`, MCP
 /// `get_profile`). A variant whose template cannot be prepared has no report but an
 /// error, so that the profile can still be read and repaired.
@@ -1205,14 +1188,14 @@ pub(crate) struct LayoutReports {
     pub(crate) layout_errors: IndexMap<String, String>,
 }
 
-/// The [`LayoutReports`] of the variants of `family`.
-pub(crate) fn layout_reports(store: &ProfileStore, family: &ProfileFamily) -> LayoutReports {
+/// The [`LayoutReports`] of the variants of `package`.
+pub(crate) fn layout_reports(package: &FamilyPackage) -> LayoutReports {
     let mut reports = LayoutReports {
         layout_report: IndexMap::new(),
         layout_errors: IndexMap::new(),
     };
-    for lang in family.variants.keys() {
-        let report = match formwork_ops::template_layout(store, &family.id, Some(lang)) {
+    for lang in package.family.variants.keys() {
+        let report = match formwork_ops::variant_layout(package, Some(lang)) {
             Ok(report) => Some(report),
             Err(error) => {
                 reports

@@ -1488,6 +1488,15 @@ async fn reports_the_layout_and_saves_its_rules() {
     assert_eq!(report["page_break_before"].as_array().unwrap().len(), 6);
     assert_eq!(report["toc_levels"], Value::Null);
     assert_eq!(report["outside_body"], json!([]));
+    // What the store-level calls give, from the profile loaded once.
+    let store = home.store();
+    let suggestions = formwork_ops::profile_suggestions(&store, "corp").unwrap();
+    assert_eq!(
+        shown["suggestions"],
+        serde_json::to_value(suggestions).unwrap()
+    );
+    let layout = formwork_ops::template_layout(&store, "corp", Some("en")).unwrap();
+    assert_eq!(*report, serde_json::to_value(layout).unwrap());
 
     // `inspect_template` reports the template with the proposed profile.
     let template_path = home.write("model.docx", template());

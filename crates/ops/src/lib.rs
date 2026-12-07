@@ -62,7 +62,8 @@ pub use marking::{
 pub use naming::output_name_preview;
 pub use previews::{
     PREVIEW_WIDTH, Preview, check_preview_outputs, export_previews, export_theme_previews,
-    preview_files, render_preview, render_theme_page, render_theme_preview,
+    preview_files, prune_stale_previews, render_preview, render_theme_page,
+    render_theme_page_cached, render_theme_pages, render_theme_preview,
 };
 pub use profiles::{
     FamilyInfo, FolderChange, FolderMode, OnConflict, ProfileFilter, edit_profile, export_profile,
@@ -79,9 +80,10 @@ pub use template_check::{
     restore_template,
 };
 pub use templates::{
-    BakeOutcome, BakeRequest, ProfilePlace, Replaced, ReplacedField, TemplateReport, bake_template,
-    places_used_by, profile_places, profile_suggestions, replace_template, suggested_fields,
-    template_file_layout, template_layout, template_places,
+    BakeOutcome, BakeRequest, InspectedTemplate, ProfilePlace, Replaced, ReplacedField,
+    TemplateReport, bake_template, inspect_template_file, package_suggestions, places_used_by,
+    profile_places, profile_suggestions, replace_template, suggested_fields, template_file_layout,
+    template_layout, template_places, variant_layout,
 };
 pub use themes::{
     ProfileSummary, THEME_RECORD, ThemeEdit, ThemeLook, ThemeSlot, add_theme_variant, export_theme,
