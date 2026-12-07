@@ -1341,9 +1341,12 @@ fn nest(mut atoms: Vec<Atom>) -> Vec<Inline> {
 /// The runs of consecutive atoms that have each format, indexed so that the first longest
 /// run within any range is found without scanning the range.
 struct FormatRuns {
-    /// For each of `FORMATS`: the runs, in order, and the sparse table of their lengths.
-    formats: Vec<(Vec<Range<usize>>, Vec<Vec<usize>>)>,
+    /// For each of `FORMATS`: its runs, in order, and their sparse table.
+    formats: Vec<(Vec<Range<usize>>, SparseTable)>,
 }
+
+/// Level `k` holds, for each run, the index of the first longest of the `2^k` runs from it.
+type SparseTable = Vec<Vec<usize>>;
 
 impl FormatRuns {
     fn new(atoms: &[Atom]) -> Self {
@@ -1360,7 +1363,6 @@ impl FormatRuns {
                         _ => runs.push(index..index + 1),
                     }
                 }
-                // Level `k` holds, for each run, the first longest of the `2^k` from it.
                 let mut levels = vec![(0..runs.len()).collect::<Vec<_>>()];
                 while let Some(last) = levels.last()
                     && 2 << (levels.len() - 1) <= runs.len()
@@ -1412,7 +1414,9 @@ impl FormatRuns {
                     continue;
                 }
                 if let Some(span) = self.first_longest(index, &range)
-                    && best.as_ref().is_none_or(|(best, _)| span.len() > best.len())
+                    && best
+                        .as_ref()
+                        .is_none_or(|(best, _)| span.len() > best.len())
                 {
                     best = Some((span, index));
                 }
@@ -1420,7 +1424,10 @@ impl FormatRuns {
             let Some((span, index)) = best else {
                 let mut leaves = Vec::new();
                 for atom in &mut atoms[range] {
-                    push_leaf(&mut leaves, std::mem::replace(&mut atom.leaf, Leaf::PageBreak));
+                    push_leaf(
+                        &mut leaves,
+                        std::mem::replace(&mut atom.leaf, Leaf::PageBreak),
+                    );
                 }
                 for inline in leaves {
                     push_inline(out, inline);

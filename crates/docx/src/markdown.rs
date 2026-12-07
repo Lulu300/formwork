@@ -236,9 +236,9 @@ pub(crate) fn to_file_lines(warnings: &mut [Warning], markdown: &str, body: &str
 /// The opening `$` of the first such formula of each block is escaped and the text parsed
 /// again, until none is left: the text between keeps its other inline Markdown, and a
 /// later `$` may still open a formula. Escapes add no line, so lines stay right. When a
-/// block is plain text, the `$` that later rounds would escape in it are found without
-/// parsing again ([`block_text_openers`]), so that a block of many amounts takes one more
-/// round, not one per amount.
+/// block or a table cell holds plain text, emphasis and links, the `$` that later rounds
+/// would escape in it are found without parsing again ([`block_text_openers`]), so that a
+/// block of many amounts takes one more round, not one per amount.
 fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'a> {
     let mut text = Cow::Borrowed(text);
     loop {
@@ -246,7 +246,7 @@ fn parse_tree<'a>(arena: &'a Arena<'a>, text: &str, math: bool) -> &'a AstNode<'
         let mut openers = Vec::new();
         if math {
             for (open, block) in text_formulas(root, &text) {
-                match block.and_then(|block| block_text_openers(&text, block)) {
+                match block_text_openers(&text, block) {
                     Some(block) => openers.extend(block),
                     None => openers.push(open),
                 }
@@ -275,11 +275,10 @@ fn escape_at(text: &str, at: &[usize]) -> String {
 }
 
 /// The byte offsets in `text` of the opening `$` of the first inline formula of each block
-/// of `root` that [`parse_tree`] reads as text, each with the byte range of its block,
-/// unless it sits in a table cell. Only the first: escaping it can pair the other `$` of
-/// its block differently (`x$^2$ and ($x$)`). A formula whose position comrak gives wrong
-/// is left as it is.
-fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, Option<Range<usize>>)> {
+/// or table cell of `root` that [`parse_tree`] reads as text, each with its block. Only
+/// the first: escaping it can pair the other `$` of its block differently (`x$^2$ and
+/// ($x$)`). A formula whose position comrak gives wrong is left as it is.
+fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, TextBlock)> {
     let line_starts: Vec<usize> = std::iter::once(0)
         .chain(text.match_indices('\n').map(|(at, _)| at + 1))
         .collect();
@@ -318,17 +317,16 @@ fn text_formulas<'a>(root: &'a AstNode<'a>, text: &str) -> Vec<(usize, Option<Ra
                 return None;
             }
             let block = node.ancestors().find(|n| n.data.borrow().value.block())?;
-            let range = match cell {
-                Some(_) => None,
-                None => {
-                    let position = block.data.borrow().sourcepos;
-                    Some(offset(position.start)?..offset(position.end)? + 1)
-                }
+            let position = block.data.borrow().sourcepos;
+            let range = offset(position.start)?..offset(position.end)? + 1;
+            let block_of = TextBlock {
+                range,
+                cell: cell.is_some(),
             };
-            Some((block, open, range))
+            Some((block, open, block_of))
         })
         .filter(|(block, _, _)| blocks.insert(std::ptr::from_ref(*block)))
-        .map(|(_, open, end)| (open, end))
+        .map(|(_, open, block)| (open, block))
         .collect()
 }
 
@@ -348,76 +346,267 @@ pub(crate) fn reads_as_text(text: &str, open: usize, close: usize) -> bool {
     amount || is_space(first) || is_space(last)
 }
 
-/// The `$` the rounds of [`parse_tree`] escape in the block of `text` at `block`, in the
-/// order they escape them. `None` when the block holds anything but text, emphasis and
-/// `\$`, which could take a `$` out of the pairing (a code span, a tag, a link, an
-/// autolink, `$$`, a quote's `>`): the rounds parse it.
+/// A block or a table cell holding inline formulas: its byte range in the text parsed.
+struct TextBlock {
+    range: Range<usize>,
+    /// A table cell, where `\|` reads as `|`.
+    cell: bool,
+}
+
+/// What a link that ends makes of the links around it: comrak reads no link inside a
+/// link, so a `]` after it closes none of the `[` before it, until a new `[`.
+#[derive(Clone, Copy, PartialEq)]
+enum LinkMade {
+    No,
+    Yes,
+    /// A `[…]` that a reference definition may make a link.
+    Maybe,
+}
+
+/// An open `[` or `![`, as comrak keeps it.
+#[derive(Clone)]
+struct Bracket {
+    image: bool,
+    /// Another bracket opened after it.
+    bracket_after: bool,
+}
+
+/// Where the scan of [`block_text_openers`] is: the next special character, the open
+/// brackets, and whether a link was just made.
+#[derive(Clone)]
+struct Scan {
+    next: usize,
+    brackets: Vec<Bracket>,
+    link_made: LinkMade,
+}
+
+/// The `$` the rounds of [`parse_tree`] escape in `block` of `text`, in the order they
+/// escape them. `None` when the block holds anything but text, emphasis, links, images
+/// and `\$` (and `\|` in a cell), which could take a `$` out of the pairing (a code span,
+/// a tag, an autolink, `$$`, a reference definition or a full reference, a footnote, a
+/// quote's `>`), or when a reference definition could change which brackets make a link:
+/// the rounds parse it.
 ///
-/// Pairs the `$` as comrak does: an opener is not followed by a space, and its closer is
-/// the next `$` that no backslash escapes, unless that one follows a space or comes before
-/// a digit; a `$` that opens nothing stays text. Escaping a `$` lets the `$` before it, if
-/// it opened nothing, look further for its closer: the pairing goes back to it.
-fn block_text_openers(text: &str, block: Range<usize>) -> Option<Vec<usize>> {
-    let content = text.get(block.clone())?;
-    let backslashes_escape_dollars = content
-        .match_indices('\\')
-        .all(|(at, _)| content[at + 1..].starts_with('$'));
-    let plain = backslashes_escape_dollars
-        && !content.contains(['`', '<', '>', '[', ']', ':', '|'])
-        && !content.contains("www.")
-        && !content.contains("$$");
+/// Reads the block as comrak does, from left to right. An opener is not followed by a
+/// space, and its closer is the next `$` that no backslash escapes, unless that one
+/// follows a space or comes before a digit; a `$` that opens nothing stays text. A formula
+/// takes in the brackets it spans, and an inline link its destination and title. Escaping
+/// a `$` lets the `$` before it, if it opened nothing, look further for its closer: the
+/// scan goes back to it.
+fn block_text_openers(text: &str, block: TextBlock) -> Option<Vec<usize>> {
+    let TextBlock { range, cell } = block;
+    let content = text.get(range.clone())?;
+    let escapes_only = content.match_indices('\\').all(|(at, _)| {
+        let escaped = content[at + 1..].chars().next();
+        escaped == Some('$') || (cell && escaped == Some('|'))
+    });
+    let plain = escapes_only
+        && !content.contains(['`', '<', '>'])
+        && !["www.", "://", "$$", "[^", "][", "]:"]
+            .iter()
+            .any(|syntax| content.contains(syntax));
     if !plain {
         return None;
     }
     let bytes = text.as_bytes();
-    // comrak's white space.
-    let is_space = |at: usize| {
-        matches!(
-            bytes.get(at),
-            Some(b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-        )
-    };
-    let dollars: Vec<usize> = block.filter(|&at| bytes[at] == b'$').collect();
+    let is_space = |at: usize| matches!(bytes.get(at), Some(&b) if is_comrak_space(b));
+    let specials: Vec<usize> = range
+        .clone()
+        .filter(|&at| matches!(bytes[at], b'$' | b'[' | b']' | b'!'))
+        .collect();
+    let dollars: Vec<usize> = specials
+        .iter()
+        .copied()
+        .filter(|&at| bytes[at] == b'$')
+        .collect();
     let mut escaped: Vec<bool> = dollars
         .iter()
         .map(|&at| at > 0 && bytes[at - 1] == b'\\')
         .collect();
-    // The `$` tried as openers that opened nothing, since the last formula.
-    let mut failed = Vec::new();
+    let after = |at: usize| specials.partition_point(|&special| special < at);
+    let mut scan = Scan {
+        next: 0,
+        brackets: Vec::new(),
+        link_made: LinkMade::No,
+    };
+    // The `$` tried as openers that opened nothing since the last formula, each with the
+    // scan as it was there.
+    let mut failed: Vec<Scan> = Vec::new();
     let mut openers = Vec::new();
-    let mut at = 0;
-    while at < dollars.len() {
-        if escaped[at] {
-            at += 1;
-            continue;
-        }
-        let open = dollars[at];
-        let close = match is_space(open + 1) {
-            true => None,
-            false => (at + 1..dollars.len())
-                .find(|&next| !escaped[next])
-                .filter(|&next| {
-                    let close = dollars[next];
-                    !is_space(close - 1) && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
-                }),
-        };
-        match close {
-            Some(close) if reads_as_text(text, open, dollars[close]) => {
-                escaped[at] = true;
-                openers.push(open);
-                at = failed.pop().unwrap_or(at + 1);
+    while let Some(&at) = specials.get(scan.next) {
+        match bytes[at] {
+            b'$' => {
+                let index = dollars.partition_point(|&dollar| dollar < at);
+                if escaped[index] {
+                    scan.next += 1;
+                    continue;
+                }
+                let close = match is_space(at + 1) {
+                    true => None,
+                    false => (index + 1..dollars.len())
+                        .find(|&next| !escaped[next])
+                        .map(|next| dollars[next])
+                        .filter(|&close| {
+                            !is_space(close - 1)
+                                && !bytes.get(close + 1).is_some_and(u8::is_ascii_digit)
+                        }),
+                };
+                match close {
+                    Some(close) if reads_as_text(text, at, close) => {
+                        escaped[index] = true;
+                        openers.push(at);
+                        match failed.pop() {
+                            Some(back) => scan = back,
+                            None => scan.next += 1,
+                        }
+                    }
+                    Some(close) => {
+                        failed.clear();
+                        scan.next = after(close + 1);
+                    }
+                    None => {
+                        failed.push(scan.clone());
+                        scan.next += 1;
+                    }
+                }
             }
-            Some(close) => {
-                failed.clear();
-                at = close + 1;
+            b'[' => {
+                scan.open_bracket(false);
+                scan.next += 1;
             }
-            None => {
-                failed.push(at);
-                at += 1;
+            b'!' => {
+                scan.next += 1;
+                if bytes.get(at + 1) == Some(&b'[') {
+                    scan.open_bracket(true);
+                    scan.next += 1;
+                }
+            }
+            _ => {
+                scan.next += 1;
+                let Some(last) = scan.brackets.last().cloned() else {
+                    continue;
+                };
+                if !last.image && scan.link_made != LinkMade::No {
+                    if scan.link_made == LinkMade::Maybe {
+                        return None;
+                    }
+                    scan.brackets.pop();
+                    continue;
+                }
+                scan.brackets.pop();
+                if let Some(end) = inline_link_end(bytes, at + 1, range.end) {
+                    // comrak places what follows a destination or title on several lines
+                    // wrong, which the rounds leave as it is.
+                    if bytes[at + 1..end].iter().any(|&b| b == b'\n' || b == b'\r') {
+                        return None;
+                    }
+                    if !last.image {
+                        scan.link_made = LinkMade::Yes;
+                    }
+                    // A `$` in the destination or the title was the closer the `$` before
+                    // it tried: no later escape changes what they opened.
+                    let taken = dollars.partition_point(|&dollar| dollar < at)
+                        ..dollars.partition_point(|&dollar| dollar < end);
+                    if escaped[taken].contains(&false) {
+                        failed.clear();
+                    }
+                    scan.next = after(end);
+                } else if !last.image && !last.bracket_after {
+                    // A shortcut reference, `[text]`, is a link if it is defined.
+                    scan.link_made = LinkMade::Maybe;
+                }
             }
         }
     }
     Some(openers)
+}
+
+impl Scan {
+    /// Opens a `[`, or a `![` when `image` is set.
+    fn open_bracket(&mut self, image: bool) {
+        if let Some(last) = self.brackets.last_mut() {
+            last.bracket_after = true;
+        }
+        self.brackets.push(Bracket {
+            image,
+            bracket_after: false,
+        });
+        if !image {
+            self.link_made = LinkMade::No;
+        }
+    }
+}
+
+/// comrak's white space.
+fn is_comrak_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+/// Where the inline link destination and title that `bytes` hold at `at`, after a `]`,
+/// end, as comrak reads them in a block that ends at `end`: past the `)`. `None` when no
+/// `(…)` follows. Angle brackets and backslashes before anything but `$` or `|` are left
+/// to the rounds.
+fn inline_link_end(bytes: &[u8], at: usize, end: usize) -> Option<usize> {
+    if at >= end || bytes[at] != b'(' {
+        return None;
+    }
+    let spaces = |from: usize| {
+        from + bytes[from..end]
+            .iter()
+            .take_while(|&&b| is_comrak_space(b))
+            .count()
+    };
+    let url = spaces(at + 1);
+    if url >= end {
+        return None;
+    }
+    // The destination: up to a space, a control character or an unbalanced `)`.
+    let mut url_end = url;
+    let mut depth = 0;
+    while url_end < end {
+        match bytes[url_end] {
+            b'\\' if url_end + 1 < end && bytes[url_end + 1].is_ascii_punctuation() => {
+                url_end += 2;
+                continue;
+            }
+            b'(' => {
+                depth += 1;
+                if depth > 32 {
+                    return None;
+                }
+            }
+            b')' if depth == 0 => break,
+            b')' => depth -= 1,
+            b if is_comrak_space(b) || (b.is_ascii_control() && b != 0) => {
+                if url_end == url {
+                    return None;
+                }
+                break;
+            }
+            _ => {}
+        }
+        url_end += 1;
+    }
+    if depth != 0 {
+        return None;
+    }
+    let title = spaces(url_end);
+    let title_end = match (title > url_end, bytes.get(title)) {
+        // The title runs to its closing mark: no backslash can escape one here.
+        (true, Some(&open @ (b'"' | b'\'' | b'('))) => {
+            let close = if open == b'(' { b')' } else { open };
+            match bytes[title + 1..end]
+                .iter()
+                .position(|&b| b == close || (open == b'(' && b == b'('))
+            {
+                Some(length) if bytes[title + 1 + length] == close => title + length + 2,
+                _ => title,
+            }
+        }
+        _ => title,
+    };
+    let last = spaces(title_end);
+    (last < end && bytes[last] == b')').then_some(last + 1)
 }
 
 /// The offset in `text` of the byte that comes `at - cell` bytes after the start of a
@@ -1213,7 +1402,9 @@ impl<'a> Converter<'a> {
     fn inline(&mut self, node: &'a AstNode<'a>, scope: &mut InlineScope) {
         let value = node.data.borrow().value.clone();
         if let Some((name, attributes)) = markdown_tag(&value) {
-            scope.tags.open_markdown(name, attributes, self.inline_line(node));
+            scope
+                .tags
+                .open_markdown(name, attributes, self.inline_line(node));
             return;
         }
         let inline = match value {
@@ -1229,7 +1420,8 @@ impl<'a> Converter<'a> {
             NodeValue::Link(link) => {
                 if let Some(scheme) = script_scheme(&link.url) {
                     let text = message::lnk_10_script_link(&scheme);
-                    self.warnings.push(Warning::new(text).at(self.inline_line(node)));
+                    self.warnings
+                        .push(Warning::new(text).at(self.inline_line(node)));
                 }
                 return;
             }
@@ -2416,24 +2608,27 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn mth_01_text_dollars_found_without_rounds_are_those_the_rounds_find() {
-        const PIECES: [&str; 20] = [
-            "x", "$", "$", "y", " ", ".", "2", "\\$", "*", "\n", "M$", "(", ")", ",", "\u{a0}",
-            "-", "`", ">", "\n\n", "- ",
-        ];
+    /// Asserts that [`parse_tree`] reads as the rounds do `count` texts made of `pieces`,
+    /// each between one of `before` and one of `after`.
+    fn assert_one_pass_reads_as_rounds(
+        pieces: &[&str],
+        before: &[&str],
+        after: &[&str],
+        count: usize,
+    ) {
         let mut seed: u64 = 7;
-        for _ in 0..3000 {
-            let mut text = String::new();
+        let mut next = |below: usize| {
             seed = seed
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            for _ in 0..(seed >> 59) + 4 {
-                seed = seed
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                text.push_str(PIECES[(seed >> 33) as usize % PIECES.len()]);
+            (seed >> 33) as usize % below
+        };
+        for _ in 0..count {
+            let mut text = before[next(before.len())].to_owned();
+            for _ in 0..next(16) + 4 {
+                text.push_str(pieces[next(pieces.len())]);
             }
+            text.push_str(after[next(after.len())]);
             let (fast, rounds) = (Arena::new(), Arena::new());
             assert_eq!(
                 tree_nodes(parse_tree(&fast, &text, true)),
@@ -2441,6 +2636,49 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn mth_01_text_dollars_found_without_rounds_are_those_the_rounds_find() {
+        let pieces = [
+            "x", "$", "$", "y", " ", ".", "2", "\\$", "*", "\n", "M$", "(", ")", ",", "\u{a0}",
+            "-", "`", ">", "\n\n", "- ",
+        ];
+        assert_one_pass_reads_as_rounds(&pieces, &[""], &[""], 3000);
+    }
+
+    #[test]
+    fn mth_01_links_colons_and_cells_need_no_rounds_either() {
+        let pieces = [
+            "x",
+            "$",
+            "$",
+            " ",
+            "2",
+            "\\$",
+            "M$",
+            ":",
+            "|",
+            "\\|",
+            "[",
+            "]",
+            "](",
+            "](u$)",
+            "![",
+            "[a]",
+            "](u \"t$\")",
+            "(x$)",
+            "'",
+            ")",
+            "\n",
+            "\r\n",
+            "*",
+            "[[",
+            "![a](u$ 't$')",
+        ];
+        let before = ["", "", "| a | b |\n|---|---|\n| ", "- ", "# ", "1. x\n   "];
+        let after = ["", "", "\n\n[a]: /u\n"];
+        assert_one_pass_reads_as_rounds(&pieces, &before, &after, 3000);
     }
 
     #[test]

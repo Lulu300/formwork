@@ -163,7 +163,6 @@ impl Typographer {
         self.rules.hyphenation
     }
 
-
     /// A field value with the rules applied. `dates_and_numbers` is off for a value that a
     /// field format already shaped, or a version (TYP-04).
     pub fn text(&self, text: &str, dates_and_numbers: bool) -> String {
