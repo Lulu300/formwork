@@ -12,7 +12,7 @@ Read:
 - `crates/ops/src/{convert.rs, web_page.rs, theme_pdf.rs}`, `crates/cli/src/web_page.rs`.
 
 Owns:
-- `crates/ops/src/{convert.rs, web_page.rs, theme_pdf.rs}`;
+- `crates/ops/src/{convert.rs, web_page.rs, theme_pdf.rs, helper.rs}`, and `diagram.rs` only to call the shared `stop`;
 - `crates/cli/src/web_page.rs`;
 - tests in `crates/ops` and `crates/cli`.
 
@@ -27,7 +27,7 @@ Owns:
 3. **Fewer copies and opens.**
    - `export_to` (`629-638`): rename the PDF from the temp folder to the destination; copy only on a cross-device error.
    - `docx_to_markdown` (`1113-1162`): open the DOCX ZIP once.
-   - Helper clients (`web_page.rs:173`, `theme_pdf.rs:249`): call `child.kill()` only on timeout or error.
+   - Helper clients (`web_page.rs:173`, `theme_pdf.rs:249`): WP-92a added `stop` in `diagram.rs` (wait up to a short grace after a clean exchange, then kill; kill at once on timeout or error). Move it to `helper.rs` and use it in all three clients.
 
 ## Tests
 

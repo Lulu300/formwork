@@ -81,6 +81,14 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # Fast to build, for CI and everyday release builds. The installers of a final release use
 # `dist` (the package scripts, with FORMWORK_DIST=1).
+# Line tables only for our crates and no debug info for dependencies: panics keep file
+# and line, and each worktree's `target/` stays about half the size (Disk hygiene).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 16
 lto = "thin"
