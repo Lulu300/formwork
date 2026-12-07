@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: file drops, the open and save dialogs, the theme, the interface size, the title bar and the app menu",
+  "description": "Main window: file drops, the open and save dialogs, the theme, the interface size, the title bar (drag, and double-click to zoom on macOS) and the app menu",
   "windows": ["main"],
   "permissions": [
     "core:event:default",
     "core:window:allow-show",
     "core:window:allow-set-theme",
     "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "core:webview:allow-set-webview-zoom",
     "core:menu:allow-create-default",
     "core:menu:allow-items",
