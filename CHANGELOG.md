@@ -20,7 +20,7 @@ All notable changes to Formwork are listed here. The format follows [Keep a Chan
 - The Mermaid and Typst engines read each font once, and LibreOffice starts once per export.
 - HDG-04 removes the typed number of a heading in a quote, an alert, a list item or a footnote, as it does at the top level.
 - The theme logo in WebP or TIFF is refused with SMP-16, as the specification says.
-- App memory: after browsing every screen, the app holds about 126 MB instead of about 220 MB, and about 93 MB when idle. Preview pictures are freed when no screen shows them, and the macOS WebKit page cache is kept small; a cover on the Profiles screen reappears in about 20 ms instead of 5 ms.
+- App memory: after browsing every screen, the app holds about 125 to 145 MB instead of 200 to 240 MB, and about 95 to 100 MB when idle. Preview pictures are freed when no screen shows them, and the macOS WebKit page cache is kept small; a cover on the Profiles screen reappears in about 20 ms instead of 5 ms.
 - Settings: "CLI et IA" and "Champs" show one card per row at every width, with aligned code boxes and Copy buttons; commands wrap only between arguments, and paths and JSON blocks scroll.
 - On macOS, a double-click on the top bar zooms the window.
 
