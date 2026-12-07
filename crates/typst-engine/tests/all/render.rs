@@ -72,7 +72,8 @@ fn the_showcase_renders_every_block_and_inline() {
         ]
     );
     let rendered = pdf(&job);
-    assert_eq!(rendered.pages, 4, "{}", job.main);
+    // Three pages since its list with a sublist is tight (LST-05).
+    assert_eq!(rendered.pages, 3, "{}", job.main);
     let text = pdf_text(&rendered.files[0]);
     for expected in [
         "Orbis quarterly report",

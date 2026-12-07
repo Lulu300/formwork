@@ -543,8 +543,9 @@ struct Writer<'a> {
     image_entries: Vec<ImageEntry>,
     /// The hashes in `image_entries`.
     image_hashes: HashSet<String>,
-    /// Each picture read, by source; `None` when it could not be: read and warned about once.
-    pictures: HashMap<String, Option<Media>>,
+    /// Each picture read, by source, so that a repeated one is read once. One that cannot
+    /// be read is tried, and warned about, at each use, as `check` reports each.
+    pictures: HashMap<String, Media>,
     /// Each diagram's picture, by Mermaid source, rasterized once (MER-01).
     diagram_media: HashMap<String, Media>,
     /// The look of each callout style a list in an alert takes, by style id (QUO-03).
@@ -1537,17 +1538,16 @@ impl<'a> Writer<'a> {
         props: &RunProps,
         ctx: Ctx,
     ) -> Result<String, Error> {
-        let mut media = match self.pictures.remove(src) {
-            Some(media) => media,
+        let loaded = match self.pictures.remove(src) {
+            Some(media) => Some(media),
             None => image::load(src, self.base_dir, &mut self.warnings).map(Media::new),
         };
-        let placed = media
-            .as_mut()
-            .map(|media| self.picture(media, alt, title, u64::MAX, ctx));
-        self.pictures.insert(src.to_owned(), media);
-        let Some(placed) = placed.transpose()? else {
+        let Some(mut media) = loaded else {
             return Ok(text_run(props, alt));
         };
+        let placed = self.picture(&mut media, alt, title, u64::MAX, ctx);
+        self.pictures.insert(src.to_owned(), media);
+        let placed = placed?;
         if self.image_hashes.insert(placed.hash.clone()) {
             self.image_entries.push(ImageEntry {
                 hash: placed.hash,

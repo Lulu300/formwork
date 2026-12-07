@@ -1897,8 +1897,8 @@ fn img_07_a_repeated_picture_is_read_and_embedded_once() {
     let out = write_into(&blocks, &mut package, &profile(), dir.path());
     assert_eq!(count(&out.value.xml, "<w:drawing>"), 2);
     assert_eq!(out.value.images.len(), 1);
-    // A picture that cannot be read warns once.
-    assert_eq!(ids(&out), ["IMG-01"]);
+    // A picture that cannot be read warns at each use, as `check` reports each.
+    assert_eq!(ids(&out), ["IMG-01", "IMG-01"]);
     let media = package
         .part_names()
         .filter(|n| n.starts_with("word/media/"))
