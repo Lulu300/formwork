@@ -16,9 +16,9 @@ Current phase: **Efficiency, nesting and memory** (`docs/work/EFFICIENCY.md`, ap
 | WP-93b | done | `wp/93b-markdown-linear` | Wave 2 (Opus). Verifier PASS. perf 100 p: MD→DOCX 0.233–0.250 s, DOCX→MD 0.124–0.129 s; quadratic cases now linear; `aho-corasick` and `entities` direct deps (already in the tree); `Typographer::apply` in place |
 | WP-97a | done | `wp/97a-app-front-memory` | Wave 2 (Sonnet). Verifier PASS after one FIX (theme preview stuck busy). No visual check yet: WP-98 |
 | WP-94b | in progress | `wp/94b-writers-nesting` | Wave 3 (Opus, needs 93b, 94a) |
-| WP-95 | in progress | `wp/95-docx-package-pipeline` | Wave 3 (Opus, needs 93b) |
+| WP-95 | done | `wp/95-docx-package-pipeline` | Wave 3 (Opus). Verifier PASS. perf 100 p MD→DOCX 0.147–0.152 s (-30 %); prepared API (`PreparedMarkdown`, `OpenedDocx`); HDG-04 strips numbers in quotes, alerts, lists, footnotes. Backlog: typography still runs twice (`write.rs`), `read_back.rs` parses once per field, `inspect::scan` reopens the package, `read_range` parses the whole document |
 | WP-96b | done | `wp/96b-preview-cache` | Wave 3 (Opus). Verifier PASS after one FIX (SPEC, tests). Theme preview cache hit 23 → 13 ms; flaky `theme_texts…` CLI test fixed (clock). `summary.rs` single open moved to WP-96a |
-| WP-96a | ready | `wp/96a-shared-pipeline` | Wave 4 (Opus, needs 95) |
+| WP-96a | in progress | `wp/96a-shared-pipeline` | Wave 4 (Opus, needs 95) |
 | WP-97b | done | `wp/97b-app-backend-previews` | Wave 4 (Sonnet). Verifier PASS after one FIX (supersede bug, explicit cancel). `formwork_ops::Cancel` in `helper.rs`; `ConvertRequest` gained a `#[serde(skip)] cancel` field (wire unchanged, approved by the coordinator) |
 | WP-98 | ready | `wp/98-efficiency-gate` | Wave 5 (Sonnet, needs all) |
 
