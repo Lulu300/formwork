@@ -265,7 +265,7 @@ pub fn output_paths(store: &ProfileStore, request: &ConvertRequest) -> Result<Ve
     let paths = match format_of(&request.input)? {
         Format::Md => {
             let markdown = read_text(&request.input)?;
-            let job = markdown_job(store, request, &markdown)?;
+            let job = markdown_job(store, request, &markdown, false)?;
             job.plan.paths(request, &job.output)?
         }
         _ => docx_plan(request)?.paths(request, &markdown_output(request))?,
@@ -706,6 +706,8 @@ struct MarkdownJob<'m> {
     pdf: Option<PdfSource>,
     /// The path of the document, which the other outputs are named after.
     output: PathBuf,
+    /// The document is parsed to be linted too: the check shares the conversion's tree.
+    linted: bool,
     warnings: Vec<Warning>,
 }
 
@@ -714,8 +716,21 @@ impl<'m> MarkdownJob<'m> {
     fn prepared(&mut self, markdown: &'m str) -> Result<PreparedMarkdown<'m>, Error> {
         match self.prepared.take() {
             Some(prepared) => Ok(prepared),
-            None => formwork_docx::prepare_markdown(markdown, &self.package),
+            None => parse_for(markdown, &self.package, self.linted),
         }
+    }
+}
+
+/// `markdown` parsed for `package`, for the lint as well when `linted`.
+fn parse_for<'m>(
+    markdown: &'m str,
+    package: &ProfilePackage,
+    linted: bool,
+) -> Result<PreparedMarkdown<'m>, Error> {
+    if linted {
+        formwork_docx::prepare_markdown_for_check(markdown, package)
+    } else {
+        formwork_docx::prepare_markdown(markdown, package)
     }
 }
 
@@ -725,6 +740,7 @@ fn markdown_job<'m>(
     store: &ProfileStore,
     request: &ConvertRequest,
     markdown: &'m str,
+    linted: bool,
 ) -> Result<MarkdownJob<'m>, Error> {
     // Parse warnings are left out: the conversion parses again and reports them.
     let (mut front_matter, _) = front_matter::parse(markdown)?.value;
@@ -768,7 +784,7 @@ fn markdown_job<'m>(
             let heading_title = match written_title {
                 true => None,
                 false => prepared
-                    .insert(formwork_docx::prepare_markdown(markdown, &package)?)
+                    .insert(parse_for(markdown, &package, linted)?)
                     .title(),
             };
             // Named with the title and the version the conversion uses (HDG-05, FMT-10).
@@ -794,6 +810,7 @@ fn markdown_job<'m>(
         plan,
         pdf,
         output,
+        linted,
         warnings,
     })
 }
@@ -820,16 +837,16 @@ pub(crate) fn check(
         allow_missing: true,
         ..ConvertRequest::default()
     };
-    let job = markdown_job(store, &request, markdown).ok();
-    let options = job
-        .as_ref()
-        .map(|job| job.package.profile.options.clone())
-        .unwrap_or_default();
-    let mut warnings = formwork_docx::check(markdown, &options, &renderer)?;
-    let Some(mut job) = job else {
-        return Ok(warnings);
+    // A document whose profile or theme cannot be chosen is linted with default options.
+    let Some(mut job) = markdown_job(store, &request, markdown, true).ok() else {
+        return formwork_docx::check(
+            markdown,
+            &formwork_core::profile::Options::default(),
+            &renderer,
+        );
     };
     let prepared = job.prepared(markdown)?;
+    let mut warnings = prepared.check(&renderer);
     let base_dir = folder_of(&request.input);
     let package = &job.package;
     // The conversion's output is thrown away: only its warnings are made.
@@ -939,7 +956,7 @@ fn from_markdown(
     request: &ConvertRequest,
 ) -> Result<Output<Converted>, Error> {
     let markdown = read_text(&request.input)?;
-    let mut job = markdown_job(store, request, &markdown)?;
+    let mut job = markdown_job(store, request, &markdown, false)?;
     skip_rules(request, &mut job.package);
     // Front matter and body are parsed once for every output.
     let prepared = job.prepared(&markdown)?;

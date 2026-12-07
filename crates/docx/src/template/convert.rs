@@ -21,7 +21,10 @@ use super::{
     BODY_BOOKMARK, body_range, headings, locate_body, read_back, start_heading_ids, toc, toc_break,
     version_table, xml,
 };
-use crate::markdown::{formulas, has_manual_number, parse_with_math, to_file_lines};
+use crate::markdown::{
+    Lint, formulas, has_manual_number, parse_linted, parse_with_math, refused_diagrams,
+    to_file_lines,
+};
 use crate::math;
 use crate::model::{Block, Inline};
 use crate::package::{Package, max_attr_value};
@@ -65,19 +68,36 @@ struct ParsedBody {
     math: bool,
     blocks: Vec<Block>,
     warnings: Vec<Warning>,
+    /// What `check` reads from the same tree, when the document is parsed for it, with
+    /// lines in the whole document.
+    lint: Option<Lint>,
 }
 
 impl ParsedBody {
-    fn parse(markdown: &str, source: &str, math: bool) -> Self {
-        let Output {
-            value: blocks,
-            mut warnings,
-        } = parse_with_math(source, math);
+    /// Parses `source`, the body of `markdown`; `linted` keeps what `check` needs.
+    fn parse(markdown: &str, source: &str, math: bool, linted: bool) -> Self {
+        let (
+            Output {
+                value: blocks,
+                mut warnings,
+            },
+            lint,
+        ) = if linted {
+            let (parsed, lint) = parse_linted(source, math);
+            (parsed, Some(lint))
+        } else {
+            (parse_with_math(source, math), None)
+        };
         to_file_lines(&mut warnings, markdown, source);
+        let lint = lint.map(|mut lint| {
+            to_file_lines(&mut lint.warnings, markdown, source);
+            lint
+        });
         Self {
             math,
             blocks,
             warnings,
+            lint,
         }
     }
 }
@@ -85,19 +105,26 @@ impl ParsedBody {
 impl<'m> PreparedMarkdown<'m> {
     /// Parses `markdown` for the variant `package` ([`PreparedMarkdown::with_options`]).
     pub(crate) fn new(markdown: &'m str, package: &ProfilePackage) -> Result<Self, Error> {
-        Self::with_options(markdown, &package.profile.options)
+        Self::with_options(markdown, &package.profile.options, false)
+    }
+
+    /// Parses `markdown` as [`PreparedMarkdown::new`] does, with the profile `options`,
+    /// and keeps what [`PreparedMarkdown::check`] reads from the tree.
+    pub(crate) fn for_check(markdown: &'m str, options: &Options) -> Result<Self, Error> {
+        Self::with_options(markdown, options, true)
     }
 
     /// Parses `markdown` with the profile `options`: the options of its front matter win
-    /// over them, as every output reads them, to say whether the body has math.
-    fn with_options(markdown: &'m str, options: &Options) -> Result<Self, Error> {
+    /// over them, as every output reads them, to say whether the body has math. `linted`
+    /// keeps what the lint reads from the tree.
+    fn with_options(markdown: &'m str, options: &Options, linted: bool) -> Result<Self, Error> {
         let Output {
             value: (front_matter, source),
             warnings: head_warnings,
         } = front_matter::parse(markdown)?;
         let options = options.with_overrides(&front_matter.formwork);
         Ok(Self {
-            body: ParsedBody::parse(markdown, source, math::enabled(&options)),
+            body: ParsedBody::parse(markdown, source, math::enabled(&options), linted),
             markdown,
             front_matter,
             head_warnings,
@@ -115,13 +142,33 @@ impl<'m> PreparedMarkdown<'m> {
         front_matter.title
     }
 
+    /// The warnings of `formwork check` (see [`check`](crate::check)): the front matter's,
+    /// the parse's and the lint's, with lines in the whole file, then the diagrams
+    /// `diagrams` refuses. The document must have been parsed for the check.
+    pub fn check(&self, diagrams: &dyn DiagramRenderer) -> Vec<Warning> {
+        let lint = self
+            .body
+            .lint
+            .clone()
+            .expect("the document was parsed for the check");
+        let mut warnings = self.head_warnings.clone();
+        warnings.extend(self.body.warnings.iter().cloned());
+        warnings.extend(lint.warnings);
+        if crate::diagram::enabled(&self.options) {
+            let mut refused = refused_diagrams(&self.body.blocks, lint.fences, diagrams);
+            to_file_lines(&mut refused, self.markdown, self.source);
+            warnings.extend(refused);
+        }
+        warnings
+    }
+
     /// The body as an output with `math` on or off reads it: the parsed one, or a new
     /// parse when the output's options say otherwise.
     fn body(&self, math: bool) -> Cow<'_, ParsedBody> {
         if self.body.math == math {
             Cow::Borrowed(&self.body)
         } else {
-            Cow::Owned(ParsedBody::parse(self.markdown, self.source, math))
+            Cow::Owned(ParsedBody::parse(self.markdown, self.source, math, false))
         }
     }
 }
@@ -619,7 +666,7 @@ fn embedded_front_matter(markdown: &str, fm: &FrontMatter) -> Result<String, Err
 /// the leading `# Heading` as `first_h1` takes it. `options` are the profile options; the
 /// document's `formwork:` options win over them.
 pub(crate) fn document_title(markdown: &str, options: &Options) -> Result<Option<String>, Error> {
-    Ok(PreparedMarkdown::with_options(markdown, options)?.title())
+    Ok(PreparedMarkdown::with_options(markdown, options, false)?.title())
 }
 
 /// Applies `first_h1` to a leading `# Heading` (HDG-05); unset means `title`.

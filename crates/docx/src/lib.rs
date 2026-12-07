@@ -101,6 +101,15 @@ pub fn prepare_markdown<'m>(
     PreparedMarkdown::new(markdown, profile)
 }
 
+/// [`prepare_markdown`], keeping also what [`PreparedMarkdown::check`] needs: the lint
+/// then reads the tree of the conversion instead of parsing the Markdown again.
+pub fn prepare_markdown_for_check<'m>(
+    markdown: &'m str,
+    profile: &ProfilePackage,
+) -> Result<PreparedMarkdown<'m>, Error> {
+    PreparedMarkdown::for_check(markdown, &profile.profile.options)
+}
+
 /// [`markdown_to_docx`] on a document [`prepare_markdown`] parsed, with the same variant
 /// `profile`: the result is the same, without parsing the Markdown again.
 pub fn markdown_to_docx_prepared(

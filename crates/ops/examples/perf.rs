@@ -7,10 +7,10 @@
 //! `cargo run --release -p formwork-ops --example perf [-- <folder>]`. With a folder,
 //! the generated files are kept there, e.g. to count the pages of `perf.docx`.
 //!
-//! With `--full`, three more scenarios run after the default check and are only timed:
+//! With `--full`, four more scenarios run after the default check and are only timed:
 //! a rich document converted to DOCX, Theme PDF and web page in one run (diagrams need
 //! the release `formwork` CLI beside this example), the listing of 20 profile packages
-//! with previews, and nesting stress cases (deep `<u>`, a footnote DAG, 500 amounts).
+//! with previews, the lint of the 100-page document, and nesting stress cases (deep `<u>`, a footnote DAG, 500 amounts).
 //! They fail only on a panic or an error, never on a time.
 
 use std::env;
@@ -23,7 +23,7 @@ use std::{fs, iter};
 use formwork_core::family::built_in_default;
 use formwork_core::profile::PdfEngine;
 use formwork_core::theme::Theme;
-use formwork_ops::{ConvertRequest, Format, ProfileStore, convert};
+use formwork_ops::{ConvertRequest, Format, ProfileStore, check_file, convert};
 
 /// SPEC §15: the longest a 100-page conversion may take, in each direction.
 const LIMIT: Duration = Duration::from_secs(2);
@@ -91,6 +91,7 @@ fn timed(store: &ProfileStore, input: &Path, output: &Path) -> Duration {
 fn full_scenarios(store: &ProfileStore, work: &Path, dir: &Path) {
     println!("\nFull scenarios:");
     rich_document(work, dir);
+    check_document(store, dir);
     profile_listing(work);
     nesting_stress(store, dir);
 }
@@ -128,6 +129,17 @@ fn rich_document(work: &Path, dir: &Path) {
         } else {
             ", no CLI: diagrams stay code"
         }
+    );
+}
+
+/// Lints the 100-page document, with the conversion's own warnings, as `formwork check` does.
+fn check_document(store: &ProfileStore, dir: &Path) {
+    let start = Instant::now();
+    let warnings = check_file(store, &dir.join("perf.md"), None).expect("check");
+    println!(
+        "  check, 100 pages: {:.3} s ({} warnings)",
+        start.elapsed().as_secs_f64(),
+        warnings.len()
     );
 }
 
